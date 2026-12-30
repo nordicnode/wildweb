@@ -325,11 +325,13 @@ export function createSupabaseRepository(
         expired_guards: number;
         dens_updated: number;
         dens_cleared: number;
+        dens_pruned?: number;
       }>("decay_dens", { p_now: iso(now) });
       return {
         expiredGuards: Number(result.expired_guards),
         densUpdated: Number(result.dens_updated),
         densCleared: Number(result.dens_cleared),
+        densPruned: Number(result.dens_pruned ?? 0),
       };
     },
   };

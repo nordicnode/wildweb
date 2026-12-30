@@ -157,7 +157,7 @@ describe("Supabase repository", () => {
       } else if (String(url).endsWith("/rpc/den_snapshot")) {
         payload = [{ domain: "youtube.com", owner_tribe: "mossborn" }];
       } else if (String(url).endsWith("/rpc/decay_dens")) {
-        payload = { expired_guards: 1, dens_updated: 3, dens_cleared: 1 };
+        payload = { expired_guards: 1, dens_updated: 3, dens_cleared: 1, dens_pruned: 2 };
       }
       return new Response(JSON.stringify(payload), {
         status: 200,
@@ -210,6 +210,7 @@ describe("Supabase repository", () => {
       expiredGuards: 1,
       densUpdated: 3,
       densCleared: 1,
+      densPruned: 2,
     });
     expect(requests.map((r) => r.url.split("/rpc/")[1])).toEqual([
       "scout_den",

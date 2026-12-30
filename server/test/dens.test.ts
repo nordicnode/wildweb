@@ -1,4 +1,12 @@
-import { createRng, DEN_DECAY_MS, SCOUT_EGG, type SpeciesId, type TribeId } from "@wildweb/shared";
+import {
+  BIOMES,
+  createRng,
+  DEN_DECAY_MS,
+  SCOUT_EGG,
+  type SpeciesId,
+  type TribeId,
+  wildDenKey,
+} from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import type { CreatureRecord } from "../src/repository";
@@ -379,7 +387,7 @@ describe("den decay", () => {
     await ctx.postJson("/guard", { domain: "youtube.com", creatureId: mine.id });
 
     const halfway = await ctx.repository.decayDens(DAY + DEN_DECAY_MS / 2);
-    expect(halfway).toEqual({ expiredGuards: 0, densUpdated: 1, densCleared: 0 });
+    expect(halfway).toEqual({ expiredGuards: 0, densUpdated: 1, densCleared: 0, densPruned: 0 });
     expect(ctx.repository.dens.get("youtube.com")).toMatchObject({
       ownerTribe: "mossborn",
       strength: 2,
@@ -387,7 +395,7 @@ describe("den decay", () => {
     expect(mine.status).toBe("posted");
 
     const expired = await ctx.repository.decayDens(DAY + DEN_DECAY_MS);
-    expect(expired).toEqual({ expiredGuards: 1, densUpdated: 1, densCleared: 1 });
+    expect(expired).toEqual({ expiredGuards: 1, densUpdated: 1, densCleared: 1, densPruned: 0 });
     expect(ctx.repository.dens.get("youtube.com")).toMatchObject({
       ownerTribe: null,
       strength: 0,
@@ -398,6 +406,105 @@ describe("den decay", () => {
 
     const snapshot = await ctx.repository.listDenSnapshot(DAY + DEN_DECAY_MS);
     expect(snapshot).toEqual([]);
+  });
+});
+
+describe("wild dens (ADR-0027)", () => {
+  it("scouts and guards a wild den by its hashed key, taking the biome from the key", async () => {
+    const ctx = setup();
+    const mine = await ctx.seedPlayer("user-1", "mossborn");
+    const key = await wildDenKey("knitting-supply-shop.co.uk", "bazaar");
+
+    const scouted = await ctx.postJson("/scout", { denKey: key });
+    expect(scouted.status).toBe(200);
+    expect(await scouted.json()).toMatchObject({
+      domain: key,
+      biome: "bazaar",
+      ownerTribe: null,
+      strength: 0,
+      energy: 11,
+    });
+
+    const guarded = await ctx.postJson("/guard", { denKey: key, creatureId: mine.id });
+    expect(guarded.status).toBe(200);
+    expect(await guarded.json()).toMatchObject({
+      domain: key,
+      biome: "bazaar",
+      ownerTribe: "mossborn",
+      strength: 4,
+      energy: 9,
+    });
+    expect(ctx.repository.dens.get(key)).toMatchObject({ biome: "bazaar", ownerTribe: "mossborn" });
+    // The server never stores anything that names the site.
+    expect(JSON.stringify([...ctx.repository.dens.keys()])).not.toContain("knitting");
+  });
+
+  it("finds the egg native to the key's biome on a wild den", async () => {
+    const ctx = setup();
+    await ctx.seedPlayer("user-1");
+    const key = await wildDenKey("tiny-rust-docs.dev", "caverns");
+    ctx.advanceToEggHit("user-1", key);
+    const res = await ctx.postJson("/scout", { denKey: key });
+    expect(((await res.json()) as { egg: unknown }).egg).toEqual({
+      speciesId: BIOMES.caverns.nativeSpecies,
+    });
+  });
+
+  it("rejects malformed wild keys and unlisted plain domains without spending energy", async () => {
+    const ctx = setup();
+    await ctx.seedPlayer("user-1");
+    const key = await wildDenKey("example-site.org", "reef");
+    const hash = key.split(":")[2] as string;
+    for (const bad of [
+      `wilds:${hash}`,
+      `wilds:desert:${hash}`,
+      `wilds:reef:${hash.toUpperCase()}`,
+      `wilds:reef:${hash.slice(1)}`,
+      ` ${key}`,
+      `${key} `,
+      "wilds:reef:example-site.org",
+      "example-site.org",
+      42,
+    ]) {
+      const res = await ctx.postJson("/scout", { denKey: bad });
+      expect(res.status, String(bad)).toBe(400);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("invalid_domain");
+    }
+    expect(ctx.repository.dens.size).toBe(0);
+    expect(ctx.repository.profiles.get("user-1")?.energy).toBe(12);
+  });
+
+  it("includes owned wild dens in the snapshot by key, and prunes empty ones on decay", async () => {
+    const ctx = setup();
+    const mine = await ctx.seedPlayer("user-1", "mossborn");
+    const owned = await wildDenKey("birdwatchers-forum.org", "reef");
+    const scoutedOnly = await wildDenKey("retro-arcade-games.net", "jungle");
+
+    await ctx.postJson("/guard", { denKey: owned, creatureId: mine.id });
+    await ctx.postJson("/scout", { denKey: scoutedOnly });
+    await ctx.postJson("/scout", { denKey: "bbc.com" });
+
+    const res = await ctx.request("/dens/snapshot", {}, null);
+    expect(await res.json()).toEqual({ dens: [{ domain: owned, ownerTribe: "mossborn" }] });
+
+    const decay = await ctx.repository.decayDens(DAY + HOUR);
+    expect(decay).toMatchObject({ densPruned: 1, densCleared: 0 });
+    expect(ctx.repository.dens.has(scoutedOnly)).toBe(false);
+    expect(ctx.repository.dens.has(owned)).toBe(true);
+    // Curated dens are a bounded list and stay.
+    expect(ctx.repository.dens.has("bbc.com")).toBe(true);
+
+    const expired = await ctx.repository.decayDens(DAY + DEN_DECAY_MS);
+    expect(expired).toMatchObject({ densCleared: 1, densPruned: 1 });
+    expect(ctx.repository.dens.has(owned)).toBe(false);
+    expect(mine.status).toBe("home");
+  });
+
+  it("still accepts the legacy domain field for curated keys", async () => {
+    const ctx = setup();
+    await ctx.seedPlayer("user-1");
+    expect((await ctx.postJson("/scout", { domain: "youtube.com" })).status).toBe(200);
+    expect((await ctx.postJson("/scout", { denKey: "YouTube.com" })).status).toBe(200);
   });
 });
 

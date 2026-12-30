@@ -36,7 +36,7 @@ export function runScheduled(
 
 /** Hourly den decay: expired posts return their creature home (the creature
  * is never deleted), den strength is recomputed, and a den at zero strength
- * becomes unowned. */
+ * becomes unowned. Unowned, unguarded wild dens are deleted (ADR-0027). */
 export async function runDecayTick(
   repository: Pick<GameRepository, "decayDens">,
   nowMs: number,
@@ -47,6 +47,7 @@ export async function runDecayTick(
     expiredGuards: result.expiredGuards,
     densUpdated: result.densUpdated,
     densCleared: result.densCleared,
+    densPruned: result.densPruned,
   });
 }
 

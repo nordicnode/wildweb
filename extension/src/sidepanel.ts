@@ -3,6 +3,7 @@ import {
   ACTION_COSTS,
   BIOMES,
   classifySite,
+  denKeyFor,
   type SiteInfo,
   SPECIES,
   TRIBE_IDS,
@@ -74,6 +75,8 @@ interface UiState {
   hostname: string | null;
   tabId: number | null;
   site: SiteInfo | null;
+  /** The site's den key, computed on the device (hashed for wild sites, ADR-0027). */
+  denKey: string | null;
   scout: ScoutResult | null;
   busy: boolean;
   message: string | null;
@@ -87,6 +90,7 @@ const state: UiState = {
   hostname: null,
   tabId: null,
   site: null,
+  denKey: null,
   scout: null,
   busy: false,
   message: null,
@@ -236,7 +240,7 @@ async function updateBadge(force = false): Promise<void> {
         force,
       })
     : null;
-  const badge = badgeFor(state.site, snapshot);
+  const badge = badgeFor(state.site, state.denKey, snapshot);
   await Promise.all([
     chrome.action.setBadgeText({ tabId: state.tabId, text: badge.text }),
     chrome.action.setBadgeBackgroundColor({ tabId: state.tabId, color: badge.color }),
@@ -252,12 +256,12 @@ function applyEnergy(energy: number, energyUpdatedAt: string): void {
 }
 
 function scoutSite(): void {
-  const site = state.site;
-  if (!site) {
+  const denKey = state.denKey;
+  if (!state.site || !denKey) {
     return;
   }
   void withBusy(async () => {
-    const result = await api.scout(site.domain);
+    const result = await api.scout(denKey);
     state.scout = result;
     applyEnergy(result.energy, result.energyUpdatedAt);
     if (result.egg) {
@@ -268,17 +272,18 @@ function scoutSite(): void {
 
 function guardSite(creature: Creature): void {
   const site = state.site;
-  if (!site) {
+  const denKey = state.denKey;
+  if (!site || !denKey) {
     return;
   }
   void withBusy(async () => {
-    const result = await api.guard(site.domain, creature.id);
+    const result = await api.guard(denKey, creature.id);
     applyEnergy(result.energy, result.energyUpdatedAt);
     state.message = result.refreshed
       ? `${SPECIES[creature.speciesId].name}'s post here is refreshed.`
       : `${SPECIES[creature.speciesId].name} is now guarding ${site.domain}.`;
     await refreshMe();
-    state.scout = await api.scout(site.domain).catch(() => state.scout);
+    state.scout = await api.scout(denKey).catch(() => state.scout);
     await updateBadge(true).catch(() => undefined);
   });
 }
@@ -490,18 +495,18 @@ function renderSiteCard(energy: number): HTMLElement {
   }
   const biome = BIOMES[site.biome];
   card.append(pixelArt(BIOME_ART[site.biome], "biome", 2));
+  // The domain shown here is local; the server only ever sees the den key.
   if (site.tier === "wilds") {
-    card.append(el("h2", { text: `${site.domain} · Deep wilds (${biome.name})` }));
     card.append(
-      el("p", {
-        text: "Wild dens open soon. Rare creatures roam the deep wilds.",
+      el("h2", {
+        text: `${site.domain} · Deep wilds (${biome.name})`,
         data: { wilds: site.biome },
       }),
     );
-    return card;
+  } else {
+    card.append(el("h2", { text: `${site.domain} · ${biome.name}` }));
   }
-  card.append(el("h2", { text: `${site.domain} · ${biome.name}` }));
-  const scout = state.scout?.domain === site.domain ? state.scout : null;
+  const scout = state.denKey !== null && state.scout?.domain === state.denKey ? state.scout : null;
   if (scout) {
     const owner = scout.ownerTribe ? TRIBES[scout.ownerTribe].name : "Unclaimed";
     const denLine = el("p", {
@@ -606,6 +611,7 @@ async function init(): Promise<void> {
   state.tabId = tab.tabId;
   state.hostname = tab.hostname;
   state.site = tab.hostname ? classifySite(tab.hostname) : null;
+  state.denKey = state.site ? await denKeyFor(state.site) : null;
   render();
   void updateBadge().catch(() => undefined);
   if (!signInConfigured) {

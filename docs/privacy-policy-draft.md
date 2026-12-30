@@ -37,10 +37,13 @@ No browsing data — no visited URLs, no page content, no history — is stored 
 
 ## The one thing that is sent
 
-When you open the side panel on a site and click an action (Scout, Guard, Challenge, or any future action on that site), the extension sends that site's domain (hostname) to our Worker API together with your request, so the server knows which site you are acting on. Nothing about the site is sent before that click, and no other page details are included.
+When you open the side panel on a site and click an action (Scout, Guard, Challenge, or any future action on that site), the extension sends that site's den key to our Worker API together with your request, so the server knows which den you are acting on. Nothing about the site is sent before that click, and no other page details are included.
+
+- **Curated popular sites** (the bundled `data/domains.json` list, about 1,000 well-known sites) are sent by their registrable domain, for example `github.com`.
+- **Every other site** is sent only as `wilds:<biome>:<hash>`, where the hash is a SHA-256 of a fixed public value (the "pepper") plus the site's registrable domain, computed on your device (ADR-0027). The server stores that key, never the domain. Honest caveat: the pepper ships inside the extension, so it is not a secret. It stops someone from looking keys up in a ready-made table of domain hashes, but anyone with the extension could hash a list of candidate domains and see whether one matches a den key. The coarse biome in the key (one of six) is visible too.
 
 - **Domain-to-biome lookup is local.** The list mapping domains to biomes ships inside the extension bundle (`data/domains.json`); the lookup happens on your device.
-- **The toolbar badge** reads a cached den-owner snapshot that the extension fetches every ~10 minutes. That request does not include the current URL or domain; the cached snapshot is matched against the current site locally. The badge therefore lags the server by design.
+- **The toolbar badge** reads a cached den-owner snapshot that the extension fetches every ~10 minutes. That request does not include the current URL or domain; the cached snapshot (den keys and owning tribes, only for dens that are currently held) is matched against the current site's den key, computed locally. The badge therefore lags the server by design.
 - **Signing in sends no browsing data.** When you click a sign-in button, the extension opens Supabase Auth (Google or GitHub) and calls our Worker API with your account token to load your profile. It sends only what is needed for sign-in and game setup: no current URL, hostname or page content. Before you click anything on a fresh install, the side panel makes no network request at all.
 - **Human verification at signup.** Turnstile runs on a small verification page served by our Worker and opened in Chrome's sign-in window; it loads Cloudflare's Turnstile widget on that web page, not inside the extension bundle, and no browsing data is passed to it.
 

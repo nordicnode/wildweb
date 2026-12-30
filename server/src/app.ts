@@ -14,7 +14,7 @@ import {
 import { Hono, type MiddlewareHandler } from "hono";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
 import { configuredExtensionId, configuredExtensionOrigin, type ServerEnv } from "./config";
-import { biomeForDomain, normalizeDomain } from "./domains";
+import { type ResolvedDen, resolveDenKey } from "./domains";
 import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
 import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
@@ -372,18 +372,27 @@ export function createApp(deps: AppDeps = {}) {
 
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+  // Scout and guard take `denKey` (ADR-0027): a listed domain or a wild key hashed on
+  // the device. `domain` is still accepted as an alias for pre-0027 clients.
+  function readDenKey(
+    body: Record<string, unknown> | null,
+  ): { ok: true; den: ResolvedDen } | { ok: false; message: string } {
+    const raw = body?.denKey ?? body?.domain;
+    if (typeof raw !== "string" || raw.trim().length === 0) {
+      return { ok: false, message: "denKey is required" };
+    }
+    const den = resolveDenKey(raw);
+    return den ? { ok: true, den } : { ok: false, message: "Unknown den key" };
+  }
+
   app.post("/scout", requireAuth, enforceRateLimit, async (c) => {
     const userId = c.get("userId") as string;
     const body = await readJsonObject(c);
-    const rawDomain = body?.domain;
-    if (typeof rawDomain !== "string" || rawDomain.trim().length === 0) {
-      return errorResponse(c, 400, "invalid_domain", "domain is required");
+    const den = readDenKey(body);
+    if (!den.ok) {
+      return errorResponse(c, 400, "invalid_domain", den.message);
     }
-    const domain = normalizeDomain(rawDomain);
-    const biome = biomeForDomain(domain);
-    if (!biome) {
-      return errorResponse(c, 400, "invalid_domain", "Unknown domain");
-    }
+    const { key: domain, biome } = den.den;
 
     const repository = resolveRepository(c.env);
     if (!repository) {
@@ -429,19 +438,15 @@ export function createApp(deps: AppDeps = {}) {
   app.post("/guard", requireAuth, enforceRateLimit, async (c) => {
     const userId = c.get("userId") as string;
     const body = await readJsonObject(c);
-    const rawDomain = body?.domain;
+    const den = readDenKey(body);
     const creatureId = body?.creatureId;
-    if (typeof rawDomain !== "string" || rawDomain.trim().length === 0) {
-      return errorResponse(c, 400, "invalid_domain", "domain is required");
+    if (!den.ok) {
+      return errorResponse(c, 400, "invalid_domain", den.message);
     }
     if (typeof creatureId !== "string" || !UUID_RE.test(creatureId)) {
       return errorResponse(c, 400, "bad_request", "creatureId must be a creature id");
     }
-    const domain = normalizeDomain(rawDomain);
-    const biome = biomeForDomain(domain);
-    if (!biome) {
-      return errorResponse(c, 400, "invalid_domain", "Unknown domain");
-    }
+    const { key: domain, biome } = den.den;
 
     const repository = resolveRepository(c.env);
     if (!repository) {

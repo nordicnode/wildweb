@@ -167,7 +167,7 @@ describe("Worker API client", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("sends scout and guard intents with only the registrable domain", async () => {
+  it("sends scout and guard intents with only the den key", async () => {
     const calls: Array<[string, RequestInit]> = [];
     const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
       calls.push([url, init]);
@@ -183,10 +183,10 @@ describe("Worker API client", () => {
 
     expect(calls[0]?.[0]).toBe("https://api.wildweb.example/scout");
     expect(calls[0]?.[1].method).toBe("POST");
-    expect(JSON.parse(String(calls[0]?.[1].body))).toEqual({ domain: "github.com" });
+    expect(JSON.parse(String(calls[0]?.[1].body))).toEqual({ denKey: "github.com" });
     expect(calls[1]?.[0]).toBe("https://api.wildweb.example/guard");
     expect(JSON.parse(String(calls[1]?.[1].body))).toEqual({
-      domain: "github.com",
+      denKey: "github.com",
       creatureId: "11111111-1111-4111-8111-111111111111",
     });
   });

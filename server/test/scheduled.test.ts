@@ -38,7 +38,7 @@ describe("scheduled handler", () => {
       {
         decayDens: async (now) => {
           seenNow.push(now);
-          return { expiredGuards: 2, densUpdated: 5, densCleared: 1 };
+          return { expiredGuards: 2, densUpdated: 5, densCleared: 1, densPruned: 3 };
         },
       },
       1_800_000_100_000,
@@ -51,6 +51,7 @@ describe("scheduled handler", () => {
       expiredGuards: 2,
       densUpdated: 5,
       densCleared: 1,
+      densPruned: 3,
     });
   });
 });
