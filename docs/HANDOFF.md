@@ -28,6 +28,19 @@ In review (check open PRs):
 
 Numbering: check `docs/DECISIONS.md` and `supabase/migrations/` before taking a number; the next free ADR is 0039 and the next free migration 0013.
 
+## Handoff snapshot (2026-12-30 14:15 PST)
+Merged to main through #29: World Pulse (clock, weather), alpha polish (Tend, onboarding, notifications, enemy-den rule), D1 types, procedural creatures (50 bases), live genomes on spawns/catches + rng seed fix, Blight + Hearts + Cleanse. Migrations 0001-0012 exist on main (0011 Blight, 0012 genome).
+
+Unfinished work, pushed as WIP branches (not reviewed, may not pass CI):
+- `wip/creature-parts-fix` (ADR-0039, no migration). Highest priority; Mikey is watching creature quality closely. Done: slicing fixes, rewritten composer (single ground line, attach-or-drop, speck cleanup), stricter fit rules + `data/creature-fit.json`, `creature-quality.ts` repair ladder (`resolveGenome`), variety (>=3 foreign slots, shape genes, code-drawn appendages, more patterns/palettes), 20 variants (`data/creature-variants.json`) with recessive inheritance. Local QA: 0 faults over 10k genomes, repair ~2.5%, near-duplicates 0.20%. To do: heads sitting on tortoise shells, one crescent-shaped creature, Giant/Tiny too subtle, Striped/Charged too faint; full typecheck/lint/test/build; write ADR-0039 + docs/ART.md; regenerate previews (preview, breeding with 3 pairs, variants, debug); PR.
+- `wip/d2-stats` (ADR-0040, migration 0014): 7 stats, genes, temperaments, levels/XP. Early stage; check what is there before continuing. Expose `grantXp(creature, source, amount)` for quests.
+- `wip/l4-quests` (ADR-0041, migration 0015): daily/weekly quests, Shells currency, streaks. Early stage.
+Migration 0013 is reserved and unused (renumber freely). Next free ADR after these: 0042; next free migration 0016.
+
+Other follow-ups: breeding endpoint (shape in ADR-0038), Blighted creature trait and purification, titans T1-T5, clans M5, battle v2 (D3+), set PRIVACY_POLICY_URL, real Firefox smoke test, deploy the closed alpha.
+
+How work was run: a coordinator dispatched parallel specialists, each with its own clone, branch, ADR number and migration number, one PR each, merged only when `ci` and `extension-e2e` were green. The brief each specialist followed is `docs/design/specialist-brief.md`.
+
 ## Next steps, in order
 1. Finish and merge the in-progress PRs above.
 2. Deploy the closed alpha per `docs/DEPLOY.md` (Mikey creates the free Supabase, Cloudflare and Edge/AMO accounts; never submit to a store without asking him).
