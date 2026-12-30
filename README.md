@@ -10,7 +10,7 @@ Plan and non-negotiable rules: [docs/PLAN.md](docs/PLAN.md). Architecture decisi
 
 | Path | What it is |
 |---|---|
-| `extension/` | Chrome MV3 extension: Vite build, side panel UI, service worker for badge, alarms and notifications |
+| `extension/` | Chrome MV3 extension: Vite build, side panel UI, full-page Hub (PixiJS world map), service worker for badge, alarms, notifications and the on-device fog of war |
 | `server/` | Cloudflare Worker API (Hono) with cron triggers |
 | `shared/` | Types, constants, energy model, seeded RNG and rules imported by both sides |
 | `supabase/` | Postgres schema migrations, RLS and PGlite migration tests |
@@ -56,7 +56,7 @@ pnpm package:extension    # production build -> dist/wildweb-extension-v<version
 1. `pnpm --filter @wildweb/extension build`
 2. Open `chrome://extensions`, turn on **Developer mode**.
 3. **Load unpacked** → select `extension/dist`.
-4. Click the Wildweb toolbar icon to open the side panel.
+4. Click the Wildweb toolbar icon to open the side panel. **Open the Hub** in the panel opens the full-page Hub with the world map.
 
 ## Environment variables and secrets
 

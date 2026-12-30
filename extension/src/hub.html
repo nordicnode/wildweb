@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Wildweb Hub</title>
+  </head>
+  <body>
+    <div class="hub" data-hub>
+      <header class="hub-header">
+        <h1>Wildweb Hub</h1>
+        <div class="hub-tabs" role="tablist" aria-label="Hub sections">
+          <button type="button" role="tab" data-tab="map" aria-selected="true">Map</button>
+          <button type="button" role="tab" data-tab="creatures" aria-selected="false">Creatures</button>
+          <button type="button" role="tab" data-tab="dex" aria-selected="false">Dex</button>
+          <button type="button" role="tab" data-tab="clan" aria-selected="false">Clan</button>
+          <button type="button" role="tab" data-tab="missions" aria-selected="false">Missions</button>
+        </div>
+      </header>
+      <main class="hub-main">
+        <section class="hub-panel map-panel" role="tabpanel" data-panel="map">
+          <div class="map-host" data-map-host data-map-state="loading"></div>
+          <div class="map-controls">
+            <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+            <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
+            <button type="button" data-zoom="reset" aria-label="Show the whole world">⤢</button>
+          </div>
+          <aside class="map-legend" data-legend>
+            <p data-map-status>Drawing the world…</p>
+            <ul class="legend-tribes" data-legend-tribes></ul>
+            <p data-explored></p>
+            <p class="map-hover" data-map-hover></p>
+          </aside>
+        </section>
+        <section class="hub-panel placeholder" role="tabpanel" data-panel="creatures" hidden>
+          <h2>Creatures</h2>
+          <p>Your creatures will live here: stats, care and where they are posted. Coming soon.</p>
+        </section>
+        <section class="hub-panel placeholder" role="tabpanel" data-panel="dex" hidden>
+          <h2>Dex</h2>
+          <p>Every species you have met across the six biomes. Coming soon.</p>
+        </section>
+        <section class="hub-panel placeholder" role="tabpanel" data-panel="clan" hidden>
+          <h2>Clan</h2>
+          <p>Your clan hall, members and vault. Coming soon.</p>
+        </section>
+        <section class="hub-panel placeholder" role="tabpanel" data-panel="missions" hidden>
+          <h2>Missions</h2>
+          <p>This week's world mission and your clan missions. Coming soon.</p>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="./hub/main.ts"></script>
+  </body>
+</html>

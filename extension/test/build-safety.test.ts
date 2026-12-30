@@ -26,6 +26,7 @@ describe("built extension output", () => {
   it("contains the side panel and service worker bundles", () => {
     const files = listFiles(distDir).map((file) => path.relative(distDir, file));
     expect(files).toContain("sidepanel.html");
+    expect(files).toContain("hub.html");
     expect(files).toContain("background.js");
     expect(files).toContain("manifest.json");
   });
@@ -71,6 +72,18 @@ describe("built extension output", () => {
         /(?:@import|url)\s*\(?\s*["']?https?:\/\//i,
       );
     }
+  });
+
+  it("bundles PixiJS locally with its eval-free path and keeps the JS under budget", () => {
+    const jsFiles = byExtension(listFiles(distDir), ".js");
+    const total = jsFiles.reduce((sum, file) => sum + statSync(file).size, 0);
+    // PixiJS is ~0.5 MB minified and only the Hub page loads it.
+    expect(total).toBeLessThan(1_200_000);
+    const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
+    // The no-eval stubs from vite.config.ts replaced Pixi's code generators.
+    expect(all).toContain("pixi.js/unsafe-eval must be loaded");
+    const background = readFileSync(path.join(distDir, "background.js"), "utf8");
+    expect(background.length).toBeLessThan(20_000);
   });
 
   it("copies the source manifest verbatim", () => {

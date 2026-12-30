@@ -2,6 +2,7 @@ import { classifySite } from "@wildweb/shared";
 import { createApiClient } from "./api";
 import { readExtensionConfig } from "./config";
 import { loadDenSnapshot, siteBadge } from "./dens";
+import { createVisitRecorder } from "./fog";
 import { createChromeKeyValueStore } from "./session";
 
 const HEARTBEAT_ALARM = "wildweb-heartbeat";
@@ -31,12 +32,18 @@ function refreshDenSnapshot(): Promise<void> {
 }
 
 const snapshotStore = createChromeKeyValueStore(chrome.storage.local);
+// Fog of war for the Hub map (ADR-0028): a visit reveals a patch around the
+// site's den spot, kept only in chrome.storage.local as a bitset of map cells.
+const recordVisit = createVisitRecorder(snapshotStore);
 
 // Sets a tab's badge from its URL, classified on the device (ADR-0024); wild sites
 // are hashed to their den key locally (ADR-0027). Only the public den snapshot is
 // ever fetched; the URL itself never leaves the browser.
 async function updateTabBadge(tabId: number, url: string | undefined): Promise<void> {
   const site = url ? classifySite(url) : null;
+  if (site) {
+    void recordVisit(site).catch(() => undefined);
+  }
   const snapshot =
     site && config.apiUrl
       ? await loadDenSnapshot({

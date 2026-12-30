@@ -11,7 +11,8 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@wildweb/shared": "workspace:*"
+    "@wildweb/shared": "workspace:*",
+    "pixi.js": "^8.24.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",

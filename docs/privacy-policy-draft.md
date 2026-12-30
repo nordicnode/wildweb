@@ -44,6 +44,7 @@ When you open the side panel on a site and click an action (Scout, Guard, Challe
 
 - **Domain-to-biome lookup is local.** The list mapping domains to biomes ships inside the extension bundle (`data/domains.json`); the lookup happens on your device.
 - **The toolbar badge** reads a cached den-owner snapshot that the extension fetches every ~10 minutes. That request does not include the current URL or domain; the cached snapshot (den keys and owning tribes, only for dens that are currently held) is matched against the current site's den key, computed locally. The badge therefore lags the server by design.
+- **The Hub map's fog of war stays on your device.** When you visit a site, the extension reveals a patch of the Hub's world map around that site's spot. Only the revealed map squares are saved, as a small fixed-size grid in `chrome.storage.local` (well under 1 KB): no addresses, domains, times or visit list. It is never sent anywhere, and uninstalling the extension deletes it.
 - **Signing in sends no browsing data.** When you click a sign-in button, the extension opens Supabase Auth (Google or GitHub) and calls our Worker API with your account token to load your profile. It sends only what is needed for sign-in and game setup: no current URL, hostname or page content. Before you click anything on a fresh install, the side panel makes no network request at all.
 - **Human verification at signup.** Turnstile runs on a small verification page served by our Worker and opened in Chrome's sign-in window; it loads Cloudflare's Turnstile widget on that web page, not inside the extension bundle, and no browsing data is passed to it.
 
@@ -56,7 +57,7 @@ The manifest requests exactly seven permissions — `activeTab`, `tabs`, `identi
 | `tabs` | See which site the current tab is on, to show its biome and den owner on the badge. Processed on your device only. |
 | `activeTab` | Read the current tab's hostname while the side panel is open, to show the current site and to identify the site you clicked an action on. Grants access only to the active tab, only after you interact with the extension. |
 | `identity` | Open Chrome's sign-in window for Supabase OAuth (Google or GitHub) and the Turnstile verification page. It does not read your Chrome profile or browsing data. |
-| `storage` | Save your game sign-in state: the short-lived access token in `chrome.storage.session` and the refresh token in `chrome.storage.local`. |
+| `storage` | Save your game sign-in state (the short-lived access token in `chrome.storage.session`, the refresh token in `chrome.storage.local`), the cached den-owner snapshot, and the Hub map's revealed squares (a fixed-size grid with no site names). |
 | `sidePanel` | Open the game in Chrome's side panel. |
 | `alarms` | Run the service worker's 15-minute heartbeat to refresh the badge and later to check server state. |
 | `notifications` | Send the welcome notification on install and, later, squad rally notifications you have opted into. |

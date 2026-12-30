@@ -15,7 +15,7 @@ const ALLOWED_PERMISSIONS = [
   "notifications",
 ];
 
-test("unpacked extension loads, serves the side panel and makes no network requests", async () => {
+test("unpacked extension loads, serves the side panel and Hub, and makes no network requests", async () => {
   const userDataDir = mkdtempSync(path.join(tmpdir(), "wildweb-e2e-"));
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: "chromium",
@@ -58,6 +58,31 @@ test("unpacked extension loads, serves the side panel and makes no network reque
       )
       .toBe(true);
 
+    // Fog of war (ADR-0028): visiting a site reveals map cells, recorded on the
+    // device by the service worker. The site is served locally by a route, so
+    // nothing reaches the network.
+    await context.route("https://github.com/**", (route) =>
+      route.fulfill({ status: 200, contentType: "text/html", body: "<title>local</title>" }),
+    );
+    const visit = await context.newPage();
+    await visit.goto("https://github.com/nordicnode");
+    await expect
+      .poll(() =>
+        serviceWorker.evaluate(async () => {
+          const stored = (await chrome.storage.local.get("wildweb.fog"))["wildweb.fog"] as
+            | { cells?: string }
+            | undefined;
+          return stored?.cells ? atob(stored.cells).replace(/\0/g, "").length : 0;
+        }),
+      )
+      .toBeGreaterThan(0);
+    const fogRecord = await serviceWorker.evaluate(
+      async () => (await chrome.storage.local.get("wildweb.fog"))["wildweb.fog"],
+    );
+    expect(JSON.stringify(fogRecord)).not.toContain("github");
+    await visit.close();
+    await context.unroute("https://github.com/**");
+
     const extensionId = new URL(serviceWorker.url()).host;
     const networkRequests: string[] = [];
     context.on("request", (request) => networkRequests.push(request.url()));
@@ -85,7 +110,73 @@ test("unpacked extension loads, serves the side panel and makes no network reque
     await expect(page.locator("[data-state='signed-out']")).toBeVisible();
     await expect(page.locator("[data-signin='google']")).toBeVisible();
 
-    expect(consoleErrors).toEqual([]);
+    // The Hub opens from the side panel in a new tab and draws the map with
+    // PixiJS under the extension CSP, which blocks eval.
+    const [hub] = await Promise.all([
+      context.waitForEvent("page"),
+      page.locator("[data-open-hub]").click(),
+    ]);
+    hub.on("console", (message) => {
+      if (message.type() === "error") {
+        consoleErrors.push(`hub: ${message.text()}`);
+      }
+    });
+    hub.on("pageerror", (error) => consoleErrors.push(`hub: ${error.message}`));
+    await hub.waitForLoadState();
+    expect(hub.url()).toBe(`chrome-extension://${extensionId}/hub.html`);
+    // The extension CSP is enforced on the Hub and forbids eval, so the map
+    // below proves PixiJS runs without it. DevTools evaluation is exempt from
+    // CSP, so probe with an inline script, which the same script-src blocks.
+    const violation = await hub.evaluate(
+      () =>
+        new Promise<{ directive: string; policy: string; ran: boolean }>((resolve) => {
+          document.addEventListener("securitypolicyviolation", (event) =>
+            resolve({
+              directive: event.effectiveDirective,
+              policy: event.originalPolicy,
+              ran: document.body.dataset.inlineRan === "yes",
+            }),
+          );
+          const probe = document.createElement("script");
+          probe.textContent = "document.body.dataset.inlineRan = 'yes';";
+          document.head.append(probe);
+          setTimeout(
+            () =>
+              resolve({
+                directive: "",
+                policy: "",
+                ran: document.body.dataset.inlineRan === "yes",
+              }),
+            2000,
+          );
+        }),
+    );
+    expect(violation.ran).toBe(false);
+    expect(violation.directive).toMatch(/^script-src/);
+    expect(violation.policy).toContain("script-src 'self'");
+    expect(violation.policy).not.toMatch(/(^|\s)'unsafe-eval'/);
+    await expect(hub.locator("[data-map-host]")).toHaveAttribute("data-map-state", "ready", {
+      timeout: 20_000,
+    });
+    await expect(hub.locator("[data-map-host] canvas")).toBeVisible();
+    await expect(hub.locator("[data-explored]")).not.toContainText("Explored: 0%");
+    await expect(hub.locator("[data-map-host]")).toHaveAttribute("data-map-detail", "world");
+    for (let i = 0; i < 3; i++) {
+      await hub.locator("[data-zoom='in']").click();
+    }
+    await expect(hub.locator("[data-map-host]")).toHaveAttribute("data-map-detail", "close");
+    await hub.locator("[data-zoom='reset']").click();
+    await expect(hub.locator("[data-map-host]")).toHaveAttribute("data-map-detail", "world");
+    await hub.locator("[data-tab='dex']").click();
+    await expect(hub.locator("[data-panel='dex']")).toBeVisible();
+    await expect(hub.locator("[data-panel='map']")).toBeHidden();
+    await hub.locator("[data-tab='map']").click();
+    await expect(hub.locator("[data-panel='map']")).toBeVisible();
+
+    // Only the CSP probe above may log an error.
+    expect(
+      consoleErrors.filter((error) => !error.includes("Executing inline script violates")),
+    ).toEqual([]);
     const remoteRequests = networkRequests.filter((url) => /^(https?|wss?):/i.test(url));
     expect(remoteRequests).toEqual([]);
   } finally {
