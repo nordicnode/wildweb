@@ -7,6 +7,7 @@ import { chromium, expect, test } from "@playwright/test";
 const extensionPath = fileURLToPath(new URL("../dist", import.meta.url));
 const ALLOWED_PERMISSIONS = [
   "activeTab",
+  "tabs",
   "identity",
   "storage",
   "sidePanel",
