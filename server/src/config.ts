@@ -4,6 +4,12 @@ export interface ServerEnv {
    * "chrome-extension://<edge-store-id>,chrome-extension://<chrome-tester-id>" (ADR-0026).
    */
   EXTENSION_ORIGIN?: string;
+  /**
+   * Firefox add-on ids (Gecko ids), comma-separated, e.g. "wildweb@nordicnode" (ADR-0032).
+   * Setting it lets Firefox's per-install moz-extension:// origins through CORS and lets
+   * the Turnstile bridge redirect to https://<sha1(id)>.extensions.allizom.org/.
+   */
+  FIREFOX_EXTENSION_ID?: string;
   SUPABASE_URL?: string;
   SUPABASE_JWT_SECRET?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
@@ -60,4 +66,65 @@ export function configuredExtensionOrigin(env: ServerEnv): string | null {
 /** First configured extension id, or null. */
 export function configuredExtensionId(env: ServerEnv): string | null {
   return configuredExtensionIds(env)[0] ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Firefox (ADR-0032)
+// ---------------------------------------------------------------------------
+
+const GECKO_EMAIL_ID = /^[a-zA-Z0-9-._]*@[a-zA-Z0-9-._]+$/;
+const GECKO_GUID_ID =
+  /^\{[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}$/;
+
+/**
+ * Firefox gives every installation a random internal UUID as its extension origin
+ * (moz-extension://<uuid>), so no fixed origin can be allow-listed. Only extensions
+ * can have this scheme; web pages cannot.
+ */
+const MOZ_EXTENSION_ORIGIN =
+  /^moz-extension:\/\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Valid Gecko add-on ids from FIREFOX_EXTENSION_ID; invalid entries are ignored. */
+export function configuredFirefoxExtensionIds(env: ServerEnv): string[] {
+  const ids: string[] = [];
+  for (const part of (env.FIREFOX_EXTENSION_ID ?? "").split(",")) {
+    const id = part.trim();
+    if (id.length === 0 || id.length > 80) {
+      continue;
+    }
+    if ((GECKO_EMAIL_ID.test(id) || GECKO_GUID_ID.test(id)) && !ids.includes(id)) {
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Host of Firefox's identity.getRedirectURL() for an add-on id:
+ * <sha1 hex of the id>.extensions.allizom.org (Firefox ext-identity.js).
+ */
+export async function firefoxRedirectHost(extensionId: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(extensionId));
+  const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0"));
+  return `${hex.join("")}.extensions.allizom.org`;
+}
+
+/** Redirect hosts for every configured Firefox add-on id. */
+export function configuredFirefoxRedirectHosts(env: ServerEnv): Promise<string[]> {
+  return Promise.all(configuredFirefoxExtensionIds(env).map(firefoxRedirectHost));
+}
+
+export function isFirefoxExtensionOrigin(origin: string): boolean {
+  return MOZ_EXTENSION_ORIGIN.test(origin);
+}
+
+/**
+ * Whether CORS may answer this Origin: a listed Chrome/Edge origin, or, when a
+ * Firefox add-on id is configured, any moz-extension:// origin (fail closed otherwise).
+ */
+export function isAllowedExtensionOrigin(env: ServerEnv, origin: string): boolean {
+  if (configuredExtensionOrigins(env).includes(origin)) {
+    return true;
+  }
+  return configuredFirefoxExtensionIds(env).length > 0 && isFirefoxExtensionOrigin(origin);
 }

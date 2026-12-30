@@ -35,7 +35,7 @@ export function chromeLaunchWebAuthFlow(options: {
     chrome.identity.launchWebAuthFlow(options, (redirectUrl) => {
       const error = chrome.runtime.lastError;
       if (error) {
-        reject(new AuthError(error.message ?? "Chrome sign-in window failed"));
+        reject(new AuthError(error.message ?? "The browser sign-in window failed"));
         return;
       }
       resolve(redirectUrl);

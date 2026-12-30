@@ -1,13 +1,14 @@
 # Wildweb closed alpha: tester guide
 
-Thanks for testing Wildweb. It is a game that lives in your browser's side panel: every website belongs to a biome, and you and your tribe hold dens on sites with your creatures. This is an early alpha, so expect rough edges and resets.
+Thanks for testing Wildweb. It is a game that lives in your browser's side panel (the sidebar, in Firefox): every website belongs to a biome, and you and your tribe hold dens on sites with your creatures. This is an early alpha, so expect rough edges and resets.
 
 ## Which browser?
 
 - **Microsoft Edge**: install from the Edge Add-ons link Mikey sends you (once it is approved). It updates by itself.
 - **Google Chrome**: follow the steps below. Chrome testers install the zip by hand until Wildweb is on the Chrome Web Store (planned for March 2027).
+- **Firefox** (desktop, version 140 or newer): install the signed `.xpi` Mikey sends you, or, before that is ready, load the zip temporarily as described in [Install in Firefox](#install-in-firefox).
 
-Use a normal window. Wildweb does not run in Incognito or InPrivate windows.
+Use a normal window. Wildweb does not run in Incognito, InPrivate or Private Browsing windows.
 
 ## Install in Chrome (Load unpacked)
 
@@ -33,6 +34,20 @@ When you get a new zip, unzip it **over the same folder** (replace the old files
 
 On `chrome://extensions`, click **Remove** on the Wildweb card, then delete the folder.
 
+## Install in Firefox
+
+**Signed `.xpi` (preferred).** Open the `wildweb-...xpi` file Mikey sends you in Firefox (drag it onto a Firefox window, or open the download), then click **Add**. Firefox lists what Wildweb needs and the data it sends (your account sign-in, your email address held by the sign-in service, and the site you act on). It stays installed and keeps your progress.
+
+**Temporary install (before the signed file exists).** You will get a file named like `wildweb-extension-v0.1.0-firefox.zip`.
+
+1. Unzip it into a folder you will keep (the folder must directly contain `manifest.json`).
+2. Open a new tab and go to `about:debugging#/runtime/this-firefox`.
+3. Click **Load Temporary Add-on…** and select the `manifest.json` file inside that folder.
+4. Wildweb's sidebar opens by itself. Later, click the Wildweb button in the toolbar to show or hide it (if it is hidden, open the puzzle-piece **Extensions** menu and pin Wildweb).
+5. Click **Sign in with GitHub** or **Sign in with Google**.
+
+A temporary add-on is removed when Firefox restarts; load it again the same way (your game progress is on the server). To update, unzip the new version over the same folder and click **Reload** on the Wildweb card in `about:debugging`. For console errors, click **Inspect** on that card.
+
 ## What Wildweb can see
 
 Wildweb looks at the address of the tab you are on to work out its biome and badge, on your computer only. It never reads page content or your history. The only thing it sends is the site you act on, when you press an action button such as Scout. The full privacy policy is linked from the store listing.
@@ -44,7 +59,7 @@ Send bug reports to Mikey the way he asked you to (the alpha chat or email). A g
 1. **What you did**, step by step.
 2. **What you expected** and **what happened instead**.
 3. **When** it happened (date and time with your time zone).
-4. **Your version and browser**: on `chrome://extensions` (or `edge://extensions`) the Wildweb card shows the version; your browser version is under **Help** → **About**.
+4. **Your version and browser**: on `chrome://extensions` (or `edge://extensions`, or `about:addons` in Firefox) the Wildweb card shows the version; your browser version is under **Help** → **About**.
 5. **A screenshot** of the side panel if something looks wrong.
 6. **Console errors**, if you are comfortable: right-click inside the side panel → **Inspect** → **Console** tab, and copy any red lines. For the background part, click **service worker** on the Wildweb card in `chrome://extensions` and copy red lines from its Console.
 

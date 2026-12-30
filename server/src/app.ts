@@ -13,7 +13,12 @@ import {
 } from "@wildweb/shared";
 import { Hono, type MiddlewareHandler } from "hono";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
-import { configuredExtensionIds, configuredExtensionOrigins, type ServerEnv } from "./config";
+import {
+  configuredExtensionIds,
+  configuredFirefoxRedirectHosts,
+  isAllowedExtensionOrigin,
+  type ServerEnv,
+} from "./config";
 import { type ResolvedDen, resolveDenKey } from "./domains";
 import { registerEncounterRoutes } from "./encounters";
 import { errorResponse } from "./errors";
@@ -194,7 +199,7 @@ export function createApp(deps: AppDeps = {}) {
       return;
     }
     c.header("Vary", "Origin");
-    if (configuredExtensionOrigins(c.env).includes(origin)) {
+    if (isAllowedExtensionOrigin(c.env, origin)) {
       c.header("Access-Control-Allow-Origin", origin);
       c.header("Access-Control-Allow-Methods", ALLOWED_METHODS);
       c.header("Access-Control-Allow-Headers", ALLOWED_HEADERS);
@@ -249,9 +254,10 @@ export function createApp(deps: AppDeps = {}) {
 
   app.get("/health", (c) => c.json({ ok: true, version: GAME_VERSION }));
 
-  app.get("/turnstile", (c) => {
+  app.get("/turnstile", async (c) => {
     const redirectUri = c.req.query("redirect_uri");
-    if (!isAllowedTurnstileRedirect(redirectUri, configuredExtensionIds(c.env))) {
+    const firefoxHosts = await configuredFirefoxRedirectHosts(c.env);
+    if (!isAllowedTurnstileRedirect(redirectUri, configuredExtensionIds(c.env), firefoxHosts)) {
       return errorResponse(c, 400, "bad_request", "Invalid redirect_uri");
     }
     // The Worker's configured site key always wins; a query value must match it.

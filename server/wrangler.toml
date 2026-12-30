@@ -28,4 +28,6 @@ crons = [
 # TURNSTILE_SECRET_KEY         — Cloudflare Turnstile siteverify secret
 # TURNSTILE_SITE_KEY           — site key for the GET /turnstile bridge page (wins over the ?sitekey query)
 # EXTENSION_ORIGIN (var)       — comma-separated chrome-extension://<id> list; also pins Turnstile redirects to <id>.chromiumapp.org
+# FIREFOX_EXTENSION_ID         — Firefox add-on id(s), e.g. wildweb@nordicnode: allows moz-extension:// CORS and the
+#                                <sha1(id)>.extensions.allizom.org Turnstile redirect (ADR-0032); unset refuses Firefox
 # GAME_SEED                    — server seed for deterministic starter rolls

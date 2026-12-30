@@ -1,6 +1,6 @@
 # Wildweb privacy policy (draft, v0.1)
 
-Status: draft for the v0.1 store submissions (Microsoft Edge Add-ons now, Chrome Web Store later; ADR-0026). This describes what the extension and server actually do in the code on `main`; update it in the same PR as any change to data collection, permissions or endpoints.
+Status: draft for the v0.1 store submissions (Microsoft Edge Add-ons and Firefox Add-ons now, Chrome Web Store later; ADR-0026, ADR-0032). This describes what the extension and server actually do in the code on `main`; update it in the same PR as any change to data collection, permissions or endpoints.
 
 Plain-English summary: Wildweb does not collect your browsing history, page content, or the sites you visit in the background. The only thing that can leave your device is the domain of the current site, and only when you click a button in the side panel to act on that site.
 
@@ -64,6 +64,10 @@ The manifest requests exactly seven permissions — `activeTab`, `tabs`, `identi
 | `notifications` | Send the welcome notification on install and, later, squad rally notifications you have opted into. |
 
 There is no `<all_urls>`, no `host_permissions`, and no content scripts in v0.1.
+
+### Firefox
+
+The Firefox version (ADR-0032) runs the same code with the same permissions except `sidePanel`, which Firefox does not have: the game opens in Firefox's sidebar instead, which needs no permission. It does not run in private windows. Firefox shows the data the add-on transmits at install time, from the manifest's data collection declaration: **authentication information** (your game account sign-in), **personally identifying information** (the account email address Supabase Auth stores) and **browsing activity** (the den key of a site you press an action on, as described in "The one thing that is sent"). All three are required to play; nothing else is collected. In Firefox, sign-in and the Turnstile check open in Firefox's sign-in window, at an `extensions.allizom.org` address Firefox reserves for the add-on.
 
 ## No remote code
 
