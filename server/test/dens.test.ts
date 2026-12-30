@@ -124,6 +124,11 @@ describe("POST /scout", () => {
       "invalid_domain",
     );
 
+    // Dens are keyed by registrable domain: subdomains are resolved on the
+    // client, so the server only accepts exact keys from data/domains.json.
+    const subdomain = await ctx.postJson("/scout", { domain: "m.youtube.com" });
+    expect(subdomain.status).toBe(400);
+
     const res = await ctx.postJson("/scout", { domain: "YouTube.com" });
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
