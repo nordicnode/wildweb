@@ -1,0 +1,58 @@
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { PGlite } from "@electric-sql/pglite";
+
+const migrationsDir = fileURLToPath(new URL("../migrations/", import.meta.url));
+
+export async function applyMigrations(db: PGlite): Promise<string[]> {
+  const files = (await readdir(migrationsDir)).filter((f) => f.endsWith(".sql")).sort();
+  if (files.length === 0) {
+    throw new Error(`no migrations found in ${migrationsDir}`);
+  }
+  for (const file of files) {
+    const sql = await readFile(join(migrationsDir, file), "utf8");
+    await db.exec(sql);
+  }
+  return files;
+}
+
+/** A fresh in-process Postgres with the Supabase auth stubs the migration expects. */
+export async function createTestDb(): Promise<PGlite> {
+  const db = new PGlite();
+  await db.exec(`
+    create role anon nologin;
+    create role authenticated nologin;
+    create role service_role nologin bypassrls;
+    create schema auth;
+    create table auth.users (id uuid primary key);
+  `);
+  // Supabase ships with default privileges that grant all on new public
+  // tables to anon/authenticated; mirror that so the migration's revokes are
+  // what actually close direct client access.
+  await db.exec(`
+    grant usage on schema public to anon, authenticated, service_role;
+    alter default privileges in schema public
+      grant all on tables to anon, authenticated, service_role;
+    alter default privileges in schema public
+      grant all on sequences to anon, authenticated, service_role;
+    alter default privileges in schema public
+      grant all on functions to anon, authenticated, service_role;
+  `);
+  await applyMigrations(db);
+  return db;
+}
+
+export async function createUser(db: PGlite, id: string): Promise<void> {
+  await db.query("insert into auth.users (id) values ($1)", [id]);
+}
+
+export async function createProfile(db: PGlite, id: string, displayName = "Tester"): Promise<void> {
+  await createUser(db, id);
+  await db.query("insert into public.profiles (id, display_name) values ($1, $2)", [
+    id,
+    displayName,
+  ]);
+}
+
+export const STATS = JSON.stringify({ vigor: 3, bite: 2, guard: 2, wits: 1 });
