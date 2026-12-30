@@ -1,6 +1,7 @@
 export const GAME_VERSION = "0.1.0";
 
 export * from "./constants";
+export * from "./domains";
 export * from "./energy";
 export * from "./rng";
 export * from "./species";

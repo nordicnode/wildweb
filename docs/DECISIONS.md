@@ -18,6 +18,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0012 — Supabase RLS: no client policies, service-role only
 - ADR-0013 — Schema migration tests run on in-process PGlite
 - ADR-0014 — Per-account fixed-window rate limiting in Workers KV
+- ADR-0018 — Bundled domain-to-biome map and longest-match local lookup (M2-1)
 
 ADR-0015 is reserved by an in-flight extension PR; ADR-0016 and above are reserved for in-flight work and are added by the PRs that own them.
 
@@ -131,5 +132,18 @@ Decision:
 - Tribe pick response includes `nudge: { smallestTribe, counts }` computed from profile counts after the pick. Signup display name comes from JWT `user_metadata`/top-level `name`, `full_name` or `user_name`, whitespace-collapsed and capped at 40 chars, else `Trainer`.
 
 Consequences: the same user/seed always hatches the same starter, and changing the roll order, seed format or bonus value is a rule change; the bonus is visible in the profile record and can be rebalanced without touching schema or endpoints.
+
+Status: Proposed.
+
+## ADR-0018 — Bundled domain-to-biome map and longest-match local lookup (M2-1)
+
+Context: ADR-0007 requires the domain-to-biome lookup to run locally from a bundled list, with no browsing data leaving the device. M2-1 needs the ~1,000-domain map and the normalisation rules that later scout/guard actions will reuse.
+
+Decision:
+- `data/domains.json` is a plain JSON object mapping each lowercase registrable domain (no `www.`, no subdomains) to exactly one existing biome id from `shared/` (`swamp`, `bazaar`, `caverns`, `reef`, `jungle`, `highlands`). Adult, gambling, banking/finance, health-record, pharmacy, dating and fitness-tracking sites are excluded; a test blocklist guards the known offenders.
+- `lookupBiome(urlOrHostname, domains = DOMAIN_BIOMES)` in `shared/src/domains.ts` is pure and makes no network calls. It accepts a full URL, a protocol-relative URL or a bare hostname, lowercases it, strips ports/userinfo/trailing dots, and rejects non-http(s) schemes, IP addresses (v4 and bracketed v6), single-label hosts and `*.localhost`. The optional second argument (record or `Map`) exists for tests and future callers; the default is the bundled JSON, re-exported as `DOMAIN_BIOMES`.
+- Matching tries hostname suffixes longest-first down to two labels and returns the first map hit. Because every key is registrable and a test proves no key is a parent of another key, the first hit is the registrable domain, which handles `www.`, arbitrary subdomains and two-part TLDs (`bbc.co.uk`, `rakuten.co.jp`, `woolworths.com.au`, `cambridge.ac.uk`) without shipping a full public-suffix list. Suffix-spoof hosts such as `bbc.co.uk.evil-example.com` resolve against `evil-example.com`, never the spoofed brand.
+
+Consequences: lookup stays correct for subdomains of listed sites and safely returns `null` ("untamed wilds") for everything unlisted; adding a public-suffix domain or a subdomain key would break the registrable-domain tests deliberately. Borderline placements (e.g. TikTok in `jungle` as video, Stripe in `caverns` as a developer API) are single-biome judgement calls Mikey can rebalance in the JSON alone.
 
 Status: Proposed.
