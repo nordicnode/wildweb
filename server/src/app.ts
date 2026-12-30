@@ -1,12 +1,14 @@
 import {
   ACTION_COSTS,
   BIOMES,
+  CREATURE_STATS,
   createRng,
   GAME_VERSION,
   koStateAt,
   rollStarter,
   SCOUT_EGG,
   SMALLEST_TRIBE_BONUS,
+  STAT7_KEYS,
   starterSeed,
   TRIBE_IDS,
   TRIBES,
@@ -26,6 +28,7 @@ import { type ResolvedDen, resolveDenKey } from "./domains";
 import { registerEncounterRoutes } from "./encounters";
 import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
+import { grantXpSafely } from "./progress";
 import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
 import type { GameRepository, TribeCounts } from "./repository";
 import { createSupabaseRepository } from "./supabase-repository";
@@ -395,6 +398,11 @@ export function createApp(deps: AppDeps = {}) {
 
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+  // XP/TP for play that already succeeded (ADR-0040). Best effort: a failed
+  // award is logged and never fails or undoes the action itself.
+  const logAwardFailure = (userId: string) => () =>
+    logger.error("award_progress_failed", { userId });
+
   // Scout and guard take `denKey` (ADR-0027): a listed domain or a wild key hashed on
   // the device. `domain` is still accepted as an alias for pre-0027 clients.
   function readDenKey(
@@ -441,6 +449,14 @@ export function createApp(deps: AppDeps = {}) {
     if (result.outcome === "insufficient_energy") {
       return errorResponse(c, 409, "insufficient_energy", "Not enough energy");
     }
+    await grantXpSafely(
+      repository,
+      userId,
+      { partner: true },
+      "scout",
+      undefined,
+      logAwardFailure(userId),
+    );
     return c.json({
       domain: result.den.domain,
       biome: result.den.biome,
@@ -516,6 +532,14 @@ export function createApp(deps: AppDeps = {}) {
     if (result.outcome !== "guarded" && result.outcome !== "refreshed") {
       return errorResponse(c, 500, "internal_error", "Internal server error");
     }
+    await grantXpSafely(
+      repository,
+      userId,
+      result.guard.creatureId,
+      result.outcome === "guarded" ? "guardPosted" : "guardRefreshed",
+      undefined,
+      logAwardFailure(userId),
+    );
     return c.json({
       domain: result.den.domain,
       biome: result.den.biome,
@@ -531,6 +555,53 @@ export function createApp(deps: AppDeps = {}) {
       energy: result.energy,
       energyUpdatedAt: result.energyUpdatedAt,
     });
+  });
+
+  // Spend training points on one stat (creature depth D2, ADR-0040).
+  app.post("/creatures/train", requireAuth, enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const body = await readJsonObject(c);
+    const creatureId = body?.creatureId;
+    if (typeof creatureId !== "string" || !UUID_RE.test(creatureId)) {
+      return errorResponse(c, 400, "bad_request", "creatureId must be a creature id");
+    }
+    const stat = body?.stat;
+    const points = body?.points ?? 1;
+    if (typeof stat !== "string" || !(STAT7_KEYS as readonly string[]).includes(stat)) {
+      return errorResponse(c, 400, "invalid_stat", "stat must be one of the seven stats");
+    }
+    if (
+      typeof points !== "number" ||
+      !Number.isInteger(points) ||
+      points < 1 ||
+      points > CREATURE_STATS.tpPerStat
+    ) {
+      return errorResponse(c, 400, "bad_request", "points must be a whole number 1-40");
+    }
+    const repository = resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const result = await repository.trainCreature({
+      userId,
+      creatureId: creatureId.toLowerCase(),
+      stat,
+      points,
+    });
+    switch (result.outcome) {
+      case "trained":
+        return c.json({ creature: result.creature });
+      case "creature_not_found":
+        return errorResponse(c, 404, "creature_not_found", "Creature not found");
+      case "no_points":
+        return errorResponse(c, 409, "no_training_points", "Not enough training points");
+      case "stat_cap":
+        return errorResponse(c, 409, "training_stat_cap", "That stat is fully trained (40)");
+      case "total_cap":
+        return errorResponse(c, 409, "training_total_cap", "All 120 training points are assigned");
+      default:
+        return errorResponse(c, 400, "bad_request", "Invalid training request");
+    }
   });
 
   app.get("/dens/snapshot", async (c) => {

@@ -1,12 +1,18 @@
 import {
   ACTION_COSTS,
   type BattleInput,
+  bridgeBattleStats,
   CHALLENGE,
   type Combatant,
   isValidRequestId,
   KO_RECOVERY_MS,
   koUntilFrom,
+  type ProgressAward,
   postStrengthAt,
+  progressAward,
+  readProgress,
+  STATS_BRIDGE,
+  type StatBlock,
   simulateBattle,
   toBattleLog,
   toStoredBattleInput,
@@ -16,8 +22,10 @@ import type { AppEnv } from "./app";
 import { resolveDenKey } from "./domains";
 import { errorResponse } from "./errors";
 import type { Logger } from "./logging";
+import { awardSafely } from "./progress";
 import type {
   BattleRecord,
+  ChallengeAttacker,
   ChallengeRefusal,
   ChallengeRules,
   DenRecord,
@@ -55,6 +63,36 @@ export function randomBattleSeed(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * v1 battle stats for a combatant (ADR-0040): the shared D2 bridge from its
+ * genes, temperament, training and level; the stored 4-stat row only when the
+ * row has no D2 fields (impossible after migration 0014) or an unknown species.
+ */
+export function combatantStats(c: ChallengeAttacker): StatBlock {
+  if (!c.progress) {
+    return c.stats;
+  }
+  return bridgeBattleStats(c.speciesId, readProgress(c.progress)) ?? c.stats;
+}
+
+/**
+ * XP/TP for everyone who fought (ADR-0040): the winning side gets battleWin,
+ * the losing side battleLoss (60%), each with 1 TP. Defenders are other
+ * players' creatures, awarded by id.
+ */
+export function battleAwards(
+  attackers: readonly ChallengeAttacker[],
+  defenders: readonly ChallengeAttacker[],
+  winner: "attacker" | "defender",
+): ProgressAward[] {
+  const award = (c: ChallengeAttacker, won: boolean) =>
+    progressAward({ creatureId: c.creatureId }, won ? "battleWin" : "battleLoss");
+  return [
+    ...attackers.map((a) => award(a, winner === "attacker")),
+    ...defenders.map((d) => award(d, winner === "defender")),
+  ];
 }
 
 export const CHALLENGE_RULES: ChallengeRules = {
@@ -198,12 +236,12 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
       const attackers: Combatant[] = prepared.attackers.map((a) => ({
         creatureId: a.creatureId,
         speciesId: a.speciesId,
-        stats: a.stats,
+        stats: combatantStats(a),
       }));
       const defenders: Combatant[] = prepared.defenders.map((d) => ({
         creatureId: d.creatureId,
         speciesId: d.speciesId,
-        stats: d.stats,
+        stats: combatantStats(d),
         postStrength: postStrengthAt(Date.parse(d.postedAt), nowMs),
       }));
       const seed = (ctx.battleSeed ?? randomBattleSeed)();
@@ -220,7 +258,7 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
         winner: result.winner,
         knockedOut: result.knockedOut,
         seed,
-        input: toStoredBattleInput(input),
+        input: { ...toStoredBattleInput(input), bridge: STATS_BRIDGE.version },
         cost: ACTION_COSTS.challenge,
         koUntil: koUntilFrom(nowMs),
       });
@@ -228,6 +266,13 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
         continue;
       }
       if (applied.outcome === "resolved") {
+        // Best effort: a failed award never undoes or fails the battle.
+        await awardSafely(
+          repository,
+          userId,
+          battleAwards(prepared.attackers, prepared.defenders, result.winner),
+          () => ctx.logger.error("award_progress_failed", { requestId: c.get("requestId") }),
+        );
         return c.json({
           ...battleBody(applied.battle, {
             den: applied.den,

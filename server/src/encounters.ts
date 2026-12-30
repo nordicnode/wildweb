@@ -4,17 +4,21 @@ import {
   catchSeed,
   claimableSlot,
   ENCOUNTER,
+  encodeGenes,
   isCreatureSpeciesId,
   rollCatch,
   rollCaughtStats,
   rollWorldSpawn,
   slotStartMs,
   validateGenome,
+  wildGenomeSeed,
+  wildTraining,
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { resolveDenKey } from "./domains";
 import { errorResponse } from "./errors";
+import { grantXpSafely } from "./progress";
 import type { GameRepository } from "./repository";
 import type { PulseSource } from "./world";
 
@@ -97,6 +101,9 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     }
 
     const seed = catchSeed(ctx.resolveGameSeed(c.env), userId, den.key, slot);
+    // Genes, temperament and level come from the same seed as the genome
+    // (ADR-0040), so everyone who meets this animal meets the same one.
+    const training = wildTraining(wildGenomeSeed(pulse.seed, den.key, spawn.slot), spawn.rarity);
     const result = await repository.attemptCatch({
       userId,
       denKey: den.key,
@@ -106,6 +113,11 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
       genome: spawn.genome,
       caught: rollCatch(seed, spawn.rarity, spawn.blighted ? BLIGHT.catchChanceFactor : 1),
       stats: rollCaughtStats(seed, spawn.speciesId),
+      training: {
+        genes: encodeGenes(training.genes),
+        temperament: training.temperament,
+        xp: training.xp,
+      },
       cost: ENCOUNTER.catchCost,
       now: nowMs,
       dailyCap: ENCOUNTER.dailyAttemptCap,
@@ -124,6 +136,15 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
       case "insufficient_energy":
         return errorResponse(c, 409, "insufficient_energy", "Not enough energy");
       default:
+        // The partner earns XP for every attempt (ADR-0040); best effort.
+        await grantXpSafely(
+          repository,
+          userId,
+          { partner: true },
+          result.outcome === "caught" ? "catchCaught" : "catchEscaped",
+          undefined,
+          () => console.error(JSON.stringify({ level: "error", event: "award_progress_failed" })),
+        );
         return c.json({
           outcome: result.outcome,
           speciesId: spawn.speciesId,

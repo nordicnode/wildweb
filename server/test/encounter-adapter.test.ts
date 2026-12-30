@@ -69,6 +69,7 @@ describe("Supabase repository: encounters", () => {
       p_daily_cap: 30,
       p_roster_cap: 200,
       p_genome: null,
+      p_training: null,
     });
     expect(result).toMatchObject({
       outcome: "caught",

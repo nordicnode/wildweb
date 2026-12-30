@@ -2,13 +2,20 @@ import {
   type BiomeId,
   BLIGHT_WEEK_HOURS,
   blightedCount,
+  CREATURE_STATS,
+  type CreatureProgressFields,
   type CreatureSpeciesId,
   cellBiome,
+  checkTraining,
   decodeBlightGrid,
   denStrengthAt,
   encodeBlightGrid,
   isGuardExpired,
+  levelForXp,
   MAX_POSTED_CREATURES,
+  normaliseTraining,
+  type ProgressAward,
+  type ProgressUpdate,
   placeHearts,
   SCOUT_EGG,
   type StatBlock,
@@ -17,6 +24,7 @@ import {
   TRIBE_IDS,
   TRIBES,
   type TribeId,
+  trainingTotal,
   type WorldPulse,
   weatherBlock,
   worldHour,
@@ -52,11 +60,33 @@ import type {
   ProfileRecord,
   ScoutDenInput,
   ScoutDenResult,
+  TrainCreatureInput,
+  TrainCreatureResult,
   TribeCounts,
 } from "../src/repository";
+
+/** The D2 fields of a creature record, as challenge_prepare's extra read returns them. */
+export function progressOf(c: CreatureRecord): CreatureProgressFields | undefined {
+  return c.genes === undefined
+    ? undefined
+    : {
+        genes: c.genes,
+        temperament: c.temperament ?? null,
+        xp: c.xp ?? 0,
+        tp: c.tp ?? {},
+        tpUnspent: c.tpUnspent ?? 0,
+        size: typeof c.genome?.size === "number" ? c.genome.size : null,
+      };
+}
+
 import type { TendCreatureInput, TendCreatureResult } from "../src/tend";
 
 export const TEST_EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+
+function withProgress(c: CreatureRecord): { progress?: CreatureProgressFields } {
+  const progress = progressOf(c);
+  return progress ? { progress } : {};
+}
 
 export class MemoryGameRepository implements GameRepository {
   readonly profiles = new Map<string, ProfileRecord>();
@@ -698,6 +728,59 @@ export class MemoryGameRepository implements GameRepository {
     };
   }
 
+  /** Every award_progress call, in order (tests read it). */
+  readonly awards: Array<{ userId: string; awards: ProgressAward[] }> = [];
+  /** Test hook: make award_progress fail. */
+  failAwards = false;
+
+  /** Mirrors award_progress (0014): partner = the player's first creature; same clamps. */
+  async awardProgress(userId: string, awards: readonly ProgressAward[]): Promise<ProgressUpdate[]> {
+    if (this.failAwards) {
+      throw new Error("award_progress failed");
+    }
+    this.awards.push({ userId, awards: awards.map((a) => structuredClone(a)) });
+    const updates: ProgressUpdate[] = [];
+    for (const award of awards) {
+      const target =
+        "partner" in award.target
+          ? // The memory store has no starter flag: the first creature is the starter.
+            (this.creatures.find((c) => c.ownerId === userId) ?? null)
+          : (this.creatureById(award.target.creatureId) ?? null);
+      if (!target) continue;
+      const tp = normaliseTraining(target.tp);
+      target.xp = Math.min(59206, (target.xp ?? 0) + Math.min(200, Math.max(0, award.xp)));
+      target.tpUnspent = Math.min(
+        CREATURE_STATS.tpTotal - trainingTotal(tp),
+        (target.tpUnspent ?? 0) + Math.min(3, Math.max(0, award.tp)),
+      );
+      updates.push({
+        creatureId: target.id,
+        xp: target.xp,
+        tpUnspent: target.tpUnspent,
+        level: levelForXp(target.xp),
+      });
+    }
+    return updates;
+  }
+
+  async trainCreature(input: TrainCreatureInput): Promise<TrainCreatureResult> {
+    const creature = this.creatures.find(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (!creature) {
+      return { outcome: "creature_not_found" };
+    }
+    const tp = normaliseTraining(creature.tp);
+    const refusal = checkTraining(tp, creature.tpUnspent ?? 0, input.stat, input.points);
+    if (refusal) {
+      return { outcome: refusal };
+    }
+    tp[input.stat as keyof typeof tp] += input.points;
+    creature.tp = tp;
+    creature.tpUnspent = (creature.tpUnspent ?? 0) - input.points;
+    return { outcome: "trained", creature: { ...creature, tp: { ...tp } } };
+  }
+
   /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */
   async attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult> {
     const profile = this.profiles.get(input.userId);
@@ -749,6 +832,15 @@ export class MemoryGameRepository implements GameRepository {
         koUntil: null,
         createdAt: new Date(input.now).toISOString(),
         genome: input.genome ? structuredClone(input.genome) : null,
+        ...(input.training
+          ? {
+              genes: input.training.genes,
+              temperament: input.training.temperament,
+              xp: input.training.xp,
+              tp: normaliseTraining({}),
+              tpUnspent: 0,
+            }
+          : {}),
       };
       this.creatures.push(creature);
     }
@@ -901,6 +993,7 @@ export class MemoryGameRepository implements GameRepository {
           creatureId: g.creatureId,
           speciesId: creature.speciesId,
           stats: { ...creature.stats },
+          ...withProgress(creature),
           playerId: g.playerId,
           postedAt: g.postedAt,
         };
@@ -927,6 +1020,7 @@ export class MemoryGameRepository implements GameRepository {
         creatureId: c.id,
         speciesId: c.speciesId,
         stats: { ...c.stats },
+        ...withProgress(c),
       })),
       defenders: check.defenders,
     };
