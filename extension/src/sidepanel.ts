@@ -40,6 +40,7 @@ import {
   togglePick,
 } from "./battle-replay";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
+import { creatureArt, creatureDisplayName } from "./creature-art";
 import { badgeFor, loadDenSnapshot } from "./dens";
 import {
   type AttemptOutcome,
@@ -53,6 +54,7 @@ import {
   encounterView,
 } from "./encounter";
 import { applyHatch, guardChoices, type PanelStep, resolveStep } from "./flow";
+import { writeRoster } from "./roster";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
 import { obtainTurnstileToken } from "./turnstile";
 import { loadWorldPulse, skyView } from "./world";
@@ -215,6 +217,7 @@ function handleError(error: unknown): void {
   if (error instanceof ApiError && error.status === 401) {
     state.step = "signed-out";
     state.me = null;
+    void writeRoster(localStore, []).catch(() => undefined);
     state.nudge = null;
     state.reveal = null;
   }
@@ -241,6 +244,7 @@ async function withBusy(task: () => Promise<void>): Promise<void> {
 async function refreshMe(): Promise<void> {
   const me = await api.getMe();
   state.me = me;
+  void writeRoster(localStore, me.creatures).catch(() => undefined);
   state.step = resolveStep(me);
   if (state.step !== "hatch") {
     state.nudge = null;
@@ -416,8 +420,8 @@ function guardSite(creature: Creature): void {
     const result = await api.guard(denKey, creature.id);
     applyEnergy(result.energy, result.energyUpdatedAt);
     state.message = result.refreshed
-      ? `${SPECIES[creature.speciesId].name}'s post here is refreshed.`
-      : `${SPECIES[creature.speciesId].name} is now guarding ${site.domain}.`;
+      ? `${creatureDisplayName(creature)}'s post here is refreshed.`
+      : `${creatureDisplayName(creature)} is now guarding ${site.domain}.`;
     await refreshMe();
     state.scout = await api.scout(denKey).catch(() => state.scout);
     await updateBadge(true).catch(() => undefined);
@@ -543,6 +547,7 @@ function signOut(): void {
   void withBusy(async () => {
     await auth.signOut();
     state.me = null;
+    void writeRoster(localStore, []).catch(() => undefined);
     state.nudge = null;
     state.reveal = null;
     state.step = "signed-out";
@@ -728,9 +733,8 @@ function renderHome(section: HTMLElement): void {
       className: isKo ? "creature-card is-ko" : "creature-card",
       data: { creature: creature.id },
     });
-    const species = SPECIES[creature.speciesId];
-    card.append(pixelArt(CREATURE_ART[creature.speciesId], "creature", 2));
-    card.append(el("h2", { text: species.name }));
+    card.append(creatureArt(creature, 2));
+    card.append(el("h2", { text: creatureDisplayName(creature) }));
     const statusText = availability.available
       ? "home"
       : availability.reason === "ko"
@@ -874,7 +878,7 @@ function renderSiteCard(energy: number): HTMLElement {
   );
   const now = Date.now();
   for (const creature of guardChoices(state.me?.creatures ?? [])) {
-    const name = SPECIES[creature.speciesId].name;
+    const name = creatureDisplayName(creature);
     const availability = availabilityOf(creature, now);
     card.append(
       actionButton(
@@ -921,16 +925,13 @@ function renderPicker(energy: number): HTMLElement {
     box2.checked = chosen;
     box2.disabled = state.busy || !availability.available || (!chosen && selected.length >= 3);
     box2.addEventListener("change", () => togglePickerCreature(creature.id));
+    const shownName = creatureDisplayName(creature);
     const label = availability.available
-      ? SPECIES[creature.speciesId].name
+      ? shownName
       : availability.reason === "ko"
-        ? `${SPECIES[creature.speciesId].name} · KO ${formatKoRemaining(availability.koRemainingMs)}`
-        : `${SPECIES[creature.speciesId].name} · guarding`;
-    row.append(
-      box2,
-      pixelArt(CREATURE_ART[creature.speciesId], "creature"),
-      el("span", { text: label }),
-    );
+        ? `${shownName} · KO ${formatKoRemaining(availability.koRemainingMs)}`
+        : `${shownName} · guarding`;
+    row.append(box2, creatureArt(creature, 1), el("span", { text: label }));
     box.append(row);
   }
   box.append(
@@ -1042,9 +1043,8 @@ function renderReveal(root: HTMLElement): void {
     return;
   }
   const section = el("section", { data: { state: "reveal" } });
-  const species = SPECIES[creature.speciesId];
-  section.append(pixelArt(CREATURE_ART[creature.speciesId], "creature", 3));
-  section.append(el("h2", { text: `A ${species.name} hatched!` }));
+  section.append(creatureArt(creature, 3));
+  section.append(el("h2", { text: `A ${creatureDisplayName(creature)} hatched!` }));
   const stats = el("ul", { data: { stats: "" } });
   for (const { key, label } of REVEAL_STATS) {
     stats.append(el("li", { text: `${label}: ${creature.stats[key]}` }));

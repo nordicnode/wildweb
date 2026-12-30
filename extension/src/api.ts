@@ -2,6 +2,7 @@ import type {
   BattleLog,
   BattleSide,
   BiomeId,
+  CreatureGenome,
   CreatureStatus,
   SpeciesId,
   StatBlock,
@@ -34,6 +35,11 @@ export interface Creature {
   createdAt: string;
   /** From GET /me: recovery time left, computed by the server at read time (ADR-0031). */
   koRemainingMs?: number;
+  /**
+   * Procedural look (ADR-0033). Optional and not sent by the server yet;
+   * creatures without one keep their founder sprite.
+   */
+  genome?: CreatureGenome | null;
 }
 
 export interface Nudge {

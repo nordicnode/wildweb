@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import battleSource from "../src/battle.ts?raw";
 import challengeSource from "../src/challenge.ts?raw";
 import constantsSource from "../src/constants.ts?raw";
+import composeSource from "../src/creature-compose.ts?raw";
+import genomeSource from "../src/creature-genome.ts?raw";
+import paletteSource from "../src/creature-palette.ts?raw";
+import partsSource from "../src/creature-parts.ts?raw";
+import skeletonSource from "../src/creature-skeleton.ts?raw";
 import denKeySource from "../src/den-key.ts?raw";
 import domainsSource from "../src/domains.ts?raw";
 import encounterSource from "../src/encounter.ts?raw";
@@ -22,6 +27,11 @@ const sources: Record<string, string> = {
   "battle.ts": battleSource,
   "challenge.ts": challengeSource,
   "constants.ts": constantsSource,
+  "creature-compose.ts": composeSource,
+  "creature-genome.ts": genomeSource,
+  "creature-palette.ts": paletteSource,
+  "creature-parts.ts": partsSource,
+  "creature-skeleton.ts": skeletonSource,
   "den-key.ts": denKeySource,
   "domains.ts": domainsSource,
   "encounter.ts": encounterSource,
@@ -68,6 +78,11 @@ describe("shared/ stays portable", () => {
   it("re-exports the full shared surface from index", () => {
     for (const moduleName of [
       "./constants",
+      "./creature-compose",
+      "./creature-genome",
+      "./creature-palette",
+      "./creature-parts",
+      "./creature-skeleton",
       "./domains",
       "./encounter",
       "./energy",
