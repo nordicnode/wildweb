@@ -11,6 +11,11 @@ import rngSource from "../src/rng.ts?raw";
 import speciesSource from "../src/species.ts?raw";
 import starterSource from "../src/starter.ts?raw";
 import typesSource from "../src/types.ts?raw";
+import clockSource from "../src/world/clock.ts?raw";
+import worldIndexSource from "../src/world/index.ts?raw";
+import pulseSource from "../src/world/pulse.ts?raw";
+import worldSpawnSource from "../src/world/spawn.ts?raw";
+import weatherSource from "../src/world/weather.ts?raw";
 import worldmapSource from "../src/worldmap.ts?raw";
 
 const sources: Record<string, string> = {
@@ -27,6 +32,11 @@ const sources: Record<string, string> = {
   "starter.ts": starterSource,
   "types.ts": typesSource,
   "worldmap.ts": worldmapSource,
+  "world/clock.ts": clockSource,
+  "world/index.ts": worldIndexSource,
+  "world/pulse.ts": pulseSource,
+  "world/spawn.ts": worldSpawnSource,
+  "world/weather.ts": weatherSource,
 };
 
 describe("shared/ stays portable", () => {
@@ -64,6 +74,7 @@ describe("shared/ stays portable", () => {
       "./rng",
       "./species",
       "./types",
+      "./world",
     ]) {
       expect(indexSource).toContain(`export * from "${moduleName}"`);
     }

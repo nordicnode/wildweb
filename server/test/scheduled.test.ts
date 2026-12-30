@@ -80,6 +80,12 @@ describe("scheduled database maintenance", () => {
     return { rpc, calls };
   }
 
+  const ticked: number[] = [];
+  const worldTick = async (now: number) => {
+    ticked.push(now);
+    return null;
+  };
+
   const NOW = Date.parse("2026-12-31T00:00:00.000Z");
 
   it("pings Supabase with a keep-alive write on the daily tick", async () => {
@@ -93,7 +99,7 @@ describe("scheduled database maintenance", () => {
     await runScheduledTask(
       "season",
       {
-        repository: { decayDens },
+        repository: { decayDens, worldTick },
         rpc,
       },
       NOW,
@@ -115,13 +121,15 @@ describe("scheduled database maintenance", () => {
     await runScheduledTask(
       "decay",
       {
-        repository: { decayDens },
+        repository: { decayDens, worldTick },
         rpc,
       },
       NOW,
       createCaptureLogger(records),
     );
     expect(decayed).toEqual([NOW]);
+    expect(ticked).toContain(NOW);
+    expect(records[0]?.event).toBe("world_tick");
     expect(calls).toEqual([
       {
         name: "rate_limit_cleanup",
@@ -152,6 +160,9 @@ describe("scheduled database maintenance", () => {
             decayDens: async () => {
               throw new Error("should not run");
             },
+            worldTick: async () => {
+              throw new Error("should not run");
+            },
           },
           rpc,
         },
@@ -172,6 +183,7 @@ describe("scheduled database maintenance", () => {
           decayDens: async () => {
             throw new Error("boom");
           },
+          worldTick,
         },
         rpc,
       },
@@ -183,7 +195,7 @@ describe("scheduled database maintenance", () => {
       "encounter_attempts_cleanup",
       "battle_cleanup",
     ]);
-    expect(records[0]).toMatchObject({
+    expect(records.find((r) => r.event === "cron_step_failed")).toMatchObject({
       level: "error",
       event: "cron_step_failed",
       fields: { step: "den_decay" },
@@ -204,6 +216,7 @@ describe("scheduled database maintenance", () => {
               densCleared: 0,
               densPruned: 0,
             }),
+            worldTick,
           },
           rpc,
         },
@@ -212,5 +225,74 @@ describe("scheduled database maintenance", () => {
       ),
     ).resolves.toBeUndefined();
     expect(records[0]?.fields.step).toBe("supabase_keep_alive");
+  });
+});
+
+describe("world tick on the hourly cron", () => {
+  it("writes the pulse first, through the existing hourly trigger (no new cron)", async () => {
+    expect(Object.keys(CRON_SCHEDULES)).toHaveLength(4);
+    const order: string[] = [];
+    const records: Parameters<typeof createCaptureLogger>[0] = [];
+    const rpc: SupabaseRpc = async <T>(name: string) => {
+      order.push(name);
+      return 0 as T;
+    };
+    await runScheduledTask(
+      cronTaskFor(CRON_SCHEDULES.decay),
+      {
+        repository: {
+          worldTick: async (now) => {
+            order.push(`world_tick@${now}`);
+            return {
+              hour: Math.floor(now / 3_600_000),
+              seed: "a".repeat(32),
+              state: {
+                v: 1,
+                weather: { block: 1, seed: "a".repeat(32), prev: "a".repeat(32) },
+                day: { index: 1, seed: "a".repeat(32) },
+                activity: { attempts: 0, catches: 0 },
+              },
+            };
+          },
+          decayDens: async () => {
+            order.push("decay");
+            return { expiredGuards: 0, densUpdated: 0, densCleared: 0, densPruned: 0 };
+          },
+        },
+        rpc,
+      },
+      3_600_000 * 500_000,
+      createCaptureLogger(records),
+    );
+    expect(order[0]).toBe(`world_tick@${3_600_000 * 500_000}`);
+    expect(order).toContain("decay");
+    expect(records[0]).toMatchObject({
+      event: "world_tick",
+      fields: { hour: 500_000, written: true },
+    });
+  });
+
+  it("a failing world tick is logged and the rest of the hourly work still runs", async () => {
+    const records: Parameters<typeof createCaptureLogger>[0] = [];
+    let decayed = false;
+    await runScheduledTask(
+      "decay",
+      {
+        repository: {
+          worldTick: async () => {
+            throw new Error("db down");
+          },
+          decayDens: async () => {
+            decayed = true;
+            return { expiredGuards: 0, densUpdated: 0, densCleared: 0, densPruned: 0 };
+          },
+        },
+        rpc: async <T>() => 0 as T,
+      },
+      0,
+      createCaptureLogger(records),
+    );
+    expect(decayed).toBe(true);
+    expect(records[0]).toMatchObject({ event: "cron_step_failed", fields: { step: "world_tick" } });
   });
 });

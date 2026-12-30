@@ -5,7 +5,7 @@ import {
   ENCOUNTER,
   rollCatch,
   rollCaughtStats,
-  rollSpawn,
+  rollWorldSpawn,
   SPECIES,
   slotStartMs,
 } from "@wildweb/shared";
@@ -14,18 +14,21 @@ import type { AppEnv } from "./app";
 import { resolveDenKey } from "./domains";
 import { errorResponse } from "./errors";
 import type { GameRepository } from "./repository";
+import type { PulseSource } from "./world";
 
 // Wild encounters (M3-3, ADR-0030). The extension shows a spawn it computed on the
 // device; a catch sends only the den key (and optionally the slot it saw). The
-// Worker recomputes the spawn from the authenticated player id, the key and its own
-// clock, so a client cannot conjure a creature that did not spawn for it. The catch
-// itself is rolled from GAME_SEED, which the client never has.
+// Worker recomputes the spawn from the authenticated player id, the key, its own
+// clock and the stored World Pulse of that hour (ADR-0034: the pulse seed and the
+// biome's phase and weather), so a client cannot conjure a creature that did not
+// spawn for it. The catch itself is rolled from GAME_SEED, which the client never has.
 
 export interface EncounterRouteContext {
   requireAuth: MiddlewareHandler<AppEnv>;
   enforceRateLimit: MiddlewareHandler<AppEnv>;
   resolveRepository: (env: AppEnv["Bindings"]) => GameRepository | null;
   resolveGameSeed: (env: AppEnv["Bindings"]) => string;
+  pulses: PulseSource;
   now: () => number;
 }
 
@@ -61,14 +64,21 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     if (slot === null) {
       return errorResponse(c, 404, "no_spawn", "That encounter has moved on");
     }
-    const spawn = rollSpawn({ playerId: userId, denKey: den.key, biome: den.biome, slot });
-    if (!spawn) {
-      return errorResponse(c, 404, "no_spawn", "No creature here right now");
-    }
 
     const repository = ctx.resolveRepository(c.env);
     if (!repository) {
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+
+    // Only pulses from the stored window count; without the slot's pulse nobody
+    // (client included) can have computed its spawn.
+    const pulse = await ctx.pulses.forHour(repository, slot, nowMs);
+    if (!pulse) {
+      return errorResponse(c, 404, "no_spawn", "The wilds are still stirring");
+    }
+    const spawn = rollWorldSpawn({ playerId: userId, denKey: den.key, biome: den.biome, pulse });
+    if (!spawn) {
+      return errorResponse(c, 404, "no_spawn", "No creature here right now");
     }
 
     const seed = catchSeed(ctx.resolveGameSeed(c.env), userId, den.key, slot);

@@ -33,6 +33,7 @@ describe("migrations", () => {
       "profiles",
       "rate_limit_windows",
       "tribes",
+      "world_pulses",
     ]);
 
     const hasDens = await db.query("select to_regclass('public.dens') as rel");
@@ -58,7 +59,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(11);
+    expect(rows.rows).toHaveLength(12);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }

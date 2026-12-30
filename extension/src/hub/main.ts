@@ -1,11 +1,26 @@
 import "./hub.css";
-import { type BiomeId, TRIBE_IDS, TRIBES } from "@wildweb/shared";
+import {
+  type BiomeId,
+  phasesAt,
+  TRIBE_IDS,
+  TRIBES,
+  type WorldPulse,
+  worldHour,
+} from "@wildweb/shared";
 import { createApiClient } from "../api";
 import { BIOME_ART, pixelArt, TRIBE_ART } from "../art";
 import { readExtensionConfig } from "../config";
 import { DEN_SNAPSHOT_KEY, loadDenSnapshot, readStoredSnapshot } from "../dens";
 import { FOG_KEY, readFog } from "../fog";
 import { createChromeKeyValueStore } from "../session";
+import {
+  continentSkies,
+  currentPulse,
+  loadWorldPulse,
+  readStoredPulse,
+  skyLegendLine,
+  WORLD_PULSE_KEY,
+} from "../world";
 import type { MapHover, WorldMapView } from "./map";
 import { denMarkers, exploredPercent } from "./model";
 
@@ -73,14 +88,48 @@ function describeHover(hover: MapHover | null): string {
   return hover.explored ? hover.biome : `${hover.biome} (unexplored)`;
 }
 
+function publicApi() {
+  return createApiClient({
+    apiUrl: config.apiUrl,
+    auth: { ensureAccessToken: async () => null, refresh: async () => null },
+  });
+}
+
+// The World Pulse is public: the request carries no URL and no token (ADR-0034).
+async function loadPulse(fetch: boolean): Promise<WorldPulse | null> {
+  if (!config.apiUrl || !fetch) {
+    return currentPulse((await readStoredPulse(store))?.pulse, Date.now());
+  }
+  const api = publicApi();
+  return loadWorldPulse({ store, fetchWorld: () => api.getWorld(), now: () => Date.now() });
+}
+
+function renderWorldClock(pulse: WorldPulse | null): ReturnType<typeof continentSkies> {
+  const skies = continentSkies(Date.now(), pulse);
+  const list = query("[data-world-clock]");
+  list.replaceChildren(
+    ...skies.map((sky) => {
+      const item = document.createElement("li");
+      item.dataset.worldClock = sky.biome;
+      item.dataset.phase = sky.phase;
+      item.append(pixelArt(sky.phaseIcon, "icon"));
+      if (sky.weather) {
+        item.append(pixelArt(sky.weather.icon, "icon"));
+        item.dataset.weather = sky.weather.id;
+        item.classList.toggle("signature", sky.weather.signature);
+      }
+      item.append(skyLegendLine(sky));
+      return item;
+    }),
+  );
+  return skies;
+}
+
 async function loadSnapshot() {
   if (!config.apiUrl) {
     return readStoredSnapshot(store);
   }
-  const api = createApiClient({
-    apiUrl: config.apiUrl,
-    auth: { ensureAccessToken: async () => null, refresh: async () => null },
-  });
+  const api = publicApi();
   return loadDenSnapshot({
     store,
     fetchSnapshot: async () => (await api.getDenSnapshot()).dens,
@@ -127,8 +176,39 @@ async function startMap(): Promise<void> {
         : `${markers.length} dens held. Zoom in to see each den.`;
   };
 
-  await Promise.all([refreshFog(), refreshDens(true).catch(() => refreshDens(false))]);
+  // Day/night tint and weather glyphs per continent; the clock needs no server.
+  let skyHour = -1;
+  const refreshSky = async (fetch: boolean) => {
+    const pulse = await loadPulse(fetch).catch(() => null);
+    const skies = renderWorldClock(pulse);
+    map.setSky(
+      phasesAt(Date.now()),
+      skies.map((sky) => ({
+        x: sky.glyphX,
+        y: sky.glyphY,
+        icons: sky.weather ? [sky.phaseIcon, sky.weather.icon] : [sky.phaseIcon],
+      })),
+    );
+    skyHour = pulse ? pulse.hour : -1;
+    host.dataset.skyPhases = Object.values(phasesAt(Date.now())).join(",");
+  };
+
+  await Promise.all([
+    refreshFog(),
+    refreshDens(true).catch(() => refreshDens(false)),
+    refreshSky(true),
+  ]);
   host.dataset.mapState = "ready";
+
+  // Phases turn on the UTC hour; check each minute and fetch the new pulse then.
+  let shownHour = worldHour(Date.now());
+  setInterval(() => {
+    const hour = worldHour(Date.now());
+    if (hour !== shownHour || skyHour !== hour) {
+      shownHour = hour;
+      void refreshSky(true);
+    }
+  }, 60_000);
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") {
@@ -139,6 +219,9 @@ async function startMap(): Promise<void> {
     }
     if (DEN_SNAPSHOT_KEY in changes) {
       void refreshDens(false);
+    }
+    if (WORLD_PULSE_KEY in changes) {
+      void refreshSky(false);
     }
   });
 

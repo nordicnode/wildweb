@@ -1,0 +1,206 @@
+import {
+  generateWorld,
+  HOUR_MS,
+  NO_BIOME,
+  PHASE_IDS,
+  phaseAtHour,
+  phasesAt,
+  WORLD_BIOMES,
+  WORLD_SEED,
+  type WorldPulse,
+  weatherAt,
+  weatherBlock,
+  worldHour,
+} from "@wildweb/shared";
+import { describe, expect, it, vi } from "vitest";
+import { PHASE_ART, WEATHER_ART } from "../src/art";
+import { PHASE_TINT, skyPixels } from "../src/hub/model";
+import {
+  continentSkies,
+  currentPulse,
+  loadWorldPulse,
+  readStoredPulse,
+  skyLegendLine,
+  skyView,
+  WORLD_PULSE_KEY,
+  WORLD_RETRY_MS,
+} from "../src/world";
+import { MemoryKeyValueStore } from "./fakes";
+
+const NOW = Date.UTC(2027, 0, 1, 12, 37);
+const HOUR = worldHour(NOW);
+
+function pulseFor(hour: number, tag = 1): WorldPulse {
+  const seed = ((hour * 977 + tag) >>> 0).toString(16).padStart(8, "0").repeat(4);
+  return {
+    hour,
+    seed,
+    state: {
+      v: 1,
+      weather: { block: weatherBlock(hour), seed, prev: seed },
+      day: { index: Math.floor(hour / 24), seed },
+      activity: { attempts: 0, catches: 0 },
+    },
+  };
+}
+
+describe("loadWorldPulse", () => {
+  it("fetches once, then serves the hour's pulse from storage", async () => {
+    const store = new MemoryKeyValueStore();
+    const fetchWorld = vi.fn(async () => ({ pulse: pulseFor(HOUR) }));
+    expect(await loadWorldPulse({ store, fetchWorld, now: () => NOW })).toEqual(pulseFor(HOUR));
+    expect(await loadWorldPulse({ store, fetchWorld, now: () => NOW + 10 * 60_000 })).toEqual(
+      pulseFor(HOUR),
+    );
+    expect(fetchWorld).toHaveBeenCalledTimes(1);
+    expect((await readStoredPulse(store))?.pulse).toEqual(pulseFor(HOUR));
+  });
+
+  it("fetches again when the hour turns", async () => {
+    const store = new MemoryKeyValueStore();
+    let hour = HOUR;
+    const fetchWorld = vi.fn(async () => ({ pulse: pulseFor(hour) }));
+    await loadWorldPulse({ store, fetchWorld, now: () => NOW });
+    hour = HOUR + 1;
+    const next = await loadWorldPulse({ store, fetchWorld, now: () => NOW + HOUR_MS });
+    expect(next?.hour).toBe(HOUR + 1);
+    expect(fetchWorld).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns null for a pulse from another hour and retries at most once a minute", async () => {
+    const store = new MemoryKeyValueStore();
+    const fetchWorld = vi.fn(async () => ({ pulse: pulseFor(HOUR - 1) })); // server is behind
+    expect(await loadWorldPulse({ store, fetchWorld, now: () => NOW })).toBeNull();
+    expect(await loadWorldPulse({ store, fetchWorld, now: () => NOW + 30_000 })).toBeNull();
+    expect(fetchWorld).toHaveBeenCalledTimes(1);
+    await loadWorldPulse({ store, fetchWorld, now: () => NOW + WORLD_RETRY_MS });
+    expect(fetchWorld).toHaveBeenCalledTimes(2);
+  });
+
+  it("survives a failing or malformed response, keeping the throttle", async () => {
+    const store = new MemoryKeyValueStore();
+    const failing = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    expect(await loadWorldPulse({ store, fetchWorld: failing, now: () => NOW })).toBeNull();
+    expect(await loadWorldPulse({ store, fetchWorld: failing, now: () => NOW + 1000 })).toBeNull();
+    expect(failing).toHaveBeenCalledTimes(1);
+    const malformed = vi.fn(async () => ({ pulse: { hour: HOUR, seed: "nope" } }));
+    expect(
+      await loadWorldPulse({ store, fetchWorld: malformed, now: () => NOW + WORLD_RETRY_MS }),
+    ).toBeNull();
+    await store.set(WORLD_PULSE_KEY, { pulse: "junk", attemptedAt: "x" });
+    expect(await readStoredPulse(store)).toBeNull();
+  });
+
+  it("only treats the current hour's pulse as live", () => {
+    expect(currentPulse(pulseFor(HOUR), NOW)).toEqual(pulseFor(HOUR));
+    expect(currentPulse(pulseFor(HOUR - 1), NOW)).toBeNull();
+    expect(currentPulse(null, NOW)).toBeNull();
+  });
+});
+
+describe("skyView (side panel)", () => {
+  it("names the biome's phase, when it changes and its weather", () => {
+    const pulse = pulseFor(HOUR);
+    for (const biome of WORLD_BIOMES) {
+      const view = skyView(biome, NOW, pulse);
+      const phase = phaseAtHour(biome, HOUR);
+      expect(view.phase).toBe(phase);
+      expect(view.phaseIcon).toBe(PHASE_ART[phase]);
+      expect(view.title).toMatch(/^(Dawn|Day|Dusk|Night) in the [A-Z]/);
+      expect(view.nextNote).toMatch(/ in \d+ (min|h)/);
+      const weather = weatherAt(pulse, biome);
+      expect(view.weather).toMatchObject({
+        id: weather.id,
+        name: weather.name,
+        icon: WEATHER_ART[weather.icon],
+        signature: weather.signature,
+      });
+    }
+  });
+
+  it("counts down to the next phase", () => {
+    // Swamp at hour index HOUR: find an hour where night is next.
+    let hour = HOUR;
+    while (!(phaseAtHour("swamp", hour) === "dusk")) hour += 1;
+    const view = skyView("swamp", hour * HOUR_MS + 37 * 60_000, null);
+    expect(view.title).toBe("Dusk in the Swamp");
+    expect(view.nextNote).toBe("Night falls in 23 min");
+    while (!(phaseAtHour("swamp", hour) === "night" && phaseAtHour("swamp", hour + 1) === "night"))
+      hour += 1;
+    expect(skyView("swamp", hour * HOUR_MS, null).nextNote).toBe("Dawn in 2 h");
+  });
+
+  it("shows the phase without weather until this hour's pulse is known", () => {
+    expect(skyView("reef", NOW, null).weather).toBeNull();
+    expect(skyView("reef", NOW, pulseFor(HOUR - 1)).weather).toBeNull();
+  });
+
+  it("describes a signature weather", () => {
+    // Search pulses until the highlands get Aurora.
+    for (let tag = 0; tag < 5000; tag++) {
+      const pulse = pulseFor(HOUR, tag);
+      if (weatherAt(pulse, "highlands").id === "aurora") {
+        const view = skyView("highlands", NOW, pulse);
+        expect(view.weather?.signature).toBe(true);
+        expect(view.weather?.description).toMatch(/rare/i);
+        return;
+      }
+    }
+    throw new Error("no Aurora found");
+  });
+});
+
+describe("Hub sky", () => {
+  it("gives each continent its phase and weather, exactly two at night", () => {
+    const skies = continentSkies(NOW, pulseFor(HOUR));
+    expect(skies.map((s) => s.biome)).toEqual([...WORLD_BIOMES]);
+    expect(skies.filter((s) => s.phase === "night")).toHaveLength(2);
+    for (const sky of skies) {
+      expect(sky.weather).not.toBeNull();
+      expect(sky.weatherIcon).not.toBeNull();
+      expect(skyLegendLine(sky)).toBe(`${sky.name} · ${sky.phaseName} · ${sky.weather?.name}`);
+    }
+    const offline = continentSkies(NOW, null);
+    expect(offline.every((s) => s.weather === null)).toBe(true);
+    expect(skyLegendLine(offline[0] as (typeof offline)[number])).toBe(
+      `Swamp · ${offline[0]?.phaseName}`,
+    );
+  });
+
+  it("places glyphs on their own continent's land", () => {
+    const world = generateWorld(WORLD_SEED);
+    for (const sky of continentSkies(NOW, null)) {
+      const code = world.biome[sky.glyphY * world.width + sky.glyphX];
+      expect(code === NO_BIOME ? null : WORLD_BIOMES[code as number]).toBe(sky.biome);
+    }
+  });
+
+  it("tints night continents darkest and leaves day and open sea clear", () => {
+    const world = generateWorld(WORLD_SEED);
+    const phases = phasesAt(NOW);
+    const data = skyPixels(world, phases);
+    const alphaByBiome = new Map<string, Set<number>>();
+    for (let i = 0; i < world.width * world.height; i++) {
+      const code = world.biome[i] ?? NO_BIOME;
+      const alpha = data[i * 4 + 3] ?? 0;
+      if (code === NO_BIOME) {
+        expect(alpha).toBe(0);
+        continue;
+      }
+      const biome = WORLD_BIOMES[code] as string;
+      if (!alphaByBiome.has(biome)) alphaByBiome.set(biome, new Set());
+      alphaByBiome.get(biome)?.add(alpha);
+    }
+    for (const biome of WORLD_BIOMES) {
+      expect([...(alphaByBiome.get(biome) ?? [])]).toEqual([PHASE_TINT[phases[biome]][3]]);
+    }
+    expect(PHASE_TINT.day[3]).toBe(0);
+    for (const phase of PHASE_IDS) {
+      if (phase !== "night") {
+        expect(PHASE_TINT.night[3]).toBeGreaterThan(PHASE_TINT[phase][3]);
+      }
+    }
+  });
+});

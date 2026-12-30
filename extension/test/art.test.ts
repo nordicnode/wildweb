@@ -1,9 +1,24 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { BIOMES, type BiomeId, SPECIES_IDS, TRIBE_IDS } from "@wildweb/shared";
+import {
+  BIOMES,
+  type BiomeId,
+  PHASE_IDS,
+  SPECIES_IDS,
+  TRIBE_IDS,
+  WEATHER_ICONS,
+} from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
-import { ART_SIZES, type ArtKind, BIOME_ART, CREATURE_ART, TRIBE_ART } from "../src/art";
+import {
+  ART_SIZES,
+  type ArtKind,
+  BIOME_ART,
+  CREATURE_ART,
+  PHASE_ART,
+  TRIBE_ART,
+  WEATHER_ART,
+} from "../src/art";
 
 const publicDir = fileURLToPath(new URL("../public", import.meta.url));
 const artDir = path.join(publicDir, "art");
@@ -32,6 +47,8 @@ const groups: Array<{ kind: ArtKind; ids: readonly string[]; map: Record<string,
   { kind: "creature", ids: SPECIES_IDS, map: CREATURE_ART },
   { kind: "biome", ids: Object.keys(BIOMES) as BiomeId[], map: BIOME_ART },
   { kind: "tribe", ids: TRIBE_IDS, map: TRIBE_ART },
+  { kind: "icon", ids: PHASE_IDS, map: PHASE_ART },
+  { kind: "icon", ids: WEATHER_ICONS, map: WEATHER_ART },
 ];
 
 describe("pixel-art asset manifest", () => {
@@ -52,7 +69,12 @@ describe("pixel-art asset manifest", () => {
   }
 
   it("keeps sprites and emblems transparent (RGBA or palette)", () => {
-    for (const relative of [...Object.values(CREATURE_ART), ...Object.values(TRIBE_ART)]) {
+    for (const relative of [
+      ...Object.values(CREATURE_ART),
+      ...Object.values(TRIBE_ART),
+      ...Object.values(PHASE_ART),
+      ...Object.values(WEATHER_ART),
+    ]) {
       // 6 = truecolour + alpha, 3 = indexed (tRNS carries alpha)
       expect([3, 6], relative).toContain(readPng(relative).colourType);
     }
@@ -64,6 +86,8 @@ describe("pixel-art asset manifest", () => {
         ...Object.values(CREATURE_ART),
         ...Object.values(BIOME_ART),
         ...Object.values(TRIBE_ART),
+        ...Object.values(PHASE_ART),
+        ...Object.values(WEATHER_ART),
       ].map((relative) => path.join(publicDir, relative)),
     );
     for (const file of listFiles(artDir)) {

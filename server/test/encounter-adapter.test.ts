@@ -127,3 +127,32 @@ describe("Supabase repository: encounters", () => {
     expect(requests[0]?.body).toEqual({ p_user_id: "user-1" });
   });
 });
+
+describe("Supabase repository: world pulse", () => {
+  const PULSE = {
+    hour: 499_092,
+    seed: "0123456789abcdef0123456789abcdef",
+    state: {
+      v: 1,
+      weather: { block: 166_364, seed: "0123456789abcdef0123456789abcdef", prev: "f".repeat(32) },
+      day: { index: 20_795, seed: "0123456789abcdef0123456789abcdef" },
+      activity: { attempts: 3, catches: 1 },
+    },
+  };
+
+  it("ticks through world_tick and reads through world_pulse_at, validating the pulse", async () => {
+    const { requests, repo } = fakeSupabase([PULSE, PULSE, null, { hour: 1, seed: "bad" }]);
+    expect(await repo.worldTick(Date.UTC(2027, 0, 1, 12, 5))).toEqual(PULSE);
+    expect(await repo.getPulse(499_092)).toEqual(PULSE);
+    expect(await repo.getPulse(499_091)).toBeNull();
+    expect(await repo.worldTick(Date.UTC(2027, 0, 1, 12, 5))).toBeNull();
+    expect(requests[0]).toEqual({
+      url: "https://example.supabase.co/rest/v1/rpc/world_tick",
+      body: { p_now: new Date(Date.UTC(2027, 0, 1, 12, 5)).toISOString() },
+    });
+    expect(requests[1]).toEqual({
+      url: "https://example.supabase.co/rest/v1/rpc/world_pulse_at",
+      body: { p_hour: new Date(499_092 * 3_600_000).toISOString() },
+    });
+  });
+});

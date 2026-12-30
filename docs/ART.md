@@ -15,6 +15,7 @@ Vite). Nothing is fetched at runtime (ADR-0008, ADR-0029).
 | Creature | `art/creatures/<speciesId>.png`       | 48 × 48     | ≤ 24 colours        | transparent |
 | Tribe    | `art/tribes/<tribeId>.png`            | 32 × 32     | ≤ 16 colours        | transparent |
 | Biome    | `art/biomes/<biomeId>.png`            | 192 × 64    | ≤ 32 colours        | opaque 3:1  |
+| World icon | `art/world/<phase-id or icon>.png`  | 16 × 16     | small fixed palette | transparent |
 
 Ids are exactly the ids in `shared/` (`SPECIES_IDS`, `BIOMES`, `TRIBE_IDS`).
 `extension/src/art.ts` is the typed manifest (`CREATURE_ART`, `BIOME_ART`,
@@ -95,9 +96,23 @@ set stays coherent:
   with a *<motif>* (Mossborn sprouting leaf pair, Emberclaw flame with three claw
   marks, Tidewalkers curling wave), bold dark outline … no letters, no text."
 
+## World icons (phases and weather)
+
+The 16 × 16 phase and weather icons (ADR-0034) are **drawn in code**, not generated:
+`scripts/art/world-icons.ts` paints each from a few shapes using the palette anchors
+above, adds the shared `#1a1626` outline and writes RGBA PNGs with no dependencies:
+
+```sh
+node scripts/art/world-icons.ts
+```
+
+`PHASE_ART` and `WEATHER_ART` in `extension/src/art.ts` are keyed by `PHASE_IDS` and
+`WEATHER_ICONS` from `shared/`, so a weather in `data/world.json` naming a new icon fails
+the schema test until the icon is drawn. They are shown at 2× (32 px) beside text.
+
 ## Licensing
 
-Every image in `extension/public/art/` was generated in-house for Wildweb with Hark's
+Every image in `extension/public/art/` (except `art/world/`, drawn by our own script) was generated in-house for Wildweb with Hark's
 image-generation tool from original prompts (December 2026) and post-processed with
 ImageMagick. No third-party sprites, tilesets or fonts were used or traced. They are
 project-owned assets under the same terms as the rest of this repository; do not add

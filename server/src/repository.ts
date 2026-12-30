@@ -6,6 +6,7 @@ import type {
   StatBlock,
   StoredBattleInput,
   TribeId,
+  WorldPulse,
 } from "@wildweb/shared";
 
 export interface ProfileRecord {
@@ -126,7 +127,7 @@ export interface GuardDenInput {
   now: number;
 }
 
-export interface GameRepository extends EncounterRepository, ChallengeRepository {
+export interface GameRepository extends EncounterRepository, ChallengeRepository, WorldRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
@@ -287,4 +288,16 @@ export type ApplyChallengeResult =
 export interface ChallengeRepository {
   prepareChallenge(input: PrepareChallengeInput): Promise<PrepareChallengeResult>;
   applyChallenge(input: ApplyChallengeInput): Promise<ApplyChallengeResult>;
+}
+
+// World Pulse (L1, ADR-0034).
+
+export interface WorldRepository {
+  /**
+   * Writes the pulse for the UTC hour of `now` if it is missing and returns it.
+   * Idempotent per hour. Null only if a newer pulse already exists.
+   */
+  worldTick(now: number): Promise<WorldPulse | null>;
+  /** The stored pulse for UTC hour index `hour`, or null (never creates one). */
+  getPulse(hour: number): Promise<WorldPulse | null>;
 }

@@ -9,6 +9,9 @@ import {
   TRIBE_IDS,
   TRIBES,
   type TribeId,
+  type WorldPulse,
+  weatherBlock,
+  worldHour,
 } from "@wildweb/shared";
 import type {
   ApplyChallengeInput,
@@ -64,7 +67,57 @@ export class MemoryGameRepository implements GameRepository {
     { timesSeen: number; timesCaught: number; firstSeenAt: string; firstCaughtAt: string | null }
   >();
 
+  /** Stored pulses by UTC hour index, like public.world_pulses (0009). */
+  readonly pulses = new Map<number, WorldPulse>();
+  worldTickCalls = 0;
+  getPulseCalls = 0;
+
   constructor(private readonly now: () => number = Date.now) {}
+
+  /** Mirrors world_tick(): idempotent per hour, never backfills, carries block/day seeds. */
+  async worldTick(now: number): Promise<WorldPulse | null> {
+    this.worldTickCalls += 1;
+    const hour = worldHour(now);
+    const existing = this.pulses.get(hour);
+    if (existing) {
+      return existing;
+    }
+    const hours = [...this.pulses.keys()];
+    if (hours.some((h) => h > hour)) {
+      return null;
+    }
+    const prevHour = hours.length > 0 ? Math.max(...hours) : null;
+    const prev = prevHour === null ? null : (this.pulses.get(prevHour) ?? null);
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    const seed = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const block = weatherBlock(hour);
+    const day = Math.floor(hour / 24);
+    const pulse: WorldPulse = {
+      hour,
+      seed,
+      state: {
+        v: 1,
+        weather:
+          prev && prev.state.weather.block === block
+            ? prev.state.weather
+            : { block, seed, prev: prev?.state.weather.seed ?? seed },
+        day: prev && prev.state.day.index === day ? prev.state.day : { index: day, seed },
+        activity: { attempts: 0, catches: 0 },
+      },
+    };
+    this.pulses.set(hour, pulse);
+    for (const h of this.pulses.keys()) {
+      if (h <= hour - 48) {
+        this.pulses.delete(h);
+      }
+    }
+    return pulse;
+  }
+
+  async getPulse(hour: number): Promise<WorldPulse | null> {
+    this.getPulseCalls += 1;
+    return this.pulses.get(hour) ?? null;
+  }
 
   private timestamp(): string {
     return new Date(this.now()).toISOString();

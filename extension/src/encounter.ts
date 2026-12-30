@@ -1,19 +1,20 @@
 import {
   CATCH_CHANCE,
   ENCOUNTER,
-  encounterSlot,
   type RarityTier,
-  rollSpawn,
+  rollWorldSpawn,
   type SiteInfo,
   SPECIES,
   type SpeciesId,
+  type WorldPulse,
 } from "@wildweb/shared";
 import type { CatchResult, DexResponse } from "./api";
 import { CREATURE_ART } from "./art";
+import { currentPulse } from "./world";
 
 // Wild encounters in the side panel (ADR-0030). The spawn for the current tab is
-// computed here, on the device, from the player's id, the site's den key and the
-// UTC hour. Nothing is sent until the player presses Catch, and then only the den
+// computed here, on the device, from the player's id, the site's den key, the
+// UTC hour and that hour's World Pulse (ADR-0034). Nothing is sent until the player presses Catch, and then only the den
 // key and the slot. This module is DOM-free so the panel's logic is testable.
 
 export const RARITY_LABEL: Readonly<Record<RarityTier, string>> = {
@@ -22,17 +23,22 @@ export const RARITY_LABEL: Readonly<Record<RarityTier, string>> = {
   rare: "Rare",
 };
 
-/** The spawn on this site for this player right now, or null. */
+/**
+ * The spawn on this site for this player right now, or null. Needs the current
+ * hour's World Pulse: without it (offline, or the hour just turned) nothing shows.
+ */
 export function currentSpawn(
   playerId: string | null | undefined,
   site: SiteInfo | null,
   denKey: string | null,
   nowMs: number,
+  pulse: WorldPulse | null,
 ) {
-  if (!playerId || !site || !denKey) {
+  const live = currentPulse(pulse, nowMs);
+  if (!playerId || !site || !denKey || !live) {
     return null;
   }
-  return rollSpawn({ playerId, denKey, biome: site.biome, slot: encounterSlot(nowMs) });
+  return rollWorldSpawn({ playerId, denKey, biome: site.biome, pulse: live });
 }
 
 /** Key for remembering, per panel session, that a spawn was already tried. */

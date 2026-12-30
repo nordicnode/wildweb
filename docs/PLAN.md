@@ -76,6 +76,7 @@ Every website is part of the game, not just a curated 1,000. Browsing itself is 
 - M3 Whole web: `tabs` permission, on-device classifier for any site, hashed den keys, automatic badge, per-site local spawns and encounters with server verification, creature dex, egg hatching.
 - M4 Conflict: challenge with the battle sim, KO and recovery, biome control and buffs, den upgrades.
 - M5 Clans and world: clans (roles, hall, vault, strongholds, clan wars, clan missions), world missions with global progress, event system (Blight, migrations, world bosses).
+- Living world (from the design notes, after M3): L1 World Pulse and biome clock plus L2 weather (ADR-0034, done): hourly `world_tick()` pulse with a fresh random seed, 6-hour staggered biome day, 3-hour weather per biome with signature weathers, pulse-seeded spawns. Next: tides, shared spawn stock, Blight simulation, quests and rumours, abundance and migrations.
 - M6 Depth and season: resources and crafting, evolution, traits, care loop, seasons and underdog boost, egg gifting, anti-abuse pass, privacy policy, store listing draft, closed alpha.
 
 ## Ways of working

@@ -1,4 +1,4 @@
-import type { BiomeId, SpeciesId, TribeId } from "@wildweb/shared";
+import type { BiomeId, PhaseId, SpeciesId, TribeId, WeatherIcon } from "@wildweb/shared";
 
 // Bundled pixel-art assets (ADR-0029, docs/ART.md). Paths are relative to the
 // extension root (public/ is copied there by Vite), so they resolve from
@@ -8,6 +8,7 @@ export const ART_SIZES = {
   creature: { width: 48, height: 48 },
   tribe: { width: 32, height: 32 },
   biome: { width: 192, height: 64 },
+  icon: { width: 16, height: 16 },
 } as const;
 
 export const CREATURE_ART: Readonly<Record<SpeciesId, string>> = {
@@ -32,6 +33,34 @@ export const TRIBE_ART: Readonly<Record<TribeId, string>> = {
   mossborn: "art/tribes/mossborn.png",
   emberclaw: "art/tribes/emberclaw.png",
   tidewalkers: "art/tribes/tidewalkers.png",
+};
+
+// World icons (ADR-0034): drawn in code by scripts/art/world-icons.ts.
+export const PHASE_ART: Readonly<Record<PhaseId, string>> = {
+  dawn: "art/world/phase-dawn.png",
+  day: "art/world/phase-day.png",
+  dusk: "art/world/phase-dusk.png",
+  night: "art/world/phase-night.png",
+};
+
+export const WEATHER_ART: Readonly<Record<WeatherIcon, string>> = {
+  clear: "art/world/clear.png",
+  mist: "art/world/mist.png",
+  rain: "art/world/rain.png",
+  downpour: "art/world/downpour.png",
+  storm: "art/world/storm.png",
+  wind: "art/world/wind.png",
+  haze: "art/world/haze.png",
+  still: "art/world/still.png",
+  echo: "art/world/echo.png",
+  wave: "art/world/wave.png",
+  bloom: "art/world/bloom.png",
+  snow: "art/world/snow.png",
+  "gold-rain": "art/world/gold-rain.png",
+  glowfall: "art/world/glowfall.png",
+  riptide: "art/world/riptide.png",
+  "canopy-storm": "art/world/canopy-storm.png",
+  aurora: "art/world/aurora.png",
 };
 
 export type ArtKind = keyof typeof ART_SIZES;
