@@ -68,3 +68,10 @@ Context: extension and server need one deterministic source for timers, RNG and 
 Decision: `shared/src/energy.ts` exposes pure `energyAt(energy, updatedAt, now)` and `spendEnergy(energy, updatedAt, now, cost)`; energy regenerates via whole 20-minute intervals, never banks while at the cap, preserves partial interval progress across spends, and `spendEnergy` returns `{ ok: false, reason: "insufficient_energy" }` instead of going negative (negative/non-finite costs throw `RangeError`). `shared/src/rng.ts` uses mulberry32 seeded from a uint32 or an FNV-1a hash of a string seed, exposing `nextFloat()` in [0,1) and `nextInt(min, max)` (max exclusive). v0.1 defaults: tribes Mossborn (#3fa35c), Emberclaw (#e0552b), Tidewalkers (#2f8fd8); species Bognewt (Swamp), Gilded Magpie (Bazaar), Glowmoth (Caverns), Reef Puffer (Reef), Canopy Howler (Jungle), Highland Ibex (Highlands), each with 18 total base stat points.
 Consequences: changing the PRNG or seed hashing changes battle outcomes and is a rule change; tribe and species names/colours/stats are placeholders Mikey can adjust without touching logic.
 Status: Proposed.
+
+## ADR-0015 — Extension build with Vite multi-entry; Playwright e2e on headless Chromium
+
+Context: M1-5 needs an MV3 bundle with a side panel and service worker, plus a CI test that proves the unpacked extension loads without network requests or remote code.
+Decision: build `extension/` as a Vite multi-entry bundle (`sidepanel.html` + `background.ts`) with the manifest in `public/`; no CRXJS. The Playwright e2e launches a persistent Chromium context with `channel: "chromium"` (new headless mode) and `--load-extension=dist`, so no xvfb is needed locally or in CI. A separate `extension-e2e` CI job installs Chromium and runs the e2e after building.
+Consequences: build output stays small and plain; the build-safety test rebuilds and checks `dist/` for inline scripts, eval, `new Function` and remote URLs; the main CI job is unchanged.
+Status: Accepted.
