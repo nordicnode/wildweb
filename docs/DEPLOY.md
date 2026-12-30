@@ -72,8 +72,9 @@ Free plan: 2 projects, 500 MB database. A free project pauses after a week with 
    2. `supabase/migrations/0002_player_actions.sql`
    3. `supabase/migrations/0003_dens.sql`
    4. `supabase/migrations/0004_rate_limit.sql`
+   5. `supabase/migrations/0005_wild_dens.sql`
 
-   Then check in a new query: `select id from public.tribes;` should list `mossborn`, `emberclaw`, `tidewalkers`. If a migration fails halfway, do not re-run earlier files; fix the cause and re-run only the failing file. If any later migrations (`0005_...` and up) exist when you read this, apply them too, in number order. (Every migration is tested on every PR against an in-process Postgres, so a failure here is almost always a copy-paste slip.)
+   Then check in a new query: `select id from public.tribes;` should list `mossborn`, `emberclaw`, `tidewalkers`. If a migration fails halfway, do not re-run earlier files; fix the cause and re-run only the failing file. If any later migrations (`0006_...` and up) exist when you read this, apply them too, in number order. (Every migration is tested on every PR against an in-process Postgres, so a failure here is almost always a copy-paste slip.)
 4. 🖱️ **Copy the keys.** Open **Project Settings** → **API Keys**.
    - **SUPABASE_URL**: the project URL, `https://<ref>.supabase.co` (also shown under **Project Settings** → **Data API**).
    - **SUPABASE_PUBLIC_KEY**: the **publishable** key (`sb_publishable_...`). If your project only shows the **Legacy API keys** tab, use the `anon` key instead.
