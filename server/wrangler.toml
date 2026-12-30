@@ -21,3 +21,10 @@ crons = [
   "*/5 * * * *",
   "0 0 * * *",
 ]
+
+# Set these as Worker secrets with `wrangler secret put <NAME>`; never commit values.
+# SUPABASE_URL                 — Supabase project URL (also used for JWKS verification)
+# SUPABASE_JWT_SECRET          — legacy HS256 JWT secret (optional; JWKS is used otherwise)
+# SUPABASE_SERVICE_ROLE_KEY    — service-role key for PostgREST reads and player RPC writes
+# TURNSTILE_SECRET_KEY         — Cloudflare Turnstile siteverify secret
+# GAME_SEED                    — server seed for deterministic starter rolls

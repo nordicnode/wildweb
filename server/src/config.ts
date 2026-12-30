@@ -2,6 +2,9 @@ export interface ServerEnv {
   EXTENSION_ORIGIN?: string;
   SUPABASE_URL?: string;
   SUPABASE_JWT_SECRET?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  GAME_SEED?: string;
   RATE_LIMIT_KV?: KVNamespace;
 }
 

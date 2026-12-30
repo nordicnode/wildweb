@@ -4,6 +4,7 @@ import energySource from "../src/energy.ts?raw";
 import indexSource from "../src/index.ts?raw";
 import rngSource from "../src/rng.ts?raw";
 import speciesSource from "../src/species.ts?raw";
+import starterSource from "../src/starter.ts?raw";
 import typesSource from "../src/types.ts?raw";
 
 const sources: Record<string, string> = {
@@ -12,6 +13,7 @@ const sources: Record<string, string> = {
   "index.ts": indexSource,
   "rng.ts": rngSource,
   "species.ts": speciesSource,
+  "starter.ts": starterSource,
   "types.ts": typesSource,
 };
 

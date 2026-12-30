@@ -92,3 +92,26 @@ Context: M1-5 needs an MV3 bundle with a side panel and service worker, plus a C
 Decision: build `extension/` as a Vite multi-entry bundle (`sidepanel.html` + `background.ts`) with the manifest in `public/`; no CRXJS. The Playwright e2e launches a persistent Chromium context with `channel: "chromium"` (new headless mode) and `--load-extension=dist`, so no xvfb is needed locally or in CI. A separate `extension-e2e` CI job installs Chromium and runs the e2e after building.
 Consequences: build output stays small and plain; the build-safety test rebuilds and checks `dist/` for inline scripts, eval, `new Function` and remote URLs; the main CI job is unchanged.
 Status: Accepted.
+
+## ADR-0016 — Player setup writes via SQL RPC functions called over PostgREST (M1-6a)
+
+Context: signup, tribe pick and starter hatch must be atomic and idempotent under concurrent requests, while the Worker stays the only writer (ADR-0004) and tests must run without a hosted Supabase project.
+
+Decision: the multi-step player writes live in `supabase/migrations/0002_player_actions.sql` as `security definer` Postgres functions (`signup_profile`, `pick_tribe`, `hatch_starter`, `tribe_member_counts`) called by the Worker over PostgREST `/rest/v1/rpc/*` with the service-role key. `pick_tribe` and `hatch_starter` lock the profile row (`for update`), return a structured `outcome`, and rely on the existing immutability/starter triggers; `signup_profile` uses `insert ... on conflict do nothing` and trims/falls back to `Trainer` for the display name. Execute is revoked from `public`, `anon` and `authenticated` and granted only to `service_role`. The Worker talks to the database through a small `GameRepository` interface, with a real Supabase PostgREST implementation and an in-memory fake in tests; the new SQL is covered by PGlite tests in `supabase/test/player-actions.test.ts`.
+
+Consequences: each player action is one roundtrip inside one transaction, races on tribe pick or double-hatch resolve in the database, and server tests need no Supabase project. The profile row gains `smallest_tribe_bonus boolean not null default false` for the pick-time bonus. New tables/functions added later need the same explicit revoke/grant pattern.
+
+Status: Proposed.
+
+## ADR-0017 — Starter hatch roll and smallest-tribe bonus (M1-6a)
+
+Context: the starter creature and the smallest-tribe nudge must be server-authoritative, deterministic and testable, and must not alter the non-negotiable rules or authoritative timings (ADR-0010).
+
+Decision:
+- Starter roll (shared/src/starter.ts): the server builds the seed `starter:<GAME_SEED>:<userId>` where `GAME_SEED` is a Worker secret (falling back to a fixed dev seed when unset). Species is chosen uniformly from the canonical `SPECIES_IDS` order using `createRng("<seed>:species").nextInt(0, 6)`. Each stat in the fixed order `vigor, bite, guard, wits` rolls `delta = createRng("<seed>:stats").nextInt(-1, 2)` and takes `max(1, base + delta)`, so every stat is within 1 point of the species base and never below 1.
+- Smallest-tribe bonus: joining the smallest tribe (ties broken by the canonical `TRIBE_IDS` order `mossborn, emberclaw, tidewalkers`) at pick time sets `profiles.smallest_tribe_bonus`; that player's starter hatches with `SMALLEST_TRIBE_BONUS.starterCare = 1` instead of 0. No energy cap/regen, action cost, battle, KO or creature-retention rule changes.
+- Tribe pick response includes `nudge: { smallestTribe, counts }` computed from profile counts after the pick. Signup display name comes from JWT `user_metadata`/top-level `name`, `full_name` or `user_name`, whitespace-collapsed and capped at 40 chars, else `Trainer`.
+
+Consequences: the same user/seed always hatches the same starter, and changing the roll order, seed format or bonus value is a rule change; the bonus is visible in the profile record and can be rebalanced without touching schema or endpoints.
+
+Status: Proposed.

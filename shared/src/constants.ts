@@ -51,6 +51,16 @@ export const TRIBES: Record<TribeId, Tribe> = {
   tidewalkers: { id: "tidewalkers", name: "Tidewalkers", colour: "#2f8fd8" },
 };
 
+// Canonical order used for deterministic tie-breaking (smallest tribe nudge).
+export const TRIBE_IDS: readonly TribeId[] = ["mossborn", "emberclaw", "tidewalkers"];
+
+// Small bonus for joining the smallest tribe at pick time (ADR-0017).
+// Grants a +1 head start to the starter creature's Care level; no energy,
+// stat or battle rule is changed.
+export const SMALLEST_TRIBE_BONUS = {
+  starterCare: 1,
+} as const;
+
 export const ACTION_COSTS = {
   scout: 1,
   guard: 2,

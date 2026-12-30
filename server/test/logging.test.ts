@@ -1,15 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { createCaptureLogger } from "../src/logging";
-import { TEST_EXTENSION_ORIGIN } from "./helpers";
+import { MemoryGameRepository, TEST_EXTENSION_ORIGIN } from "./helpers";
 
 describe("request id and structured logs", () => {
   it("sets a request id and never logs tokens, Authorization headers or URLs", async () => {
     const records: Parameters<typeof createCaptureLogger>[0] = [];
     const logger = createCaptureLogger(records);
     const app = createApp({
-      tokenVerifier: async (token) => (token === "super-secret-token-123" ? "user-1" : null),
+      tokenVerifier: async (token) =>
+        token === "super-secret-token-123"
+          ? { userId: "user-1", displayName: "Secret Person" }
+          : null,
       rateLimiter: { consume: async () => ({ allowed: true, retryAfterSeconds: 0 }) },
+      repository: new MemoryGameRepository(),
       logger,
     });
     const env = { EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN };
@@ -80,8 +84,12 @@ describe("default JSON logger", () => {
     });
     try {
       const app = createApp({
-        tokenVerifier: async (token) => (token === "super-secret-token-123" ? "user-1" : null),
+        tokenVerifier: async (token) =>
+          token === "super-secret-token-123"
+            ? { userId: "user-1", displayName: "Secret Person" }
+            : null,
         rateLimiter: { consume: async () => ({ allowed: true, retryAfterSeconds: 0 }) },
+        repository: new MemoryGameRepository(),
       });
       const res = await app.request(
         "/me?email=secret%40example.com",

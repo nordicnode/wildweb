@@ -7,6 +7,15 @@ export type Species = {
   baseStats: StatBlock;
 };
 
+export const SPECIES_IDS: readonly SpeciesId[] = [
+  "bognewt",
+  "gilded-magpie",
+  "glowmoth",
+  "reef-puffer",
+  "canopy-howler",
+  "highland-ibex",
+];
+
 export const SPECIES: Record<SpeciesId, Species> = {
   bognewt: {
     id: "bognewt",

@@ -1,6 +1,11 @@
 import type { ServerEnv } from "./config";
 
-export type TokenVerifier = (token: string) => Promise<string | null>;
+export interface TokenPrincipal {
+  userId: string;
+  displayName: string | null;
+}
+
+export type TokenVerifier = (token: string) => Promise<TokenPrincipal | null>;
 
 interface JwtHeader {
   alg?: unknown;
@@ -11,6 +16,10 @@ interface JwtPayload {
   sub?: unknown;
   exp?: unknown;
   aud?: unknown;
+  name?: unknown;
+  full_name?: unknown;
+  user_name?: unknown;
+  user_metadata?: unknown;
 }
 
 const textEncoder = new TextEncoder();
@@ -43,11 +52,42 @@ function decodeJsonSegment(segment: string): unknown {
   }
 }
 
-function userIdFromPayload(payload: unknown, nowMs: number): string | null {
+function cleanName(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim().replace(/\s+/g, " ");
+  if (trimmed.length === 0) {
+    return null;
+  }
+  return trimmed.slice(0, 40);
+}
+
+function displayNameFromPayload(payload: JwtPayload): string | null {
+  const metadata =
+    typeof payload.user_metadata === "object" && payload.user_metadata !== null
+      ? (payload.user_metadata as Record<string, unknown>)
+      : null;
+  for (const source of [metadata, payload as Record<string, unknown>]) {
+    if (!source) {
+      continue;
+    }
+    for (const key of ["name", "full_name", "user_name"]) {
+      const name = cleanName(source[key]);
+      if (name) {
+        return name;
+      }
+    }
+  }
+  return null;
+}
+
+function principalFromPayload(payload: unknown, nowMs: number): TokenPrincipal | null {
   if (typeof payload !== "object" || payload === null) {
     return null;
   }
-  const { sub, exp, aud } = payload as JwtPayload;
+  const claims = payload as JwtPayload;
+  const { sub, exp, aud } = claims;
   if (typeof sub !== "string" || sub.length === 0) {
     return null;
   }
@@ -57,7 +97,7 @@ function userIdFromPayload(payload: unknown, nowMs: number): string | null {
   if (aud !== undefined && aud !== "authenticated") {
     return null;
   }
-  return sub;
+  return { userId: sub, displayName: displayNameFromPayload(claims) };
 }
 
 export function createHs256Verifier(secret: string, now: () => number = Date.now): TokenVerifier {
@@ -95,7 +135,7 @@ export function createHs256Verifier(secret: string, now: () => number = Date.now
     if (!valid) {
       return null;
     }
-    return userIdFromPayload(decodeJsonSegment(payloadSegment), now());
+    return principalFromPayload(decodeJsonSegment(payloadSegment), now());
   };
 }
 
@@ -226,7 +266,7 @@ export function createJwksVerifier(
     } catch {
       return null;
     }
-    return userIdFromPayload(decodeJsonSegment(payloadSegment), now());
+    return principalFromPayload(decodeJsonSegment(payloadSegment), now());
   };
 }
 

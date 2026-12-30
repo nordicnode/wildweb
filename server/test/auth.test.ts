@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { createHs256Verifier, createJwksVerifier } from "../src/auth";
-import { base64UrlEncodeText, MemoryKv, TEST_EXTENSION_ORIGIN } from "./helpers";
+import {
+  base64UrlEncodeText,
+  MemoryGameRepository,
+  MemoryKv,
+  TEST_EXTENSION_ORIGIN,
+} from "./helpers";
 
 function stubApp() {
   const tokens = new Map([
@@ -9,9 +14,13 @@ function stubApp() {
     ["other-token", "user-2"],
   ]);
   return createApp({
-    tokenVerifier: async (token) => tokens.get(token) ?? null,
+    tokenVerifier: async (token) => {
+      const userId = tokens.get(token);
+      return userId ? { userId, displayName: null } : null;
+    },
     logger: { info: () => {}, warn: () => {}, error: () => {} },
     rateLimiter: { consume: async () => ({ allowed: true, retryAfterSeconds: 0 }) },
+    repository: new MemoryGameRepository(),
   });
 }
 
@@ -50,7 +59,7 @@ describe("auth middleware", () => {
     const app = stubApp();
     const res = await app.request("/me", { headers: { Authorization: "Bearer good-token" } }, env);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ userId: "user-1" });
+    expect(await res.json()).toEqual({ userId: "user-1", profile: null, creatures: [] });
   });
 
   it("returns 401 when the verifier throws", async () => {
@@ -60,6 +69,7 @@ describe("auth middleware", () => {
       },
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       rateLimiter: { consume: async () => ({ allowed: true, retryAfterSeconds: 0 }) },
+      repository: new MemoryGameRepository(),
     });
     const res = await app.request("/me", { headers: { Authorization: "Bearer token" } }, env);
     expect(res.status).toBe(401);
@@ -100,7 +110,7 @@ describe("HS256 verifier", () => {
       exp: futureExp,
       aud: "authenticated",
     });
-    expect(await verifier(token)).toBe("user-1");
+    expect(await verifier(token)).toEqual({ userId: "user-1", displayName: null });
   });
 
   it("rejects a token signed with the wrong secret", async () => {
@@ -125,6 +135,7 @@ describe("HS256 verifier", () => {
     const app = createApp({
       logger: { info: () => {}, warn: () => {}, error: () => {} },
       rateLimiter: { consume: async () => ({ allowed: true, retryAfterSeconds: 0 }) },
+      repository: new MemoryGameRepository(),
     });
     const token = await sign("env-secret", {
       sub: "user-1",
@@ -139,7 +150,7 @@ describe("HS256 verifier", () => {
       },
     );
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ userId: "user-1" });
+    expect(await res.json()).toEqual({ userId: "user-1", profile: null, creatures: [] });
   });
 });
 
@@ -175,7 +186,7 @@ describe("JWKS verifier", () => {
         .replace(/=+$/, "");
       const token = `${signingInput}.${signatureSegment}`;
       const verifier = createJwksVerifier("https://example.supabase.co");
-      expect(await verifier(token)).toBe("user-jwks");
+      expect(await verifier(token)).toEqual({ userId: "user-jwks", displayName: null });
     } finally {
       globalThis.fetch = originalFetch;
     }

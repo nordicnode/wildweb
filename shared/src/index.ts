@@ -4,4 +4,5 @@ export * from "./constants";
 export * from "./energy";
 export * from "./rng";
 export * from "./species";
+export * from "./starter";
 export * from "./types";
