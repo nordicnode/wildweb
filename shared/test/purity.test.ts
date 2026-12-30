@@ -9,6 +9,7 @@ import rngSource from "../src/rng.ts?raw";
 import speciesSource from "../src/species.ts?raw";
 import starterSource from "../src/starter.ts?raw";
 import typesSource from "../src/types.ts?raw";
+import worldmapSource from "../src/worldmap.ts?raw";
 
 const sources: Record<string, string> = {
   "battle.ts": battleSource,
@@ -21,6 +22,7 @@ const sources: Record<string, string> = {
   "species.ts": speciesSource,
   "starter.ts": starterSource,
   "types.ts": typesSource,
+  "worldmap.ts": worldmapSource,
 };
 
 describe("shared/ stays portable", () => {

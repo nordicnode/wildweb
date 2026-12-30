@@ -565,6 +565,22 @@ function renderReveal(root: HTMLElement): void {
   root.append(section);
 }
 
+// Opens the full-page Hub (world map and more) in a new tab (ADR-0028).
+export function openHub(): Promise<chrome.tabs.Tab> {
+  return chrome.tabs.create({ url: chrome.runtime.getURL("hub.html") });
+}
+
+function openHubButton(): HTMLButtonElement {
+  const node = document.createElement("button");
+  node.type = "button";
+  node.textContent = "Open the Hub";
+  node.dataset.openHub = "";
+  node.addEventListener("click", () => {
+    void openHub().catch(() => undefined);
+  });
+  return node;
+}
+
 function render(): void {
   const root = document.querySelector<HTMLElement>("#app");
   if (!root) {
@@ -572,6 +588,7 @@ function render(): void {
   }
   root.replaceChildren();
   root.append(el("h1", { text: "Wildweb" }));
+  root.append(openHubButton());
   root.append(
     el("p", {
       text: state.hostname ? `Current site: ${state.hostname}` : "No website active.",

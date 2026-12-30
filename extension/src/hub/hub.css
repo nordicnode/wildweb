@@ -1,0 +1,169 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  --ink: #f4ecd8;
+  --panel: #141b31;
+  --edge: #2b3558;
+  --accent: #e9b552;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #0b1328;
+  color: var(--ink);
+}
+
+.hub {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.hub-header {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 2px solid var(--edge);
+}
+
+.hub-header h1 {
+  margin: 0;
+  font-family: ui-monospace, monospace;
+  font-size: 1.1rem;
+  letter-spacing: 0.04em;
+}
+
+.hub-tabs {
+  display: flex;
+  gap: 4px;
+}
+
+.hub-tabs button,
+.map-controls button {
+  font: inherit;
+  color: var(--ink);
+  background: #1c2544;
+  border: 2px solid var(--edge);
+  border-radius: 0;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.hub-tabs button[aria-selected="true"] {
+  background: var(--accent);
+  border-color: #c98a35;
+  color: #2a1a08;
+}
+
+.hub-main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.hub-panel {
+  position: absolute;
+  inset: 0;
+}
+
+.hub-panel[hidden] {
+  display: none;
+}
+
+.map-host {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.map-host canvas {
+  display: block;
+  image-rendering: pixelated;
+  outline: none;
+  cursor: grab;
+}
+
+.map-host canvas:active {
+  cursor: grabbing;
+}
+
+.map-controls {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.map-controls button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  font-size: 1.1rem;
+}
+
+.map-legend {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  max-width: 380px;
+  padding: 8px 12px;
+  background: rgba(20, 27, 49, 0.88);
+  border: 2px solid var(--edge);
+  font-size: 0.85rem;
+}
+
+.map-legend p {
+  margin: 4px 0;
+}
+
+.legend-tribes {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+/* Bundled pixel art (ADR-0029): keep pixels square. */
+.pixel-art {
+  image-rendering: pixelated;
+}
+
+.legend-tribes li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.biome-banner .art-biome {
+  display: block;
+  border: 2px solid var(--edge);
+}
+
+.legend-tribes .swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+}
+
+.map-hover {
+  min-height: 1.2em;
+  color: #c9c2ae;
+}
+
+.placeholder {
+  padding: 32px;
+  max-width: 640px;
+}
