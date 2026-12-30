@@ -1,6 +1,6 @@
-import { DOMAIN_BIOMES } from "@wildweb/shared";
+import { DOMAIN_BIOMES, wildDenKey } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
-import { biomeForDomain } from "../src/domains";
+import { biomeForDomain, resolveDenKey } from "../src/domains";
 
 describe("biomeForDomain", () => {
   it("accepts every listed registrable domain with its bundled biome", () => {
@@ -18,5 +18,28 @@ describe("biomeForDomain", () => {
     expect(biomeForDomain("https://github.com/")).toBeNull();
     expect(biomeForDomain("not-listed.example")).toBeNull();
     expect(biomeForDomain("")).toBeNull();
+  });
+});
+
+describe("resolveDenKey", () => {
+  it("resolves curated domains and wild keys, with the wild biome taken from the key", async () => {
+    expect(resolveDenKey(" GitHub.com. ")).toEqual({
+      key: "github.com",
+      biome: "caverns",
+      tier: "curated",
+    });
+    const key = await wildDenKey("medieval-history-wiki.org", "highlands");
+    expect(resolveDenKey(key)).toEqual({ key, biome: "highlands", tier: "wilds" });
+  });
+
+  it("rejects malformed wild keys, unlisted domains and non-strings", async () => {
+    const key = await wildDenKey("medieval-history-wiki.org", "highlands");
+    expect(resolveDenKey(key.toUpperCase())).toBeNull();
+    expect(resolveDenKey(`${key}0`)).toBeNull();
+    expect(resolveDenKey(key.replace("highlands", "tundra"))).toBeNull();
+    expect(resolveDenKey("medieval-history-wiki.org")).toBeNull();
+    expect(resolveDenKey("")).toBeNull();
+    expect(resolveDenKey(null)).toBeNull();
+    expect(resolveDenKey("x".repeat(300))).toBeNull();
   });
 });

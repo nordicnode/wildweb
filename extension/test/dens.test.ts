@@ -1,4 +1,4 @@
-import { TRIBES } from "@wildweb/shared";
+import { TRIBES, wildDenKey } from "@wildweb/shared";
 import { describe, expect, it, vi } from "vitest";
 import {
   badgeFor,
@@ -6,6 +6,7 @@ import {
   DEN_SNAPSHOT_MAX_AGE_MS,
   isSnapshotFresh,
   loadDenSnapshot,
+  siteBadge,
   toStoredSnapshot,
 } from "../src/dens";
 import { MemoryKeyValueStore } from "./fakes";
@@ -73,28 +74,71 @@ describe("badgeFor", () => {
   const snapshot = { fetchedAt: 0, owners: { "github.com": "mossborn" as const } };
 
   it("shows the owning tribe's initial and colour", () => {
-    expect(badgeFor({ domain: "github.com", biome: "caverns", tier: "curated" }, snapshot)).toEqual(
-      {
-        text: "M",
-        color: TRIBES.mossborn.colour,
-      },
-    );
+    expect(
+      badgeFor({ domain: "github.com", biome: "caverns", tier: "curated" }, "github.com", snapshot),
+    ).toEqual({
+      text: "M",
+      color: TRIBES.mossborn.colour,
+    });
   });
 
   it("shows a neutral dot for a listed but unowned den", () => {
-    const badge = badgeFor({ domain: "bbc.co.uk", biome: "swamp", tier: "curated" }, snapshot);
+    const badge = badgeFor(
+      { domain: "bbc.co.uk", biome: "swamp", tier: "curated" },
+      "bbc.co.uk",
+      snapshot,
+    );
     expect(badge.text).toBe("·");
     expect(Object.values(TRIBES).map((tribe) => tribe.colour)).not.toContain(badge.color);
   });
 
-  it("marks deep-wilds sites with a tilde, even if a snapshot entry matches", () => {
-    const owned = { fetchedAt: 0, owners: { "obscure.example": "emberclaw" as const } };
-    expect(badgeFor({ domain: "obscure.example", biome: "reef", tier: "wilds" }, owned).text).toBe(
-      "~",
-    );
+  it("clears the badge text for sites outside the game", () => {
+    expect(badgeFor(null, null, snapshot).text).toBe("");
   });
 
-  it("clears the badge text for sites outside the game", () => {
-    expect(badgeFor(null, snapshot).text).toBe("");
+  it("does not treat inherited object keys as owners", () => {
+    const badge = badgeFor(
+      { domain: "constructor", biome: "swamp", tier: "curated" },
+      "constructor",
+      snapshot,
+    );
+    expect(badge.text).toBe("·");
+  });
+});
+
+describe("siteBadge for wild dens (ADR-0027)", () => {
+  const site = {
+    domain: "obscure-birding-forum.org",
+    biome: "reef" as const,
+    tier: "wilds" as const,
+  };
+
+  it("looks the owner up by the hashed den key, not the raw domain", async () => {
+    const key = await wildDenKey(site.domain, site.biome);
+    const owned = { fetchedAt: 0, owners: { [key]: "emberclaw" as const } };
+    expect(await siteBadge(site, owned)).toEqual({
+      text: "E",
+      color: TRIBES.emberclaw.colour,
+    });
+  });
+
+  it("shows a tilde for an unclaimed wild site, even if the raw domain is a snapshot key", async () => {
+    const rawKeyed = { fetchedAt: 0, owners: { [site.domain]: "emberclaw" as const } };
+    expect((await siteBadge(site, rawKeyed)).text).toBe("~");
+    expect((await siteBadge(site, null)).text).toBe("~");
+  });
+
+  it("ignores a wild key claimed for a different biome", async () => {
+    const otherBiome = await wildDenKey(site.domain, "jungle");
+    const ghost = { fetchedAt: 0, owners: { [otherBiome]: "mossborn" as const } };
+    expect((await siteBadge(site, ghost)).text).toBe("~");
+  });
+
+  it("keeps curated sites on their plain domain key", async () => {
+    const snapshot = { fetchedAt: 0, owners: { "github.com": "tidewalkers" as const } };
+    expect(
+      (await siteBadge({ domain: "github.com", biome: "caverns", tier: "curated" }, snapshot)).text,
+    ).toBe("T");
+    expect((await siteBadge(null, snapshot)).text).toBe("");
   });
 });

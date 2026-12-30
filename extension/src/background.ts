@@ -1,7 +1,7 @@
 import { classifySite } from "@wildweb/shared";
 import { createApiClient } from "./api";
 import { readExtensionConfig } from "./config";
-import { badgeFor, loadDenSnapshot } from "./dens";
+import { loadDenSnapshot, siteBadge } from "./dens";
 import { createChromeKeyValueStore } from "./session";
 
 const HEARTBEAT_ALARM = "wildweb-heartbeat";
@@ -32,12 +32,13 @@ function refreshDenSnapshot(): Promise<void> {
 
 const snapshotStore = createChromeKeyValueStore(chrome.storage.local);
 
-// Sets a tab's badge from its URL, classified on the device (ADR-0024). Only the
-// public den snapshot is ever fetched; the URL itself never leaves the browser.
+// Sets a tab's badge from its URL, classified on the device (ADR-0024); wild sites
+// are hashed to their den key locally (ADR-0027). Only the public den snapshot is
+// ever fetched; the URL itself never leaves the browser.
 async function updateTabBadge(tabId: number, url: string | undefined): Promise<void> {
   const site = url ? classifySite(url) : null;
   const snapshot =
-    site?.tier === "curated" && config.apiUrl
+    site && config.apiUrl
       ? await loadDenSnapshot({
           store: snapshotStore,
           fetchSnapshot: async () =>
@@ -50,7 +51,7 @@ async function updateTabBadge(tabId: number, url: string | undefined): Promise<v
           now: () => Date.now(),
         })
       : null;
-  const badge = badgeFor(site, snapshot);
+  const badge = await siteBadge(site, snapshot);
   await Promise.all([
     chrome.action.setBadgeText({ tabId, text: badge.text }),
     chrome.action.setBadgeBackgroundColor({ tabId, color: badge.color }),

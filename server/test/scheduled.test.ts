@@ -38,7 +38,7 @@ describe("scheduled handler", () => {
       {
         decayDens: async (now) => {
           seenNow.push(now);
-          return { expiredGuards: 2, densUpdated: 5, densCleared: 1 };
+          return { expiredGuards: 2, densUpdated: 5, densCleared: 1, densPruned: 3 };
         },
       },
       1_800_000_100_000,
@@ -51,6 +51,7 @@ describe("scheduled handler", () => {
       expiredGuards: 2,
       densUpdated: 5,
       densCleared: 1,
+      densPruned: 3,
     });
   });
 });
@@ -78,7 +79,7 @@ describe("scheduled database maintenance", () => {
     const decayed: number[] = [];
     const decayDens = async (now: number) => {
       decayed.push(now);
-      return { expiredGuards: 0, densUpdated: 0, densCleared: 0 };
+      return { expiredGuards: 0, densUpdated: 0, densCleared: 0, densPruned: 0 };
     };
     const records: Parameters<typeof createCaptureLogger>[0] = [];
     await runScheduledTask(
@@ -100,7 +101,7 @@ describe("scheduled database maintenance", () => {
     const decayed: number[] = [];
     const decayDens = async (now: number) => {
       decayed.push(now);
-      return { expiredGuards: 0, densUpdated: 0, densCleared: 0 };
+      return { expiredGuards: 0, densUpdated: 0, densCleared: 0, densPruned: 0 };
     };
     const records: Parameters<typeof createCaptureLogger>[0] = [];
     await runScheduledTask(
@@ -174,7 +175,12 @@ describe("scheduled database maintenance", () => {
         "season",
         {
           repository: {
-            decayDens: async () => ({ expiredGuards: 0, densUpdated: 0, densCleared: 0 }),
+            decayDens: async () => ({
+              expiredGuards: 0,
+              densUpdated: 0,
+              densCleared: 0,
+              densPruned: 0,
+            }),
           },
           rpc,
         },

@@ -190,6 +190,10 @@ export class MemoryGameRepository implements GameRepository {
     return { ok: result.ok, energy: result.energy, energyUpdatedAt: profile.energyUpdatedAt };
   }
 
+  private hasGuards(domain: string): boolean {
+    return this.denGuards.some((guard) => guard.denDomain === domain);
+  }
+
   private activeGuards(domain: string, now: number): DenGuardRecord[] {
     return this.denGuards
       .filter(
@@ -366,7 +370,9 @@ export class MemoryGameRepository implements GameRepository {
   async decayDens(now: number): Promise<DecayResult> {
     const expiredGuards = this.expireGuards(now, null, null);
     let densCleared = 0;
-    for (const den of this.dens.values()) {
+    let densPruned = 0;
+    const densUpdated = this.dens.size;
+    for (const den of [...this.dens.values()]) {
       const strength = this.effectiveStrength(den.domain, now);
       if (strength <= 0) {
         if (den.ownerTribe !== null) {
@@ -378,8 +384,17 @@ export class MemoryGameRepository implements GameRepository {
         den.strength = strength;
       }
       den.updatedAt = new Date(now).toISOString();
+      // Mirrors 0005 decay_dens: wild dens hold no state once unowned and unguarded.
+      if (
+        den.domain.startsWith("wilds:") &&
+        den.ownerTribe === null &&
+        !this.hasGuards(den.domain)
+      ) {
+        this.dens.delete(den.domain);
+        densPruned += 1;
+      }
     }
-    return { expiredGuards, densUpdated: this.dens.size, densCleared };
+    return { expiredGuards, densUpdated, densCleared, densPruned };
   }
 }
 

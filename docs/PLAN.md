@@ -62,7 +62,7 @@ Every website is part of the game, not just a curated 1,000. Browsing itself is 
 
 ## Whole-web design
 - Any site gets a biome: the curated `data/domains.json` stays the hand-tuned core; every other site is classified on the device from its hostname (keywords, TLD) into a biome, and obscure sites form the "deep wilds" with rarer spawns.
-- Dens exist for any site. Long-tail dens are keyed by a peppered SHA-256 of the registrable domain, so the server never stores a readable list of obscure sites.
+- Dens exist for any site. Long-tail dens are keyed by `wilds:<biome>:<peppered SHA-256 of the registrable domain>` (ADR-0027), so the server never stores a readable list of obscure sites; the biome comes from the on-device classifier and is part of the den's identity.
 - Browsing is play: each site rolls daily spawns, resources and weather on the device from hash(domain, day, server event seed). Seeing one is local; claiming it sends only the den key and the server re-derives and verifies it.
 - The badge updates automatically on tab change from the cached den snapshot (now possible with `tabs`).
 - Dynamic events from server-published event seeds: Blight outbreaks on a biome, weekly migrations of rare species, weekend world bosses on a popular site, day/night cycles.

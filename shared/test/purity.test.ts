@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import battleSource from "../src/battle.ts?raw";
 import constantsSource from "../src/constants.ts?raw";
+import denKeySource from "../src/den-key.ts?raw";
 import domainsSource from "../src/domains.ts?raw";
 import energySource from "../src/energy.ts?raw";
 import indexSource from "../src/index.ts?raw";
@@ -12,6 +13,7 @@ import typesSource from "../src/types.ts?raw";
 const sources: Record<string, string> = {
   "battle.ts": battleSource,
   "constants.ts": constantsSource,
+  "den-key.ts": denKeySource,
   "domains.ts": domainsSource,
   "energy.ts": energySource,
   "index.ts": indexSource,

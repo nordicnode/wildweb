@@ -4,6 +4,7 @@ export * from "./battle";
 export * from "./classify";
 export * from "./constants";
 export * from "./den";
+export * from "./den-key";
 export * from "./domains";
 export * from "./energy";
 export * from "./rng";

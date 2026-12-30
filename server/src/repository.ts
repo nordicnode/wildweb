@@ -94,6 +94,8 @@ export interface DecayResult {
   expiredGuards: number;
   densUpdated: number;
   densCleared: number;
+  /** Wild dens with no owner and no guards, deleted so the table only holds live dens (ADR-0027). */
+  densPruned: number;
 }
 
 export interface ScoutDenInput {

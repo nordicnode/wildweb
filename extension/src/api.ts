@@ -44,6 +44,7 @@ export interface DenGuard {
 }
 
 export interface ScoutResult {
+  /** The den key the server stores the den under (never a raw long-tail domain). */
   domain: string;
   biome: BiomeId;
   ownerTribe: TribeId | null;
@@ -85,8 +86,9 @@ export interface ApiClient {
   completeSignup(turnstileToken: string): Promise<{ profile: Profile }>;
   pickTribe(tribeId: TribeId): Promise<{ profile: Profile; nudge: Nudge }>;
   hatchStarter(): Promise<{ creature: Creature }>;
-  scout(domain: string): Promise<ScoutResult>;
-  guard(domain: string, creatureId: string): Promise<GuardResult>;
+  /** `denKey` is a curated domain or a `wilds:` key hashed on the device (ADR-0027). */
+  scout(denKey: string): Promise<ScoutResult>;
+  guard(denKey: string, creatureId: string): Promise<GuardResult>;
   getDenSnapshot(): Promise<DenSnapshotResponse>;
 }
 
@@ -164,9 +166,9 @@ export function createApiClient(options: {
         body: { tribeId },
       }),
     hatchStarter: () => request<{ creature: Creature }>("/me/hatch", { method: "POST" }),
-    scout: (domain) => request<ScoutResult>("/scout", { method: "POST", body: { domain } }),
-    guard: (domain, creatureId) =>
-      request<GuardResult>("/guard", { method: "POST", body: { domain, creatureId } }),
+    scout: (denKey) => request<ScoutResult>("/scout", { method: "POST", body: { denKey } }),
+    guard: (denKey, creatureId) =>
+      request<GuardResult>("/guard", { method: "POST", body: { denKey, creatureId } }),
     // Public and unauthenticated: the request carries no URL and no token.
     getDenSnapshot: async () => {
       const response = await fetchImpl(`${baseUrl}/dens/snapshot`, { method: "GET" });
