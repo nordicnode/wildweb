@@ -166,4 +166,56 @@ describe("Worker API client", () => {
     await expect(client.getMe()).rejects.toMatchObject({ status: 401, code: "unauthorized" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("sends scout and guard intents with only the registrable domain", async () => {
+    const calls: Array<[string, RequestInit]> = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      calls.push([url, init]);
+      return jsonResponse({ domain: "github.com", energy: 9, energyUpdatedAt: "t" });
+    });
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    await client.scout("github.com");
+    await client.guard("github.com", "11111111-1111-4111-8111-111111111111");
+
+    expect(calls[0]?.[0]).toBe("https://api.wildweb.example/scout");
+    expect(calls[0]?.[1].method).toBe("POST");
+    expect(JSON.parse(String(calls[0]?.[1].body))).toEqual({ domain: "github.com" });
+    expect(calls[1]?.[0]).toBe("https://api.wildweb.example/guard");
+    expect(JSON.parse(String(calls[1]?.[1].body))).toEqual({
+      domain: "github.com",
+      creatureId: "11111111-1111-4111-8111-111111111111",
+    });
+  });
+
+  it("fetches the den snapshot without a token, a body or any URL data", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ dens: [{ domain: "github.com", ownerTribe: "mossborn" }] }),
+    );
+    const { client, ensureAccessToken } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    await expect(client.getDenSnapshot()).resolves.toEqual({
+      dens: [{ domain: "github.com", ownerTribe: "mossborn" }],
+    });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.wildweb.example/dens/snapshot");
+    expect(init.method).toBe("GET");
+    expect(init.headers).toBeUndefined();
+    expect(init.body).toBeUndefined();
+    expect(ensureAccessToken).not.toHaveBeenCalled();
+  });
+
+  it("raises an ApiError when the snapshot request fails", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ error: { code: "internal_error", message: "boom" } }, 500),
+    );
+    const { client } = setup({ fetchImpl: fetchMock as unknown as typeof fetch });
+    await expect(client.getDenSnapshot()).rejects.toBeInstanceOf(ApiError);
+  });
 });

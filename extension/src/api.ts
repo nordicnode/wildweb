@@ -1,4 +1,4 @@
-import type { CreatureStatus, SpeciesId, StatBlock, TribeId } from "@wildweb/shared";
+import type { BiomeId, CreatureStatus, SpeciesId, StatBlock, TribeId } from "@wildweb/shared";
 import type { AuthManager } from "./auth";
 
 export interface Profile {
@@ -36,6 +36,39 @@ export interface MeResponse {
   creatures: Creature[];
 }
 
+export interface DenGuard {
+  creatureId: string;
+  playerId: string;
+  speciesId: SpeciesId;
+  postedAt: string;
+}
+
+export interface ScoutResult {
+  domain: string;
+  biome: BiomeId;
+  ownerTribe: TribeId | null;
+  strength: number;
+  guards: DenGuard[];
+  egg: { speciesId: SpeciesId } | null;
+  energy: number;
+  energyUpdatedAt: string;
+}
+
+export interface GuardResult {
+  domain: string;
+  biome: BiomeId;
+  ownerTribe: TribeId | null;
+  strength: number;
+  guard: DenGuard;
+  refreshed: boolean;
+  energy: number;
+  energyUpdatedAt: string;
+}
+
+export interface DenSnapshotResponse {
+  dens: Array<{ domain: string; ownerTribe: TribeId }>;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -52,6 +85,9 @@ export interface ApiClient {
   completeSignup(turnstileToken: string): Promise<{ profile: Profile }>;
   pickTribe(tribeId: TribeId): Promise<{ profile: Profile; nudge: Nudge }>;
   hatchStarter(): Promise<{ creature: Creature }>;
+  scout(domain: string): Promise<ScoutResult>;
+  guard(domain: string, creatureId: string): Promise<GuardResult>;
+  getDenSnapshot(): Promise<DenSnapshotResponse>;
 }
 
 type TokenSource = Pick<AuthManager, "ensureAccessToken" | "refresh">;
@@ -128,5 +164,16 @@ export function createApiClient(options: {
         body: { tribeId },
       }),
     hatchStarter: () => request<{ creature: Creature }>("/me/hatch", { method: "POST" }),
+    scout: (domain) => request<ScoutResult>("/scout", { method: "POST", body: { domain } }),
+    guard: (domain, creatureId) =>
+      request<GuardResult>("/guard", { method: "POST", body: { domain, creatureId } }),
+    // Public and unauthenticated: the request carries no URL and no token.
+    getDenSnapshot: async () => {
+      const response = await fetchImpl(`${baseUrl}/dens/snapshot`, { method: "GET" });
+      if (!response.ok) {
+        throw await errorFromResponse(response);
+      }
+      return (await response.json()) as DenSnapshotResponse;
+    },
   };
 }

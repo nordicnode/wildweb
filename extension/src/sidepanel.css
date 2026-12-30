@@ -50,3 +50,13 @@ button:disabled {
 .message {
   color: #b91c1c;
 }
+
+.site-card {
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}

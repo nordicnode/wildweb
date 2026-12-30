@@ -24,6 +24,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0018 — Bundled domain-to-biome map and longest-match local lookup (M2-1)
 - ADR-0019 — Dens, den guards, scout eggs and 72h decay via SQL RPCs (M2-2)
 - ADR-0020 — Extension sign-in: identity permission, Supabase OAuth PKCE and Turnstile bridge (M1-6b)
+- ADR-0021 — Side-panel scout/guard and a badge from a cached den snapshot (M2-3)
 
 New ADRs take the next free number and are added by the PRs that own them.
 
@@ -181,3 +182,17 @@ Decision:
 - **Nudge follow-up.** The smallest-tribe nudge is computed after the pick, so the tribe screen only notes that the nudge comes after picking, and the hatch screen shows the returned nudge. A pre-pick highlight would need a new public server endpoint; that is deliberately left as a follow-up rather than added here.
 
 Consequences: sign-in and signup depend on the Supabase redirect allow-list and on the Worker's `EXTENSION_ORIGIN` CORS var; the Turnstile page is a normal remote web page opened in Chrome's auth window, not extension code. The refresh token sits in `chrome.storage.local` (extension-only storage) and is removed on sign out or when a refresh is rejected. Added env var names are documented in `README.md` and `.env.example` without values.
+
+## ADR-0021 — Side-panel scout/guard and a badge from a cached den snapshot (M2-3)
+
+Context: M2 needs players to scout and guard the site they are on, and the toolbar badge to show who owns it, without sending browsing data (rule 3, ADR-0007) and with no `tabs` or host permission.
+
+Decision:
+- `findListedDomain` in `shared/src/domains.ts` resolves the active tab's hostname locally to its listed registrable domain (the den key) and biome; `lookupBiome` now delegates to it. Unlisted sites show "untamed wilds" and offer no actions.
+- The side panel reads the active tab's hostname only after the player opens it (activeTab) and sends that one registrable domain only when the player clicks Scout or Guard.
+- The service worker refreshes the public `GET /dens/snapshot` every 10 minutes (alarm) into `chrome.storage.local`; the request has no token, body or URL data. The side panel reuses a snapshot under 10 minutes old.
+- Badge: when the panel opens on a tab, it sets that tab's badge from the cached snapshot: the owning tribe's initial in its colour, a grey dot for a listed but unowned den, empty for untamed wilds. Without the `tabs` permission the service worker cannot see which site a tab is on, so badges update only for tabs where the player opened the panel.
+
+Consequences: no new permissions; the badge is per-tab and only as fresh as the last panel open on that tab. Showing the owner on every tab automatically would need the `tabs` permission, which is a privacy-rule change for Mikey to decide.
+
+Status: Proposed.

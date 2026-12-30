@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import domainsJson from "../../data/domains.json";
 import domainsText from "../../data/domains.json?raw";
 import type { BiomeId } from "../src/index";
-import { BIOMES, DOMAIN_BIOMES, lookupBiome } from "../src/index";
+import { BIOMES, DOMAIN_BIOMES, findListedDomain, lookupBiome } from "../src/index";
 
 const domainsOnDisk = domainsJson as Record<string, string>;
 const domains = Object.entries(domainsOnDisk);
@@ -307,5 +307,15 @@ describe("lookupBiome", () => {
   it("ignores invalid biome values in a caller-supplied map", () => {
     const invalid = { "example.com": "bogus" } as unknown as Record<string, BiomeId>;
     expect(lookupBiome("www.example.com", invalid)).toBeNull();
+  });
+
+  it("findListedDomain returns the registrable den key with its biome", () => {
+    expect(findListedDomain("https://www.bbc.co.uk/news/world")).toEqual({
+      domain: "bbc.co.uk",
+      biome: DOMAIN_BIOMES["bbc.co.uk"],
+    });
+    expect(findListedDomain("gist.github.com")).toEqual({ domain: "github.com", biome: "caverns" });
+    expect(findListedDomain("not-listed.example")).toBeNull();
+    expect(findListedDomain("http://127.0.0.1:8080/")).toBeNull();
   });
 });
