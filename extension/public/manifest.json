@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Wildweb",
+  "version": "0.1.0",
+  "description": "The internet has gone wild. Claim dens across the web with your creatures.",
+  "minimum_chrome_version": "116",
+  "permissions": ["activeTab", "storage", "sidePanel", "alarms", "notifications"],
+  "action": {
+    "default_title": "Wildweb"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  }
+}

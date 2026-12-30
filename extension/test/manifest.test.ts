@@ -1,0 +1,25 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+const ALLOWED_PERMISSIONS = ["activeTab", "storage", "sidePanel", "alarms", "notifications"];
+
+const manifest = JSON.parse(
+  readFileSync(new URL("../public/manifest.json", import.meta.url), "utf8"),
+);
+
+describe("manifest.json", () => {
+  it("is MV3 and requests only the allowed permissions", () => {
+    expect(manifest.manifest_version).toBe(3);
+    expect([...manifest.permissions].sort()).toEqual([...ALLOWED_PERMISSIONS].sort());
+  });
+
+  it("requests no host permissions and injects no content scripts", () => {
+    expect(manifest.host_permissions).toBeUndefined();
+    expect(manifest.content_scripts).toBeUndefined();
+  });
+
+  it("opens a side panel from a service worker", () => {
+    expect(manifest.side_panel?.default_path).toBe("sidepanel.html");
+    expect(manifest.background?.service_worker).toBe("background.js");
+  });
+});
