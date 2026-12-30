@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createCaptureLogger } from "./../src/logging";
-import { CRON_SCHEDULES, cronTaskFor, runScheduled } from "../src/scheduled";
+import { CRON_SCHEDULES, cronTaskFor, runDecayTick, runScheduled } from "../src/scheduled";
 
 describe("scheduled handler", () => {
   it("maps every declared cron trigger to a task", () => {
@@ -21,5 +21,28 @@ describe("scheduled handler", () => {
     expect(records).toHaveLength(1);
     expect(records[0]?.event).toBe("cron_tick");
     expect(records[0]?.fields.task).toBe("energy");
+  });
+
+  it("runs the decay RPC on the decay tick and logs its counts", async () => {
+    const records: Parameters<typeof createCaptureLogger>[0] = [];
+    const seenNow: number[] = [];
+    await runDecayTick(
+      {
+        decayDens: async (now) => {
+          seenNow.push(now);
+          return { expiredGuards: 2, densUpdated: 5, densCleared: 1 };
+        },
+      },
+      1_800_000_100_000,
+      createCaptureLogger(records),
+    );
+    expect(seenNow).toEqual([1_800_000_100_000]);
+    expect(records).toHaveLength(1);
+    expect(records[0]?.event).toBe("den_decay");
+    expect(records[0]?.fields).toMatchObject({
+      expiredGuards: 2,
+      densUpdated: 5,
+      densCleared: 1,
+    });
   });
 });

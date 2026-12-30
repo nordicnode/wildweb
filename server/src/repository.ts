@@ -1,4 +1,4 @@
-import type { CreatureStatus, SpeciesId, StatBlock, TribeId } from "@wildweb/shared";
+import type { BiomeId, CreatureStatus, SpeciesId, StatBlock, TribeId } from "@wildweb/shared";
 
 export interface ProfileRecord {
   id: string;
@@ -37,6 +37,83 @@ export type HatchResult =
 
 export type TribeCounts = Record<TribeId, number>;
 
+export interface DenRecord {
+  domain: string;
+  biome: BiomeId;
+  ownerTribe: TribeId | null;
+  strength: number;
+  updatedAt: string;
+}
+
+export interface DenGuardRecord {
+  denDomain: string;
+  creatureId: string;
+  playerId: string;
+  speciesId: SpeciesId;
+  guardStat: number;
+  postedAt: string;
+}
+
+export interface DenSnapshotEntry {
+  domain: string;
+  ownerTribe: TribeId;
+}
+
+export type ScoutDenResult =
+  | {
+      outcome: "scouted";
+      den: DenRecord;
+      guards: DenGuardRecord[];
+      egg: { speciesId: SpeciesId } | null;
+      energy: number;
+      energyUpdatedAt: string;
+    }
+  | { outcome: "insufficient_energy"; energy: number; energyUpdatedAt: string }
+  | { outcome: "profile_missing" };
+
+export type GuardDenResult =
+  | {
+      outcome: "guarded" | "refreshed";
+      den: DenRecord;
+      guard: DenGuardRecord;
+      energy: number;
+      energyUpdatedAt: string;
+    }
+  | { outcome: "insufficient_energy"; energy: number; energyUpdatedAt: string }
+  | {
+      outcome:
+        | "profile_missing"
+        | "tribe_required"
+        | "creature_not_found"
+        | "creature_ko"
+        | "creature_posted"
+        | "post_cap";
+    };
+
+export interface DecayResult {
+  expiredGuards: number;
+  densUpdated: number;
+  densCleared: number;
+}
+
+export interface ScoutDenInput {
+  userId: string;
+  domain: string;
+  biome: BiomeId;
+  cost: number;
+  now: number;
+  eggSpeciesId: SpeciesId | null;
+}
+
+export interface GuardDenInput {
+  userId: string;
+  creatureId: string;
+  domain: string;
+  biome: BiomeId;
+  cost: number;
+  now: number;
+}
+
 export interface GameRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
@@ -49,4 +126,8 @@ export interface GameRepository {
     stats: StatBlock,
     care: number,
   ): Promise<HatchResult>;
+  scoutDen(input: ScoutDenInput): Promise<ScoutDenResult>;
+  guardDen(input: GuardDenInput): Promise<GuardDenResult>;
+  listDenSnapshot(now: number): Promise<DenSnapshotEntry[]>;
+  decayDens(now: number): Promise<DecayResult>;
 }

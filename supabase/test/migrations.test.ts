@@ -21,10 +21,17 @@ describe("migrations", () => {
     const tables = await db.query<{ tablename: string }>(
       "select tablename from pg_tables where schemaname = 'public' order by tablename",
     );
-    expect(tables.rows.map((r) => r.tablename)).toEqual(["creatures", "profiles", "tribes"]);
+    expect(tables.rows.map((r) => r.tablename)).toEqual([
+      "creatures",
+      "den_guards",
+      "dens",
+      "eggs",
+      "profiles",
+      "tribes",
+    ]);
 
     const hasDens = await db.query("select to_regclass('public.dens') as rel");
-    expect(hasDens.rows[0]).toEqual({ rel: null });
+    expect(hasDens.rows[0]).toEqual({ rel: "dens" });
   });
 
   it("seeds three tribes matching the canonical shared TRIBES", async () => {
@@ -46,7 +53,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(3);
+    expect(rows.rows).toHaveLength(6);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }
@@ -107,7 +114,7 @@ describe("migrations", () => {
     await createProfile(db, USER_A);
 
     await db.query(
-      "insert into public.creatures (owner_id, species_id, stats) values ($1, 'sporeling', $2)",
+      "insert into public.creatures (owner_id, species_id, stats, is_starter) values ($1, 'sporeling', $2, true)",
       [USER_A, STATS],
     );
 
@@ -119,7 +126,7 @@ describe("migrations", () => {
 
     await expect(
       db.query(
-        "insert into public.creatures (owner_id, species_id, stats) values ($1, 'sporeling', $2)",
+        "insert into public.creatures (owner_id, species_id, stats, is_starter) values ($1, 'sporeling', $2, true)",
         [USER_A, STATS],
       ),
     ).rejects.toThrow(/already hatched/i);
@@ -133,7 +140,7 @@ describe("migrations", () => {
     // Another player can still hatch their own starter.
     await createProfile(db, USER_B);
     await db.query(
-      "insert into public.creatures (owner_id, species_id, stats) values ($1, 'sporeling', $2)",
+      "insert into public.creatures (owner_id, species_id, stats, is_starter) values ($1, 'sporeling', $2, true)",
       [USER_B, STATS],
     );
   });
@@ -141,7 +148,7 @@ describe("migrations", () => {
   it("rejects clearing hatched_at once set", async () => {
     await createProfile(db, USER_A);
     await db.query(
-      "insert into public.creatures (owner_id, species_id, stats) values ($1, 'sporeling', $2)",
+      "insert into public.creatures (owner_id, species_id, stats, is_starter) values ($1, 'sporeling', $2, true)",
       [USER_A, STATS],
     );
     await expect(
