@@ -5,6 +5,7 @@ import {
   classifySite,
   denKeyFor,
   encounterSlot,
+  formatKoRemaining,
   type SiteInfo,
   SPECIES,
   TRIBE_IDS,
@@ -13,6 +14,7 @@ import {
 } from "@wildweb/shared";
 import {
   ApiError,
+  type ChallengeResult,
   type Creature,
   createApiClient,
   type DexResponse,
@@ -22,6 +24,20 @@ import {
 } from "./api";
 import { BIOME_ART, CREATURE_ART, pixelArt, TRIBE_ART } from "./art";
 import { AuthError, chromeLaunchWebAuthFlow, createAuthManager, type OAuthProvider } from "./auth";
+import {
+  availabilityOf,
+  buildReplay,
+  canChallengeDen,
+  challengeChoices,
+  createReplayPlayer,
+  homeCards,
+  hpPercent,
+  isValidBattleLog,
+  newRequestId,
+  outcomeText,
+  type Replay,
+  togglePick,
+} from "./battle-replay";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
 import { badgeFor, loadDenSnapshot } from "./dens";
 import {
@@ -102,6 +118,12 @@ interface UiState {
   attempts: Map<string, AttemptOutcome>;
   /** Drives the catch animation on the encounter card. */
   catchAnim: "throw" | "caught" | "escaped" | null;
+  /** Owner of this site's den from the cached snapshot (no request needed). */
+  snapshotOwner: TribeId | null;
+  /** Open challenge picker; the request id is kept so a retried attempt stays idempotent. */
+  picker: { selected: string[]; requestId: string | null } | null;
+  /** Battle being replayed (or finished, showing the outcome). */
+  battle: { result: ChallengeResult; replay: Replay; frame: number; done: boolean } | null;
 }
 
 const state: UiState = {
@@ -120,7 +142,12 @@ const state: UiState = {
   dex: null,
   attempts: new Map(),
   catchAnim: null,
+  snapshotOwner: null,
+  picker: null,
+  battle: null,
 };
+
+let skipReplay: (() => void) | null = null;
 
 const REVEAL_STATS: Array<{ key: keyof Creature["stats"]; label: string }> = [
   { key: "vigor", label: "Vigor" },
@@ -157,6 +184,18 @@ function describeError(error: unknown): string {
     }
     if (error.code === "creature_posted") {
       return "That creature is already guarding another den.";
+    }
+    if (error.code === "own_den") {
+      return "Your tribe already holds this den.";
+    }
+    if (error.code === "den_unowned") {
+      return "Nobody holds this den. Guard it to claim it.";
+    }
+    if (error.code === "den_cooldown") {
+      return "This den just changed hands. It can be challenged again in a few minutes.";
+    }
+    if (error.code === "conflict") {
+      return "The den changed while you attacked. Try again.";
     }
     return error.message;
   }
@@ -309,6 +348,11 @@ async function updateBadge(force = false): Promise<void> {
         force,
       })
     : null;
+  const denKey = state.denKey;
+  state.snapshotOwner =
+    denKey !== null && snapshot && Object.hasOwn(snapshot.owners, denKey)
+      ? (snapshot.owners[denKey] ?? null)
+      : null;
   const badge = badgeFor(state.site, state.denKey, snapshot);
   await Promise.all([
     chrome.action.setBadgeText({ tabId: state.tabId, text: badge.text }),
@@ -355,6 +399,121 @@ function guardSite(creature: Creature): void {
     state.scout = await api.scout(denKey).catch(() => state.scout);
     await updateBadge(true).catch(() => undefined);
   });
+}
+
+/** Who holds this site's den, from the last scout or the cached snapshot. */
+function currentDenOwner(): TribeId | null {
+  if (state.denKey !== null && state.scout?.domain === state.denKey) {
+    return state.scout.ownerTribe;
+  }
+  return state.snapshotOwner;
+}
+
+function openPicker(): void {
+  state.picker = { selected: [], requestId: null };
+  state.message = null;
+  render();
+}
+
+function closePicker(): void {
+  state.picker = null;
+  render();
+}
+
+function togglePickerCreature(id: string): void {
+  if (!state.picker) {
+    return;
+  }
+  // A changed pick is a new attempt, so it gets a new request id.
+  state.picker = { selected: togglePick(state.picker.selected, id), requestId: null };
+  render();
+}
+
+function startChallenge(): void {
+  const picker = state.picker;
+  const denKey = state.denKey;
+  if (!picker || picker.selected.length === 0 || !denKey) {
+    return;
+  }
+  const requestId = picker.requestId ?? newRequestId();
+  picker.requestId = requestId;
+  const creatureIds = [...picker.selected];
+  void withBusy(async () => {
+    let result: ChallengeResult;
+    try {
+      result = await api.challenge(denKey, creatureIds, requestId);
+    } catch (error) {
+      // A definite refusal ends this attempt; a network error keeps the id so a
+      // retry cannot fight twice.
+      if (error instanceof ApiError && state.picker) {
+        state.picker.requestId = null;
+      }
+      throw error;
+    }
+    state.picker = null;
+    if (result.energy !== null && result.energyUpdatedAt !== null) {
+      applyEnergy(result.energy, result.energyUpdatedAt);
+    }
+    const validLog = isValidBattleLog(result.log);
+    patchScoutAfterBattle(result, validLog);
+    if (validLog) {
+      playBattle(result);
+    } else {
+      state.message = result.winner === "attacker" ? "Victory!" : "Defeat";
+    }
+    await refreshMe().catch(() => undefined);
+    await updateBadge(true).catch(() => undefined);
+  });
+}
+
+/** Updates the scouted den line from the battle result without spending energy on a re-scout. */
+function patchScoutAfterBattle(result: ChallengeResult, validLog: boolean): void {
+  const scout = state.scout;
+  if (!scout || scout.domain !== result.denKey) {
+    state.snapshotOwner = result.ownerTribe;
+    return;
+  }
+  const knocked = new Set(result.knockedOut);
+  const guards = result.flipped
+    ? (validLog ? result.log.fighters : [])
+        .filter((f) => f.side === "attacker" && !knocked.has(f.id))
+        .map((f) => ({
+          creatureId: f.id,
+          playerId: state.me?.userId ?? "",
+          speciesId: f.speciesId,
+          postedAt: result.createdAt,
+        }))
+    : scout.guards.filter((g) => !knocked.has(g.creatureId));
+  state.scout = {
+    ...scout,
+    ownerTribe: result.ownerTribe,
+    strength: result.strength ?? scout.strength,
+    guards,
+  };
+  state.snapshotOwner = result.ownerTribe;
+}
+
+function playBattle(result: ChallengeResult): void {
+  const replay = buildReplay(result.log);
+  state.battle = { result, replay, frame: 0, done: false };
+  const player = createReplayPlayer({
+    frames: replay.frames.length,
+    onFrame: (index) => {
+      if (state.battle) {
+        state.battle.frame = index;
+        render();
+      }
+    },
+    onDone: () => {
+      if (state.battle) {
+        state.battle.done = true;
+        render();
+      }
+      skipReplay = null;
+    },
+  });
+  skipReplay = () => player.skip();
+  player.start();
 }
 
 function signOut(): void {
@@ -510,7 +669,7 @@ function renderHatch(section: HTMLElement): void {
 
 function renderHome(section: HTMLElement): void {
   const profile = state.me?.profile;
-  const creature = state.me?.creatures[0];
+  const creatures = state.me?.creatures ?? [];
   if (!profile) {
     return;
   }
@@ -538,12 +697,28 @@ function renderHome(section: HTMLElement): void {
   if (encounter) {
     section.append(encounter);
   }
-  if (creature) {
-    const card = el("div", { className: "creature-card", data: { creature: creature.id } });
+  const now = Date.now();
+  for (const creature of homeCards(creatures, now)) {
+    const availability = availabilityOf(creature, now);
+    const isKo = !availability.available && availability.reason === "ko";
+    const card = el("div", {
+      className: isKo ? "creature-card is-ko" : "creature-card",
+      data: { creature: creature.id },
+    });
     const species = SPECIES[creature.speciesId];
     card.append(pixelArt(CREATURE_ART[creature.speciesId], "creature", 2));
     card.append(el("h2", { text: species.name }));
-    card.append(el("p", { text: `Care ${creature.care} · ${creature.status}` }));
+    const statusText = availability.available
+      ? "home"
+      : availability.reason === "ko"
+        ? `KO · recovers in ${formatKoRemaining(availability.koRemainingMs)}`
+        : "guarding a den";
+    card.append(
+      el("p", {
+        text: `Care ${creature.care} · ${statusText}`,
+        data: isKo ? { koCountdown: creature.id } : {},
+      }),
+    );
     card.append(
       el("p", {
         text: `Vigor ${creature.stats.vigor} · Bite ${creature.stats.bite} · Guard ${creature.stats.guard} · Wits ${creature.stats.wits}`,
@@ -673,18 +848,146 @@ function renderSiteCard(energy: number): HTMLElement {
       energy < ACTION_COSTS.scout,
     ),
   );
+  const now = Date.now();
   for (const creature of guardChoices(state.me?.creatures ?? [])) {
     const name = SPECIES[creature.speciesId].name;
+    const availability = availabilityOf(creature, now);
     card.append(
       actionButton(
         `Guard with ${name} (${ACTION_COSTS.guard} energy)`,
         { action: "guard", creatureId: creature.id },
         () => guardSite(creature),
-        energy < ACTION_COSTS.guard || creature.status === "ko",
+        energy < ACTION_COSTS.guard || (!availability.available && availability.reason === "ko"),
       ),
     );
   }
+  const owner = currentDenOwner();
+  if (canChallengeDen(state.me?.profile?.tribeId ?? null, owner)) {
+    if (state.picker) {
+      card.append(renderPicker(energy));
+    } else {
+      card.append(
+        actionButton(
+          `Challenge (${ACTION_COSTS.challenge} energy)`,
+          { action: "challenge" },
+          openPicker,
+          energy < ACTION_COSTS.challenge,
+        ),
+      );
+    }
+  }
   return card;
+}
+
+function renderPicker(energy: number): HTMLElement {
+  const picker = state.picker;
+  const box = el("div", { className: "challenge-picker", data: { picker: "" } });
+  box.append(el("p", { text: "Pick up to 3 healthy creatures to attack with." }));
+  const now = Date.now();
+  const selected = picker?.selected ?? [];
+  for (const creature of challengeChoices(state.me?.creatures ?? [], now)) {
+    const availability = availabilityOf(creature, now);
+    const chosen = selected.includes(creature.id);
+    const row = el("label", {
+      className: `pick-row${availability.available ? "" : " is-ko"}${chosen ? " is-picked" : ""}`,
+      data: { pick: creature.id },
+    });
+    const box2 = document.createElement("input");
+    box2.type = "checkbox";
+    box2.checked = chosen;
+    box2.disabled = state.busy || !availability.available || (!chosen && selected.length >= 3);
+    box2.addEventListener("change", () => togglePickerCreature(creature.id));
+    const label = availability.available
+      ? SPECIES[creature.speciesId].name
+      : availability.reason === "ko"
+        ? `${SPECIES[creature.speciesId].name} · KO ${formatKoRemaining(availability.koRemainingMs)}`
+        : `${SPECIES[creature.speciesId].name} · guarding`;
+    row.append(
+      box2,
+      pixelArt(CREATURE_ART[creature.speciesId], "creature"),
+      el("span", { text: label }),
+    );
+    box.append(row);
+  }
+  box.append(
+    actionButton(
+      `Attack with ${selected.length} (${ACTION_COSTS.challenge} energy)`,
+      { action: "challenge-start" },
+      startChallenge,
+      selected.length === 0 || energy < ACTION_COSTS.challenge,
+    ),
+    actionButton("Cancel", { action: "challenge-cancel" }, closePicker),
+  );
+  return box;
+}
+
+function renderBattle(root: HTMLElement): void {
+  const battle = state.battle;
+  if (!battle) {
+    return;
+  }
+  const { replay, result } = battle;
+  const frame = replay.frames[Math.min(battle.frame, replay.frames.length - 1)];
+  if (!frame) {
+    return;
+  }
+  const section = el("section", { className: "battle", data: { state: "battle" } });
+  section.append(
+    el("h2", {
+      text: frame.round === 0 ? "Line-up" : `Round ${frame.round}`,
+      data: { battleRound: String(frame.round) },
+    }),
+  );
+  const damageTo = new Map<number, number>();
+  for (const hit of frame.hits) {
+    damageTo.set(hit.target, (damageTo.get(hit.target) ?? 0) + hit.damage);
+  }
+  for (const side of ["attacker", "defender"] as const) {
+    const row = el("div", { className: `battle-side side-${side}`, data: { side } });
+    replay.fighters.forEach((fighter, index) => {
+      if (fighter.side !== side) {
+        return;
+      }
+      const hp = frame.hp[index] ?? fighter.maxHp;
+      const cell = el("div", {
+        className: hp <= 0 ? "fighter is-ko" : "fighter",
+        data: { fighter: fighter.id },
+      });
+      cell.append(pixelArt(CREATURE_ART[fighter.speciesId], "creature"));
+      const bar = el("div", { className: "hp-bar" });
+      const fill = el("div", { className: "hp-fill" });
+      fill.style.width = `${hpPercent(hp, fighter.maxHp)}%`;
+      bar.append(fill);
+      cell.append(bar, el("span", { className: "hp-text", text: `${hp}/${fighter.maxHp}` }));
+      const damage = damageTo.get(index);
+      if (damage !== undefined) {
+        cell.append(el("span", { className: "hit-number", text: `-${damage}` }));
+      }
+      row.append(cell);
+    });
+    section.append(row);
+    if (side === "attacker") {
+      section.append(el("p", { className: "battle-vs", text: "vs" }));
+    }
+  }
+  if (battle.done) {
+    const outcome = outcomeText(result.log, result.flipped, TRIBES[result.ownerTribe].name);
+    section.append(el("h2", { text: outcome.title, data: { outcome: result.winner } }));
+    section.append(el("p", { text: outcome.detail }));
+    section.append(
+      actionButton("Continue", { action: "battle-done" }, () => {
+        state.battle = null;
+        render();
+      }),
+    );
+  } else {
+    section.append(
+      actionButton("Skip", { action: "battle-skip" }, () => {
+        skipReplay?.();
+      }),
+    );
+  }
+  root.append(section);
 }
 
 function renderReveal(root: HTMLElement): void {
@@ -751,6 +1054,10 @@ function render(): void {
     renderReveal(root);
     return;
   }
+  if (state.battle) {
+    renderBattle(root);
+    return;
+  }
   const section = el("section", { data: { state: state.step } });
   switch (state.step) {
     case "signed-out":
@@ -802,5 +1109,17 @@ async function init(): Promise<void> {
     render();
   }
 }
+
+// KO countdowns: re-draw every 30 s while a creature is recovering, so the
+// time left stays current and a recovered creature becomes pickable again.
+setInterval(() => {
+  const now = Date.now();
+  const recovering = (state.me?.creatures ?? []).some(
+    (creature) => creature.status === "ko" && creature.koUntil !== null,
+  );
+  if (recovering && !state.busy && !state.battle && now > 0) {
+    render();
+  }
+}, 30_000);
 
 void init();

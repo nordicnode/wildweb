@@ -1,4 +1,12 @@
-import type { BiomeId, CreatureStatus, SpeciesId, StatBlock, TribeId } from "@wildweb/shared";
+import type {
+  BattleSide,
+  BiomeId,
+  CreatureStatus,
+  SpeciesId,
+  StatBlock,
+  StoredBattleInput,
+  TribeId,
+} from "@wildweb/shared";
 
 export interface ProfileRecord {
   id: string;
@@ -43,6 +51,8 @@ export interface DenRecord {
   ownerTribe: TribeId | null;
   strength: number;
   updatedAt: string;
+  /** When the den last changed hands through a challenge (ADR-0031). */
+  flippedAt?: string | null;
 }
 
 export interface DenGuardRecord {
@@ -116,7 +126,7 @@ export interface GuardDenInput {
   now: number;
 }
 
-export interface GameRepository extends EncounterRepository {
+export interface GameRepository extends EncounterRepository, ChallengeRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
@@ -178,4 +188,103 @@ export interface EncounterRepository {
   attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult>;
   /** Recorded dex rows merged with owned species; species never met are absent. */
   listDex(userId: string): Promise<DexRecord[]>;
+}
+
+// Challenges (M4-1, ADR-0031).
+
+export interface ChallengeAttacker {
+  creatureId: string;
+  speciesId: SpeciesId;
+  stats: StatBlock;
+}
+
+export interface ChallengeDefender extends ChallengeAttacker {
+  playerId: string;
+  postedAt: string;
+}
+
+export interface BattleRecord {
+  id: string;
+  attackerId: string;
+  attackerTribe: TribeId;
+  defenderTribe: TribeId;
+  denDomain: string;
+  winner: BattleSide;
+  flipped: boolean;
+  requestId: string;
+  seed: string;
+  input: StoredBattleInput;
+  knockedOut: string[];
+  createdAt: string;
+}
+
+export type ChallengeRefusal =
+  | {
+      outcome:
+        | "profile_missing"
+        | "tribe_required"
+        | "den_unowned"
+        | "own_den"
+        | "creature_not_found"
+        | "creature_posted"
+        | "post_cap";
+    }
+  | { outcome: "creature_ko"; creatureId: string; koUntil: string }
+  | { outcome: "den_cooldown" | "throttled"; retryAt: string };
+
+export interface ChallengeRules {
+  maxAttackers: number;
+  cooldownMs: number;
+  minIntervalMs: number;
+}
+
+export interface PrepareChallengeInput {
+  userId: string;
+  domain: string;
+  creatureIds: string[];
+  requestId: string;
+  now: number;
+  rules: ChallengeRules;
+}
+
+export type PrepareChallengeResult =
+  | {
+      outcome: "ready";
+      den: DenRecord;
+      attackerTribe: TribeId;
+      attackers: ChallengeAttacker[];
+      defenders: ChallengeDefender[];
+    }
+  | { outcome: "duplicate"; battle: BattleRecord }
+  | ChallengeRefusal;
+
+export interface ApplyChallengeInput extends PrepareChallengeInput {
+  expectedOwner: TribeId;
+  expectedGuards: Array<{ creatureId: string; postedAt: string }>;
+  winner: BattleSide;
+  knockedOut: string[];
+  seed: string;
+  input: StoredBattleInput;
+  cost: number;
+  koUntil: number;
+}
+
+export type ApplyChallengeResult =
+  | {
+      outcome: "resolved";
+      battle: BattleRecord;
+      den: DenRecord;
+      energy: number;
+      energyUpdatedAt: string;
+    }
+  | { outcome: "duplicate"; battle: BattleRecord }
+  | { outcome: "stale" }
+  | { outcome: "invalid_result" }
+  | { outcome: "insufficient_energy"; energy: number; energyUpdatedAt: string }
+  | ChallengeRefusal;
+
+/** Challenge writes (ADR-0031): validate, then apply a battle the Worker ran, in Postgres. */
+export interface ChallengeRepository {
+  prepareChallenge(input: PrepareChallengeInput): Promise<PrepareChallengeResult>;
+  applyChallenge(input: ApplyChallengeInput): Promise<ApplyChallengeResult>;
 }

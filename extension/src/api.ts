@@ -1,4 +1,12 @@
-import type { BiomeId, CreatureStatus, SpeciesId, StatBlock, TribeId } from "@wildweb/shared";
+import type {
+  BattleLog,
+  BattleSide,
+  BiomeId,
+  CreatureStatus,
+  SpeciesId,
+  StatBlock,
+  TribeId,
+} from "@wildweb/shared";
 import type { AuthManager } from "./auth";
 
 export interface Profile {
@@ -23,6 +31,8 @@ export interface Creature {
   status: CreatureStatus;
   koUntil: string | null;
   createdAt: string;
+  /** From GET /me: recovery time left, computed by the server at read time (ADR-0031). */
+  koRemainingMs?: number;
 }
 
 export interface Nudge {
@@ -64,6 +74,26 @@ export interface GuardResult {
   refreshed: boolean;
   energy: number;
   energyUpdatedAt: string;
+}
+
+export interface ChallengeResult {
+  battleId: string;
+  denKey: string;
+  winner: BattleSide;
+  flipped: boolean;
+  attackerTribe: TribeId;
+  defenderTribe: TribeId;
+  ownerTribe: TribeId;
+  strength: number | null;
+  knockedOut: string[];
+  koUntil: string | null;
+  cooldownUntil: string | null;
+  log: BattleLog;
+  /** Null when this is a replay of an attempt already applied. */
+  energy: number | null;
+  energyUpdatedAt: string | null;
+  createdAt: string;
+  replayed: boolean;
 }
 
 export interface DenSnapshotResponse {
@@ -115,6 +145,8 @@ export interface ApiClient {
   /** `denKey` is a curated domain or a `wilds:` key hashed on the device (ADR-0027). */
   scout(denKey: string): Promise<ScoutResult>;
   guard(denKey: string, creatureId: string): Promise<GuardResult>;
+  /** `requestId` makes a resubmit safe: the server replays the first result (ADR-0031). */
+  challenge(denKey: string, creatureIds: string[], requestId: string): Promise<ChallengeResult>;
   getDenSnapshot(): Promise<DenSnapshotResponse>;
   /** Sends only the den key and the slot the spawn was seen in (ADR-0030). */
   catchEncounter(denKey: string, slot: number): Promise<CatchResult>;
@@ -201,6 +233,11 @@ export function createApiClient(options: {
     catchEncounter: (denKey, slot) =>
       request<CatchResult>("/encounter/catch", { method: "POST", body: { denKey, slot } }),
     getDex: () => request<DexResponse>("/me/dex"),
+    challenge: (denKey, creatureIds, requestId) =>
+      request<ChallengeResult>("/challenge", {
+        method: "POST",
+        body: { denKey, creatureIds, requestId },
+      }),
     // Public and unauthenticated: the request carries no URL and no token.
     getDenSnapshot: async () => {
       const response = await fetchImpl(`${baseUrl}/dens/snapshot`, { method: "GET" });

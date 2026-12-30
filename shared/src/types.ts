@@ -48,7 +48,12 @@ export type GuardIntent = {
 
 export type ChallengeIntent = {
   type: "challenge";
-  domain: string;
+  /** Den key: a curated domain or a `wilds:` key (ADR-0027). */
+  denKey: string;
+  /** 1 to 3 of the player's own healthy, unposted creatures (ADR-0031). */
+  creatureIds: string[];
+  /** Fresh random id per attempt; a resubmit with the same id replays the stored result. */
+  requestId: string;
 };
 
 export type Intent = ScoutIntent | GuardIntent | ChallengeIntent;
