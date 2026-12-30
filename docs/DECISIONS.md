@@ -1,8 +1,25 @@
-# Wildweb — architecture decisions (ADR seed)
+# Wildweb — architecture decision log
 
-This is the seed for `docs/DECISIONS.md` in the repository. M1-1 copies it in; later ADRs are appended there as ADR-0011, ADR-0012, ...
+ADRs are appended in order. Status values: Proposed (default) / Accepted / Superseded by ADR-NNNN.
 
-Status values: Proposed (default) / Accepted / Superseded by ADR-NNNN.
+## Index
+
+- ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
+- ADR-0002 — Chrome MV3 extension with a side panel; DOM + canvas UI for v0.1
+- ADR-0003 — Cloudflare Worker (Hono) API with cron triggers; Durable Objects deferred
+- ADR-0004 — Supabase Postgres + Auth; writes only via the Worker
+- ADR-0005 — Deterministic battle sim in shared/battle.ts
+- ADR-0006 — Server-authoritative clock; every action rate-limited per account
+- ADR-0007 — Local domain-to-biome lookup; den snapshot for the badge
+- ADR-0008 — No remote code; remote JSON content only
+- ADR-0009 — Testing: Vitest unit tests, Playwright e2e with the unpacked extension, CI on every PR
+- ADR-0010 — Authoritative game timings
+- ADR-0011 — Shared energy model, seeded RNG and v0.1 defaults (M1-2)
+- ADR-0012 — Supabase RLS: no client policies, service-role only
+- ADR-0013 — Schema migration tests run on in-process PGlite
+- ADR-0014 — Per-account fixed-window rate limiting in Workers KV
+
+ADR-0015 is reserved by an in-flight extension PR; ADR-0016 and above are reserved for in-flight work and are added by the PRs that own them.
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -67,6 +84,7 @@ Status: Proposed.
 Context: extension and server need one deterministic source for timers, RNG and v0.1 content defaults.
 Decision: `shared/src/energy.ts` exposes pure `energyAt(energy, updatedAt, now)` and `spendEnergy(energy, updatedAt, now, cost)`; energy regenerates via whole 20-minute intervals, never banks while at the cap, preserves partial interval progress across spends, and `spendEnergy` returns `{ ok: false, reason: "insufficient_energy" }` instead of going negative (negative/non-finite costs throw `RangeError`). `shared/src/rng.ts` uses mulberry32 seeded from a uint32 or an FNV-1a hash of a string seed, exposing `nextFloat()` in [0,1) and `nextInt(min, max)` (max exclusive). v0.1 defaults: tribes Mossborn (#3fa35c), Emberclaw (#e0552b), Tidewalkers (#2f8fd8); species Bognewt (Swamp), Gilded Magpie (Bazaar), Glowmoth (Caverns), Reef Puffer (Reef), Canopy Howler (Jungle), Highland Ibex (Highlands), each with 18 total base stat points.
 Consequences: changing the PRNG or seed hashing changes battle outcomes and is a rule change; tribe and species names/colours/stats are placeholders Mikey can adjust without touching logic.
+Status: Proposed.
 
 ## ADR-0012 — Supabase RLS: no client policies, service-role only
 Context: ADR-0004 makes the Worker the only writer; the extension never talks to the database.
