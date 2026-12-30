@@ -19,6 +19,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0013 — Schema migration tests run on in-process PGlite
 - ADR-0014 — Per-account fixed-window rate limiting in Workers KV
 - ADR-0018 — Bundled domain-to-biome map and longest-match local lookup (M2-1)
+- ADR-0019 — Dens, den guards, scout eggs and 72h decay via SQL RPCs (M2-2)
 
 ADR-0015 is reserved by an in-flight extension PR; ADR-0016 and above are reserved for in-flight work and are added by the PRs that own them.
 
@@ -145,5 +146,19 @@ Decision:
 - Matching tries hostname suffixes longest-first down to two labels and returns the first map hit. Because every key is registrable and a test proves no key is a parent of another key, the first hit is the registrable domain, which handles `www.`, arbitrary subdomains and two-part TLDs (`bbc.co.uk`, `rakuten.co.jp`, `woolworths.com.au`, `cambridge.ac.uk`) without shipping a full public-suffix list. Suffix-spoof hosts such as `bbc.co.uk.evil-example.com` resolve against `evil-example.com`, never the spoofed brand.
 
 Consequences: lookup stays correct for subdomains of listed sites and safely returns `null` ("untamed wilds") for everything unlisted; adding a public-suffix domain or a subdomain key would break the registrable-domain tests deliberately. Borderline placements (e.g. TikTok in `jungle` as video, Stripe in `caverns` as a developer API) are single-biome judgement calls Mikey can rebalance in the JSON alone.
+
+Status: Proposed.
+
+## ADR-0019 — Dens, den guards, scout eggs and 72h decay via SQL RPCs (M2-2)
+
+Context: M2 needs dens and den guards written atomically (energy spend, the 3-post cap, ownership) with only the Worker able to write (ADR-0004/0012/0016), decay on the existing hourly cron, and a cacheable den-owner snapshot the extension can fetch without sending the current URL (ADR-0007). Only domains listed in `data/domains.json` (M2-1, ADR-0018) are valid den targets.
+
+Decision:
+- Schema (`0003_dens.sql`): `dens` (domain PK, biome, nullable `owner_tribe`, strength, `updated_at`), `den_guards` (den, creature unique, player, `posted_at`) and `eggs` (owner, species, domain, `found_at`) with RLS enabled, no client policies, and execute granted only to `service_role`. `creatures.is_starter` is added and the starter trigger/`hatch_starter` only claim the starter slot for starters, so non-starter creatures (hatched scout eggs, later gifts) are no longer blocked by the one-starter rule.
+- Actions (`scout_den`/`guard_den` RPCs, ADR-0016 pattern): energy is spent inside the same transaction under the profile row lock, mirroring `shared/src/energy.ts` (1 per 20 min, cap 12, partial progress preserved). Scout costs 1 and returns the den, its active guards and effective strength; the Worker rolls the egg (`scout:<GAME_SEED>:<userId>:<domain>:<now>`, 25% chance, `SCOUT_EGG` in shared) and SQL enforces the cap of 1 egg per player per UTC day. Guard costs 2, requires a tribe, the player's own creature, not KO-recovering and not posted elsewhere; a post at the same den refreshes `posted_at`. At most 3 posts per player. Guarding an unowned den claims it for the guard's tribe; ownership of an owned den never changes via guarding.
+- Strength and decay: a guard contributes its creature's Guard stat, fading linearly to zero over 72h from `posted_at` (`shared/src/den.ts` is the pure reference; SQL mirrors it). The hourly `decay_dens` RPC expires posts older than 72h — the creature returns home and is never deleted — recomputes strength, and unowns dens at zero strength. `den_snapshot(p_now)` returns only owned dens with an active guard.
+- Endpoints: `POST /scout` and `POST /guard` (auth + per-account rate limit, ADR-0014) and public cacheable `GET /dens/snapshot` (`Cache-Control: public, max-age=600`, no URL involved). The scheduled handler runs `decay_dens` on the existing hourly decay cron when Supabase env is configured.
+
+Consequences: changing the egg chance/cap, the guard-stat contribution or the seed format is a rule change; eggs are recorded but not yet hatchable into creatures (a follow-up needs an egg-hatch flow); guarding an enemy-owned den is allowed and does not flip ownership (flips stay with Challenge in M3).
 
 Status: Proposed.

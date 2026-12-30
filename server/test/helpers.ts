@@ -1,11 +1,30 @@
-import { type StatBlock, TRIBE_IDS, TRIBES, type TribeId } from "@wildweb/shared";
+import {
+  denStrengthAt,
+  isGuardExpired,
+  MAX_POSTED_CREATURES,
+  SCOUT_EGG,
+  type SpeciesId,
+  type StatBlock,
+  spendEnergy,
+  TRIBE_IDS,
+  TRIBES,
+  type TribeId,
+} from "@wildweb/shared";
 import type { RateLimitStore } from "../src/rate-limit";
 import type {
   CreatureRecord,
+  DecayResult,
+  DenGuardRecord,
+  DenRecord,
+  DenSnapshotEntry,
   GameRepository,
+  GuardDenInput,
+  GuardDenResult,
   HatchResult,
   PickTribeResult,
   ProfileRecord,
+  ScoutDenInput,
+  ScoutDenResult,
   TribeCounts,
 } from "../src/repository";
 
@@ -26,6 +45,10 @@ export class MemoryKv implements RateLimitStore {
 export class MemoryGameRepository implements GameRepository {
   readonly profiles = new Map<string, ProfileRecord>();
   readonly creatures: CreatureRecord[] = [];
+  readonly dens = new Map<string, DenRecord>();
+  readonly denGuards: DenGuardRecord[] = [];
+  readonly eggs: Array<{ ownerId: string; speciesId: string; domain: string; foundAt: number }> =
+    [];
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -128,6 +151,248 @@ export class MemoryGameRepository implements GameRepository {
     };
     this.creatures.push(creature);
     return { outcome: "hatched", creature };
+  }
+
+  private creatureById(id: string): CreatureRecord | undefined {
+    return this.creatures.find((creature) => creature.id === id);
+  }
+
+  private expireGuards(now: number, playerId: string | null, denDomain: string | null): number {
+    let expired = 0;
+    for (let i = this.denGuards.length - 1; i >= 0; i--) {
+      const guard = this.denGuards[i] as DenGuardRecord;
+      if (playerId !== null && guard.playerId !== playerId) {
+        continue;
+      }
+      if (denDomain !== null && guard.denDomain !== denDomain) {
+        continue;
+      }
+      if (!isGuardExpired(Date.parse(guard.postedAt), now)) {
+        continue;
+      }
+      this.denGuards.splice(i, 1);
+      expired += 1;
+      const creature = this.creatureById(guard.creatureId);
+      if (creature && creature.status === "posted") {
+        creature.status = "home";
+      }
+    }
+    return expired;
+  }
+
+  private effectiveStrength(domain: string, now: number): number {
+    const posts = this.denGuards
+      .filter(
+        (guard) => guard.denDomain === domain && !isGuardExpired(Date.parse(guard.postedAt), now),
+      )
+      .map((guard) => ({
+        guardStat: this.creatureById(guard.creatureId)?.stats.guard ?? guard.guardStat,
+        postedAt: Date.parse(guard.postedAt),
+      }));
+    return denStrengthAt(posts, now);
+  }
+
+  private applySpend(
+    profile: ProfileRecord,
+    cost: number,
+    now: number,
+  ): { ok: boolean; energy: number; energyUpdatedAt: string } {
+    const result = spendEnergy(profile.energy, Date.parse(profile.energyUpdatedAt), now, cost);
+    profile.energy = result.energy;
+    profile.energyUpdatedAt = new Date(result.updatedAt).toISOString();
+    return { ok: result.ok, energy: result.energy, energyUpdatedAt: profile.energyUpdatedAt };
+  }
+
+  private activeGuards(domain: string, now: number): DenGuardRecord[] {
+    return this.denGuards
+      .filter(
+        (guard) => guard.denDomain === domain && !isGuardExpired(Date.parse(guard.postedAt), now),
+      )
+      .sort(
+        (a, b) => a.postedAt.localeCompare(b.postedAt) || a.creatureId.localeCompare(b.creatureId),
+      )
+      .map((guard) => ({ ...guard }));
+  }
+
+  async scoutDen(input: ScoutDenInput): Promise<ScoutDenResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    const spend = this.applySpend(profile, input.cost, input.now);
+    if (!spend.ok) {
+      return {
+        outcome: "insufficient_energy",
+        energy: spend.energy,
+        energyUpdatedAt: spend.energyUpdatedAt,
+      };
+    }
+
+    let den = this.dens.get(input.domain);
+    if (!den) {
+      den = {
+        domain: input.domain,
+        biome: input.biome,
+        ownerTribe: null,
+        strength: 0,
+        updatedAt: new Date(input.now).toISOString(),
+      };
+      this.dens.set(input.domain, den);
+    }
+
+    let egg: { speciesId: SpeciesId } | null = null;
+    if (input.eggSpeciesId) {
+      const dayStart = Math.floor(input.now / 86_400_000) * 86_400_000;
+      const foundToday = this.eggs.filter(
+        (entry) => entry.ownerId === input.userId && entry.foundAt >= dayStart,
+      ).length;
+      if (foundToday < SCOUT_EGG.dailyCapPerPlayer) {
+        this.eggs.push({
+          ownerId: input.userId,
+          speciesId: input.eggSpeciesId,
+          domain: input.domain,
+          foundAt: input.now,
+        });
+        egg = { speciesId: input.eggSpeciesId };
+      }
+    }
+
+    den.strength = this.effectiveStrength(input.domain, input.now);
+    den.updatedAt = new Date(input.now).toISOString();
+
+    return {
+      outcome: "scouted",
+      den: { ...den },
+      guards: this.activeGuards(input.domain, input.now),
+      egg,
+      energy: spend.energy,
+      energyUpdatedAt: spend.energyUpdatedAt,
+    };
+  }
+
+  async guardDen(input: GuardDenInput): Promise<GuardDenResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    if (profile.tribeId === null) {
+      return { outcome: "tribe_required" };
+    }
+
+    this.expireGuards(input.now, input.userId, null);
+    this.expireGuards(input.now, null, input.domain);
+
+    const creature = this.creatureById(input.creatureId);
+    if (!creature || creature.ownerId !== input.userId) {
+      return { outcome: "creature_not_found" };
+    }
+    if (
+      creature.status === "ko" &&
+      (creature.koUntil === null || Date.parse(creature.koUntil) > input.now)
+    ) {
+      return { outcome: "creature_ko" };
+    }
+
+    let existingGuard: DenGuardRecord | undefined;
+    let refresh = false;
+    if (creature.status === "posted") {
+      existingGuard = this.denGuards.find((guard) => guard.creatureId === creature.id);
+      if (
+        !existingGuard ||
+        existingGuard.denDomain !== input.domain ||
+        existingGuard.playerId !== input.userId
+      ) {
+        return { outcome: "creature_posted" };
+      }
+      refresh = true;
+    } else if (
+      this.denGuards.filter((guard) => guard.playerId === input.userId).length >=
+      MAX_POSTED_CREATURES
+    ) {
+      return { outcome: "post_cap" };
+    }
+
+    const spend = this.applySpend(profile, input.cost, input.now);
+    if (!spend.ok) {
+      return {
+        outcome: "insufficient_energy",
+        energy: spend.energy,
+        energyUpdatedAt: spend.energyUpdatedAt,
+      };
+    }
+
+    let den = this.dens.get(input.domain);
+    if (!den) {
+      den = {
+        domain: input.domain,
+        biome: input.biome,
+        ownerTribe: profile.tribeId,
+        strength: 0,
+        updatedAt: new Date(input.now).toISOString(),
+      };
+      this.dens.set(input.domain, den);
+    } else if (den.ownerTribe === null) {
+      den.ownerTribe = profile.tribeId;
+    }
+
+    const postedAt = new Date(input.now).toISOString();
+    let guard: DenGuardRecord;
+    if (refresh && existingGuard) {
+      existingGuard.postedAt = postedAt;
+      guard = existingGuard;
+    } else {
+      guard = {
+        denDomain: input.domain,
+        creatureId: creature.id,
+        playerId: input.userId,
+        speciesId: creature.speciesId,
+        guardStat: creature.stats.guard,
+        postedAt,
+      };
+      this.denGuards.push(guard);
+      creature.status = "posted";
+      creature.koUntil = null;
+    }
+
+    den.strength = this.effectiveStrength(input.domain, input.now);
+    den.updatedAt = postedAt;
+
+    return {
+      outcome: refresh ? "refreshed" : "guarded",
+      den: { ...den },
+      guard: { ...guard },
+      energy: spend.energy,
+      energyUpdatedAt: spend.energyUpdatedAt,
+    };
+  }
+
+  async listDenSnapshot(now: number): Promise<DenSnapshotEntry[]> {
+    return [...this.dens.values()]
+      .filter((den) => den.ownerTribe !== null && this.effectiveStrength(den.domain, now) > 0)
+      .sort((a, b) => a.domain.localeCompare(b.domain))
+      .map((den) => ({
+        domain: den.domain,
+        ownerTribe: den.ownerTribe as NonNullable<DenRecord["ownerTribe"]>,
+      }));
+  }
+
+  async decayDens(now: number): Promise<DecayResult> {
+    const expiredGuards = this.expireGuards(now, null, null);
+    let densCleared = 0;
+    for (const den of this.dens.values()) {
+      const strength = this.effectiveStrength(den.domain, now);
+      if (strength <= 0) {
+        if (den.ownerTribe !== null) {
+          densCleared += 1;
+        }
+        den.ownerTribe = null;
+        den.strength = 0;
+      } else {
+        den.strength = strength;
+      }
+      den.updatedAt = new Date(now).toISOString();
+    }
+    return { expiredGuards, densUpdated: this.dens.size, densCleared };
   }
 }
 

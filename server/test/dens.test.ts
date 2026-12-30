@@ -1,0 +1,414 @@
+import { createRng, DEN_DECAY_MS, SCOUT_EGG, type SpeciesId, type TribeId } from "@wildweb/shared";
+import { describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import type { CreatureRecord } from "../src/repository";
+import { MemoryGameRepository, MemoryKv, TEST_EXTENSION_ORIGIN } from "./helpers";
+
+const DAY = Date.UTC(2027, 0, 1);
+const HOUR = 60 * 60 * 1000;
+const GAME_SEED = "test-game-seed";
+
+function creature(
+  repository: MemoryGameRepository,
+  ownerId: string,
+  overrides: Partial<CreatureRecord> = {},
+): CreatureRecord {
+  const record: CreatureRecord = {
+    id: crypto.randomUUID(),
+    ownerId,
+    speciesId: "bognewt",
+    stats: { vigor: 6, bite: 4, guard: 4, wits: 4 },
+    care: 0,
+    careDay: null,
+    status: "home",
+    koUntil: null,
+    createdAt: new Date(DAY).toISOString(),
+    ...overrides,
+  };
+  repository.creatures.push(record);
+  return record;
+}
+
+function setup(options: { rateLimited?: boolean } = {}) {
+  let nowMs = DAY;
+  const now = () => nowMs;
+  const repository = new MemoryGameRepository(now);
+  const principals = new Map([
+    ["token-user", { userId: "user-1", displayName: "Ada" }],
+    ["token-other", { userId: "user-2", displayName: null }],
+  ]);
+  const app = createApp({
+    tokenVerifier: async (token) => principals.get(token) ?? null,
+    repository,
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    gameSeed: GAME_SEED,
+    now,
+    rateLimiter: {
+      consume: async () =>
+        options.rateLimited
+          ? { allowed: false, retryAfterSeconds: 17 }
+          : { allowed: true, retryAfterSeconds: 0 },
+    },
+  });
+  const env = {
+    EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN,
+    RATE_LIMIT_KV: new MemoryKv() as unknown as KVNamespace,
+  };
+
+  async function seedPlayer(userId: string, tribe: TribeId = "mossborn"): Promise<CreatureRecord> {
+    await repository.createProfileIfMissing(userId, "Fixture");
+    if (tribe) {
+      await repository.pickTribe(userId, tribe);
+    }
+    return creature(repository, userId);
+  }
+
+  function request(path: string, init: RequestInit = {}, token: string | null = "token-user") {
+    const headers = new Headers(init.headers);
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+    return app.request(path, { ...init, headers }, env);
+  }
+
+  function postJson(path: string, body: unknown, token: string | null = "token-user") {
+    return request(
+      path,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      token,
+    );
+  }
+
+  /** Advance the clock within the same UTC day until the scout egg roll hits. */
+  function advanceToEggHit(userId: string, domain: string): void {
+    for (let step = 0; step < 10_000; step++) {
+      const roll = createRng(`scout:${GAME_SEED}:${userId}:${domain}:${nowMs}`).nextFloat();
+      if (roll < SCOUT_EGG.chance) {
+        return;
+      }
+      nowMs += 1000;
+    }
+    throw new Error("no egg hit found");
+  }
+
+  return {
+    app,
+    env,
+    repository,
+    request,
+    postJson,
+    seedPlayer,
+    advanceToEggHit,
+    setNow: (ms: number) => {
+      nowMs = ms;
+    },
+    getNow: () => nowMs,
+  };
+}
+
+describe("POST /scout", () => {
+  it("requires auth, validates the domain and costs 1 energy", async () => {
+    const ctx = setup();
+    const mine = await ctx.seedPlayer("user-1");
+
+    const unauthenticated = await ctx.postJson("/scout", { domain: "youtube.com" }, null);
+    expect(unauthenticated.status).toBe(401);
+
+    const unknown = await ctx.postJson("/scout", { domain: "not-listed.example" });
+    expect(unknown.status).toBe(400);
+    expect(((await unknown.json()) as { error: { code: string } }).error.code).toBe(
+      "invalid_domain",
+    );
+
+    const res = await ctx.postJson("/scout", { domain: "YouTube.com" });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      domain: string;
+      biome: string;
+      ownerTribe: string | null;
+      strength: number;
+      guards: unknown[];
+      energy: number;
+    };
+    expect(body).toMatchObject({
+      domain: "youtube.com",
+      biome: "jungle",
+      ownerTribe: null,
+      strength: 0,
+      guards: [],
+      energy: 11,
+    });
+    expect(ctx.repository.profiles.get("user-1")?.energy).toBe(11);
+    expect(mine.status).toBe("home");
+  });
+
+  it("requires a profile and refuses without spending when energy is insufficient", async () => {
+    const ctx = setup();
+    const anonymousPlayer = await ctx.postJson("/scout", { domain: "youtube.com" });
+    expect(anonymousPlayer.status).toBe(409);
+
+    await ctx.seedPlayer("user-1");
+    const profile = ctx.repository.profiles.get("user-1");
+    if (!profile) {
+      throw new Error("profile missing in fixture");
+    }
+    profile.energy = 0;
+    profile.energyUpdatedAt = new Date(ctx.getNow()).toISOString();
+
+    const res = await ctx.postJson("/scout", { domain: "youtube.com" });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+      "insufficient_energy",
+    );
+    expect(profile.energy).toBe(0);
+  });
+
+  it("finds the biome's egg at most once per player per day", async () => {
+    const ctx = setup();
+    await ctx.seedPlayer("user-1");
+
+    ctx.advanceToEggHit("user-1", "youtube.com");
+    const first = await ctx.postJson("/scout", { domain: "youtube.com" });
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as { egg: { speciesId: SpeciesId } | null };
+    expect(firstBody.egg).toEqual({ speciesId: "canopy-howler" });
+    expect(ctx.repository.eggs).toHaveLength(1);
+
+    // Another successful roll the same day is capped: no second egg.
+    ctx.advanceToEggHit("user-1", "youtube.com");
+    const second = await ctx.postJson("/scout", { domain: "youtube.com" });
+    expect(second.status).toBe(200);
+    const secondBody = (await second.json()) as { egg: { speciesId: SpeciesId } | null };
+    expect(secondBody.egg).toBeNull();
+    expect(ctx.repository.eggs).toHaveLength(1);
+  });
+});
+
+describe("POST /guard", () => {
+  it("costs 2 energy, claims an unowned den for the guard's tribe and adds strength", async () => {
+    const ctx = setup();
+    const mine = await ctx.seedPlayer("user-1", "mossborn");
+
+    const res = await ctx.postJson("/guard", { domain: "youtube.com", creatureId: mine.id });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      biome: string;
+      ownerTribe: string;
+      strength: number;
+      guard: { creatureId: string; speciesId: string };
+      refreshed: boolean;
+      energy: number;
+    };
+    expect(body).toMatchObject({
+      biome: "jungle",
+      ownerTribe: "mossborn",
+      strength: 4,
+      refreshed: false,
+      energy: 10,
+    });
+    expect(body.guard.creatureId).toBe(mine.id);
+    expect(mine.status).toBe("posted");
+    expect(ctx.repository.denGuards).toHaveLength(1);
+
+    // Scouting now shows the owner, guard and strength.
+    const scout = await ctx.postJson("/scout", { domain: "youtube.com" });
+    const scoutBody = (await scout.json()) as {
+      ownerTribe: string;
+      strength: number;
+      guards: Array<{ creatureId: string }>;
+    };
+    expect(scoutBody.ownerTribe).toBe("mossborn");
+    expect(scoutBody.strength).toBeCloseTo(4);
+    expect(scoutBody.guards.map((guard) => guard.creatureId)).toEqual([mine.id]);
+  });
+
+  it("does not change ownership of a den already owned by another tribe", async () => {
+    const ctx = setup();
+    const mine = await ctx.seedPlayer("user-1", "mossborn");
+    const theirs = await ctx.seedPlayer("user-2", "emberclaw");
+
+    await ctx.postJson("/guard", { domain: "github.com", creatureId: mine.id });
+    const res = await ctx.postJson(
+      "/guard",
+      { domain: "github.com", creatureId: theirs.id },
+      "token-other",
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ownerTribe: string; strength: number };
+    expect(body.ownerTribe).toBe("mossborn");
+    expect(body.strength).toBeCloseTo(8);
+  });
+
+  it("rejects KO, other players' and already-posted creatures without spending energy", async () => {
+    const ctx = setup();
+    const mine = await ctx.seedPlayer("user-1", "mossborn");
+    const ko = creature(ctx.repository, "user-1", {
+      status: "ko",
+      koUntil: new Date(DAY + HOUR).toISOString(),
+    });
+    await ctx.seedPlayer("user-2", "emberclaw");
+    const theirs = ctx.repository.creatures.find(
+      (entry) => entry.ownerId === "user-2",
+    ) as CreatureRecord;
+
+    const koRes = await ctx.postJson("/guard", { domain: "youtube.com", creatureId: ko.id });
+    expect(koRes.status).toBe(409);
+    expect(((await koRes.json()) as { error: { code: string } }).error.code).toBe("creature_ko");
+
+    const otherRes = await ctx.postJson("/guard", {
+      domain: "youtube.com",
+      creatureId: theirs.id,
+    });
+    expect(otherRes.status).toBe(404);
+    expect(((await otherRes.json()) as { error: { code: string } }).error.code).toBe(
+      "creature_not_found",
+    );
+
+    expect(
+      (await ctx.postJson("/guard", { domain: "youtube.com", creatureId: mine.id })).status,
+    ).toBe(200);
+    const elsewhere = await ctx.postJson("/guard", {
+      domain: "github.com",
+      creatureId: mine.id,
+    });
+    expect(elsewhere.status).toBe(409);
+    expect(((await elsewhere.json()) as { error: { code: string } }).error.code).toBe(
+      "creature_posted",
+    );
+
+    // Only the successful guard spent energy (12 - 2).
+    expect(ctx.repository.profiles.get("user-1")?.energy).toBe(10);
+  });
+
+  it("requires a tribe before guarding", async () => {
+    const ctx = setup();
+    await ctx.repository.createProfileIfMissing("user-1", "No Tribe");
+    const mine = creature(ctx.repository, "user-1");
+
+    const res = await ctx.postJson("/guard", { domain: "youtube.com", creatureId: mine.id });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("tribe_required");
+    expect(ctx.repository.profiles.get("user-1")?.energy).toBe(12);
+    expect(mine.status).toBe("home");
+  });
+
+  it("caps a player at 3 posted creatures and refuses the fourth without spending", async () => {
+    const ctx = setup();
+    const first = await ctx.seedPlayer("user-1", "mossborn");
+    const rest = [
+      creature(ctx.repository, "user-1"),
+      creature(ctx.repository, "user-1"),
+      creature(ctx.repository, "user-1"),
+    ];
+    const creatures = [first, ...rest];
+
+    for (const entry of creatures.slice(0, 3)) {
+      const res = await ctx.postJson("/guard", {
+        domain: "youtube.com",
+        creatureId: entry.id,
+      });
+      expect(res.status).toBe(200);
+    }
+    const fourth = await ctx.postJson("/guard", {
+      domain: "youtube.com",
+      creatureId: creatures[3]?.id,
+    });
+    expect(fourth.status).toBe(409);
+    expect(((await fourth.json()) as { error: { code: string } }).error.code).toBe("post_cap");
+    expect(ctx.repository.denGuards).toHaveLength(3);
+    expect(creatures[3]?.status).toBe("home");
+    // 12 - 3*2; the refused fourth post did not spend.
+    expect(ctx.repository.profiles.get("user-1")?.energy).toBe(6);
+  });
+
+  it("refreshes an existing post at the same den instead of counting a new one", async () => {
+    const ctx = setup();
+    const mine = await ctx.seedPlayer("user-1", "mossborn");
+    await ctx.postJson("/guard", { domain: "youtube.com", creatureId: mine.id });
+
+    ctx.setNow(DAY + 36 * HOUR);
+    const midway = await ctx.postJson("/scout", { domain: "youtube.com" });
+    expect(((await midway.json()) as { strength: number }).strength).toBeCloseTo(2);
+
+    const refreshed = await ctx.postJson("/guard", {
+      domain: "youtube.com",
+      creatureId: mine.id,
+    });
+    expect(refreshed.status).toBe(200);
+    const body = (await refreshed.json()) as { refreshed: boolean; strength: number };
+    expect(body.refreshed).toBe(true);
+    expect(body.strength).toBeCloseTo(4);
+    expect(ctx.repository.denGuards).toHaveLength(1);
+  });
+});
+
+describe("GET /dens/snapshot", () => {
+  it("returns a cacheable {domain, ownerTribe} list for owned dens only, without auth", async () => {
+    const ctx = setup();
+    const mine = await ctx.seedPlayer("user-1", "mossborn");
+    const theirs = await ctx.seedPlayer("user-2", "tidewalkers");
+
+    await ctx.postJson("/guard", { domain: "youtube.com", creatureId: mine.id });
+    await ctx.postJson("/guard", { domain: "github.com", creatureId: theirs.id }, "token-other");
+    await ctx.postJson("/scout", { domain: "bbc.com" });
+
+    const res = await ctx.request("/dens/snapshot", {}, null);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toContain("max-age=600");
+    expect(await res.json()).toEqual({
+      dens: [
+        { domain: "github.com", ownerTribe: "tidewalkers" },
+        { domain: "youtube.com", ownerTribe: "mossborn" },
+      ],
+    });
+  });
+});
+
+describe("den decay", () => {
+  it("fades strength linearly, then unowns the den and returns the creature home (never deletes it)", async () => {
+    const ctx = setup();
+    const mine = await ctx.seedPlayer("user-1", "mossborn");
+    await ctx.postJson("/guard", { domain: "youtube.com", creatureId: mine.id });
+
+    const halfway = await ctx.repository.decayDens(DAY + DEN_DECAY_MS / 2);
+    expect(halfway).toEqual({ expiredGuards: 0, densUpdated: 1, densCleared: 0 });
+    expect(ctx.repository.dens.get("youtube.com")).toMatchObject({
+      ownerTribe: "mossborn",
+      strength: 2,
+    });
+    expect(mine.status).toBe("posted");
+
+    const expired = await ctx.repository.decayDens(DAY + DEN_DECAY_MS);
+    expect(expired).toEqual({ expiredGuards: 1, densUpdated: 1, densCleared: 1 });
+    expect(ctx.repository.dens.get("youtube.com")).toMatchObject({
+      ownerTribe: null,
+      strength: 0,
+    });
+    expect(mine.status).toBe("home");
+    expect(ctx.repository.creatures.map((entry) => entry.id)).toContain(mine.id);
+    expect(ctx.repository.denGuards).toHaveLength(0);
+
+    const snapshot = await ctx.repository.listDenSnapshot(DAY + DEN_DECAY_MS);
+    expect(snapshot).toEqual([]);
+  });
+});
+
+describe("rate limits", () => {
+  it("rate limits scout and guard per account with Retry-After", async () => {
+    const ctx = setup({ rateLimited: true });
+    const mine = await ctx.seedPlayer("user-1", "mossborn");
+
+    for (const [path, body] of [
+      ["/scout", { domain: "youtube.com" }],
+      ["/guard", { domain: "youtube.com", creatureId: mine.id }],
+    ] as const) {
+      const res = await ctx.postJson(path, body);
+      expect(res.status, path).toBe(429);
+      expect(res.headers.get("Retry-After")).toBe("17");
+    }
+  });
+});

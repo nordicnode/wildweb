@@ -1,4 +1,5 @@
 import {
+  type BiomeId,
   type CreatureStatus,
   type SpeciesId,
   type StatBlock,
@@ -8,10 +9,16 @@ import {
 import type { ServerEnv } from "./config";
 import type {
   CreatureRecord,
+  DecayResult,
+  DenGuardRecord,
+  DenRecord,
+  DenSnapshotEntry,
   GameRepository,
+  GuardDenResult,
   HatchResult,
   PickTribeResult,
   ProfileRecord,
+  ScoutDenResult,
   TribeCounts,
 } from "./repository";
 
@@ -42,6 +49,48 @@ interface DbCreature {
 interface DbTribeCount {
   tribe_id: TribeId;
   member_count: number;
+}
+
+interface DbDen {
+  domain: string;
+  biome: BiomeId;
+  owner_tribe: TribeId | null;
+  strength: number | string;
+  updated_at: string;
+}
+
+interface DbDenGuard {
+  creature_id: string;
+  player_id: string;
+  den_domain?: string;
+  species_id: SpeciesId;
+  guard_stat: number | string;
+  posted_at: string;
+}
+
+function mapDen(row: DbDen): DenRecord {
+  return {
+    domain: row.domain,
+    biome: row.biome,
+    ownerTribe: row.owner_tribe,
+    strength: Number(row.strength),
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapGuard(row: DbDenGuard, denDomain: string): DenGuardRecord {
+  return {
+    denDomain: row.den_domain ?? denDomain,
+    creatureId: row.creature_id,
+    playerId: row.player_id,
+    speciesId: row.species_id,
+    guardStat: Number(row.guard_stat),
+    postedAt: row.posted_at,
+  };
+}
+
+function iso(now: number): string {
+  return new Date(now).toISOString();
 }
 
 function mapProfile(row: DbProfile): ProfileRecord {
@@ -175,6 +224,113 @@ export function createSupabaseRepository(
         return { outcome: "profile_missing" };
       }
       return { outcome: "already_hatched" };
+    },
+
+    async scoutDen(input): Promise<ScoutDenResult> {
+      const result = await rpc<{
+        outcome: string;
+        den?: DbDen;
+        guards?: DbDenGuard[];
+        egg?: { species_id: SpeciesId } | null;
+        energy?: number;
+        energy_updated_at?: string;
+      }>("scout_den", {
+        p_user_id: input.userId,
+        p_domain: input.domain,
+        p_biome: input.biome,
+        p_cost: input.cost,
+        p_now: iso(input.now),
+        p_egg_species_id: input.eggSpeciesId,
+      });
+      if (result.outcome === "scouted" && result.den) {
+        return {
+          outcome: "scouted",
+          den: mapDen(result.den),
+          guards: (result.guards ?? []).map((guard) => mapGuard(guard, input.domain)),
+          egg: result.egg ? { speciesId: result.egg.species_id } : null,
+          energy: Number(result.energy),
+          energyUpdatedAt: result.energy_updated_at ?? iso(input.now),
+        };
+      }
+      if (result.outcome === "insufficient_energy") {
+        return {
+          outcome: "insufficient_energy",
+          energy: Number(result.energy),
+          energyUpdatedAt: result.energy_updated_at ?? iso(input.now),
+        };
+      }
+      return { outcome: "profile_missing" };
+    },
+
+    async guardDen(input): Promise<GuardDenResult> {
+      const result = await rpc<{
+        outcome: string;
+        den?: DbDen;
+        guard?: DbDenGuard;
+        energy?: number;
+        energy_updated_at?: string;
+      }>("guard_den", {
+        p_user_id: input.userId,
+        p_creature_id: input.creatureId,
+        p_domain: input.domain,
+        p_biome: input.biome,
+        p_cost: input.cost,
+        p_now: iso(input.now),
+      });
+      if (
+        (result.outcome === "guarded" || result.outcome === "refreshed") &&
+        result.den &&
+        result.guard
+      ) {
+        return {
+          outcome: result.outcome,
+          den: mapDen(result.den),
+          guard: mapGuard(result.guard, input.domain),
+          energy: Number(result.energy),
+          energyUpdatedAt: result.energy_updated_at ?? iso(input.now),
+        };
+      }
+      if (result.outcome === "insufficient_energy") {
+        return {
+          outcome: "insufficient_energy",
+          energy: Number(result.energy),
+          energyUpdatedAt: result.energy_updated_at ?? iso(input.now),
+        };
+      }
+      switch (result.outcome) {
+        case "tribe_required":
+          return { outcome: "tribe_required" };
+        case "creature_not_found":
+          return { outcome: "creature_not_found" };
+        case "creature_ko":
+          return { outcome: "creature_ko" };
+        case "creature_posted":
+          return { outcome: "creature_posted" };
+        case "post_cap":
+          return { outcome: "post_cap" };
+        default:
+          return { outcome: "profile_missing" };
+      }
+    },
+
+    async listDenSnapshot(now): Promise<DenSnapshotEntry[]> {
+      const rows = await rpc<Array<{ domain: string; owner_tribe: TribeId }>>("den_snapshot", {
+        p_now: iso(now),
+      });
+      return rows.map((row) => ({ domain: row.domain, ownerTribe: row.owner_tribe }));
+    },
+
+    async decayDens(now): Promise<DecayResult> {
+      const result = await rpc<{
+        expired_guards: number;
+        dens_updated: number;
+        dens_cleared: number;
+      }>("decay_dens", { p_now: iso(now) });
+      return {
+        expiredGuards: Number(result.expired_guards),
+        densUpdated: Number(result.dens_updated),
+        densCleared: Number(result.dens_cleared),
+      };
     },
   };
 }

@@ -1,6 +1,10 @@
 import {
+  ACTION_COSTS,
+  BIOMES,
+  createRng,
   GAME_VERSION,
   rollStarter,
+  SCOUT_EGG,
   SMALLEST_TRIBE_BONUS,
   starterSeed,
   TRIBE_IDS,
@@ -10,6 +14,7 @@ import {
 import { Hono, type MiddlewareHandler } from "hono";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
 import { configuredExtensionOrigin, type ServerEnv } from "./config";
+import { biomeForDomain, normalizeDomain } from "./domains";
 import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
 import { createKvRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
@@ -322,6 +327,143 @@ export function createApp(deps: AppDeps = {}) {
       return errorResponse(c, 409, "already_hatched", "Starter already hatched");
     }
     return c.json({ creature: result.creature }, 201);
+  });
+
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  app.post("/scout", requireAuth, enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const body = await readJsonObject(c);
+    const rawDomain = body?.domain;
+    if (typeof rawDomain !== "string" || rawDomain.trim().length === 0) {
+      return errorResponse(c, 400, "invalid_domain", "domain is required");
+    }
+    const domain = normalizeDomain(rawDomain);
+    const biome = biomeForDomain(domain);
+    if (!biome) {
+      return errorResponse(c, 400, "invalid_domain", "Unknown domain");
+    }
+
+    const repository = resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+
+    const nowMs = now();
+    const gameSeed = deps.gameSeed ?? c.env.GAME_SEED ?? DEFAULT_GAME_SEED;
+    const eggRoll = createRng(`scout:${gameSeed}:${userId}:${domain}:${nowMs}`).nextFloat();
+    const eggSpeciesId = eggRoll < SCOUT_EGG.chance ? BIOMES[biome].nativeSpecies : null;
+
+    const result = await repository.scoutDen({
+      userId,
+      domain,
+      biome,
+      cost: ACTION_COSTS.scout,
+      now: nowMs,
+      eggSpeciesId,
+    });
+    if (result.outcome === "profile_missing") {
+      return errorResponse(c, 409, "profile_required", "Complete signup first");
+    }
+    if (result.outcome === "insufficient_energy") {
+      return errorResponse(c, 409, "insufficient_energy", "Not enough energy");
+    }
+    return c.json({
+      domain: result.den.domain,
+      biome: result.den.biome,
+      ownerTribe: result.den.ownerTribe,
+      strength: result.den.strength,
+      guards: result.guards.map((guard) => ({
+        creatureId: guard.creatureId,
+        playerId: guard.playerId,
+        speciesId: guard.speciesId,
+        postedAt: guard.postedAt,
+      })),
+      egg: result.egg,
+      energy: result.energy,
+      energyUpdatedAt: result.energyUpdatedAt,
+    });
+  });
+
+  app.post("/guard", requireAuth, enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const body = await readJsonObject(c);
+    const rawDomain = body?.domain;
+    const creatureId = body?.creatureId;
+    if (typeof rawDomain !== "string" || rawDomain.trim().length === 0) {
+      return errorResponse(c, 400, "invalid_domain", "domain is required");
+    }
+    if (typeof creatureId !== "string" || !UUID_RE.test(creatureId)) {
+      return errorResponse(c, 400, "bad_request", "creatureId must be a creature id");
+    }
+    const domain = normalizeDomain(rawDomain);
+    const biome = biomeForDomain(domain);
+    if (!biome) {
+      return errorResponse(c, 400, "invalid_domain", "Unknown domain");
+    }
+
+    const repository = resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+
+    const result = await repository.guardDen({
+      userId,
+      creatureId,
+      domain,
+      biome,
+      cost: ACTION_COSTS.guard,
+      now: now(),
+    });
+    if (result.outcome === "profile_missing") {
+      return errorResponse(c, 409, "profile_required", "Complete signup first");
+    }
+    if (result.outcome === "tribe_required") {
+      return errorResponse(c, 409, "tribe_required", "Pick a tribe first");
+    }
+    if (result.outcome === "insufficient_energy") {
+      return errorResponse(c, 409, "insufficient_energy", "Not enough energy");
+    }
+    if (result.outcome === "creature_not_found") {
+      return errorResponse(c, 404, "creature_not_found", "Creature not found");
+    }
+    if (result.outcome === "creature_ko") {
+      return errorResponse(c, 409, "creature_ko", "Creature is recovering from KO");
+    }
+    if (result.outcome === "creature_posted") {
+      return errorResponse(c, 409, "creature_posted", "Creature is already posted");
+    }
+    if (result.outcome === "post_cap") {
+      return errorResponse(c, 409, "post_cap", "Maximum posted creatures reached");
+    }
+    if (result.outcome !== "guarded" && result.outcome !== "refreshed") {
+      return errorResponse(c, 500, "internal_error", "Internal server error");
+    }
+    return c.json({
+      domain: result.den.domain,
+      biome: result.den.biome,
+      ownerTribe: result.den.ownerTribe,
+      strength: result.den.strength,
+      guard: {
+        creatureId: result.guard.creatureId,
+        playerId: result.guard.playerId,
+        speciesId: result.guard.speciesId,
+        postedAt: result.guard.postedAt,
+      },
+      refreshed: result.outcome === "refreshed",
+      energy: result.energy,
+      energyUpdatedAt: result.energyUpdatedAt,
+    });
+  });
+
+  app.get("/dens/snapshot", async (c) => {
+    const repository = resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const dens = await repository.listDenSnapshot(now());
+    c.header("Cache-Control", "public, max-age=600");
+    return c.json({ dens });
   });
 
   deps.extend?.(app);

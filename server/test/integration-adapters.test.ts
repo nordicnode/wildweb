@@ -115,4 +115,108 @@ describe("Supabase repository", () => {
     }
     expect(requests.some((r) => r.url.endsWith("/rpc/pick_tribe"))).toBe(true);
   });
+
+  it("calls the den RPCs and maps dens, guards, snapshot and decay results", async () => {
+    const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const denRow = {
+      domain: "youtube.com",
+      biome: "jungle",
+      owner_tribe: "mossborn",
+      strength: "4.5",
+      updated_at: "2027-01-01T00:00:00.000Z",
+    };
+    const guardRow = {
+      creature_id: "11111111-1111-4111-8111-111111111111",
+      player_id: "user-1",
+      den_domain: "youtube.com",
+      species_id: "bognewt",
+      guard_stat: "4",
+      posted_at: "2027-01-01T00:00:00.000Z",
+    };
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const body = (init?.body ? JSON.parse(String(init.body)) : {}) as Record<string, unknown>;
+      requests.push({ url: String(url), body });
+      let payload: unknown = {};
+      if (String(url).endsWith("/rpc/scout_den")) {
+        payload = {
+          outcome: "scouted",
+          den: denRow,
+          guards: [guardRow],
+          egg: { species_id: "canopy-howler" },
+          energy: 11,
+          energy_updated_at: "2027-01-01T00:00:00.000Z",
+        };
+      } else if (String(url).endsWith("/rpc/guard_den")) {
+        payload = {
+          outcome: "guarded",
+          den: denRow,
+          guard: guardRow,
+          energy: 10,
+          energy_updated_at: "2027-01-01T00:00:00.000Z",
+        };
+      } else if (String(url).endsWith("/rpc/den_snapshot")) {
+        payload = [{ domain: "youtube.com", owner_tribe: "mossborn" }];
+      } else if (String(url).endsWith("/rpc/decay_dens")) {
+        payload = { expired_guards: 1, dens_updated: 3, dens_cleared: 1 };
+      }
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const now = Date.UTC(2027, 0, 1);
+
+    const scouted = await repo.scoutDen({
+      userId: "user-1",
+      domain: "youtube.com",
+      biome: "jungle",
+      cost: 1,
+      now,
+      eggSpeciesId: "canopy-howler",
+    });
+    expect(scouted.outcome).toBe("scouted");
+    if (scouted.outcome === "scouted") {
+      expect(scouted.den).toEqual({
+        domain: "youtube.com",
+        biome: "jungle",
+        ownerTribe: "mossborn",
+        strength: 4.5,
+        updatedAt: "2027-01-01T00:00:00.000Z",
+      });
+      expect(scouted.guards[0]).toMatchObject({
+        creatureId: guardRow.creature_id,
+        speciesId: "bognewt",
+        guardStat: 4,
+      });
+      expect(scouted.egg).toEqual({ speciesId: "canopy-howler" });
+    }
+
+    const guarded = await repo.guardDen({
+      userId: "user-1",
+      creatureId: guardRow.creature_id,
+      domain: "youtube.com",
+      biome: "jungle",
+      cost: 2,
+      now,
+    });
+    expect(guarded.outcome).toBe("guarded");
+
+    expect(await repo.listDenSnapshot(now)).toEqual([
+      { domain: "youtube.com", ownerTribe: "mossborn" },
+    ]);
+    expect(await repo.decayDens(now)).toEqual({
+      expiredGuards: 1,
+      densUpdated: 3,
+      densCleared: 1,
+    });
+    expect(requests.map((r) => r.url.split("/rpc/")[1])).toEqual([
+      "scout_den",
+      "guard_den",
+      "den_snapshot",
+      "decay_dens",
+    ]);
+    expect(requests[0]?.body).toMatchObject({ p_egg_species_id: "canopy-howler", p_cost: 1 });
+  });
 });
