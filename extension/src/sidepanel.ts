@@ -2,8 +2,8 @@ import "./sidepanel.css";
 import {
   ACTION_COSTS,
   BIOMES,
-  findListedDomain,
-  type ListedDomain,
+  classifySite,
+  type SiteInfo,
   SPECIES,
   TRIBE_IDS,
   TRIBES,
@@ -72,7 +72,7 @@ interface UiState {
   me: MeResponse | null;
   hostname: string | null;
   tabId: number | null;
-  site: ListedDomain | null;
+  site: SiteInfo | null;
   scout: ScoutResult | null;
   busy: boolean;
   message: string | null;
@@ -236,7 +236,7 @@ async function updateBadge(force = false): Promise<void> {
         force,
       })
     : null;
-  const badge = badgeFor(state.site?.domain ?? null, snapshot);
+  const badge = badgeFor(state.site, snapshot);
   await Promise.all([
     chrome.action.setBadgeText({ tabId: state.tabId, text: badge.text }),
     chrome.action.setBadgeBackgroundColor({ tabId: state.tabId, color: badge.color }),
@@ -478,13 +478,23 @@ function renderSiteCard(energy: number): HTMLElement {
   if (!site) {
     card.append(
       el("p", {
-        text: "Untamed wilds. Nothing to claim here yet.",
+        text: "Outside the game. Nothing to claim here.",
         data: { untamed: "" },
       }),
     );
     return card;
   }
   const biome = BIOMES[site.biome];
+  if (site.tier === "wilds") {
+    card.append(el("h2", { text: `${site.domain} · Deep wilds (${biome.name})` }));
+    card.append(
+      el("p", {
+        text: "Wild dens open soon. Rare creatures roam the deep wilds.",
+        data: { wilds: site.biome },
+      }),
+    );
+    return card;
+  }
   card.append(el("h2", { text: `${site.domain} · ${biome.name}` }));
   const scout = state.scout?.domain === site.domain ? state.scout : null;
   if (scout) {
@@ -586,7 +596,7 @@ async function init(): Promise<void> {
   const tab = await readActiveTab();
   state.tabId = tab.tabId;
   state.hostname = tab.hostname;
-  state.site = tab.hostname ? findListedDomain(tab.hostname) : null;
+  state.site = tab.hostname ? classifySite(tab.hostname) : null;
   render();
   void updateBadge().catch(() => undefined);
   if (!signInConfigured) {

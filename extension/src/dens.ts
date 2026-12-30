@@ -1,10 +1,10 @@
-import { TRIBES, type TribeId } from "@wildweb/shared";
+import { type SiteInfo, TRIBES, type TribeId } from "@wildweb/shared";
 import type { KeyValueStore } from "./session";
 
 // Den-owner snapshot for the toolbar badge (ADR-0021). The snapshot is a public
 // list of {domain, ownerTribe} fetched on a timer; fetching it never sends the
-// current URL. The badge for a tab is only set when the player opens the side
-// panel on it (activeTab), because v0.1 has no `tabs` permission.
+// current URL. The side panel and the service worker (on tab changes, ADR-0024)
+// set each tab's badge; tab URLs are classified on the device and never sent.
 
 export const DEN_SNAPSHOT_KEY = "wildweb.denSnapshot";
 export const DEN_SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
@@ -27,6 +27,7 @@ export interface Badge {
 const TRIBE_SET = new Set<string>(Object.keys(TRIBES));
 const UNOWNED_BADGE: Badge = { text: "·", color: "#6b7280" };
 const UNTAMED_BADGE: Badge = { text: "", color: "#4b5563" };
+const WILDS_BADGE: Badge = { text: "~", color: "#7c6f4f" };
 
 export function toStoredSnapshot(
   dens: readonly DenSnapshotEntry[],
@@ -90,12 +91,19 @@ export async function loadDenSnapshot(options: {
   }
 }
 
-/** Badge for a listed domain (or null for untamed wilds) given the snapshot. */
-export function badgeFor(listedDomain: string | null, snapshot: StoredDenSnapshot | null): Badge {
-  if (!listedDomain) {
+/**
+ * Badge for a classified site given the snapshot: tribe initial for an owned den,
+ * a grey dot for an unowned curated den, "~" for the deep wilds, empty for
+ * sites outside the game (non-web, sensitive).
+ */
+export function badgeFor(site: SiteInfo | null, snapshot: StoredDenSnapshot | null): Badge {
+  if (!site) {
     return UNTAMED_BADGE;
   }
-  const owner = snapshot?.owners[listedDomain];
+  if (site.tier === "wilds") {
+    return WILDS_BADGE;
+  }
+  const owner = snapshot?.owners[site.domain];
   if (!owner) {
     return UNOWNED_BADGE;
   }

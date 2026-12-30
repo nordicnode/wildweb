@@ -46,10 +46,11 @@ When you open the side panel on a site and click an action (Scout, Guard, Challe
 
 ## Extension permissions and why each is needed
 
-The manifest requests exactly six permissions — `activeTab`, `identity`, `storage`, `sidePanel`, `alarms`, `notifications` — and no host permissions. A manifest test fails if the set changes or if `host_permissions`/`content_scripts` appear. The `identity` permission was added on 2026-12-30 (ADR-0020) for sign-in.
+The manifest requests exactly seven permissions — `activeTab`, `tabs`, `identity`, `storage`, `sidePanel`, `alarms`, `notifications` — and no host permissions. The extension does not run in incognito windows. A manifest test fails if the set changes or if `host_permissions`/`content_scripts` appear. The `identity` permission was added on 2026-12-30 (ADR-0020) for sign-in. The `tabs` permission was added on 2026-12-30 (ADR-0024) so any site can be part of the game: the extension reads the address of the tab you are on, works out its biome on your device and updates the toolbar badge. Addresses are never stored remotely or sent anywhere; only the site you act on is sent when you click an action.
 
 | Permission | Why it is needed |
 |---|---|
+| `tabs` | See which site the current tab is on, to show its biome and den owner on the badge. Processed on your device only. |
 | `activeTab` | Read the current tab's hostname while the side panel is open, to show the current site and to identify the site you clicked an action on. Grants access only to the active tab, only after you interact with the extension. |
 | `identity` | Open Chrome's sign-in window for Supabase OAuth (Google or GitHub) and the Turnstile verification page. It does not read your Chrome profile or browsing data. |
 | `storage` | Save your game sign-in state: the short-lived access token in `chrome.storage.session` and the refresh token in `chrome.storage.local`. |

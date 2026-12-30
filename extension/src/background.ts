@@ -1,6 +1,7 @@
+import { classifySite } from "@wildweb/shared";
 import { createApiClient } from "./api";
 import { readExtensionConfig } from "./config";
-import { loadDenSnapshot } from "./dens";
+import { badgeFor, loadDenSnapshot } from "./dens";
 import { createChromeKeyValueStore } from "./session";
 
 const HEARTBEAT_ALARM = "wildweb-heartbeat";
@@ -28,6 +29,47 @@ function refreshDenSnapshot(): Promise<void> {
     force: true,
   }).then(() => undefined);
 }
+
+const snapshotStore = createChromeKeyValueStore(chrome.storage.local);
+
+// Sets a tab's badge from its URL, classified on the device (ADR-0024). Only the
+// public den snapshot is ever fetched; the URL itself never leaves the browser.
+async function updateTabBadge(tabId: number, url: string | undefined): Promise<void> {
+  const site = url ? classifySite(url) : null;
+  const snapshot =
+    site?.tier === "curated" && config.apiUrl
+      ? await loadDenSnapshot({
+          store: snapshotStore,
+          fetchSnapshot: async () =>
+            (
+              await createApiClient({
+                apiUrl: config.apiUrl,
+                auth: { ensureAccessToken: async () => null, refresh: async () => null },
+              }).getDenSnapshot()
+            ).dens,
+          now: () => Date.now(),
+        })
+      : null;
+  const badge = badgeFor(site, snapshot);
+  await Promise.all([
+    chrome.action.setBadgeText({ tabId, text: badge.text }),
+    chrome.action.setBadgeBackgroundColor({ tabId, color: badge.color }),
+  ]);
+}
+
+chrome.tabs.onActivated.addListener(({ tabId }) => {
+  void chrome.tabs
+    .get(tabId)
+    .then((tab) => (tab.incognito ? undefined : updateTabBadge(tabId, tab.url)))
+    .catch(() => undefined);
+});
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (tab.incognito || (changeInfo.url === undefined && changeInfo.status !== "complete")) {
+    return;
+  }
+  void updateTabBadge(tabId, tab.url).catch(() => undefined);
+});
 
 function ensureDenSnapshotAlarm(): Promise<void> {
   return chrome.alarms.create(DEN_SNAPSHOT_ALARM, { periodInMinutes: 10 }).then(() => undefined);

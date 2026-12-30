@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 const ALLOWED_PERMISSIONS = [
   "activeTab",
+  "tabs",
   "identity",
   "storage",
   "sidePanel",
@@ -18,6 +19,10 @@ describe("manifest.json", () => {
   it("is MV3 and requests only the allowed permissions", () => {
     expect(manifest.manifest_version).toBe(3);
     expect([...manifest.permissions].sort()).toEqual([...ALLOWED_PERMISSIONS].sort());
+  });
+
+  it("never runs in incognito", () => {
+    expect(manifest.incognito).toBe("not_allowed");
   });
 
   it("requests no host permissions and injects no content scripts", () => {
