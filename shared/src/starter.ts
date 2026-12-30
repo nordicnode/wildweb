@@ -1,5 +1,6 @@
+import { type CreatureSpeciesId, getCreatureSpecies } from "./creature-species";
 import { createRng } from "./rng";
-import { SPECIES, SPECIES_IDS } from "./species";
+import { SPECIES_IDS } from "./species";
 import type { SpeciesId, StatBlock, StatKey } from "./types";
 
 export const STAT_KEYS: readonly StatKey[] = ["vigor", "bite", "guard", "wits"];
@@ -22,9 +23,10 @@ export function rollStarterSpecies(seed: string): SpeciesId {
   return SPECIES_IDS[index] as SpeciesId;
 }
 
-export function rollStarterStats(seed: string, speciesId: SpeciesId): StatBlock {
+/** Base stats of the species ±1 each (founders: ADR-0017; other bases: ADR-0038). */
+export function rollStarterStats(seed: string, speciesId: CreatureSpeciesId): StatBlock {
   const rng = createRng(`${seed}:stats`);
-  const base = SPECIES[speciesId].baseStats;
+  const base = getCreatureSpecies(speciesId).baseStats;
   const stats = {} as StatBlock;
   for (const key of STAT_KEYS) {
     const delta = rng.nextInt(STARTER_ROLL.statDeltaMin, STARTER_ROLL.statDeltaMax + 1);

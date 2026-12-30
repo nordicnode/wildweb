@@ -1,10 +1,14 @@
 import {
+  baseTypes,
   classifySite,
+  DEX_SPECIES_IDS,
   denKeyFor,
   ENCOUNTER,
   encounterSlot,
+  founderGenome,
   rollWorldSpawn,
   SPECIES_IDS,
+  validateGenome,
   type WorldPulse,
   weatherBlock,
 } from "@wildweb/shared";
@@ -43,7 +47,7 @@ const NOW = Date.UTC(2027, 0, 1, 12, 10);
 
 function emptyDex(): DexResponse {
   return {
-    species: SPECIES_IDS.map((speciesId) => ({
+    species: DEX_SPECIES_IDS.map((speciesId) => ({
       speciesId,
       seen: false,
       caught: false,
@@ -53,7 +57,7 @@ function emptyDex(): DexResponse {
     })),
     seen: 0,
     caught: 0,
-    total: SPECIES_IDS.length,
+    total: DEX_SPECIES_IDS.length,
   };
 }
 
@@ -74,6 +78,33 @@ describe("currentSpawn (on-device)", () => {
         );
       }
     }
+  });
+
+  it("carries the same genome the Worker recomputes from the pulse, den and slot", async () => {
+    const site = classifySite("github.com");
+    let seen = 0;
+    for (let h = 0; h < 200 && site; h++) {
+      const at = NOW + h * ENCOUNTER.slotMs;
+      const pulse = testPulse(encounterSlot(at));
+      const spawn = currentSpawn(PLAYER, site, "github.com", at, pulse);
+      if (!spawn) continue;
+      seen += 1;
+      expect(spawn.speciesId).toBe(spawn.genome.body);
+      expect(validateGenome(spawn.genome)).toEqual([]);
+      // The genome is grown from (pulse, den, slot) and the spawn's band, never
+      // the player: another player meeting the same species and band sees it too.
+      const other = currentSpawn(
+        "22222222-2222-4222-8222-222222222222",
+        site,
+        "github.com",
+        at,
+        pulse,
+      );
+      if (other && other.rarity === spawn.rarity && other.speciesId === spawn.speciesId) {
+        expect(other.genome).toEqual(spawn.genome);
+      }
+    }
+    expect(seen).toBeGreaterThan(20);
   });
 
   it("shows nothing when signed out, outside the game or without a key", async () => {
@@ -121,7 +152,8 @@ describe("encounterView", () => {
       catchLabel: `Catch (${ENCOUNTER.catchCost} energy)`,
       canCatch: true,
       note: null,
-      art: "art/creatures/glowmoth.png",
+      look: { speciesId: "glowmoth" },
+      speciesLine: "Glowmoth",
       slot: 42,
     });
     expect(
@@ -169,7 +201,67 @@ describe("encounterView", () => {
   });
 });
 
+describe("encounterView with a genome (ADR-0038)", () => {
+  it("names the creature from its genome, tags notable genes and draws the genome", () => {
+    const genome = { ...founderGenome("echo-bat"), shiny: true, head: "bognewt" };
+    const view = encounterView({
+      spawn: { speciesId: "echo-bat", rarity: "rare", slot: 7, genome },
+      energy: 5,
+      outcome: null,
+      busy: false,
+    });
+    expect(view.look).toEqual({ speciesId: "echo-bat", genome });
+    expect(view.speciesLine).toBe("Echo Bat · shiny hybrid");
+    // A genome creature shows its body base's types (ADR-0035).
+    expect(view.types.map((chip) => chip.id)).toEqual([...(baseTypes("echo-bat") ?? [])]);
+    expect(view.types.length).toBeGreaterThan(0);
+    expect(view.title).toMatch(/^A wild \w+ appeared!$/);
+    const founder = encounterView({
+      spawn: { speciesId: "echo-bat", rarity: "rare", slot: 7, genome: founderGenome("echo-bat") },
+      energy: 5,
+      outcome: "caught",
+      busy: false,
+    });
+    expect(founder.title).toBe("A wild Echo Bat appeared!");
+    expect(founder.note).toBe("Echo Bat joined your roster!");
+    expect(
+      catchMessage({
+        outcome: "caught",
+        speciesId: "echo-bat",
+        rarity: "rare",
+        genome: founderGenome("echo-bat"),
+      }),
+    ).toBe("Caught! Rare Echo Bat added to your roster.");
+  });
+});
+
 describe("dex rows", () => {
+  it("lists the 44 new base species with names, silhouettes and a drawable look", () => {
+    const dex = emptyDex();
+    const bat = dex.species.findIndex((entry) => entry.speciesId === "echo-bat");
+    dex.species[bat] = {
+      ...(dex.species[bat] as DexResponse["species"][number]),
+      seen: true,
+      caught: true,
+    };
+    dex.species.push({
+      ...(dex.species[0] as DexResponse["species"][number]),
+      speciesId: "zz-new",
+    });
+    const rows = dexRows(dex);
+    expect(rows).toHaveLength(50);
+    expect(rows.find((row) => row.speciesId === "echo-bat")).toMatchObject({
+      label: "Echo Bat",
+      state: "caught",
+      silhouette: false,
+      look: { speciesId: "echo-bat" },
+    });
+    expect(rows.find((row) => row.speciesId === "crag-eagle")).toMatchObject({
+      label: "???",
+      silhouette: true,
+    });
+  });
+
   it("shows silhouettes and hidden names for unseen species", () => {
     const dex = emptyDex();
     dex.species[0] = { ...(dex.species[0] as DexResponse["species"][number]), seen: true };
@@ -179,7 +271,8 @@ describe("dex rows", () => {
       caught: true,
     };
     const rows = dexRows(dex);
-    expect(rows).toHaveLength(6);
+    expect(rows).toHaveLength(50);
+    expect(rows.map((row) => row.speciesId).slice(0, 6)).toEqual(SPECIES_IDS);
     expect(rows[0]).toMatchObject({ label: "Bognewt", state: "seen", silhouette: false });
     expect(rows[2]).toMatchObject({ label: "Glowmoth", state: "caught", silhouette: false });
     expect(rows[1]).toMatchObject({ label: "???", state: "unseen", silhouette: true });
@@ -218,7 +311,7 @@ describe("dex rows", () => {
       energyUpdatedAt: "y",
     });
     expect(escaped).toMatchObject({ seen: 2, caught: 1 });
-    expect(dexSummary(escaped)).toBe("Dex · 1 caught · 2 seen of 6");
+    expect(dexSummary(escaped)).toBe("Dex · 1 caught · 2 seen of 50");
     expect(dexSummary(null)).toBe("Dex");
     expect(applyCatchToDex(null, { outcome: "caught" } as never)).toBeNull();
   });
@@ -272,7 +365,7 @@ describe("API client: encounters", () => {
     const api = client(fetchMock as unknown as typeof fetch);
     const key = `wilds:reef:${"a".repeat(64)}`;
     await api.catchEncounter(key, 491_000);
-    await expect(api.getDex()).resolves.toMatchObject({ total: 6 });
+    await expect(api.getDex()).resolves.toMatchObject({ total: 50 });
     const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
     expect(calls[0]?.[0]).toBe("https://api.wildweb.example/encounter/catch");
     expect(calls[0]?.[1].method).toBe("POST");

@@ -1,5 +1,6 @@
 import {
   catchSeed,
+  DEX_SPECIES_IDS,
   DOMAIN_BIOMES,
   ENCOUNTER,
   encounterSlot,
@@ -10,6 +11,8 @@ import {
   rollWorldSpawn,
   type Spawn,
   slotStartMs,
+  validateGenome,
+  type WildSpawn,
   type WorldPulse,
   weatherBlock,
 } from "@wildweb/shared";
@@ -212,13 +215,58 @@ describe("POST /encounter/catch", () => {
       caught: number;
       total: number;
     };
-    expect(dex.total).toBe(6);
+    expect(dex.total).toBe(50);
     expect(dex.caught).toBe(1);
     expect(dex.species.find((s) => s.speciesId === spawn?.speciesId)).toMatchObject({
       seen: true,
       caught: true,
       timesCaught: 1,
     });
+  });
+
+  it("stores the genome the server recomputed, never one the client sends (ADR-0038)", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    const { denKey, spawn } = findDen(START, { spawn: true, caught: true });
+    const forged = { ...(spawn as WildSpawn).genome, shiny: true, body: "aurora-stag" };
+    const res = await ctx.catchAt({ denKey, genome: forged, speciesId: "aurora-stag" });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      speciesId: string;
+      genome: unknown;
+      creature: { speciesId: string; genome: unknown } | null;
+    };
+    const expected = (spawn as WildSpawn).genome;
+    expect(validateGenome(expected)).toEqual([]);
+    expect(body.speciesId).toBe(expected.body);
+    expect(body.genome).toEqual(expected);
+    expect(body.creature).toMatchObject({ speciesId: expected.body, genome: expected });
+    const [stored] = await ctx.repository.listCreatures(USER);
+    expect(stored?.genome).toEqual(expected);
+    expect(stored?.speciesId).toBe(expected.body);
+    // /me serves it back for the side panel to draw.
+    const me = (await (await ctx.request("/me")).json()) as {
+      creatures: Array<{ genome?: unknown }>;
+    };
+    expect(me.creatures[0]?.genome).toEqual(expected);
+  });
+
+  it("counts a caught base species in the 50-entry dex, alongside founder species", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    await ctx.repository.hatchStarter(USER, "bognewt", { vigor: 6, bite: 4, guard: 4, wits: 4 }, 0);
+    const { denKey, spawn } = findDen(START, { spawn: true, caught: true });
+    await ctx.catchAt({ denKey });
+    const dex = (await (await ctx.request("/me/dex")).json()) as {
+      species: Array<{ speciesId: string; caught: boolean }>;
+      caught: number;
+      total: number;
+    };
+    expect(dex.species.map((s) => s.speciesId)).toEqual(DEX_SPECIES_IDS);
+    const caught = dex.species.filter((s) => s.caught).map((s) => s.speciesId);
+    expect(caught).toContain("bognewt");
+    expect(caught).toContain(spawn?.speciesId);
+    expect(dex.caught).toBe(new Set(["bognewt", spawn?.speciesId]).size);
   });
 
   it("records an escape as seen, costs energy and adds no creature", async () => {
@@ -443,8 +491,8 @@ describe("GET /me/dex", () => {
       caught: number;
       total: number;
     };
-    expect(body).toMatchObject({ seen: 1, caught: 1, total: 6 });
-    expect(body.species.map((s) => s.speciesId)).toEqual([
+    expect(body).toMatchObject({ seen: 1, caught: 1, total: 50 });
+    expect(body.species.map((s) => s.speciesId).slice(0, 6)).toEqual([
       "bognewt",
       "gilded-magpie",
       "glowmoth",

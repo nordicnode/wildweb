@@ -1,16 +1,21 @@
 import {
   CATCH_CHANCE,
+  type CreatureGenome,
+  type CreatureSpeciesId,
+  creatureName,
   ENCOUNTER,
+  isCreatureSpeciesId,
+  isHybrid,
   type RarityTier,
   rollWorldSpawn,
   type SiteInfo,
-  SPECIES,
-  type SpeciesId,
+  speciesName,
+  type WildSpawn,
   type WorldPulse,
 } from "@wildweb/shared";
 import type { CatchResult, DexResponse } from "./api";
-import { CREATURE_ART } from "./art";
-import { speciesTypeChips, type TypeChipView } from "./type-chips";
+import type { CreatureLook } from "./creature-art";
+import { creatureTypeChips, speciesTypeChips, type TypeChipView } from "./type-chips";
 import { currentPulse } from "./world";
 
 // Wild encounters in the side panel (ADR-0030). The spawn for the current tab is
@@ -34,7 +39,7 @@ export function currentSpawn(
   denKey: string | null,
   nowMs: number,
   pulse: WorldPulse | null,
-) {
+): WildSpawn | null {
   const live = currentPulse(pulse, nowMs);
   if (!playerId || !site || !denKey || !live) {
     return null;
@@ -50,12 +55,17 @@ export function attemptKey(denKey: string, slot: number): string {
 export type AttemptOutcome = "caught" | "escaped" | "tried";
 
 export interface EncounterView {
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   slot: number;
   title: string;
+  /** "Echo Bat", plus "hybrid" / "shiny" / "mutant" tags (ADR-0038). */
+  speciesLine: string;
   rarity: RarityTier;
   rarityLabel: string;
-  art: string;
+  /** What to draw: the spawn's composed genome (ADR-0038). */
+  look: CreatureLook;
+  /** Its body base's types (ADR-0035). */
+  types: TypeChipView[];
   /** Hint at the odds without a number: rarer is harder. */
   oddsHint: string;
   catchLabel: string;
@@ -76,14 +86,40 @@ function oddsHint(rarity: RarityTier): string {
   return "Hard to catch";
 }
 
+/** Name of a wild creature: its genome's name, else its species name. */
+export function spawnName(spawn: {
+  speciesId: CreatureSpeciesId;
+  genome?: CreatureGenome;
+}): string {
+  return spawn.genome ? creatureName(spawn.genome) : speciesName(spawn.speciesId);
+}
+
+/** The species and any notable genes, e.g. "Echo Bat · shiny hybrid". */
+export function speciesLine(spawn: {
+  speciesId: CreatureSpeciesId;
+  genome?: CreatureGenome;
+}): string {
+  const tags: string[] = [];
+  if (spawn.genome?.shiny) tags.push("shiny");
+  if (spawn.genome && isHybrid(spawn.genome)) tags.push("hybrid");
+  if (spawn.genome && spawn.genome.mutations.length > 0) tags.push("mutant");
+  const species = speciesName(spawn.speciesId);
+  return tags.length > 0 ? `${species} · ${tags.join(" ")}` : species;
+}
+
 export function encounterView(options: {
-  spawn: { speciesId: SpeciesId; rarity: RarityTier; slot: number };
+  spawn: {
+    speciesId: CreatureSpeciesId;
+    rarity: RarityTier;
+    slot: number;
+    genome?: CreatureGenome;
+  };
   energy: number;
   outcome: AttemptOutcome | null;
   busy: boolean;
 }): EncounterView {
   const { spawn, energy, outcome } = options;
-  const name = SPECIES[spawn.speciesId].name;
+  const name = spawnName(spawn);
   let note: string | null = null;
   if (outcome === "caught") {
     note = `${name} joined your roster!`;
@@ -98,9 +134,15 @@ export function encounterView(options: {
     speciesId: spawn.speciesId,
     slot: spawn.slot,
     title: `A wild ${name} appeared!`,
+    speciesLine: speciesLine(spawn),
     rarity: spawn.rarity,
     rarityLabel: RARITY_LABEL[spawn.rarity],
-    art: CREATURE_ART[spawn.speciesId],
+    look: spawn.genome
+      ? { speciesId: spawn.speciesId, genome: spawn.genome }
+      : { speciesId: spawn.speciesId },
+    types: creatureTypeChips(
+      spawn.genome ? { speciesId: spawn.speciesId, genome: spawn.genome } : spawn,
+    ),
     oddsHint: oddsHint(spawn.rarity),
     catchLabel: `Catch (${ENCOUNTER.catchCost} energy)`,
     canCatch: outcome === null && energy >= ENCOUNTER.catchCost && !options.busy,
@@ -111,9 +153,9 @@ export function encounterView(options: {
 
 /** Message after a catch request. */
 export function catchMessage(
-  result: Pick<CatchResult, "outcome" | "speciesId" | "rarity">,
+  result: Pick<CatchResult, "outcome" | "speciesId" | "rarity" | "genome">,
 ): string {
-  const name = SPECIES[result.speciesId].name;
+  const name = spawnName(result.genome ? { ...result, genome: result.genome } : result);
   return result.outcome === "caught"
     ? `Caught! ${RARITY_LABEL[result.rarity]} ${name} added to your roster.`
     : `The ${name} broke free and fled.`;
@@ -138,11 +180,12 @@ export function catchErrorMessage(code: string): string | null {
 export type DexState = "caught" | "seen" | "unseen";
 
 export interface DexRow {
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   /** Unseen species keep their name hidden. */
   label: string;
   state: DexState;
-  art: string;
+  /** Drawn by `creatureArt`: founder sprite or the base's founder genome. */
+  look: CreatureLook;
   /** Render the sprite as a black silhouette (CSS brightness(0)). */
   silhouette: boolean;
   /** Type chips; empty for unseen species, whose type stays hidden like their name. */
@@ -152,14 +195,14 @@ export interface DexRow {
 export function dexRows(dex: DexResponse | null): DexRow[] {
   const entries = dex?.species ?? [];
   return entries
-    .filter((entry) => Object.hasOwn(SPECIES, entry.speciesId))
+    .filter((entry) => isCreatureSpeciesId(entry.speciesId))
     .map((entry) => {
       const state: DexState = entry.caught ? "caught" : entry.seen ? "seen" : "unseen";
       return {
         speciesId: entry.speciesId,
-        label: state === "unseen" ? "???" : SPECIES[entry.speciesId].name,
+        label: state === "unseen" ? "???" : speciesName(entry.speciesId),
         state,
-        art: CREATURE_ART[entry.speciesId],
+        look: { speciesId: entry.speciesId },
         silhouette: state === "unseen",
         types: state === "unseen" ? [] : speciesTypeChips(entry.speciesId),
       };

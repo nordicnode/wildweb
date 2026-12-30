@@ -327,7 +327,7 @@ function keywordBiome(domain: string): BiomeId | null {
 }
 
 function hashedBiome(domain: string): BiomeId {
-  const rng = createRng(`biome:v1:${domain}`);
+  const rng = createRng(`biome:v2:${domain}`);
   return BIOME_IDS[rng.nextInt(0, BIOME_IDS.length)] as BiomeId;
 }
 

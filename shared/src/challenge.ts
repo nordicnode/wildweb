@@ -7,8 +7,9 @@ import {
   type Combatant,
 } from "./battle";
 import { KO_RECOVERY_MS } from "./constants";
+import type { CreatureSpeciesId } from "./creature-species";
 import { guardContributionAt } from "./den";
-import type { CreatureStatus, SpeciesId, StatBlock } from "./types";
+import type { CreatureStatus, StatBlock } from "./types";
 
 // Challenge rules (M4-1, ADR-0031). Pure helpers shared by the Worker (which
 // runs the battle and applies results in one Postgres transaction) and the
@@ -95,7 +96,7 @@ export function postStrengthAt(postedAt: number, now: number): number {
 export interface BattleLogFighter {
   id: string;
   side: BattleSide;
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   maxHp: number;
 }
 

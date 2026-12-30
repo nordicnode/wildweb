@@ -82,7 +82,7 @@ describe("fog bitset", () => {
     const good = encodeFog(emptyFog());
     expect(revealedCount(decodeFog(null))).toBe(0);
     expect(revealedCount(decodeFog("nope"))).toBe(0);
-    expect(revealedCount(decodeFog({ ...good, v: 2, cells: btoa("\xff".repeat(320)) }))).toBe(0);
+    expect(revealedCount(decodeFog({ ...good, v: 1, cells: btoa("\xff".repeat(320)) }))).toBe(0);
     expect(revealedCount(decodeFog({ ...good, cols: 1 }))).toBe(0);
     expect(revealedCount(decodeFog({ ...good, cells: "x".repeat(FOG_MAX_STORED_CHARS + 1) }))).toBe(
       0,

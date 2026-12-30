@@ -21,15 +21,13 @@ A browser-extension MMO (Chrome, Edge, Firefox; MV3). Every website is a place i
   - `contributor-brief.md`: how parallel contributors work (own clone, one PR each, ADR per PR, all checks green, coordinator merges).
 
 ## Status (2026-12-30)
-Merged to main: sign-in, tribes, starter hatch; on-device site classifier and tab badge; dens on any site (hashed keys); scout/guard; pixel-art set; Hub page with PixiJS world map and fog of war; wild encounters, catching and dex; challenge battles with KO and den flips; rate limiting in Postgres; release kit (packaging for Edge, Chrome testers, Firefox); Firefox support.
+Merged to main: sign-in, tribes, starter hatch; on-device site classifier and tab badge; dens on any site (hashed keys); scout/guard; pixel-art set; Hub page with PixiJS world map and fog of war; wild encounters, catching and dex; challenge battles with KO and den flips; rate limiting in Postgres; release kit (packaging for Edge, Chrome testers, Firefox); Firefox support; World Pulse, biome clock and weather (ADR-0034, migration 0009); procedural creatures from 50 bases (ADR-0033); D1 types (ADR-0035); alpha polish (ADR-0036, migration 0010).
 
 In progress when this was written (check open PRs):
-- World Pulse: biome day/night and weather (ADR-0034, migration 0009).
-- D1 types: 12-type chart and type icons (ADR-0035).
-- Procedural creatures: ~50 base creatures split into parts, genome composer, breeding (ADR-0033).
-- Alpha polish: onboarding, friendly errors, notifications, settings, Tend action for KO'd creatures, guard rule fix (ADR-0036, migration 0010).
+- Blight (migration 0011).
+- Live genomes (ADR-0038, migration 0012): wild spawns carry a genome grown from the World Pulse, den and slot, the server recomputes and stores it on catch (`creatures.genome`), the dex covers all 50 base species, and `createRng` gets a proper seed mixer (battle v1 keeps the legacy RNG). Breeding endpoint is a documented hook, not built.
 
-Numbering: next free ADR is 0037, next free migration is 0011 (check `docs/DECISIONS.md` and `supabase/migrations/` before taking one).
+Numbering: check `docs/DECISIONS.md` and `supabase/migrations/` before taking a number; after the PRs above, the next free ADR is 0039 and the next free migration 0013.
 
 ## Next steps, in order
 1. Finish and merge the in-progress PRs above.

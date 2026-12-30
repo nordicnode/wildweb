@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "notes": "Living-world tuning (ADR-0034). Phase and weather names, icons and effects. Spawn effects multiply weights: 'chance' scales the spawn chance, 'tiers' the rarity-band weights, 'species' a species' weight inside its band. 'battle' is a documented hook only; the battle sim does not read it yet.",
+  "notes": "Living-world tuning (ADR-0034). Phase and weather names, icons and effects. Spawn effects multiply weights: 'chance' scales the spawn chance, 'tiers' the rarity-band weights, 'species' a species' weight: a founder's inside its spawn-table band, and any base id's (data/creature-bases.json) as a live spawn's body (ADR-0038). 'battle' is a documented hook only; the battle sim does not read it yet.",
   "phases": {
     "dawn": {
       "name": "Dawn",
@@ -22,7 +22,7 @@
       "description": "Nocturnal creatures roam.",
       "spawn": {
         "tiers": { "uncommon": 1.2 },
-        "species": { "glowmoth": 2, "bognewt": 1.4 }
+        "species": { "glowmoth": 2, "bognewt": 1.4, "echo-bat": 1.5 }
       }
     }
   },
@@ -77,7 +77,7 @@
         "signature": true,
         "chance": 0.03,
         "description": "Coins fall from the sky; more creatures come out to forage.",
-        "spawn": { "chance": 1.25, "species": { "gilded-magpie": 2 } }
+        "spawn": { "chance": 1.25, "species": { "gilded-magpie": 2, "coin-crab": 2 } }
       }
     ],
     "caverns": [
@@ -184,7 +184,7 @@
         "signature": true,
         "chance": 0.02,
         "description": "Lights over the peaks: highland rares are five times as likely.",
-        "spawn": { "tiers": { "rare": 5 } }
+        "spawn": { "tiers": { "rare": 5 }, "species": { "ember-drake": 3 } }
       }
     ]
   }

@@ -106,10 +106,15 @@ describe("rollSpawn", () => {
   it("pins the seed format and RNG with known vectors so client and server never drift", () => {
     const roll = (slot: number) =>
       rollSpawn({ playerId: PLAYER, denKey: "github.com", biome: "caverns", slot });
-    for (let slot = 490_000; slot < 490_010; slot++) {
-      expect(roll(slot), String(slot)).toBeNull();
-    }
-    expect(roll(490_010)).toEqual({ speciesId: "glowmoth", rarity: "common", slot: 490_010 });
+    // ADR-0038 vectors (seed mixer). The pre-fix RNG gave ten "no spawn" in a
+    // row here, a symptom of sequential seeds starting in related states.
+    const expected = [1, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0];
+    expected.forEach((spawns, i) => {
+      const slot = 490_000 + i;
+      expect(roll(slot), String(slot)).toEqual(
+        spawns ? { speciesId: "glowmoth", rarity: "common", slot } : null,
+      );
+    });
     expect(roll(490_011)).toEqual({
       speciesId: "gilded-magpie",
       rarity: "uncommon",
@@ -141,7 +146,7 @@ describe("rollSpawn", () => {
         const spawn = rollSpawn({ playerId: PLAYER, denKey: wildKey(biome, i), biome, slot: SLOT });
         if (spawn) {
           spawns += 1;
-          expect(allowed.has(spawn.speciesId)).toBe(true);
+          expect(allowed.has(spawn.speciesId as SpeciesId)).toBe(true);
           expect(SPAWN_TABLES[biome][spawn.rarity]).toContain(spawn.speciesId);
         }
       }
@@ -235,8 +240,12 @@ describe("catch roll", () => {
 
 describe("buildDex", () => {
   it("lists every species in canonical order and treats caught as seen", () => {
-    const dex = buildDex(["glowmoth"], ["bognewt"]);
-    expect(dex.map((entry) => entry.speciesId)).toEqual(SPECIES_IDS);
+    const dex = buildDex(["glowmoth", "echo-bat", "not-a-base"], ["bognewt"]);
+    // The six founders first, then the other 44 bases (ADR-0038).
+    expect(dex).toHaveLength(50);
+    expect(dex.slice(0, 6).map((entry) => entry.speciesId)).toEqual(SPECIES_IDS);
+    expect(dex.find((e) => e.speciesId === "echo-bat")).toMatchObject({ seen: true });
+    expect(dex.some((e) => e.speciesId === "not-a-base")).toBe(false);
     expect(dex.find((e) => e.speciesId === "bognewt")).toEqual({
       speciesId: "bognewt",
       seen: true,

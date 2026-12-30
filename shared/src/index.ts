@@ -9,6 +9,7 @@ export * from "./creature-genome";
 export * from "./creature-palette";
 export * from "./creature-parts";
 export * from "./creature-skeleton";
+export * from "./creature-species";
 export * from "./creature-types";
 export * from "./den";
 export * from "./den-key";

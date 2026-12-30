@@ -3,6 +3,7 @@ import { composeCreature, founderGenome, randomGenome } from "@wildweb/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   creatureArt,
+  creatureArtSource,
   creatureDisplayName,
   genomeArt,
   genomeSprite,
@@ -111,6 +112,27 @@ describe("procedural creature art", () => {
     expect(creatureDisplayName({ speciesId: "glowmoth", genome: founderGenome("fennec") })).toBe(
       "Fennec",
     );
+  });
+
+  it("draws any of the 50 species without a genome from its base (ADR-0038)", () => {
+    expect(creatureArtSource({ speciesId: "glowmoth" })).toEqual({
+      kind: "founder",
+      src: "art/creatures/glowmoth.png",
+    });
+    expect(creatureArtSource({ speciesId: "echo-bat" })).toEqual({
+      kind: "genome",
+      genome: founderGenome("echo-bat"),
+    });
+    const wild = founderGenome("crag-eagle");
+    expect(creatureArtSource({ speciesId: "crag-eagle", genome: wild })).toEqual({
+      kind: "genome",
+      genome: wild,
+    });
+    expect(creatureArtSource({ speciesId: "from-the-future" })).toEqual({ kind: "none" });
+    const bat = creatureArt({ speciesId: "echo-bat" }) as unknown as FakeNode;
+    expect(bat.tag).toBe("canvas");
+    expect(creatureDisplayName({ speciesId: "echo-bat" })).toBe("Echo Bat");
+    expect(creatureDisplayName({ speciesId: "from-the-future" })).toBe("from-the-future");
   });
 });
 

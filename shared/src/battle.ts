@@ -1,6 +1,6 @@
-import { BIOMES } from "./constants";
-import { createRng, type Rng } from "./rng";
-import type { BiomeId, SpeciesId, StatBlock } from "./types";
+import { type CreatureSpeciesId, speciesBiome } from "./creature-species";
+import { createLegacyRng, type Rng } from "./rng";
+import type { BiomeId, StatBlock } from "./types";
 
 // Deterministic auto-battle (ADR-0005, ADR-0022). Pure: the same input and seed
 // always give the same result. The server runs it with its own seed; the client
@@ -33,7 +33,7 @@ export type BattleSide = "attacker" | "defender";
 
 export type Combatant = {
   creatureId: string;
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   stats: StatBlock;
   /** Defender only: how fresh the den post is, 1 at posting fading to 0 over 72h. */
   postStrength?: number;
@@ -86,7 +86,10 @@ function toFighter(
   denBiome: BiomeId,
   order: number,
 ): Fighter {
-  const native = BIOMES[denBiome].nativeSpecies === combatant.speciesId;
+  // Home advantage for species native to the den's biome. For the six founders
+  // this is exactly the v1 rule (each biome's native founder); other bases
+  // (ADR-0038) get it in their own biome.
+  const native = speciesBiome(combatant.speciesId) === denBiome;
   const home = native ? 1 + BATTLE.homeAdvantage : 1;
   const post =
     side === "defender"
@@ -118,7 +121,9 @@ function turnOrder(fighters: readonly Fighter[], rng: Rng): Fighter[] {
 }
 
 export function simulateBattle(input: BattleInput): BattleResult {
-  const rng = createRng(`battle:v${BATTLE_VERSION}:${input.seed}`);
+  // Battle v1 keeps the pre-ADR-0038 RNG so stored battles replay exactly
+  // (ADR-0031). Seeds are 128 random bits, so the old seed hash is harmless here.
+  const rng = createLegacyRng(`battle:v${BATTLE_VERSION}:${input.seed}`);
   const fighters: Fighter[] = [
     ...input.attackers.map((c, i) => toFighter(c, "attacker", input.denBiome, i)),
     ...input.defenders.map((c, i) =>

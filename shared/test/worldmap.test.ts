@@ -68,9 +68,11 @@ describe("world generator", () => {
 
   it("is pinned: changing the generator moves every den, so it needs a new WORLD_SEED version", () => {
     expect(fnv(generateWorld().terrain)).toBe(3989412432);
+    // Den placement seeds moved to den:v2 with the ADR-0038 seed mixer; the
+    // terrain has its own noise hash and did not change.
     expect(placeDen("example-den", "caverns")).toEqual({
-      x: 202.24878547104075,
-      y: 32.235333057790996,
+      x: 220.15482107508927,
+      y: 42.89338920690119,
     });
   });
 

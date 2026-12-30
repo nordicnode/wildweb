@@ -1,8 +1,9 @@
 import type {
   BattleSide,
   BiomeId,
+  CreatureGenome,
+  CreatureSpeciesId,
   CreatureStatus,
-  SpeciesId,
   StatBlock,
   StoredBattleInput,
   TribeId,
@@ -25,13 +26,19 @@ export interface ProfileRecord {
 export interface CreatureRecord {
   id: string;
   ownerId: string;
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   stats: StatBlock;
   care: number;
   careDay: string | null;
   status: CreatureStatus;
   koUntil: string | null;
   createdAt: string;
+  /**
+   * Procedural genome (ADR-0033/0038): set on wild catches since migration
+   * 0012, validated with the shared validator on read; null or absent for
+   * founder creatures, which keep their hand-made look.
+   */
+  genome?: CreatureGenome | null;
   /** Tends used on the current KO (ADR-0036); absent before migration 0010. */
   koTends?: number;
   lastTendedAt?: string | null;
@@ -64,7 +71,7 @@ export interface DenGuardRecord {
   denDomain: string;
   creatureId: string;
   playerId: string;
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   guardStat: number;
   postedAt: string;
 }
@@ -79,7 +86,7 @@ export type ScoutDenResult =
       outcome: "scouted";
       den: DenRecord;
       guards: DenGuardRecord[];
-      egg: { speciesId: SpeciesId } | null;
+      egg: { speciesId: CreatureSpeciesId } | null;
       energy: number;
       energyUpdatedAt: string;
     }
@@ -121,7 +128,7 @@ export interface ScoutDenInput {
   biome: BiomeId;
   cost: number;
   now: number;
-  eggSpeciesId: SpeciesId | null;
+  eggSpeciesId: CreatureSpeciesId | null;
 }
 
 export interface GuardDenInput {
@@ -145,7 +152,7 @@ export interface GameRepository
   getTribeCounts(): Promise<TribeCounts>;
   hatchStarter(
     userId: string,
-    speciesId: SpeciesId,
+    speciesId: CreatureSpeciesId,
     stats: StatBlock,
     care: number,
   ): Promise<HatchResult>;
@@ -164,8 +171,10 @@ export interface AttemptCatchInput {
   denKey: string;
   /** Start of the UTC hour slot the spawn belongs to, in ms. */
   slotStart: number;
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   rarity: RarityTierRecord;
+  /** The spawn's genome, recomputed and validated by the Worker (ADR-0038); never from the client. */
+  genome: CreatureGenome | null;
   /** Decided by the Worker from its secret seed. */
   caught: boolean;
   stats: StatBlock;
@@ -186,7 +195,7 @@ export type AttemptCatchResult =
   | { outcome: "profile_missing" | "already_attempted" | "daily_cap" | "roster_full" };
 
 export interface DexRecord {
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   timesSeen: number;
   timesCaught: number;
   firstSeenAt: string | null;
@@ -205,7 +214,7 @@ export interface EncounterRepository {
 
 export interface ChallengeAttacker {
   creatureId: string;
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   stats: StatBlock;
 }
 
