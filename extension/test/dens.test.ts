@@ -1,0 +1,91 @@
+import { TRIBES } from "@wildweb/shared";
+import { describe, expect, it, vi } from "vitest";
+import {
+  badgeFor,
+  DEN_SNAPSHOT_KEY,
+  DEN_SNAPSHOT_MAX_AGE_MS,
+  isSnapshotFresh,
+  loadDenSnapshot,
+  toStoredSnapshot,
+} from "../src/dens";
+import { MemoryKeyValueStore } from "./fakes";
+
+describe("den snapshot cache", () => {
+  it("keeps only well-formed entries with known tribes", () => {
+    const stored = toStoredSnapshot(
+      [
+        { domain: "github.com", ownerTribe: "mossborn" },
+        { domain: "bbc.co.uk", ownerTribe: "bogus" as never },
+        { domain: 42 as never, ownerTribe: "emberclaw" },
+      ],
+      1000,
+    );
+    expect(stored).toEqual({ fetchedAt: 1000, owners: { "github.com": "mossborn" } });
+  });
+
+  it("treats snapshots older than 10 minutes, or from the future, as stale", () => {
+    const snap = { fetchedAt: 10_000, owners: {} };
+    expect(isSnapshotFresh(snap, 10_000)).toBe(true);
+    expect(isSnapshotFresh(snap, 10_000 + DEN_SNAPSHOT_MAX_AGE_MS - 1)).toBe(true);
+    expect(isSnapshotFresh(snap, 10_000 + DEN_SNAPSHOT_MAX_AGE_MS)).toBe(false);
+    expect(isSnapshotFresh(snap, 9_000)).toBe(false);
+    expect(isSnapshotFresh(null, 10_000)).toBe(false);
+  });
+
+  it("uses a fresh cached snapshot without fetching", async () => {
+    const store = new MemoryKeyValueStore();
+    await store.set(DEN_SNAPSHOT_KEY, { fetchedAt: 1_000, owners: { "github.com": "emberclaw" } });
+    const fetchSnapshot = vi.fn(async () => []);
+    const snap = await loadDenSnapshot({ store, fetchSnapshot, now: () => 2_000 });
+    expect(fetchSnapshot).not.toHaveBeenCalled();
+    expect(snap?.owners["github.com"]).toBe("emberclaw");
+  });
+
+  it("refreshes a stale snapshot and stores it", async () => {
+    const store = new MemoryKeyValueStore();
+    await store.set(DEN_SNAPSHOT_KEY, { fetchedAt: 0, owners: { "github.com": "emberclaw" } });
+    const fetchSnapshot = vi.fn(async () => [
+      { domain: "github.com", ownerTribe: "tidewalkers" as const },
+    ]);
+    const now = DEN_SNAPSHOT_MAX_AGE_MS + 5;
+    const snap = await loadDenSnapshot({ store, fetchSnapshot, now: () => now });
+    expect(fetchSnapshot).toHaveBeenCalledTimes(1);
+    expect(snap).toEqual({ fetchedAt: now, owners: { "github.com": "tidewalkers" } });
+    expect(await store.get(DEN_SNAPSHOT_KEY)).toEqual(snap);
+  });
+
+  it("falls back to the cached snapshot when the refresh fails", async () => {
+    const store = new MemoryKeyValueStore();
+    await store.set(DEN_SNAPSHOT_KEY, { fetchedAt: 0, owners: { "github.com": "emberclaw" } });
+    const snap = await loadDenSnapshot({
+      store,
+      fetchSnapshot: async () => {
+        throw new Error("offline");
+      },
+      now: () => DEN_SNAPSHOT_MAX_AGE_MS * 2,
+      force: true,
+    });
+    expect(snap?.owners["github.com"]).toBe("emberclaw");
+  });
+});
+
+describe("badgeFor", () => {
+  const snapshot = { fetchedAt: 0, owners: { "github.com": "mossborn" as const } };
+
+  it("shows the owning tribe's initial and colour", () => {
+    expect(badgeFor("github.com", snapshot)).toEqual({
+      text: "M",
+      color: TRIBES.mossborn.colour,
+    });
+  });
+
+  it("shows a neutral dot for a listed but unowned den", () => {
+    const badge = badgeFor("bbc.co.uk", snapshot);
+    expect(badge.text).toBe("·");
+    expect(Object.values(TRIBES).map((tribe) => tribe.colour)).not.toContain(badge.color);
+  });
+
+  it("clears the badge text for untamed wilds", () => {
+    expect(badgeFor(null, snapshot).text).toBe("");
+  });
+});

@@ -77,20 +77,38 @@ function biomeFor(domains: DomainBiomeMap, candidate: string): BiomeId | null {
   return biome !== undefined && BIOME_IDS.has(biome) ? biome : null;
 }
 
-export function lookupBiome(
+export interface ListedDomain {
+  /** The registrable domain as listed in the map: the den key the server accepts. */
+  domain: string;
+  biome: BiomeId;
+}
+
+/**
+ * Resolves a URL or hostname to its listed registrable domain and biome, locally.
+ * Returns null for anything unlisted ("untamed wilds"), IPs, localhost and non-web schemes.
+ */
+export function findListedDomain(
   urlOrHostname: string,
   domains: DomainBiomeMap = DOMAIN_BIOMES,
-): BiomeId | null {
+): ListedDomain | null {
   const hostname = normalizeHostname(urlOrHostname);
   if (hostname === null) {
     return null;
   }
   const labels = hostname.split(".");
   for (let index = 0; index <= labels.length - 2; index += 1) {
-    const biome = biomeFor(domains, labels.slice(index).join("."));
+    const candidate = labels.slice(index).join(".");
+    const biome = biomeFor(domains, candidate);
     if (biome !== null) {
-      return biome;
+      return { domain: candidate, biome };
     }
   }
   return null;
+}
+
+export function lookupBiome(
+  urlOrHostname: string,
+  domains: DomainBiomeMap = DOMAIN_BIOMES,
+): BiomeId | null {
+  return findListedDomain(urlOrHostname, domains)?.biome ?? null;
 }

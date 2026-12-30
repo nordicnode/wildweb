@@ -1,8 +1,25 @@
 import "./sidepanel.css";
-import { SPECIES, TRIBE_IDS, TRIBES, type TribeId } from "@wildweb/shared";
-import { ApiError, type Creature, createApiClient, type MeResponse, type Nudge } from "./api";
+import {
+  ACTION_COSTS,
+  BIOMES,
+  findListedDomain,
+  type ListedDomain,
+  SPECIES,
+  TRIBE_IDS,
+  TRIBES,
+  type TribeId,
+} from "@wildweb/shared";
+import {
+  ApiError,
+  type Creature,
+  createApiClient,
+  type MeResponse,
+  type Nudge,
+  type ScoutResult,
+} from "./api";
 import { AuthError, chromeLaunchWebAuthFlow, createAuthManager, type OAuthProvider } from "./auth";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
+import { badgeFor, loadDenSnapshot } from "./dens";
 import { type PanelStep, resolveStep } from "./flow";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
 import { obtainTurnstileToken } from "./turnstile";
@@ -24,20 +41,29 @@ const auth = createAuthManager({
 });
 
 const api = createApiClient({ apiUrl: config.apiUrl, auth });
+const localStore = createChromeKeyValueStore(chrome.storage.local);
 
-export async function readActiveHostname(): Promise<string | null> {
+interface ActiveTab {
+  tabId: number | null;
+  hostname: string | null;
+}
+
+// Reads only the active tab's hostname, which activeTab grants after the player
+// opens the panel. Nothing is sent anywhere until the player clicks an action.
+export async function readActiveTab(): Promise<ActiveTab> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tabId = typeof tab?.id === "number" ? tab.id : null;
   if (!tab?.url) {
-    return null;
+    return { tabId, hostname: null };
   }
   try {
     const url = new URL(tab.url);
     if (url.protocol !== "http:" && url.protocol !== "https:") {
-      return null;
+      return { tabId, hostname: null };
     }
-    return url.hostname || null;
+    return { tabId, hostname: url.hostname || null };
   } catch {
-    return null;
+    return { tabId, hostname: null };
   }
 }
 
@@ -45,6 +71,9 @@ interface UiState {
   step: PanelStep;
   me: MeResponse | null;
   hostname: string | null;
+  tabId: number | null;
+  site: ListedDomain | null;
+  scout: ScoutResult | null;
   busy: boolean;
   message: string | null;
   nudge: Nudge | null;
@@ -55,6 +84,9 @@ const state: UiState = {
   step: "signed-out",
   me: null,
   hostname: null,
+  tabId: null,
+  site: null,
+  scout: null,
   busy: false,
   message: null,
   nudge: null,
@@ -84,6 +116,18 @@ function describeError(error: unknown): string {
     }
     if (error.code === "tribe_locked") {
       return "Your tribe is already locked in.";
+    }
+    if (error.code === "insufficient_energy") {
+      return "Not enough energy yet. It refills 1 every 20 minutes.";
+    }
+    if (error.code === "post_cap") {
+      return "You already have 3 creatures posted. Wait for a post to fade first.";
+    }
+    if (error.code === "creature_ko") {
+      return "That creature is recovering and can't guard yet.";
+    }
+    if (error.code === "creature_posted") {
+      return "That creature is already guarding another den.";
     }
     return error.message;
   }
@@ -177,6 +221,65 @@ function hatchStarter(): void {
     state.me = me;
     state.step = resolveStep(me);
     state.nudge = null;
+  });
+}
+
+async function updateBadge(force = false): Promise<void> {
+  if (state.tabId === null) {
+    return;
+  }
+  const snapshot = config.apiUrl
+    ? await loadDenSnapshot({
+        store: localStore,
+        fetchSnapshot: async () => (await api.getDenSnapshot()).dens,
+        now: () => Date.now(),
+        force,
+      })
+    : null;
+  const badge = badgeFor(state.site?.domain ?? null, snapshot);
+  await Promise.all([
+    chrome.action.setBadgeText({ tabId: state.tabId, text: badge.text }),
+    chrome.action.setBadgeBackgroundColor({ tabId: state.tabId, color: badge.color }),
+  ]);
+}
+
+function applyEnergy(energy: number, energyUpdatedAt: string): void {
+  const profile = state.me?.profile;
+  if (profile) {
+    profile.energy = energy;
+    profile.energyUpdatedAt = energyUpdatedAt;
+  }
+}
+
+function scoutSite(): void {
+  const site = state.site;
+  if (!site) {
+    return;
+  }
+  void withBusy(async () => {
+    const result = await api.scout(site.domain);
+    state.scout = result;
+    applyEnergy(result.energy, result.energyUpdatedAt);
+    if (result.egg) {
+      state.message = `You found a ${SPECIES[result.egg.speciesId].name} egg!`;
+    }
+  });
+}
+
+function guardSite(creature: Creature): void {
+  const site = state.site;
+  if (!site) {
+    return;
+  }
+  void withBusy(async () => {
+    const result = await api.guard(site.domain, creature.id);
+    applyEnergy(result.energy, result.energyUpdatedAt);
+    state.message = result.refreshed
+      ? `${SPECIES[creature.speciesId].name}'s post here is refreshed.`
+      : `${SPECIES[creature.speciesId].name} is now guarding ${site.domain}.`;
+    await refreshMe();
+    state.scout = await api.scout(site.domain).catch(() => state.scout);
+    await updateBadge(true).catch(() => undefined);
   });
 }
 
@@ -353,6 +456,7 @@ function renderHome(section: HTMLElement): void {
       }),
     );
   }
+  section.append(renderSiteCard(profile.energy));
   if (creature) {
     const card = el("div", { className: "creature-card", data: { creature: creature.id } });
     const species = SPECIES[creature.speciesId];
@@ -366,6 +470,52 @@ function renderHome(section: HTMLElement): void {
     section.append(card);
   }
   section.append(signOutButton());
+}
+
+function renderSiteCard(energy: number): HTMLElement {
+  const card = el("div", { className: "site-card", data: { siteCard: "" } });
+  const site = state.site;
+  if (!site) {
+    card.append(
+      el("p", {
+        text: "Untamed wilds. Nothing to claim here yet.",
+        data: { untamed: "" },
+      }),
+    );
+    return card;
+  }
+  const biome = BIOMES[site.biome];
+  card.append(el("h2", { text: `${site.domain} · ${biome.name}` }));
+  const scout = state.scout?.domain === site.domain ? state.scout : null;
+  if (scout) {
+    const owner = scout.ownerTribe ? TRIBES[scout.ownerTribe].name : "Unclaimed";
+    card.append(
+      el("p", {
+        text: `${owner} den · strength ${scout.strength} · ${scout.guards.length} guard${scout.guards.length === 1 ? "" : "s"}`,
+        data: { denOwner: scout.ownerTribe ?? "none" },
+      }),
+    );
+  }
+  card.append(
+    actionButton(
+      `Scout (${ACTION_COSTS.scout} energy)`,
+      { action: "scout" },
+      scoutSite,
+      energy < ACTION_COSTS.scout,
+    ),
+  );
+  for (const creature of state.me?.creatures ?? []) {
+    const name = SPECIES[creature.speciesId].name;
+    card.append(
+      actionButton(
+        `Guard with ${name} (${ACTION_COSTS.guard} energy)`,
+        { action: "guard", creatureId: creature.id },
+        () => guardSite(creature),
+        energy < ACTION_COSTS.guard || creature.status === "ko",
+      ),
+    );
+  }
+  return card;
 }
 
 function renderReveal(root: HTMLElement): void {
@@ -433,8 +583,12 @@ function render(): void {
 }
 
 async function init(): Promise<void> {
-  state.hostname = await readActiveHostname();
+  const tab = await readActiveTab();
+  state.tabId = tab.tabId;
+  state.hostname = tab.hostname;
+  state.site = tab.hostname ? findListedDomain(tab.hostname) : null;
   render();
+  void updateBadge().catch(() => undefined);
   if (!signInConfigured) {
     return;
   }
