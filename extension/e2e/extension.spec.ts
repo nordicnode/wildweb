@@ -160,6 +160,16 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
     });
     await expect(hub.locator("[data-map-host] canvas")).toBeVisible();
     await expect(hub.locator("[data-explored]")).not.toContainText("Explored: 0%");
+    // Tribe emblems from the bundled art (ADR-0029) load locally in the legend.
+    const emblems = hub.locator("[data-legend-tribes] img.art-tribe");
+    await expect(emblems).toHaveCount(3);
+    await expect
+      .poll(() =>
+        emblems.evaluateAll((imgs) =>
+          imgs.every((img) => (img as HTMLImageElement).naturalWidth === 32),
+        ),
+      )
+      .toBe(true);
     await expect(hub.locator("[data-map-host]")).toHaveAttribute("data-map-detail", "world");
     for (let i = 0; i < 3; i++) {
       await hub.locator("[data-zoom='in']").click();

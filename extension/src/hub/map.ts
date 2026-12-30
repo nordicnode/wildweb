@@ -5,6 +5,7 @@
 import "pixi.js/unsafe-eval";
 import {
   BIOMES,
+  type BiomeId,
   generateWorld,
   LANDMARKS,
   sampleWorldTile,
@@ -46,6 +47,7 @@ export interface MapHover {
   tileX: number;
   tileY: number;
   biome: string | null;
+  biomeId: BiomeId | null;
   explored: boolean;
   landmark: string | null;
 }
@@ -260,6 +262,7 @@ export async function createWorldMap(options: WorldMapOptions): Promise<WorldMap
       tileX,
       tileY,
       biome: dry && tile.biome ? BIOMES[tile.biome].name : null,
+      biomeId: dry ? tile.biome : null,
       explored: fog
         ? isRevealed(fog, Math.floor(tileX / FOG_CELL_TILES), Math.floor(tileY / FOG_CELL_TILES))
         : false,

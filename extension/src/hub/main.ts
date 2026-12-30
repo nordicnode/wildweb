@@ -1,6 +1,7 @@
 import "./hub.css";
-import { TRIBE_IDS, TRIBES } from "@wildweb/shared";
+import { type BiomeId, TRIBE_IDS, TRIBES } from "@wildweb/shared";
 import { createApiClient } from "../api";
+import { BIOME_ART, pixelArt, TRIBE_ART } from "../art";
 import { readExtensionConfig } from "../config";
 import { DEN_SNAPSHOT_KEY, loadDenSnapshot, readStoredSnapshot } from "../dens";
 import { FOG_KEY, readFog } from "../fog";
@@ -40,13 +41,23 @@ function renderLegend(): void {
   list.replaceChildren(
     ...TRIBE_IDS.map((id) => {
       const item = document.createElement("li");
+      item.dataset.legendTribe = id;
       const swatch = document.createElement("span");
       swatch.className = "swatch";
       swatch.style.background = TRIBES[id].colour;
-      item.append(swatch, TRIBES[id].name);
+      item.append(pixelArt(TRIBE_ART[id], "tribe"), swatch, TRIBES[id].name);
       return item;
     }),
   );
+}
+
+// Shows the biome banner (ADR-0029 art) for the continent under the cursor.
+function showBiomeBanner(slot: HTMLElement, biome: BiomeId | null): void {
+  if ((slot.dataset.biome ?? "") === (biome ?? "")) {
+    return;
+  }
+  slot.dataset.biome = biome ?? "";
+  slot.replaceChildren(...(biome ? [pixelArt(BIOME_ART[biome], "biome")] : []));
 }
 
 function describeHover(hover: MapHover | null): string {
@@ -82,6 +93,7 @@ async function startMap(): Promise<void> {
   const status = query("[data-map-status]");
   const explored = query("[data-explored]");
   const hoverLine = query("[data-map-hover]");
+  const bannerSlot = query("[data-biome-banner]");
   let map: WorldMapView;
   try {
     // Loaded on demand so the tabs work even if the renderer cannot start.
@@ -90,6 +102,7 @@ async function startMap(): Promise<void> {
       host,
       onHover: (hover) => {
         hoverLine.textContent = describeHover(hover);
+        showBiomeBanner(bannerSlot, hover?.biomeId ?? null);
       },
     });
   } catch (error) {
