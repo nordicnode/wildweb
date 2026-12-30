@@ -114,7 +114,7 @@ export function deriveBaseStats(base: BaseStatInput): Stats7 {
   shift(stats, R.biome[base.biome], R.biomeShift);
   const h = hashSeedString(`species-stats:v1:${base.id}`);
   const up = STAT7_KEYS[h % 7] as Stat7Key;
-  const down = STAT7_KEYS[(h % 7 + 1 + ((h >>> 8) % 6)) % 7] as Stat7Key;
+  const down = STAT7_KEYS[((h % 7) + 1 + ((h >>> 8) % 6)) % 7] as Stat7Key;
   shift(stats, [up, down], R.speciesShift);
   if (base.rare) {
     for (const key of STAT7_KEYS) {
@@ -141,4 +141,3 @@ export function baseStatInputs(): BaseStatInput[] {
     rare: b.rare === true,
   }));
 }
-

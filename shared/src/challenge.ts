@@ -143,6 +143,12 @@ function fighterOf(combatant: Combatant, side: BattleSide): BattleLogFighter {
 /** The stored battle input (seed kept separately) is enough to replay exactly. */
 export interface StoredBattleInput {
   v: number;
+  /**
+   * How the combatants' v1 stats were made: absent for the stored 4-stat row
+   * (before ADR-0040), else the STATS_BRIDGE version. Informational only: the
+   * snapshot keeps the stats themselves, so replays never recompute them.
+   */
+  bridge?: number;
   denBiome: BattleInput["denBiome"];
   attackers: Combatant[];
   defenders: Combatant[];

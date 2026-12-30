@@ -3,6 +3,7 @@ import {
   DEX_SPECIES_IDS,
   DOMAIN_BIOMES,
   ENCOUNTER,
+  encodeGenes,
   encounterSlot,
   lookupBiome,
   rollCatch,
@@ -15,6 +16,9 @@ import {
   type WildSpawn,
   type WorldPulse,
   weatherBlock,
+  wildGenomeSeed,
+  wildTraining,
+  XP_AWARDS,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
@@ -156,6 +160,53 @@ async function signedUp(ctx: ReturnType<typeof setup>, userId = USER) {
 }
 
 describe("POST /encounter/catch", () => {
+  it("stores genes, temperament and level rolled from the wild genome seed (ADR-0040)", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    const partner = {
+      id: crypto.randomUUID(),
+      ownerId: USER,
+      speciesId: "bognewt",
+      stats: { vigor: 6, bite: 4, guard: 4, wits: 4 },
+      care: 0,
+      careDay: null,
+      status: "home" as const,
+      koUntil: null,
+      createdAt: new Date(START).toISOString(),
+      genes: "8888888",
+      temperament: "steady",
+      xp: 0,
+      tp: { vigor: 0, stamina: 0, bite: 0, guard: 0, spark: 0, ward: 0, wits: 0 },
+      tpUnspent: 0,
+    };
+    ctx.repository.creatures.push(partner);
+    const { denKey, spawn } = findDen(START, { spawn: true, caught: true });
+    const res = await ctx.catchAt({ denKey });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { creature: { id: string } };
+    const stored = ctx.repository.creatures.find((c) => c.id === body.creature.id);
+    const pulse = fixturePulse(encounterSlot(START));
+    const expected = wildTraining(
+      wildGenomeSeed(pulse.seed, denKey, (spawn as Spawn).slot),
+      (spawn as Spawn).rarity,
+    );
+    expect(stored).toMatchObject({
+      genes: encodeGenes(expected.genes),
+      temperament: expected.temperament,
+      xp: expected.xp,
+    });
+    // The partner (first creature) earned catch XP; the catch itself is not the partner.
+    expect(partner.xp).toBe(XP_AWARDS.catchCaught.xp);
+  });
+
+  it("still answers the catch when awarding XP fails", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    ctx.repository.failAwards = true;
+    const { denKey } = findDen(START, { spawn: true, caught: true });
+    expect((await ctx.catchAt({ denKey })).status).toBe(200);
+  });
+
   it("requires auth and a valid den key", async () => {
     const ctx = setup();
     await signedUp(ctx);

@@ -2,10 +2,14 @@ import type {
   BattleSide,
   BiomeId,
   CreatureGenome,
+  CreatureProgressFields,
   CreatureSpeciesId,
   CreatureStatus,
+  ProgressAward,
   StatBlock,
   StoredBattleInput,
+  TrainingPoints,
+  TrainRefusal,
   TribeId,
   WorldPulse,
 } from "@wildweb/shared";
@@ -43,6 +47,16 @@ export interface CreatureRecord {
   /** Tends used on the current KO (ADR-0036); absent before migration 0010. */
   koTends?: number;
   lastTendedAt?: string | null;
+  /**
+   * Creature depth D2 (ADR-0040, migration 0014): genes as 7 hex digits,
+   * temperament id, lifetime XP (level is derived), assigned and unspent
+   * training points. Absent before 0014; stats are computed on read in shared/.
+   */
+  genes?: string;
+  temperament?: string;
+  xp?: number;
+  tp?: TrainingPoints;
+  tpUnspent?: number;
 }
 
 export type PickTribeResult =
@@ -144,6 +158,7 @@ export interface GuardDenInput {
 export interface GameRepository
   extends EncounterRepository,
     ChallengeRepository,
+    ProgressRepository,
     WorldRepository,
     TendRepository,
     BlightRepository {
@@ -180,6 +195,8 @@ export interface AttemptCatchInput {
   /** Decided by the Worker from its secret seed. */
   caught: boolean;
   stats: StatBlock;
+  /** Genes, temperament and starting XP rolled from the wild genome seed (ADR-0040). */
+  training?: { genes: string; temperament: string; xp: number } | null;
   cost: number;
   now: number;
   dailyCap: number;
@@ -217,7 +234,10 @@ export interface EncounterRepository {
 export interface ChallengeAttacker {
   creatureId: string;
   speciesId: CreatureSpeciesId;
+  /** The stored 4-stat row (pre-D2); new battles use the D2 bridge from `progress`. */
   stats: StatBlock;
+  /** D2 fields (ADR-0040) the Worker turns into v1 battle stats via the shared bridge. */
+  progress?: CreatureProgressFields;
 }
 
 export interface ChallengeDefender extends ChallengeAttacker {
@@ -321,4 +341,26 @@ export interface WorldRepository {
   worldTick(now: number): Promise<WorldPulse | null>;
   /** The stored pulse for UTC hour index `hour`, or null (never creates one). */
   getPulse(hour: number): Promise<WorldPulse | null>;
+}
+
+// Creature progress (creature depth D2, ADR-0040).
+
+export interface TrainCreatureInput {
+  userId: string;
+  creatureId: string;
+  stat: string;
+  points: number;
+}
+
+export type TrainCreatureResult =
+  | { outcome: "trained"; creature: CreatureRecord }
+  | { outcome: "creature_not_found" | TrainRefusal };
+
+export interface ProgressRepository {
+  /**
+   * Applies XP/TP awards (built with shared `progressAward`) for play the Worker
+   * already applied. Best effort: callers log a failure and carry on.
+   */
+  awardProgress(userId: string, awards: readonly ProgressAward[]): Promise<void>;
+  trainCreature(input: TrainCreatureInput): Promise<TrainCreatureResult>;
 }

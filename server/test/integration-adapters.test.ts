@@ -352,8 +352,27 @@ describe("Supabase repository", () => {
       { outcome: "stale" },
       { outcome: "duplicate", battle: battleRow },
     ];
+    const selects: string[] = [];
     const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
-      requests.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      if (!init?.body) {
+        // ADR-0040: prepare reads every combatant's D2 fields in one select.
+        selects.push(String(url));
+        return new Response(
+          JSON.stringify([
+            {
+              id: "a1",
+              genes: "f0f0f0f",
+              temperament: "bold",
+              xp: 666,
+              tp: { bite: 4 },
+              tp_unspent: 2,
+            },
+            { id: "g1", genes: "8888888", temperament: "steady", xp: 0, tp: {}, tp_unspent: 0 },
+          ]),
+          { status: 200 },
+        );
+      }
+      requests.push({ url: String(url), body: JSON.parse(String(init.body)) });
       return new Response(JSON.stringify(queue.shift()), { status: 200 });
     }) as typeof fetch;
     const repo = createSupabaseRepository(env, fakeFetch);
@@ -375,6 +394,13 @@ describe("Supabase repository", () => {
       den: { ownerTribe: "emberclaw", flippedAt: null },
       attackers: [{ creatureId: "a1", speciesId: "bognewt" }],
       defenders: [{ creatureId: "g1", playerId: "user-2", speciesId: "glowmoth" }],
+    });
+    expect(selects[0]).toBe(
+      "https://example.supabase.co/rest/v1/creatures?id=in.(a1,g1)&select=id,genes,temperament,xp,tp,tp_unspent",
+    );
+    expect(prepared).toMatchObject({
+      attackers: [{ progress: { genes: "f0f0f0f", temperament: "bold", xp: 666, tpUnspent: 2 } }],
+      defenders: [{ progress: { genes: "8888888", xp: 0 } }],
     });
     expect(requests[0]?.body).toEqual({
       p_user_id: "user-1",

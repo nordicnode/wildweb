@@ -5,6 +5,7 @@ import type {
   CreatureGenome,
   CreatureSpeciesId,
   CreatureStatus,
+  Stat7Key,
   StatBlock,
   TribeId,
   WorldPulse,
@@ -43,6 +44,12 @@ export interface Creature {
   /** Tends used on the current KO and when the last one was (ADR-0036). */
   koTends?: number;
   lastTendedAt?: string | null;
+  /** Creature depth D2 (ADR-0040): genes (7 hex digits), temperament, XP, training points. */
+  genes?: string;
+  temperament?: string;
+  xp?: number;
+  tp?: Partial<Record<Stat7Key, number>>;
+  tpUnspent?: number;
 }
 
 export interface TendResult {
@@ -236,6 +243,8 @@ export interface ApiClient {
   /** 2 energy: a cell (with the current site's den key) or a heart (ADR-0037). */
   cleanse(target: CleanseTarget): Promise<CleanseResult>;
   getBlight(): Promise<BlightStatusResponse>;
+  /** Spend training points on one stat (ADR-0040). */
+  train(creatureId: string, stat: Stat7Key, points?: number): Promise<{ creature: Creature }>;
 }
 
 type TokenSource = Pick<AuthManager, "ensureAccessToken" | "refresh">;
@@ -333,6 +342,11 @@ export function createApiClient(options: {
       request<CatchResult>("/encounter/catch", { method: "POST", body: { denKey, slot } }),
     getDex: () => request<DexResponse>("/me/dex"),
     tend: (creatureId) => request<TendResult>("/tend", { method: "POST", body: { creatureId } }),
+    train: (creatureId, stat, points = 1) =>
+      request<{ creature: Creature }>("/creatures/train", {
+        method: "POST",
+        body: { creatureId, stat, points },
+      }),
     cleanse: (target) => request<CleanseResult>("/cleanse", { method: "POST", body: target }),
     getBlight: () => request<BlightStatusResponse>("/blight"),
     challenge: (denKey, creatureIds, requestId) =>

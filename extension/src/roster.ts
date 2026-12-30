@@ -22,6 +22,12 @@ export type RosterCreature = {
   care: number;
   stats: StatBlock;
   genome?: unknown;
+  /** D2 fields (ADR-0040), kept so the Hub can draw the stat panel. */
+  genes?: string;
+  temperament?: string;
+  xp?: number;
+  tp?: Record<string, number>;
+  tpUnspent?: number;
 };
 
 export async function writeRoster(
@@ -35,6 +41,11 @@ export async function writeRoster(
     care: c.care,
     stats: c.stats,
     ...(c.genome ? { genome: c.genome } : {}),
+    ...(c.genes !== undefined ? { genes: c.genes } : {}),
+    ...(c.temperament !== undefined ? { temperament: c.temperament } : {}),
+    ...(c.xp !== undefined ? { xp: c.xp } : {}),
+    ...(c.tp !== undefined ? { tp: { ...c.tp } as Record<string, number> } : {}),
+    ...(c.tpUnspent !== undefined ? { tpUnspent: c.tpUnspent } : {}),
   }));
   await store.set(ROSTER_KEY, roster);
 }

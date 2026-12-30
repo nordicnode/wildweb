@@ -8,6 +8,7 @@ import {
   encounterSlot,
   formatKoRemaining,
   type SiteInfo,
+  type Stat7Key,
   speciesName,
   TEND,
   TRIBE_IDS,
@@ -85,6 +86,7 @@ import {
 import { writeRoster } from "./roster";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
 import { DEFAULT_SETTINGS, loadSettings, type Settings, updateSettings } from "./settings";
+import { renderStatPanel, statPanelModel } from "./stat-panel";
 import { obtainTurnstileToken } from "./turnstile";
 import { creatureTypeChips, renderTypeChips } from "./type-chips";
 import { currentPulse, loadWorldPulse, skyView } from "./world";
@@ -640,6 +642,20 @@ function tendCreature(creature: Creature): void {
   });
 }
 
+function trainCreature(creature: Creature, stat: Stat7Key): void {
+  void withBusy(async () => {
+    const { creature: updated } = await api.train(creature.id, stat, 1);
+    if (state.me) {
+      state.me = {
+        ...state.me,
+        // Keep read-time fields (KO countdown) the train response does not carry.
+        creatures: state.me.creatures.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)),
+      };
+    }
+    void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
+  });
+}
+
 function applySettings(settings: Settings): void {
   state.settings = settings;
   document.documentElement.classList.toggle("reduce-motion", settings.reduceMotion);
@@ -888,11 +904,16 @@ function renderHome(section: HTMLElement): void {
         data: isKo ? { koCountdown: creature.id } : {},
       }),
     );
-    card.append(
-      el("p", {
-        text: `Vigor ${creature.stats.vigor} · Bite ${creature.stats.bite} · Guard ${creature.stats.guard} · Wits ${creature.stats.wits}`,
-      }),
-    );
+    // Seven stats, genes, temperament and level (ADR-0040), from the shared formula.
+    const model = statPanelModel(creature);
+    if (model) {
+      card.append(
+        renderStatPanel(model, {
+          onTrain: (stat) => trainCreature(creature, stat),
+          busy: state.busy,
+        }),
+      );
+    }
     if (restingRow) {
       card.append(tendControl(creature, restingRow.tend, now));
     }

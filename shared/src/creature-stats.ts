@@ -165,7 +165,8 @@ export function trainingTotal(tp: TrainingPoints): number {
   return STAT7_KEYS.reduce((sum, key) => sum + tp[key], 0);
 }
 
-export type TrainRefusal = "invalid_stat" | "invalid_points" | "no_points" | "stat_cap" | "total_cap";
+export type TrainRefusal =
+  "invalid_stat" | "invalid_points" | "no_points" | "stat_cap" | "total_cap";
 
 /** Server-side check of a TP assignment (mirrored by the train_creature SQL function). */
 export function checkTraining(
@@ -177,7 +178,12 @@ export function checkTraining(
   if (typeof stat !== "string" || !(STAT7_KEYS as readonly string[]).includes(stat)) {
     return "invalid_stat";
   }
-  if (typeof points !== "number" || !Number.isInteger(points) || points < 1 || points > CREATURE_STATS.tpPerStat) {
+  if (
+    typeof points !== "number" ||
+    !Number.isInteger(points) ||
+    points < 1 ||
+    points > CREATURE_STATS.tpPerStat
+  ) {
     return "invalid_points";
   }
   if (points > unspent) return "no_points";
@@ -194,7 +200,11 @@ export function checkTraining(
  * design's 12 * L^1.6 curve down to what energy-limited play earns.
  */
 export function xpToNext(level: number): number {
-  if (!Number.isInteger(level) || level < CREATURE_STATS.levelMin || level >= CREATURE_STATS.levelMax) {
+  if (
+    !Number.isInteger(level) ||
+    level < CREATURE_STATS.levelMin ||
+    level >= CREATURE_STATS.levelMax
+  ) {
     return 0;
   }
   const base = Math.round(6 * level ** 1.5);
@@ -261,6 +271,113 @@ export const XP_AWARDS = {
   maxXp: 200,
   maxTp: 3,
 } as const;
+
+/** Where XP comes from. Quests (migration 0015) and later systems add sources here. */
+export type XpSource =
+  | "scout"
+  | "catchCaught"
+  | "catchEscaped"
+  | "guardPosted"
+  | "guardRefreshed"
+  | "battleWin"
+  | "battleLoss"
+  | "quest"
+  | "care";
+
+/** Default XP/TP per source; sources without a default (quest, care) need an explicit amount. */
+export function defaultGrant(source: XpSource): { xp: number; tp: number } {
+  switch (source) {
+    case "scout":
+    case "catchCaught":
+    case "catchEscaped":
+    case "guardPosted":
+    case "guardRefreshed":
+    case "battleWin":
+    case "battleLoss":
+      return { ...XP_AWARDS[source] };
+    default:
+      return { xp: 0, tp: 0 };
+  }
+}
+
+/** Who an award goes to: a named creature, or the player's partner (starter, else oldest). */
+export type AwardTarget = { creatureId: string } | { partner: true };
+
+/** One award, as the Worker sends it to the award_progress RPC. */
+export interface ProgressAward {
+  target: AwardTarget;
+  source: XpSource;
+  xp: number;
+  tp: number;
+}
+
+function clampInt(value: number, max: number): number {
+  return Number.isFinite(value) ? Math.min(max, Math.max(0, Math.floor(value))) : 0;
+}
+
+/**
+ * Builds an award for `source`, using its default XP/TP unless `amount`
+ * overrides them, clamped to what award_progress accepts (0-200 XP, 0-3 TP).
+ * This is the call for new reward sources (quests, bounties): build the award
+ * here, then the Worker applies it with `repository.awardProgress(userId, awards)`.
+ */
+export function progressAward(
+  target: AwardTarget,
+  source: XpSource,
+  amount?: { xp?: number; tp?: number },
+): ProgressAward {
+  const base = defaultGrant(source);
+  return {
+    target,
+    source,
+    xp: clampInt(amount?.xp ?? base.xp, XP_AWARDS.maxXp),
+    tp: clampInt(amount?.tp ?? base.tp, XP_AWARDS.maxTp),
+  };
+}
+
+export interface XpGrantResult {
+  xp: number;
+  tpUnspent: number;
+  level: number;
+  previousLevel: number;
+  levelsGained: number;
+  /** XP and TP actually added after the caps. */
+  addedXp: number;
+  addedTp: number;
+}
+
+/**
+ * Pure preview of granting XP (and TP) to a creature, with exactly the clamps
+ * award_progress applies in Postgres: at most 200 XP and 3 TP per grant, XP
+ * capped at level 50, TP capped so assigned + unspent stays within 120. Use it
+ * to show "+40 XP, level up!" or to test a reward table; the stored values only
+ * change through the award_progress RPC.
+ */
+export function grantXp(
+  creature: CreatureProgressFields,
+  source: XpSource,
+  amount?: number | { xp?: number; tp?: number },
+): XpGrantResult {
+  const award = progressAward(
+    { partner: true },
+    source,
+    typeof amount === "number" ? { xp: amount } : amount,
+  );
+  const before = readProgress(creature);
+  const xp = Math.min(XP_MAX, before.xp + award.xp);
+  const room = Math.max(0, CREATURE_STATS.tpTotal - trainingTotal(before.tp));
+  const tpUnspent = Math.min(room, before.tpUnspent + award.tp);
+  const level = levelForXp(xp);
+  return {
+    xp,
+    tpUnspent,
+    level,
+    previousLevel: before.level,
+    levelsGained: level - before.level,
+    addedXp: xp - before.xp,
+    addedTp: Math.max(0, tpUnspent - before.tpUnspent),
+  };
+}
 
 // -------------------------------------------------------- stat formula
 

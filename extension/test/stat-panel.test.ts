@@ -1,0 +1,64 @@
+import { computeStats, readProgress, xpForLevel } from "@wildweb/shared";
+import { describe, expect, it } from "vitest";
+import { statPanelModel } from "../src/stat-panel";
+
+describe("stat panel model (ADR-0040)", () => {
+  const creature = {
+    speciesId: "canopy-howler",
+    genes: "0f83ca1",
+    temperament: "fierce",
+    xp: xpForLevel(12) + 5,
+    tp: { bite: 6 },
+    tpUnspent: 3,
+  };
+
+  it("shows level, XP into the level, temperament and unspent points", () => {
+    const model = statPanelModel(creature);
+    expect(model).toMatchObject({
+      level: 12,
+      xpInto: 5,
+      temperament: "Fierce",
+      temperamentNote: "+Bite −Spark",
+      tpUnspent: 3,
+    });
+    expect(model?.xpNeeded).toBeGreaterThan(0);
+  });
+
+  it("lists the seven stats with shared-formula values, gene grades and mood", () => {
+    const model = statPanelModel(creature);
+    const stats = computeStats({ speciesId: "canopy-howler", ...readProgress(creature) });
+    expect(model?.rows.map((r) => r.key)).toEqual([
+      "vigor",
+      "stamina",
+      "bite",
+      "guard",
+      "spark",
+      "ward",
+      "wits",
+    ]);
+    for (const row of model?.rows ?? []) {
+      expect(row.value).toBe(stats?.[row.key]);
+      expect(row.pct).toBeGreaterThan(0);
+      expect(row.pct).toBeLessThanOrEqual(100);
+    }
+    const byKey = Object.fromEntries((model?.rows ?? []).map((r) => [r.key, r]));
+    expect(byKey.vigor).toMatchObject({ gene: 0, grade: "D" });
+    expect(byKey.stamina).toMatchObject({ gene: 15, grade: "S" });
+    expect(byKey.spark).toMatchObject({ gene: 12, grade: "A", mood: -1 });
+    expect(byKey.bite).toMatchObject({ gene: 8, grade: "B", tp: 6, mood: 1 });
+  });
+
+  it("reads rows from before migration 0014 as average level-1 creatures, and skips unknown species", () => {
+    const model = statPanelModel({ speciesId: "bognewt" });
+    expect(model).toMatchObject({ level: 1, temperament: "Steady", temperamentNote: "no lean" });
+    expect(model?.rows.every((r) => r.grade === "B")).toBe(true);
+    expect(statPanelModel({ speciesId: "from-a-newer-server" })).toBeNull();
+  });
+
+  it("shows max level without an XP target at level 50", () => {
+    expect(statPanelModel({ ...creature, xp: 10 ** 9 })).toMatchObject({
+      level: 50,
+      xpNeeded: 0,
+    });
+  });
+});

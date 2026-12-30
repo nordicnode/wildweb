@@ -28,6 +28,7 @@ import { friendlyError } from "../error-copy";
 import { FOG_KEY, readFog } from "../fog";
 import { ROSTER_KEY, readRoster } from "../roster";
 import { createAuthStore, createChromeKeyValueStore } from "../session";
+import { renderStatPanel, statPanelModel } from "../stat-panel";
 import { creatureTypeChips, renderTypeChips } from "../type-chips";
 import {
   continentSkies,
@@ -411,6 +412,11 @@ async function renderRoster(): Promise<void> {
         renderTypeChips(creatureTypeChips(creature)),
         line,
       );
+      // Read-only stat panel (ADR-0040); training happens in the side panel.
+      const model = statPanelModel(creature);
+      if (model) {
+        item.append(renderStatPanel(model));
+      }
       return item;
     }),
   );

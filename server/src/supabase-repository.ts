@@ -5,6 +5,8 @@ import {
   type CreatureStatus,
   HOUR_MS,
   isCreatureGenome,
+  normaliseTraining,
+  type ProgressAward,
   parsePulse,
   type StatBlock,
   type StoredBattleInput,
@@ -64,6 +66,11 @@ interface DbCreature {
   ko_tends?: number;
   last_tended_at?: string | null;
   genome?: unknown;
+  genes?: string;
+  temperament?: string;
+  xp?: number;
+  tp?: unknown;
+  tp_unspent?: number;
 }
 
 interface DbTribeCount {
@@ -256,7 +263,27 @@ function mapCreature(row: DbCreature): CreatureRecord {
       : {}),
     ...(row.ko_tends !== undefined ? { koTends: Number(row.ko_tends) } : {}),
     ...(row.last_tended_at !== undefined ? { lastTendedAt: row.last_tended_at } : {}),
+    ...(typeof row.genes === "string" ? { genes: row.genes } : {}),
+    ...(typeof row.temperament === "string" ? { temperament: row.temperament } : {}),
+    ...(row.xp !== undefined ? { xp: Number(row.xp) } : {}),
+    ...(row.tp !== undefined ? { tp: normaliseTraining(row.tp) } : {}),
+    ...(row.tp_unspent !== undefined ? { tpUnspent: Number(row.tp_unspent) } : {}),
   };
+}
+
+interface DbProgressRow {
+  id: string;
+  genes?: string;
+  temperament?: string;
+  xp?: number;
+  tp?: unknown;
+  tp_unspent?: number;
+}
+
+function awardBody(award: ProgressAward): Record<string, unknown> {
+  return "partner" in award.target
+    ? { partner: true, xp: award.xp, tp: award.tp }
+    : { creature_id: award.target.creatureId, xp: award.xp, tp: award.tp };
 }
 
 type RequiredSupabaseEnv = Pick<ServerEnv, "SUPABASE_URL" | "SUPABASE_SERVICE_ROLE_KEY">;
@@ -471,6 +498,34 @@ export function createSupabaseRepository(
         return { outcome: "duplicate", battle: mapBattle(result.battle) };
       }
       if (result.outcome === "ok" && result.den && result.attacker_tribe) {
+        // D2 fields for every combatant (ADR-0040) in one read: the Worker
+        // turns them into v1 battle stats with the shared bridge.
+        const ids = [
+          ...(result.attackers ?? []).map((row) => row.creature_id),
+          ...(result.guards ?? []).map((row) => row.creature_id),
+        ];
+        const progressRows =
+          ids.length > 0
+            ? await selectRows<DbProgressRow>(
+                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent`,
+              )
+            : [];
+        const progress = new Map(
+          progressRows.map((row) => [
+            row.id,
+            {
+              genes: row.genes ?? null,
+              temperament: row.temperament ?? null,
+              xp: row.xp ?? null,
+              tp: row.tp,
+              tpUnspent: row.tp_unspent ?? null,
+            },
+          ]),
+        );
+        const withProgress = (id: string) => {
+          const p = progress.get(id);
+          return p ? { progress: p } : {};
+        };
         return {
           outcome: "ready",
           den: mapDen(result.den),
@@ -479,11 +534,13 @@ export function createSupabaseRepository(
             creatureId: row.creature_id,
             speciesId: row.species_id,
             stats: row.stats,
+            ...withProgress(row.creature_id),
           })),
           defenders: (result.guards ?? []).map((row) => ({
             creatureId: row.creature_id,
             speciesId: row.species_id,
             stats: row.stats,
+            ...withProgress(row.creature_id),
             playerId: row.player_id ?? "",
             postedAt: row.posted_at ?? iso(input.now),
           })),
@@ -589,6 +646,39 @@ export function createSupabaseRepository(
       return { outcome: "profile_missing" };
     },
 
+    async awardProgress(userId, awards) {
+      if (awards.length === 0) {
+        return;
+      }
+      await rpc<{ outcome: string }>("award_progress", {
+        p_user_id: userId,
+        p_awards: awards.map(awardBody),
+      });
+    },
+
+    async trainCreature(input) {
+      const result = await rpc<{ outcome: string; creature?: DbCreature }>("train_creature", {
+        p_user_id: input.userId,
+        p_creature_id: input.creatureId,
+        p_stat: input.stat,
+        p_points: input.points,
+      });
+      switch (result.outcome) {
+        case "trained":
+          return result.creature
+            ? { outcome: "trained", creature: mapCreature(result.creature) }
+            : { outcome: "creature_not_found" };
+        case "invalid_stat":
+        case "invalid_points":
+        case "no_points":
+        case "stat_cap":
+        case "total_cap":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "creature_not_found" };
+      }
+    },
+
     async attemptCatch(input): Promise<AttemptCatchResult> {
       const result = await rpc<{
         outcome: string;
@@ -608,6 +698,7 @@ export function createSupabaseRepository(
         p_daily_cap: input.dailyCap,
         p_roster_cap: input.rosterCap,
         p_genome: input.genome,
+        p_training: input.training ?? null,
       });
       switch (result.outcome) {
         case "caught":

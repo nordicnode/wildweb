@@ -12,12 +12,14 @@ import {
   emptyTraining,
   encodeGenes,
   geneGrade,
+  grantXp,
   inheritTraining,
   levelForXp,
   levelProgress,
   NEUTRAL_TEMPERAMENT,
   normaliseTraining,
   parseTemperaments,
+  progressAward,
   readProgress,
   TEMPERAMENT_IDS,
   TEMPERAMENTS,
@@ -118,7 +120,7 @@ describe("species base stats (data/species-stats.json)", () => {
   });
 
   it("refuses broken data with a named error", () => {
-    const good = speciesStatsJson as { species: Array<{ id: string }> };
+    const good = speciesStatsJson as unknown as { species: Array<{ id: string; stats: Stats7 }> };
     expect(() => parseSpeciesStats({ species: good.species.slice(1) })).toThrow(/missing/);
     const bad = structuredClone(good) as { species: Array<{ stats: Stats7 }> };
     (bad.species[3] as { stats: Stats7 }).stats.wits = 300;
@@ -138,12 +140,15 @@ describe("temperaments", () => {
       expect(t.up).not.toBe("vigor");
       expect(t.down).not.toBe("vigor");
     }
-    expect(TEMPERAMENTS.find((t) => t.id === "fierce")).toMatchObject({ up: "bite", down: "spark" });
+    expect(TEMPERAMENTS.find((t) => t.id === "fierce")).toMatchObject({
+      up: "bite",
+      down: "spark",
+    });
   });
 
   it("rejects malformed lists", () => {
     expect(() => parseTemperaments({ temperaments: [] })).toThrow();
-    const list = structuredClone(TEMPERAMENTS) as Array<{ up: string | null }>;
+    const list = structuredClone(TEMPERAMENTS) as unknown as Array<{ up: string | null }>;
     (list[1] as { up: string }).up = "vigor";
     expect(() => parseTemperaments({ temperaments: list })).toThrow(/non-Vigor/);
   });
@@ -337,8 +342,7 @@ describe("levels and XP", () => {
   });
 
   it("is gentle: a daily player's partner reaches level 10 in about a week", () => {
-    const perDay =
-      5 * XP_AWARDS.scout.xp + XP_AWARDS.catchCaught.xp + XP_AWARDS.battleLoss.xp;
+    const perDay = 5 * XP_AWARDS.scout.xp + XP_AWARDS.catchCaught.xp + XP_AWARDS.battleLoss.xp;
     const days = xpForLevel(10) / perDay;
     expect(days).toBeGreaterThan(3);
     expect(days).toBeLessThan(10);
@@ -503,5 +507,34 @@ describe("stats bridge into battle v1", () => {
       expect(Number.isInteger(hit.damage)).toBe(true);
       expect(Number.isInteger(hit.targetHpAfter)).toBe(true);
     }
+  });
+});
+
+describe("grantXp and progressAward (shared reward helper)", () => {
+  it("applies source defaults and reports level-ups", () => {
+    const r = grantXp({ xp: xpForLevel(2) - 5 }, "battleWin");
+    expect(r).toMatchObject({ addedXp: 40, addedTp: 1, previousLevel: 1, tpUnspent: 1 });
+    expect(r.level).toBeGreaterThan(1);
+    expect(r.levelsGained).toBe(r.level - 1);
+  });
+
+  it("takes explicit amounts for quest rewards, clamped like award_progress", () => {
+    expect(grantXp({ xp: 0 }, "quest", 75).addedXp).toBe(75);
+    expect(grantXp({ xp: 0 }, "quest", 5000).addedXp).toBe(XP_AWARDS.maxXp);
+    expect(grantXp({ xp: 0 }, "quest", { xp: 10, tp: 9 }).addedTp).toBe(XP_AWARDS.maxTp);
+    expect(grantXp({ xp: 0 }, "quest").addedXp).toBe(0);
+    expect(progressAward({ creatureId: "c1" }, "scout")).toEqual({
+      target: { creatureId: "c1" },
+      source: "scout",
+      xp: 10,
+      tp: 0,
+    });
+  });
+
+  it("stops at level 50 and at the 120 TP budget", () => {
+    const top = grantXp({ xp: XP_MAX - 3 }, "battleWin");
+    expect(top).toMatchObject({ xp: XP_MAX, addedXp: 3, level: 50 });
+    const full = grantXp({ tp: { bite: 40, guard: 40, ward: 39 }, tpUnspent: 1 }, "battleWin");
+    expect(full).toMatchObject({ tpUnspent: 1, addedTp: 0 });
   });
 });
