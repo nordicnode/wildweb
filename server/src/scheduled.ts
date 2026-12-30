@@ -1,3 +1,4 @@
+import { ENCOUNTER_ATTEMPT_RETENTION_MS } from "./encounters";
 import type { Logger } from "./logging";
 import { RATE_LIMIT_RETENTION_MS } from "./rate-limit";
 import type { GameRepository } from "./repository";
@@ -63,6 +64,19 @@ export async function runRateLimitCleanup(
   logger.info("rate_limit_cleanup", { deleted: Number(deleted) || 0 });
 }
 
+/** Hourly: delete encounter attempts older than 48h. They only back the
+ * one-attempt-per-spawn rule and the daily cap; the dex keeps the lasting record
+ * (ADR-0030). */
+export async function runEncounterCleanup(
+  rpc: SupabaseRpc,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const before = new Date(nowMs - ENCOUNTER_ATTEMPT_RETENTION_MS).toISOString();
+  const deleted = await rpc<number>("encounter_attempts_cleanup", { p_before: before });
+  logger.info("encounter_attempts_cleanup", { deleted: Number(deleted) || 0 });
+}
+
 /** Daily: one real write so the free Supabase project never pauses for
  * inactivity, independent of whether any player or other cron touched it
  * (ADR-0025). */
@@ -88,6 +102,7 @@ export async function runScheduledTask(
   if (task === "decay") {
     steps.push(["den_decay", () => runDecayTick(deps.repository, nowMs, logger)]);
     steps.push(["rate_limit_cleanup", () => runRateLimitCleanup(deps.rpc, nowMs, logger)]);
+    steps.push(["encounter_cleanup", () => runEncounterCleanup(deps.rpc, nowMs, logger)]);
   }
   if (task === "season") {
     steps.push(["supabase_keep_alive", () => runKeepAlive(deps.rpc, logger)]);

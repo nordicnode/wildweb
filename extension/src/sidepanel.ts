@@ -4,6 +4,7 @@ import {
   BIOMES,
   classifySite,
   denKeyFor,
+  encounterSlot,
   type SiteInfo,
   SPECIES,
   TRIBE_IDS,
@@ -14,6 +15,7 @@ import {
   ApiError,
   type Creature,
   createApiClient,
+  type DexResponse,
   type MeResponse,
   type Nudge,
   type ScoutResult,
@@ -22,7 +24,18 @@ import { BIOME_ART, CREATURE_ART, pixelArt, TRIBE_ART } from "./art";
 import { AuthError, chromeLaunchWebAuthFlow, createAuthManager, type OAuthProvider } from "./auth";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
 import { badgeFor, loadDenSnapshot } from "./dens";
-import { applyHatch, type PanelStep, resolveStep } from "./flow";
+import {
+  type AttemptOutcome,
+  applyCatchToDex,
+  attemptKey,
+  catchErrorMessage,
+  catchMessage,
+  currentSpawn,
+  dexRows,
+  dexSummary,
+  encounterView,
+} from "./encounter";
+import { applyHatch, guardChoices, type PanelStep, resolveStep } from "./flow";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
 import { obtainTurnstileToken } from "./turnstile";
 
@@ -82,6 +95,13 @@ interface UiState {
   message: string | null;
   nudge: Nudge | null;
   reveal: Creature | null;
+  /** Positive feedback (catches); `message` stays for errors. */
+  notice: string | null;
+  dex: DexResponse | null;
+  /** Spawns already tried this panel session, by `attemptKey`. */
+  attempts: Map<string, AttemptOutcome>;
+  /** Drives the catch animation on the encounter card. */
+  catchAnim: "throw" | "caught" | "escaped" | null;
 }
 
 const state: UiState = {
@@ -96,6 +116,10 @@ const state: UiState = {
   message: null,
   nudge: null,
   reveal: null,
+  notice: null,
+  dex: null,
+  attempts: new Map(),
+  catchAnim: null,
 };
 
 const REVEAL_STATS: Array<{ key: keyof Creature["stats"]; label: string }> = [
@@ -158,6 +182,7 @@ async function withBusy(task: () => Promise<void>): Promise<void> {
   }
   state.busy = true;
   state.message = null;
+  state.notice = null;
   render();
   try {
     await task();
@@ -176,6 +201,50 @@ async function refreshMe(): Promise<void> {
   if (state.step !== "hatch") {
     state.nudge = null;
   }
+  if (state.step === "home") {
+    void loadDex();
+  }
+}
+
+async function loadDex(): Promise<void> {
+  try {
+    state.dex = await api.getDex();
+    render();
+  } catch {
+    // The dex is decoration around the main flow; a failed read leaves it hidden.
+  }
+}
+
+function catchSpawn(slot: number): void {
+  const denKey = state.denKey;
+  if (!denKey) {
+    return;
+  }
+  const key = attemptKey(denKey, slot);
+  state.catchAnim = "throw";
+  void withBusy(async () => {
+    try {
+      const result = await api.catchEncounter(denKey, slot);
+      state.attempts.set(key, result.outcome);
+      applyEnergy(result.energy, result.energyUpdatedAt);
+      state.dex = applyCatchToDex(state.dex, result);
+      if (result.creature && state.me) {
+        state.me = { ...state.me, creatures: [...state.me.creatures, result.creature] };
+      }
+      state.notice = catchMessage(result);
+      state.catchAnim = result.outcome;
+    } catch (error) {
+      state.catchAnim = null;
+      const explained = error instanceof ApiError ? catchErrorMessage(error.code) : null;
+      if (!explained || !(error instanceof ApiError)) {
+        throw error;
+      }
+      if (error.code === "already_attempted" || error.code === "no_spawn") {
+        state.attempts.set(key, "tried");
+      }
+      state.message = explained;
+    }
+  });
 }
 
 function signIn(provider: OAuthProvider): void {
@@ -465,6 +534,10 @@ function renderHome(section: HTMLElement): void {
     );
   }
   section.append(renderSiteCard(profile.energy));
+  const encounter = renderEncounter(profile.energy);
+  if (encounter) {
+    section.append(encounter);
+  }
   if (creature) {
     const card = el("div", { className: "creature-card", data: { creature: creature.id } });
     const species = SPECIES[creature.speciesId];
@@ -478,7 +551,80 @@ function renderHome(section: HTMLElement): void {
     );
     section.append(card);
   }
+  const roster = state.me?.creatures.length ?? 0;
+  if (roster > 1) {
+    section.append(
+      el("p", { text: `Roster: ${roster} creatures`, data: { roster: String(roster) } }),
+    );
+  }
+  section.append(renderDex());
   section.append(signOutButton());
+}
+
+function renderEncounter(energy: number): HTMLElement | null {
+  const spawn = currentSpawn(state.me?.userId, state.site, state.denKey, Date.now());
+  if (!spawn || !state.denKey) {
+    return null;
+  }
+  const view = encounterView({
+    spawn,
+    energy,
+    outcome: state.attempts.get(attemptKey(state.denKey, spawn.slot)) ?? null,
+    busy: state.busy,
+  });
+  const card = el("div", {
+    className: "encounter-card",
+    data: { encounter: view.speciesId, rarity: view.rarity, anim: state.catchAnim ?? "idle" },
+  });
+  card.append(pixelArt(view.art, "creature", 2));
+  card.append(el("h2", { text: view.title }));
+  card.append(
+    el("p", {
+      text: `${view.rarityLabel} · ${view.oddsHint}`,
+      className: `rarity rarity-${view.rarity}`,
+    }),
+  );
+  if (view.outcome === null) {
+    card.append(
+      actionButton(
+        view.catchLabel,
+        { action: "catch" },
+        () => catchSpawn(view.slot),
+        !view.canCatch,
+      ),
+    );
+  }
+  if (view.note) {
+    card.append(el("p", { text: view.note, data: { encounterNote: view.outcome ?? "info" } }));
+  }
+  return card;
+}
+
+function renderDex(): HTMLElement {
+  const details = document.createElement("details");
+  details.className = "dex";
+  details.dataset.dex = "";
+  details.append(el("summary", { text: dexSummary(state.dex) }));
+  const rows = dexRows(state.dex);
+  if (rows.length === 0) {
+    details.append(el("p", { text: "Catch creatures on your travels to fill the dex." }));
+    return details;
+  }
+  const grid = el("ul", { className: "dex-grid" });
+  for (const row of rows) {
+    const item = el("li", {
+      className: `dex-${row.state}`,
+      data: { dexEntry: row.speciesId, state: row.state },
+    });
+    const sprite = pixelArt(row.art, "creature");
+    if (row.silhouette) {
+      sprite.classList.add("silhouette");
+    }
+    item.append(sprite, el("span", { text: row.label }));
+    grid.append(item);
+  }
+  details.append(grid);
+  return details;
 }
 
 function renderSiteCard(energy: number): HTMLElement {
@@ -527,7 +673,7 @@ function renderSiteCard(energy: number): HTMLElement {
       energy < ACTION_COSTS.scout,
     ),
   );
-  for (const creature of state.me?.creatures ?? []) {
+  for (const creature of guardChoices(state.me?.creatures ?? [])) {
     const name = SPECIES[creature.speciesId].name;
     card.append(
       actionButton(
@@ -598,6 +744,9 @@ function render(): void {
   if (state.message) {
     root.append(el("p", { text: state.message, className: "message", data: { message: "" } }));
   }
+  if (state.notice) {
+    root.append(el("p", { text: state.notice, className: "notice", data: { notice: "" } }));
+  }
   if (state.reveal) {
     renderReveal(root);
     return;
@@ -631,6 +780,16 @@ async function init(): Promise<void> {
   state.denKey = state.site ? await denKeyFor(state.site) : null;
   render();
   void updateBadge().catch(() => undefined);
+  // Spawns re-roll on the UTC hour; redraw when the slot turns over.
+  let shownSlot = encounterSlot(Date.now());
+  setInterval(() => {
+    const slot = encounterSlot(Date.now());
+    if (slot !== shownSlot && !state.busy) {
+      shownSlot = slot;
+      state.catchAnim = null;
+      render();
+    }
+  }, 30_000);
   if (!signInConfigured) {
     return;
   }

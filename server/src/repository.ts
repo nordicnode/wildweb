@@ -116,7 +116,7 @@ export interface GuardDenInput {
   now: number;
 }
 
-export interface GameRepository {
+export interface GameRepository extends EncounterRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
@@ -132,4 +132,50 @@ export interface GameRepository {
   guardDen(input: GuardDenInput): Promise<GuardDenResult>;
   listDenSnapshot(now: number): Promise<DenSnapshotEntry[]>;
   decayDens(now: number): Promise<DecayResult>;
+}
+
+// Wild encounters (M3-3, ADR-0030).
+
+export type RarityTierRecord = "common" | "uncommon" | "rare";
+
+export interface AttemptCatchInput {
+  userId: string;
+  denKey: string;
+  /** Start of the UTC hour slot the spawn belongs to, in ms. */
+  slotStart: number;
+  speciesId: SpeciesId;
+  rarity: RarityTierRecord;
+  /** Decided by the Worker from its secret seed. */
+  caught: boolean;
+  stats: StatBlock;
+  cost: number;
+  now: number;
+  dailyCap: number;
+  rosterCap: number;
+}
+
+export type AttemptCatchResult =
+  | {
+      outcome: "caught" | "escaped";
+      creature: CreatureRecord | null;
+      energy: number;
+      energyUpdatedAt: string;
+    }
+  | { outcome: "insufficient_energy"; energy: number; energyUpdatedAt: string }
+  | { outcome: "profile_missing" | "already_attempted" | "daily_cap" | "roster_full" };
+
+export interface DexRecord {
+  speciesId: SpeciesId;
+  timesSeen: number;
+  timesCaught: number;
+  firstSeenAt: string | null;
+  firstCaughtAt: string | null;
+  /** Creatures of this species the player owns now (starter included). */
+  owned: number;
+}
+
+export interface EncounterRepository {
+  attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult>;
+  /** Recorded dex rows merged with owned species; species never met are absent. */
+  listDex(userId: string): Promise<DexRecord[]>;
 }

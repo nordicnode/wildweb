@@ -1,0 +1,232 @@
+import {
+  classifySite,
+  denKeyFor,
+  ENCOUNTER,
+  encounterSlot,
+  rollSpawn,
+  SPECIES_IDS,
+} from "@wildweb/shared";
+import { describe, expect, it, vi } from "vitest";
+import { type Creature, createApiClient, type DexResponse } from "../src/api";
+import type { AuthManager } from "../src/auth";
+import {
+  applyCatchToDex,
+  attemptKey,
+  catchErrorMessage,
+  catchMessage,
+  currentSpawn,
+  dexRows,
+  dexSummary,
+  encounterView,
+} from "../src/encounter";
+import { guardChoices, MAX_GUARD_CHOICES } from "../src/flow";
+import { jsonResponse } from "./fakes";
+
+const PLAYER = "11111111-1111-4111-8111-111111111111";
+const NOW = Date.UTC(2027, 0, 1, 12, 10);
+
+function emptyDex(): DexResponse {
+  return {
+    species: SPECIES_IDS.map((speciesId) => ({
+      speciesId,
+      seen: false,
+      caught: false,
+      timesSeen: 0,
+      timesCaught: 0,
+      owned: 0,
+    })),
+    seen: 0,
+    caught: 0,
+    total: SPECIES_IDS.length,
+  };
+}
+
+describe("currentSpawn (on-device)", () => {
+  it("matches the shared spawn for the site's den key, curated and wild", async () => {
+    for (const host of ["github.com", "www.some-knitting-shop.example"]) {
+      const site = classifySite(host);
+      expect(site).not.toBeNull();
+      if (!site) {
+        continue;
+      }
+      const denKey = await denKeyFor(site);
+      for (let h = 0; h < 48; h++) {
+        const at = NOW + h * ENCOUNTER.slotMs;
+        expect(currentSpawn(PLAYER, site, denKey, at)).toEqual(
+          rollSpawn({ playerId: PLAYER, denKey, biome: site.biome, slot: encounterSlot(at) }),
+        );
+      }
+    }
+  });
+
+  it("shows nothing when signed out, outside the game or without a key", async () => {
+    const site = classifySite("github.com");
+    expect(currentSpawn(null, site, "github.com", NOW)).toBeNull();
+    expect(currentSpawn(PLAYER, null, "github.com", NOW)).toBeNull();
+    expect(currentSpawn(PLAYER, site, null, NOW)).toBeNull();
+  });
+});
+
+describe("encounterView", () => {
+  const spawn = { speciesId: "glowmoth" as const, rarity: "rare" as const, slot: 42 };
+
+  it("offers Catch with the energy cost and a rarity hint", () => {
+    const view = encounterView({ spawn, energy: 5, outcome: null, busy: false });
+    expect(view).toMatchObject({
+      title: "A wild Glowmoth appeared!",
+      rarityLabel: "Rare",
+      oddsHint: "Hard to catch",
+      catchLabel: `Catch (${ENCOUNTER.catchCost} energy)`,
+      canCatch: true,
+      note: null,
+      art: "art/creatures/glowmoth.png",
+      slot: 42,
+    });
+    expect(
+      encounterView({
+        spawn: { ...spawn, rarity: "common" },
+        energy: 5,
+        outcome: null,
+        busy: false,
+      }).oddsHint,
+    ).toBe("Easy to catch");
+  });
+
+  it("disables Catch without energy, while busy, and after an attempt", () => {
+    const broke = encounterView({ spawn, energy: 0, outcome: null, busy: false });
+    expect(broke.canCatch).toBe(false);
+    expect(broke.note).toMatch(/Not enough energy/);
+    expect(encounterView({ spawn, energy: 5, outcome: null, busy: true }).canCatch).toBe(false);
+    const caught = encounterView({ spawn, energy: 5, outcome: "caught", busy: false });
+    expect(caught.canCatch).toBe(false);
+    expect(caught.note).toBe("Glowmoth joined your roster!");
+    expect(encounterView({ spawn, energy: 5, outcome: "escaped", busy: false }).note).toMatch(
+      /got away/,
+    );
+    expect(encounterView({ spawn, energy: 5, outcome: "tried", busy: false }).note).toMatch(
+      /already tried/,
+    );
+  });
+
+  it("keys attempts by den key and slot", () => {
+    expect(attemptKey("github.com", 7)).toBe("github.com#7");
+    expect(attemptKey("github.com", 7)).not.toBe(attemptKey("github.com", 8));
+  });
+
+  it("words results and known errors", () => {
+    expect(catchMessage({ outcome: "caught", speciesId: "bognewt", rarity: "uncommon" })).toBe(
+      "Caught! Uncommon Bognewt added to your roster.",
+    );
+    expect(catchMessage({ outcome: "escaped", speciesId: "bognewt", rarity: "common" })).toMatch(
+      /fled/,
+    );
+    for (const code of ["no_spawn", "already_attempted", "catch_cap", "roster_full"]) {
+      expect(catchErrorMessage(code), code).toBeTruthy();
+    }
+    expect(catchErrorMessage("insufficient_energy")).toBeNull();
+  });
+});
+
+describe("dex rows", () => {
+  it("shows silhouettes and hidden names for unseen species", () => {
+    const dex = emptyDex();
+    dex.species[0] = { ...(dex.species[0] as DexResponse["species"][number]), seen: true };
+    dex.species[2] = {
+      ...(dex.species[2] as DexResponse["species"][number]),
+      seen: true,
+      caught: true,
+    };
+    const rows = dexRows(dex);
+    expect(rows).toHaveLength(6);
+    expect(rows[0]).toMatchObject({ label: "Bognewt", state: "seen", silhouette: false });
+    expect(rows[2]).toMatchObject({ label: "Glowmoth", state: "caught", silhouette: false });
+    expect(rows[1]).toMatchObject({ label: "???", state: "unseen", silhouette: true });
+    expect(dexRows(null)).toEqual([]);
+  });
+
+  it("applies a catch locally and recounts", () => {
+    const dex = emptyDex();
+    const caught = applyCatchToDex(dex, {
+      outcome: "caught",
+      speciesId: "reef-puffer",
+      rarity: "common",
+      slot: 1,
+      creature: null,
+      energy: 11,
+      energyUpdatedAt: "x",
+    });
+    expect(caught).toMatchObject({ seen: 1, caught: 1 });
+    expect(caught?.species[3]).toMatchObject({ seen: true, caught: true, timesCaught: 1 });
+    const escaped = applyCatchToDex(caught, {
+      outcome: "escaped",
+      speciesId: "bognewt",
+      rarity: "rare",
+      slot: 2,
+      creature: null,
+      energy: 10,
+      energyUpdatedAt: "y",
+    });
+    expect(escaped).toMatchObject({ seen: 2, caught: 1 });
+    expect(dexSummary(escaped)).toBe("Dex · 1 caught · 2 seen of 6");
+    expect(dexSummary(null)).toBe("Dex");
+    expect(applyCatchToDex(null, { outcome: "caught" } as never)).toBeNull();
+  });
+});
+
+describe("guard choices", () => {
+  function creature(id: string, guard: number, status: Creature["status"] = "home"): Creature {
+    return {
+      id,
+      ownerId: PLAYER,
+      speciesId: "bognewt",
+      stats: { vigor: 1, bite: 1, guard, wits: 1 },
+      care: 0,
+      careDay: null,
+      status,
+      koUntil: null,
+      createdAt: "x",
+    };
+  }
+
+  it("caps the list, keeps posted creatures first, then the best guards, KO last", () => {
+    const roster = [
+      creature("a", 2),
+      creature("b", 7, "ko"),
+      creature("c", 5),
+      creature("d", 1, "posted"),
+      ...Array.from({ length: 10 }, (_, i) => creature(`x${i}`, 3)),
+    ];
+    const picks = guardChoices(roster);
+    expect(picks).toHaveLength(MAX_GUARD_CHOICES);
+    expect(picks.map((c) => c.id)).toEqual(["d", "c", "x0", "x1", "x2"]);
+    expect(guardChoices([creature("solo", 1)]).map((c) => c.id)).toEqual(["solo"]);
+  });
+});
+
+describe("API client: encounters", () => {
+  function client(fetchImpl: typeof fetch) {
+    const auth = {
+      ensureAccessToken: vi.fn(async () => "access-1"),
+      refresh: vi.fn(async () => null),
+    } as unknown as Pick<AuthManager, "ensureAccessToken" | "refresh">;
+    return createApiClient({ apiUrl: "https://api.wildweb.example", auth, fetchImpl });
+  }
+
+  it("sends only the den key and slot on catch, and reads the dex", async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      url.endsWith("/me/dex")
+        ? jsonResponse(emptyDex())
+        : jsonResponse({ outcome: "escaped", speciesId: "bognewt", rarity: "common" }),
+    );
+    const api = client(fetchMock as unknown as typeof fetch);
+    const key = `wilds:reef:${"a".repeat(64)}`;
+    await api.catchEncounter(key, 491_000);
+    await expect(api.getDex()).resolves.toMatchObject({ total: 6 });
+    const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
+    expect(calls[0]?.[0]).toBe("https://api.wildweb.example/encounter/catch");
+    expect(calls[0]?.[1].method).toBe("POST");
+    expect(JSON.parse(String(calls[0]?.[1].body))).toEqual({ denKey: key, slot: 491_000 });
+    expect(calls[1]?.[0]).toBe("https://api.wildweb.example/me/dex");
+    expect(calls[1]?.[1].method).toBe("GET");
+  });
+});
