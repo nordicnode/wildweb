@@ -22,6 +22,7 @@ describe("migrations", () => {
       "select tablename from pg_tables where schemaname = 'public' order by tablename",
     );
     expect(tables.rows.map((r) => r.tablename)).toEqual([
+      "battles",
       "creatures",
       "den_guards",
       "dens",
@@ -57,7 +58,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(10);
+    expect(rows.rows).toHaveLength(11);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }

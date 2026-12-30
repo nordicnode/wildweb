@@ -3,6 +3,7 @@ import {
   BIOMES,
   createRng,
   GAME_VERSION,
+  koStateAt,
   rollStarter,
   SCOUT_EGG,
   SMALLEST_TRIBE_BONUS,
@@ -13,6 +14,7 @@ import {
 } from "@wildweb/shared";
 import { Hono, type MiddlewareHandler } from "hono";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
+import { registerChallengeRoutes } from "./challenge";
 import {
   configuredExtensionIds,
   configuredFirefoxRedirectHosts,
@@ -53,6 +55,8 @@ export interface AppDeps {
   repository?: GameRepository;
   turnstileVerifier?: TurnstileVerifier;
   gameSeed?: string;
+  /** Battle seed source; defaults to 128 random bits. Tests inject a fixed one. */
+  battleSeed?: () => string;
   now?: () => number;
   rateLimit?: number;
   extend?: (app: Hono<AppEnv>) => void;
@@ -285,7 +289,17 @@ export function createApp(deps: AppDeps = {}) {
     }
     const profile = await repository.getProfile(userId);
     const creatures = profile ? await repository.listCreatures(userId) : [];
-    return c.json({ userId, profile, creatures });
+    // KO recovery is computed on read (ADR-0031): a KO whose time has passed
+    // shows as home with no write and no cron.
+    const nowMs = now();
+    return c.json({
+      userId,
+      profile,
+      creatures: creatures.map((creature) => ({
+        ...creature,
+        ...koStateAt(creature.status, creature.koUntil, nowMs),
+      })),
+    });
   });
 
   app.post("/auth/complete-signup", requireAuth, enforceRateLimit, async (c) => {
@@ -523,6 +537,15 @@ export function createApp(deps: AppDeps = {}) {
     enforceRateLimit,
     resolveRepository,
     resolveGameSeed: (env) => deps.gameSeed ?? env.GAME_SEED ?? DEFAULT_GAME_SEED,
+    now,
+  });
+
+  registerChallengeRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    resolveRepository,
+    battleSeed: deps.battleSeed,
+    logger,
     now,
   });
 

@@ -11,8 +11,13 @@ import {
   type TribeId,
 } from "@wildweb/shared";
 import type {
+  ApplyChallengeInput,
+  ApplyChallengeResult,
   AttemptCatchInput,
   AttemptCatchResult,
+  BattleRecord,
+  ChallengeDefender,
+  ChallengeRefusal,
   CreatureRecord,
   DecayResult,
   DenGuardRecord,
@@ -24,6 +29,8 @@ import type {
   GuardDenResult,
   HatchResult,
   PickTribeResult,
+  PrepareChallengeInput,
+  PrepareChallengeResult,
   ProfileRecord,
   ScoutDenInput,
   ScoutDenResult,
@@ -39,6 +46,9 @@ export class MemoryGameRepository implements GameRepository {
   readonly denGuards: DenGuardRecord[] = [];
   readonly eggs: Array<{ ownerId: string; speciesId: string; domain: string; foundAt: number }> =
     [];
+  readonly battles: BattleRecord[] = [];
+  /** Test hook: runs between prepare and apply (e.g. to make the den change). */
+  beforeApply: (() => void) | null = null;
 
   readonly encounterAttempts: Array<{
     playerId: string;
@@ -488,6 +498,231 @@ export class MemoryGameRepository implements GameRepository {
         domain: den.domain,
         ownerTribe: den.ownerTribe as NonNullable<DenRecord["ownerTribe"]>,
       }));
+  }
+
+  // Mirrors 0007 challenge_check / challenge_prepare / challenge_apply.
+
+  private existingBattle(userId: string, requestId: string): BattleRecord | undefined {
+    return this.battles.find((b) => b.attackerId === userId && b.requestId === requestId);
+  }
+
+  private challengeCheck(input: PrepareChallengeInput):
+    | ChallengeRefusal
+    | {
+        outcome: "ok";
+        den: DenRecord;
+        attackerTribe: TribeId;
+        attackers: CreatureRecord[];
+        defenders: ChallengeDefender[];
+      } {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    if (profile.tribeId === null) {
+      return { outcome: "tribe_required" };
+    }
+    const ids = input.creatureIds;
+    if (
+      ids.length < 1 ||
+      ids.length > input.rules.maxAttackers ||
+      new Set(ids).size !== ids.length
+    ) {
+      return { outcome: "creature_not_found" };
+    }
+    const den = this.dens.get(input.domain);
+    if (!den || den.ownerTribe === null) {
+      return { outcome: "den_unowned" };
+    }
+    if (den.ownerTribe === profile.tribeId) {
+      return { outcome: "own_den" };
+    }
+    if (den.flippedAt) {
+      const until = Date.parse(den.flippedAt) + input.rules.cooldownMs;
+      if (until > input.now) {
+        return { outcome: "den_cooldown", retryAt: new Date(until).toISOString() };
+      }
+    }
+    const last = this.battles
+      .filter((b) => b.attackerId === input.userId)
+      .reduce((max, b) => Math.max(max, Date.parse(b.createdAt)), Number.NEGATIVE_INFINITY);
+    if (last + input.rules.minIntervalMs > input.now) {
+      return {
+        outcome: "throttled",
+        retryAt: new Date(last + input.rules.minIntervalMs).toISOString(),
+      };
+    }
+    const attackers: CreatureRecord[] = [];
+    for (const id of ids) {
+      const creature = this.creatureById(id);
+      if (!creature || creature.ownerId !== input.userId) {
+        return { outcome: "creature_not_found" };
+      }
+      if (
+        creature.status === "ko" &&
+        creature.koUntil !== null &&
+        Date.parse(creature.koUntil) > input.now
+      ) {
+        return { outcome: "creature_ko", creatureId: id, koUntil: creature.koUntil };
+      }
+      if (creature.status === "posted") {
+        return { outcome: "creature_posted" };
+      }
+      attackers.push(creature);
+    }
+    const posts = this.denGuards.filter((g) => g.playerId === input.userId).length;
+    if (posts + ids.length > MAX_POSTED_CREATURES) {
+      return { outcome: "post_cap" };
+    }
+    const defenders = this.activeGuards(input.domain, input.now)
+      .filter((g) => this.profiles.get(g.playerId)?.tribeId === den.ownerTribe)
+      .map((g) => {
+        const creature = this.creatureById(g.creatureId) as CreatureRecord;
+        return {
+          creatureId: g.creatureId,
+          speciesId: creature.speciesId,
+          stats: { ...creature.stats },
+          playerId: g.playerId,
+          postedAt: g.postedAt,
+        };
+      });
+    return { outcome: "ok", den, attackerTribe: profile.tribeId, attackers, defenders };
+  }
+
+  async prepareChallenge(input: PrepareChallengeInput): Promise<PrepareChallengeResult> {
+    const existing = this.existingBattle(input.userId, input.requestId);
+    if (existing) {
+      return { outcome: "duplicate", battle: existing };
+    }
+    this.expireGuards(input.now, input.userId, null);
+    this.expireGuards(input.now, null, input.domain);
+    const check = this.challengeCheck(input);
+    if (check.outcome !== "ok") {
+      return check;
+    }
+    return {
+      outcome: "ready",
+      den: { ...check.den },
+      attackerTribe: check.attackerTribe,
+      attackers: check.attackers.map((c) => ({
+        creatureId: c.id,
+        speciesId: c.speciesId,
+        stats: { ...c.stats },
+      })),
+      defenders: check.defenders,
+    };
+  }
+
+  async applyChallenge(input: ApplyChallengeInput): Promise<ApplyChallengeResult> {
+    this.beforeApply?.();
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    const existing = this.existingBattle(input.userId, input.requestId);
+    if (existing) {
+      return { outcome: "duplicate", battle: existing };
+    }
+    this.expireGuards(input.now, input.userId, null);
+    this.expireGuards(input.now, null, input.domain);
+    const check = this.challengeCheck(input);
+    if (check.outcome !== "ok") {
+      return check;
+    }
+    const key = (list: Array<{ creatureId: string; postedAt: string }>) =>
+      list
+        .map((g) => `${g.creatureId}@${Date.parse(g.postedAt)}`)
+        .sort()
+        .join(",");
+    if (
+      check.den.ownerTribe !== input.expectedOwner ||
+      key(check.defenders) !== key(input.expectedGuards)
+    ) {
+      return { outcome: "stale" };
+    }
+    const ko = new Set(input.knockedOut);
+    const guardIds = input.expectedGuards.map((g) => g.creatureId);
+    const survivors = input.creatureIds.filter((id) => !ko.has(id));
+    const everyone = new Set([...input.creatureIds, ...guardIds]);
+    if (
+      [...ko].some((id) => !everyone.has(id)) ||
+      (input.winner === "attacker" &&
+        (guardIds.some((id) => !ko.has(id)) || survivors.length === 0)) ||
+      (input.winner === "defender" && (guardIds.length === 0 || guardIds.every((id) => ko.has(id))))
+    ) {
+      return { outcome: "invalid_result" };
+    }
+    const spend = this.applySpend(profile, input.cost, input.now);
+    if (!spend.ok) {
+      return {
+        outcome: "insufficient_energy",
+        energy: spend.energy,
+        energyUpdatedAt: spend.energyUpdatedAt,
+      };
+    }
+    const nowIso = new Date(input.now).toISOString();
+    const koUntil = new Date(input.koUntil).toISOString();
+    for (let i = this.denGuards.length - 1; i >= 0; i--) {
+      const guard = this.denGuards[i] as DenGuardRecord;
+      if (guard.denDomain === input.domain && ko.has(guard.creatureId)) {
+        this.denGuards.splice(i, 1);
+      }
+    }
+    for (const id of ko) {
+      const creature = this.creatureById(id);
+      if (creature) {
+        creature.status = "ko";
+        creature.koUntil = koUntil;
+      }
+    }
+    const den = check.den;
+    const flipped = input.winner === "attacker";
+    for (const id of survivors) {
+      const creature = this.creatureById(id) as CreatureRecord;
+      creature.koUntil = null;
+      if (flipped) {
+        creature.status = "posted";
+        this.denGuards.push({
+          denDomain: input.domain,
+          creatureId: id,
+          playerId: input.userId,
+          speciesId: creature.speciesId,
+          guardStat: creature.stats.guard,
+          postedAt: nowIso,
+        });
+      } else {
+        creature.status = "home";
+      }
+    }
+    const defenderTribe = den.ownerTribe as TribeId;
+    if (flipped) {
+      den.ownerTribe = check.attackerTribe;
+      den.flippedAt = nowIso;
+    }
+    den.strength = this.effectiveStrength(input.domain, input.now);
+    den.updatedAt = nowIso;
+    const battle: BattleRecord = {
+      id: crypto.randomUUID(),
+      attackerId: input.userId,
+      attackerTribe: check.attackerTribe,
+      defenderTribe,
+      denDomain: input.domain,
+      winner: input.winner,
+      flipped,
+      requestId: input.requestId,
+      seed: input.seed,
+      input: input.input,
+      knockedOut: [...input.knockedOut],
+      createdAt: nowIso,
+    };
+    this.battles.push(battle);
+    return {
+      outcome: "resolved",
+      battle,
+      den: { ...den },
+      energy: spend.energy,
+      energyUpdatedAt: spend.energyUpdatedAt,
+    };
   }
 
   async decayDens(now: number): Promise<DecayResult> {

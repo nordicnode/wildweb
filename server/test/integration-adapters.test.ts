@@ -221,6 +221,143 @@ describe("Supabase repository", () => {
     ]);
     expect(requests[0]?.body).toMatchObject({ p_egg_species_id: "canopy-howler", p_cost: 1 });
   });
+
+  it("calls the challenge RPCs with rule params and maps prepare, apply and refusals", async () => {
+    const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const battleRow = {
+      id: "b1",
+      attacker_id: "user-1",
+      attacker_tribe: "mossborn",
+      defender_tribe: "emberclaw",
+      den_domain: "youtube.com",
+      winner: "attacker",
+      flipped: true,
+      request_id: "req-00000001",
+      seed: "abc",
+      input: { v: 1, denBiome: "jungle", attackers: [], defenders: [] },
+      knocked_out: ["g1"],
+      created_at: "2027-01-01T00:00:00+00:00",
+    };
+    const denRow = {
+      domain: "youtube.com",
+      biome: "jungle",
+      owner_tribe: "emberclaw",
+      strength: "4",
+      updated_at: "2027-01-01T00:00:00+00:00",
+      flipped_at: null,
+    };
+    const queue: unknown[] = [
+      {
+        outcome: "ok",
+        den: denRow,
+        attacker_tribe: "mossborn",
+        attackers: [
+          {
+            creature_id: "a1",
+            species_id: "bognewt",
+            stats: { vigor: 1, bite: 1, guard: 1, wits: 1 },
+          },
+        ],
+        guards: [
+          {
+            creature_id: "g1",
+            player_id: "user-2",
+            species_id: "glowmoth",
+            stats: { vigor: 2, bite: 2, guard: 2, wits: 2 },
+            posted_at: "2027-01-01T00:00:00+00:00",
+          },
+        ],
+      },
+      {
+        outcome: "resolved",
+        battle: battleRow,
+        den: { ...denRow, owner_tribe: "mossborn" },
+        energy: 9,
+        energy_updated_at: "2027-01-01T00:00:00+00:00",
+      },
+      { outcome: "den_cooldown", retry_at: "2027-01-01T00:10:00+00:00" },
+      { outcome: "creature_ko", creature_id: "a1", ko_until: "2027-01-01T08:00:00+00:00" },
+      { outcome: "stale" },
+      { outcome: "duplicate", battle: battleRow },
+    ];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      requests.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return new Response(JSON.stringify(queue.shift()), { status: 200 });
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const now = Date.UTC(2027, 0, 1);
+    const rules = { maxAttackers: 3, cooldownMs: 600_000, minIntervalMs: 5_000 };
+    const base = {
+      userId: "user-1",
+      domain: "youtube.com",
+      creatureIds: ["a1"],
+      requestId: "req-00000001",
+      now,
+      rules,
+    };
+
+    const prepared = await repo.prepareChallenge(base);
+    expect(prepared).toMatchObject({
+      outcome: "ready",
+      attackerTribe: "mossborn",
+      den: { ownerTribe: "emberclaw", flippedAt: null },
+      attackers: [{ creatureId: "a1", speciesId: "bognewt" }],
+      defenders: [{ creatureId: "g1", playerId: "user-2", speciesId: "glowmoth" }],
+    });
+    expect(requests[0]?.body).toEqual({
+      p_user_id: "user-1",
+      p_den_domain: "youtube.com",
+      p_creature_ids: ["a1"],
+      p_request_id: "req-00000001",
+      p_now: new Date(now).toISOString(),
+      p_max_attackers: 3,
+      p_cooldown_s: 600,
+      p_min_interval_s: 5,
+    });
+
+    const applyInput = {
+      ...base,
+      expectedOwner: "emberclaw" as const,
+      expectedGuards: [{ creatureId: "g1", postedAt: "2027-01-01T00:00:00+00:00" }],
+      winner: "attacker" as const,
+      knockedOut: ["g1"],
+      seed: "abc",
+      input: { v: 1, denBiome: "jungle" as const, attackers: [], defenders: [] },
+      cost: 3,
+      koUntil: now + 8 * 3_600_000,
+    };
+    const applied = await repo.applyChallenge(applyInput);
+    expect(applied).toMatchObject({
+      outcome: "resolved",
+      battle: { id: "b1", winner: "attacker", flipped: true, knockedOut: ["g1"] },
+      den: { ownerTribe: "mossborn" },
+      energy: 9,
+    });
+    expect(requests[1]?.url).toMatch(/\/rpc\/challenge_apply$/);
+    expect(requests[1]?.body).toMatchObject({
+      p_expected_owner: "emberclaw",
+      p_expected_guards: [{ creature_id: "g1", posted_at: "2027-01-01T00:00:00+00:00" }],
+      p_winner: "attacker",
+      p_knocked_out: ["g1"],
+      p_cost: 3,
+      p_ko_until: new Date(now + 8 * 3_600_000).toISOString(),
+    });
+
+    expect(await repo.prepareChallenge(base)).toEqual({
+      outcome: "den_cooldown",
+      retryAt: "2027-01-01T00:10:00+00:00",
+    });
+    expect(await repo.prepareChallenge(base)).toEqual({
+      outcome: "creature_ko",
+      creatureId: "a1",
+      koUntil: "2027-01-01T08:00:00+00:00",
+    });
+    expect(await repo.applyChallenge(applyInput)).toEqual({ outcome: "stale" });
+    expect(await repo.applyChallenge(applyInput)).toMatchObject({
+      outcome: "duplicate",
+      battle: { id: "b1" },
+    });
+  });
 });
 
 describe("Supabase service headers (ADR-0026)", () => {

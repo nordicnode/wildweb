@@ -191,6 +191,28 @@ describe("Worker API client", () => {
     });
   });
 
+  it("sends a challenge intent with the den key, creature ids and request id only", async () => {
+    const calls: Array<[string, RequestInit]> = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      calls.push([url, init]);
+      return jsonResponse({ battleId: "b1", winner: "attacker", replayed: false });
+    });
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    const result = await client.challenge("github.com", ["c1", "c2"], "req-00000001");
+    expect(result.battleId).toBe("b1");
+    expect(calls[0]?.[0]).toBe("https://api.wildweb.example/challenge");
+    expect(calls[0]?.[1].method).toBe("POST");
+    expect(new Headers(calls[0]?.[1].headers).get("Authorization")).toBe("Bearer access-1");
+    expect(JSON.parse(String(calls[0]?.[1].body))).toEqual({
+      denKey: "github.com",
+      creatureIds: ["c1", "c2"],
+      requestId: "req-00000001",
+    });
+  });
+
   it("fetches the den snapshot without a token, a body or any URL data", async () => {
     const fetchMock = vi.fn(async () =>
       jsonResponse({ dens: [{ domain: "github.com", ownerTribe: "mossborn" }] }),

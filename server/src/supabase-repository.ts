@@ -1,14 +1,20 @@
 import {
+  type BattleSide,
   type BiomeId,
   type CreatureStatus,
   type SpeciesId,
   type StatBlock,
+  type StoredBattleInput,
   TRIBE_IDS,
   type TribeId,
 } from "@wildweb/shared";
 import type { ServerEnv } from "./config";
 import type {
+  ApplyChallengeInput,
+  ApplyChallengeResult,
   AttemptCatchResult,
+  BattleRecord,
+  ChallengeRefusal,
   CreatureRecord,
   DecayResult,
   DenGuardRecord,
@@ -19,6 +25,8 @@ import type {
   GuardDenResult,
   HatchResult,
   PickTribeResult,
+  PrepareChallengeInput,
+  PrepareChallengeResult,
   ProfileRecord,
   ScoutDenResult,
   TribeCounts,
@@ -60,6 +68,93 @@ interface DbDen {
   owner_tribe: TribeId | null;
   strength: number | string;
   updated_at: string;
+  flipped_at?: string | null;
+}
+
+interface DbBattle {
+  id: string;
+  attacker_id: string;
+  attacker_tribe: TribeId;
+  defender_tribe: TribeId;
+  den_domain: string;
+  winner: BattleSide;
+  flipped: boolean;
+  request_id: string;
+  seed: string;
+  input: StoredBattleInput;
+  knocked_out: string[] | null;
+  created_at: string;
+}
+
+interface DbChallengeCreature {
+  creature_id: string;
+  species_id: SpeciesId;
+  stats: StatBlock;
+  player_id?: string;
+  posted_at?: string;
+}
+
+interface DbChallengeResult {
+  outcome: string;
+  battle?: DbBattle;
+  den?: DbDen;
+  attacker_tribe?: TribeId;
+  attackers?: DbChallengeCreature[];
+  guards?: DbChallengeCreature[];
+  creature_id?: string;
+  ko_until?: string;
+  retry_at?: string;
+  energy?: number;
+  energy_updated_at?: string;
+}
+
+function mapBattle(row: DbBattle): BattleRecord {
+  return {
+    id: row.id,
+    attackerId: row.attacker_id,
+    attackerTribe: row.attacker_tribe,
+    defenderTribe: row.defender_tribe,
+    denDomain: row.den_domain,
+    winner: row.winner,
+    flipped: row.flipped,
+    requestId: row.request_id,
+    seed: row.seed,
+    input: row.input,
+    knockedOut: row.knocked_out ?? [],
+    createdAt: row.created_at,
+  };
+}
+
+/** Maps the refusal outcomes shared by challenge_prepare and challenge_apply. */
+function mapChallengeRefusal(result: DbChallengeResult, now: number): ChallengeRefusal {
+  switch (result.outcome) {
+    case "tribe_required":
+    case "den_unowned":
+    case "own_den":
+    case "creature_not_found":
+    case "creature_posted":
+    case "post_cap":
+      return { outcome: result.outcome };
+    case "creature_ko":
+      return {
+        outcome: "creature_ko",
+        creatureId: result.creature_id ?? "",
+        koUntil: result.ko_until ?? iso(now),
+      };
+    case "den_cooldown":
+    case "throttled":
+      return { outcome: result.outcome, retryAt: result.retry_at ?? iso(now) };
+    default:
+      return { outcome: "profile_missing" };
+  }
+}
+
+function challengeRuleParams(input: PrepareChallengeInput): Record<string, number> {
+  return {
+    p_max_attackers: input.rules.maxAttackers,
+    p_cooldown_s: Math.round(input.rules.cooldownMs / 1000),
+    p_min_interval_s: Math.round(input.rules.minIntervalMs / 1000),
+  };
 }
 
 interface DbDenGuard {
@@ -72,13 +167,17 @@ interface DbDenGuard {
 }
 
 function mapDen(row: DbDen): DenRecord {
-  return {
+  const den: DenRecord = {
     domain: row.domain,
     biome: row.biome,
     ownerTribe: row.owner_tribe,
     strength: Number(row.strength),
     updatedAt: row.updated_at,
   };
+  if (row.flipped_at !== undefined) {
+    den.flippedAt = row.flipped_at;
+  }
+  return den;
 }
 
 function mapGuard(row: DbDenGuard, denDomain: string): DenGuardRecord {
@@ -317,6 +416,88 @@ export function createSupabaseRepository(
         p_now: iso(now),
       });
       return rows.map((row) => ({ domain: row.domain, ownerTribe: row.owner_tribe }));
+    },
+
+    async prepareChallenge(input): Promise<PrepareChallengeResult> {
+      const result = await rpc<DbChallengeResult>("challenge_prepare", {
+        p_user_id: input.userId,
+        p_den_domain: input.domain,
+        p_creature_ids: input.creatureIds,
+        p_request_id: input.requestId,
+        p_now: iso(input.now),
+        ...challengeRuleParams(input),
+      });
+      if (result.outcome === "duplicate" && result.battle) {
+        return { outcome: "duplicate", battle: mapBattle(result.battle) };
+      }
+      if (result.outcome === "ok" && result.den && result.attacker_tribe) {
+        return {
+          outcome: "ready",
+          den: mapDen(result.den),
+          attackerTribe: result.attacker_tribe,
+          attackers: (result.attackers ?? []).map((row) => ({
+            creatureId: row.creature_id,
+            speciesId: row.species_id,
+            stats: row.stats,
+          })),
+          defenders: (result.guards ?? []).map((row) => ({
+            creatureId: row.creature_id,
+            speciesId: row.species_id,
+            stats: row.stats,
+            playerId: row.player_id ?? "",
+            postedAt: row.posted_at ?? iso(input.now),
+          })),
+        };
+      }
+      return mapChallengeRefusal(result, input.now);
+    },
+
+    async applyChallenge(input: ApplyChallengeInput): Promise<ApplyChallengeResult> {
+      const result = await rpc<DbChallengeResult>("challenge_apply", {
+        p_user_id: input.userId,
+        p_den_domain: input.domain,
+        p_creature_ids: input.creatureIds,
+        p_request_id: input.requestId,
+        p_now: iso(input.now),
+        p_expected_owner: input.expectedOwner,
+        p_expected_guards: input.expectedGuards.map((guard) => ({
+          creature_id: guard.creatureId,
+          posted_at: guard.postedAt,
+        })),
+        p_winner: input.winner,
+        p_knocked_out: input.knockedOut,
+        p_seed: input.seed,
+        p_input: input.input,
+        p_cost: input.cost,
+        p_ko_until: iso(input.koUntil),
+        ...challengeRuleParams(input),
+      });
+      if (result.outcome === "resolved" && result.battle && result.den) {
+        return {
+          outcome: "resolved",
+          battle: mapBattle(result.battle),
+          den: mapDen(result.den),
+          energy: Number(result.energy),
+          energyUpdatedAt: result.energy_updated_at ?? iso(input.now),
+        };
+      }
+      if (result.outcome === "duplicate" && result.battle) {
+        return { outcome: "duplicate", battle: mapBattle(result.battle) };
+      }
+      if (result.outcome === "stale") {
+        return { outcome: "stale" };
+      }
+      if (result.outcome === "invalid_result") {
+        return { outcome: "invalid_result" };
+      }
+      if (result.outcome === "insufficient_energy") {
+        return {
+          outcome: "insufficient_energy",
+          energy: Number(result.energy),
+          energyUpdatedAt: result.energy_updated_at ?? iso(input.now),
+        };
+      }
+      return mapChallengeRefusal(result, input.now);
     },
 
     async decayDens(now): Promise<DecayResult> {

@@ -1,3 +1,4 @@
+import { CHALLENGE } from "@wildweb/shared";
 import { ENCOUNTER_ATTEMPT_RETENTION_MS } from "./encounters";
 import type { Logger } from "./logging";
 import { RATE_LIMIT_RETENTION_MS } from "./rate-limit";
@@ -77,6 +78,18 @@ export async function runEncounterCleanup(
   logger.info("encounter_attempts_cleanup", { deleted: Number(deleted) || 0 });
 }
 
+/** Hourly: delete battle records older than the 28-day retention so the
+ * table stays small on the free plan (ADR-0031). */
+export async function runBattleCleanup(
+  rpc: SupabaseRpc,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const before = new Date(nowMs - CHALLENGE.battleRetentionMs).toISOString();
+  const deleted = await rpc<number>("battle_cleanup", { p_before: before });
+  logger.info("battle_cleanup", { deleted: Number(deleted) || 0 });
+}
+
 /** Daily: one real write so the free Supabase project never pauses for
  * inactivity, independent of whether any player or other cron touched it
  * (ADR-0025). */
@@ -103,6 +116,7 @@ export async function runScheduledTask(
     steps.push(["den_decay", () => runDecayTick(deps.repository, nowMs, logger)]);
     steps.push(["rate_limit_cleanup", () => runRateLimitCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["encounter_cleanup", () => runEncounterCleanup(deps.rpc, nowMs, logger)]);
+    steps.push(["battle_cleanup", () => runBattleCleanup(deps.rpc, nowMs, logger)]);
   }
   if (task === "season") {
     steps.push(["supabase_keep_alive", () => runKeepAlive(deps.rpc, logger)]);

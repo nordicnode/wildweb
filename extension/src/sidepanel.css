@@ -210,3 +210,89 @@ button:disabled {
   filter: brightness(0);
   opacity: 0.35;
 }
+
+/* Challenge picker and battle replay (ADR-0031). KO'd creatures are greyed. */
+.is-ko {
+  filter: grayscale(1);
+  opacity: 0.55;
+}
+
+.challenge-picker {
+  border: 1px solid #8884;
+  border-radius: 6px;
+  padding: 8px;
+  margin: 8px 0;
+}
+
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.pick-row.is-picked {
+  font-weight: 600;
+}
+
+.battle-side {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin: 8px 0;
+}
+
+.fighter {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 64px;
+}
+
+.hp-bar {
+  width: 56px;
+  height: 6px;
+  background: #4448;
+  border: 1px solid #222;
+  margin-top: 2px;
+}
+
+.hp-fill {
+  height: 100%;
+  background: #3fa35c;
+  transition: width 0.3s steps(4);
+}
+
+.hp-text {
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.hit-number {
+  position: absolute;
+  top: -4px;
+  right: 2px;
+  color: #e0552b;
+  font-weight: 700;
+  font-family: monospace;
+  text-shadow: 1px 1px 0 #000;
+  animation: hit-rise 0.45s steps(3) forwards;
+}
+
+@keyframes hit-rise {
+  from {
+    transform: translateY(6px);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-8px);
+    opacity: 0.2;
+  }
+}
+
+.battle-vs {
+  text-align: center;
+  font-weight: 700;
+  margin: 0;
+}
