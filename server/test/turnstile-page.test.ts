@@ -45,16 +45,23 @@ describe("GET /turnstile", () => {
     expect(await res.text()).toContain(JSON.stringify("env-site-key"));
   });
 
-  it("prefers the Worker TURNSTILE_SITE_KEY env over a sitekey query", async () => {
-    const res = await app.request(
+  it("accepts a matching sitekey query and rejects a mismatched one when env is set", async () => {
+    const env = { ...ENV, TURNSTILE_SITE_KEY: "env-site-key" };
+    const matching = await app.request(
+      `/turnstile?redirect_uri=${encodeURIComponent(REDIRECT)}&sitekey=env-site-key`,
+      {},
+      env,
+    );
+    expect(matching.status).toBe(200);
+
+    const mismatched = await app.request(
       `/turnstile?redirect_uri=${encodeURIComponent(REDIRECT)}&sitekey=attacker-key`,
       {},
-      { ...ENV, TURNSTILE_SITE_KEY: "env-site-key" },
+      env,
     );
-    expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain(JSON.stringify("env-site-key"));
-    expect(html).not.toContain("attacker-key");
+    expect(mismatched.status).toBe(400);
+    const body = (await mismatched.json()) as { error: { code: string } };
+    expect(body.error.code).toBe("bad_request");
   });
 
   it("refuses every redirect when EXTENSION_ORIGIN is not configured", async () => {

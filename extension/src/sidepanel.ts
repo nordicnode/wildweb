@@ -20,7 +20,7 @@ import {
 import { AuthError, chromeLaunchWebAuthFlow, createAuthManager, type OAuthProvider } from "./auth";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
 import { badgeFor, loadDenSnapshot } from "./dens";
-import { type PanelStep, resolveStep } from "./flow";
+import { applyHatch, type PanelStep, resolveStep } from "./flow";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
 import { obtainTurnstileToken } from "./turnstile";
 
@@ -217,9 +217,8 @@ function hatchStarter(): void {
   void withBusy(async () => {
     const { creature } = await api.hatchStarter();
     state.reveal = creature;
-    const me = await api.getMe();
-    state.me = me;
-    state.step = resolveStep(me);
+    state.me = applyHatch(state.me, creature);
+    state.step = resolveStep(state.me);
     state.nudge = null;
   });
 }

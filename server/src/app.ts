@@ -241,8 +241,13 @@ export function createApp(deps: AppDeps = {}) {
     if (!isAllowedTurnstileRedirect(redirectUri, configuredExtensionId(c.env))) {
       return errorResponse(c, 400, "bad_request", "Invalid redirect_uri");
     }
-    // The Worker's configured site key always wins; the query is a dev fallback only.
-    const siteKey = c.env.TURNSTILE_SITE_KEY || c.req.query("sitekey");
+    // The Worker's configured site key always wins; a query value must match it.
+    const envSiteKey = c.env.TURNSTILE_SITE_KEY;
+    const querySiteKey = c.req.query("sitekey");
+    if (envSiteKey && querySiteKey && querySiteKey !== envSiteKey) {
+      return errorResponse(c, 400, "bad_request", "Site key does not match Worker configuration");
+    }
+    const siteKey = envSiteKey || querySiteKey;
     if (!isSafeSiteKey(siteKey)) {
       return errorResponse(c, 400, "bad_request", "Missing or invalid sitekey");
     }
