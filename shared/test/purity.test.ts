@@ -8,6 +8,7 @@ import paletteSource from "../src/creature-palette.ts?raw";
 import partsSource from "../src/creature-parts.ts?raw";
 import qualitySource from "../src/creature-quality.ts?raw";
 import skeletonSource from "../src/creature-skeleton.ts?raw";
+import creatureStatsSource from "../src/creature-stats.ts?raw";
 import variantsSource from "../src/creature-variants.ts?raw";
 import denKeySource from "../src/den-key.ts?raw";
 import domainsSource from "../src/domains.ts?raw";
@@ -16,7 +17,10 @@ import energySource from "../src/energy.ts?raw";
 import indexSource from "../src/index.ts?raw";
 import rngSource from "../src/rng.ts?raw";
 import speciesSource from "../src/species.ts?raw";
+import speciesStatsSource from "../src/species-stats.ts?raw";
+import speciesStatsRulesSource from "../src/species-stats-rules.ts?raw";
 import starterSource from "../src/starter.ts?raw";
+import statsBridgeSource from "../src/stats-bridge.ts?raw";
 import tendSource from "../src/tend.ts?raw";
 import typesSource from "../src/types.ts?raw";
 import blightSource from "../src/world/blight.ts?raw";
@@ -37,6 +41,7 @@ const sources: Record<string, string> = {
   "creature-parts.ts": partsSource,
   "creature-quality.ts": qualitySource,
   "creature-skeleton.ts": skeletonSource,
+  "creature-stats.ts": creatureStatsSource,
   "creature-variants.ts": variantsSource,
   "den-key.ts": denKeySource,
   "domains.ts": domainsSource,
@@ -45,7 +50,10 @@ const sources: Record<string, string> = {
   "index.ts": indexSource,
   "rng.ts": rngSource,
   "species.ts": speciesSource,
+  "species-stats.ts": speciesStatsSource,
+  "species-stats-rules.ts": speciesStatsRulesSource,
   "starter.ts": starterSource,
+  "stats-bridge.ts": statsBridgeSource,
   "tend.ts": tendSource,
   "types.ts": typesSource,
   "worldmap.ts": worldmapSource,
@@ -91,11 +99,15 @@ describe("shared/ stays portable", () => {
       "./creature-palette",
       "./creature-parts",
       "./creature-skeleton",
+      "./creature-stats",
       "./domains",
       "./encounter",
       "./energy",
       "./rng",
       "./species",
+      "./species-stats",
+      "./species-stats-rules",
+      "./stats-bridge",
       "./types",
       "./world",
     ]) {

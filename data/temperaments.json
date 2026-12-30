@@ -1,0 +1,83 @@
+{
+  "$comment": "The 13 temperaments (creature depth D2, ADR-0040; design 4.5): +10% on one non-Vigor stat and -10% on another, or neither (Steady). Order is the roll order: changing it changes every rolled temperament.",
+  "temperaments": [
+    {
+      "id": "steady",
+      "name": "Steady",
+      "up": null,
+      "down": null
+    },
+    {
+      "id": "fierce",
+      "name": "Fierce",
+      "up": "bite",
+      "down": "spark"
+    },
+    {
+      "id": "reckless",
+      "name": "Reckless",
+      "up": "bite",
+      "down": "guard"
+    },
+    {
+      "id": "cunning",
+      "name": "Cunning",
+      "up": "spark",
+      "down": "bite"
+    },
+    {
+      "id": "curious",
+      "name": "Curious",
+      "up": "spark",
+      "down": "ward"
+    },
+    {
+      "id": "stalwart",
+      "name": "Stalwart",
+      "up": "guard",
+      "down": "wits"
+    },
+    {
+      "id": "bold",
+      "name": "Bold",
+      "up": "guard",
+      "down": "bite"
+    },
+    {
+      "id": "serene",
+      "name": "Serene",
+      "up": "ward",
+      "down": "bite"
+    },
+    {
+      "id": "patient",
+      "name": "Patient",
+      "up": "ward",
+      "down": "wits"
+    },
+    {
+      "id": "restless",
+      "name": "Restless",
+      "up": "wits",
+      "down": "guard"
+    },
+    {
+      "id": "nimble",
+      "name": "Nimble",
+      "up": "wits",
+      "down": "stamina"
+    },
+    {
+      "id": "hardy",
+      "name": "Hardy",
+      "up": "stamina",
+      "down": "wits"
+    },
+    {
+      "id": "tireless",
+      "name": "Tireless",
+      "up": "stamina",
+      "down": "spark"
+    }
+  ]
+}
