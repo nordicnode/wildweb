@@ -14,6 +14,7 @@ import {
 } from "@wildweb/shared";
 import { Hono, type MiddlewareHandler } from "hono";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
+import { registerBlightRoutes } from "./blight";
 import { registerChallengeRoutes } from "./challenge";
 import {
   configuredExtensionIds,
@@ -557,6 +558,8 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   registerTendRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+
+  registerBlightRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, pulses, now });
 
   registerChallengeRoutes(app, {
     requireAuth,

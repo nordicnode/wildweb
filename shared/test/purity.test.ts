@@ -17,6 +17,7 @@ import speciesSource from "../src/species.ts?raw";
 import starterSource from "../src/starter.ts?raw";
 import tendSource from "../src/tend.ts?raw";
 import typesSource from "../src/types.ts?raw";
+import blightSource from "../src/world/blight.ts?raw";
 import clockSource from "../src/world/clock.ts?raw";
 import worldIndexSource from "../src/world/index.ts?raw";
 import pulseSource from "../src/world/pulse.ts?raw";
@@ -44,6 +45,7 @@ const sources: Record<string, string> = {
   "tend.ts": tendSource,
   "types.ts": typesSource,
   "worldmap.ts": worldmapSource,
+  "world/blight.ts": blightSource,
   "world/clock.ts": clockSource,
   "world/index.ts": worldIndexSource,
   "world/pulse.ts": pulseSource,

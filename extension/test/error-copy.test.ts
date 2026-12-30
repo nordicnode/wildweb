@@ -9,6 +9,9 @@ const SERVER_GAME_CODES = [
   "already_attempted",
   "already_hatched",
   "catch_cap",
+  "cell_cleansing",
+  "cleanse_cap",
+  "cleanse_throttled",
   "conflict",
   "creature_ko",
   "creature_not_found",
@@ -16,10 +19,13 @@ const SERVER_GAME_CODES = [
   "den_cooldown",
   "den_unowned",
   "enemy_den",
+  "heart_cell",
+  "heart_gone",
   "insufficient_energy",
   "invalid_domain",
   "invalid_tribe",
   "no_spawn",
+  "not_blighted",
   "not_ko",
   "own_den",
   "post_cap",
@@ -32,6 +38,7 @@ const SERVER_GAME_CODES = [
   "turnstile_failed",
   "turnstile_unavailable",
   "world_unavailable",
+  "wrong_biome",
 ];
 
 describe("error copy (ADR-0036)", () => {

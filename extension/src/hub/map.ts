@@ -26,6 +26,7 @@ import {
   Texture,
   TextureStyle,
 } from "pixi.js";
+import { type FogCell, fogAlpha, type HeartMarker } from "../blight";
 import { FOG_CELL_TILES, type FogState, isRevealed } from "../fog";
 import {
   type Camera,
@@ -69,6 +70,8 @@ export interface WorldMapView {
   /** Tints each continent by its biome's phase and draws its glyphs (ADR-0034). */
   setSky(phases: Readonly<Record<BiomeId, PhaseId>>, glyphs: readonly SkyGlyph[]): void;
   setDens(markers: readonly DenMarker[]): void;
+  /** Animated purple Blight fog over cells and heart markers with HP bars (ADR-0037). */
+  setBlight(cells: readonly FogCell[], hearts: readonly HeartMarker[]): void;
   zoomBy(factor: number): void;
   reset(): void;
   detail(): MapDetail;
@@ -194,7 +197,18 @@ export async function createWorldMap(options: WorldMapOptions): Promise<WorldMap
   const keepLayer = new Graphics();
   const labelLayer = new Container();
   const glyphLayer = new Container();
-  worldLayer.addChild(terrainLayer, denLayer, skySprite, fogSprite, territorySprite, keepLayer);
+  const blightLayer = new Graphics();
+  const heartLayer = new Graphics();
+  worldLayer.addChild(
+    terrainLayer,
+    denLayer,
+    skySprite,
+    fogSprite,
+    territorySprite,
+    blightLayer,
+    keepLayer,
+    heartLayer,
+  );
   app.stage.addChild(worldLayer, glyphLayer, labelLayer);
 
   bakeTerrainChunks(world, terrainLayer);
@@ -389,10 +403,65 @@ export async function createWorldMap(options: WorldMapOptions): Promise<WorldMap
   canvas.addEventListener("keydown", onKey);
   app.renderer.on("resize", applyCamera);
 
+  // The Blight: redrawn about 12 times a second so the fog swells and the
+  // hearts beat; static when the player prefers reduced motion.
+  let blightCells: readonly FogCell[] = [];
+  let hearts: readonly HeartMarker[] = [];
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  function drawBlight(tMs: number): void {
+    blightLayer.clear();
+    const size = FOG_CELL_TILES * TILE_PX;
+    for (const cell of blightCells) {
+      blightLayer.rect(cell.x * TILE_PX, cell.y * TILE_PX, size, size).fill({
+        color: cell.depth >= 3 ? 0x4a145f : 0x7a2a9e,
+        alpha: fogAlpha(cell, tMs, reducedMotion),
+      });
+    }
+    heartLayer.clear();
+    const beat = reducedMotion ? 1 : 1 + 0.15 * Math.sin((tMs / 700) * Math.PI * 2);
+    for (const heart of hearts) {
+      const cx = heart.x * TILE_PX;
+      const cy = heart.y * TILE_PX;
+      const r = TILE_PX * 1.4 * (heart.broken ? 1 : beat);
+      heartLayer
+        .poly([cx, cy - r, cx + r, cy, cx, cy + r, cx - r, cy])
+        .fill({ color: heart.broken ? 0x6d6a73 : 0xc23bff, alpha: 0.95 })
+        .stroke({ color: 0x1a0624, width: 2 });
+      const barW = TILE_PX * 4;
+      const barY = cy - TILE_PX * 2.6;
+      heartLayer.rect(cx - barW / 2, barY, barW, TILE_PX * 0.6).fill({ color: 0x1a0624 });
+      if (heart.hpShare > 0) {
+        heartLayer
+          .rect(cx - barW / 2, barY, barW * heart.hpShare, TILE_PX * 0.6)
+          .fill({ color: 0xe04060 });
+      }
+    }
+  }
+  let lastBlightDraw = 0;
+  app.ticker.add(() => {
+    const now = performance.now();
+    if (
+      reducedMotion ||
+      now - lastBlightDraw < 80 ||
+      (blightCells.length === 0 && hearts.length === 0)
+    ) {
+      return;
+    }
+    lastBlightDraw = now;
+    drawBlight(now);
+  });
+
   drawKeeps();
   applyCamera();
 
   return {
+    setBlight(cells, next) {
+      blightCells = cells;
+      hearts = next;
+      drawBlight(performance.now());
+      options.host.dataset.blightCells = String(cells.length);
+      options.host.dataset.blightHearts = String(next.length);
+    },
     setFog(next) {
       fog = next;
       replaceTexture(

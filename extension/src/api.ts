@@ -122,12 +122,53 @@ export interface WorldResponse {
   nextPulseAt: number;
 }
 
+/** A Blight Heart (ADR-0037). */
+export interface BlightHeartView {
+  id: number;
+  cell: number;
+  biome: BiomeId;
+  hp: number;
+  maxHp: number;
+  defeatedAt: string | null;
+}
+
+/** `POST /cleanse`: a point on a Blighted cell or a strike on a heart. */
+export interface CleanseResult {
+  outcome: "cleansed" | "struck";
+  cell: number;
+  /** Points on the cell after this cleanse (cell cleanses only). */
+  points: number | null;
+  needed: number;
+  /** When the next pulse clears a fully cleansed cell (ms). */
+  clearsAt: number;
+  heart: BlightHeartView | null;
+  damage: number;
+  rewarded: number;
+  reward: { eggSpeciesId: CreatureSpeciesId; energyRefill: boolean } | null;
+  energy: number;
+  energyUpdatedAt: string;
+}
+
+/** `POST /cleanse` target: a cell with a den key of its biome, or a heart id. */
+export type CleanseTarget = { cell: number; denKey: string } | { heart: number };
+
+/** `GET /blight`: this week's hearts with live HP and the player's part. */
+export interface BlightStatusResponse {
+  week: number;
+  hearts: Array<BlightHeartView & { contributors: number; myDamage: number; rewarded: boolean }>;
+  me: { cleanses: number; cellPoints: number; heartDamage: number; today: number };
+  coverage: { cells: number; land: number; pct: number } | null;
+  rules: { cost: number; cellClearPoints: number; heartDamage: number; dailyCap: number };
+}
+
 export type CatchRarity = "common" | "uncommon" | "rare";
 
 export interface CatchResult {
   outcome: "caught" | "escaped";
   speciesId: CreatureSpeciesId;
   rarity: CatchRarity;
+  /** The spawn was the Blighted variant (lower catch odds; ADR-0037). */
+  blighted?: boolean;
   slot: number;
   /** The genome the server recomputed for the spawn (ADR-0038); absent from older servers. */
   genome?: CreatureGenome;
@@ -192,6 +233,9 @@ export interface ApiClient {
   getWorld(): Promise<WorldResponse>;
   /** Free, once an hour per KO'd creature: 30 minutes off its rest (ADR-0036). */
   tend(creatureId: string): Promise<TendResult>;
+  /** 2 energy: a cell (with the current site's den key) or a heart (ADR-0037). */
+  cleanse(target: CleanseTarget): Promise<CleanseResult>;
+  getBlight(): Promise<BlightStatusResponse>;
 }
 
 type TokenSource = Pick<AuthManager, "ensureAccessToken" | "refresh">;
@@ -289,6 +333,8 @@ export function createApiClient(options: {
       request<CatchResult>("/encounter/catch", { method: "POST", body: { denKey, slot } }),
     getDex: () => request<DexResponse>("/me/dex"),
     tend: (creatureId) => request<TendResult>("/tend", { method: "POST", body: { creatureId } }),
+    cleanse: (target) => request<CleanseResult>("/cleanse", { method: "POST", body: target }),
+    getBlight: () => request<BlightStatusResponse>("/blight"),
     challenge: (denKey, creatureIds, requestId) =>
       request<ChallengeResult>("/challenge", {
         method: "POST",

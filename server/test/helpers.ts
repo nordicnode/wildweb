@@ -1,11 +1,19 @@
 import {
+  type BiomeId,
+  BLIGHT_WEEK_HOURS,
+  blightedCount,
   type CreatureSpeciesId,
+  cellBiome,
+  decodeBlightGrid,
   denStrengthAt,
+  encodeBlightGrid,
   isGuardExpired,
   MAX_POSTED_CREATURES,
+  placeHearts,
   SCOUT_EGG,
   type StatBlock,
   spendEnergy,
+  stepBlight,
   TRIBE_IDS,
   TRIBES,
   type TribeId,
@@ -13,6 +21,13 @@ import {
   weatherBlock,
   worldHour,
 } from "@wildweb/shared";
+import type {
+  BlightHeartStatus,
+  BlightStatusRecord,
+  CleanseInput,
+  CleanseResult,
+  HeartRecord,
+} from "../src/blight";
 import type {
   ApplyChallengeInput,
   ApplyChallengeResult,
@@ -106,6 +121,7 @@ export class MemoryGameRepository implements GameRepository {
         activity: { attempts: 0, catches: 0 },
       },
     };
+    pulse.state.blight = this.blightTick(hour, seed, prev);
     this.pulses.set(hour, pulse);
     for (const h of this.pulses.keys()) {
       if (h <= hour - 48) {
@@ -113,6 +129,208 @@ export class MemoryGameRepository implements GameRepository {
       }
     }
     return pulse;
+  }
+
+  // Blight (0011): a simplified mirror of blight_tick / blight_cleanse / blight_status.
+  readonly hearts: Array<HeartRecord & { week: number; cleared: boolean }> = [];
+  readonly cellPoints = new Map<number, number>();
+  readonly heartContributions = new Map<
+    string,
+    { damage: number; strikes: number; rewarded: boolean }
+  >();
+  readonly blightContributions = new Map<
+    string,
+    {
+      cleanses: number;
+      cellPoints: number;
+      heartDamage: number;
+      day: number;
+      dayCount: number;
+      lastAt: number;
+    }
+  >();
+  private nextHeartId = 1;
+
+  private blightTick(hour: number, seed: string, prev: WorldPulse | null) {
+    const week = Math.floor(hour / BLIGHT_WEEK_HOURS);
+    const live = this.hearts.filter((h) => h.week === week && h.defeatedAt === null);
+    const broken = this.hearts.filter((h) => h.defeatedAt !== null && !h.cleared);
+    const grid = stepBlight({
+      prev: prev?.state.blight ? decodeBlightGrid(prev.state.blight.grid) : null,
+      seedHex: seed,
+      hour,
+      cleansed: [...this.cellPoints].filter(([, p]) => p >= 3).map(([c]) => c),
+      heartCells: live.map((h) => h.cell),
+      brokenHeartCells: broken.map((h) => h.cell),
+    });
+    for (const h of broken) h.cleared = true;
+    if (!this.hearts.some((h) => h.week === week)) {
+      for (const cell of placeHearts(grid, seed)) {
+        this.hearts.push({
+          id: this.nextHeartId++,
+          week,
+          cell,
+          biome: cellBiome(cell) as BiomeId,
+          hp: 300,
+          maxHp: 300,
+          defeatedAt: null,
+          cleared: false,
+        });
+      }
+    }
+    for (const [cell, points] of this.cellPoints) {
+      if (points >= 3 || !grid[cell]) this.cellPoints.delete(cell);
+    }
+    return {
+      grid: encodeBlightGrid(grid),
+      cells: blightedCount(grid),
+      week,
+      hearts: this.hearts
+        .filter((h) => h.week === week)
+        .map((h) => ({ id: h.id, cell: h.cell, hp: h.hp, maxHp: h.maxHp })),
+    };
+  }
+
+  async cleanse(input: CleanseInput): Promise<CleanseResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    const week = Math.floor(input.now / 3_600_000 / BLIGHT_WEEK_HOURS);
+    const day = Math.floor(input.now / 86_400_000);
+    const key = `${input.userId}:${week}`;
+    const contrib = this.blightContributions.get(key);
+    if (contrib && contrib.lastAt > input.now - input.intervalMs) {
+      return {
+        outcome: "throttled",
+        retryAt: new Date(contrib.lastAt + input.intervalMs).toISOString(),
+      };
+    }
+    if (contrib && contrib.day === day && contrib.dayCount >= input.dailyCap) {
+      return { outcome: "daily_cap" };
+    }
+    let heart: (HeartRecord & { week: number }) | undefined;
+    if (input.heartId === null) {
+      const cell = input.cell as number;
+      if (cellBiome(cell) === null) return { outcome: "not_blighted" };
+      if (this.hearts.some((h) => h.cell === cell && h.week === week && h.defeatedAt === null)) {
+        return { outcome: "heart_cell" };
+      }
+      const points = this.cellPoints.get(cell) ?? 0;
+      if (points >= input.clearPoints) return { outcome: "cell_cleansing", points };
+    } else {
+      heart = this.hearts.find((h) => h.id === input.heartId);
+      if (!heart || heart.week !== week || heart.defeatedAt !== null)
+        return { outcome: "heart_gone" };
+    }
+    const spend = this.applySpend(profile, input.cost, input.now);
+    if (!spend.ok) {
+      return {
+        outcome: "insufficient_energy",
+        energy: spend.energy,
+        energyUpdatedAt: spend.energyUpdatedAt,
+      };
+    }
+    let points: number | null = null;
+    let damage = 0;
+    let rewarded = 0;
+    if (heart === undefined) {
+      points = (this.cellPoints.get(input.cell as number) ?? 0) + 1;
+      this.cellPoints.set(input.cell as number, points);
+    } else {
+      damage = Math.min(input.heartDamage, heart.hp);
+      heart.hp -= damage;
+      if (heart.hp === 0) heart.defeatedAt = new Date(input.now).toISOString();
+      const hk = `${heart.id}:${input.userId}`;
+      const hc = this.heartContributions.get(hk) ?? { damage: 0, strikes: 0, rewarded: false };
+      hc.damage += damage;
+      hc.strikes += 1;
+      this.heartContributions.set(hk, hc);
+    }
+    const next = contrib ?? {
+      cleanses: 0,
+      cellPoints: 0,
+      heartDamage: 0,
+      day,
+      dayCount: 0,
+      lastAt: 0,
+    };
+    next.cleanses += 1;
+    next.cellPoints += heart === undefined ? 1 : 0;
+    next.heartDamage += damage;
+    next.dayCount = next.day === day ? next.dayCount + 1 : 1;
+    next.day = day;
+    next.lastAt = input.now;
+    this.blightContributions.set(key, next);
+    if (heart && heart.defeatedAt !== null) {
+      for (const [hk, hc] of this.heartContributions) {
+        const [id, player] = hk.split(":");
+        if (Number(id) !== heart.id || hc.rewarded) continue;
+        hc.rewarded = true;
+        rewarded++;
+        this.eggs.push({
+          ownerId: player as string,
+          speciesId: input.rewardSpecies[heart.biome],
+          domain: `blight:heart:${heart.id}`,
+          foundAt: input.now,
+        });
+        const p = this.profiles.get(player as string);
+        if (p) {
+          p.energy = 12;
+          p.energyUpdatedAt = new Date(input.now).toISOString();
+        }
+      }
+    }
+    return {
+      outcome: heart === undefined ? "cleansed" : "struck",
+      cell: heart === undefined ? (input.cell as number) : heart.cell,
+      points,
+      heart: heart
+        ? {
+            id: heart.id,
+            cell: heart.cell,
+            biome: heart.biome,
+            hp: heart.hp,
+            maxHp: heart.maxHp,
+            defeatedAt: heart.defeatedAt,
+          }
+        : null,
+      damage,
+      rewarded,
+      energy: profile.energy,
+      energyUpdatedAt: profile.energyUpdatedAt,
+    };
+  }
+
+  async blightStatus(userId: string, now: number): Promise<BlightStatusRecord> {
+    const week = Math.floor(now / 3_600_000 / BLIGHT_WEEK_HOURS);
+    const day = Math.floor(now / 86_400_000);
+    const c = this.blightContributions.get(`${userId}:${week}`);
+    return {
+      week,
+      hearts: this.hearts
+        .filter((h) => h.week === week)
+        .map((h): BlightHeartStatus => {
+          const mine = this.heartContributions.get(`${h.id}:${userId}`);
+          return {
+            id: h.id,
+            cell: h.cell,
+            biome: h.biome,
+            hp: h.hp,
+            maxHp: h.maxHp,
+            defeatedAt: h.defeatedAt,
+            contributors: [...this.heartContributions.keys()].filter((k) =>
+              k.startsWith(`${h.id}:`),
+            ).length,
+            myDamage: mine?.damage ?? 0,
+            rewarded: mine?.rewarded ?? false,
+          };
+        }),
+      me: {
+        cleanses: c?.cleanses ?? 0,
+        cellPoints: c?.cellPoints ?? 0,
+        heartDamage: c?.heartDamage ?? 0,
+        today: c && c.day === day ? c.dayCount : 0,
+      },
+    };
   }
 
   async getPulse(hour: number): Promise<WorldPulse | null> {

@@ -1,4 +1,5 @@
 import {
+  BLIGHT,
   buildDex,
   catchSeed,
   claimableSlot,
@@ -103,7 +104,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
       speciesId: spawn.speciesId,
       rarity: spawn.rarity,
       genome: spawn.genome,
-      caught: rollCatch(seed, spawn.rarity),
+      caught: rollCatch(seed, spawn.rarity, spawn.blighted ? BLIGHT.catchChanceFactor : 1),
       stats: rollCaughtStats(seed, spawn.speciesId),
       cost: ENCOUNTER.catchCost,
       now: nowMs,
@@ -128,6 +129,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
           speciesId: spawn.speciesId,
           rarity: spawn.rarity,
           genome: spawn.genome,
+          blighted: spawn.blighted === true,
           slot,
           creature: result.creature,
           energy: result.energy,

@@ -23,6 +23,11 @@ describe("migrations", () => {
     );
     expect(tables.rows.map((r) => r.tablename)).toEqual([
       "battles",
+      "blight_cell_points",
+      "blight_cells",
+      "blight_contributions",
+      "blight_heart_contributions",
+      "blight_hearts",
       "creatures",
       "den_guards",
       "dens",
@@ -59,7 +64,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(12);
+    expect(rows.rows).toHaveLength(17);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }

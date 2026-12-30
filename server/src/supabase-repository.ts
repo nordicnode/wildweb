@@ -12,6 +12,7 @@ import {
   type TribeId,
   type WorldPulse,
 } from "@wildweb/shared";
+import type { BlightHeartStatus, BlightStatusRecord, CleanseResult, HeartRecord } from "./blight";
 import type { ServerEnv } from "./config";
 import type {
   ApplyChallengeInput,
@@ -196,6 +197,26 @@ function mapGuard(row: DbDenGuard, denDomain: string): DenGuardRecord {
     speciesId: row.species_id,
     guardStat: Number(row.guard_stat),
     postedAt: row.posted_at,
+  };
+}
+
+interface DbHeart {
+  id: number;
+  cell: number;
+  biome: BiomeId;
+  hp: number;
+  max_hp: number;
+  defeated_at: string | null;
+}
+
+function mapHeart(row: DbHeart): HeartRecord {
+  return {
+    id: Number(row.id),
+    cell: Number(row.cell),
+    biome: row.biome,
+    hp: Number(row.hp),
+    maxHp: Number(row.max_hp),
+    defeatedAt: row.defeated_at ?? null,
   };
 }
 
@@ -610,6 +631,88 @@ export function createSupabaseRepository(
         default:
           return { outcome: "profile_missing" };
       }
+    },
+
+    async cleanse(input): Promise<CleanseResult> {
+      const result = await rpc<{
+        outcome: string;
+        cell?: number;
+        points?: number | null;
+        heart?: DbHeart | null;
+        damage?: number;
+        rewarded?: number;
+        energy?: number;
+        energy_updated_at?: string;
+        retry_at?: string;
+      }>("blight_cleanse", {
+        p_user_id: input.userId,
+        p_cell: input.cell,
+        p_heart_id: input.heartId,
+        p_cost: input.cost,
+        p_now: iso(input.now),
+        p_interval_ms: input.intervalMs,
+        p_daily_cap: input.dailyCap,
+        p_clear_points: input.clearPoints,
+        p_heart_damage: input.heartDamage,
+        p_reward_species: input.rewardSpecies,
+      });
+      switch (result.outcome) {
+        case "cleansed":
+        case "struck":
+          return {
+            outcome: result.outcome,
+            cell: Number(result.cell),
+            points:
+              result.points === null || result.points === undefined ? null : Number(result.points),
+            heart: result.heart ? mapHeart(result.heart) : null,
+            damage: Number(result.damage ?? 0),
+            rewarded: Number(result.rewarded ?? 0),
+            energy: Number(result.energy),
+            energyUpdatedAt: String(result.energy_updated_at),
+          };
+        case "insufficient_energy":
+          return {
+            outcome: "insufficient_energy",
+            energy: Number(result.energy),
+            energyUpdatedAt: String(result.energy_updated_at),
+          };
+        case "throttled":
+          return { outcome: "throttled", retryAt: result.retry_at ?? iso(input.now) };
+        case "cell_cleansing":
+          return { outcome: "cell_cleansing", points: Number(result.points ?? 0) };
+        case "profile_missing":
+        case "daily_cap":
+        case "heart_cell":
+        case "heart_gone":
+        case "not_blighted":
+          return { outcome: result.outcome };
+      }
+      throw new Error(`blight_cleanse returned ${result.outcome}`);
+    },
+
+    async blightStatus(userId, now): Promise<BlightStatusRecord> {
+      const result = await rpc<{
+        week: number;
+        hearts: Array<DbHeart & { contributors: number; my_damage: number; rewarded: boolean }>;
+        me: { cleanses: number; cell_points: number; heart_damage: number; today: number };
+      }>("blight_status", { p_user_id: userId, p_now: iso(now) });
+      return {
+        week: Number(result.week),
+        hearts: (result.hearts ?? []).map(
+          (row): BlightHeartStatus => ({
+            ...mapHeart(row),
+            contributors: Number(row.contributors),
+            myDamage: Number(row.my_damage),
+            rewarded: Boolean(row.rewarded),
+          }),
+        ),
+        me: {
+          cleanses: Number(result.me?.cleanses ?? 0),
+          cellPoints: Number(result.me?.cell_points ?? 0),
+          heartDamage: Number(result.me?.heart_damage ?? 0),
+          today: Number(result.me?.today ?? 0),
+        },
+      };
     },
 
     async worldTick(now): Promise<WorldPulse | null> {

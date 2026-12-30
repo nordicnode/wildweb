@@ -5,6 +5,9 @@ export type ErrorCode =
   | "already_hatched"
   | "bad_request"
   | "catch_cap"
+  | "cell_cleansing"
+  | "cleanse_cap"
+  | "cleanse_throttled"
   | "conflict"
   | "cors_forbidden"
   | "creature_ko"
@@ -13,12 +16,15 @@ export type ErrorCode =
   | "den_cooldown"
   | "den_unowned"
   | "enemy_den"
+  | "heart_cell"
+  | "heart_gone"
   | "insufficient_energy"
   | "internal_error"
   | "invalid_domain"
   | "invalid_tribe"
   | "no_spawn"
   | "not_ko"
+  | "not_blighted"
   | "not_found"
   | "own_den"
   | "post_cap"
@@ -32,7 +38,8 @@ export type ErrorCode =
   | "turnstile_failed"
   | "turnstile_unavailable"
   | "unauthorized"
-  | "world_unavailable";
+  | "world_unavailable"
+  | "wrong_biome";
 
 export interface ErrorEnvelope {
   error: {

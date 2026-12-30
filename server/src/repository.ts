@@ -9,6 +9,7 @@ import type {
   TribeId,
   WorldPulse,
 } from "@wildweb/shared";
+import type { BlightRepository } from "./blight";
 import type { TendRepository } from "./tend";
 
 export interface ProfileRecord {
@@ -144,7 +145,8 @@ export interface GameRepository
   extends EncounterRepository,
     ChallengeRepository,
     WorldRepository,
-    TendRepository {
+    TendRepository,
+    BlightRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;

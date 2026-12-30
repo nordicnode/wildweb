@@ -1,5 +1,6 @@
 import { rollSpawn, type WildSpawn, withWildGenome } from "../encounter";
 import type { BiomeId } from "../types";
+import { isDenBlighted } from "./blight";
 import type { WorldPulse } from "./pulse";
 import { worldSpawnModifiers } from "./weather";
 
@@ -27,7 +28,13 @@ export function rollWorldSpawn(input: WorldSpawnInput): WildSpawn | null {
     pulseSeed: input.pulse.seed,
     modifiers,
   });
-  return spawn
+  // A spawn on a Blighted den is the Blighted variant (ADR-0037): same species,
+  // rarity and genome, harder to catch. Which creature spawns is unchanged.
+  const wild = spawn
     ? withWildGenome(spawn, { pulseSeed: input.pulse.seed, denKey: input.denKey, modifiers })
     : null;
+  if (wild && isDenBlighted(input.pulse, input.denKey)) {
+    return { ...wild, blighted: true };
+  }
+  return wild;
 }
