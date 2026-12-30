@@ -97,6 +97,20 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
     page.on("pageerror", (error) => consoleErrors.push(error.message));
 
     await page.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    // First run (ADR-0036): a short, skippable intro opens once over the panel.
+    const intro = page.locator("[data-onboarding]");
+    await expect(intro).toHaveAttribute("data-onboarding", "world");
+    await expect(intro.locator("img.pixel-art").first()).toBeVisible();
+    await page.locator("[data-onboarding-action='next']").click();
+    await expect(intro).toHaveAttribute("data-onboarding", "tribe");
+    await page.locator("[data-onboarding-action='back']").click();
+    await expect(intro).toHaveAttribute("data-onboarding", "world");
+    for (const id of ["tribe", "starter", "dens", "hub"]) {
+      await page.locator("[data-onboarding-action='next']").click();
+      await expect(intro).toHaveAttribute("data-onboarding", id);
+    }
+    await page.locator("[data-onboarding-action='done']").click();
+    await expect(intro).toHaveCount(0);
     await expect(page.locator("[data-state='signed-out']")).toBeVisible();
     await expect(page.locator("[data-status]")).toContainText("Signed out");
     await expect(page.locator("[data-status]")).toContainText("not configured");
@@ -109,6 +123,29 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
     await page.reload();
     await expect(page.locator("[data-state='signed-out']")).toBeVisible();
     await expect(page.locator("[data-signin='google']")).toBeVisible();
+    // Seen once: no intro after a reload, but "?" re-opens it and Skip closes it.
+    await expect(page.locator("[data-onboarding]")).toHaveCount(0);
+    await page.locator("[data-action='help']").click();
+    await expect(page.locator("[data-onboarding='world']")).toBeVisible();
+    await page.locator("[data-onboarding-action='skip']").click();
+    await expect(page.locator("[data-onboarding]")).toHaveCount(0);
+
+    // Settings and About: toggles persist on the device; the disclaimer and version show.
+    await page.locator("[data-action='settings']").click();
+    await expect(page.locator("[data-state='settings']")).toBeVisible();
+    await expect(page.locator("[data-disclaimer]")).toContainText("not affiliated");
+    await expect(page.locator("[data-version]")).toContainText(manifest.version);
+    await page.locator("[data-setting='reduceMotion'] input").check();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          async () => (await chrome.storage.local.get("wildweb.settings"))["wildweb.settings"],
+        ),
+      )
+      .toEqual({ notifications: true, reduceMotion: true });
+    await expect(page.locator("html")).toHaveClass(/reduce-motion/);
+    await page.locator("[data-action='settings']").click();
+    await expect(page.locator("[data-state='signed-out']")).toBeVisible();
 
     // The Hub opens from the side panel in a new tab and draws the map with
     // PixiJS under the extension CSP, which blocks eval.

@@ -3,6 +3,7 @@ import { createApiClient } from "./api";
 import { readExtensionConfig } from "./config";
 import { loadDenSnapshot, siteBadge } from "./dens";
 import { createVisitRecorder } from "./fog";
+import { checkDenFlips, checkRecoveries, KO_RECOVERY_ALARM, type NotifyEvent } from "./notify";
 import {
   enablePanelOnActionClick,
   panelLabel,
@@ -43,6 +44,26 @@ function refreshDenSnapshot(): Promise<void> {
 }
 
 const snapshotStore = createChromeKeyValueStore(chrome.storage.local);
+
+// Optional notifications (ADR-0036): only from the snapshot just fetched and the
+// KO end times the panel saved; the settings toggle and caps live in notify.ts.
+function showNotification(event: NotifyEvent): Promise<string> {
+  return chrome.notifications.create(`wildweb-${event.kind}-${Date.now()}`, {
+    type: "basic",
+    iconUrl: chrome.runtime.getURL("icon-128.png"),
+    title: event.title,
+    message: event.message,
+  });
+}
+
+const notifyDeps = { store: snapshotStore, now: () => Date.now(), show: showNotification };
+
+async function handleRecoveryAlarm(): Promise<void> {
+  const { nextWake } = await checkRecoveries(notifyDeps);
+  if (nextWake !== null) {
+    await chrome.alarms.create(KO_RECOVERY_ALARM, { when: Math.max(nextWake, Date.now() + 1000) });
+  }
+}
 // Fog of war for the Hub map (ADR-0028): a visit reveals a patch around the
 // site's den spot, kept only in chrome.storage.local as a bitset of map cells.
 const recordVisit = createVisitRecorder(snapshotStore);
@@ -129,7 +150,13 @@ chrome.runtime.onStartup.addListener(() => {
 
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === DEN_SNAPSHOT_ALARM) {
-    void refreshDenSnapshot().catch(() => undefined);
+    void refreshDenSnapshot()
+      .then(() => checkDenFlips(notifyDeps))
+      .catch(() => undefined);
+    return;
+  }
+  if (alarm.name === KO_RECOVERY_ALARM) {
+    void handleRecoveryAlarm().catch(() => undefined);
     return;
   }
   if (alarm.name !== HEARTBEAT_ALARM) {

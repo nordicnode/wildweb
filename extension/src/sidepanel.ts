@@ -4,10 +4,12 @@ import {
   BIOMES,
   classifySite,
   denKeyFor,
+  ENCOUNTER,
   encounterSlot,
   formatKoRemaining,
   type SiteInfo,
   SPECIES,
+  TEND,
   TRIBE_IDS,
   TRIBES,
   type TribeId,
@@ -53,11 +55,37 @@ import {
   dexSummary,
   encounterView,
 } from "./encounter";
+import { friendlyError } from "./error-copy";
 import { applyHatch, guardChoices, type PanelStep, resolveStep } from "./flow";
+import { KO_RECOVERY_ALARM, rememberDen, setKoWatch } from "./notify";
+import {
+  closeOnboarding,
+  markOnboardingSeen,
+  nextStep,
+  ONBOARDING_STEPS,
+  type OnboardingState,
+  previousStep,
+  resetOnboarding,
+  shouldShowOnboarding,
+  startOnboarding,
+} from "./onboarding";
+import {
+  allKnockedOut,
+  awayNotice,
+  energyStatus,
+  formatWait,
+  knockedOutGuards,
+  koWatchFrom,
+  noSpawnText,
+  pulseWaitingText,
+  restingCreatures,
+  WHILE_THEY_REST,
+} from "./panel-state";
 import { writeRoster } from "./roster";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
+import { DEFAULT_SETTINGS, loadSettings, type Settings, updateSettings } from "./settings";
 import { obtainTurnstileToken } from "./turnstile";
-import { loadWorldPulse, skyView } from "./world";
+import { currentPulse, loadWorldPulse, skyView } from "./world";
 
 const config = readExtensionConfig();
 const signInConfigured = isSignInConfigured(config);
@@ -130,6 +158,16 @@ interface UiState {
   battle: { result: ChallengeResult; replay: Replay; frame: number; done: boolean } | null;
   /** This hour's World Pulse (ADR-0034), or null until fetched. */
   pulse: WorldPulse | null;
+  /** Main view or the Settings/About page (ADR-0036). */
+  view: "game" | "settings";
+  settings: Settings;
+  onboarding: OnboardingState;
+  /** Re-runs the last action after a network, rate-limit or server error. */
+  retry: (() => void) | null;
+  /** Energy shown last render, to animate a gain. */
+  shownEnergy: number | null;
+  /** Creature just tended, for its pulse animation. */
+  tended: string | null;
 }
 
 const state: UiState = {
@@ -152,7 +190,18 @@ const state: UiState = {
   picker: null,
   battle: null,
   pulse: null,
+  view: "game",
+  settings: { ...DEFAULT_SETTINGS },
+  onboarding: { open: false, step: 0 },
+  retry: null,
+  shownEnergy: null,
+  tended: null,
 };
+
+/** Privacy policy URL, set before the public listing (docs/privacy-policy-draft.md). */
+const PRIVACY_POLICY_URL = "";
+/** Local record of which creatures were guarding at the last /me, for "while you were away". */
+const POSTED_GUARDS_KEY = "wildweb.postedGuards";
 
 let skipReplay: (() => void) | null = null;
 
@@ -163,63 +212,17 @@ const REVEAL_STATS: Array<{ key: keyof Creature["stats"]; label: string }> = [
   { key: "wits", label: "Wits" },
 ];
 
-function describeError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 401) {
-      return "Sign-in expired. Please sign in again.";
-    }
-    if (error.status === 429) {
-      return "Too many requests. Wait a moment and try again.";
-    }
-    if (error.code === "turnstile_failed") {
-      return "Human verification failed. Try again.";
-    }
-    if (error.code === "already_hatched") {
-      return "Your starter has already hatched.";
-    }
-    if (error.code === "tribe_locked") {
-      return "Your tribe is already locked in.";
-    }
-    if (error.code === "insufficient_energy") {
-      return "Not enough energy yet. It refills 1 every 20 minutes.";
-    }
-    if (error.code === "post_cap") {
-      return "You already have 3 creatures posted. Wait for a post to fade first.";
-    }
-    if (error.code === "creature_ko") {
-      return "That creature is recovering and can't guard yet.";
-    }
-    if (error.code === "creature_posted") {
-      return "That creature is already guarding another den.";
-    }
-    if (error.code === "own_den") {
-      return "Your tribe already holds this den.";
-    }
-    if (error.code === "den_unowned") {
-      return "Nobody holds this den. Guard it to claim it.";
-    }
-    if (error.code === "den_cooldown") {
-      return "This den just changed hands. It can be challenged again in a few minutes.";
-    }
-    if (error.code === "conflict") {
-      return "The den changed while you attacked. Try again.";
-    }
-    return error.message;
-  }
-  if (error instanceof AuthError) {
-    return error.message;
-  }
-  return error instanceof Error ? error.message : "Something went wrong.";
-}
-
-function handleError(error: unknown): void {
-  state.message = describeError(error);
+function handleError(error: unknown, retry: (() => void) | null = null): void {
+  const friendly = friendlyError(error);
+  state.message = friendly.text;
+  state.retry = friendly.retry ? retry : null;
   if (error instanceof ApiError && error.status === 401) {
     state.step = "signed-out";
     state.me = null;
     void writeRoster(localStore, []).catch(() => undefined);
     state.nudge = null;
     state.reveal = null;
+    state.retry = null;
   }
 }
 
@@ -230,11 +233,12 @@ async function withBusy(task: () => Promise<void>): Promise<void> {
   state.busy = true;
   state.message = null;
   state.notice = null;
+  state.retry = null;
   render();
   try {
     await task();
   } catch (error) {
-    handleError(error);
+    handleError(error, () => void withBusy(task));
   } finally {
     state.busy = false;
     render();
@@ -251,6 +255,47 @@ async function refreshMe(): Promise<void> {
   }
   if (state.step === "home") {
     void loadDex();
+    void trackCreatures(me.creatures);
+  }
+}
+
+/**
+ * After each /me: remember resting creatures for the "recovered" notification
+ * (an alarm at the earliest KO end, no fetch) and notice guards knocked out
+ * while the panel was closed. All of it stays in chrome.storage.local.
+ */
+async function trackCreatures(creatures: Creature[]): Promise<void> {
+  const now = Date.now();
+  try {
+    const previous = await localStore.get(POSTED_GUARDS_KEY);
+    const away = awayNotice(
+      knockedOutGuards(
+        Array.isArray(previous) ? (previous as string[]) : [],
+        creatures,
+        now,
+        creatureDisplayName,
+      ),
+    );
+    await localStore.set(
+      POSTED_GUARDS_KEY,
+      creatures.filter((c) => c.status === "posted").map((c) => c.id),
+    );
+    if (away && !state.notice) {
+      state.notice = away;
+      render();
+    }
+    await syncKoWatch(creatures, now);
+  } catch {
+    // Bookkeeping for notifications only; never blocks play.
+  }
+}
+
+async function syncKoWatch(creatures: Creature[], now: number): Promise<void> {
+  const next = await setKoWatch(localStore, koWatchFrom(creatures, now, creatureDisplayName));
+  if (next === null) {
+    await chrome.alarms.clear(KO_RECOVERY_ALARM);
+  } else {
+    await chrome.alarms.create(KO_RECOVERY_ALARM, { when: next });
   }
 }
 
@@ -405,7 +450,7 @@ function scoutSite(): void {
     state.scout = result;
     applyEnergy(result.energy, result.energyUpdatedAt);
     if (result.egg) {
-      state.message = `You found a ${SPECIES[result.egg.speciesId].name} egg!`;
+      state.notice = `You found a ${SPECIES[result.egg.speciesId].name} egg!`;
     }
   });
 }
@@ -419,9 +464,19 @@ function guardSite(creature: Creature): void {
   void withBusy(async () => {
     const result = await api.guard(denKey, creature.id);
     applyEnergy(result.energy, result.energyUpdatedAt);
-    state.message = result.refreshed
+    state.notice = result.refreshed
       ? `${creatureDisplayName(creature)}'s post here is refreshed.`
       : `${creatureDisplayName(creature)} is now guarding ${site.domain}.`;
+    const tribe = result.ownerTribe ?? state.me?.profile?.tribeId ?? null;
+    if (tribe) {
+      // Kept on this device only, so a later flip can be announced (ADR-0036).
+      void rememberDen(localStore, {
+        key: denKey,
+        label: site.domain,
+        tribe,
+        since: Date.now(),
+      }).catch(() => undefined);
+    }
     await refreshMe();
     state.scout = await api.scout(denKey).catch(() => state.scout);
     await updateBadge(true).catch(() => undefined);
@@ -486,7 +541,7 @@ function startChallenge(): void {
     if (validLog) {
       playBattle(result);
     } else {
-      state.message = result.winner === "attacker" ? "Victory!" : "Defeat";
+      state.notice = result.winner === "attacker" ? "Victory!" : "Defeat";
     }
     await refreshMe().catch(() => undefined);
     await updateBadge(true).catch(() => undefined);
@@ -551,7 +606,64 @@ function signOut(): void {
     state.nudge = null;
     state.reveal = null;
     state.step = "signed-out";
+    state.view = "game";
+    // Per-account notification bookkeeping goes with the session.
+    await Promise.all([
+      localStore.remove(POSTED_GUARDS_KEY),
+      setKoWatch(localStore, []),
+      localStore.remove("wildweb.myDens"),
+      chrome.alarms.clear(KO_RECOVERY_ALARM),
+    ]).catch(() => undefined);
   });
+}
+
+/** Free, once an hour per KO'd creature: 30 minutes off its rest (ADR-0036). */
+function tendCreature(creature: Creature): void {
+  void withBusy(async () => {
+    const { creature: updated, tendsLeft } = await api.tend(creature.id);
+    if (state.me) {
+      state.me = {
+        ...state.me,
+        creatures: state.me.creatures.map((c) => (c.id === updated.id ? updated : c)),
+      };
+    }
+    const name = creatureDisplayName(creature);
+    const rested = updated.status !== "ko" || !updated.koUntil;
+    state.notice = rested
+      ? `You tended ${name}. It's rested and ready again!`
+      : `You tended ${name}. ${TEND.cutMs / 60_000} minutes off its rest${tendsLeft > 0 ? "" : " (that's the most this rest)"}.`;
+    state.tended = creature.id;
+    void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
+    await syncKoWatch(state.me?.creatures ?? [], Date.now()).catch(() => undefined);
+  });
+}
+
+function applySettings(settings: Settings): void {
+  state.settings = settings;
+  document.documentElement.classList.toggle("reduce-motion", settings.reduceMotion);
+}
+
+function changeSetting(patch: Partial<Settings>): void {
+  void updateSettings(localStore, patch)
+    .then((settings) => {
+      applySettings(settings);
+      render();
+    })
+    .catch(() => undefined);
+}
+
+function openOnboarding(): void {
+  state.onboarding = startOnboarding();
+  state.view = "game";
+  render();
+}
+
+function moveOnboarding(next: OnboardingState): void {
+  state.onboarding = next;
+  if (!next.open) {
+    void markOnboardingSeen(localStore, Date.now()).catch(() => undefined);
+  }
+  render();
 }
 
 function el(
@@ -711,7 +823,20 @@ function renderHome(section: HTMLElement): void {
     status.prepend(pixelArt(TRIBE_ART[profile.tribeId], "tribe"));
   }
   section.append(status);
-  section.append(el("p", { text: `Energy: ${profile.energy}`, data: { energy: "" } }));
+  const energy = energyStatus(profile, Date.now());
+  const gained = state.shownEnergy !== null && energy.energy > state.shownEnergy;
+  state.shownEnergy = energy.energy;
+  const energyLine = el("p", {
+    className: `energy-line${gained ? " energy-gain" : ""}${energy.energy === 0 ? " is-empty" : ""}`,
+    data: { energy: String(energy.energy) },
+  });
+  const pips = el("span", { className: "energy-pips" });
+  pips.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < energy.cap; i++) {
+    pips.append(el("span", { className: i < energy.energy ? "pip is-full" : "pip" }));
+  }
+  energyLine.append(pips, el("span", { text: energy.text, data: { energyText: "" } }));
+  section.append(energyLine);
   if (profile.smallestTribeBonus) {
     section.append(
       el("p", {
@@ -720,26 +845,37 @@ function renderHome(section: HTMLElement): void {
       }),
     );
   }
-  section.append(renderSiteCard(profile.energy));
-  const encounter = renderEncounter(profile.energy);
+  const now = Date.now();
+  if (allKnockedOut(creatures, now)) {
+    section.append(renderResting(creatures, now));
+  }
+  section.append(renderSiteCard(energy.energy));
+  const encounter = renderEncounter(energy.energy);
   if (encounter) {
     section.append(encounter);
   }
-  const now = Date.now();
   for (const creature of homeCards(creatures, now)) {
     const availability = availabilityOf(creature, now);
     const isKo = !availability.available && availability.reason === "ko";
     const card = el("div", {
-      className: isKo ? "creature-card is-ko" : "creature-card",
+      className: isKo ? "creature-card is-resting" : "creature-card",
       data: { creature: creature.id },
     });
-    card.append(creatureArt(creature, 2));
+    const sprite = creatureArt(creature, 2);
+    if (isKo) {
+      sprite.classList.add("is-ko");
+    }
+    if (state.tended === creature.id) {
+      sprite.classList.add("tend-pulse");
+    }
+    card.append(sprite);
     card.append(el("h2", { text: creatureDisplayName(creature) }));
     const statusText = availability.available
       ? "home"
       : availability.reason === "ko"
         ? `KO · recovers in ${formatKoRemaining(availability.koRemainingMs)}`
         : "guarding a den";
+    const restingRow = isKo ? restingCreatures([creature], now, creatureDisplayName)[0] : undefined;
     card.append(
       el("p", {
         text: `Care ${creature.care} · ${statusText}`,
@@ -751,6 +887,9 @@ function renderHome(section: HTMLElement): void {
         text: `Vigor ${creature.stats.vigor} · Bite ${creature.stats.bite} · Guard ${creature.stats.guard} · Wits ${creature.stats.wits}`,
       }),
     );
+    if (restingRow) {
+      card.append(tendControl(creature, restingRow.tend, now));
+    }
     section.append(card);
   }
   const roster = state.me?.creatures.length ?? 0;
@@ -760,14 +899,94 @@ function renderHome(section: HTMLElement): void {
     );
   }
   section.append(renderDex());
-  section.append(signOutButton());
+}
+
+/** Tend button (or why it is unavailable) for a resting creature. */
+function tendControl(
+  creature: Creature,
+  tend: ReturnType<typeof restingCreatures>[number]["tend"],
+  now: number,
+): HTMLElement {
+  const box = el("div", { className: "tend-row" });
+  const name = creatureDisplayName(creature);
+  if (tend.canTend) {
+    box.append(
+      actionButton(
+        `Tend ${name} (−${TEND.cutMs / 60_000} min, free)`,
+        { action: "tend", creatureId: creature.id },
+        () => tendCreature(creature),
+      ),
+    );
+  } else if (tend.reason === "tend_cooldown") {
+    box.append(
+      el("span", {
+        text: `Tended. Tend again in ${formatWait(tend.nextTendAt - now)}.`,
+        className: "tend-note",
+        data: { tendState: "cooldown" },
+      }),
+    );
+  } else if (tend.reason === "tend_cap") {
+    box.append(
+      el("span", {
+        text: "Tended as much as it can be this rest. It just needs time now.",
+        className: "tend-note",
+        data: { tendState: "cap" },
+      }),
+    );
+  }
+  return box;
+}
+
+/** The whole team is resting: what to do meanwhile (ADR-0036). */
+function renderResting(creatures: Creature[], now: number): HTMLElement {
+  const card = el("div", { className: "resting-card", data: { empty: "all-ko" } });
+  card.append(el("h2", { text: "Your team is resting" }));
+  const rows = restingCreatures(creatures, now, creatureDisplayName);
+  const soonest = rows[0];
+  card.append(
+    el("p", {
+      text: soonest
+        ? `${soonest.name} is back in ${formatWait(soonest.koRemainingMs)}. Knocked-out creatures always recover.`
+        : "Knocked-out creatures always recover.",
+    }),
+  );
+  card.append(el("h3", { text: "While they rest" }));
+  const list = el("ul", { className: "rest-list", data: { whileTheyRest: "" } });
+  for (const item of WHILE_THEY_REST) {
+    list.append(el("li", { text: item.text, data: { restItem: item.id } }));
+  }
+  card.append(list);
+  const team = el("ul", { className: "rest-team" });
+  for (const row of rows) {
+    team.append(
+      el("li", {
+        text: `${row.name} · back in ${formatWait(row.koRemainingMs)}${row.tend.canTend ? " · can be tended now" : ""}`,
+        data: { koCountdown: row.id },
+      }),
+    );
+  }
+  card.append(team);
+  return card;
 }
 
 function renderEncounter(energy: number): HTMLElement | null {
-  const spawn = currentSpawn(state.me?.userId, state.site, state.denKey, Date.now(), state.pulse);
-  if (!spawn || !state.denKey) {
+  const now = Date.now();
+  if (!state.site || !state.denKey) {
     return null;
   }
+  if (!currentPulse(state.pulse, now)) {
+    // Spawns come from this hour's World Pulse (ADR-0034); until it arrives, say so.
+    const waiting = el("div", { className: "encounter-card is-empty", data: { empty: "pulse" } });
+    waiting.append(el("p", { text: pulseWaitingText() }));
+    return waiting;
+  }
+  const spawn = currentSpawn(state.me?.userId, state.site, state.denKey, now, state.pulse);
+  if (!spawn) {
+    const empty = el("div", { className: "encounter-card is-empty", data: { empty: "no-spawn" } });
+    empty.append(el("p", { text: noSpawnText(now) }));
+    return empty;
+  }
+  const rosterFull = (state.me?.creatures.length ?? 0) >= ENCOUNTER.rosterCap;
   const view = encounterView({
     spawn,
     energy,
@@ -792,9 +1011,17 @@ function renderEncounter(energy: number): HTMLElement | null {
         view.catchLabel,
         { action: "catch" },
         () => catchSpawn(view.slot),
-        !view.canCatch,
+        !view.canCatch || rosterFull,
       ),
     );
+    if (rosterFull) {
+      card.append(
+        el("p", {
+          text: `Your roster is full (${ENCOUNTER.rosterCap} creatures). No room for another catch.`,
+          data: { empty: "roster-full" },
+        }),
+      );
+    }
   }
   if (view.note) {
     card.append(el("p", { text: view.note, data: { encounterNote: view.outcome ?? "info" } }));
@@ -877,7 +1104,18 @@ function renderSiteCard(energy: number): HTMLElement {
     ),
   );
   const now = Date.now();
-  for (const creature of guardChoices(state.me?.creatures ?? [])) {
+  const myTribe = state.me?.profile?.tribeId ?? null;
+  const holder = currentDenOwner();
+  const enemyHeld = holder !== null && myTribe !== null && holder !== myTribe;
+  if (enemyHeld) {
+    card.append(
+      el("p", {
+        text: `${TRIBES[holder].name} holds this den. Challenge it to take it over; you can't guard here.`,
+        data: { enemyDen: holder },
+      }),
+    );
+  }
+  for (const creature of enemyHeld ? [] : guardChoices(state.me?.creatures ?? [])) {
     const name = creatureDisplayName(creature);
     const availability = availabilityOf(creature, now);
     card.append(
@@ -956,7 +1194,11 @@ function renderBattle(root: HTMLElement): void {
   if (!frame) {
     return;
   }
-  const section = el("section", { className: "battle", data: { state: "battle" } });
+  const flipDone = battle.done && result.flipped;
+  const section = el("section", {
+    className: flipDone ? "battle den-flip" : "battle",
+    data: { state: "battle" },
+  });
   section.append(
     el("h2", {
       text: frame.round === 0 ? "Line-up" : `Round ${frame.round}`,
@@ -1076,25 +1318,188 @@ function openHubButton(): HTMLButtonElement {
   return node;
 }
 
+function headerBar(): HTMLElement {
+  const bar = el("div", { className: "header-bar" });
+  bar.append(el("h1", { text: "Wildweb" }));
+  const tools = el("div", { className: "header-tools" });
+  tools.append(openHubButton());
+  const help = document.createElement("button");
+  help.type = "button";
+  help.textContent = "?";
+  help.title = "How to play";
+  help.setAttribute("aria-label", "How to play");
+  help.dataset.action = "help";
+  help.addEventListener("click", openOnboarding);
+  const gear = document.createElement("button");
+  gear.type = "button";
+  gear.textContent = state.view === "settings" ? "Back" : "Settings";
+  gear.dataset.action = "settings";
+  gear.addEventListener("click", () => {
+    state.view = state.view === "settings" ? "game" : "settings";
+    render();
+  });
+  tools.append(help, gear);
+  bar.append(tools);
+  return bar;
+}
+
+function renderOnboarding(root: HTMLElement): void {
+  const { step } = state.onboarding;
+  const current = ONBOARDING_STEPS[step];
+  if (!current) {
+    return;
+  }
+  const overlay = el("div", { className: "onboarding", data: { onboarding: current.id } });
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.setAttribute("aria-label", "How to play Wildweb");
+  const card = el("div", { className: "onboarding-card" });
+  const art = el("div", { className: `onboarding-art art-row-${current.artKind}` });
+  for (const src of current.art) {
+    art.append(pixelArt(src, current.artKind, current.artKind === "biome" ? 1 : 2));
+  }
+  card.append(art);
+  card.append(el("h2", { text: current.title }));
+  card.append(el("p", { text: current.body }));
+  const dots = el("div", { className: "onboarding-dots" });
+  dots.setAttribute("aria-label", `Step ${step + 1} of ${ONBOARDING_STEPS.length}`);
+  ONBOARDING_STEPS.forEach((_, i) => {
+    dots.append(el("span", { className: i === step ? "dot is-current" : "dot" }));
+  });
+  card.append(dots);
+  const nav = el("div", { className: "onboarding-nav" });
+  const button = (label: string, action: string, onClick: () => void) => {
+    const node = document.createElement("button");
+    node.type = "button";
+    node.textContent = label;
+    node.dataset.onboardingAction = action;
+    node.addEventListener("click", onClick);
+    return node;
+  };
+  nav.append(button("Skip", "skip", () => moveOnboarding(closeOnboarding(state.onboarding))));
+  if (step > 0) {
+    nav.append(button("Back", "back", () => moveOnboarding(previousStep(state.onboarding))));
+  }
+  const last = step === ONBOARDING_STEPS.length - 1;
+  nav.append(
+    button(last ? "Let's go" : "Next", last ? "done" : "next", () =>
+      moveOnboarding(nextStep(state.onboarding)),
+    ),
+  );
+  card.append(nav);
+  overlay.append(card);
+  root.append(overlay);
+}
+
+function toggleRow(label: string, key: keyof Settings, hint: string): HTMLElement {
+  const row = el("label", { className: "toggle-row", data: { setting: key } });
+  const input = document.createElement("input");
+  input.type = "checkbox";
+  input.checked = state.settings[key];
+  input.addEventListener("change", () => changeSetting({ [key]: input.checked }));
+  const text = el("span", { className: "toggle-text" });
+  text.append(el("strong", { text: label }), el("small", { text: hint }));
+  row.append(input, text);
+  return row;
+}
+
+function renderSettings(root: HTMLElement): void {
+  const section = el("section", { className: "settings", data: { state: "settings" } });
+  section.append(el("h2", { text: "Settings" }));
+  section.append(
+    toggleRow(
+      "Notifications",
+      "notifications",
+      "Tell me when a den I guarded is taken, or a creature has rested. A few a day at most.",
+    ),
+    toggleRow("Reduce motion", "reduceMotion", "Turn off the panel's little animations."),
+  );
+  section.append(
+    actionButton("Show the tutorial again", { action: "replay-tutorial" }, () => {
+      void resetOnboarding(localStore).catch(() => undefined);
+      openOnboarding();
+    }),
+  );
+  if (state.me) {
+    section.append(signOutButton());
+  }
+  section.append(el("h2", { text: "About" }));
+  section.append(
+    el("p", {
+      text: "Wildweb is an independent game. It is not affiliated with, endorsed by or sponsored by any website, brand or company whose site appears in the game.",
+      data: { disclaimer: "" },
+    }),
+  );
+  section.append(
+    el("p", {
+      text: "Your browsing stays on your device: sites are sorted into biomes locally, and only a den name or a scrambled code is sent when you act.",
+    }),
+  );
+  if (PRIVACY_POLICY_URL) {
+    const link = document.createElement("a");
+    link.href = PRIVACY_POLICY_URL;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = "Privacy policy";
+    link.dataset.privacyLink = "";
+    section.append(link);
+  } else {
+    section.append(
+      el("p", {
+        text: "Privacy policy: published before the public launch.",
+        data: { privacyLink: "pending" },
+      }),
+    );
+  }
+  section.append(
+    el("p", { text: `Version ${chrome.runtime.getManifest().version}`, data: { version: "" } }),
+  );
+  root.append(section);
+}
+
 function render(): void {
   const root = document.querySelector<HTMLElement>("#app");
   if (!root) {
     return;
   }
   root.replaceChildren();
-  root.append(el("h1", { text: "Wildweb" }));
-  root.append(openHubButton());
+  root.append(headerBar());
+  if (state.onboarding.open) {
+    renderOnboarding(root);
+  }
+  if (state.view === "settings") {
+    renderSettings(root);
+    return;
+  }
   root.append(
     el("p", {
-      text: state.hostname ? `Current site: ${state.hostname}` : "No website active.",
+      text: state.hostname ? `Current site: ${state.hostname}` : "No website open in this tab.",
       data: { site: "" },
     }),
   );
   if (state.message) {
-    root.append(el("p", { text: state.message, className: "message", data: { message: "" } }));
+    const message = el("div", { className: "message", data: { message: "" } });
+    message.setAttribute("role", "alert");
+    message.append(el("span", { text: state.message }));
+    const retry = state.retry;
+    if (retry) {
+      message.append(
+        actionButton("Try again", { action: "retry" }, () => {
+          state.retry = null;
+          retry();
+        }),
+      );
+    }
+    root.append(message);
   }
   if (state.notice) {
-    root.append(el("p", { text: state.notice, className: "notice", data: { notice: "" } }));
+    root.append(
+      el("p", {
+        text: state.notice,
+        className: state.catchAnim === "caught" ? "notice catch-burst" : "notice",
+        data: { notice: "" },
+      }),
+    );
   }
   if (state.reveal) {
     renderReveal(root);
@@ -1123,9 +1528,16 @@ function render(): void {
       break;
   }
   root.append(section);
+  // One-shot animations play once, not on every redraw.
+  state.tended = null;
 }
 
 async function init(): Promise<void> {
+  // Settings and the first-run intro are local and load before anything else.
+  applySettings(await loadSettings(localStore));
+  if (await shouldShowOnboarding(localStore)) {
+    state.onboarding = startOnboarding();
+  }
   const tab = await readActiveTab();
   state.tabId = tab.tabId;
   state.hostname = tab.hostname;
@@ -1162,7 +1574,7 @@ async function init(): Promise<void> {
       await withBusy(refreshMe);
     }
   } catch (error) {
-    handleError(error);
+    handleError(error, () => void withBusy(refreshMe));
     render();
   }
 }
@@ -1174,7 +1586,8 @@ setInterval(() => {
   const recovering = (state.me?.creatures ?? []).some(
     (creature) => creature.status === "ko" && creature.koUntil !== null,
   );
-  if (recovering && !state.busy && !state.battle && now > 0) {
+  const onHome = state.step === "home" && state.view === "game";
+  if ((recovering || onHome) && !state.busy && !state.battle && now > 0) {
     render();
   }
 }, 30_000);

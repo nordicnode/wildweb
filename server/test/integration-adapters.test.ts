@@ -222,6 +222,78 @@ describe("Supabase repository", () => {
     expect(requests[0]?.body).toMatchObject({ p_egg_species_id: "canopy-howler", p_cost: 1 });
   });
 
+  it("maps a guard_den enemy_den refusal with the holding tribe (ADR-0036)", async () => {
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ outcome: "enemy_den", owner_tribe: "emberclaw" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const result = await repo.guardDen({
+      userId: "user-1",
+      creatureId: "11111111-1111-4111-8111-111111111111",
+      domain: "youtube.com",
+      biome: "jungle",
+      cost: 2,
+      now: Date.UTC(2027, 0, 1),
+    });
+    expect(result).toEqual({ outcome: "enemy_den", ownerTribe: "emberclaw" });
+  });
+
+  it("calls tend_creature with the TEND numbers and maps its outcomes (ADR-0036)", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const replies: unknown[] = [
+      {
+        outcome: "tended",
+        tends_left: 3,
+        creature: {
+          id: "c1",
+          owner_id: "user-1",
+          species_id: "bognewt",
+          stats: { vigor: 1, bite: 1, guard: 1, wits: 1 },
+          care: 0,
+          care_day: null,
+          status: "ko",
+          ko_until: "2027-01-01T07:30:00.000Z",
+          created_at: "2027-01-01T00:00:00.000Z",
+          ko_tends: 1,
+          last_tended_at: "2027-01-01T00:00:00.000Z",
+        },
+      },
+      { outcome: "tend_cooldown", retry_at: "2027-01-01T01:00:00.000Z" },
+      { outcome: "tend_cap" },
+    ];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      expect(String(url)).toMatch(/\/rpc\/tend_creature$/);
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify(replies.shift()), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const input = {
+      userId: "user-1",
+      creatureId: "c1",
+      now: Date.UTC(2027, 0, 1),
+      cutMs: 30 * 60_000,
+      maxTends: 4,
+      intervalMs: 60 * 60_000,
+    };
+    const tended = await repo.tendCreature(input);
+    expect(tended).toMatchObject({
+      outcome: "tended",
+      tendsLeft: 3,
+      creature: { koTends: 1, lastTendedAt: "2027-01-01T00:00:00.000Z", status: "ko" },
+    });
+    expect(await repo.tendCreature(input)).toEqual({
+      outcome: "tend_cooldown",
+      retryAt: "2027-01-01T01:00:00.000Z",
+    });
+    expect(await repo.tendCreature(input)).toEqual({ outcome: "tend_cap" });
+    expect(bodies[0]).toMatchObject({ p_cut_s: 1800, p_max_tends: 4, p_interval_s: 3600 });
+  });
+
   it("calls the challenge RPCs with rule params and maps prepare, apply and refusals", async () => {
     const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
     const battleRow = {
