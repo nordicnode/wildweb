@@ -31,6 +31,7 @@ const SERVER_GAME_CODES = [
   "tribe_required",
   "turnstile_failed",
   "turnstile_unavailable",
+  "world_unavailable",
 ];
 
 describe("error copy (ADR-0036)", () => {

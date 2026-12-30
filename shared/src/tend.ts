@@ -30,7 +30,7 @@ export interface TendableCreature {
 }
 
 export type TendState =
-  | { canTend: true; tendsLeft: number }
+  | { canTend: true; tendsLeft: number; reason?: undefined }
   | { canTend: false; reason: "not_ko"; tendsLeft: 0 }
   | { canTend: false; reason: "tend_cap"; tendsLeft: 0 }
   | { canTend: false; reason: "tend_cooldown"; tendsLeft: number; nextTendAt: number };

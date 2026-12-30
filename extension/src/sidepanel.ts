@@ -921,6 +921,7 @@ function tendControl(
     box.append(
       el("span", {
         text: `Tended. Tend again in ${formatWait(tend.nextTendAt - now)}.`,
+        className: "tend-note",
         data: { tendState: "cooldown" },
       }),
     );
@@ -928,6 +929,7 @@ function tendControl(
     box.append(
       el("span", {
         text: "Tended as much as it can be this rest. It just needs time now.",
+        className: "tend-note",
         data: { tendState: "cap" },
       }),
     );
@@ -1395,7 +1397,7 @@ function toggleRow(label: string, key: keyof Settings, hint: string): HTMLElemen
   input.type = "checkbox";
   input.checked = state.settings[key];
   input.addEventListener("change", () => changeSetting({ [key]: input.checked }));
-  const text = el("span");
+  const text = el("span", { className: "toggle-text" });
   text.append(el("strong", { text: label }), el("small", { text: hint }));
   row.append(input, text);
   return row;

@@ -44,6 +44,8 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   tend_cap: `You've tended that creature as much as you can this rest (${TEND.maxPerKo} times).`,
   tend_cooldown: "You tended that creature recently. You can tend it again in a bit.",
   turnstile_failed: "The human check didn't go through. Try again.",
+  world_unavailable:
+    "The world is waking up for this hour. Wild creatures appear as soon as the World Pulse arrives.",
   turnstile_unavailable: "The human check is unavailable right now. Try again soon.",
 };
 

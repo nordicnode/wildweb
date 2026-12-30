@@ -472,7 +472,7 @@ button:disabled {
   opacity: 0.75;
 }
 
-.tend-row span {
+.tend-note {
   font-size: 0.85rem;
 }
 
@@ -500,7 +500,7 @@ button:disabled {
   margin: 8px 0;
 }
 
-.settings .toggle-row span {
+.toggle-text {
   display: flex;
   flex-direction: column;
 }
