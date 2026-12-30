@@ -3,6 +3,12 @@ import { createApiClient } from "./api";
 import { readExtensionConfig } from "./config";
 import { loadDenSnapshot, siteBadge } from "./dens";
 import { createVisitRecorder } from "./fog";
+import {
+  enablePanelOnActionClick,
+  panelLabel,
+  registerPanelOpener,
+  resolvePanelHost,
+} from "./platform";
 import { createChromeKeyValueStore } from "./session";
 
 const HEARTBEAT_ALARM = "wildweb-heartbeat";
@@ -12,6 +18,11 @@ const BADGE_PLACEHOLDER_COLOR = "#4b5563";
 const DEN_SNAPSHOT_ALARM = "wildweb-den-snapshot";
 
 const config = readExtensionConfig();
+
+// Toolbar button -> panel: Chrome/Edge side panel or Firefox sidebar (ADR-0032).
+// Registered at the top level so Firefox's event page re-adds it on every wake.
+const panelHost = resolvePanelHost();
+const panelKind = registerPanelOpener(panelHost);
 
 // Refreshes the public den-owner snapshot. The request carries no URL, no tab
 // data and no token, so it reveals nothing about browsing (ADR-0021).
@@ -99,12 +110,12 @@ function showPlaceholderNotification(): Promise<string> {
     type: "basic",
     iconUrl: chrome.runtime.getURL("icon-128.png"),
     title: "Wildweb",
-    message: "Wildweb is ready. Open the side panel from the toolbar to begin.",
+    message: `Wildweb is ready. Open the ${panelLabel(panelKind)} from the toolbar to begin.`,
   });
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+  void enablePanelOnActionClick(panelHost).catch(() => undefined);
   void setPlaceholderBadge();
   void ensureHeartbeatAlarm();
   void ensureDenSnapshotAlarm();

@@ -12,6 +12,8 @@
     "typecheck": "pnpm -r --if-present run typecheck",
     "test": "pnpm -r --if-present run test",
     "build": "pnpm -r --if-present run build",
+    "build:firefox": "pnpm --filter @wildweb/extension build:firefox",
+    "lint:firefox": "pnpm --filter @wildweb/extension lint:firefox",
     "package:extension": "node scripts/package-extension.ts",
     "extension:key": "node scripts/extension-key.ts"
   },

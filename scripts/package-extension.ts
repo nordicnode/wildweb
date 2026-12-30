@@ -1,6 +1,8 @@
 // Builds the extension for production and writes versioned zips (ADR-0026):
 //   dist/wildweb-extension-v<version>.zip                 Edge Add-ons upload (no manifest "key")
 //   dist/wildweb-extension-v<version>-chrome-testers.zip  Chrome "Load unpacked" (manifest "key" pins the id)
+//   dist/wildweb-extension-v<version>-firefox.zip         Firefox Add-ons (AMO) upload (ADR-0032): the same
+//                                                         files with the Firefox manifest
 //
 // Usage: pnpm package:extension [--allow-unconfigured] [--out-dir <dir>] [--build-dir <dir>] [--env-dir <dir>]
 //
@@ -17,6 +19,11 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
+import {
+  FIREFOX_EXTENSION_ID,
+  firefoxRedirectHost,
+  toFirefoxManifest,
+} from "../extension/build/firefox-manifest.ts";
 
 export const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const EXTENSION_ROOT = path.join(REPO_ROOT, "extension");
@@ -324,6 +331,10 @@ export interface PackageResult {
   storeZip: string;
   chromeZip: string | null;
   chromeExtensionId: string | null;
+  /** AMO upload: the same files as storeZip with the Firefox manifest (ADR-0032). */
+  firefoxZip: string;
+  /** Host of Firefox's identity redirect URL for FIREFOX_EXTENSION_ID. */
+  firefoxRedirectHost: string;
   files: string[];
 }
 
@@ -473,8 +484,26 @@ export function packageExtension(options: PackageOptions): PackageResult {
     );
   }
 
+  // Firefox: identical files, manifest translated from the one just checked (ADR-0032).
+  const firefoxManifest = toFirefoxManifest(manifest);
+  const firefoxContents = new Map(contents);
+  firefoxContents.set(
+    "manifest.json",
+    Buffer.from(`${JSON.stringify(firefoxManifest, null, 2)}\n`, "utf8"),
+  );
+  const firefoxZip = path.join(
+    options.outDir,
+    `wildweb-extension-v${version}${suffix}-firefox.zip`,
+  );
+  writeFileSync(firefoxZip, createZip(toEntries(firefoxContents)));
+  const redirectHost = firefoxRedirectHost(FIREFOX_EXTENSION_ID);
+  log(
+    `Wrote ${path.relative(REPO_ROOT, firefoxZip) || firefoxZip} (Firefox Add-ons upload, add-on id ` +
+      `${FIREFOX_EXTENSION_ID}, sign-in redirect https://${redirectHost}/)`,
+  );
+
   // Self-check: what we wrote reads back with manifest.json at the root.
-  for (const zipPath of [storeZip, chromeZip]) {
+  for (const zipPath of [storeZip, chromeZip, firefoxZip]) {
     if (zipPath && !readZip(readFileSync(zipPath)).has("manifest.json")) {
       throw new Error(`${zipPath} has no manifest.json at its root`);
     }
@@ -485,7 +514,16 @@ export function packageExtension(options: PackageOptions): PackageResult {
     );
   }
 
-  return { version, configured: check.configured, storeZip, chromeZip, chromeExtensionId, files };
+  return {
+    version,
+    configured: check.configured,
+    storeZip,
+    chromeZip,
+    chromeExtensionId,
+    firefoxZip,
+    firefoxRedirectHost: redirectHost,
+    files,
+  };
 }
 
 // ---------------------------------------------------------------------------

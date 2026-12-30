@@ -1,5 +1,8 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
+import { toFirefoxManifest } from "./build/firefox-manifest.ts";
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -40,13 +43,36 @@ export function pixiNoEval(): Plugin {
   };
 }
 
+// WILDWEB_BROWSER=firefox builds the same bundle into dist-firefox/ with the
+// Firefox manifest derived from public/manifest.json (ADR-0032). Anything else
+// is the Chrome/Edge build into dist/.
+const firefox = process.env.WILDWEB_BROWSER === "firefox";
+
+// Rewrites the copied public/manifest.json into the Firefox manifest after the
+// bundle is written, so code and assets stay byte-for-byte the Chrome build's.
+export function firefoxManifest(): Plugin {
+  let outDir = "";
+  return {
+    name: "wildweb-firefox-manifest",
+    apply: "build",
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    writeBundle() {
+      const file = join(outDir, "manifest.json");
+      const base = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+      writeFileSync(file, `${JSON.stringify(toFirefoxManifest(base), null, 2)}\n`);
+    },
+  };
+}
+
 export default defineConfig({
   root: here("./src"),
   envDir: here("../"),
   publicDir: here("./public"),
-  plugins: [pixiNoEval()],
+  plugins: firefox ? [pixiNoEval(), firefoxManifest()] : [pixiNoEval()],
   build: {
-    outDir: here("./dist"),
+    outDir: here(firefox ? "./dist-firefox" : "./dist"),
     emptyOutDir: true,
     // PixiJS lives in its own chunk that only the Hub page loads.
     chunkSizeWarningLimit: 700,

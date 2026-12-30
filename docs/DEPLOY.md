@@ -1,6 +1,6 @@
 # Deploying the Wildweb closed alpha ($0)
 
-This guide takes you from nothing to a working closed alpha: a free Supabase project (database and sign-in), a free Cloudflare Worker (the game API), a free Turnstile widget (bot check at signup), and two extension zips: one to upload to Microsoft Edge Add-ons, one for Chrome testers to load unpacked. Plan for about 90 minutes the first time. Nothing here costs money. The distribution plan is in ADR-0026 (docs/DECISIONS.md).
+This guide takes you from nothing to a working closed alpha: a free Supabase project (database and sign-in), a free Cloudflare Worker (the game API), a free Turnstile widget (bot check at signup), and three extension zips: one to upload to Microsoft Edge Add-ons, one for Chrome testers to load unpacked, and one to upload to Firefox Add-ons (AMO, free; ADR-0032). Plan for about 90 minutes the first time. Nothing here costs money. The distribution plan is in ADR-0026 (docs/DECISIONS.md).
 
 How to read it:
 
@@ -23,6 +23,7 @@ Tick these off in order. Each links to its step.
 - [ ] 6. Worker secrets set and Worker deployed ([step 6](#6-deploy-the-worker))
 - [ ] 7. Extension zips built with `pnpm package:extension` ([step 7](#7-build-the-extension-zips))
 - [ ] 8. Edge Add-ons: package uploaded, Edge extension id added everywhere ([step 8](#8-edge-add-ons-id-and-final-wiring))
+- [ ] 8b. Firefox Add-ons (AMO): package uploaded, Firefox wiring checked ([step 8b](#8b-firefox-add-ons-amo))
 - [ ] 9. Smoke test passes ([step 9](#9-smoke-test))
 
 Order matters in one place: **apply the database migrations (step 1) before deploying the Worker (step 6)**. The Worker's rate limiter and daily keep-alive call Postgres functions from migration `0004_rate_limit.sql`, so without them every signed-in action fails.
@@ -40,6 +41,7 @@ Order matters in one place: **apply the database migrations (step 1) before depl
 | **TURNSTILE_SECRET_KEY** | Cloudflare Turnstile, step 3 | Worker secret `TURNSTILE_SECRET_KEY` only |
 | **CHROME_ID** and its public key | `pnpm extension:key`, step 4 | `.env.production` (`WILDWEB_CHROME_EXTENSION_KEY`), Worker `EXTENSION_ORIGIN`, Supabase redirect URLs |
 | **EDGE_ID** | Partner Center, step 8 | Worker `EXTENSION_ORIGIN`, Supabase redirect URLs |
+| **FIREFOX_ID** = `wildweb@nordicnode` (fixed in `extension/build/firefox-manifest.ts`) and **FIREFOX_REDIRECT_HOST** = `73441118ccf85890cd13400f9d9d8e1fc715c8b3.extensions.allizom.org` | the repo (printed again by `pnpm package:extension`) | Worker `FIREFOX_EXTENSION_ID`, Supabase redirect URLs |
 | **GAME_SEED** | a random string you generate, step 6 | Worker secret `GAME_SEED` |
 
 Two env files, two different jobs:
@@ -150,7 +152,7 @@ https://<ref>.supabase.co/auth/v1/callback
 
 1. 🖱️ Supabase → **Authentication** → **URL Configuration**.
 2. 🖱️ **Site URL**: your **WORKER_URL** (anything that is yours; it is only a fallback).
-3. 🖱️ **Redirect URLs** → **Add URL**: `https://<CHROME_ID>.chromiumapp.org/**`. You add the Edge one in step 8.
+3. 🖱️ **Redirect URLs** → **Add URL**: `https://<CHROME_ID>.chromiumapp.org/**`. Add the Firefox one too: `https://73441118ccf85890cd13400f9d9d8e1fc715c8b3.extensions.allizom.org/**` (Firefox's sign-in address for the add-on id `wildweb@nordicnode`; it never changes). You add the Edge one in step 8.
 
 ## 6. Deploy the Worker
 
@@ -170,6 +172,7 @@ https://<ref>.supabase.co/auth/v1/callback
    pnpm exec wrangler secret put TURNSTILE_SITE_KEY
    pnpm exec wrangler secret put GAME_SEED
    pnpm exec wrangler secret put EXTENSION_ORIGIN            # chrome-extension://<CHROME_ID>  (Edge added in step 8)
+   pnpm exec wrangler secret put FIREFOX_EXTENSION_ID        # wildweb@nordicnode
    # only if jwks.json showed "keys":[] in step 1.5:
    pnpm exec wrangler secret put SUPABASE_JWT_SECRET
    cd ..
@@ -186,6 +189,7 @@ https://<ref>.supabase.co/auth/v1/callback
    | `TURNSTILE_SECRET_KEY` | yes | Checks the Turnstile token at signup (`POST /auth/complete-signup`) |
    | `TURNSTILE_SITE_KEY` | recommended | Pins the site key the `/turnstile` page uses; a different `?sitekey=` is refused |
    | `EXTENSION_ORIGIN` | yes | Comma-separated extension origins allowed by CORS and as Turnstile redirect targets. Unset means the side panel is refused |
+   | `FIREFOX_EXTENSION_ID` | for Firefox players | Firefox add-on id(s), comma-separated (`wildweb@nordicnode`). Lets Firefox's per-install `moz-extension://` origins through CORS and allows the Turnstile redirect to `https://<sha1 of the id>.extensions.allizom.org/`. Unset means Firefox is refused (ADR-0032) |
    | `GAME_SEED` | yes for real players | Seed for starter hatch rolls; without it a public dev seed is used |
    | `SUPABASE_JWT_SECRET` | only for legacy-secret projects | Verifies tokens with the shared secret instead of the public keys |
 
@@ -227,10 +231,11 @@ https://<ref>.supabase.co/auth/v1/callback
    - refuses to package source maps, `.env` files, `.pem` keys, or the secret Supabase key,
    - writes `dist/wildweb-extension-v<version>.zip` for **Edge Add-ons** (no `key` in the manifest; the store assigns the id),
    - writes `dist/wildweb-extension-v<version>-chrome-testers.zip` for **Chrome testers** (manifest pinned to **CHROME_ID**),
-   - re-reads both zips to confirm `manifest.json` is at the root.
+   - writes `dist/wildweb-extension-v<version>-firefox.zip` for **Firefox Add-ons**: exactly the same files with the Firefox manifest (sidebar instead of side panel, event-page background, add-on id `wildweb@nordicnode`, Firefox 140+, data collection declaration; ADR-0032),
+   - re-reads every zip to confirm `manifest.json` is at the root.
 
    Without the settings it stops and lists what is missing. `pnpm package:extension --allow-unconfigured` builds a zip named `...-unconfigured.zip` with sign-in switched off; that is only for checking the package, never for testers.
-3. For each new tester release, bump `"version"` in both `extension/public/manifest.json` and `extension/package.json` (for example `0.1.1`), then run the command again. Edge and Chrome only update to a higher version number.
+3. For each new tester release, bump `"version"` in both `extension/public/manifest.json` and `extension/package.json` (for example `0.1.1`), then run the command again. Edge, Chrome and Firefox only update to a higher version number.
 
 ## 8. Edge Add-ons id and final wiring
 
@@ -251,6 +256,21 @@ Microsoft Edge Add-ons is free. Partner Center shows the extension's id as soon 
 4. 🖱️ Supabase → **Authentication** → **URL Configuration** → **Redirect URLs** → add `https://<EDGE_ID>.chromiumapp.org/**`. (Edge also uses `chromiumapp.org` redirect addresses.)
 5. You do not need to rebuild: the id is not baked into the build.
 6. Fill in the listing from `docs/store/edge-listing.md` when you are ready to submit. Submitting is a separate, deliberate step.
+
+## 8b. Firefox Add-ons (AMO)
+
+Firefox Add-ons is free. Unlike Edge, the Firefox id is fixed in the repo (`wildweb@nordicnode`), so the Worker and Supabase were already wired in steps 5 and 6. Check them:
+
+1. ⌨️ Worker: `FIREFOX_EXTENSION_ID` is set to `wildweb@nordicnode` (step 6). Without it, CORS refuses Firefox and the Turnstile page refuses the Firefox redirect.
+2. 🖱️ Supabase Redirect URLs contain `https://73441118ccf85890cd13400f9d9d8e1fc715c8b3.extensions.allizom.org/**` (step 5).
+3. ⌨️ Optional, before uploading: `pnpm lint:firefox` builds `extension/dist-firefox/` and runs Mozilla's `web-ext lint` on it. It must report 0 errors. The expected warnings are listed in ADR-0032.
+4. 🖱️ Sign in at <https://addons.mozilla.org/developers/> with a Firefox account (free). **Submit a New Add-on**:
+   - For the closed alpha choose **On your own** (unlisted): AMO signs it and gives you an `.xpi` that testers install permanently, with no public listing. At launch, submit a new version **On this site** (listed) using `docs/store/amo-listing.md`.
+   - Upload `dist/wildweb-extension-v<version>-firefox.zip`.
+   - AMO asks whether you used minifiers or bundlers: answer **yes** and upload a source zip (see `docs/store/amo-listing.md`, "Source code"). Reviewers rebuild it and compare.
+5. Once signed, send testers the `.xpi` (unlisted) or the listing link. Until then testers can load the zip temporarily (`docs/TESTERS.md`, Firefox).
+
+The add-on id must never change after the first upload: AMO ties the listing to it and Firefox derives the sign-in redirect address from it.
 
 ## 9. Smoke test
 
@@ -277,6 +297,15 @@ curl -s -o /dev/null -w "%{http_code}\n" -X OPTIONS \
 curl -s -o /dev/null -w "%{http_code}\n" \
   "$W/turnstile?redirect_uri=https://<CHROME_ID>.chromiumapp.org/turnstile"
 # expect 200 (the verification page). 400 means EXTENSION_ORIGIN or TURNSTILE_SITE_KEY is missing.
+
+curl -s -o /dev/null -w "%{http_code}\n" -X OPTIONS \
+  -H "Origin: moz-extension://00000000-0000-4000-8000-000000000000" \
+  -H "Access-Control-Request-Method: GET" $W/health
+# expect 204. A 403 means FIREFOX_EXTENSION_ID is not set.
+
+curl -s -o /dev/null -w "%{http_code}\n" \
+  "$W/turnstile?redirect_uri=https://73441118ccf85890cd13400f9d9d8e1fc715c8b3.extensions.allizom.org/turnstile"
+# expect 200. 400 means FIREFOX_EXTENSION_ID is missing or not wildweb@nordicnode.
 ```
 
 Keep a live log open while testing the extension: `pnpm --filter @wildweb/server exec wrangler tail`.
@@ -291,6 +320,8 @@ Keep a live log open while testing the extension: `pnpm --filter @wildweb/server
 6. In Supabase → **Table Editor**, `profiles` has your row and `creatures` has your starter.
 7. The next day, `select * from public.heartbeat;` in the SQL editor shows a `beat_at` from 00:00 UTC (the keep-alive cron ran).
 
+**Firefox (🖱️, about 5 minutes):** load `dist/wildweb-extension-v<version>-firefox.zip` as in `docs/TESTERS.md` (Firefox), click the Wildweb toolbar button (the sidebar opens), then repeat steps 3 to 5 above in the sidebar. Also press **Open the Hub**: the world map opens in a tab.
+
 If sign-in fails: "redirect" errors mean the `chromiumapp.org` URL is missing from Supabase Redirect URLs, or the extension id differs from the one you allowed; "Failed to fetch" or CORS errors in the side panel's console mean `EXTENSION_ORIGIN` is missing that id.
 
 ## Known limits of the free setup
@@ -298,4 +329,5 @@ If sign-in fails: "redirect" errors mean the `chromiumapp.org` URL is missing fr
 - Workers free: 100,000 requests per day across all players, 10 ms CPU per request. Watch **Workers & Pages** → `wildweb-server` → **Metrics**.
 - Supabase free: 500 MB database and the usual free-plan rate limits on Auth. Watch **Project Settings** → **Usage**.
 - Google sign-in in **Testing** mode only lets listed test users in (up to 100).
+- Firefox: the alpha's unlisted `.xpi` updates only when testers install the next one; a temporary `about:debugging` install disappears when Firefox restarts.
 - Chrome testers install by hand and do not get automatic updates; send them the new zip each release (ADR-0026).

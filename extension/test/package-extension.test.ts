@@ -11,6 +11,7 @@ import {
   parseDotenv,
   readZip,
 } from "../../scripts/package-extension.ts";
+import { toFirefoxManifest } from "../build/firefox-manifest.ts";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const script = path.join(repoRoot, "scripts", "package-extension.ts");
@@ -80,9 +81,14 @@ afterAll(() => {
 describe("pnpm package:extension (real build)", () => {
   it("writes a versioned zip with manifest.json at its root and no source maps or .env", () => {
     const outDir = runCli("unconfigured", ["--allow-unconfigured"], cleanEnv());
-    expect(readdirSync(outDir)).toEqual([`wildweb-extension-v${version}-unconfigured.zip`]);
+    expect(readdirSync(outDir).sort()).toEqual([
+      `wildweb-extension-v${version}-unconfigured-firefox.zip`,
+      `wildweb-extension-v${version}-unconfigured.zip`,
+    ]);
 
-    const entries = readZip(readFileSync(path.join(outDir, readdirSync(outDir)[0] as string)));
+    const entries = readZip(
+      readFileSync(path.join(outDir, `wildweb-extension-v${version}-unconfigured.zip`)),
+    );
     const names = [...entries.keys()];
     expect(names).toContain("manifest.json");
     expect(names).toContain("background.js");
@@ -94,6 +100,19 @@ describe("pnpm package:extension (real build)", () => {
     const manifest = JSON.parse((entries.get("manifest.json") as Buffer).toString("utf8"));
     expect(manifest).toEqual(sourceManifest);
     expect(manifest.key).toBeUndefined();
+
+    // ADR-0032: the Firefox zip has exactly the same files; only manifest.json differs.
+    const firefox = readZip(
+      readFileSync(path.join(outDir, `wildweb-extension-v${version}-unconfigured-firefox.zip`)),
+    );
+    expect([...firefox.keys()].sort()).toEqual([...entries.keys()].sort());
+    for (const [name, data] of entries) {
+      if (name !== "manifest.json") {
+        expect((firefox.get(name) as Buffer).equals(data), name).toBe(true);
+      }
+    }
+    const firefoxManifest = JSON.parse((firefox.get("manifest.json") as Buffer).toString("utf8"));
+    expect(firefoxManifest).toEqual(toFirefoxManifest(sourceManifest));
   }, 90_000);
 
   it("refuses to package a tester build without its build-time configuration", () => {
@@ -111,7 +130,10 @@ describe("pnpm package:extension (real build)", () => {
       }),
     );
     const zipName = `wildweb-extension-v${version}.zip`;
-    expect(readdirSync(outDir)).toEqual([zipName]);
+    expect(readdirSync(outDir).sort()).toEqual([
+      `wildweb-extension-v${version}-firefox.zip`,
+      zipName,
+    ]);
     const entries = readZip(readFileSync(path.join(outDir, zipName)));
     const bundle = [...entries.entries()]
       .filter(([name]) => /\.(js|html|json)$/.test(name))
@@ -171,6 +193,11 @@ describe("packageExtension (prebuilt folder)", () => {
       "sidepanel.html",
     ]);
     expect([...readZip(readFileSync(result.storeZip)).keys()].sort()).toEqual(result.files);
+    expect([...readZip(readFileSync(result.firefoxZip)).keys()].sort()).toEqual(result.files);
+    expect(
+      result.firefoxZip.endsWith(`wildweb-extension-v${version}-unconfigured-firefox.zip`),
+    ).toBe(true);
+    expect(result.firefoxRedirectHost).toMatch(/^[0-9a-f]{40}\.extensions\.allizom\.org$/);
   });
 
   it("refuses a bundle that still points at a source map", () => {

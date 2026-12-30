@@ -7,17 +7,27 @@ export interface TurnstilePageOptions {
 const CHROMIUMAPP_SUFFIX = ".chromiumapp.org";
 const SITE_KEY_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 
-// Only our own extension's identity redirect (https://<extension-id>.chromiumapp.org/...)
-// may receive the Turnstile token. The ids come from the Worker's EXTENSION_ORIGIN
-// (comma-separated, ADR-0026); without one the bridge refuses every redirect (fail closed).
+// Only our own extension's identity redirect may receive the Turnstile token:
+// https://<extension-id>.chromiumapp.org/... for Chrome/Edge ids from EXTENSION_ORIGIN
+// (comma-separated, ADR-0026), and https://<sha1(gecko id)>.extensions.allizom.org/...
+// for Firefox ids from FIREFOX_EXTENSION_ID (ADR-0032). With neither configured the
+// bridge refuses every redirect (fail closed).
 export function isAllowedTurnstileRedirect(
   value: unknown,
   extensionIds: string | readonly string[] | null,
+  firefoxRedirectHosts: readonly string[] = [],
 ): value is string {
   const ids = (typeof extensionIds === "string" ? [extensionIds] : (extensionIds ?? []))
     .filter((id) => id.length > 0)
     .map((id) => id.toLowerCase());
-  if (typeof value !== "string" || value.length === 0 || ids.length === 0) {
+  const firefoxHosts = firefoxRedirectHosts
+    .filter((host) => host.length > 0)
+    .map((host) => host.toLowerCase());
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    (ids.length === 0 && firefoxHosts.length === 0)
+  ) {
     return false;
   }
   try {
@@ -25,7 +35,10 @@ export function isAllowedTurnstileRedirect(
     if (url.protocol !== "https:" || url.port !== "" || url.username || url.password) {
       return false;
     }
-    return ids.some((id) => url.hostname === `${id}${CHROMIUMAPP_SUFFIX}`);
+    return (
+      ids.some((id) => url.hostname === `${id}${CHROMIUMAPP_SUFFIX}`) ||
+      firefoxHosts.includes(url.hostname)
+    );
   } catch {
     return false;
   }

@@ -8,7 +8,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "vite build",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "build:firefox": "WILDWEB_BROWSER=firefox vite build",
+    "lint:firefox": "pnpm run build:firefox && web-ext lint --source-dir dist-firefox --no-config-discovery"
   },
   "dependencies": {
     "@wildweb/shared": "workspace:*",
@@ -20,6 +22,7 @@
     "@types/node": "^24.0.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.6",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "web-ext": "^10.10.0"
   }
 }
