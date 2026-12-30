@@ -21,7 +21,8 @@ import type { StatBlock } from "./types";
 // 8, no TP, Steady) at level 30, the effective level of a level-10 creature.
 // 4.5 is the average founder v1 stat, so a level-10 average creature fights
 // like today's founders; level 1 is about 0.85x and level 50 about 1.6x.
-// Stamina has no v1 input; it waits for techniques in D3.
+// Stamina has no v1 input; it waits for techniques in D3. The genome's size
+// lean (ADR-0040) applies here too, through computeStatsFrom.
 
 export const STATS_BRIDGE = {
   version: 1,
@@ -60,7 +61,9 @@ function tenths(value: number): number {
 /** v1 battle stats of a creature from its seven-stat profile; null for an unknown species. */
 export function bridgeBattleStats(
   speciesId: string,
-  progress: Pick<CreatureProgress, "genes" | "temperament" | "tp" | "level">,
+  progress: Pick<CreatureProgress, "genes" | "temperament" | "tp" | "level"> & {
+    size?: number | null;
+  },
 ): StatBlock | null {
   const base = speciesBaseStats7(speciesId);
   if (!base) {

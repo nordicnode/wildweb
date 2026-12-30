@@ -14,6 +14,7 @@ import {
   geneGrade,
   grantXp,
   inheritTraining,
+  leanedBase,
   levelForXp,
   levelProgress,
   NEUTRAL_TEMPERAMENT,
@@ -21,6 +22,8 @@ import {
   parseTemperaments,
   progressAward,
   readProgress,
+  SIZE_LEAN_STEP,
+  sizeLean,
   TEMPERAMENT_IDS,
   TEMPERAMENTS,
   WILD_LEVELS,
@@ -439,6 +442,7 @@ describe("readProgress", () => {
       tpUnspent: 0,
       xp: 0,
       level: 1,
+      size: null,
     });
     expect(readProgress({ temperament: "grumpy", xp: 10 ** 9 }).level).toBe(50);
   });
@@ -538,3 +542,74 @@ describe("grantXp and progressAward (shared reward helper)", () => {
     expect(full).toMatchObject({ tpUnspent: 1, addedTp: 0 });
   });
 });
+
+describe("genome size lean (ADR-0040, genome size gene of ADR-0038)", () => {
+  const base = speciesBaseStats7("bognewt") as Stats7Shape;
+  const profile = {
+    genes: { ...AVERAGE_GENES },
+    temperament: NEUTRAL_TEMPERAMENT,
+    tp: emptyTraining(),
+    level: 50,
+  };
+
+  it("moves base points between Vigor and Wits only, zero-sum, founder size 2 unchanged", () => {
+    expect([0, 1, 2, 3].map(sizeLean)).toEqual([
+      -2 * SIZE_LEAN_STEP,
+      -SIZE_LEAN_STEP,
+      0,
+      SIZE_LEAN_STEP,
+    ]);
+    for (const size of [0, 1, 2, 3]) {
+      const leaned = leanedBase(base, size);
+      const sum = (s: Stats7Shape) => Object.values(s).reduce((a, b) => a + b, 0);
+      expect(sum(leaned)).toBe(sum(base));
+      expect(leaned.bite).toBe(base.bite);
+      expect(leaned.vigor - base.vigor).toBe(sizeLean(size));
+      expect(base.wits - leaned.wits).toBe(sizeLean(size));
+    }
+    // Unknown or missing sizes never lean.
+    for (const bad of [null, undefined, -1, 4, 1.5, Number.NaN]) {
+      expect(sizeLean(bad as number)).toBe(0);
+    }
+    expect(computeStatsFrom(base, { ...profile, size: 2 })).toEqual(
+      computeStatsFrom(base, profile),
+    );
+  });
+
+  it("makes a big creature sturdier and a small one sharper at the same genes and level", () => {
+    const tiny = computeStatsFrom(base, { ...profile, size: 0 });
+    const big = computeStatsFrom(base, { ...profile, size: 3 });
+    const mid = computeStatsFrom(base, profile);
+    expect(big.vigor).toBeGreaterThan(mid.vigor);
+    expect(tiny.vigor).toBeLessThan(mid.vigor);
+    expect(tiny.wits).toBeGreaterThan(mid.wits);
+    expect(big.wits).toBeLessThan(mid.wits);
+    for (const key of ["stamina", "bite", "guard", "spark", "ward"] as const) {
+      expect(tiny[key]).toBe(mid[key]);
+      expect(big[key]).toBe(mid[key]);
+    }
+    // Small next to genes: a whole size step is worth less than a full gene range.
+    const perfect = computeStatsFrom(base, {
+      ...profile,
+      genes: { ...AVERAGE_GENES, vigor: 15 },
+    });
+    expect(big.vigor - mid.vigor).toBeLessThan(perfect.vigor - mid.vigor + 1);
+  });
+
+  it("keeps leaned bases within 20-120", () => {
+    const edge = { ...base, vigor: 119, wits: 21 };
+    expect(leanedBase(edge, 3)).toMatchObject({ vigor: 120, wits: 20 });
+    const low = { ...base, vigor: 22, wits: 118 };
+    expect(leanedBase(low, 0)).toMatchObject({ vigor: 20, wits: 120 });
+  });
+
+  it("is read from the creature's fields and reaches the stat formula", () => {
+    expect(readProgress({ size: 3 }).size).toBe(3);
+    expect(readProgress({ size: 7 }).size).toBeNull();
+    expect(readProgress({}).size).toBeNull();
+    const big = computeStats({ speciesId: "bognewt", ...profile, size: 3 });
+    expect(big).toEqual(computeStatsFrom(base, { ...profile, size: 3 }));
+  });
+});
+
+type Stats7Shape = ReturnType<typeof emptyTraining>;

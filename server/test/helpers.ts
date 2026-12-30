@@ -11,9 +11,11 @@ import {
   denStrengthAt,
   encodeBlightGrid,
   isGuardExpired,
+  levelForXp,
   MAX_POSTED_CREATURES,
   normaliseTraining,
   type ProgressAward,
+  type ProgressUpdate,
   placeHearts,
   SCOUT_EGG,
   type StatBlock,
@@ -73,6 +75,7 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
         xp: c.xp ?? 0,
         tp: c.tp ?? {},
         tpUnspent: c.tpUnspent ?? 0,
+        size: typeof c.genome?.size === "number" ? c.genome.size : null,
       };
 }
 
@@ -725,18 +728,18 @@ export class MemoryGameRepository implements GameRepository {
     };
   }
 
-  /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */
   /** Every award_progress call, in order (tests read it). */
   readonly awards: Array<{ userId: string; awards: ProgressAward[] }> = [];
   /** Test hook: make award_progress fail. */
   failAwards = false;
 
   /** Mirrors award_progress (0014): partner = the player's first creature; same clamps. */
-  async awardProgress(userId: string, awards: readonly ProgressAward[]): Promise<void> {
+  async awardProgress(userId: string, awards: readonly ProgressAward[]): Promise<ProgressUpdate[]> {
     if (this.failAwards) {
       throw new Error("award_progress failed");
     }
     this.awards.push({ userId, awards: awards.map((a) => structuredClone(a)) });
+    const updates: ProgressUpdate[] = [];
     for (const award of awards) {
       const target =
         "partner" in award.target
@@ -750,7 +753,14 @@ export class MemoryGameRepository implements GameRepository {
         CREATURE_STATS.tpTotal - trainingTotal(tp),
         (target.tpUnspent ?? 0) + Math.min(3, Math.max(0, award.tp)),
       );
+      updates.push({
+        creatureId: target.id,
+        xp: target.xp,
+        tpUnspent: target.tpUnspent,
+        level: levelForXp(target.xp),
+      });
     }
+    return updates;
   }
 
   async trainCreature(input: TrainCreatureInput): Promise<TrainCreatureResult> {
@@ -771,6 +781,7 @@ export class MemoryGameRepository implements GameRepository {
     return { outcome: "trained", creature: { ...creature, tp: { ...tp } } };
   }
 
+  /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */
   async attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult> {
     const profile = this.profiles.get(input.userId);
     if (!profile) {

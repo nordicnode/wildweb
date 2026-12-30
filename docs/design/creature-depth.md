@@ -194,6 +194,8 @@ These keep each v1 creature's shape (Howler hits hard, Puffer walls, Magpie is f
 
 ### 4.6 Levels and the soft cap
 
+> Built in D2 (ADR-0040) with a gentler curve, `round(6 · L^1.5)` doubled from 40, sized to energy-limited play; daily freshness and rested XP are follow-ups. Genes are stored in their own `creatures.genes` column (not the genome), and the genome's size gene leans Vigor/Wits by ±3 base per step.
+
 - Levels **1-50**. Stats scale with level, so level matters, but brackets and normalisation (section 11) keep PvP fair.
 - XP to next level: `round(12 · L^1.6)` up to 40, then ×2.5 from 41 to 50 (the **soft cap**: 40 to 50 takes about as long as 1 to 40).
 - **Daily freshness:** each creature's first 5 battles a day give full XP, the next 5 give 50%, then 20%. Creatures resting at home or posted on a den bank **rested XP** (up to one day's worth) that doubles the next battles' XP. A player who opens the extension once a day keeps pace with one who grinds.

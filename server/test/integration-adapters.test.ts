@@ -366,6 +366,7 @@ describe("Supabase repository", () => {
               xp: 666,
               tp: { bite: 4 },
               tp_unspent: 2,
+              size: 3,
             },
             { id: "g1", genes: "8888888", temperament: "steady", xp: 0, tp: {}, tp_unspent: 0 },
           ]),
@@ -396,11 +397,13 @@ describe("Supabase repository", () => {
       defenders: [{ creatureId: "g1", playerId: "user-2", speciesId: "glowmoth" }],
     });
     expect(selects[0]).toBe(
-      "https://example.supabase.co/rest/v1/creatures?id=in.(a1,g1)&select=id,genes,temperament,xp,tp,tp_unspent",
+      "https://example.supabase.co/rest/v1/creatures?id=in.(a1,g1)&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size",
     );
     expect(prepared).toMatchObject({
-      attackers: [{ progress: { genes: "f0f0f0f", temperament: "bold", xp: 666, tpUnspent: 2 } }],
-      defenders: [{ progress: { genes: "8888888", xp: 0 } }],
+      attackers: [
+        { progress: { genes: "f0f0f0f", temperament: "bold", xp: 666, tpUnspent: 2, size: 3 } },
+      ],
+      defenders: [{ progress: { genes: "8888888", xp: 0, size: null } }],
     });
     expect(requests[0]?.body).toEqual({
       p_user_id: "user-1",
@@ -506,5 +509,52 @@ describe("Supabase RPC headers (ADR-0026)", () => {
     expect(seen[0]?.get("apikey")).toBe("sb_secret_abc123");
     expect(seen[0]?.get("authorization")).toBeNull();
     expect(seen[1]?.get("authorization")).toBe("Bearer eyJhbGciOiJIUzI1NiJ9.e30.sig");
+  });
+});
+
+describe("Supabase repository: creature progress (ADR-0040)", () => {
+  const env = {
+    SUPABASE_URL: "https://example.supabase.co/",
+    SUPABASE_SERVICE_ROLE_KEY: "service-role-key",
+  };
+
+  it("sends awards to award_progress and maps the updated creatures with their level", async () => {
+    const requests: Array<{ url: string; body: unknown }> = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      requests.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return new Response(
+        JSON.stringify({
+          outcome: "ok",
+          creatures: [{ creature_id: "c1", xp: 666, tp_unspent: 2 }],
+        }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const updates = await repo.awardProgress("user-1", [
+      { target: { partner: true }, source: "scout", xp: 10, tp: 0 },
+      { target: { creatureId: "c1" }, source: "quest", xp: 50, tp: 1 },
+    ]);
+    expect(requests[0]?.url).toBe("https://example.supabase.co/rest/v1/rpc/award_progress");
+    expect(requests[0]?.body).toEqual({
+      p_user_id: "user-1",
+      p_awards: [
+        { partner: true, xp: 10, tp: 0 },
+        { creature_id: "c1", xp: 50, tp: 1 },
+      ],
+    });
+    expect(updates).toEqual([{ creatureId: "c1", xp: 666, tpUnspent: 2, level: 10 }]);
+    // No awards: no request at all.
+    expect(await repo.awardProgress("user-1", [])).toEqual([]);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("throws when award_progress refuses the batch, so callers can log it", async () => {
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ outcome: "invalid" }), { status: 200 })) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    await expect(
+      repo.awardProgress("user-1", [{ target: { partner: true }, source: "scout", xp: 10, tp: 0 }]),
+    ).rejects.toThrow("award_progress: invalid");
   });
 });

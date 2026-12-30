@@ -5,6 +5,7 @@ import {
   type CreatureStatus,
   HOUR_MS,
   isCreatureGenome,
+  levelForXp,
   normaliseTraining,
   type ProgressAward,
   parsePulse,
@@ -278,6 +279,8 @@ interface DbProgressRow {
   xp?: number;
   tp?: unknown;
   tp_unspent?: number;
+  /** genome->size, for the size lean (ADR-0040); null for a creature without a genome. */
+  size?: unknown;
 }
 
 function awardBody(award: ProgressAward): Record<string, unknown> {
@@ -507,7 +510,7 @@ export function createSupabaseRepository(
         const progressRows =
           ids.length > 0
             ? await selectRows<DbProgressRow>(
-                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent`,
+                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size`,
               )
             : [];
         const progress = new Map(
@@ -519,6 +522,7 @@ export function createSupabaseRepository(
               xp: row.xp ?? null,
               tp: row.tp,
               tpUnspent: row.tp_unspent ?? null,
+              size: typeof row.size === "number" ? row.size : null,
             },
           ]),
         );
@@ -648,12 +652,24 @@ export function createSupabaseRepository(
 
     async awardProgress(userId, awards) {
       if (awards.length === 0) {
-        return;
+        return [];
       }
-      await rpc<{ outcome: string }>("award_progress", {
+      const result = await rpc<{
+        outcome: string;
+        creatures?: Array<{ creature_id: string; xp: number; tp_unspent: number }>;
+      }>("award_progress", {
         p_user_id: userId,
         p_awards: awards.map(awardBody),
       });
+      if (result.outcome !== "ok") {
+        throw new Error(`award_progress: ${result.outcome}`);
+      }
+      return (result.creatures ?? []).map((row) => ({
+        creatureId: row.creature_id,
+        xp: Number(row.xp),
+        tpUnspent: Number(row.tp_unspent),
+        level: levelForXp(Number(row.xp)),
+      }));
     },
 
     async trainCreature(input) {

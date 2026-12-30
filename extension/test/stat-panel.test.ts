@@ -61,4 +61,17 @@ describe("stat panel model (ADR-0040)", () => {
       xpNeeded: 0,
     });
   });
+
+  it("leans Vigor/Wits by the genome's size gene, as the server does", () => {
+    // At level 50 a 3-point base lean shows in every stat it touches.
+    const grown = { ...creature, xp: xpForLevel(50) };
+    const plain = statPanelModel(grown);
+    const big = statPanelModel({ ...grown, genome: { size: 3 } });
+    const value = (m: typeof plain, key: string) => m?.rows.find((r) => r.key === key)?.value ?? 0;
+    expect(value(big, "vigor")).toBeGreaterThan(value(plain, "vigor"));
+    expect(value(big, "wits")).toBeLessThan(value(plain, "wits"));
+    expect(value(big, "bite")).toBe(value(plain, "bite"));
+    expect(statPanelModel({ ...grown, genome: { size: 2 } })?.rows).toEqual(plain?.rows);
+    expect(statPanelModel({ ...grown, genome: "junk" })?.rows).toEqual(plain?.rows);
+  });
 });

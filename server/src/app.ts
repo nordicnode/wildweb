@@ -5,8 +5,6 @@ import {
   createRng,
   GAME_VERSION,
   koStateAt,
-  type ProgressAward,
-  progressAward,
   rollStarter,
   SCOUT_EGG,
   SMALLEST_TRIBE_BONUS,
@@ -30,6 +28,7 @@ import { type ResolvedDen, resolveDenKey } from "./domains";
 import { registerEncounterRoutes } from "./encounters";
 import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
+import { grantXpSafely } from "./progress";
 import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
 import type { GameRepository, TribeCounts } from "./repository";
 import { createSupabaseRepository } from "./supabase-repository";
@@ -401,17 +400,8 @@ export function createApp(deps: AppDeps = {}) {
 
   // XP/TP for play that already succeeded (ADR-0040). Best effort: a failed
   // award is logged and never fails or undoes the action itself.
-  async function awardSafely(
-    repository: GameRepository,
-    userId: string,
-    awards: ProgressAward[],
-  ): Promise<void> {
-    try {
-      await repository.awardProgress(userId, awards);
-    } catch {
-      logger.error("award_progress_failed", { userId });
-    }
-  }
+  const logAwardFailure = (userId: string) => () =>
+    logger.error("award_progress_failed", { userId });
 
   // Scout and guard take `denKey` (ADR-0027): a listed domain or a wild key hashed on
   // the device. `domain` is still accepted as an alias for pre-0027 clients.
@@ -459,7 +449,14 @@ export function createApp(deps: AppDeps = {}) {
     if (result.outcome === "insufficient_energy") {
       return errorResponse(c, 409, "insufficient_energy", "Not enough energy");
     }
-    await awardSafely(repository, userId, [progressAward({ partner: true }, "scout")]);
+    await grantXpSafely(
+      repository,
+      userId,
+      { partner: true },
+      "scout",
+      undefined,
+      logAwardFailure(userId),
+    );
     return c.json({
       domain: result.den.domain,
       biome: result.den.biome,
@@ -535,12 +532,14 @@ export function createApp(deps: AppDeps = {}) {
     if (result.outcome !== "guarded" && result.outcome !== "refreshed") {
       return errorResponse(c, 500, "internal_error", "Internal server error");
     }
-    await awardSafely(repository, userId, [
-      progressAward(
-        { creatureId: result.guard.creatureId },
-        result.outcome === "guarded" ? "guardPosted" : "guardRefreshed",
-      ),
-    ]);
+    await grantXpSafely(
+      repository,
+      userId,
+      result.guard.creatureId,
+      result.outcome === "guarded" ? "guardPosted" : "guardRefreshed",
+      undefined,
+      logAwardFailure(userId),
+    );
     return c.json({
       domain: result.den.domain,
       biome: result.den.biome,

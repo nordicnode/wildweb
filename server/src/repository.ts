@@ -6,6 +6,7 @@ import type {
   CreatureSpeciesId,
   CreatureStatus,
   ProgressAward,
+  ProgressUpdate,
   StatBlock,
   StoredBattleInput,
   TrainingPoints,
@@ -359,8 +360,10 @@ export type TrainCreatureResult =
 export interface ProgressRepository {
   /**
    * Applies XP/TP awards (built with shared `progressAward`) for play the Worker
-   * already applied. Best effort: callers log a failure and carry on.
+   * already applied, and answers each updated creature's progress (awards to
+   * unknown creatures are skipped, so the list can be shorter). Best effort:
+   * callers log a failure and carry on. New sources use `grantXp` (progress.ts).
    */
-  awardProgress(userId: string, awards: readonly ProgressAward[]): Promise<void>;
+  awardProgress(userId: string, awards: readonly ProgressAward[]): Promise<ProgressUpdate[]>;
   trainCreature(input: TrainCreatureInput): Promise<TrainCreatureResult>;
 }

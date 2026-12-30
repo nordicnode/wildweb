@@ -2,7 +2,7 @@ import temperamentsJson from "../../data/temperaments.json";
 import type { RarityTier } from "./encounter";
 import { createRng } from "./rng";
 import { speciesBaseStats7 } from "./species-stats";
-import { STAT7_KEYS, type Stat7Key, type Stats7 } from "./species-stats-rules";
+import { BASE_STAT_RULES, STAT7_KEYS, type Stat7Key, type Stats7 } from "./species-stats-rules";
 
 // Creature depth D2 (ADR-0040): genes, temperaments, training points, levels
 // and the final seven-stat formula. Pure integer maths (a floor at every step,
@@ -318,8 +318,9 @@ function clampInt(value: number, max: number): number {
 /**
  * Builds an award for `source`, using its default XP/TP unless `amount`
  * overrides them, clamped to what award_progress accepts (0-200 XP, 0-3 TP).
- * This is the call for new reward sources (quests, bounties): build the award
- * here, then the Worker applies it with `repository.awardProgress(userId, awards)`.
+ * New reward sources (quests, bounties) normally call the Worker's
+ * `grantXp(repository, userId, creature, source, amount)` (server/src/progress.ts),
+ * which builds the award here and applies it through award_progress.
  */
 export function progressAward(
   target: AwardTarget,
@@ -333,6 +334,16 @@ export function progressAward(
     xp: clampInt(amount?.xp ?? base.xp, XP_AWARDS.maxXp),
     tp: clampInt(amount?.tp ?? base.tp, XP_AWARDS.maxTp),
   };
+}
+
+/** A creature's progress after award_progress applied an award (the RPC's answer). */
+export interface ProgressUpdate {
+  creatureId: string;
+  /** Lifetime XP after the award. */
+  xp: number;
+  tpUnspent: number;
+  /** Level derived from `xp`. */
+  level: number;
 }
 
 export interface XpGrantResult {
@@ -387,6 +398,42 @@ export interface StatProfile {
   temperament: string;
   tp: TrainingPoints;
   level: number;
+  /**
+   * The genome's size gene (ADR-0038, 0-3; founders are 2). Optional: absent
+   * reads as 2, no lean. See `sizeLean`.
+   */
+  size?: number | null;
+}
+
+/** Base points moved from Wits to Vigor per size step above 2 (and back below it). */
+export const SIZE_LEAN_STEP = 3;
+
+/**
+ * The genome's body size leans the species' base spread (ADR-0040): a bigger
+ * creature is sturdier and slower-witted, a smaller one the reverse. Zero-sum
+ * on the base (Vigor +3 / Wits -3 per step from the founder size 2), so size
+ * changes a creature's shape, never its total. Size 0: Vigor -6, Wits +6;
+ * size 3: Vigor +3, Wits -3.
+ */
+export function sizeLean(size: number | null | undefined): number {
+  return isSizeGene(size) ? (size - 2) * SIZE_LEAN_STEP : 0;
+}
+
+function isSizeGene(size: unknown): size is number {
+  return typeof size === "number" && Number.isInteger(size) && size >= 0 && size <= 3;
+}
+
+/** A species' base spread with the size lean applied, each stat kept within 20-120. */
+export function leanedBase(base: Stats7, size: number | null | undefined): Stats7 {
+  const lean = sizeLean(size);
+  if (lean === 0) {
+    return base;
+  }
+  return {
+    ...base,
+    vigor: Math.min(BASE_STAT_RULES.max, Math.max(BASE_STAT_RULES.min, base.vigor + lean)),
+    wits: Math.min(BASE_STAT_RULES.max, Math.max(BASE_STAT_RULES.min, base.wits - lean)),
+  };
 }
 
 function clampLevel(level: number): number {
@@ -405,9 +452,14 @@ function clampGene(g: number): number {
  *   Stamina = 10 + floor((B + 2G + floor(TP/2)) * L / 200)
  *   Other   = floor((floor((2B + 2G + floor(TP/2)) * L / 100) + 5) * T), T = 1.1 / 1.0 / 0.9
  * Temperament is applied as floor(x * 11 / 10) or floor(x * 9 / 10). Every
- * value is clamped under its cap. Returns null for an unknown species.
+ * value is clamped under its cap. B is the species base after the genome's
+ * size lean (`leanedBase`). `computeStats` returns null for an unknown species.
  */
-export function computeStatsFrom(base: Stats7, profile: Omit<StatProfile, "speciesId">): Stats7 {
+export function computeStatsFrom(
+  speciesBase: Stats7,
+  profile: Omit<StatProfile, "speciesId">,
+): Stats7 {
+  const base = leanedBase(speciesBase, profile.size);
   const level = clampLevel(profile.level);
   const temperament = getTemperament(profile.temperament);
   const out = {} as Stats7;
@@ -530,6 +582,8 @@ export interface CreatureProgressFields {
   xp?: number | null;
   tp?: unknown;
   tpUnspent?: number | null;
+  /** The genome's size gene (genome.size), when the caller has the genome. */
+  size?: number | null;
 }
 
 export interface CreatureProgress {
@@ -539,6 +593,8 @@ export interface CreatureProgress {
   tpUnspent: number;
   xp: number;
   level: number;
+  /** The genome's size gene, or null when unknown (no lean). */
+  size: number | null;
 }
 
 /** Genes every stat 8 (the middle "Good" grade): used when a row has none yet. */
@@ -566,5 +622,6 @@ export function readProgress(fields: CreatureProgressFields): CreatureProgress {
     tpUnspent: Math.min(CREATURE_STATS.tpTotal, Math.max(0, unspent)),
     xp,
     level: levelForXp(xp),
+    size: isSizeGene(fields.size) ? fields.size : null,
   };
 }

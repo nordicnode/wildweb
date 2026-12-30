@@ -49,10 +49,22 @@ const TOP_BASE = Object.fromEntries(STAT7_KEYS.map((k) => [k, BASE_STAT_RULES.ma
 const TOP_GENES = Object.fromEntries(STAT7_KEYS.map((k) => [k, 15])) as Record<Stat7Key, number>;
 const TOP_TP = Object.fromEntries(STAT7_KEYS.map((k) => [k, 40])) as Record<Stat7Key, number>;
 
+function genomeSize(genome: unknown): number | null {
+  const size = (genome as { size?: unknown } | null | undefined)?.size;
+  return typeof size === "number" ? size : null;
+}
+
 export function statPanelModel(
-  creature: CreatureProgressFields & { speciesId: string },
+  creature: CreatureProgressFields & {
+    speciesId: string;
+    /** The genome's size gene leans Vigor/Wits (ADR-0040). */
+    genome?: unknown;
+  },
 ): StatPanelModel | null {
-  const progress = readProgress(creature);
+  const progress = readProgress({
+    ...creature,
+    size: creature.size ?? genomeSize(creature.genome),
+  });
   const stats = computeStats({ speciesId: creature.speciesId, ...progress });
   if (!stats) {
     return null;

@@ -6,7 +6,6 @@ import {
   ENCOUNTER,
   encodeGenes,
   isCreatureSpeciesId,
-  progressAward,
   rollCatch,
   rollCaughtStats,
   rollWorldSpawn,
@@ -19,6 +18,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { resolveDenKey } from "./domains";
 import { errorResponse } from "./errors";
+import { grantXpSafely } from "./progress";
 import type { GameRepository } from "./repository";
 import type { PulseSource } from "./world";
 
@@ -137,16 +137,14 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         return errorResponse(c, 409, "insufficient_energy", "Not enough energy");
       default:
         // The partner earns XP for every attempt (ADR-0040); best effort.
-        try {
-          await repository.awardProgress(userId, [
-            progressAward(
-              { partner: true },
-              result.outcome === "caught" ? "catchCaught" : "catchEscaped",
-            ),
-          ]);
-        } catch {
-          console.error(JSON.stringify({ level: "error", event: "award_progress_failed" }));
-        }
+        await grantXpSafely(
+          repository,
+          userId,
+          { partner: true },
+          result.outcome === "caught" ? "catchCaught" : "catchEscaped",
+          undefined,
+          () => console.error(JSON.stringify({ level: "error", event: "award_progress_failed" })),
+        );
         return c.json({
           outcome: result.outcome,
           speciesId: spawn.speciesId,

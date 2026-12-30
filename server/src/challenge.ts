@@ -22,6 +22,7 @@ import type { AppEnv } from "./app";
 import { resolveDenKey } from "./domains";
 import { errorResponse } from "./errors";
 import type { Logger } from "./logging";
+import { awardSafely } from "./progress";
 import type {
   BattleRecord,
   ChallengeAttacker,
@@ -266,14 +267,12 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
       }
       if (applied.outcome === "resolved") {
         // Best effort: a failed award never undoes or fails the battle.
-        try {
-          await repository.awardProgress(
-            userId,
-            battleAwards(prepared.attackers, prepared.defenders, result.winner),
-          );
-        } catch {
-          ctx.logger.error("award_progress_failed", { requestId: c.get("requestId") });
-        }
+        await awardSafely(
+          repository,
+          userId,
+          battleAwards(prepared.attackers, prepared.defenders, result.winner),
+          () => ctx.logger.error("award_progress_failed", { requestId: c.get("requestId") }),
+        );
         return c.json({
           ...battleBody(applied.battle, {
             den: applied.den,
