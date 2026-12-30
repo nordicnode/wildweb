@@ -41,6 +41,7 @@ import {
   type Replay,
   togglePick,
 } from "./battle-replay";
+import { cleanseMessage, siteBlightView } from "./blight";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
 import { creatureArt, creatureDisplayName } from "./creature-art";
 import { badgeFor, loadDenSnapshot } from "./dens";
@@ -996,7 +997,7 @@ function renderEncounter(energy: number): HTMLElement | null {
     busy: state.busy,
   });
   const card = el("div", {
-    className: "encounter-card",
+    className: view.blighted ? "encounter-card is-blighted" : "encounter-card",
     data: { encounter: view.speciesId, rarity: view.rarity, anim: state.catchAnim ?? "idle" },
   });
   card.append(creatureArt(view.look, 2));
@@ -1091,6 +1092,10 @@ function renderSiteCard(energy: number): HTMLElement {
     card.append(el("h2", { text: `${site.domain} · ${biome.name}` }));
   }
   card.append(renderSky(site.biome));
+  const blight = renderBlight(energy);
+  if (blight) {
+    card.append(blight);
+  }
   const scout = state.denKey !== null && state.scout?.domain === state.denKey ? state.scout : null;
   if (scout) {
     const owner = scout.ownerTribe ? TRIBES[scout.ownerTribe].name : "Unclaimed";
@@ -1152,6 +1157,50 @@ function renderSiteCard(energy: number): HTMLElement {
     }
   }
   return card;
+}
+
+// The Blight on this site (ADR-0037): shown from the cached pulse, no request.
+function renderBlight(energy: number): HTMLElement | null {
+  const view = siteBlightView({
+    pulse: state.pulse,
+    denKey: state.denKey,
+    energy,
+    nowMs: Date.now(),
+    busy: state.busy,
+  });
+  if (!view) {
+    return null;
+  }
+  const box = el("div", {
+    className: view.blighted ? "blight-row is-blighted" : "blight-row",
+    data: { blight: view.heart ? "heart" : view.blighted ? "blighted" : "clear" },
+  });
+  box.append(el("p", { text: view.title, className: "blight-title" }));
+  if (view.blighted) {
+    box.append(el("p", { text: view.note, className: "sky-next" }));
+    const heart = view.heart;
+    box.append(
+      actionButton(
+        view.cleanseLabel,
+        { action: heart ? "strike" : "cleanse" },
+        () => cleanseSite(view.cell, heart?.id ?? null),
+        !view.canCleanse,
+      ),
+    );
+  }
+  return box;
+}
+
+function cleanseSite(cell: number, heartId: number | null): void {
+  const denKey = state.denKey;
+  if (!denKey) {
+    return;
+  }
+  void withBusy(async () => {
+    const result = await api.cleanse(heartId === null ? { cell, denKey } : { heart: heartId });
+    applyEnergy(result.energy, result.energyUpdatedAt);
+    state.notice = cleanseMessage(result);
+  });
 }
 
 function renderPicker(energy: number): HTMLElement {

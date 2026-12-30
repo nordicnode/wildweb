@@ -1,4 +1,5 @@
 import {
+  BLIGHT,
   CATCH_CHANCE,
   type CreatureGenome,
   type CreatureSpeciesId,
@@ -73,10 +74,12 @@ export interface EncounterView {
   /** Shown instead of (or beside) the Catch button. */
   note: string | null;
   outcome: AttemptOutcome | null;
+  /** The Blighted variant (ADR-0037): purple-tinted, harder to catch. */
+  blighted: boolean;
 }
 
-function oddsHint(rarity: RarityTier): string {
-  const chance = CATCH_CHANCE[rarity];
+function oddsHint(rarity: RarityTier, blighted: boolean): string {
+  const chance = CATCH_CHANCE[rarity] * (blighted ? BLIGHT.catchChanceFactor : 1);
   if (chance >= 0.7) {
     return "Easy to catch";
   }
@@ -113,6 +116,7 @@ export function encounterView(options: {
     rarity: RarityTier;
     slot: number;
     genome?: CreatureGenome;
+    blighted?: boolean;
   };
   energy: number;
   outcome: AttemptOutcome | null;
@@ -130,10 +134,11 @@ export function encounterView(options: {
   } else if (energy < ENCOUNTER.catchCost) {
     note = "Not enough energy to catch. It refills 1 every 20 minutes.";
   }
+  const blighted = spawn.blighted === true;
   return {
     speciesId: spawn.speciesId,
     slot: spawn.slot,
-    title: `A wild ${name} appeared!`,
+    title: blighted ? `A Blighted ${name} appeared!` : `A wild ${name} appeared!`,
     speciesLine: speciesLine(spawn),
     rarity: spawn.rarity,
     rarityLabel: RARITY_LABEL[spawn.rarity],
@@ -143,11 +148,14 @@ export function encounterView(options: {
     types: creatureTypeChips(
       spawn.genome ? { speciesId: spawn.speciesId, genome: spawn.genome } : spawn,
     ),
-    oddsHint: oddsHint(spawn.rarity),
+    oddsHint: blighted
+      ? `${oddsHint(spawn.rarity, true)} (Blighted)`
+      : oddsHint(spawn.rarity, false),
     catchLabel: `Catch (${ENCOUNTER.catchCost} energy)`,
     canCatch: outcome === null && energy >= ENCOUNTER.catchCost && !options.busy,
     note,
     outcome,
+    blighted,
   };
 }
 

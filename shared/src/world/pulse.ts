@@ -6,6 +6,8 @@
 // the Worker from the stored pulse when a player claims something. Future seeds
 // do not exist yet, so nobody can compute a future hour's weather or spawns.
 
+import { type PulseBlight, parsePulseBlight } from "./blight";
+
 /** Hours of pulses the database keeps (the current one included). */
 export const PULSE_RETENTION_HOURS = 48;
 
@@ -17,6 +19,8 @@ export interface PulseState {
   day: { index: number; seed: string };
   /** Catch attempts and catches in the hour before the tick (feeds later sifters). */
   activity: { attempts: number; catches: number };
+  /** The Blight grid and the week's hearts (L3, ADR-0037). Absent on pulses written before 0011. */
+  blight?: PulseBlight;
 }
 
 export interface WorldPulse {
@@ -72,7 +76,7 @@ export function parsePulse(value: unknown): WorldPulse | null {
   }
   const attempts = isRecord(activity) && isCount(activity.attempts) ? activity.attempts : 0;
   const catches = isRecord(activity) && isCount(activity.catches) ? activity.catches : 0;
-  return {
+  const parsed: WorldPulse = {
     hour: value.hour,
     seed: value.seed,
     state: {
@@ -82,4 +86,9 @@ export function parsePulse(value: unknown): WorldPulse | null {
       activity: { attempts, catches },
     },
   };
+  const blight = parsePulseBlight(state.blight);
+  if (blight) {
+    parsed.state.blight = blight;
+  }
+  return parsed;
 }

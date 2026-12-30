@@ -14,7 +14,7 @@
           <button type="button" role="tab" data-tab="creatures" aria-selected="false">Creatures</button>
           <button type="button" role="tab" data-tab="dex" aria-selected="false">Dex</button>
           <button type="button" role="tab" data-tab="clan" aria-selected="false">Clan</button>
-          <button type="button" role="tab" data-tab="missions" aria-selected="false">Missions</button>
+          <button type="button" role="tab" data-tab="blight" aria-selected="false">Blight</button>
         </div>
       </header>
       <main class="hub-main">
@@ -48,9 +48,17 @@
           <h2>Clan</h2>
           <p>Your clan hall, members and vault. Coming soon.</p>
         </section>
-        <section class="hub-panel placeholder" role="tabpanel" data-panel="missions" hidden>
-          <h2>Missions</h2>
-          <p>This week's world mission and your clan missions. Coming soon.</p>
+        <section class="hub-panel blight-panel" role="tabpanel" data-panel="blight" hidden>
+          <h2>The Blight</h2>
+          <p data-blight-coverage>The Blight's reach arrives with the World Pulse.</p>
+          <p class="blight-help">
+            Cleanse Blighted sites from the side panel (2 energy, 3 cleanses clear a spot at the
+            next pulse). Each week 1-3 Blight Hearts take root; strike them from here. When a Heart
+            breaks, everyone who struck it gets an egg and a full energy bar.
+          </p>
+          <p data-blight-me></p>
+          <p class="blight-message" data-blight-message role="status"></p>
+          <ul class="heart-list" data-heart-list></ul>
         </section>
       </main>
     </div>

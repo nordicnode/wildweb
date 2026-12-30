@@ -1,4 +1,4 @@
-import { ENCOUNTER, ENERGY, TEND } from "@wildweb/shared";
+import { BLIGHT, ENCOUNTER, ENERGY, TEND } from "@wildweb/shared";
 import { ApiError, NETWORK_ERROR_STATUS } from "./api";
 import { AuthError } from "./auth";
 
@@ -47,6 +47,13 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   world_unavailable:
     "The world is waking up for this hour. Wild creatures appear as soon as the World Pulse arrives.",
   turnstile_unavailable: "The human check is unavailable right now. Try again soon.",
+  not_blighted: "The Blight has already left this spot. Nothing was spent.",
+  wrong_biome: "Cleanse this land from a site of its own biome.",
+  heart_cell: "A Blight Heart holds this spot. Strike the Heart instead.",
+  heart_gone: "That Blight Heart is already broken. Nothing was spent.",
+  cell_cleansing: "This spot is fully cleansed. The Blight lifts here at the next pulse.",
+  cleanse_cap: `You've cleansed ${BLIGHT.dailyCleanseCap} times today. More tomorrow (UTC).`,
+  cleanse_throttled: "Catch your breath. You can cleanse again in a few seconds.",
 };
 
 function waitText(seconds: number | null): string {

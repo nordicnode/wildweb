@@ -1,20 +1,33 @@
 import "./hub.css";
 import {
   type BiomeId,
+  BLIGHT,
+  cellBiome,
   phasesAt,
+  pulseBlightGrid,
   TRIBE_IDS,
   TRIBES,
   type WorldPulse,
   worldHour,
 } from "@wildweb/shared";
-import { createApiClient } from "../api";
+import { type BlightStatusResponse, createApiClient } from "../api";
 import { BIOME_ART, pixelArt, TRIBE_ART } from "../art";
+import { chromeLaunchWebAuthFlow, createAuthManager } from "../auth";
+import {
+  blightFogCells,
+  cleanseMessage,
+  contributionLine,
+  coverageLine,
+  heartMarkers,
+  heartRows,
+} from "../blight";
 import { readExtensionConfig } from "../config";
 import { creatureArt, creatureDisplayName } from "../creature-art";
 import { DEN_SNAPSHOT_KEY, loadDenSnapshot, readStoredSnapshot } from "../dens";
+import { friendlyError } from "../error-copy";
 import { FOG_KEY, readFog } from "../fog";
 import { ROSTER_KEY, readRoster } from "../roster";
-import { createChromeKeyValueStore } from "../session";
+import { createAuthStore, createChromeKeyValueStore } from "../session";
 import { creatureTypeChips, renderTypeChips } from "../type-chips";
 import {
   continentSkies,
@@ -33,7 +46,7 @@ import { denMarkers, exploredPercent } from "./model";
 // API is configured it may refresh the public den snapshot, which carries no
 // browsing data (ADR-0021).
 
-const TABS = ["map", "creatures", "dex", "clan", "missions"] as const;
+const TABS = ["map", "creatures", "dex", "clan", "blight"] as const;
 type Tab = (typeof TABS)[number];
 
 const store = createChromeKeyValueStore(chrome.storage.local);
@@ -47,7 +60,14 @@ function query<T extends HTMLElement>(selector: string): T {
   return node;
 }
 
+let activeTab: Tab = "map";
+let lastPulse: WorldPulse | null = null;
+
 function selectTab(tab: Tab): void {
+  activeTab = tab;
+  if (tab === "blight") {
+    void renderBlightPanel();
+  }
   for (const name of TABS) {
     query(`[data-tab='${name}']`).setAttribute("aria-selected", String(name === tab));
     query(`[data-panel='${name}']`).hidden = name !== tab;
@@ -193,6 +213,15 @@ async function startMap(): Promise<void> {
       })),
     );
     skyHour = pulse ? pulse.hour : -1;
+    // The Blight from the same pulse: fog over Blighted cells, hearts with HP bars.
+    map.setBlight(
+      blightFogCells(pulseBlightGrid(pulse)),
+      heartMarkers(pulse?.state.blight?.hearts ?? []),
+    );
+    lastPulse = pulse;
+    if (activeTab === "blight") {
+      void renderBlightPanel();
+    }
     host.dataset.skyPhases = Object.values(phasesAt(Date.now())).join(",");
   };
 
@@ -231,6 +260,128 @@ async function startMap(): Promise<void> {
   query("[data-zoom='in']").addEventListener("click", () => map.zoomBy(1.6));
   query("[data-zoom='out']").addEventListener("click", () => map.zoomBy(1 / 1.6));
   query("[data-zoom='reset']").addEventListener("click", () => map.reset());
+}
+
+// Blight tab (ADR-0037): this week's hearts with live HP and the player's part
+// from GET /blight when signed in; otherwise the hearts as of the cached pulse.
+const authStore = createAuthStore(
+  createChromeKeyValueStore(chrome.storage.session),
+  createChromeKeyValueStore(chrome.storage.local),
+);
+const auth = createAuthManager({
+  config: { supabaseUrl: config.supabaseUrl, supabaseAnonKey: config.supabaseAnonKey },
+  store: authStore,
+  redirectUrl: chrome.identity.getRedirectURL("oauth"),
+  launchWebAuthFlow: chromeLaunchWebAuthFlow,
+});
+const signedInApi = createApiClient({ apiUrl: config.apiUrl, auth });
+let striking = false;
+
+function statusFromPulse(pulse: WorldPulse | null): BlightStatusResponse | null {
+  const blight = pulse?.state.blight;
+  if (!blight) {
+    return null;
+  }
+  return {
+    week: blight.week,
+    hearts: blight.hearts.map((h) => ({
+      ...h,
+      biome: cellBiome(h.cell) as BiomeId,
+      defeatedAt: null,
+      contributors: 0,
+      myDamage: 0,
+      rewarded: false,
+    })),
+    me: { cleanses: 0, cellPoints: 0, heartDamage: 0, today: 0 },
+    coverage: null,
+    rules: {
+      cost: BLIGHT.cleanseCost,
+      cellClearPoints: BLIGHT.cellClearPoints,
+      heartDamage: BLIGHT.heartDamage,
+      dailyCap: BLIGHT.dailyCleanseCap,
+    },
+  };
+}
+
+async function renderBlightPanel(message: string | null = null): Promise<void> {
+  const coverage = query("[data-blight-coverage]");
+  const me = query("[data-blight-me]");
+  const list = query("[data-heart-list]");
+  const note = query("[data-blight-message]");
+  if (message !== null) {
+    note.textContent = message;
+  }
+  let status: BlightStatusResponse | null = null;
+  let signedIn = false;
+  if (config.apiUrl && (await auth.hasSession().catch(() => false))) {
+    try {
+      status = await signedInApi.getBlight();
+      signedIn = true;
+    } catch {
+      status = null;
+    }
+  }
+  status ??= statusFromPulse(lastPulse);
+  if (!status) {
+    coverage.textContent = "The Blight's reach arrives with the World Pulse.";
+    list.replaceChildren();
+    return;
+  }
+  const cells = status.coverage?.cells ?? lastPulse?.state.blight?.cells ?? null;
+  coverage.textContent = cells === null ? "" : coverageLine(cells);
+  me.textContent = signedIn
+    ? contributionLine(status.me)
+    : "Sign in from the side panel to strike the Hearts and track your part.";
+  list.dataset.hearts = String(status.hearts.length);
+  list.replaceChildren(
+    ...heartRows(status).map((row) => {
+      const item = document.createElement("li");
+      item.className = row.broken ? "heart-card is-broken" : "heart-card";
+      item.dataset.heart = String(row.id);
+      const title = document.createElement("h3");
+      title.textContent = row.title;
+      const bar = document.createElement("div");
+      bar.className = "hp-bar";
+      bar.setAttribute("role", "progressbar");
+      bar.setAttribute("aria-valuemin", "0");
+      bar.setAttribute("aria-valuemax", String(row.maxHp));
+      bar.setAttribute("aria-valuenow", String(row.hp));
+      const fill = document.createElement("span");
+      fill.style.width = `${Math.round(row.hpShare * 100)}%`;
+      bar.append(fill);
+      const hp = document.createElement("p");
+      const helpers = signedIn ? ` · ${row.contributors} striking` : "";
+      hp.textContent = row.broken ? "Broken" : `${row.hp} / ${row.maxHp} HP${helpers}`;
+      const mine = document.createElement("p");
+      mine.textContent = signedIn ? row.mine : "";
+      item.append(title, bar, hp, mine);
+      if (signedIn && !row.broken) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.action = "strike";
+        button.textContent = `Strike (${BLIGHT.cleanseCost} energy)`;
+        button.disabled = striking;
+        button.addEventListener("click", () => void strikeHeart(row.id));
+        item.append(button);
+      }
+      return item;
+    }),
+  );
+}
+
+async function strikeHeart(id: number): Promise<void> {
+  if (striking) {
+    return;
+  }
+  striking = true;
+  let message: string;
+  try {
+    message = cleanseMessage(await signedInApi.cleanse({ heart: id }));
+  } catch (error) {
+    message = friendlyError(error).text;
+  }
+  striking = false;
+  await renderBlightPanel(message);
 }
 
 // Creatures tab: the roster the side panel cached on this device (ADR-0033).

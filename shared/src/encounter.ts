@@ -93,6 +93,8 @@ export interface Spawn {
   rarity: RarityTier;
   /** The UTC slot index the spawn belongs to (`encounterSlot`). */
   slot: number;
+  /** A Blighted variant: the den's cell is Blighted this hour (ADR-0037). Catch odds are lower. */
+  blighted?: boolean;
 }
 
 /**
@@ -217,8 +219,9 @@ export function catchSeed(
   return `catch:v1:${gameSeed}:${playerId}:${denKey}:${slot}`;
 }
 
-export function rollCatch(seed: string, rarity: RarityTier): boolean {
-  return createRng(`${seed}:roll`).nextFloat() < CATCH_CHANCE[rarity];
+/** `chanceFactor` scales the tier's chance (a Blighted spawn uses `BLIGHT.catchChanceFactor`). */
+export function rollCatch(seed: string, rarity: RarityTier, chanceFactor = 1): boolean {
+  return createRng(`${seed}:roll`).nextFloat() < CATCH_CHANCE[rarity] * chanceFactor;
 }
 
 /** Base stats of the species ±1 each, like a starter (ADR-0017). */

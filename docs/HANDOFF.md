@@ -21,18 +21,17 @@ A browser-extension MMO (Chrome, Edge, Firefox; MV3). Every website is a place i
   - `contributor-brief.md`: how parallel contributors work (own clone, one PR each, ADR per PR, all checks green, coordinator merges).
 
 ## Status (2026-12-30)
-Merged to main: sign-in, tribes, starter hatch; on-device site classifier and tab badge; dens on any site (hashed keys); scout/guard; pixel-art set; Hub page with PixiJS world map and fog of war; wild encounters, catching and dex; challenge battles with KO and den flips; rate limiting in Postgres; release kit (packaging for Edge, Chrome testers, Firefox); Firefox support; World Pulse, biome clock and weather (ADR-0034, migration 0009); procedural creatures from 50 bases (ADR-0033); D1 types (ADR-0035); alpha polish (ADR-0036, migration 0010).
+Merged to main: sign-in, tribes, starter hatch; on-device site classifier and tab badge; dens on any site (hashed keys); scout/guard; pixel-art set; Hub page with PixiJS world map and fog of war; wild encounters, catching and dex; challenge battles with KO and den flips; rate limiting in Postgres; release kit (packaging for Edge, Chrome testers, Firefox); Firefox support; World Pulse, biome clock and weather (ADR-0034, migration 0009); procedural creatures from 50 bases (ADR-0033); D1 types (ADR-0035); alpha polish (ADR-0036, migration 0010); live genomes and the RNG seed mixer (ADR-0038, migration 0012).
 
-In progress when this was written (check open PRs):
-- Blight (migration 0011).
-- Live genomes (ADR-0038, migration 0012): wild spawns carry a genome grown from the World Pulse, den and slot, the server recomputes and stores it on catch (`creatures.genome`), the dex covers all 50 base species, and `createRng` gets a proper seed mixer (battle v1 keeps the legacy RNG). Breeding endpoint is a documented hook, not built.
+In review (check open PRs):
+- Living world L3, the Blight and Cleanse (ADR-0037, migration 0011): hourly spreading Blight grid in the pulse, weekly Blight Hearts with shared HP and rewards, `POST /cleanse`, `GET /blight`, side-panel Cleanse, Hub Blight fog and Blight tab.
 
-Numbering: check `docs/DECISIONS.md` and `supabase/migrations/` before taking a number; after the PRs above, the next free ADR is 0039 and the next free migration 0013.
+Numbering: check `docs/DECISIONS.md` and `supabase/migrations/` before taking a number; the next free ADR is 0039 and the next free migration 0013.
 
 ## Next steps, in order
 1. Finish and merge the in-progress PRs above.
 2. Deploy the closed alpha per `docs/DEPLOY.md` (Mikey creates the free Supabase, Cloudflare and Edge/AMO accounts; never submit to a store without asking him).
-3. Living world L2-L5, creature depth D2-D11, then titans T1-T5 and clans (M5).
+3. Living world L4-L5 (and L3 follow-ups in ADR-0037), creature depth D2-D11, then titans T1-T5 and clans (M5).
 4. Not yet verified in a real Firefox; run the Firefox smoke test in DEPLOY.md.
 
 ## Working conventions
