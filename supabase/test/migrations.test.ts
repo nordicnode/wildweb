@@ -27,16 +27,15 @@ describe("migrations", () => {
     expect(hasDens.rows[0]).toEqual({ rel: null });
   });
 
-  it("seeds three tribes", async () => {
+  it("seeds three tribes matching the canonical shared TRIBES", async () => {
     const tribes = await db.query<{ id: string; name: string; colour: string }>(
       "select id, name, colour from public.tribes order by id",
     );
-    expect(tribes.rows).toHaveLength(3);
-    for (const tribe of tribes.rows) {
-      expect(tribe.id.length).toBeGreaterThan(0);
-      expect(tribe.name.length).toBeGreaterThan(0);
-      expect(tribe.colour).toMatch(/^#[0-9a-fA-F]{6}$/);
-    }
+    expect(tribes.rows).toEqual([
+      { id: "emberclaw", name: "Emberclaw", colour: "#e0552b" },
+      { id: "mossborn", name: "Mossborn", colour: "#3fa35c" },
+      { id: "tidewalkers", name: "Tidewalkers", colour: "#2f8fd8" },
+    ]);
   });
 
   it("enables RLS on every table", async () => {
@@ -75,12 +74,12 @@ describe("migrations", () => {
   it("rejects changing tribe_id once it is set", async () => {
     await createProfile(db, USER_A);
     await db.query(
-      "update public.profiles set tribe_id = 'ember', tribe_picked_at = now() where id = $1",
+      "update public.profiles set tribe_id = 'emberclaw', tribe_picked_at = now() where id = $1",
       [USER_A],
     );
 
     await expect(
-      db.query("update public.profiles set tribe_id = 'tide' where id = $1", [USER_A]),
+      db.query("update public.profiles set tribe_id = 'tidewalkers' where id = $1", [USER_A]),
     ).rejects.toThrow(/tribe_id cannot be changed once set/i);
     await expect(
       db.query("update public.profiles set tribe_id = null where id = $1", [USER_A]),
@@ -90,7 +89,7 @@ describe("migrations", () => {
       "select tribe_id from public.profiles where id = $1",
       [USER_A],
     );
-    expect(row.rows[0]?.tribe_id).toBe("ember");
+    expect(row.rows[0]?.tribe_id).toBe("emberclaw");
 
     // Updating unrelated fields on a profile with a tribe stays allowed.
     await db.query("update public.profiles set display_name = 'Renamed' where id = $1", [USER_A]);
@@ -98,9 +97,9 @@ describe("migrations", () => {
 
   it("allows picking a tribe only once from null", async () => {
     await createProfile(db, USER_A);
-    await db.query("update public.profiles set tribe_id = 'moss' where id = $1", [USER_A]);
+    await db.query("update public.profiles set tribe_id = 'mossborn' where id = $1", [USER_A]);
     await expect(
-      db.query("update public.profiles set tribe_id = 'moss2' where id = $1", [USER_A]),
+      db.query("update public.profiles set tribe_id = 'emberclaw' where id = $1", [USER_A]),
     ).rejects.toThrow();
   });
 

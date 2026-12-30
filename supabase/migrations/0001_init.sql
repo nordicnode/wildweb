@@ -9,9 +9,9 @@ create table public.tribes (
 );
 
 insert into public.tribes (id, name, colour) values
-  ('ember', 'Ember', '#c2410c'),
-  ('tide', 'Tide', '#0369a1'),
-  ('moss', 'Moss', '#3f6212');
+  ('mossborn', 'Mossborn', '#3fa35c'),
+  ('emberclaw', 'Emberclaw', '#e0552b'),
+  ('tidewalkers', 'Tidewalkers', '#2f8fd8');
 
 create table public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
