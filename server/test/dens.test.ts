@@ -2,7 +2,7 @@ import { createRng, DEN_DECAY_MS, SCOUT_EGG, type SpeciesId, type TribeId } from
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import type { CreatureRecord } from "../src/repository";
-import { MemoryGameRepository, MemoryKv, TEST_EXTENSION_ORIGIN } from "./helpers";
+import { MemoryGameRepository, TEST_EXTENSION_ORIGIN } from "./helpers";
 
 const DAY = Date.UTC(2027, 0, 1);
 const HOUR = 60 * 60 * 1000;
@@ -52,7 +52,6 @@ function setup(options: { rateLimited?: boolean } = {}) {
   });
   const env = {
     EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN,
-    RATE_LIMIT_KV: new MemoryKv() as unknown as KVNamespace,
   };
 
   async function seedPlayer(userId: string, tribe: TribeId = "mossborn"): Promise<CreatureRecord> {

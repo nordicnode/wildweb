@@ -17,9 +17,10 @@ import { configuredExtensionId, configuredExtensionOrigin, type ServerEnv } from
 import { biomeForDomain, normalizeDomain } from "./domains";
 import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
-import { createKvRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
+import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
 import type { GameRepository, TribeCounts } from "./repository";
 import { createSupabaseRepository } from "./supabase-repository";
+import { createSupabaseRpc, hasSupabaseConfig } from "./supabase-rpc";
 import { createTurnstileVerifier, type TurnstileVerifier } from "./turnstile";
 import {
   isAllowedTurnstileRedirect,
@@ -110,17 +111,29 @@ export function createApp(deps: AppDeps = {}) {
     return verifier;
   };
 
+  // One limiter per Supabase project per isolate, so its bounded fallback
+  // budget (used only while the database counter fails) persists across
+  // requests instead of resetting on each one.
+  const limiterCache = new Map<string, RateLimiter>();
+
   const resolveRateLimiter = (env: ServerEnv): RateLimiter | null => {
     if (deps.rateLimiter) {
       return deps.rateLimiter;
     }
-    if (!env.RATE_LIMIT_KV) {
+    if (!hasSupabaseConfig(env)) {
       return null;
     }
-    return createKvRateLimiter(env.RATE_LIMIT_KV, {
-      limit: deps.rateLimit ?? DEFAULT_RATE_LIMIT,
-      now,
-    });
+    const key = env.SUPABASE_URL.trim();
+    let limiter = limiterCache.get(key);
+    if (!limiter) {
+      limiter = createSupabaseRateLimiter(createSupabaseRpc(env), {
+        limit: deps.rateLimit ?? DEFAULT_RATE_LIMIT,
+        now,
+        logger,
+      });
+      limiterCache.set(key, limiter);
+    }
+    return limiter;
   };
 
   const resolveRepository = (env: ServerEnv): GameRepository | null => {

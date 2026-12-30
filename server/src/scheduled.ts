@@ -1,5 +1,7 @@
 import type { Logger } from "./logging";
+import { RATE_LIMIT_RETENTION_MS } from "./rate-limit";
 import type { GameRepository } from "./repository";
+import type { SupabaseRpc } from "./supabase-rpc";
 
 export const CRON_SCHEDULES = {
   energy: "*/20 * * * *",
@@ -46,4 +48,57 @@ export async function runDecayTick(
     densUpdated: result.densUpdated,
     densCleared: result.densCleared,
   });
+}
+
+/** Hourly: delete rate-limit windows older than the retention period so the
+ * counter table stays a few thousand rows at most (ADR-0025). */
+export async function runRateLimitCleanup(
+  rpc: SupabaseRpc,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const before = new Date(nowMs - RATE_LIMIT_RETENTION_MS).toISOString();
+  const deleted = await rpc<number>("rate_limit_cleanup", { p_before: before });
+  logger.info("rate_limit_cleanup", { deleted: Number(deleted) || 0 });
+}
+
+/** Daily: one real write so the free Supabase project never pauses for
+ * inactivity, independent of whether any player or other cron touched it
+ * (ADR-0025). */
+export async function runKeepAlive(rpc: SupabaseRpc, logger: Logger): Promise<void> {
+  const beatAt = await rpc<string>("keep_alive", { p_source: "worker-cron" });
+  logger.info("supabase_keep_alive", { beatAt: String(beatAt) });
+}
+
+export interface ScheduledDeps {
+  repository: Pick<GameRepository, "decayDens">;
+  rpc: SupabaseRpc;
+}
+
+/** Runs the database work for a cron task. Each step is isolated so one
+ * failing step (logged) does not skip the others. */
+export async function runScheduledTask(
+  task: CronTask | null,
+  deps: ScheduledDeps,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const steps: Array<[string, () => Promise<void>]> = [];
+  if (task === "decay") {
+    steps.push(["den_decay", () => runDecayTick(deps.repository, nowMs, logger)]);
+    steps.push(["rate_limit_cleanup", () => runRateLimitCleanup(deps.rpc, nowMs, logger)]);
+  }
+  if (task === "season") {
+    steps.push(["supabase_keep_alive", () => runKeepAlive(deps.rpc, logger)]);
+  }
+  for (const [step, run] of steps) {
+    try {
+      await run();
+    } catch (error) {
+      logger.error("cron_step_failed", {
+        step,
+        name: error instanceof Error ? error.name : "UnknownError",
+      });
+    }
+  }
 }

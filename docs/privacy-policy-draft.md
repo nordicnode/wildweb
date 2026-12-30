@@ -24,7 +24,7 @@ When you sign in (Supabase Auth with Google or GitHub), Supabase Auth stores you
 
 - **Profile**: display name, chosen tribe, when the tribe was picked, when your starter creature hatched, your energy count and the timestamp it was last updated.
 - **Creatures**: species, stats (Vigor, Bite, Guard, Wits), care level and care date, status (home, posted, KO), KO recovery time, creation time.
-- **Rate limiting**: a counter keyed by your account id in Workers KV with a short expiry (about one minute), used only to throttle actions.
+- **Rate limiting**: a per-minute action counter keyed by your account id in Supabase Postgres, used only to throttle actions and deleted after about an hour.
 
 No browsing data — no visited URLs, no page content, no history — is stored in these tables.
 
@@ -67,7 +67,7 @@ All game logic ships in the extension bundle. Remote data is limited to JSON con
 ## Who receives data
 
 - **Supabase** hosts authentication (including Google and GitHub OAuth sign-in) and the Postgres database.
-- **Cloudflare Workers** hosts our API and the rate-limit KV store; **Cloudflare Turnstile** serves the human-verification challenge at signup.
+- **Cloudflare Workers** hosts our API; **Cloudflare Turnstile** serves the human-verification challenge at signup.
 - **No analytics, advertising or tracking services.** We do not sell or share data with third parties.
 
 ## Retention and deletion

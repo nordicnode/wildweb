@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { createHs256Verifier, createJwksVerifier } from "../src/auth";
-import {
-  base64UrlEncodeText,
-  MemoryGameRepository,
-  MemoryKv,
-  TEST_EXTENSION_ORIGIN,
-} from "./helpers";
+import { base64UrlEncodeText, MemoryGameRepository, TEST_EXTENSION_ORIGIN } from "./helpers";
 
 function stubApp() {
   const tokens = new Map([
@@ -26,7 +21,6 @@ function stubApp() {
 
 const env = {
   EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN,
-  RATE_LIMIT_KV: new MemoryKv() as unknown as KVNamespace,
 };
 
 describe("auth middleware", () => {

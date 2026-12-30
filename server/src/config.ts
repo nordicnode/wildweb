@@ -6,7 +6,6 @@ export interface ServerEnv {
   TURNSTILE_SECRET_KEY?: string;
   TURNSTILE_SITE_KEY?: string;
   GAME_SEED?: string;
-  RATE_LIMIT_KV?: KVNamespace;
 }
 
 export const EXTENSION_ORIGIN_PREFIX = "chrome-extension://";

@@ -10,7 +10,6 @@ import {
   TRIBES,
   type TribeId,
 } from "@wildweb/shared";
-import type { RateLimitStore } from "../src/rate-limit";
 import type {
   CreatureRecord,
   DecayResult,
@@ -29,18 +28,6 @@ import type {
 } from "../src/repository";
 
 export const TEST_EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
-
-export class MemoryKv implements RateLimitStore {
-  readonly entries = new Map<string, string>();
-
-  async get(key: string, _type: "text"): Promise<string | null> {
-    return this.entries.get(key) ?? null;
-  }
-
-  async put(key: string, value: string, _options?: { expirationTtl: number }): Promise<void> {
-    this.entries.set(key, value);
-  }
-}
 
 export class MemoryGameRepository implements GameRepository {
   readonly profiles = new Map<string, ProfileRecord>();

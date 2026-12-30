@@ -2,12 +2,7 @@ import { createRng, SMALLEST_TRIBE_BONUS, SPECIES, SPECIES_IDS } from "@wildweb/
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { createCaptureLogger } from "../src/logging";
-import {
-  base64UrlEncodeText,
-  MemoryGameRepository,
-  MemoryKv,
-  TEST_EXTENSION_ORIGIN,
-} from "./helpers";
+import { base64UrlEncodeText, MemoryGameRepository, TEST_EXTENSION_ORIGIN } from "./helpers";
 
 const NOW = 1_800_000_000_000;
 const GAME_SEED = "test-game-seed";
@@ -46,7 +41,6 @@ function setup(
   });
   const env = {
     EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN,
-    RATE_LIMIT_KV: new MemoryKv() as unknown as KVNamespace,
   };
   return { app, env, repository };
 }

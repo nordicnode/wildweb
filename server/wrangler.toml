@@ -7,13 +7,11 @@ compatibility_date = "2026-12-01"
 # Left unset here so no fake extension id ships; unset means no cross-origin request is allowed.
 # EXTENSION_ORIGIN = ""
 
-# Per-account fixed-window rate limiting (ADR-0014). Create the namespace with
-# `wrangler kv namespace create RATE_LIMIT_KV` and paste its id here.
-[[kv_namespaces]]
-binding = "RATE_LIMIT_KV"
-id = "00000000000000000000000000000000"
+# No KV namespace: per-account rate limiting is a Postgres counter reached
+# with the Supabase secrets below (ADR-0025, supersedes the KV store of ADR-0014).
 
-# Stubs implemented by the scheduled handler (see src/scheduled.ts).
+# Scheduled handler (see src/scheduled.ts): hourly den decay + rate-limit
+# window cleanup, daily Supabase keep-alive; the other ticks are stubs.
 [triggers]
 crons = [
   "*/20 * * * *",
@@ -25,7 +23,7 @@ crons = [
 # Set these as Worker secrets with `wrangler secret put <NAME>`; never commit values.
 # SUPABASE_URL                 — Supabase project URL (also used for JWKS verification)
 # SUPABASE_JWT_SECRET          — legacy HS256 JWT secret (optional; JWKS is used otherwise)
-# SUPABASE_SERVICE_ROLE_KEY    — service-role key for PostgREST reads and player RPC writes
+# SUPABASE_SERVICE_ROLE_KEY    — service-role key for PostgREST reads, player RPC writes and the rate-limit counter
 # TURNSTILE_SECRET_KEY         — Cloudflare Turnstile siteverify secret
 # TURNSTILE_SITE_KEY           — site key for the GET /turnstile bridge page (wins over the ?sitekey query)
 # EXTENSION_ORIGIN (var)       — chrome-extension://<id>; also pins the Turnstile redirect to <id>.chromiumapp.org
