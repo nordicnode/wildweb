@@ -16,6 +16,7 @@ export * from "./den-key";
 export * from "./domains";
 export * from "./encounter";
 export * from "./energy";
+export * from "./quests";
 export * from "./rng";
 export * from "./species";
 export * from "./starter";

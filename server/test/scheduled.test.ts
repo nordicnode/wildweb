@@ -143,6 +143,10 @@ describe("scheduled database maintenance", () => {
         name: "battle_cleanup",
         body: { p_before: new Date(NOW - CHALLENGE.battleRetentionMs).toISOString() },
       },
+      {
+        name: "quest_cleanup",
+        body: { p_before_day: Math.floor(NOW / 86_400_000) - 14 },
+      },
     ]);
     expect(ENCOUNTER_ATTEMPT_RETENTION_MS).toBe(48 * 60 * 60 * 1000);
     expect(records.find((r) => r.event === "rate_limit_cleanup")?.fields.deleted).toBe(7);
@@ -194,6 +198,7 @@ describe("scheduled database maintenance", () => {
       "rate_limit_cleanup",
       "encounter_attempts_cleanup",
       "battle_cleanup",
+      "quest_cleanup",
     ]);
     expect(records.find((r) => r.event === "cron_step_failed")).toMatchObject({
       level: "error",

@@ -4,17 +4,22 @@ import {
   catchSeed,
   claimableSlot,
   ENCOUNTER,
+  genomeTypes,
   isCreatureSpeciesId,
+  isWildDenKey,
+  phaseAtHour,
   rollCatch,
   rollCaughtStats,
   rollWorldSpawn,
   slotStartMs,
   validateGenome,
+  weatherAt,
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { resolveDenKey } from "./domains";
 import { errorResponse } from "./errors";
+import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
 import type { PulseSource } from "./world";
 
@@ -124,6 +129,20 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
       case "insufficient_energy":
         return errorResponse(c, 409, "insufficient_energy", "Not enough energy");
       default:
+        // Quest counters (ADR-0041): the spawn the Worker itself recomputed, after
+        // the database accepted the attempt.
+        await noteQuest(repository, userId, nowMs, {
+          kind: "catch",
+          caught: result.outcome === "caught",
+          biome: den.biome,
+          wilds: isWildDenKey(den.key),
+          phase: phaseAtHour(den.biome, slot),
+          weather: weatherAt(pulse, den.biome).id,
+          types: genomeTypes(spawn.genome) ?? [],
+          rarity: spawn.rarity,
+          shiny: spawn.genome.shiny === true,
+          blighted: spawn.blighted === true,
+        });
         return c.json({
           outcome: result.outcome,
           speciesId: spawn.speciesId,

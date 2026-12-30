@@ -4,6 +4,8 @@ import {
   type CreatureSpeciesId,
   type CreatureStatus,
   HOUR_MS,
+  type QuestPeriod,
+  type QuestStreak,
   isCreatureGenome,
   parsePulse,
   type StatBlock,
@@ -37,6 +39,7 @@ import type {
   TribeCounts,
 } from "./repository";
 import { supabaseServiceHeaders } from "./supabase-rpc";
+import type { ClaimQuestResult, QuestStateRecord, RerollQuestResult } from "./quests";
 import type { TendCreatureResult } from "./tend";
 
 interface DbProfile {
@@ -49,6 +52,7 @@ interface DbProfile {
   hatched_at: string | null;
   created_at: string;
   smallest_tribe_bonus: boolean;
+  shells?: number;
 }
 
 interface DbCreature {
@@ -235,7 +239,51 @@ function mapProfile(row: DbProfile): ProfileRecord {
     hatchedAt: row.hatched_at,
     createdAt: row.created_at,
     smallestTribeBonus: row.smallest_tribe_bonus,
+    ...(row.shells !== undefined ? { shells: Number(row.shells) } : {}),
   };
+}
+
+interface DbQuestReward {
+  shells?: number;
+  energy?: number;
+  egg_species?: string | null;
+}
+
+interface DbStreak {
+  current: number;
+  best: number;
+  last_day: number | null;
+}
+
+function mapQuestReward(row: DbQuestReward | null | undefined) {
+  return {
+    shells: Number(row?.shells ?? 0),
+    energy: Number(row?.energy ?? 0),
+    eggSpecies: row?.egg_species ?? null,
+  };
+}
+
+function mapStreak(row: DbStreak | null | undefined): QuestStreak | null {
+  return row
+    ? {
+        current: Number(row.current),
+        best: Number(row.best),
+        lastDay: row.last_day === null ? null : Number(row.last_day),
+      }
+    : null;
+}
+
+function mapCounters(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (typeof value === "object" && value !== null) {
+    for (const [tag, count] of Object.entries(value as Record<string, unknown>)) {
+      const n = Number(count);
+      if (Number.isFinite(n)) {
+        out[tag] = n;
+      }
+    }
+  }
+  return out;
 }
 
 function mapCreature(row: DbCreature): CreatureRecord {
@@ -713,6 +761,134 @@ export function createSupabaseRepository(
           today: Number(result.me?.today ?? 0),
         },
       };
+    },
+
+    async noteQuestActivity(userId, day, tags, now): Promise<void> {
+      await rpc<unknown>("quest_note", {
+        p_user_id: userId,
+        p_day: day,
+        p_tags: tags,
+        p_now: iso(now),
+      });
+    },
+
+    async questState(input): Promise<QuestStateRecord | null> {
+      const result = await rpc<{
+        outcome: string;
+        week_seed?: string | null;
+        shells?: number;
+        reroll_slot?: number | null;
+        day_counters?: unknown;
+        week_counters?: unknown;
+        active_today?: boolean;
+        claims?: Array<{
+          period_kind: QuestPeriod;
+          period: number;
+          slot: number;
+          template_id: string;
+          reward: DbQuestReward;
+          claimed_at: string;
+        }>;
+        streak?: DbStreak | null;
+      }>("quest_state", {
+        p_user_id: input.userId,
+        p_day: input.day,
+        p_week: input.week,
+        p_week_start_day: input.weekStartDay,
+        p_week_seed: input.weekSeed,
+        p_now: iso(input.now),
+      });
+      if (result.outcome !== "ok") {
+        return null;
+      }
+      return {
+        weekSeed: result.week_seed ?? null,
+        shells: Number(result.shells ?? 0),
+        rerollSlot:
+          result.reroll_slot === null || result.reroll_slot === undefined
+            ? null
+            : Number(result.reroll_slot),
+        dayCounters: mapCounters(result.day_counters),
+        weekCounters: mapCounters(result.week_counters),
+        activeToday: Boolean(result.active_today),
+        claims: (result.claims ?? []).map((row) => ({
+          periodKind: row.period_kind,
+          period: Number(row.period),
+          slot: Number(row.slot),
+          templateId: row.template_id,
+          reward: mapQuestReward(row.reward),
+          claimedAt: row.claimed_at,
+        })),
+        streak: mapStreak(result.streak),
+      };
+    },
+
+    async rerollQuest(userId, day, slot, now): Promise<RerollQuestResult> {
+      const result = await rpc<{ outcome: string }>("quest_reroll", {
+        p_user_id: userId,
+        p_day: day,
+        p_slot: slot,
+        p_now: iso(now),
+      });
+      switch (result.outcome) {
+        case "rerolled":
+        case "already_rerolled":
+        case "claimed":
+          return result.outcome;
+        default:
+          return "profile_missing";
+      }
+    },
+
+    async claimQuest(input): Promise<ClaimQuestResult> {
+      const result = await rpc<{
+        outcome: string;
+        reward?: DbQuestReward;
+        bonus?: { days: number; shells: number; egg_species: string | null } | null;
+        shells?: number;
+        energy?: number;
+        energy_updated_at?: string;
+        streak?: DbStreak | null;
+      }>("quest_claim", {
+        p_user_id: input.userId,
+        p_period_kind: input.periodKind,
+        p_period: input.period,
+        p_slot: input.slot,
+        p_template_id: input.templateId,
+        p_device: input.device,
+        p_shells: input.shells,
+        p_energy: input.energy,
+        p_egg_species: input.eggSpecies,
+        p_day: input.day,
+        p_now: iso(input.now),
+        p_bonus_shells: input.bonusShells,
+        p_bonus_egg_species: input.bonusEggSpecies,
+      });
+      switch (result.outcome) {
+        case "claimed":
+        case "already_claimed":
+          return {
+            outcome: result.outcome,
+            reward: mapQuestReward(result.reward),
+            bonus: result.bonus
+              ? {
+                  days: Number(result.bonus.days),
+                  shells: Number(result.bonus.shells),
+                  eggSpecies: result.bonus.egg_species ?? null,
+                }
+              : null,
+            shells: Number(result.shells ?? 0),
+            energy: Number(result.energy ?? 0),
+            energyUpdatedAt: result.energy_updated_at ?? iso(input.now),
+            streak: mapStreak(result.streak),
+          };
+        case "needs_activity":
+        case "device_cap":
+        case "invalid":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "profile_missing" };
+      }
     },
 
     async worldTick(now): Promise<WorldPulse | null> {

@@ -14,6 +14,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { resolveDenKey } from "./domains";
 import { errorResponse } from "./errors";
+import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
 import type { PulseSource } from "./world";
 
@@ -188,6 +189,11 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
     switch (result.outcome) {
       case "cleansed":
       case "struck": {
+        await noteQuest(repository, userId, nowMs, {
+          kind: "cleanse",
+          biome: cell !== null ? cellBiome(cell) : (result.heart?.biome ?? null),
+          heart: result.outcome === "struck",
+        });
         const reward =
           result.rewarded > 0 && result.heart
             ? { eggSpeciesId: HEART_REWARD_SPECIES[result.heart.biome], energyRefill: true }

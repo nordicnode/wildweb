@@ -12,6 +12,7 @@ import domainsSource from "../src/domains.ts?raw";
 import encounterSource from "../src/encounter.ts?raw";
 import energySource from "../src/energy.ts?raw";
 import indexSource from "../src/index.ts?raw";
+import questsSource from "../src/quests.ts?raw";
 import rngSource from "../src/rng.ts?raw";
 import speciesSource from "../src/species.ts?raw";
 import starterSource from "../src/starter.ts?raw";
@@ -39,6 +40,7 @@ const sources: Record<string, string> = {
   "encounter.ts": encounterSource,
   "energy.ts": energySource,
   "index.ts": indexSource,
+  "quests.ts": questsSource,
   "rng.ts": rngSource,
   "species.ts": speciesSource,
   "starter.ts": starterSource,
@@ -90,6 +92,7 @@ describe("shared/ stays portable", () => {
       "./domains",
       "./encounter",
       "./energy",
+      "./quests",
       "./rng",
       "./species",
       "./types",

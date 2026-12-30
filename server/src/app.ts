@@ -3,6 +3,7 @@ import {
   BIOMES,
   createRng,
   GAME_VERSION,
+  isWildDenKey,
   koStateAt,
   rollStarter,
   SCOUT_EGG,
@@ -26,6 +27,7 @@ import { type ResolvedDen, resolveDenKey } from "./domains";
 import { registerEncounterRoutes } from "./encounters";
 import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
+import { noteQuest, registerQuestRoutes } from "./quests";
 import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
 import type { GameRepository, TribeCounts } from "./repository";
 import { createSupabaseRepository } from "./supabase-repository";
@@ -441,6 +443,11 @@ export function createApp(deps: AppDeps = {}) {
     if (result.outcome === "insufficient_energy") {
       return errorResponse(c, 409, "insufficient_energy", "Not enough energy");
     }
+    await noteQuest(repository, userId, nowMs, {
+      kind: "scout",
+      biome,
+      wilds: isWildDenKey(domain),
+    });
     return c.json({
       domain: result.den.domain,
       biome: result.den.biome,
@@ -476,13 +483,14 @@ export function createApp(deps: AppDeps = {}) {
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
 
+    const guardNow = now();
     const result = await repository.guardDen({
       userId,
       creatureId,
       domain,
       biome,
       cost: ACTION_COSTS.guard,
-      now: now(),
+      now: guardNow,
     });
     if (result.outcome === "profile_missing") {
       return errorResponse(c, 409, "profile_required", "Complete signup first");
@@ -516,6 +524,11 @@ export function createApp(deps: AppDeps = {}) {
     if (result.outcome !== "guarded" && result.outcome !== "refreshed") {
       return errorResponse(c, 500, "internal_error", "Internal server error");
     }
+    await noteQuest(repository, userId, guardNow, {
+      kind: "guard",
+      biome,
+      wilds: isWildDenKey(domain),
+    });
     return c.json({
       domain: result.den.domain,
       biome: result.den.biome,
@@ -560,6 +573,8 @@ export function createApp(deps: AppDeps = {}) {
   registerTendRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerBlightRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, pulses, now });
+
+  registerQuestRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, pulses, now });
 
   registerChallengeRoutes(app, {
     requireAuth,

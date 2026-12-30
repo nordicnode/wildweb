@@ -1,0 +1,889 @@
+{
+  "version": 1,
+  "$comment": "Quest templates (ADR-0041). Validated by shared/src/quests.ts. metric is a counter tag the server records after a verified action (trust server) or the extension records on the device (trust device); mode count reads one counter, distinct counts tags under the prefix, gauge is a live reading. {biome}/{type}/{weather} are filled from the quest's seed.",
+  "daily": [
+    {
+      "id": "explore-biomes",
+      "family": "explore",
+      "trust": "device",
+      "metric": "visit.biome.",
+      "mode": "distinct",
+      "goal": [
+        3,
+        4
+      ],
+      "title": "Explore {n} biomes",
+      "hint": "Browse sites from {n} different biomes today.",
+      "reward": {
+        "shells": 10,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "explore-sites",
+      "family": "explore",
+      "trust": "device",
+      "metric": "visit.site",
+      "mode": "count",
+      "goal": [
+        8,
+        12
+      ],
+      "title": "Wander {n} different sites",
+      "hint": "Every site is a wild place. Visit {n} of them.",
+      "reward": {
+        "shells": 8,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "explore-biome",
+      "family": "explore",
+      "trust": "device",
+      "metric": "visit.biome.{biome}",
+      "mode": "count",
+      "goal": [
+        3,
+        5
+      ],
+      "title": "Roam the {biomeName}",
+      "hint": "Visit {n} different {biomeName} sites.",
+      "reward": {
+        "shells": 10,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1,
+      "param": "biome"
+    },
+    {
+      "id": "explore-wilds",
+      "family": "explore",
+      "trust": "device",
+      "metric": "visit.wilds",
+      "mode": "count",
+      "goal": [
+        3,
+        5
+      ],
+      "title": "Into the deep wilds",
+      "hint": "Visit {n} lesser-known sites (the ~ badge).",
+      "reward": {
+        "shells": 10,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "scout-dens",
+      "family": "scout",
+      "trust": "server",
+      "metric": "scout",
+      "mode": "count",
+      "goal": [
+        3,
+        5
+      ],
+      "title": "Scout {n} dens",
+      "hint": "Scout dens on any sites you visit.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "scout-biomes",
+      "family": "scout",
+      "trust": "server",
+      "metric": "scout.biome.",
+      "mode": "distinct",
+      "goal": [
+        2,
+        3
+      ],
+      "title": "Scout across {n} biomes",
+      "hint": "Scout dens in {n} different biomes.",
+      "reward": {
+        "shells": 20,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "scout-biome",
+      "family": "scout",
+      "trust": "server",
+      "metric": "scout.biome.{biome}",
+      "mode": "count",
+      "goal": [
+        2,
+        3
+      ],
+      "title": "Scout the {biomeName}",
+      "hint": "Scout {n} dens on {biomeName} sites.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1,
+      "param": "biome"
+    },
+    {
+      "id": "scout-wilds",
+      "family": "scout",
+      "trust": "server",
+      "metric": "scout.wilds",
+      "mode": "count",
+      "goal": [
+        1,
+        2
+      ],
+      "title": "Wilds survey",
+      "hint": "Scout {n} dens in the deep wilds.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "catch-any",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch",
+      "mode": "count",
+      "goal": [
+        2,
+        4
+      ],
+      "title": "Catch {n} creatures",
+      "hint": "Catch wild creatures wherever they appear.",
+      "reward": {
+        "shells": 15,
+        "energy": 2,
+        "egg": false
+      },
+      "weight": 1.5
+    },
+    {
+      "id": "catch-biome",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.biome.{biome}",
+      "mode": "count",
+      "goal": [
+        1,
+        2
+      ],
+      "title": "{biomeName} catch",
+      "hint": "Catch {n} creatures on {biomeName} sites.",
+      "reward": {
+        "shells": 20,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1,
+      "param": "biome"
+    },
+    {
+      "id": "catch-type",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.type.{type}",
+      "mode": "count",
+      "goal": [
+        1,
+        1
+      ],
+      "title": "Find a {typeName} creature",
+      "hint": "{typeName} creatures live in the {typeBiomeName}. Catch one.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1.5,
+      "param": "type"
+    },
+    {
+      "id": "catch-night",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.phase.night",
+      "mode": "count",
+      "goal": [
+        1,
+        2
+      ],
+      "title": "Night catch",
+      "hint": "Catch {n} creatures in a biome where it is night.",
+      "reward": {
+        "shells": 20,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "catch-twilight",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.phase.twilight",
+      "mode": "count",
+      "goal": [
+        1,
+        1
+      ],
+      "title": "Twilight catch",
+      "hint": "Catch a creature at dawn or dusk in its biome.",
+      "reward": {
+        "shells": 20,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "catch-weather",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.weather.{weather}",
+      "mode": "count",
+      "goal": [
+        1,
+        1
+      ],
+      "title": "{weatherName} hunter",
+      "hint": "Catch a creature in the {biomeName} during {weatherName}.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1,
+      "param": "weather"
+    },
+    {
+      "id": "catch-blighted",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.blighted",
+      "mode": "count",
+      "goal": [
+        1,
+        1
+      ],
+      "title": "Blighted catch",
+      "hint": "Catch a Blighted creature (look for purple sites).",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 0.6
+    },
+    {
+      "id": "catch-wilds",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.wilds",
+      "mode": "count",
+      "goal": [
+        1,
+        2
+      ],
+      "title": "Wild things",
+      "hint": "Catch {n} creatures on deep-wilds sites.",
+      "reward": {
+        "shells": 20,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "catch-uncommon",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.uncommon",
+      "mode": "count",
+      "goal": [
+        1,
+        2
+      ],
+      "title": "Not so common",
+      "hint": "Catch {n} uncommon or rare creatures.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "spot-rare",
+      "family": "collect",
+      "trust": "server",
+      "metric": "spot.rare",
+      "mode": "count",
+      "goal": [
+        1,
+        1
+      ],
+      "title": "Spot a rare",
+      "hint": "Find a rare creature and try to catch it.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "dex-new",
+      "family": "collect",
+      "trust": "server",
+      "metric": "dex.new",
+      "mode": "count",
+      "goal": [
+        1,
+        1
+      ],
+      "title": "New in the dex",
+      "hint": "Catch a species you have never caught before.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "catch-landmark",
+      "family": "collect",
+      "trust": "server",
+      "metric": "catch.curated",
+      "mode": "count",
+      "goal": [
+        1,
+        2
+      ],
+      "title": "Landmark catch",
+      "hint": "Catch {n} creatures on well-known sites.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "cleanse-any",
+      "family": "cleanse",
+      "trust": "server",
+      "metric": "cleanse",
+      "mode": "count",
+      "goal": [
+        2,
+        4
+      ],
+      "title": "Push back the Blight",
+      "hint": "Cleanse Blighted sites {n} times.",
+      "reward": {
+        "shells": 20,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1.2
+    },
+    {
+      "id": "cleanse-biome",
+      "family": "cleanse",
+      "trust": "server",
+      "metric": "cleanse.biome.{biome}",
+      "mode": "count",
+      "goal": [
+        1,
+        2
+      ],
+      "title": "Heal the {biomeName}",
+      "hint": "Cleanse the Blight in the {biomeName} {n} times.",
+      "reward": {
+        "shells": 20,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1,
+      "param": "biome"
+    },
+    {
+      "id": "cleanse-heart",
+      "family": "cleanse",
+      "trust": "server",
+      "metric": "cleanse.heart",
+      "mode": "count",
+      "goal": [
+        1,
+        3
+      ],
+      "title": "Strike the Heart",
+      "hint": "Strike a Blight Heart {n} times (Hub, Blight tab).",
+      "reward": {
+        "shells": 20,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "guard-any",
+      "family": "guard",
+      "trust": "server",
+      "metric": "guard",
+      "mode": "count",
+      "goal": [
+        1,
+        2
+      ],
+      "title": "Stand guard",
+      "hint": "Post or refresh {n} guards at dens.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "guard-biome",
+      "family": "guard",
+      "trust": "server",
+      "metric": "guard.biome.{biome}",
+      "mode": "count",
+      "goal": [
+        1,
+        1
+      ],
+      "title": "Guard the {biomeName}",
+      "hint": "Post a guard at a {biomeName} den.",
+      "reward": {
+        "shells": 20,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1,
+      "param": "biome"
+    },
+    {
+      "id": "hold-den",
+      "family": "guard",
+      "trust": "server",
+      "metric": "hold.hours",
+      "mode": "gauge",
+      "goal": [
+        4,
+        8
+      ],
+      "title": "Hold the line",
+      "hint": "Keep one guard on watch at a tribe den for {n} hours straight (a refresh restarts the clock).",
+      "reward": {
+        "shells": 30,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "tend",
+      "family": "care",
+      "trust": "server",
+      "metric": "tend",
+      "mode": "count",
+      "goal": [
+        1,
+        2
+      ],
+      "title": "Gentle hands",
+      "hint": "Tend a resting creature {n} times.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 0.6
+    },
+    {
+      "id": "care-scout-egg",
+      "family": "care",
+      "trust": "server",
+      "metric": "scout",
+      "mode": "count",
+      "goal": [
+        2,
+        2
+      ],
+      "title": "Egg hunt",
+      "hint": "Scout {n} dens; scouting can turn up eggs.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 0.6
+    },
+    {
+      "id": "battle-win",
+      "family": "battle",
+      "trust": "server",
+      "metric": "win",
+      "mode": "count",
+      "goal": [
+        1,
+        1
+      ],
+      "title": "Win a challenge",
+      "hint": "Challenge an enemy den and win.",
+      "reward": {
+        "shells": 30,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "battle-flip",
+      "family": "battle",
+      "trust": "server",
+      "metric": "flip",
+      "mode": "count",
+      "goal": [
+        1,
+        1
+      ],
+      "title": "Take a den",
+      "hint": "Win a den for your tribe with a challenge.",
+      "reward": {
+        "shells": 35,
+        "energy": 1,
+        "egg": false
+      },
+      "weight": 0.7
+    }
+  ],
+  "weekly": [
+    {
+      "id": "w-explore-all",
+      "family": "explore",
+      "trust": "device",
+      "metric": "visit.biome.",
+      "mode": "distinct",
+      "goal": [
+        6,
+        6
+      ],
+      "title": "World tour",
+      "hint": "Browse sites in all six biomes this week.",
+      "reward": {
+        "shells": 30,
+        "energy": 2,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-explore-wilds",
+      "family": "explore",
+      "trust": "device",
+      "metric": "visit.wilds",
+      "mode": "count",
+      "goal": [
+        20,
+        30
+      ],
+      "title": "Wilds wanderer",
+      "hint": "Visit {n} deep-wilds sites this week.",
+      "reward": {
+        "shells": 30,
+        "energy": 2,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-catch-many",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch",
+      "mode": "count",
+      "goal": [
+        15,
+        20
+      ],
+      "title": "Big catch",
+      "hint": "Catch {n} creatures this week.",
+      "reward": {
+        "shells": 80,
+        "energy": 4,
+        "egg": true
+      },
+      "weight": 1.5
+    },
+    {
+      "id": "w-catch-biomes",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.biome.",
+      "mode": "distinct",
+      "goal": [
+        4,
+        5
+      ],
+      "title": "Catch around the web",
+      "hint": "Catch creatures in {n} different biomes.",
+      "reward": {
+        "shells": 80,
+        "energy": 3,
+        "egg": true
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-catch-types",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.type.",
+      "mode": "distinct",
+      "goal": [
+        5,
+        6
+      ],
+      "title": "Type collector",
+      "hint": "Catch creatures of {n} different types.",
+      "reward": {
+        "shells": 90,
+        "energy": 3,
+        "egg": true
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-catch-night",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.phase.night",
+      "mode": "count",
+      "goal": [
+        5,
+        8
+      ],
+      "title": "Night owl",
+      "hint": "Catch {n} creatures at night this week.",
+      "reward": {
+        "shells": 80,
+        "energy": 3,
+        "egg": true
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-rare",
+      "family": "collect",
+      "trust": "server",
+      "metric": "catch.rare",
+      "mode": "count",
+      "goal": [
+        2,
+        3
+      ],
+      "title": "Rare finds",
+      "hint": "Catch {n} rare creatures this week.",
+      "reward": {
+        "shells": 90,
+        "energy": 3,
+        "egg": true
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-dex",
+      "family": "collect",
+      "trust": "server",
+      "metric": "dex.new",
+      "mode": "count",
+      "goal": [
+        3,
+        5
+      ],
+      "title": "Dex explorer",
+      "hint": "Add {n} new species to your dex this week.",
+      "reward": {
+        "shells": 90,
+        "energy": 3,
+        "egg": true
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-cleanse",
+      "family": "cleanse",
+      "trust": "server",
+      "metric": "cleanse",
+      "mode": "count",
+      "goal": [
+        15,
+        25
+      ],
+      "title": "Blightbreaker",
+      "hint": "Cleanse the Blight {n} times this week.",
+      "reward": {
+        "shells": 80,
+        "energy": 4,
+        "egg": true
+      },
+      "weight": 1.2
+    },
+    {
+      "id": "w-heart",
+      "family": "cleanse",
+      "trust": "server",
+      "metric": "cleanse.heart",
+      "mode": "count",
+      "goal": [
+        8,
+        12
+      ],
+      "title": "Heart hunter",
+      "hint": "Strike Blight Hearts {n} times this week.",
+      "reward": {
+        "shells": 80,
+        "energy": 3,
+        "egg": true
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-scout",
+      "family": "scout",
+      "trust": "server",
+      "metric": "scout",
+      "mode": "count",
+      "goal": [
+        15,
+        20
+      ],
+      "title": "Pathfinder",
+      "hint": "Scout {n} dens this week.",
+      "reward": {
+        "shells": 70,
+        "energy": 3,
+        "egg": true
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-scout-all",
+      "family": "scout",
+      "trust": "server",
+      "metric": "scout.biome.",
+      "mode": "distinct",
+      "goal": [
+        6,
+        6
+      ],
+      "title": "Six-biome survey",
+      "hint": "Scout dens in all six biomes this week.",
+      "reward": {
+        "shells": 80,
+        "energy": 3,
+        "egg": true
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-guard",
+      "family": "guard",
+      "trust": "server",
+      "metric": "guard",
+      "mode": "count",
+      "goal": [
+        6,
+        10
+      ],
+      "title": "Sentinel",
+      "hint": "Post or refresh {n} guards this week.",
+      "reward": {
+        "shells": 70,
+        "energy": 3,
+        "egg": true
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-hold",
+      "family": "guard",
+      "trust": "server",
+      "metric": "hold.hours",
+      "mode": "gauge",
+      "goal": [
+        24,
+        24
+      ],
+      "title": "The long watch",
+      "hint": "Keep one guard on watch at a tribe den for a full day.",
+      "reward": {
+        "shells": 90,
+        "energy": 3,
+        "egg": true
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-win",
+      "family": "battle",
+      "trust": "server",
+      "metric": "win",
+      "mode": "count",
+      "goal": [
+        3,
+        5
+      ],
+      "title": "Champion",
+      "hint": "Win {n} challenges this week.",
+      "reward": {
+        "shells": 90,
+        "energy": 4,
+        "egg": true
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-tend",
+      "family": "care",
+      "trust": "server",
+      "metric": "tend",
+      "mode": "count",
+      "goal": [
+        5,
+        5
+      ],
+      "title": "Caretaker",
+      "hint": "Tend resting creatures {n} times this week.",
+      "reward": {
+        "shells": 60,
+        "energy": 3,
+        "egg": true
+      },
+      "weight": 0.6
+    }
+  ]
+}
