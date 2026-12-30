@@ -197,6 +197,7 @@ Decision:
 Consequences: no new permissions; the badge is per-tab and only as fresh as the last panel open on that tab. Showing the owner on every tab automatically would need the `tabs` permission, which is a privacy-rule change for Mikey to decide.
 
 Status: Proposed.
+
 ## ADR-0023 — Whole-web direction: any site is playable, `tabs` permission on-device only, hashed long-tail dens
 Context: Mikey wants every website to be part of the game, browsing itself to be play, plus dynamic events, depth, clans and world missions (2026-12-30). The original rule 3 limited play to a curated list and click-only reads.
 Decision: approved by Mikey on 2026-12-30. Rule 3 now allows the `tabs` permission so the extension can see the active tab's site, processed only on the device. Any site gets a biome from an on-device classifier; long-tail dens are keyed by a peppered SHA-256 of the registrable domain; local spawns derive from hash(domain, day, server event seed) and are verified by the server on claim. The milestones are re-cut to M3 Whole web, M4 Conflict, M5 Clans and world, M6 Depth and season (see docs/PLAN.md).
