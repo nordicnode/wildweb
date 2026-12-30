@@ -3,14 +3,15 @@ import {
   type CreatureGenome,
   type CreatureSpeciesId,
   composeCreature,
-  creatureName,
   founderGenome,
+  creatureDisplayName as genomeDisplayName,
   genomeKey,
   isCreatureGenome,
   isCreatureSpeciesId,
   isFounderSpecies,
   type RgbaImage,
   speciesName,
+  variantBadges,
 } from "@wildweb/shared";
 import { ART_SIZES, CREATURE_ART, CREATURE_PARTS_ART, pixelArt } from "./art";
 
@@ -166,8 +167,24 @@ export function creatureArt(creature: CreatureLook, scale = 1): HTMLElement {
   return blank;
 }
 
-/** The genome's name when it has one, else the species name. */
+/** The genome's name (with its rarest variant's prefix, e.g. "Spectral Mossjaw") when it has one, else the species name. */
 export function creatureDisplayName(creature: CreatureLook): string {
   const genome = validGenome(creature);
-  return genome ? creatureName(genome) : speciesName(creature.speciesId);
+  return genome ? genomeDisplayName(genome) : speciesName(creature.speciesId);
+}
+
+/**
+ * Small badges for the creature's variants (ADR-0039), or null when it has
+ * none: a span with one glyph per variant, titled with their names.
+ */
+export function variantBadgeElement(creature: CreatureLook): HTMLElement | null {
+  const genome = validGenome(creature);
+  const badges = genome ? variantBadges(genome) : [];
+  if (badges.length === 0) return null;
+  const span = document.createElement("span");
+  span.className = "variant-badges";
+  span.textContent = badges.map((b) => b.badge).join("");
+  span.title = badges.map((b) => b.prefix).join(", ");
+  span.setAttribute("aria-label", `Variants: ${span.title}`);
+  return span;
 }

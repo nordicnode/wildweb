@@ -181,6 +181,31 @@ export const BIOME_SWATCHES: readonly Swatch[] = [
   { id: "highlands-heather", biome: "highlands", key: "#a07ab0" },
   { id: "highlands-wool", biome: "highlands", key: "#ece4d4" },
   { id: "highlands-umber", biome: "highlands", key: "#8a5a3a" },
+  // Wider families (ADR-0039): two more per biome.
+  { id: "swamp-ochre", biome: "swamp", key: "#b07a2a" },
+  { id: "swamp-plum", biome: "swamp", key: "#6a4a6a" },
+  { id: "bazaar-indigo", biome: "bazaar", key: "#3a4a9a" },
+  { id: "bazaar-ivory", biome: "bazaar", key: "#f2e8d0" },
+  { id: "caverns-rust", biome: "caverns", key: "#9a4a32" },
+  { id: "caverns-onyx", biome: "caverns", key: "#2e2a3a" },
+  { id: "reef-kelp", biome: "reef", key: "#5a8a3a" },
+  { id: "reef-violet", biome: "reef", key: "#8a5ad0" },
+  { id: "jungle-teal", biome: "jungle", key: "#2a9a8a" },
+  { id: "jungle-magenta", biome: "jungle", key: "#c03a8a" },
+  { id: "highlands-slate", biome: "highlands", key: "#5a6a8a" },
+  { id: "highlands-rose", biome: "highlands", key: "#d08a8a" },
+];
+
+/** Bright accent swatches (eyes, markings, frills), usable in the accent channel of any creature. */
+export const ACCENT_SWATCHES: readonly Swatch[] = [
+  { id: "accent-scarlet", biome: null, key: "#ff4a3a" },
+  { id: "accent-tangerine", biome: null, key: "#ff9a2a" },
+  { id: "accent-lemon", biome: null, key: "#ffe04a" },
+  { id: "accent-mint", biome: null, key: "#5affb0" },
+  { id: "accent-cyan", biome: null, key: "#4ae0ff" },
+  { id: "accent-cobalt", biome: null, key: "#4a6aff" },
+  { id: "accent-orchid", biome: null, key: "#d05aff" },
+  { id: "accent-snow", biome: null, key: "#f4f4ff" },
 ];
 
 /** Rare "shiny" swatches (1 in 256 eggs). */
@@ -191,7 +216,11 @@ export const SHINY_SWATCHES: readonly Swatch[] = [
   { id: "shiny-frost", biome: null, key: "#bfe8ff", shiny: true },
 ];
 
-export const ALL_SWATCHES: readonly Swatch[] = [...BIOME_SWATCHES, ...SHINY_SWATCHES];
+export const ALL_SWATCHES: readonly Swatch[] = [
+  ...BIOME_SWATCHES,
+  ...SHINY_SWATCHES,
+  ...ACCENT_SWATCHES,
+];
 
 const RAMP_CACHE = new Map<string, Ramp>();
 

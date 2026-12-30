@@ -1,38 +1,68 @@
-import type { CreatureGenome, EyeStyle, Pattern } from "./creature-genome";
 import {
-  ALL_SWATCHES,
+  type CreatureGenome,
+  creatureVariants,
+  type EyeStyle,
+  genomeMorph,
+  type Morph,
+  type Pattern,
+  rampForId,
+  type ShapeGene,
+} from "./creature-genome";
+import {
   hexToRgb,
+  oklchToRgb,
   outlineFor,
   type Ramp,
   type Rgb,
+  rgbToOklch,
   SHADES,
   shiftRamp,
-  swatchRamp,
 } from "./creature-palette";
 import { CREATURE_PARTS, type CreaturePart, getBase, type Point } from "./creature-parts";
 import { CREATURE_SPRITE_SIZE, PART_SLOTS, type PartSlot } from "./creature-skeleton";
+import { getVariant, type VariantOverlay, type VariantShow } from "./creature-variants";
 
-// Genome -> render recipe -> pixels (ADR-0033). Both steps are pure and
-// deterministic: the recipe says which atlas rect goes where and with which
-// palette; `rasterizeCreature` turns a recipe plus the decoded parts atlas into
-// a 48x48 RGBA sprite. The extension draws that onto a canvas; the preview
-// script writes it to a PNG. No DOM, no randomness.
+// Genome -> render recipe -> layout -> pixels (ADR-0033, ADR-0039). Every step
+// is pure and deterministic: the recipe says which atlas rect goes where, with
+// which palette, shape genes and variants; the layout reshapes and places the
+// parts (feet on one ground line, every part touching its parent); the
+// rasteriser draws them with patterns, appendages and variant overlays into a
+// 48x48 RGBA sprite, centred by its real bounds. No DOM, no randomness.
 
 /** Work canvas: parts are placed in base-sprite coordinates offset by WORK_PAD. */
-const WORK = 96;
-const WORK_PAD = 24;
+const WORK = 128;
+const WORK_PAD = 40;
 const OUT = CREATURE_SPRITE_SIZE;
-/** Sprites stand on this row and stay inside a 46 px box, like the hand-made ones. */
-const GROUND_Y = 46;
-const FIT = 46;
+/** Row every creature stands on in the 48 px frame (the founders' ground line, docs/ART.md). */
+export const GROUND_ROW = 45;
+/**
+ * Box an ordinary creature may fill: [width, height]. Giants may fill the
+ * whole frame above the ground line, so a giant always reads as bigger than
+ * any ordinary creature, even one that already fills its box (ADR-0039).
+ */
+export const NORMAL_FIT: readonly [number, number] = [40, 38];
+export const GIANT_FIT: readonly [number, number] = [46, 45];
+
+/** The fit box for a size multiplier (1 ordinary, above 1 giant, below 1 tiny). */
+function sizeFit(k: number): [number, number] {
+  if (k > 1) return [GIANT_FIT[0], GIANT_FIT[1]];
+  return [Math.round(NORMAL_FIT[0] * k), Math.round(NORMAL_FIT[1] * k)];
+}
+
 /** Render scale for each size gene (small creatures draw smaller in the 48 px frame). */
-export const SIZE_SCALES: readonly number[] = [0.82, 0.88, 0.94, 1];
+export const SIZE_SCALES: readonly number[] = [0.76, 0.82, 0.88, 0.93];
 
 const EMPTY = -1;
 const OUTLINE = 0;
+const FX_CHANNEL = 4;
 const EYE_WHITE = 100;
 const EYE_SHINE = 101;
 const code = (channel: number, shade: number) => channel * SHADES + shade;
+const channelOf = (c: number) => Math.floor(c / SHADES);
+const shadeOf = (c: number) => c % SHADES;
+
+/** Slot index of procedural appendages (after the PART_SLOTS indices). */
+export const EXTRA_SLOT_INDEX = PART_SLOTS.length;
 
 export type RenderLayer = {
   slot: PartSlot;
@@ -51,37 +81,100 @@ export type CreaturePalette = {
   outline: Rgb;
   /** primary, secondary, accent */
   ramps: readonly [Ramp, Ramp, Ramp];
+  /** The variants' glow / marking ramp. */
+  fx: Ramp;
 };
 
 export type RenderRecipe = {
   key: string;
   layers: RenderLayer[];
+  /** Head part's sockets for the crest, and its eye point, part-local (for reshaping). */
   eye: { style: EyeStyle; x: number; y: number } | null;
   pattern: Pattern;
   palette: CreaturePalette;
   scale: number;
+  /** Largest box the creature may fill in the 48 px frame: [width, height]. */
+  fit: [number, number];
+  morph: Morph;
+  /** Variant looks to draw (overlays, alpha, eyes), resolved from the data file. */
+  looks: VariantShow[];
 };
 
-function rampFor(id: string): Ramp {
-  const swatch = ALL_SWATCHES.find((s) => s.id === id);
-  if (swatch) {
-    return swatchRamp(swatch);
-  }
-  const dot = id.lastIndexOf(".");
-  const base = getBase(id.slice(0, dot));
-  const key = id.slice(dot + 1) as "p" | "s" | "a";
-  return base.swatches[key].map(hexToRgb);
+// --- palette -------------------------------------------------------------------------
+
+/** Blends a ramp toward a tint in OKLCh (variant colours). */
+function tintRamp(ramp: Ramp, t: { h: number; c: number; l: number; mix: number }): Ramp {
+  return ramp.map((rgb) => {
+    const lch = rgbToOklch(rgb);
+    const dh = ((t.h - lch.h + 540) % 360) - 180;
+    return oklchToRgb({
+      l: Math.max(0.12, Math.min(0.97, lch.l + t.l * t.mix)),
+      c: lch.c + (t.c - lch.c) * t.mix,
+      h: (lch.h + dh * t.mix + 360) % 360,
+    });
+  });
 }
+
+function scaleChroma(ramp: Ramp, k: number): Ramp {
+  return ramp.map((rgb) => {
+    const lch = rgbToOklch(rgb);
+    return oklchToRgb({ ...lch, c: Math.min(0.3, lch.c * k) });
+  });
+}
+
+/** A light-centred ramp around a glow colour. */
+function glowRamp(hex: string): Ramp {
+  const base = rgbToOklch(hexToRgb(hex));
+  return [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.88, 0.95].map((l) =>
+    oklchToRgb({ l, c: base.c * (l > 0.9 ? 0.6 : 1), h: base.h }),
+  );
+}
+
+const RED_EYES: Ramp = glowRamp("#ff3a4a");
 
 export function genomePalette(genome: CreatureGenome): CreaturePalette {
   const degrees = genome.hue * 30;
-  const ramps = genome.palette.map((id) => shiftRamp(rampFor(id), degrees)) as unknown as [
+  let ramps = genome.palette.map((id) => shiftRamp(rampForId(id), degrees)) as unknown as [
     Ramp,
     Ramp,
     Ramp,
   ];
-  return { outline: outlineFor(ramps[0]), ramps };
+  const looks = genomeLooks(genome);
+  if (genome.shiny) {
+    // Proper alternate colouring: markings and accent swing round the wheel too.
+    ramps = [
+      scaleChroma(ramps[0], 1.15),
+      scaleChroma(shiftRamp(ramps[1], 150), 1.2),
+      scaleChroma(shiftRamp(ramps[2], 120), 1.25),
+    ];
+  }
+  let fxHex = "#f4fbff";
+  for (const look of looks) {
+    if (look.fx) fxHex = look.fx;
+    if (look.tint) {
+      const tint = look.tint;
+      ramps = [
+        tintRamp(ramps[0], tint),
+        tintRamp(ramps[1], tint),
+        look.keepAccent ? ramps[2] : tintRamp(ramps[2], { ...tint, mix: tint.mix * 0.6 }),
+      ];
+    }
+    if (look.eyes === "red") ramps = [ramps[0], ramps[1], RED_EYES];
+  }
+  const fx = glowRamp(fxHex);
+  const aura = looks.some((l) => l.overlay === "aura");
+  return { outline: aura ? (fx[1] as Rgb) : outlineFor(ramps[0]), ramps, fx };
 }
+
+/** The `show` entries of every variant the genome shows. */
+export function genomeLooks(genome: CreatureGenome): VariantShow[] {
+  return creatureVariants(genome).flatMap((id) => {
+    const v = getVariant(id);
+    return v ? [v.show] : [];
+  });
+}
+
+// --- recipe ----------------------------------------------------------------------------
 
 const add = (a: Point, b: Point): [number, number] => [a[0] + b[0], a[1] + b[1]];
 const sub = (a: Point, b: Point): [number, number] => [a[0] - b[0], a[1] - b[1]];
@@ -90,7 +183,7 @@ function layer(slot: PartSlot, base: string, part: CreaturePart, at: Point): Ren
   return { slot, base, sx: part.x, sy: part.y, w: part.w, h: part.h, dx: at[0], dy: at[1] };
 }
 
-/** Where each part goes, from the genome alone. Assumes a valid genome. */
+/** Where each part goes before reshaping, from the genome alone. Assumes a valid genome. */
 export function genomeToRecipe(genome: CreatureGenome): RenderRecipe {
   const bodyPart = getBase(genome.body).parts.body;
   const bodyAt: Point = [bodyPart.ox + WORK_PAD, bodyPart.oy + WORK_PAD];
@@ -127,18 +220,24 @@ export function genomeToRecipe(genome: CreatureGenome): RenderRecipe {
   const eye = headPart.eye
     ? { style: genome.eyes, x: headAt[0] + headPart.eye[0], y: headAt[1] + headPart.eye[1] }
     : null;
+  const looks = genomeLooks(genome);
+  const sizeLook = looks.find((l) => l.scale !== undefined);
   return {
     key: genomeKey(genome),
     layers,
     eye,
     pattern: genome.pattern,
     palette: genomePalette(genome),
-    scale: SIZE_SCALES[genome.size] ?? 1,
+    scale: (SIZE_SCALES[genome.size] ?? 1) * (sizeLook?.scale ?? 1),
+    fit: sizeFit(sizeLook?.scale ?? 1),
+    morph: genomeMorph(genome),
+    looks,
   };
 }
 
 /** Stable cache key for a genome (field order fixed). */
 export function genomeKey(g: CreatureGenome): string {
+  const m = g.morph;
   return [
     g.v,
     g.body,
@@ -154,6 +253,9 @@ export function genomeKey(g: CreatureGenome): string {
     g.pattern,
     g.size,
     g.shiny ? 1 : 0,
+    [...g.mutations].sort().join("+"),
+    m ? `${m.posture}:${Object.values(m.shape).join(",")}:${m.extra ?? "-"}${m.extraSize}` : "-",
+    (g.variants ?? []).join("+"),
   ].join("|");
 }
 
@@ -171,21 +273,24 @@ export const EYE_STAMPS: Readonly<Record<EyeStyle, readonly string[]>> = {
   happy: [".o.", "o.o"],
   glow: ["gg", "ga"],
   wide: ["wwo", "whd", "wdd"],
+  big: ["owwo", "whdw", "wddw", "owwo"],
+  slit: ["aga", "ada", "aga"],
+  sleepy: ["ooo", ".a."],
 };
 
-function stampCode(ch: string): number | null {
+function stampCode(ch: string, glow: boolean): number | null {
   switch (ch) {
     case "o":
     case "d":
       return OUTLINE;
     case "w":
-      return EYE_WHITE;
+      return glow ? code(FX_CHANNEL, 6) : EYE_WHITE;
     case "h":
       return EYE_SHINE;
     case "a":
-      return code(3, 4);
+      return glow ? code(FX_CHANNEL, 5) : code(3, 4);
     case "g":
-      return code(3, 7);
+      return glow ? code(FX_CHANNEL, 7) : code(3, 7);
     default:
       return null;
   }
@@ -201,6 +306,13 @@ function hash(x: number, y: number): number {
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
 
+const RUNE_GLYPHS: readonly (readonly string[])[] = [
+  ["#.#", ".#.", "#.#"],
+  ["##.", "#..", "##."],
+  [".#.", "###", ".#."],
+  ["#..", "##.", "#.#"],
+];
+
 function patterned(
   pattern: Pattern,
   c: number,
@@ -209,11 +321,13 @@ function patterned(
   slot: number,
   body: Box,
 ): number {
-  const channel = Math.floor(c / SHADES);
-  const shade = c % SHADES;
+  const channel = channelOf(c);
+  const shade = shadeOf(c);
   if (channel !== 1) return c;
   const darker = (n: number) => code(1, Math.max(0, shade - n));
   const isTail = slot === SLOT_INDEX.tail;
+  const fy = (y - body.y0) / Math.max(1, body.y1 - body.y0);
+  const fx = (x - body.x0) / Math.max(1, body.x1 - body.x0);
   switch (pattern) {
     case "spots": {
       const cx = Math.floor(x / 6);
@@ -230,17 +344,45 @@ function patterned(
     case "stripes":
       return (x + Math.floor(y / 3)) % 6 < 2 ? darker(2) : c;
     case "saddle":
-      return !isTail && y < body.y0 + (body.y1 - body.y0) * 0.35 ? darker(2) : c;
+      return !isTail && fy < 0.35 ? darker(2) : c;
     case "belly":
-      return !isTail && y > body.y0 + (body.y1 - body.y0) * 0.6
-        ? code(2, Math.min(SHADES - 1, shade + 1))
-        : c;
+      return !isTail && fy > 0.6 ? code(2, Math.min(SHADES - 1, shade + 1)) : c;
     case "mottled": {
       const h = hash(x, y) % 8;
       return h === 0 ? darker(1) : h === 1 ? code(1, Math.min(SHADES - 1, shade + 1)) : c;
     }
     case "bands":
-      return isTail && x % 4 < 2 ? code(2, shade) : c;
+      return isTail ? (x % 4 < 2 ? code(2, shade) : c) : x % 7 < 2 ? code(2, shade) : c;
+    case "rosettes": {
+      const cx = Math.floor(x / 7);
+      const cy = Math.floor(y / 7);
+      const h = hash(cx + 31, cy + 17);
+      if (h % 10 >= 7) return c;
+      const dx = x - (cx * 7 + 3);
+      const dy = y - (cy * 7 + 3);
+      const d2 = dx * dx + dy * dy;
+      if (d2 <= 1) return code(3, Math.min(SHADES - 1, shade));
+      return d2 <= 5 ? darker(3) : c;
+    }
+    case "gradient":
+      return fy < 0.33 ? darker(1) : fy > 0.7 ? code(1, Math.min(SHADES - 1, shade + 2)) : c;
+    case "scales": {
+      const row = Math.floor(y / 3);
+      const off = row % 2 === 0 ? 0 : 2;
+      return (x + off) % 4 === 0 || y % 3 === 0 ? darker(1) : c;
+    }
+    case "runes": {
+      const cx = Math.floor(x / 8);
+      const cy = Math.floor(y / 8);
+      const glyph = RUNE_GLYPHS[hash(cx, cy) % RUNE_GLYPHS.length] as readonly string[];
+      const gx = x - cx * 8 - 2;
+      const gy = y - cy * 8 - 2;
+      return gx >= 0 && gy >= 0 && gx < 3 && gy < 3 && glyph[gy]?.[gx] === "#"
+        ? code(3, Math.min(SHADES - 1, shade + 1))
+        : c;
+    }
+    case "twotone":
+      return fx + fy * 0.4 > 0.72 ? code(2, shade) : c;
     default:
       return c;
   }
@@ -250,7 +392,7 @@ const SLOT_INDEX: Readonly<Record<PartSlot, number>> = Object.fromEntries(
   PART_SLOTS.map((slot, i) => [slot, i]),
 ) as Record<PartSlot, number>;
 
-// --- raster ---------------------------------------------------------------------------
+// --- atlas ---------------------------------------------------------------------------
 
 /** A decoded RGBA image (canvas ImageData, or raw bytes in Node). */
 export type RgbaImage = {
@@ -274,14 +416,1056 @@ export function atlasCode(atlas: RgbaImage, x: number, y: number): number {
   return code(channel, shade);
 }
 
-/** Specks smaller than this, cut off from the main silhouette, are removed. */
-const MIN_ISLAND = 6;
+/**
+ * Whether an atlas pixel is a copy of the parent's pixels under the part's seam
+ * (stored with a lower alpha by build-creature-parts). The composer draws
+ * those only inside the new parent's silhouette, so they hide the joint
+ * without leaving stray bits of the donor's body (ADR-0039).
+ */
+export function atlasOverlap(atlas: RgbaImage, x: number, y: number): boolean {
+  const a = atlas.data[(y * atlas.width + x) * 4 + 3] ?? 0;
+  return a >= 128 && a < 250;
+}
 
-/** Removes tiny islands (thin antenna tips, stray pixels) left off the main shape. */
-function dropSpecks(codes: Int16Array): void {
-  const label = new Int32Array(WORK * WORK).fill(-1);
+// --- part images and reshaping ---------------------------------------------------------
+
+/** A part's pixels lifted out of the atlas, so the layout can reshape them. */
+export type PartImage = {
+  w: number;
+  h: number;
+  codes: Int16Array;
+  /** 1 where the pixel is the parent's overlap, not the part itself. */
+  overlap: Uint8Array;
+};
+
+function extract(atlas: RgbaImage, l: RenderLayer): PartImage {
+  const codes = new Int16Array(l.w * l.h).fill(EMPTY);
+  const overlap = new Uint8Array(l.w * l.h);
+  for (let y = 0; y < l.h; y++) {
+    for (let x = 0; x < l.w; x++) {
+      codes[y * l.w + x] = atlasCode(atlas, l.sx + x, l.sy + y);
+      overlap[y * l.w + x] = atlasOverlap(atlas, l.sx + x, l.sy + y) ? 1 : 0;
+    }
+  }
+  return { w: l.w, h: l.h, codes, overlap };
+}
+
+type Pt = [number, number];
+
+/**
+ * Integer-safe stretch along rows: k > 0 repeats row `at` k more times, k < 0
+ * removes |k| rows from `at` down. Outlines on the side edges carry through, so
+ * the silhouette stays closed. Points below the change move with it.
+ */
+function reshapeRows(img: PartImage, at: number, k: number, pts: Pt[]): PartImage {
+  if (k === 0 || at < 0 || at >= img.h) return img;
+  const kk = Math.max(k, -(img.h - at - 1));
+  const rows: number[] = [];
+  for (let y = 0; y < img.h; y++) {
+    if (kk < 0 && y >= at && y < at - kk) continue;
+    rows.push(y);
+    if (kk > 0 && y === at) for (let i = 0; i < kk; i++) rows.push(y);
+  }
+  const out: PartImage = {
+    w: img.w,
+    h: rows.length,
+    codes: new Int16Array(img.w * rows.length),
+    overlap: new Uint8Array(img.w * rows.length),
+  };
+  rows.forEach((sy, y) => {
+    out.codes.set(img.codes.subarray(sy * img.w, (sy + 1) * img.w), y * img.w);
+    out.overlap.set(img.overlap.subarray(sy * img.w, (sy + 1) * img.w), y * img.w);
+  });
+  for (const p of pts) {
+    if (kk > 0 && p[1] > at) p[1] += kk;
+    else if (kk < 0 && p[1] >= at) p[1] = Math.max(at, p[1] + kk);
+  }
+  return out;
+}
+
+/** Like reshapeRows, along columns. */
+function reshapeCols(img: PartImage, at: number, k: number, pts: Pt[]): PartImage {
+  if (k === 0 || at < 0 || at >= img.w) return img;
+  const kk = Math.max(k, -(img.w - at - 1));
+  const cols: number[] = [];
+  for (let x = 0; x < img.w; x++) {
+    if (kk < 0 && x >= at && x < at - kk) continue;
+    cols.push(x);
+    if (kk > 0 && x === at) for (let i = 0; i < kk; i++) cols.push(x);
+  }
+  const w = cols.length;
+  const out: PartImage = {
+    w,
+    h: img.h,
+    codes: new Int16Array(w * img.h),
+    overlap: new Uint8Array(w * img.h),
+  };
+  for (let y = 0; y < img.h; y++) {
+    cols.forEach((sx, x) => {
+      out.codes[y * w + x] = img.codes[y * img.w + sx] as number;
+      out.overlap[y * w + x] = img.overlap[y * img.w + sx] as number;
+    });
+  }
+  for (const p of pts) {
+    if (kk > 0 && p[0] > at) p[0] += kk;
+    else if (kk < 0 && p[0] >= at) p[0] = Math.max(at, p[0] + kk);
+  }
+  return out;
+}
+
+/** First and last rows (or columns) holding own pixels. */
+function ownExtent(img: PartImage, axis: "y" | "x"): [number, number] {
+  let lo = -1;
+  let hi = -1;
+  for (let y = 0; y < img.h; y++) {
+    for (let x = 0; x < img.w; x++) {
+      const i = y * img.w + x;
+      if (img.codes[i] === EMPTY || img.overlap[i]) continue;
+      const v = axis === "y" ? y : x;
+      if (lo < 0 || v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  }
+  return [lo, hi];
+}
+
+/**
+ * A longer neck (ADR-0039): the head's throat row (two rows above its lowest
+ * own row) is repeated `k` times. Seam pixels copied from the donor's body in
+ * that row become the neck's own pixels in the repeated rows; before, they
+ * were dropped outside the new body, and a narrow throat became a one-pixel
+ * stalk with the head floating above it.
+ */
+function stretchNeck(img: PartImage, k: number): PartImage {
+  const [, bottom] = ownExtent(img, "y");
+  if (bottom < 0 || k <= 0) return img;
+  const row = Math.max(0, bottom - 2);
+  const out = reshapeRows(img, row, k, []);
+  for (let y = row + 1; y <= row + k; y++) {
+    for (let x = 0; x < out.w; x++) out.overlap[y * out.w + x] = 0;
+  }
+  return out;
+}
+
+/** Effective shape steps: the genes plus the posture's nudge, clamped to -2..+2 (length up to +3). */
+export function effectiveShape(morph: Morph): Record<ShapeGene | "length", number> {
+  const s = { ...morph.shape, length: 0 };
+  switch (morph.posture) {
+    case "crouched":
+      s.legs -= 2;
+      s.girth += 1;
+      s.neck -= 1;
+      break;
+    case "tall":
+      s.legs += 2;
+      s.neck += 1;
+      break;
+    case "long":
+      s.length = 3;
+      s.tail += 1;
+      break;
+    default:
+      break;
+  }
+  for (const k of ["neck", "tail", "legs", "girth", "crest"] as const) {
+    s[k] = Math.max(-2, Math.min(2, s[k]));
+  }
+  return s;
+}
+
+// --- layout ---------------------------------------------------------------------------
+
+/** A placed part: reshaped pixels at a position on the work canvas. */
+export type PlacedPart = {
+  slot: PartSlot;
+  base: string;
+  img: PartImage;
+  dx: number;
+  dy: number;
+};
+
+/** Final placement of every part, after reshaping, grounding and snapping. */
+export type CreatureLayout = {
+  parts: PlacedPart[];
+  /** Work-canvas row the creature stands on: the feet of a legged body, else its lowest row. */
+  ground: number;
+  legged: boolean;
+  eye: RenderRecipe["eye"];
+  /** Parts that could not be attached to their parent (a broken creature). */
+  detached: PartSlot[];
+};
+
+const at = (x: number, y: number) => y * WORK + x;
+const inWork = (x: number, y: number) => x >= 0 && y >= 0 && x < WORK && y < WORK;
+
+type Mask = Uint8Array;
+
+function ownMask(p: PlacedPart): Mask {
+  const mask = new Uint8Array(WORK * WORK);
+  for (let y = 0; y < p.img.h; y++) {
+    for (let x = 0; x < p.img.w; x++) {
+      const i = y * p.img.w + x;
+      if (p.img.codes[i] === EMPTY || p.img.overlap[i]) continue;
+      const tx = p.dx + x;
+      const ty = p.dy + y;
+      if (inWork(tx, ty)) mask[at(tx, ty)] = 1;
+    }
+  }
+  return mask;
+}
+
+const NEAR: ReadonlyArray<readonly [number, number]> = [
+  [0, 0],
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+
+/** Own pixels of `p`, shifted by (ox, oy), on or next to `parent`; rows below `floor` do not count. */
+function contact(p: PlacedPart, parent: Mask, ox: number, oy: number, floor: number): number {
+  let n = 0;
+  for (let y = 0; y < p.img.h; y++) {
+    if (p.dy + y + oy > floor) break;
+    for (let x = 0; x < p.img.w; x++) {
+      const i = y * p.img.w + x;
+      if (p.img.codes[i] === EMPTY || p.img.overlap[i]) continue;
+      const tx = p.dx + x + ox;
+      const ty = p.dy + y + oy;
+      for (const [dx, dy] of NEAR) {
+        const nx = tx + dx;
+        const ny = ty + dy;
+        if (inWork(nx, ny) && parent[at(nx, ny)]) {
+          n++;
+          break;
+        }
+      }
+    }
+  }
+  return n;
+}
+
+/** Offsets within 8 px, nearest first, in a fixed order. */
+const SNAP_OFFSETS: ReadonlyArray<readonly [number, number]> = (() => {
+  const out: Array<[number, number]> = [];
+  const r = 8;
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) out.push([dx, dy]);
+  return out.sort(
+    (a, b) => a[0] * a[0] + a[1] * a[1] - (b[0] * b[0] + b[1] * b[1]) || a[1] - b[1] || a[0] - b[0],
+  );
+})();
+
+function ownCount(img: PartImage): number {
+  let n = 0;
+  for (let i = 0; i < img.codes.length; i++) {
+    if (img.codes[i] !== EMPTY && !img.overlap[i]) n++;
+  }
+  return n;
+}
+
+/** How many own pixels must touch the parent for a part to count as attached. */
+export function contactNeeded(ownPixels: number): number {
+  return Math.max(2, Math.min(6, Math.round(ownPixels / 12)));
+}
+
+/**
+ * Moves a part the shortest way until it touches its parent (ADR-0039).
+ * Returns the offset, or null when nothing within 8 px attaches it.
+ */
+function snapToParent(p: PlacedPart, parent: Mask, floor = WORK): [number, number] | null {
+  const need = contactNeeded(ownCount(p.img));
+  for (const [ox, oy] of SNAP_OFFSETS) {
+    if (contact(p, parent, ox, oy, floor) >= need) {
+      p.dx += ox;
+      p.dy += oy;
+      return [ox, oy];
+    }
+  }
+  return null;
+}
+
+/**
+ * Drops pieces of a part (8-connected groups of its own pixels) that touch
+ * neither the parent nor another kept piece: the second ear of a crest cut
+ * from a head of another shape, a leg whose hip was hidden under the donor's
+ * tail. Returns how many own pixels remain.
+ */
+function pruneFloating(p: PlacedPart, parent: Mask, floor = WORK): number {
+  const { w, h, codes, overlap } = p.img;
+  const label = new Int32Array(w * h).fill(-1);
+  const groups: number[][] = [];
+  for (let s0 = 0; s0 < w * h; s0++) {
+    if (codes[s0] === EMPTY || overlap[s0] || label[s0] !== -1) continue;
+    const id = groups.length;
+    const members: number[] = [];
+    const stack = [s0];
+    label[s0] = id;
+    while (stack.length > 0) {
+      const i = stack.pop() as number;
+      members.push(i);
+      const x = i % w;
+      const y = Math.floor(i / w);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const j = ny * w + nx;
+          if (codes[j] !== EMPTY && !overlap[j] && label[j] === -1) {
+            label[j] = id;
+            stack.push(j);
+          }
+        }
+      }
+    }
+    groups.push(members);
+  }
+  if (groups.length === 0) return 0;
+  const touches = groups.map((members) =>
+    members.some((i) => {
+      const tx = p.dx + (i % w);
+      const ty = p.dy + Math.floor(i / w);
+      if (ty > floor) return false;
+      return NEAR.some(
+        ([dx, dy]) => inWork(tx + dx, ty + dy) && parent[at(tx + dx, ty + dy)] === 1,
+      );
+    }),
+  );
+  let kept = 0;
+  const next = Int16Array.from(codes);
+  groups.forEach((members, g) => {
+    if (touches[g]) {
+      kept += members.length;
+      return;
+    }
+    for (const i of members) next[i] = EMPTY;
+  });
+  p.img = { ...p.img, codes: next };
+  return kept;
+}
+
+/** Lowest row of `mask` in columns [x0, x1), or -1. */
+function underside(mask: Mask, x0: number, x1: number): number {
+  for (let y = WORK - 1; y >= 0; y--) {
+    for (let x = Math.max(0, x0); x < Math.min(WORK, x1); x++) {
+      if (mask[at(x, y)]) return y;
+    }
+  }
+  return -1;
+}
+
+/** For the columns of a limb's own top two rows, the lowest body row above them. */
+function hipUnderside(p: PlacedPart, top: number, body: Mask): number {
+  let u = -1;
+  for (let y = top; y < Math.min(p.img.h, top + 2); y++) {
+    for (let x = 0; x < p.img.w; x++) {
+      const i = y * p.img.w + x;
+      if (p.img.codes[i] === EMPTY || p.img.overlap[i]) continue;
+      u = Math.max(u, underside(body, p.dx + x, p.dx + x + 1));
+    }
+  }
+  return u;
+}
+
+function cropTop(p: PlacedPart, rows: number): void {
+  if (rows <= 0) return;
+  const r = Math.min(rows, p.img.h);
+  p.img = {
+    w: p.img.w,
+    h: p.img.h - r,
+    codes: p.img.codes.slice(r * p.img.w),
+    overlap: p.img.overlap.slice(r * p.img.w),
+  };
+  p.dy += r;
+}
+
+function cropBelow(p: PlacedPart, ground: number): void {
+  const keep = ground - p.dy + 1;
+  if (keep >= p.img.h) return;
+  const h = Math.max(0, keep);
+  p.img = {
+    w: p.img.w,
+    h,
+    codes: p.img.codes.slice(0, h * p.img.w),
+    overlap: p.img.overlap.slice(0, h * p.img.w),
+  };
+}
+
+/**
+ * Domed bodies (shells, rock piles, spines) whose head comes out of the front
+ * low under the dome (ADR-0039). A foreign head on one of these goes on a
+ * front-low neck socket instead of the donor's own socket, and is pushed
+ * forward until it no longer sits on top of the dome.
+ */
+export const SHELL_BODIES: ReadonlySet<string> = new Set([
+  "mossback-turtle",
+  "geode-tortoise",
+  "tide-turtle",
+  "thistle-hedgehog",
+  "shell-hermit",
+  "pebble-golem",
+  "curl-ram",
+]);
+
+/** Share of a head's own pixels allowed over the dome of a shell body (layout and QA). */
+export const SHELL_HEAD_MAX_ON_TOP = 0.3;
+
+/**
+ * Share of `head`'s own pixels with `body` pixels below them in the same
+ * column: how much of the head rides on top of the body.
+ */
+export function headOnTop(head: PlacedPart, body: PlacedPart, ox = 0, oy = 0): number {
+  const bodyMask = ownMask(body);
+  // Lowest-first scan: for each column, the topmost body row.
+  const topRow = new Int16Array(WORK).fill(WORK);
+  for (let y = WORK - 1; y >= 0; y--) {
+    for (let x = 0; x < WORK; x++) if (bodyMask[at(x, y)]) topRow[x] = y;
+  }
+  let n = 0;
+  let over = 0;
+  for (let y = 0; y < head.img.h; y++) {
+    for (let x = 0; x < head.img.w; x++) {
+      const i = y * head.img.w + x;
+      if (head.img.codes[i] === EMPTY || head.img.overlap[i]) continue;
+      n++;
+      const tx = head.dx + x + ox;
+      const ty = head.dy + y + oy;
+      if (tx >= 0 && tx < WORK && (topRow[tx] as number) > ty + 1) over++;
+    }
+  }
+  return n === 0 ? 0 : over / n;
+}
+
+/** Share of a foreign crest allowed outside the columns of the head it sits on (layout and QA). */
+export const CREST_MAX_OFF_HEAD = 0.5;
+
+/**
+ * Share of `crest`'s own pixels in columns the head does not cover (1 px of
+ * slack each side): a mane or frill cut from a long-necked base that drapes
+ * over the back instead of sitting on the head (ADR-0039).
+ */
+export function crestOffHead(crest: PlacedPart, head: PlacedPart): number {
+  let hx0 = WORK;
+  let hx1 = -1;
+  for (let y = 0; y < head.img.h; y++) {
+    for (let x = 0; x < head.img.w; x++) {
+      const i = y * head.img.w + x;
+      if (head.img.codes[i] === EMPTY || head.img.overlap[i]) continue;
+      hx0 = Math.min(hx0, head.dx + x);
+      hx1 = Math.max(hx1, head.dx + x);
+    }
+  }
+  let n = 0;
+  let off = 0;
+  for (let y = 0; y < crest.img.h; y++) {
+    for (let x = 0; x < crest.img.w; x++) {
+      const i = y * crest.img.w + x;
+      if (crest.img.codes[i] === EMPTY || crest.img.overlap[i]) continue;
+      n++;
+      const tx = crest.dx + x;
+      if (tx < hx0 - 1 || tx > hx1 + 1) off++;
+    }
+  }
+  return n === 0 ? 0 : off / n;
+}
+
+/**
+ * An upright legless body (a seahorse): taller than wide, no limbs. It stands
+ * on the curl of its own tail and its head sits on a tilted neck, so its
+ * silhouette is kept as drawn (ADR-0039).
+ */
+export function isUprightBody(baseId: string): boolean {
+  const base = getBase(baseId);
+  const body = base.parts.body;
+  return !base.parts.frontLimbs && !base.parts.backLimbs && body.h > body.w * 1.2;
+}
+
+/** Rows of a limb allowed inside the body above its underside (front legs may cover the shoulder). */
+const LIMB_TUCK = 2;
+const FRONT_LIMB_REACH = 4;
+
+/**
+ * Reshapes and places the recipe's parts (ADR-0039):
+ * 1. Shape genes stretch or squash parts by whole rows/columns: body length
+ *    and girth, leg length, neck (head raised with its throat extended), tail
+ *    length and crest height. Sockets and anchors move with the pixels.
+ * 2. Limbs hang straight down from their socket's column; every foot lands on
+ *    one ground line, set by the shortest leg reaching from the body's
+ *    underside, and longer legs are cropped from the top (never dangling).
+ * 3. Head, wings and tail snap the shortest way onto the body if their anchor
+ *    left them floating; the crest (and the eye) move with the head and snap
+ *    onto it. A part that cannot attach is reported in `detached`.
+ * 4. Nothing but feet goes below the ground line.
+ */
+export function layoutCreature(recipe: RenderRecipe, atlas: RgbaImage): CreatureLayout {
+  const shape = effectiveShape(recipe.morph);
+  const src = new Map(recipe.layers.map((l) => [l.slot, l] as const));
+  const bodyLayer = src.get("body");
+  if (bodyLayer && isUprightBody(bodyLayer.base)) {
+    // A seahorse keeps its S: no raised head, shortened curl or mane, squashed or lengthened trunk.
+    shape.neck = Math.min(0, shape.neck);
+    shape.tail = Math.max(0, shape.tail);
+    shape.girth = Math.max(0, shape.girth);
+    shape.crest = Math.max(0, shape.crest);
+    shape.length = 0;
+  }
+  const detached: PartSlot[] = [];
+  if (!bodyLayer) {
+    return { parts: [], ground: WORK - 1, legged: false, eye: recipe.eye, detached };
+  }
+  // Body: length and girth, with every child's socket point carried along.
+  let bodyImg = extract(atlas, bodyLayer);
+  const sockets = new Map<PartSlot, Pt>();
+  for (const l of recipe.layers) {
+    if (l.slot === "body" || l.slot === "crest") continue;
+    // The socket is where the child's anchor sat: recover it from the nominal placement.
+    const part = getBase(l.base).parts[l.slot];
+    if (!part?.anchor) continue;
+    sockets.set(l.slot, [
+      l.dx + part.anchor[0] - bodyLayer.dx,
+      l.dy + part.anchor[1] - bodyLayer.dy,
+    ]);
+  }
+  const socketPts = [...sockets.values()];
+  if (shape.length !== 0) {
+    bodyImg = reshapeCols(bodyImg, Math.round(bodyImg.w * 0.45), shape.length, socketPts);
+  }
+  if (shape.girth !== 0) {
+    bodyImg = reshapeRows(bodyImg, Math.round(bodyImg.h * 0.45), shape.girth, socketPts);
+  }
+  const body: PlacedPart = {
+    slot: "body",
+    base: bodyLayer.base,
+    img: bodyImg,
+    dx: bodyLayer.dx,
+    dy: bodyLayer.dy,
+  };
+  const parts = new Map<PartSlot, PlacedPart>([["body", body]]);
+  const placeChild = (slot: PartSlot, img: PartImage, anchor: Pt) => {
+    const socket = sockets.get(slot);
+    if (!socket) return;
+    const l = src.get(slot) as RenderLayer;
+    parts.set(slot, {
+      slot,
+      base: l.base,
+      img,
+      dx: body.dx + socket[0] - anchor[0],
+      dy: body.dy + socket[1] - anchor[1],
+    });
+  };
+  let eye = recipe.eye ? { ...recipe.eye } : null;
+  // Head: a longer neck raises the head and extends its throat rows downwards.
+  let crestSocketHead: Pt | null = null;
+  const headLayer = src.get("head");
+  if (headLayer) {
+    const part = getBase(headLayer.base).parts.head;
+    const anchor: Pt = [...(part.anchor ?? [0, 0])] as Pt;
+    const eyeLocal: Pt = eye ? [eye.x - headLayer.dx, eye.y - headLayer.dy] : [0, 0];
+    const crestSocket: Pt = [...(part.sockets?.crest ?? [0, 0])] as Pt;
+    let img = extract(atlas, headLayer);
+    const neck = shape.neck * 2;
+    if (neck > 0) {
+      // The head (with its eye and crest) rises by `neck`; its throat rows are
+      // repeated so the bottom still reaches the body.
+      img = stretchNeck(img, neck);
+      anchor[1] += neck;
+    } else if (neck < 0) {
+      anchor[1] += neck / 2; // a shorter neck: the head sits lower
+    }
+    if (SHELL_BODIES.has(body.base) && headLayer.base !== body.base) {
+      // Front-low neck socket: the front edge of the dome at 62% of its height.
+      const row = Math.round(body.img.h * 0.62);
+      let front = -1;
+      for (let x = 0; x < body.img.w; x++) {
+        const i = row * body.img.w + x;
+        if (body.img.codes[i] !== EMPTY && !body.img.overlap[i]) front = x;
+      }
+      if (front >= 0) sockets.set("head", [front - 1, row]);
+    }
+    placeChild("head", img, anchor);
+    const head = parts.get("head");
+    if (head && SHELL_BODIES.has(body.base) && head.base !== body.base) {
+      // Head-fit: the nearest forward/downward offset where the head still
+      // touches the dome but no longer rides on top of it.
+      const mask = ownMask(body);
+      const need = contactNeeded(ownCount(head.img));
+      let best: [number, number] | null = null;
+      for (let d = 0; d <= 16 && !best; d++) {
+        for (let oy = 0; oy <= Math.min(d, 8) && !best; oy++) {
+          const ox = d - oy;
+          if (ox > 10) continue;
+          if (
+            headOnTop(head, body, ox, oy) <= SHELL_HEAD_MAX_ON_TOP &&
+            contact(head, mask, ox, oy, WORK) >= need
+          ) {
+            best = [ox, oy];
+          }
+        }
+      }
+      if (best) {
+        head.dx += best[0];
+        head.dy += best[1];
+      }
+    }
+    if (head) {
+      crestSocketHead = crestSocket;
+      if (eye) eye = { ...eye, x: head.dx + eyeLocal[0], y: head.dy + eyeLocal[1] };
+    }
+  }
+  // Wings: as cut. Tail: longer or shorter by columns next to its root.
+  const wingsLayer = src.get("wings");
+  if (wingsLayer) {
+    const part = getBase(wingsLayer.base).parts.wings;
+    placeChild("wings", extract(atlas, wingsLayer), [...(part?.anchor ?? [0, 0])] as Pt);
+  }
+  const tailLayer = src.get("tail");
+  if (tailLayer) {
+    const part = getBase(tailLayer.base).parts.tail;
+    const anchor: Pt = [...(part?.anchor ?? [0, 0])] as Pt;
+    let img = extract(atlas, tailLayer);
+    const k = shape.tail * 2;
+    if (k !== 0) {
+      // Repeat (or drop) columns a little way out from the root, toward the tip.
+      const col =
+        anchor[0] > img.w / 2 ? Math.max(0, anchor[0] - 3) : Math.min(img.w - 1, anchor[0] + 3);
+      const keep = Math.max(k, -Math.floor(img.w / 3));
+      img = reshapeCols(img, col, keep, [anchor]);
+    }
+    placeChild("tail", img, anchor);
+  }
+  // Limbs: longer or shorter by rows in the middle of the leg.
+  for (const slot of ["backLimbs", "frontLimbs"] as const) {
+    const l = src.get(slot);
+    if (!l) continue;
+    const part = getBase(l.base).parts[slot];
+    const anchor: Pt = [...(part?.anchor ?? [0, 0])] as Pt;
+    let img = extract(atlas, l);
+    const k = shape.legs * 2;
+    if (k !== 0) {
+      const [top, bottom] = ownExtent(img, "y");
+      const len = bottom - top + 1;
+      const kk = Math.max(k, -(len - 4));
+      img = reshapeRows(img, top + Math.floor(len / 2), kk, [anchor]);
+    }
+    placeChild(slot, img, anchor);
+  }
+  const bodyMask = ownMask(body);
+  // Ground the limbs.
+  const limbs = (["backLimbs", "frontLimbs"] as const)
+    .map((slot) => parts.get(slot))
+    .filter((p): p is PlacedPart => p !== undefined);
+  let ground = -1;
+  if (limbs.length > 0) {
+    const info = limbs.map((p) => {
+      const [top, bottom] = ownExtent(p.img, "y");
+      let u = hipUnderside(p, top, bodyMask);
+      if (u < 0) u = underside(bodyMask, p.dx, p.dx + p.img.w);
+      return { p, top, bottom, u: u < 0 ? p.dy + top + LIMB_TUCK : u };
+    });
+    ground = Math.min(...info.map((i) => i.u - LIMB_TUCK + (i.bottom - i.top)));
+    for (const { p, top, bottom, u } of info) {
+      p.dy = ground - bottom;
+      const reach = p.slot === "frontLimbs" ? FRONT_LIMB_REACH : LIMB_TUCK;
+      const cut = u - reach - (p.dy + top);
+      if (cut > 0) cropTop(p, top + cut);
+    }
+  }
+  // Every leg must meet the body: slide the pair sideways if needed, then drop
+  // any single leg that still hangs free.
+  for (const p of limbs) {
+    const need = contactNeeded(ownCount(p.img));
+    if (contact(p, bodyMask, 0, 0, WORK) < need) {
+      for (let d = 1; d <= 8; d++) {
+        const dir = p.dx + p.img.w / 2 < body.dx + body.img.w / 2 ? 1 : -1;
+        if (contact(p, bodyMask, d * dir, 0, WORK) >= need) {
+          p.dx += d * dir;
+          break;
+        }
+      }
+    }
+    if (pruneFloating(p, bodyMask) === 0) detached.push(p.slot);
+  }
+  const legged = limbs.length > 0;
+  const floor = legged ? ground : WORK;
+  // Head, crest, wings and tail snap onto their parents.
+  const head = parts.get("head");
+  if (head) {
+    const moved = snapToParent(head, bodyMask, floor);
+    if (!moved) detached.push("head");
+    if (eye && moved) eye = { ...eye, x: eye.x + moved[0], y: eye.y + moved[1] };
+  }
+  const crestLayer = src.get("crest");
+  if (crestLayer && head && crestSocketHead) {
+    const part = getBase(crestLayer.base).parts.crest;
+    const anchor: Pt = [...(part?.anchor ?? [0, 0])] as Pt;
+    let img = extract(atlas, crestLayer);
+    const k = shape.crest * 2;
+    if (k !== 0) {
+      const [top, bottom] = ownExtent(img, "y");
+      const len = bottom - top + 1;
+      const kk = Math.max(k, -(len - 3));
+      img = reshapeRows(img, top + Math.floor(len / 2), kk, [anchor]);
+    }
+    // The crest socket is part-local to the head image before neck reshaping;
+    // the head's top rows did not move, so it is still valid.
+    const crest: PlacedPart = {
+      slot: "crest",
+      base: crestLayer.base,
+      img,
+      dx: head.dx + crestSocketHead[0] - anchor[0],
+      dy: head.dy + crestSocketHead[1] - anchor[1],
+    };
+    parts.set("crest", crest);
+    const headMask = ownMask(head);
+    if (!snapToParent(crest, headMask, floor) || pruneFloating(crest, headMask, floor) === 0) {
+      detached.push("crest");
+    }
+  }
+  for (const slot of ["wings", "tail"] as const) {
+    const p = parts.get(slot);
+    if (p && (!snapToParent(p, bodyMask, floor) || pruneFloating(p, bodyMask, floor) === 0)) {
+      detached.push(slot);
+    }
+  }
+  if (!legged) {
+    // A legless body rests on the lowest row of its body, tail or head.
+    ground = Math.max(
+      ...(["body", "tail", "head"] as const).map((slot) => {
+        const p = parts.get(slot);
+        return p ? underside(ownMask(p), 0, WORK) : -1;
+      }),
+    );
+  }
+  const ordered = PART_SLOTS.map((slot) => parts.get(slot)).filter(
+    (p): p is PlacedPart => p !== undefined,
+  );
+  for (const p of ordered) {
+    if (p.slot !== "frontLimbs" && p.slot !== "backLimbs") cropBelow(p, ground);
+  }
+  return { parts: ordered.filter((p) => p.img.h > 0), ground, legged, eye, detached };
+}
+
+// --- procedural appendages ---------------------------------------------------------------
+
+type Grid = { codes: Int16Array; slots: Int8Array };
+
+function setIfEmpty(g: Grid, x: number, y: number, c: number): void {
+  if (!inWork(x, y) || g.codes[at(x, y)] !== EMPTY) return;
+  g.codes[at(x, y)] = c;
+  g.slots[at(x, y)] = EXTRA_SLOT_INDEX;
+}
+
+/** Topmost row of `slot` pixels in column x, or -1. */
+function topOf(g: Grid, slot: number, x: number): number {
+  for (let y = 0; y < WORK; y++) if (g.slots[at(x, y)] === slot) return y;
+  return -1;
+}
+
+function slotBox(g: Grid, slot: number): Box | null {
+  let b: Box | null = null;
+  for (let i = 0; i < WORK * WORK; i++) {
+    if (g.slots[i] !== slot) continue;
+    const x = i % WORK;
+    const y = Math.floor(i / WORK);
+    if (!b) b = { x0: x, y0: y, x1: x, y1: y };
+    else {
+      b.x0 = Math.min(b.x0, x);
+      b.y0 = Math.min(b.y0, y);
+      b.x1 = Math.max(b.x1, x);
+      b.y1 = Math.max(b.y1, y);
+    }
+  }
+  return b;
+}
+
+/** A thick stroke (3 px at the root tapering to 1) from (x, y) along `path` offsets. */
+function stroke(g: Grid, x: number, y: number, path: Pt[], light: number): void {
+  path.forEach(([px, py], i) => {
+    const w = i < path.length * 0.6 ? 1 : 0;
+    for (let dx = -w; dx <= w; dx++) {
+      for (let dy = -w; dy <= w; dy++) setIfEmpty(g, x + px + dx, y + py + dy, code(3, light));
+    }
+  });
+}
+
+/**
+ * Appendages drawn in code (ADR-0039): horns, antlers and frills on a bare
+ * head, spikes or a fin along a bare back, a tuft on the tail tip or crown.
+ * They grow out of the parent's own top edge, so they are always attached.
+ */
+function drawAppendage(g: Grid, extra: Morph["extra"], size: number): void {
+  if (!extra) return;
+  const headIdx = SLOT_INDEX.head;
+  const bodyIdx = SLOT_INDEX.body;
+  const tailIdx = SLOT_INDEX.tail;
+  const head = slotBox(g, headIdx);
+  const body = slotBox(g, bodyIdx);
+  switch (extra) {
+    case "horns":
+    case "antlers": {
+      if (!head) return;
+      const len = 4 + size * 2;
+      const roots = [
+        head.x0 + Math.round((head.x1 - head.x0) * 0.35),
+        head.x0 + Math.round((head.x1 - head.x0) * 0.6),
+      ];
+      for (const [n, rx] of roots.entries()) {
+        const ty = topOf(g, headIdx, rx);
+        if (ty < 0) continue;
+        const path: Pt[] = [];
+        for (let t = 0; t <= len; t++) {
+          path.push([-Math.round(t * 0.45 + (t * t) / 28) - n, -t]);
+        }
+        stroke(g, rx, ty, path, 6 - n);
+        if (extra === "antlers") {
+          for (const at2 of [Math.floor(len * 0.45), Math.floor(len * 0.8)]) {
+            const [bx, by] = path[at2] as Pt;
+            for (let t = 1; t <= 2 + size; t++) {
+              setIfEmpty(g, rx + bx + t, ty + by - t, code(3, 6 - n));
+              setIfEmpty(g, rx + bx + t, ty + by - t + 1, code(3, 5 - n));
+            }
+          }
+        }
+      }
+      return;
+    }
+    case "frill": {
+      if (!head) return;
+      const cx = head.x0 + 1;
+      const cy = Math.round((head.y0 + head.y1) / 2) - 1;
+      const r = 4 + size;
+      for (let y = -r; y <= r; y++) {
+        for (let x = -r; x <= 1; x++) {
+          const d = Math.hypot(x, y);
+          const ridge = (Math.atan2(y, x) * 6) / Math.PI;
+          const edge = r - (Math.abs(ridge - Math.round(ridge)) < 0.25 ? 0 : 1);
+          if (d <= edge) setIfEmpty(g, cx + x, cy + y, code(3, d > edge - 1.5 ? 6 : 4));
+        }
+      }
+      return;
+    }
+    case "spikes":
+    case "fin": {
+      if (!body) return;
+      const x0 = body.x0 + Math.round((body.x1 - body.x0) * 0.2);
+      const x1 = body.x0 + Math.round((body.x1 - body.x0) * 0.75);
+      if (extra === "fin") {
+        const h = 4 + size * 2;
+        const w = x1 - x0;
+        for (let x = x0; x <= x1; x++) {
+          const ty = topOf(g, bodyIdx, x);
+          if (ty < 0) continue;
+          const t = (x - x0) / Math.max(1, w);
+          const height = Math.round(h * (t < 0.7 ? t / 0.7 : (1 - t) / 0.3));
+          for (let k = 1; k <= height; k++)
+            setIfEmpty(g, x - Math.round(k * 0.4), ty - k, code(3, k > height - 1 ? 6 : 4));
+        }
+        return;
+      }
+      const h = 2 + size;
+      for (let sx = x0; sx <= x1; sx += 4) {
+        const ty = topOf(g, bodyIdx, sx + 1);
+        if (ty < 0) continue;
+        for (let k = 0; k <= h; k++) {
+          const half = Math.max(0, Math.round((h - k) / 2));
+          for (let d = -half; d <= half; d++) setIfEmpty(g, sx + 1 + d, ty - 1 - k, code(3, 5));
+        }
+      }
+      return;
+    }
+    case "tuft": {
+      const tail = slotBox(g, tailIdx);
+      let tx: number;
+      let ty: number;
+      if (tail) {
+        tx = tail.x0;
+        ty = -1;
+        for (let y = tail.y0; y <= tail.y1 && ty < 0; y++)
+          if (g.slots[at(tx, y)] === tailIdx) ty = y;
+      } else if (head) {
+        tx = Math.round((head.x0 + head.x1) / 2);
+        ty = topOf(g, headIdx, tx);
+      } else return;
+      if (ty < 0) return;
+      const r = 2 + size;
+      for (let y = -r; y <= r; y++) {
+        for (let x = -r; x <= r; x++) {
+          if (
+            Math.hypot(x, y) > r + 0.3 ||
+            (hash(x + 9, y + 9) % 4 === 0 && Math.hypot(x, y) > r - 1)
+          )
+            continue;
+          setIfEmpty(g, tx + x, ty + y, code(2, 6 - Math.max(0, y)));
+        }
+      }
+      return;
+    }
+  }
+}
+
+// --- variant overlays -----------------------------------------------------------------------
+
+/** Overlays recolour pixels inside the silhouette only (never add pixels), so QA still holds. */
+function drawOverlay(g: Grid, overlay: VariantOverlay, box: Box): void {
+  const { codes, slots } = g;
+  const interior = (i: number) => (codes[i] as number) > 0 && (codes[i] as number) < EYE_WHITE;
+  const fx = (shade: number) => code(FX_CHANNEL, shade);
+  const coat = (i: number) => {
+    const s = slots[i] as number;
+    return (
+      s === SLOT_INDEX.body ||
+      s === SLOT_INDEX.tail ||
+      s === SLOT_INDEX.head ||
+      s === SLOT_INDEX.wings
+    );
+  };
+  switch (overlay) {
+    case "snowcap":
+    case "moss": {
+      for (let x = box.x0; x <= box.x1; x++) {
+        let depth = 0;
+        for (let y = box.y0; y <= box.y1; y++) {
+          const i = at(x, y);
+          if (codes[i] === EMPTY) {
+            depth = 0;
+            continue;
+          }
+          if (!interior(i) || !coat(i)) continue;
+          const limit = overlay === "snowcap" ? 2 : 1 + (hash(x, 3) % 3);
+          if (depth < limit)
+            codes[i] = fx(overlay === "snowcap" ? 7 - depth : 3 + (hash(x, y) % 3));
+          depth++;
+        }
+      }
+      return;
+    }
+    case "cracks":
+      for (let i = 0; i < codes.length; i++) {
+        if (!interior(i) || !coat(i)) continue;
+        const x = i % WORK;
+        const y = Math.floor(i / WORK);
+        if ((x * 3 + y * 5 + (hash(x >> 2, y >> 2) % 6)) % 13 === 0) codes[i] = fx(6);
+      }
+      return;
+    case "biolum":
+      for (let i = 0; i < codes.length; i++) {
+        if (!interior(i) || !coat(i)) continue;
+        const x = i % WORK;
+        const y = Math.floor(i / WORK);
+        if (hash(x, y) % 19 === 0) codes[i] = fx(7);
+      }
+      return;
+    case "facets":
+      for (let i = 0; i < codes.length; i++) {
+        if (!interior(i) || !coat(i)) continue;
+        const x = i % WORK;
+        const y = Math.floor(i / WORK);
+        // A diamond lattice of facets (not diagonal stripes, which read as Striped).
+        const a = (x + y) % 8;
+        const b = (x - y + 1024) % 8;
+        if (a === 0 || b === 0) codes[i] = fx(7);
+        else if (a === 1 || b === 1) codes[i] = fx(5);
+      }
+      return;
+    case "sparks": {
+      // Two thick lightning bolts across the coat: a bright core two rows deep
+      // with a darker underside, so they survive the downscale.
+      for (const [frac, phase] of [
+        [0.32, 0],
+        [0.62, 3],
+      ] as const) {
+        const mid = Math.round(box.y0 + (box.y1 - box.y0) * frac);
+        for (let x = box.x0; x <= box.x1; x++) {
+          const y = mid + (ZIGZAG[(x + phase) % 8] ?? 0);
+          for (const [dy, shade] of [
+            [-1, 7],
+            [0, 7],
+            [1, 3],
+          ] as const) {
+            const i = at(x, y + dy);
+            if (inWork(x, y + dy) && interior(i) && coat(i)) codes[i] = fx(shade);
+          }
+        }
+      }
+      return;
+    }
+    case "veins": {
+      for (let n = 0; n < 7; n++) {
+        let x = box.x0 + (hash(n, 1) % Math.max(1, box.x1 - box.x0));
+        let y = box.y0 + (hash(n, 2) % Math.max(1, box.y1 - box.y0));
+        for (let step = 0; step < 18; step++) {
+          for (const [dx, dy] of [
+            [0, 0],
+            [1, 0],
+          ] as const) {
+            const i = at(x + dx, y + dy);
+            if (inWork(x + dx, y + dy) && interior(i)) codes[i] = fx(dx === 0 ? 4 : 2);
+          }
+          const h = hash(n * 31 + step, 7);
+          x += (h % 3) - 1;
+          y += ((h >>> 3) % 3) - 1;
+        }
+      }
+      return;
+    }
+    case "tiger":
+      // Bold near-black bands (3 of every 7 work pixels, about two output
+      // pixels) slanting down the coat, so they read on any palette.
+      for (let i = 0; i < codes.length; i++) {
+        const ch = channelOf(codes[i] as number);
+        const s = slots[i] as number;
+        if (!interior(i) || ch < 1 || ch > 3) continue;
+        if (s !== SLOT_INDEX.body && s !== SLOT_INDEX.tail) continue;
+        const x = i % WORK;
+        const y = Math.floor(i / WORK);
+        if ((x + Math.floor(y / 3) + (hash(Math.floor(x / 7), 0) % 2)) % 7 < 3) codes[i] = OUTLINE;
+      }
+      return;
+    case "rosettes":
+      for (let i = 0; i < codes.length; i++) {
+        if (!interior(i) || !coat(i)) continue;
+        const x = i % WORK;
+        const y = Math.floor(i / WORK);
+        // Bold dark rings with a light centre, big enough to survive the downscale.
+        const cx = Math.floor(x / 8);
+        const cy = Math.floor(y / 8);
+        if (hash(cx, cy + 5) % 4 === 0) continue;
+        const d2 = (x - cx * 8 - 4) ** 2 + (y - cy * 8 - 4) ** 2;
+        if (d2 >= 3 && d2 <= 8) codes[i] = OUTLINE;
+        else if (d2 < 3) codes[i] = code(3, 6);
+      }
+      return;
+    case "runes":
+      for (let i = 0; i < codes.length; i++) {
+        if (!interior(i) || (slots[i] as number) !== SLOT_INDEX.body) continue;
+        const x = i % WORK;
+        const y = Math.floor(i / WORK);
+        const cx = Math.floor(x / 7);
+        const cy = Math.floor(y / 7);
+        const glyph = RUNE_GLYPHS[hash(cx + 3, cy) % RUNE_GLYPHS.length] as readonly string[];
+        const gx = x - cx * 7 - 2;
+        const gy = y - cy * 7 - 2;
+        if (gx >= 0 && gy >= 0 && gx < 3 && gy < 3 && glyph[gy]?.[gx] === "#") codes[i] = fx(7);
+      }
+      return;
+    default:
+      return;
+  }
+}
+
+const ZIGZAG: readonly number[] = [0, -1, -2, -1, 0, 1, 2, 1];
+
+// --- raster ---------------------------------------------------------------------------
+
+/** Labels 8-connected islands of non-empty pixels; returns labels and sizes. */
+export function islands(
+  codes: ArrayLike<number>,
+  width: number,
+  height: number,
+): { label: Int32Array; sizes: number[] } {
+  const label = new Int32Array(width * height).fill(-1);
   const sizes: number[] = [];
-  for (let start = 0; start < WORK * WORK; start++) {
+  for (let start = 0; start < width * height; start++) {
     if (codes[start] === EMPTY || label[start] !== -1) continue;
     const id = sizes.length;
     let size = 0;
@@ -290,14 +1474,14 @@ function dropSpecks(codes: Int16Array): void {
     while (stack.length > 0) {
       const i = stack.pop() as number;
       size++;
-      const x = i % WORK;
-      const y = Math.floor(i / WORK);
+      const x = i % width;
+      const y = Math.floor(i / width);
       for (let dy = -1; dy <= 1; dy++) {
         for (let dx = -1; dx <= 1; dx++) {
           const nx = x + dx;
           const ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= WORK || ny >= WORK) continue;
-          const j = ny * WORK + nx;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          const j = ny * width + nx;
           if (codes[j] !== EMPTY && label[j] === -1) {
             label[j] = id;
             stack.push(j);
@@ -307,34 +1491,174 @@ function dropSpecks(codes: Int16Array): void {
     }
     sizes.push(size);
   }
-  for (let i = 0; i < WORK * WORK; i++) {
-    const id = label[i] as number;
-    if (id >= 0 && (sizes[id] as number) < MIN_ISLAND) codes[i] = EMPTY;
-  }
+  return { label, sizes };
 }
 
-/** Composes a recipe into a 48x48 RGBA sprite (row-major, 4 bytes per pixel). */
-export function rasterizeCreature(recipe: RenderRecipe, atlas: RgbaImage): Uint8ClampedArray {
+/** Islands up to this size, cut off from the main silhouette, are removed as specks. */
+export const MAX_SPECK = 5;
+
+type SpeckReport = { removed: number[]; kept: number[]; keptSlots: number[] };
+
+/** Keeps the largest island and removes the other islands up to MAX_SPECK pixels. */
+function dropSpecks(
+  codes: Int16Array,
+  slots: Int8Array,
+  width: number,
+  height: number,
+): SpeckReport {
+  const { label, sizes } = islands(codes, width, height);
+  const report: SpeckReport = { removed: [], kept: [], keptSlots: [] };
+  if (sizes.length <= 1) return report;
+  let main = 0;
+  sizes.forEach((s, i) => {
+    if (s > (sizes[main] as number)) main = i;
+  });
+  const votes = new Map<number, Map<number, number>>();
+  for (let i = 0; i < width * height; i++) {
+    const id = label[i] as number;
+    if (id < 0 || id === main) continue;
+    if ((sizes[id] as number) <= MAX_SPECK) {
+      codes[i] = EMPTY;
+      slots[i] = -1;
+    } else {
+      const v = votes.get(id) ?? new Map<number, number>();
+      v.set(slots[i] as number, (v.get(slots[i] as number) ?? 0) + 1);
+      votes.set(id, v);
+    }
+  }
+  sizes.forEach((s, i) => {
+    if (i === main) return;
+    if (s <= MAX_SPECK) report.removed.push(s);
+    else {
+      report.kept.push(s);
+      const v = [...(votes.get(i) ?? new Map()).entries()].sort((a, b) => b[1] - a[1])[0];
+      report.keptSlots.push(v ? v[0] : -1);
+    }
+  });
+  return report;
+}
+
+/** Turns every non-outline pixel on the silhouette's edge into outline. */
+function seal(codes: Int16Array, width: number, height: number): Int16Array {
+  const sealed = Int16Array.from(codes);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const c = codes[y * width + x] as number;
+      if (c <= 0 || c === EYE_WHITE || c === EYE_SHINE) continue;
+      const open =
+        x === 0 ||
+        y === 0 ||
+        x === width - 1 ||
+        y === height - 1 ||
+        codes[y * width + x - 1] === EMPTY ||
+        codes[y * width + x + 1] === EMPTY ||
+        codes[(y - 1) * width + x] === EMPTY ||
+        codes[(y + 1) * width + x] === EMPTY;
+      if (open) sealed[y * width + x] = OUTLINE;
+    }
+  }
+  return sealed;
+}
+
+/** Everything the composer knows about a finished sprite (used by QA, scoring and debug sheets). */
+export type CreatureRender = {
+  /** 48x48 RGBA, row-major. */
+  pixels: Uint8ClampedArray;
+  /** 48x48 palette codes (-1 empty, 0 outline, channel*8+shade, eye codes). */
+  codes: Int16Array;
+  /** 48x48 slot index per pixel (PART_SLOTS order, EXTRA_SLOT_INDEX for appendages), -1 empty. */
+  slots: Int8Array;
+  /** Output row the creature stands on. */
+  ground: number;
+  legged: boolean;
+  /** Bounding box of the creature in the output: [x0, y0, x1, y1] inclusive. */
+  bounds: [number, number, number, number];
+  layout: CreatureLayout;
+  /** Islands removed as specks, and islands too big to remove (a broken creature), before and after scaling. */
+  specks: SpeckReport;
+  /** Pixels of the sparkle frame (not part of the creature). */
+  frame: number;
+  /** Work-canvas own-pixel overlap between parts that are not parent and child, as a fraction of the smaller. */
+  overlap: number;
+  /** The smaller part of that most-overlapping pair. */
+  overlapSlot: PartSlot | null;
+};
+
+/** Free pixels kept around the creature on every side of the 48 px frame. */
+export const FRAME_MARGIN = 1;
+const FIT = OUT - 2 * FRAME_MARGIN;
+
+const PARENT_OF: Readonly<Partial<Record<PartSlot, PartSlot>>> = {
+  head: "body",
+  crest: "head",
+  wings: "body",
+  tail: "body",
+  frontLimbs: "body",
+  backLimbs: "body",
+};
+
+/** Pairs that legitimately layer in the three-quarter view. */
+const LAYERED_PAIRS: ReadonlySet<string> = new Set([
+  "frontLimbs+backLimbs",
+  "wings+tail",
+  "crest+body",
+  "crest+wings",
+]);
+
+/**
+ * Largest own-pixel overlap between two parts that should not stack (as a
+ * fraction of the smaller), and the smaller part of that pair.
+ */
+function partOverlap(layout: CreatureLayout): { value: number; slot: PartSlot | null } {
+  const masks = layout.parts.map((p) => ({ slot: p.slot, m: ownMask(p), n: ownCount(p.img) }));
+  let worst = { value: 0, slot: null as PartSlot | null };
+  for (let i = 0; i < masks.length; i++) {
+    for (let j = i + 1; j < masks.length; j++) {
+      const a = masks[i] as (typeof masks)[number];
+      const b = masks[j] as (typeof masks)[number];
+      if (PARENT_OF[a.slot] === b.slot || PARENT_OF[b.slot] === a.slot) continue;
+      if (LAYERED_PAIRS.has(`${a.slot}+${b.slot}`) || LAYERED_PAIRS.has(`${b.slot}+${a.slot}`)) {
+        continue;
+      }
+      let shared = 0;
+      for (let k = 0; k < a.m.length; k++) if (a.m[k] && b.m[k]) shared++;
+      const value = shared / Math.max(1, Math.min(a.n, b.n));
+      if (value > worst.value) worst = { value, slot: a.n <= b.n ? a.slot : b.slot };
+    }
+  }
+  return worst;
+}
+
+/** Composes a recipe into a 48x48 sprite and everything known about it. */
+export function renderCreature(recipe: RenderRecipe, atlas: RgbaImage): CreatureRender {
+  const layout = layoutCreature(recipe, atlas);
   const codes = new Int16Array(WORK * WORK).fill(EMPTY);
   const slots = new Int8Array(WORK * WORK).fill(-1);
+  const masks = new Map<PartSlot, Mask>();
+  for (const p of layout.parts) masks.set(p.slot, ownMask(p));
   let body: Box = { x0: 0, y0: 0, x1: WORK, y1: WORK };
-  for (const l of recipe.layers) {
-    if (l.slot === "body") {
-      body = { x0: l.dx, y0: l.dy, x1: l.dx + l.w, y1: l.dy + l.h };
+  for (const p of layout.parts) {
+    if (p.slot === "body") {
+      body = { x0: p.dx, y0: p.dy, x1: p.dx + p.img.w, y1: p.dy + p.img.h };
     }
-    for (let y = 0; y < l.h; y++) {
-      const ty = l.dy + y;
-      if (ty < 0 || ty >= WORK) continue;
-      for (let x = 0; x < l.w; x++) {
-        const tx = l.dx + x;
-        if (tx < 0 || tx >= WORK) continue;
-        const c = atlasCode(atlas, l.sx + x, l.sy + y);
+    const parent = masks.get(p.slot === "crest" ? "head" : "body");
+    for (let y = 0; y < p.img.h; y++) {
+      const ty = p.dy + y;
+      for (let x = 0; x < p.img.w; x++) {
+        const tx = p.dx + x;
+        if (!inWork(tx, ty)) continue;
+        const i = y * p.img.w + x;
+        const c = p.img.codes[i] as number;
         if (c === EMPTY) continue;
-        codes[ty * WORK + tx] = c;
-        slots[ty * WORK + tx] = SLOT_INDEX[l.slot];
+        // Overlap pixels only fill in inside the new parent's silhouette.
+        if (p.img.overlap[i] && !parent?.[at(tx, ty)]) continue;
+        codes[at(tx, ty)] = c;
+        slots[at(tx, ty)] = SLOT_INDEX[p.slot];
       }
     }
   }
+  const grid: Grid = { codes, slots };
+  drawAppendage(grid, recipe.morph.extra, recipe.morph.extraSize);
   if (recipe.pattern !== "none") {
     for (let i = 0; i < WORK * WORK; i++) {
       const c = codes[i] as number;
@@ -344,45 +1668,42 @@ export function rasterizeCreature(recipe: RenderRecipe, atlas: RgbaImage): Uint8
       }
     }
   }
-  // Seal the silhouette: an edge pixel that is not outline becomes outline, so
-  // joints between parts from different bases never show an open edge.
-  const sealed = Int16Array.from(codes);
-  for (let y = 0; y < WORK; y++) {
-    for (let x = 0; x < WORK; x++) {
-      const c = codes[y * WORK + x] as number;
-      if (c <= 0) continue;
-      const open = [
-        [x - 1, y],
-        [x + 1, y],
-        [x, y - 1],
-        [x, y + 1],
-      ].some(([nx, ny]) => {
-        const xx = nx as number;
-        const yy = ny as number;
-        return xx < 0 || yy < 0 || xx >= WORK || yy >= WORK || codes[yy * WORK + xx] === EMPTY;
+  const box = { ...body, x1: body.x1 - 1, y1: body.y1 - 1 };
+  for (const look of recipe.looks) {
+    if (look.overlay && look.overlay !== "sparkle-frame" && look.overlay !== "aura") {
+      drawOverlay(grid, look.overlay, {
+        x0: Math.max(0, box.x0 - 16),
+        y0: Math.max(0, box.y0 - 16),
+        x1: Math.min(WORK - 1, box.x1 + 16),
+        y1: Math.min(layout.ground, WORK - 1),
       });
-      if (open) sealed[y * WORK + x] = OUTLINE;
     }
   }
-  if (recipe.eye) {
-    const stamp = EYE_STAMPS[recipe.eye.style];
+  // Seal the silhouette: an edge pixel that is not outline becomes outline, so
+  // joints between parts from different bases never show an open edge.
+  const sealed = seal(codes, WORK, WORK);
+  if (layout.eye) {
+    const glow = recipe.looks.some((l) => l.eyes === "glow");
+    const stamp = EYE_STAMPS[glow ? "glow" : layout.eye.style];
     const h = stamp.length;
     const w = (stamp[0] as string).length;
-    const ox = recipe.eye.x - Math.floor((w - 1) / 2);
-    const oy = recipe.eye.y - Math.floor((h - 1) / 2);
+    const ox = layout.eye.x - Math.floor((w - 1) / 2);
+    const oy = layout.eye.y - Math.floor((h - 1) / 2);
     stamp.forEach((row, sy) => {
       [...row].forEach((ch, sx) => {
-        const value = stampCode(ch);
+        const value = stampCode(ch, glow);
         const tx = ox + sx;
         const ty = oy + sy;
-        if (value === null || tx < 0 || ty < 0 || tx >= WORK || ty >= WORK) return;
-        if (sealed[ty * WORK + tx] === EMPTY) return;
-        sealed[ty * WORK + tx] = value;
+        if (value === null || !inWork(tx, ty)) return;
+        if (sealed[at(tx, ty)] === EMPTY) return;
+        // Never punch through the outline: eyes stay inside the head.
+        if (sealed[at(tx, ty)] === OUTLINE && value !== OUTLINE) return;
+        sealed[at(tx, ty)] = value;
       });
     });
   }
-  dropSpecks(sealed);
-  // Fit: bottom-centre on the ground line, scaled down (nearest) when needed.
+  const before = dropSpecks(sealed, slots, WORK, WORK);
+  // Fit: scale (nearest) and centre in the frame by the real bounds.
   let x0 = WORK;
   let y0 = WORK;
   let x1 = -1;
@@ -396,44 +1717,161 @@ export function rasterizeCreature(recipe: RenderRecipe, atlas: RgbaImage): Uint8
     x1 = Math.max(x1, x);
     y1 = Math.max(y1, y);
   }
-  const out = new Uint8ClampedArray(OUT * OUT * 4);
-  if (x1 < 0) return out;
+  const outCodes = new Int16Array(OUT * OUT).fill(EMPTY);
+  const outSlots = new Int8Array(OUT * OUT).fill(-1);
+  const { value: overlap, slot: overlapSlot } = partOverlap(layout);
+  if (x1 < 0) {
+    return {
+      pixels: new Uint8ClampedArray(OUT * OUT * 4),
+      codes: outCodes,
+      slots: outSlots,
+      ground: GROUND_ROW,
+      legged: layout.legged,
+      bounds: [0, 0, -1, -1],
+      layout,
+      specks: before,
+      frame: 0,
+      overlap,
+      overlapSlot,
+    };
+  }
   const bw = x1 - x0 + 1;
   const bh = y1 - y0 + 1;
-  const scale = Math.min(recipe.scale, FIT / bw, FIT / bh);
-  const ow = Math.max(1, Math.round(bw * scale));
-  const oh = Math.max(1, Math.round(bh * scale));
+  const fitW = Math.min(FIT, recipe.fit?.[0] ?? FIT);
+  const fitH = Math.min(GROUND_ROW - FRAME_MARGIN + 1, recipe.fit?.[1] ?? FIT);
+  const scale = Math.min(recipe.scale, fitW / bw, fitH / bh);
+  const ow = Math.max(1, Math.min(fitW, Math.round(bw * scale)));
+  const oh = Math.max(1, Math.min(fitH, Math.round(bh * scale)));
   const left = Math.floor((OUT - ow) / 2);
-  const top = GROUND_Y - oh;
-  const { outline, ramps } = recipe.palette;
-  const white: Rgb = [244, 240, 230];
-  const shine: Rgb = [255, 255, 255];
+  // Every creature stands on the same ground line, whatever its size.
+  const top = GROUND_ROW - oh + 1;
+  const scaled = new Int16Array(OUT * OUT).fill(EMPTY);
   for (let y = 0; y < oh; y++) {
     // Rows are sampled from the bottom up so the feet always land on the ground line.
     const sy = y1 - Math.min(bh - 1, Math.floor((oh - 1 - y + 0.5) / scale));
     for (let x = 0; x < ow; x++) {
       const sx = x0 + Math.min(bw - 1, Math.floor((x + 0.5) / scale));
-      const c = sealed[sy * WORK + sx] as number;
+      const c = sealed[at(sx, sy)] as number;
       if (c === EMPTY) continue;
-      const rgb =
-        c === OUTLINE
-          ? outline
-          : c === EYE_WHITE
-            ? white
-            : c === EYE_SHINE
-              ? shine
-              : ((ramps[Math.floor(c / SHADES) - 1] as Ramp)[c % SHADES] as Rgb);
-      const o = ((top + y) * OUT + left + x) * 4;
-      out[o] = rgb[0];
-      out[o + 1] = rgb[1];
-      out[o + 2] = rgb[2];
-      out[o + 3] = 255;
+      const o = (top + y) * OUT + left + x;
+      scaled[o] = c;
+      outSlots[o] = slots[at(sx, sy)] as number;
     }
   }
-  return out;
+  // Scaling can break thin lines; drop the crumbs and close the outline again.
+  const after = dropSpecks(scaled, outSlots, OUT, OUT);
+  // A toe crumb dropped above may lift the lowest row: settle the creature
+  // back onto the ground line.
+  let lowest = -1;
+  for (let i = 0; i < OUT * OUT; i++) if (scaled[i] !== EMPTY) lowest = Math.floor(i / OUT);
+  const drop = lowest >= 0 ? GROUND_ROW - lowest : 0;
+  if (drop > 0) {
+    scaled.copyWithin(drop * OUT, 0, (OUT - drop) * OUT);
+    scaled.fill(EMPTY, 0, drop * OUT);
+    outSlots.copyWithin(drop * OUT, 0, (OUT - drop) * OUT);
+    outSlots.fill(-1, 0, drop * OUT);
+  }
+  outCodes.set(scale < 1 ? seal(scaled, OUT, OUT) : scaled);
+  const pixels = new Uint8ClampedArray(OUT * OUT * 4);
+  const { outline, ramps, fx } = recipe.palette;
+  const white: Rgb = [244, 240, 230];
+  const shine: Rgb = [255, 255, 255];
+  const alpha = recipe.looks.find((l) => l.alpha !== undefined)?.alpha ?? 255;
+  let bx0 = OUT;
+  let by0 = OUT;
+  let bx1 = -1;
+  let by1 = -1;
+  for (let i = 0; i < OUT * OUT; i++) {
+    const c = outCodes[i] as number;
+    if (c === EMPTY) continue;
+    const x = i % OUT;
+    const y = Math.floor(i / OUT);
+    bx0 = Math.min(bx0, x);
+    by0 = Math.min(by0, y);
+    bx1 = Math.max(bx1, x);
+    by1 = Math.max(by1, y);
+    const ch = channelOf(c);
+    const rgb =
+      c === OUTLINE
+        ? outline
+        : c === EYE_WHITE
+          ? white
+          : c === EYE_SHINE
+            ? shine
+            : ch === FX_CHANNEL
+              ? (fx[shadeOf(c)] as Rgb)
+              : ((ramps[ch - 1] as Ramp)[shadeOf(c)] as Rgb);
+    pixels[i * 4] = rgb[0];
+    pixels[i * 4 + 1] = rgb[1];
+    pixels[i * 4 + 2] = rgb[2];
+    pixels[i * 4 + 3] = c === OUTLINE || ch === FX_CHANNEL ? 255 : alpha;
+  }
+  const frame = recipe.looks.some((l) => l.overlay === "sparkle-frame")
+    ? drawSparkleFrame(pixels, outCodes)
+    : 0;
+  return {
+    pixels,
+    codes: outCodes,
+    slots: outSlots,
+    ground: GROUND_ROW,
+    legged: layout.legged,
+    bounds: [bx0, by0, bx1, by1],
+    layout,
+    specks: {
+      removed: [...before.removed, ...after.removed],
+      kept: [...before.kept, ...after.kept],
+      keptSlots: [...before.keptSlots, ...after.keptSlots],
+    },
+    frame,
+    overlap,
+    overlapSlot,
+  };
 }
 
-/** Genome straight to pixels. */
-export function composeCreature(genome: CreatureGenome, atlas: RgbaImage): Uint8ClampedArray {
-  return rasterizeCreature(genomeToRecipe(genome), atlas);
+/** A subtle frame of four-point sparkles in free corners of the frame (shiny), never touching the creature. */
+function drawSparkleFrame(pixels: Uint8ClampedArray, codes: Int16Array): number {
+  const spots: Pt[] = [
+    [3, 3],
+    [44, 4],
+    [4, 43],
+    [43, 42],
+    [24, 2],
+  ];
+  const plus: Pt[] = [
+    [0, 0],
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  const free = (x: number, y: number) => {
+    for (let dy = -2; dy <= 2; dy++) {
+      for (let dx = -2; dx <= 2; dx++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= OUT || ny >= OUT) continue;
+        if (codes[ny * OUT + nx] !== EMPTY) return false;
+      }
+    }
+    return true;
+  };
+  let n = 0;
+  for (const [sx, sy] of spots) {
+    if (!plus.every(([dx, dy]) => free(sx + dx, sy + dy))) continue;
+    for (const [dx, dy] of plus) {
+      const i = ((sy + dy) * OUT + sx + dx) * 4;
+      const centre = dx === 0 && dy === 0;
+      pixels[i] = 255;
+      pixels[i + 1] = centre ? 255 : 236;
+      pixels[i + 2] = centre ? 255 : 160;
+      pixels[i + 3] = centre ? 255 : 190;
+      n++;
+    }
+  }
+  return n;
+}
+
+/** Composes a recipe into a 48x48 RGBA sprite (row-major, 4 bytes per pixel). */
+export function rasterizeCreature(recipe: RenderRecipe, atlas: RgbaImage): Uint8ClampedArray {
+  return renderCreature(recipe, atlas).pixels;
 }

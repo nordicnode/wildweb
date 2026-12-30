@@ -6,7 +6,9 @@ import composeSource from "../src/creature-compose.ts?raw";
 import genomeSource from "../src/creature-genome.ts?raw";
 import paletteSource from "../src/creature-palette.ts?raw";
 import partsSource from "../src/creature-parts.ts?raw";
+import qualitySource from "../src/creature-quality.ts?raw";
 import skeletonSource from "../src/creature-skeleton.ts?raw";
+import variantsSource from "../src/creature-variants.ts?raw";
 import denKeySource from "../src/den-key.ts?raw";
 import domainsSource from "../src/domains.ts?raw";
 import encounterSource from "../src/encounter.ts?raw";
@@ -33,7 +35,9 @@ const sources: Record<string, string> = {
   "creature-genome.ts": genomeSource,
   "creature-palette.ts": paletteSource,
   "creature-parts.ts": partsSource,
+  "creature-quality.ts": qualitySource,
   "creature-skeleton.ts": skeletonSource,
+  "creature-variants.ts": variantsSource,
   "den-key.ts": denKeySource,
   "domains.ts": domainsSource,
   "encounter.ts": encounterSource,

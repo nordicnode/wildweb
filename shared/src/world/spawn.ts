@@ -1,8 +1,9 @@
 import { rollSpawn, type WildSpawn, withWildGenome } from "../encounter";
 import type { BiomeId } from "../types";
 import { isDenBlighted } from "./blight";
+import { phaseAtHour } from "./clock";
 import type { WorldPulse } from "./pulse";
-import { worldSpawnModifiers } from "./weather";
+import { weatherAt, worldSpawnModifiers } from "./weather";
 
 export interface WorldSpawnInput {
   playerId: string;
@@ -30,11 +31,20 @@ export function rollWorldSpawn(input: WorldSpawnInput): WildSpawn | null {
   });
   // A spawn on a Blighted den is the Blighted variant (ADR-0037): same species,
   // rarity and genome, harder to catch. Which creature spawns is unchanged.
-  const wild = spawn
-    ? withWildGenome(spawn, { pulseSeed: input.pulse.seed, denKey: input.denKey, modifiers })
-    : null;
-  if (wild && isDenBlighted(input.pulse, input.denKey)) {
-    return { ...wild, blighted: true };
-  }
-  return wild;
+  if (!spawn) return null;
+  const blighted = isDenBlighted(input.pulse, input.denKey);
+  // The hour's phase and weather and the Blight unlock context variants
+  // (ADR-0039): Nocturnal at night, Charged in storms, Blighted on a Blighted den.
+  const context = {
+    phase: phaseAtHour(input.biome, input.pulse.hour),
+    weather: weatherAt(input.pulse, input.biome).id,
+    source: blighted ? ("blighted-den" as const) : ("wild" as const),
+  };
+  const wild = withWildGenome(spawn, {
+    pulseSeed: input.pulse.seed,
+    denKey: input.denKey,
+    modifiers,
+    context,
+  });
+  return blighted ? { ...wild, blighted: true } : wild;
 }

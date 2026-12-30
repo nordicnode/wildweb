@@ -1,12 +1,41 @@
-import { ALL_SWATCHES, BIOME_SWATCHES, SHINY_SWATCHES } from "./creature-palette";
+import fitJson from "../../data/creature-fit.json";
+import {
+  ACCENT_SWATCHES,
+  ALL_SWATCHES,
+  BIOME_SWATCHES,
+  hexToRgb,
+  type Ramp,
+  type Rgb,
+  rgbToOklab,
+  SHINY_SWATCHES,
+  shiftRamp,
+  swatchRamp,
+} from "./creature-palette";
 import { CREATURE_BASES, CREATURE_PARTS, type CreatureBase, getBase } from "./creature-parts";
 import {
   COMPATIBILITY,
+  CREST_BY_HEAD,
+  CREST_WIDTH_RATIO,
+  type CrestKind,
   HEAD_AREA_RATIO,
+  HEAD_BOX_RATIO,
+  type HeadKind,
+  LIMB_HEIGHT_RATIO,
+  LIMB_PAIR_RATIO,
   type PartKind,
   type PartSlot,
   SEAM_FIT_RATIO,
 } from "./creature-skeleton";
+import {
+  type CaptureContext,
+  CREATURE_VARIANTS as CREATURE_VARIANTS_LIST,
+  getVariant,
+  inheritVariants,
+  isStoredVariant,
+  MAX_EXPRESSED_VARIANTS,
+  normalizeVariants,
+  rollWildVariants,
+} from "./creature-variants";
 import { createRng, type Rng } from "./rng";
 import type { BiomeId } from "./types";
 
@@ -15,7 +44,17 @@ import type { BiomeId } from "./types";
 // mutation genes. It is small (about 200 bytes of JSON), pure data, and
 // everything here is deterministic for a given seed.
 
-export const EYE_STYLES = ["bead", "round", "iris", "happy", "glow", "wide"] as const;
+export const EYE_STYLES = [
+  "bead",
+  "round",
+  "iris",
+  "happy",
+  "glow",
+  "wide",
+  "big",
+  "slit",
+  "sleepy",
+] as const;
 export type EyeStyle = (typeof EYE_STYLES)[number];
 
 export const PATTERNS = [
@@ -26,8 +65,33 @@ export const PATTERNS = [
   "belly",
   "mottled",
   "bands",
+  "rosettes",
+  "gradient",
+  "scales",
+  "runes",
+  "twotone",
 ] as const;
 export type Pattern = (typeof PATTERNS)[number];
+
+/** Body plans a creature stands in (ADR-0039); each nudges the shape genes. */
+export const POSTURES = ["standard", "crouched", "tall", "long"] as const;
+export type Posture = (typeof POSTURES)[number];
+
+/** Appendages drawn in code (not cut from a base), for silhouettes no base has. */
+export const APPENDAGES = ["horns", "spikes", "frill", "antlers", "fin", "tuft"] as const;
+export type Appendage = (typeof APPENDAGES)[number];
+
+/** Shape genes: each a step from -2 to +2 (0 = as cut from the donor base). */
+export const SHAPE_GENES = ["neck", "tail", "legs", "girth", "crest"] as const;
+export type ShapeGene = (typeof SHAPE_GENES)[number];
+
+export type Morph = {
+  posture: Posture;
+  shape: Record<ShapeGene, number>;
+  extra: Appendage | null;
+  /** 0 small, 1 medium, 2 large. */
+  extraSize: number;
+};
 
 export const SIZES = [0, 1, 2, 3] as const;
 export type SizeGene = (typeof SIZES)[number];
@@ -63,6 +127,12 @@ export type CreatureGenome = {
   size: SizeGene;
   shiny: boolean;
   mutations: Mutation[];
+  /** Shape variation (ADR-0039). Absent on older genomes: drawn as cut. */
+  morph?: Morph;
+  /** Variants the creature shows (data/creature-variants.json), besides shiny and chimera. */
+  variants?: string[];
+  /** Hidden single copies of recessive variants. */
+  carriers?: string[];
 };
 
 export const MUTATION_RATE = 0.02;
@@ -88,7 +158,93 @@ export function naturalPalette(baseId: string): [string, string, string] {
   return [`${baseId}.p`, `${baseId}.s`, `${baseId}.a`];
 }
 
+// --- palette harmony -----------------------------------------------------------------
+
+/** The 8-shade ramp a palette id names (a swatch, or a base's natural ramp). */
+export function rampForId(id: string): Ramp {
+  const swatch = ALL_SWATCHES.find((s) => s.id === id);
+  if (swatch) {
+    return swatchRamp(swatch);
+  }
+  const dot = id.lastIndexOf(".");
+  const base = getBase(id.slice(0, dot));
+  const key = id.slice(dot + 1) as "p" | "s" | "a";
+  return base.swatches[key].map(hexToRgb);
+}
+
+/**
+ * Colour harmony of a palette, 0..1 (ADR-0039). Penalises markings that
+ * vanish into the coat (primary and secondary mid-tones nearly equal) and
+ * vibrating clashes (two saturated, near-complementary colours at the same
+ * lightness).
+ */
+export function paletteHarmony(palette: readonly string[], hue = 0): number {
+  const mid = palette.map((id) => {
+    const ramp = shiftRamp(rampForId(id), hue * 30);
+    return rgbToOklab(ramp[4] as Rgb);
+  });
+  const [p, s] = mid as unknown as [number[], number[]];
+  const dE = Math.hypot(
+    (p[0] as number) - (s[0] as number),
+    (p[1] as number) - (s[1] as number),
+    (p[2] as number) - (s[2] as number),
+  );
+  const muddy = dE < 0.03 ? 1 - dE / 0.03 : 0;
+  const cp = Math.hypot(p[1] as number, p[2] as number);
+  const cs = Math.hypot(s[1] as number, s[2] as number);
+  const hp = Math.atan2(p[2] as number, p[1] as number);
+  const hs = Math.atan2(s[2] as number, s[1] as number);
+  const dh = Math.abs(((((hp - hs) * 180) / Math.PI + 540) % 360) - 180);
+  const dl = Math.abs((p[0] as number) - (s[0] as number));
+  const clash =
+    cp > 0.1 && cs > 0.1 && dh > 110 && dh < 170 && dl < 0.1
+      ? Math.min(1, (Math.min(cp, cs) - 0.1) / 0.06 + 0.5)
+      : 0;
+  return Math.max(0, 1 - 0.5 * muddy - 0.7 * clash);
+}
+
+/** Below this, a palette's secondary colour is swapped for a harmonious one. */
+export const MIN_HARMONY = 0.5;
+
+/** Swaps the secondary (then accent) swatch, deterministically, until the palette is harmonious. */
+export function harmonizePalette(genome: CreatureGenome): void {
+  if (paletteHarmony(genome.palette, genome.hue) >= MIN_HARMONY) return;
+  const biome = getBase(genome.body).biome;
+  const options = [
+    ...BIOME_SWATCHES.filter((sw) => sw.biome === biome),
+    ...BIOME_SWATCHES.filter((sw) => sw.biome !== biome),
+  ].map((sw) => sw.id);
+  let best = genome.palette[1];
+  let bestScore = -1;
+  for (const id of options) {
+    const score = paletteHarmony([genome.palette[0], id, genome.palette[2]], genome.hue);
+    if (score >= MIN_HARMONY) {
+      genome.palette[1] = id;
+      return;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = id;
+    }
+  }
+  genome.palette[1] = best;
+}
+
 // --- compatibility -------------------------------------------------------------
+
+/**
+ * Combinations that fail the composer's quality gate, from the exhaustive fit
+ * run (scripts/art/build-creature-fit.ts, data/creature-fit.json). Keys are
+ * `body|slot|donor`.
+ */
+let FIT_BLOCKED: ReadonlySet<string> = new Set(
+  Object.keys((fitJson as { blocked: Record<string, string> }).blocked),
+);
+
+/** Replaces the fit table (the fit build starts from an empty one). */
+export function setFitTable(blocked: Record<string, string>): void {
+  FIT_BLOCKED = new Set(Object.keys(blocked));
+}
 
 function kindAllowed(body: CreatureBase, slot: GenomeSlot, kind: PartKind | undefined): boolean {
   if (!kind) {
@@ -114,6 +270,9 @@ export function slotRequired(bodyId: string, slot: GenomeSlot): boolean {
   if (slot === "head") {
     return true;
   }
+  // A seahorse needs its own tail curl and its own mane: without the mane
+  // joining head to body it reads as a bare crescent (ADR-0039).
+  if ((slot === "tail" || slot === "crest") && uprightBody(body)) return true;
   return (slot === "frontLimbs" || slot === "backLimbs") && hasOwn(body, slot);
 }
 
@@ -129,14 +288,16 @@ export type SlotCheck = { ok: true } | { ok: false; reason: string };
 
 /**
  * Whether the part of `partBaseId` may fill `slot` on a creature with body
- * `bodyId`. `chimera` lifts the body-type kind table (a mutation), never the
- * fit rules or socket rules.
+ * `bodyId`. `chimera` lifts the kind table (a mutation), never the fit rules
+ * or socket rules. A crest is judged against the head it sits on (`headId`,
+ * the body's own head when omitted), every other slot against the body.
  */
 export function checkSlot(
   bodyId: string,
   slot: GenomeSlot,
   partBaseId: string | null,
   chimera = false,
+  headId: string = bodyId,
 ): SlotCheck {
   const body = getBase(bodyId);
   if (partBaseId === null) {
@@ -150,35 +311,221 @@ export function checkSlot(
   if (!part) {
     return { ok: false, reason: `${partBaseId} has no ${slot}` };
   }
+  // Crests are tried on the head they sit on, every other part on the body.
+  const fitKey =
+    slot === "crest" ? `${headId}|crest|${partBaseId}` : `${bodyId}|${slot}|${partBaseId}`;
+  if (FIT_BLOCKED.has(fitKey) && partBaseId !== (slot === "crest" ? headId : bodyId)) {
+    return { ok: false, reason: `${partBaseId} ${slot} does not draw cleanly on ${bodyId}` };
+  }
+  if (slot === "crest") {
+    return checkCrest(headId, partBaseId, chimera);
+  }
+  // An upright legless body (a seahorse) stands on the curl of its own tail;
+  // any other tail leaves a hollow crescent (ADR-0039). Chimera included.
+  if (slot === "tail" && partBaseId !== bodyId && uprightBody(body)) {
+    return { ok: false, reason: `${bodyId} stands on its own tail` };
+  }
   if ((slot === "frontLimbs" || slot === "backLimbs") && !hasOwn(body, slot)) {
     return { ok: false, reason: `${bodyId} has no ${slot} socket` };
+  }
+  // Wings, fins, spines and humps sit on a back that was drawn for them; on any
+  // other body they would float off the default socket (ADR-0039), chimera or not.
+  if (slot === "wings" && !hasOwn(body, "wings")) {
+    return { ok: false, reason: `${bodyId} has no wings socket` };
   }
   if (!chimera && !kindAllowed(body, slot, part.kind)) {
     return { ok: false, reason: `${body.type} body does not take ${part.kind} ${slot}` };
   }
   const own = body.parts[slot];
-  if (
-    slot !== "crest" &&
-    own?.seam &&
-    part.seam &&
-    !withinRatio(own.seam, part.seam, SEAM_FIT_RATIO)
-  ) {
+  if (own?.seam && part.seam && !withinRatio(own.seam, part.seam, SEAM_FIT_RATIO)) {
     return { ok: false, reason: `${slot} seam does not fit` };
   }
-  if (slot === "head" && !withinRatio(body.parts.head.px, part.px, HEAD_AREA_RATIO)) {
-    return { ok: false, reason: "head is out of scale with the body" };
+  if (slot === "head") {
+    const bodyHead = body.parts.head;
+    if (!withinRatio(bodyHead.px, part.px, HEAD_AREA_RATIO)) {
+      return { ok: false, reason: "head is out of scale with the body" };
+    }
+    if (
+      !withinRatio(bodyHead.w, part.w, HEAD_BOX_RATIO) ||
+      !withinRatio(bodyHead.h, part.h, HEAD_BOX_RATIO)
+    ) {
+      return { ok: false, reason: "head shape does not fit the neck" };
+    }
+    if (bodyHead.seamDir && part.seamDir && bodyHead.seamDir !== part.seamDir) {
+      return { ok: false, reason: "head joins the neck the other way" };
+    }
+  }
+  if ((slot === "frontLimbs" || slot === "backLimbs") && own) {
+    if (!withinRatio(own.h, part.h, LIMB_HEIGHT_RATIO)) {
+      return { ok: false, reason: `${slot} are out of scale with the body` };
+    }
+  }
+  return { ok: true };
+}
+
+/** Taller than wide and legless (same rule as the composer's isUprightBody). */
+function uprightBody(base: ReturnType<typeof getBase>): boolean {
+  const b = base.parts.body;
+  return !base.parts.frontLimbs && !base.parts.backLimbs && b.h > b.w * 1.2;
+}
+
+/**
+ * Crests cut as a mane or frill running down the neck and back (ADR-0039).
+ * On any other head they drape over the body as a post or flag, so they are
+ * never donated (chimera included).
+ */
+const DRAPED_CRESTS: ReadonlySet<string> = new Set([
+  "coral-seahorse",
+  "kelp-serpent",
+  "leaf-chameleon",
+]);
+
+/** Heads whose crest socket sits in or under their body's silhouette (a tilted snout, a spine dome). */
+const OWN_CREST_ONLY_HEADS: ReadonlySet<string> = new Set(["coral-seahorse", "thistle-hedgehog"]);
+
+/** Whether the crest of `crestBaseId` suits the head of `headId` (kind and width). */
+export function checkCrest(headId: string, crestBaseId: string, chimera = false): SlotCheck {
+  const head = CREATURE_BASES.get(headId)?.parts.head;
+  const crest = CREATURE_BASES.get(crestBaseId)?.parts.crest;
+  if (!head || !crest) {
+    return { ok: false, reason: `${crestBaseId} has no crest` };
+  }
+  if (headId !== crestBaseId) {
+    if (DRAPED_CRESTS.has(crestBaseId)) {
+      return { ok: false, reason: `${crestBaseId}'s crest drapes over its back` };
+    }
+    if (OWN_CREST_ONLY_HEADS.has(headId)) {
+      return { ok: false, reason: `${headId} wears only its own crest` };
+    }
+  }
+  const headKind = (head.kind ?? "beast") as HeadKind;
+  if (!chimera && !CREST_BY_HEAD[headKind].includes(crest.kind as CrestKind)) {
+    return { ok: false, reason: `${headKind} head does not wear ${crest.kind}` };
+  }
+  const ownCrest = getBase(headId).parts.crest;
+  const limit = ownCrest ? ownCrest.w * CREST_WIDTH_RATIO : head.w * 0.9;
+  if (crest.w > Math.max(limit, 6)) {
+    return { ok: false, reason: "crest is too wide for the head" };
+  }
+  return { ok: true };
+}
+
+/** Front and back legs must be of similar height so all feet reach one ground line. */
+export function checkLimbPair(front: string | null, back: string | null): SlotCheck {
+  if (front === null || back === null || front === back) {
+    return { ok: true };
+  }
+  const f = CREATURE_BASES.get(front)?.parts.frontLimbs;
+  const b = CREATURE_BASES.get(back)?.parts.backLimbs;
+  if (f && b && !withinRatio(f.h, b.h, LIMB_PAIR_RATIO)) {
+    return { ok: false, reason: "front and back legs differ too much in height" };
   }
   return { ok: true };
 }
 
 /** Every base whose part fits `slot` on this body, in base order. */
-export function compatibleParts(bodyId: string, slot: GenomeSlot, chimera = false): string[] {
+export function compatibleParts(
+  bodyId: string,
+  slot: GenomeSlot,
+  chimera = false,
+  headId: string = bodyId,
+): string[] {
   return CREATURE_PARTS.bases
-    .filter((base) => checkSlot(bodyId, slot, base.id, chimera).ok)
+    .filter((base) => checkSlot(bodyId, slot, base.id, chimera, headId).ok)
     .map((base) => base.id);
 }
 
-export function validateGenome(genome: CreatureGenome): string[] {
+/** The ADR-0033 body-type table, kept so genomes made under it stay valid. */
+const LEGACY_COMPATIBILITY: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> =
+  {
+    quadruped: {
+      head: ["beast", "serpent"],
+      limbs: ["leg"],
+      tail: ["tail", "feather-tail"],
+      wings: ["membrane", "spines", "hump"],
+      crest: ["ears", "horns", "antlers", "frill", "gills"],
+    },
+    biped: {
+      head: ["beast"],
+      limbs: ["leg"],
+      tail: ["tail"],
+      wings: ["spines", "membrane", "hump"],
+      crest: ["ears", "horns", "antlers", "frill"],
+    },
+    avian: {
+      head: ["bird"],
+      limbs: ["talon"],
+      tail: ["feather-tail", "tail"],
+      wings: ["membrane", "insect"],
+      crest: ["frill", "ears", "horns", "antlers"],
+    },
+    aquatic: {
+      head: ["fish", "serpent"],
+      limbs: ["fin"],
+      tail: ["fin-tail"],
+      wings: ["dorsal-fin", "spines"],
+      crest: ["frill", "gills", "horns"],
+    },
+    insectoid: {
+      head: ["bug"],
+      limbs: ["bug-leg", "claw"],
+      tail: ["abdomen"],
+      wings: ["insect", "spines"],
+      crest: ["antennae", "horns"],
+    },
+    serpent: {
+      head: ["serpent", "beast", "fish"],
+      limbs: ["leg"],
+      tail: ["tail", "fin-tail"],
+      wings: ["dorsal-fin", "spines", "membrane"],
+      crest: ["frill", "horns", "gills", "antlers"],
+    },
+  };
+
+/**
+ * Whether a slot met the ADR-0033 rules (kind table, seam ratio 2.2, head area
+ * 2.4). A part its donor no longer has (re-sliced in ADR-0039) is accepted:
+ * the composer draws the creature without it.
+ */
+function legacySlotOk(
+  bodyId: string,
+  slot: GenomeSlot,
+  partBaseId: string | null,
+  chimera: boolean,
+): boolean {
+  const body = getBase(bodyId);
+  if (partBaseId === null) return slot !== "head";
+  const donor = CREATURE_BASES.get(partBaseId);
+  if (!donor) return false;
+  const part = donor.parts[slot];
+  if (!part) return slot !== "head";
+  const key =
+    slot === "frontLimbs" || slot === "backLimbs" ? "limbs" : slot === "head" ? "head" : slot;
+  if (!chimera && !(LEGACY_COMPATIBILITY[body.type]?.[key] ?? []).includes(part.kind ?? "")) {
+    return false;
+  }
+  const own = body.parts[slot];
+  if (slot !== "crest" && own?.seam && part.seam && !withinRatio(own.seam, part.seam, 2.2)) {
+    return false;
+  }
+  return slot !== "head" || withinRatio(body.parts.head.px, part.px, 2.4);
+}
+
+export type ValidateOptions = {
+  /**
+   * Apply the current (ADR-0039) part rules only. Off by default: a genome
+   * that met the ADR-0033 rules when it was made stays valid, so creatures
+   * already stored on the server never become invalid; the composer repairs
+   * any combination that no longer draws cleanly (resolveGenome).
+   */
+  strict?: boolean;
+};
+
+/**
+ * Problems with a genome, empty when valid. Every slot must pass the current
+ * part rules, or (unless `strict`) the ADR-0033 rules it was created under.
+ */
+export function validateGenome(genome: CreatureGenome, options: ValidateOptions = {}): string[] {
   const problems: string[] = [];
   if (genome.v !== 1) {
     problems.push("unknown genome version");
@@ -186,16 +533,22 @@ export function validateGenome(genome: CreatureGenome): string[] {
   if (!CREATURE_BASES.has(genome.body)) {
     return [...problems, `unknown body ${genome.body}`];
   }
+  if (!CREATURE_BASES.has(genome.head)) {
+    return [...problems, `unknown base ${genome.head}`];
+  }
+  let strictOk = true;
   for (const slot of GENOME_SLOTS) {
-    const check = checkSlot(
-      genome.body,
-      slot,
-      genome[slot],
-      genome.mutations.includes(`chimera-${slot}`),
-    );
-    if (!check.ok) {
+    const chimera = genome.mutations.includes(`chimera-${slot}`);
+    const check = checkSlot(genome.body, slot, genome[slot], chimera, genome.head);
+    if (check.ok) continue;
+    strictOk = false;
+    if (options.strict || !legacySlotOk(genome.body, slot, genome[slot], chimera)) {
       problems.push(check.reason);
     }
+  }
+  const pair = checkLimbPair(genome.frontLimbs, genome.backLimbs);
+  if (!pair.ok && (options.strict || strictOk)) {
+    problems.push(pair.reason);
   }
   if (!EYE_STYLES.includes(genome.eyes)) problems.push("unknown eyes");
   if (!PATTERNS.includes(genome.pattern)) problems.push("unknown pattern");
@@ -205,6 +558,36 @@ export function validateGenome(genome: CreatureGenome): string[] {
   }
   if (genome.palette.length !== 3 || !genome.palette.every(isSwatchId)) {
     problems.push("unknown palette swatch");
+  }
+  if (genome.morph !== undefined) {
+    const m = genome.morph;
+    if (!POSTURES.includes(m.posture)) problems.push("unknown posture");
+    for (const gene of SHAPE_GENES) {
+      const v = m.shape?.[gene];
+      if (!Number.isInteger(v) || (v as number) < -2 || (v as number) > 2) {
+        problems.push(`shape ${gene} out of range`);
+      }
+    }
+    if (m.extra !== null) {
+      if (!APPENDAGES.includes(m.extra)) problems.push("unknown appendage");
+      else if (CREATURE_BASES.has(genome.head) && !appendageAllowed(genome, m.extra)) {
+        problems.push(`no room for ${m.extra}`);
+      }
+    }
+    if (!Number.isInteger(m.extraSize) || m.extraSize < 0 || m.extraSize > 2) {
+      problems.push("appendage size out of range");
+    }
+  }
+  for (const list of [genome.variants, genome.carriers]) {
+    if (list !== undefined && (!Array.isArray(list) || !list.every(isStoredVariant))) {
+      problems.push("unknown variant");
+    }
+  }
+  if (genome.variants !== undefined) {
+    const kept = normalizeVariants(genome.variants);
+    if (kept.length !== genome.variants.length || genome.variants.length > MAX_EXPRESSED_VARIANTS) {
+      problems.push("conflicting variants");
+    }
   }
   return problems;
 }
@@ -320,7 +703,94 @@ export type RandomGenomeOptions = {
    * the World Pulse's species multipliers.
    */
   bodyWeight?: (base: CreatureBase) => number;
+  /** Where and when it was found: weather, phase and source unlock context variants. */
+  context?: CaptureContext;
 };
+
+/** Chance a wild creature is a purebred: every part from its body's base. */
+export const PUREBRED_RATE = 0.04;
+/** Wild non-purebreds take at least this many slots from other bases (when the body allows). */
+export const MIN_FOREIGN_SLOTS = 3;
+
+/** Slots filled from a base other than the body's. */
+export function foreignSlots(genome: CreatureGenome): number {
+  return GENOME_SLOTS.filter((slot) => genome[slot] !== null && genome[slot] !== genome.body)
+    .length;
+}
+
+/** Every part from the body's base (the founder's parts; colours and morph may still differ). */
+export function isPurebred(genome: CreatureGenome): boolean {
+  const body = getBase(genome.body);
+  return GENOME_SLOTS.every((slot) => genome[slot] === (body.parts[slot] ? body.id : null));
+}
+
+function slotOptions(genome: CreatureGenome, slot: GenomeSlot): string[] {
+  return compatibleParts(genome.body, slot, false, genome.head).filter(
+    (id) =>
+      (slot !== "backLimbs" || checkLimbPair(genome.frontLimbs, id).ok) &&
+      (slot !== "frontLimbs" || checkLimbPair(id, genome.backLimbs).ok),
+  );
+}
+
+/**
+ * Raises the number of foreign slots to `target` (or as many as the body
+ * allows) by swapping own or empty slots for parts from other bases, in a
+ * shuffled slot order. Crest choices follow a changed head.
+ */
+function addForeignParts(genome: CreatureGenome, rng: Rng, target: number, biome: BiomeId): void {
+  const order = GENOME_SLOTS.map((slot) => [slot, rng.nextFloat()] as const);
+  order.sort((x, y) => x[1] - y[1]);
+  for (const [slot] of order) {
+    if (foreignSlots(genome) >= target) return;
+    if (genome[slot] !== null && genome[slot] !== genome.body) continue;
+    const options = slotOptions(genome, slot).filter((id) => id !== genome.body);
+    if (options.length === 0) continue;
+    const local = options.filter((id) => getBase(id).biome === biome);
+    genome[slot] = pick(rng, local.length > 0 && rng.nextFloat() < 0.5 ? local : options);
+    repairGenome(genome);
+  }
+}
+
+const SHAPE_STEPS: ReadonlyArray<readonly [number, number]> = [
+  [-2, 1],
+  [-1, 2],
+  [0, 3],
+  [1, 2],
+  [2, 1],
+];
+
+/** Appendages a genome can carry: head ones need a bare head, back ones a bare back. */
+export function appendageAllowed(genome: CreatureGenome, extra: Appendage): boolean {
+  const type = getBase(genome.body).type;
+  switch (extra) {
+    case "horns":
+    case "antlers":
+      return genome.crest === null && getBase(genome.head).parts.head.kind !== "fish";
+    case "frill":
+      return genome.crest === null;
+    case "spikes":
+      return genome.wings === null;
+    case "fin":
+      return genome.wings === null && (type === "aquatic" || type === "serpent");
+    case "tuft":
+      return genome.tail !== null || genome.crest === null;
+  }
+}
+
+function randomMorph(rng: Rng, genome: CreatureGenome): Morph {
+  const posture = weightedPick<Posture>(rng, [
+    ["standard", 5],
+    ["crouched", 1],
+    ["tall", 1],
+    ["long", 1],
+  ]);
+  const shape = Object.fromEntries(
+    SHAPE_GENES.map((gene) => [gene, weightedPick(rng, SHAPE_STEPS)]),
+  ) as Record<ShapeGene, number>;
+  const allowed = APPENDAGES.filter((a) => appendageAllowed(genome, a));
+  const extra = allowed.length > 0 && rng.nextFloat() < 0.4 ? pick(rng, allowed) : null;
+  return { posture, shape, extra, extraSize: extra ? rng.nextInt(0, 3) : 0 };
+}
 
 /** A wild creature, deterministic for `seed`. */
 export function randomGenome(
@@ -338,56 +808,103 @@ export function randomGenome(
       .map((b) => [b, options.bodyWeight ? options.bodyWeight(b) : b.rare ? 0.15 : 1] as const),
   );
   const genome = founderGenome(body.id);
-  for (const slot of GENOME_SLOTS) {
-    const candidates = compatibleParts(body.id, slot);
-    if (slot === "head" || slotRequired(body.id, slot)) {
-      genome[slot] = choosePart(rng, body, slot, biome, candidates);
-      continue;
+  const purebred = rng.nextFloat() < PUREBRED_RATE;
+  if (!purebred) {
+    for (const slot of GENOME_SLOTS) {
+      const candidates = slotOptions(genome, slot);
+      if (candidates.length === 0) {
+        if (!slotRequired(body.id, slot))
+          (genome as Record<GenomeSlot, string | null>)[slot] = null;
+        continue;
+      }
+      if (slot === "head" || slotRequired(body.id, slot)) {
+        genome[slot] = choosePart(rng, body, slot, biome, candidates);
+        continue;
+      }
+      if (slot === "frontLimbs" || slot === "backLimbs") {
+        genome[slot] = null; // body has no socket for it
+        continue;
+      }
+      const presence = PRESENCE[slot];
+      const chance = body.parts[slot] ? presence.own : presence.other;
+      genome[slot] =
+        rng.nextFloat() < chance ? choosePart(rng, body, slot, biome, candidates) : null;
     }
-    if (slot === "frontLimbs" || slot === "backLimbs") {
-      genome[slot] = null; // body has no socket for it
-      continue;
+    // Front and back legs often come from the same animal.
+    if (genome.frontLimbs && genome.backLimbs && rng.nextFloat() < 0.5) {
+      if (
+        checkSlot(body.id, "backLimbs", genome.frontLimbs).ok &&
+        checkLimbPair(genome.frontLimbs, genome.frontLimbs).ok
+      ) {
+        genome.backLimbs = genome.frontLimbs;
+      }
     }
-    const presence = PRESENCE[slot];
-    const chance = body.parts[slot] ? presence.own : presence.other;
-    genome[slot] =
-      candidates.length > 0 && rng.nextFloat() < chance
-        ? choosePart(rng, body, slot, biome, candidates)
-        : null;
-  }
-  // Front and back legs usually come from the same animal.
-  if (genome.frontLimbs && genome.backLimbs && rng.nextFloat() < 0.7) {
-    if (checkSlot(body.id, "backLimbs", genome.frontLimbs).ok) {
-      genome.backLimbs = genome.frontLimbs;
-    }
+    repairGenome(genome);
+    addForeignParts(genome, rng, MIN_FOREIGN_SLOTS, biome);
   }
   genome.eyes = pick(rng, EYE_STYLES);
   genome.pattern = weightedPick(
     rng,
-    PATTERNS.map((p) => [p, p === "none" ? 4 : 1] as const),
+    PATTERNS.map((p) => [p, p === "none" ? 3 : 1] as const),
   );
   genome.size = pick(rng, SIZES);
-  if (rng.nextFloat() < 0.35) {
+  if (rng.nextFloat() < 0.3) {
     const donor = pick(
       rng,
       [genome.body, genome.head, genome.tail].filter((id): id is string => id !== null),
     );
     genome.palette = naturalPalette(donor);
+    if (rng.nextFloat() < 0.5) genome.palette[2] = pick(rng, ACCENT_SWATCHES).id;
   } else {
     const local = BIOME_SWATCHES.filter((s) => s.biome === biome);
     genome.palette = [
-      pick(rng, rng.nextFloat() < 0.75 ? local : BIOME_SWATCHES).id,
-      pick(rng, rng.nextFloat() < 0.6 ? local : BIOME_SWATCHES).id,
-      pick(rng, BIOME_SWATCHES).id,
+      pick(rng, rng.nextFloat() < 0.7 ? local : BIOME_SWATCHES).id,
+      pick(rng, rng.nextFloat() < 0.5 ? local : BIOME_SWATCHES).id,
+      pick(rng, rng.nextFloat() < 0.5 ? ACCENT_SWATCHES : BIOME_SWATCHES).id,
     ];
   }
+  genome.morph = randomMorph(rng, genome);
   if (rng.nextFloat() < (options.mutationRate ?? MUTATION_RATE)) {
     mutate(genome, rng);
   }
   if (rng.nextFloat() < (options.shinyRate ?? SHINY_RATE)) {
     makeShiny(genome, rng);
   }
+  repairGenome(genome);
+  harmonizePalette(genome);
+  const context: CaptureContext = { biome, ...options.context };
+  const genes = rollWildVariants(rng, context);
+  if (rng.nextFloat() < (getVariant("chimera")?.odds ?? 0)) {
+    addChimeraPart(genome, rng);
+  }
+  if (genes.variants.length > 0) genome.variants = genes.variants;
+  if (genes.carriers.length > 0) genome.carriers = genes.carriers;
   return genome;
+}
+
+/**
+ * The Chimera variant: one extra part of a kind the body would never take,
+ * in a slot that is empty (or else any slot), flagged `chimera-<slot>`.
+ */
+export function addChimeraPart(genome: CreatureGenome, rng: Rng): boolean {
+  const mismatched = (slot: GenomeSlot) =>
+    compatibleParts(genome.body, slot, true, genome.head).filter(
+      (id) =>
+        !checkSlot(genome.body, slot, id, false, genome.head).ok &&
+        (slot !== "backLimbs" || checkLimbPair(genome.frontLimbs, id).ok) &&
+        (slot !== "frontLimbs" || checkLimbPair(id, genome.backLimbs).ok),
+    );
+  const empty = GENOME_SLOTS.filter((s) => genome[s] === null && mismatched(s).length > 0);
+  const any = GENOME_SLOTS.filter((s) => s !== "head" && mismatched(s).length > 0);
+  const slots = empty.length > 0 ? empty : any;
+  if (slots.length === 0) return false;
+  const slot = pick(rng, slots);
+  genome[slot] = pick(rng, mismatched(slot));
+  if (!genome.mutations.includes(`chimera-${slot}`)) genome.mutations.push(`chimera-${slot}`);
+  if (genome.morph?.extra && !appendageAllowed(genome, genome.morph.extra)) {
+    genome.morph = { ...genome.morph, extra: null, extraSize: 0 };
+  }
+  return true;
 }
 
 function makeShiny(genome: CreatureGenome, rng: Rng): void {
@@ -407,17 +924,24 @@ export function mutate(genome: CreatureGenome, rng: Rng): Mutation {
     ["palette", 15],
   ]);
   if (kind === "chimera") {
-    const slots = GENOME_SLOTS.filter(
-      (slot) => compatibleParts(genome.body, slot, true).length > 0,
-    );
+    const options = (slot: GenomeSlot) =>
+      compatibleParts(genome.body, slot, true, genome.head).filter(
+        (id) =>
+          (slot !== "backLimbs" || checkLimbPair(genome.frontLimbs, id).ok) &&
+          (slot !== "frontLimbs" || checkLimbPair(id, genome.backLimbs).ok),
+      );
+    const slots = GENOME_SLOTS.filter((slot) => options(slot).length > 0);
     const slot = pick(rng, slots);
-    const id = pick(rng, compatibleParts(genome.body, slot, true));
+    const id = pick(rng, options(slot));
     genome[slot] = id;
     const flag: Mutation = `chimera-${slot}`;
-    const needsFlag = !checkSlot(genome.body, slot, id).ok;
+    const needsFlag = !checkSlot(genome.body, slot, id, false, genome.head).ok;
     genome.mutations = genome.mutations.filter((m) => m !== flag);
     if (needsFlag) {
       genome.mutations.push(flag);
+    }
+    repairGenome(genome);
+    if (needsFlag) {
       return flag;
     }
     return addFlag(genome, "part", () => {});
@@ -439,6 +963,34 @@ export function mutate(genome: CreatureGenome, rng: Rng): Mutation {
     const channel = rng.nextInt(0, 3);
     genome.palette[channel] = pick(rng, BIOME_SWATCHES).id;
   });
+}
+
+/**
+ * Makes cross-slot rules hold after a slot changed: a crest that no longer
+ * suits the head falls back to the head's own crest or none, and legs that no
+ * longer pair fall back to the body's own pair.
+ */
+export function repairGenome(genome: CreatureGenome): void {
+  const crestChimera = genome.mutations.includes("chimera-crest");
+  if (
+    genome.crest !== null &&
+    !checkSlot(genome.body, "crest", genome.crest, crestChimera, genome.head).ok
+  ) {
+    const own = getBase(genome.head).parts.crest ? genome.head : null;
+    genome.crest = own;
+    genome.mutations = genome.mutations.filter((m) => m !== "chimera-crest");
+  }
+  if (genome.morph?.extra && !appendageAllowed(genome, genome.morph.extra)) {
+    genome.morph = { ...genome.morph, extra: null, extraSize: 0 };
+  }
+  if (!checkLimbPair(genome.frontLimbs, genome.backLimbs).ok) {
+    const body = getBase(genome.body);
+    genome.frontLimbs = body.parts.frontLimbs ? body.id : null;
+    genome.backLimbs = body.parts.backLimbs ? body.id : null;
+    genome.mutations = genome.mutations.filter(
+      (m) => m !== "chimera-frontLimbs" && m !== "chimera-backLimbs",
+    );
+  }
 }
 
 function addFlag(genome: CreatureGenome, flag: Mutation, apply: () => void): Mutation {
@@ -465,6 +1017,58 @@ export type BreedResult = {
  * SHINY_RATE chance of a shiny. Parts that do not fit the child's body fall
  * back to the other parent's, then to the body's own.
  */
+/** Same parts, main colour and hue: the child would read as a copy of that parent. */
+function looksLike(child: CreatureGenome, parent: CreatureGenome): boolean {
+  return (
+    sameParts(child, parent) && child.palette[0] === parent.palette[0] && child.hue === parent.hue
+  );
+}
+
+/**
+ * An egg never hatches as a look-alike of a parent (ADR-0039). A child that
+ * took every part and its main colour from one parent takes a part from the
+ * other (head first); if no part of the other fits, it wears a parent's
+ * marking colour as its main colour, or failing that shifts its hue a step.
+ */
+function avoidParentLook(child: CreatureGenome, a: CreatureGenome, b: CreatureGenome): void {
+  for (const [parent, other] of [
+    [a, b],
+    [b, a],
+  ] as const) {
+    if (!looksLike(child, parent)) continue;
+    for (const slot of GENOME_SLOTS) {
+      const value = other[slot];
+      if (
+        value === child[slot] ||
+        !checkSlot(child.body, slot, value, false, child.head).ok ||
+        (slot === "backLimbs" && !checkLimbPair(child.frontLimbs, value).ok) ||
+        (slot === "frontLimbs" && !checkLimbPair(value, child.backLimbs).ok)
+      ) {
+        continue;
+      }
+      const before = child[slot];
+      (child as Record<GenomeSlot, string | null>)[slot] = value;
+      repairGenome(child);
+      if (!looksLike(child, a) && !looksLike(child, b)) return;
+      (child as Record<GenomeSlot, string | null>)[slot] = before;
+      repairGenome(child);
+    }
+  }
+  if (!looksLike(child, a) && !looksLike(child, b)) return;
+  const mains = new Set([a, b].filter((p) => sameParts(child, p)).map((p) => p.palette[0]));
+  const marking = [a.palette[1], b.palette[1], a.palette[2], b.palette[2]].find(
+    (c) => !mains.has(c),
+  );
+  if (marking && !child.shiny) {
+    child.palette[0] = marking;
+    harmonizePalette(child);
+  } else child.hue = (child.hue + 1) % HUE_STEPS;
+}
+
+function sameParts(x: CreatureGenome, y: CreatureGenome): boolean {
+  return x.body === y.body && GENOME_SLOTS.every((slot) => x[slot] === y[slot]);
+}
+
 export function breed(a: CreatureGenome, b: CreatureGenome, seed: number | string): BreedResult {
   const rng = creatureRng(`breed:${seed}`);
   const parents = [a, b] as const;
@@ -482,19 +1086,29 @@ export function breed(a: CreatureGenome, b: CreatureGenome, seed: number | strin
     for (const parent of order) {
       const value = parent[slot];
       const chimera = parent.mutations.includes(`chimera-${slot}`);
-      if (checkSlot(child.body, slot, value, chimera).ok) {
+      if (
+        checkSlot(child.body, slot, value, chimera, child.head).ok &&
+        (slot !== "backLimbs" || checkLimbPair(child.frontLimbs, value).ok)
+      ) {
         chosen = value;
-        if (value !== null && chimera && !checkSlot(child.body, slot, value).ok) {
+        if (
+          value !== null &&
+          chimera &&
+          !checkSlot(child.body, slot, value, false, child.head).ok
+        ) {
           child.mutations.push(`chimera-${slot}`);
         }
         break;
       }
     }
     if (chosen === undefined) {
-      const own = getBase(child.body).parts[slot] ? child.body : null;
-      chosen = checkSlot(child.body, slot, own).ok
-        ? own
-        : pick(rng, compatibleParts(child.body, slot));
+      const ownBase = slot === "crest" ? child.head : child.body;
+      const own = getBase(ownBase).parts[slot] ? ownBase : null;
+      const fits = (id: string | null) =>
+        checkSlot(child.body, slot, id, false, child.head).ok &&
+        (slot !== "backLimbs" || checkLimbPair(child.frontLimbs, id).ok);
+      const options = compatibleParts(child.body, slot, false, child.head).filter(fits);
+      chosen = fits(own) ? own : options.length > 0 ? pick(rng, options) : own;
     }
     (child as Record<GenomeSlot, string | null>)[slot] = chosen;
   }
@@ -523,8 +1137,48 @@ export function breed(a: CreatureGenome, b: CreatureGenome, seed: number | strin
   if (rng.nextFloat() < SHINY_RATE) {
     makeShiny(child, rng);
   }
+  repairGenome(child);
+  harmonizePalette(child);
+  avoidParentLook(child, a, b);
   child.mutations = [...new Set(child.mutations)];
+  child.morph = breedMorph(a, b, child, rng);
+  const genes = inheritVariants(a, b, rng);
+  if (genes.variants.length > 0) child.variants = genes.variants;
+  if (genes.carriers.length > 0) child.carriers = genes.carriers;
   return { child, mutated, crossBiome };
+}
+
+const NEUTRAL_MORPH: Morph = {
+  posture: "standard",
+  shape: { neck: 0, tail: 0, legs: 0, girth: 0, crest: 0 },
+  extra: null,
+  extraSize: 0,
+};
+
+/** The genome's morph, or the neutral one for older genomes. */
+export function genomeMorph(genome: CreatureGenome): Morph {
+  return genome.morph ?? NEUTRAL_MORPH;
+}
+
+/** Each shape gene from either parent, sometimes drifting a step; posture and appendage likewise. */
+function breedMorph(a: CreatureGenome, b: CreatureGenome, child: CreatureGenome, rng: Rng): Morph {
+  const ma = genomeMorph(a);
+  const mb = genomeMorph(b);
+  const shape = Object.fromEntries(
+    SHAPE_GENES.map((gene) => {
+      let v = (rng.nextInt(0, 2) === 0 ? ma : mb).shape[gene];
+      if (rng.nextFloat() < 0.15) v += rng.nextInt(0, 2) === 0 ? -1 : 1;
+      return [gene, Math.max(-2, Math.min(2, v))];
+    }),
+  ) as Record<ShapeGene, number>;
+  const from = rng.nextInt(0, 2) === 0 ? ma : mb;
+  const extra = from.extra && appendageAllowed(child, from.extra) ? from.extra : null;
+  return {
+    posture: (rng.nextInt(0, 2) === 0 ? ma : mb).posture,
+    shape,
+    extra,
+    extraSize: extra ? from.extraSize : 0,
+  };
 }
 
 /** Biomes the creature's parts come from; more than one makes it a hybrid. */
@@ -560,12 +1214,49 @@ export function creatureName(genome: CreatureGenome): string {
   return tidy.charAt(0).toUpperCase() + tidy.slice(1);
 }
 
+/** Every variant the creature shows, including shiny and chimera, in data order. */
+export function creatureVariants(genome: CreatureGenome): string[] {
+  const shown = new Set(genome.variants ?? []);
+  if (genome.shiny) shown.add("shiny");
+  if (genome.mutations.some((m) => m.startsWith("chimera-"))) shown.add("chimera");
+  return CREATURE_VARIANT_ORDER.filter((id) => shown.has(id));
+}
+
+const CREATURE_VARIANT_ORDER: readonly string[] = CREATURE_VARIANTS_LIST.map((v) => v.id);
+
+/**
+ * The name with the rarest variant's prefix, e.g. "Spectral Mossjaw"; other
+ * variants show as badges (`variantBadges`).
+ */
+export function creatureDisplayName(genome: CreatureGenome): string {
+  const name = creatureName(genome);
+  const ids = creatureVariants(genome);
+  if (ids.length === 0) return name;
+  const rarest = ids
+    .map((id) => getVariant(id))
+    .filter((v) => v !== undefined)
+    .sort((x, y) => (x.odds || 0) - (y.odds || 0))[0];
+  return rarest ? `${rarest.prefix} ${name}` : name;
+}
+
+/** Small badges for every shown variant: [{id, badge, prefix}]. */
+export function variantBadges(
+  genome: CreatureGenome,
+): Array<{ id: string; badge: string; prefix: string }> {
+  return creatureVariants(genome).flatMap((id) => {
+    const v = getVariant(id);
+    return v ? [{ id, badge: v.badge, prefix: v.prefix }] : [];
+  });
+}
+
 // --- combinatorics -------------------------------------------------------------------
 
 export type GenomeSpace = {
   bodies: number;
   /** Distinct part assemblies (body + every slot choice), ignoring colours. */
   partCombinations: number;
+  /** Postures x shape genes x appendages (ADR-0039). */
+  shapes: number;
   eyes: number;
   patterns: number;
   sizes: number;
@@ -578,18 +1269,29 @@ export type GenomeSpace = {
 
 export function genomeSpace(): GenomeSpace {
   let partCombinations = 0;
+  const optional = (bodyId: string, slot: GenomeSlot) => (slotRequired(bodyId, slot) ? 0 : 1);
   for (const base of CREATURE_PARTS.bases) {
-    let combos = 1;
-    for (const slot of GENOME_SLOTS) {
-      const options = compatibleParts(base.id, slot).length;
-      combos *= options + (slotRequired(base.id, slot) ? 0 : 1);
-    }
-    partCombinations += combos;
+    // Crests follow the head; legs come in pairs of similar height.
+    const headCrest = compatibleParts(base.id, "head").reduce(
+      (sum, head) => sum + compatibleParts(base.id, "crest", false, head).length + 1,
+      0,
+    );
+    const fronts: Array<string | null> = [...compatibleParts(base.id, "frontLimbs")];
+    const backs: Array<string | null> = [...compatibleParts(base.id, "backLimbs")];
+    if (optional(base.id, "frontLimbs")) fronts.push(null);
+    if (optional(base.id, "backLimbs")) backs.push(null);
+    let limbPairs = 0;
+    for (const f of fronts) for (const b of backs) if (checkLimbPair(f, b).ok) limbPairs++;
+    const wings = compatibleParts(base.id, "wings").length + optional(base.id, "wings");
+    const tails = compatibleParts(base.id, "tail").length + optional(base.id, "tail");
+    partCombinations += headCrest * wings * tails * limbPairs;
   }
   const swatches = ALL_SWATCHES.length + CREATURE_PARTS.bases.length * NATURAL_KEYS.length;
   const paletteTriples = swatches ** 3;
+  const shapes = POSTURES.length * 5 ** SHAPE_GENES.length * (1 + APPENDAGES.length * 3);
   const total =
     partCombinations *
+    shapes *
     EYE_STYLES.length *
     PATTERNS.length *
     SIZES.length *
@@ -598,6 +1300,7 @@ export function genomeSpace(): GenomeSpace {
   return {
     bodies: CREATURE_PARTS.bases.length,
     partCombinations,
+    shapes,
     eyes: EYE_STYLES.length,
     patterns: PATTERNS.length,
     sizes: SIZES.length,
