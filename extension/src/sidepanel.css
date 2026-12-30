@@ -296,3 +296,18 @@ button:disabled {
   font-weight: 700;
   margin: 0;
 }
+
+/* Time of day and weather (ADR-0034). Icons are 16 px pixel art shown at 2x. */
+.sky p {
+  margin: 4px 0;
+}
+
+.sky .sky-next {
+  font-size: 0.85rem;
+  opacity: 0.75;
+  margin-left: 40px;
+}
+
+.sky .weather.signature span {
+  font-weight: 700;
+}

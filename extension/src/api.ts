@@ -6,6 +6,7 @@ import type {
   SpeciesId,
   StatBlock,
   TribeId,
+  WorldPulse,
 } from "@wildweb/shared";
 import type { AuthManager } from "./auth";
 
@@ -100,6 +101,13 @@ export interface DenSnapshotResponse {
   dens: Array<{ domain: string; ownerTribe: TribeId }>;
 }
 
+/** `GET /world` (ADR-0034): the current World Pulse, public and cached until the hour ends. */
+export interface WorldResponse {
+  now: number;
+  pulse: WorldPulse;
+  nextPulseAt: number;
+}
+
 export type CatchRarity = "common" | "uncommon" | "rare";
 
 export interface CatchResult {
@@ -151,6 +159,8 @@ export interface ApiClient {
   /** Sends only the den key and the slot the spawn was seen in (ADR-0030). */
   catchEncounter(denKey: string, slot: number): Promise<CatchResult>;
   getDex(): Promise<DexResponse>;
+  /** Public; carries no URL, no token and nothing about the player. */
+  getWorld(): Promise<WorldResponse>;
 }
 
 type TokenSource = Pick<AuthManager, "ensureAccessToken" | "refresh">;
@@ -245,6 +255,13 @@ export function createApiClient(options: {
         throw await errorFromResponse(response);
       }
       return (await response.json()) as DenSnapshotResponse;
+    },
+    getWorld: async () => {
+      const response = await fetchImpl(`${baseUrl}/world`, { method: "GET" });
+      if (!response.ok) {
+        throw await errorFromResponse(response);
+      }
+      return (await response.json()) as WorldResponse;
     },
   };
 }

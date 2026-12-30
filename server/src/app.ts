@@ -36,6 +36,7 @@ import {
   renderTurnstilePage,
   turnstilePageCsp,
 } from "./turnstile-page";
+import { createPulseSource, registerWorldRoutes } from "./world";
 
 export interface AppVariables {
   requestId: string;
@@ -532,11 +533,17 @@ export function createApp(deps: AppDeps = {}) {
     return c.json({ dens });
   });
 
+  // One pulse cache per app instance (per isolate), shared by /world and catches.
+  const pulses = createPulseSource();
+
+  registerWorldRoutes(app, { resolveRepository, pulses, now });
+
   registerEncounterRoutes(app, {
     requireAuth,
     enforceRateLimit,
     resolveRepository,
     resolveGameSeed: (env) => deps.gameSeed ?? env.GAME_SEED ?? DEFAULT_GAME_SEED,
+    pulses,
     now,
   });
 

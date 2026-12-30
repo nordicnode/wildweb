@@ -27,7 +27,8 @@ export type ErrorCode =
   | "tribe_required"
   | "turnstile_failed"
   | "turnstile_unavailable"
-  | "unauthorized";
+  | "unauthorized"
+  | "world_unavailable";
 
 export interface ErrorEnvelope {
   error: {

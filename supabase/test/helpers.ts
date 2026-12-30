@@ -2,6 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
+import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 
 const migrationsDir = fileURLToPath(new URL("../migrations/", import.meta.url));
 
@@ -19,8 +20,10 @@ export async function applyMigrations(db: PGlite): Promise<string[]> {
 
 /** A fresh in-process Postgres with the Supabase auth stubs the migration expects. */
 export async function createTestDb(): Promise<PGlite> {
-  const db = new PGlite();
+  // pgcrypto lives in the `extensions` schema on Supabase (gen_random_bytes, 0009).
+  const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(`
+    create schema extensions;
     create role anon nologin;
     create role authenticated nologin;
     create role service_role nologin bypassrls;

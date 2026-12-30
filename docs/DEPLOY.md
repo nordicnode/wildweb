@@ -76,6 +76,7 @@ Free plan: 2 projects, 500 MB database. A free project pauses after a week with 
    4. `supabase/migrations/0004_rate_limit.sql`
    5. `supabase/migrations/0005_wild_dens.sql`
    6. `supabase/migrations/0006_encounters.sql`
+   7. any later files in number order (e.g. `0007_...`), then `supabase/migrations/0009_world_pulse.sql` (the World Pulse; it enables the `pgcrypto` extension in the `extensions` schema, which Supabase ships with, so nothing to click)
 
    Then check in a new query: `select id from public.tribes;` should list `mossborn`, `emberclaw`, `tidewalkers`. If a migration fails halfway, do not re-run earlier files; fix the cause and re-run only the failing file. If any later migrations (`0006_...` and up) exist when you read this, apply them too, in number order. (Every migration is tested on every PR against an in-process Postgres, so a failure here is almost always a copy-paste slip.)
 4. 🖱️ **Copy the keys.** Open **Project Settings** → **API Keys**.

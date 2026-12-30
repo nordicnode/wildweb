@@ -53,6 +53,16 @@ export async function runDecayTick(
   });
 }
 
+/** Hourly, first: write this hour's World Pulse (idempotent; ADR-0034). */
+export async function runWorldTick(
+  repository: Pick<GameRepository, "worldTick">,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const pulse = await repository.worldTick(nowMs);
+  logger.info("world_tick", { hour: pulse?.hour ?? -1, written: pulse !== null });
+}
+
 /** Hourly: delete rate-limit windows older than the retention period so the
  * counter table stays a few thousand rows at most (ADR-0025). */
 export async function runRateLimitCleanup(
@@ -99,7 +109,7 @@ export async function runKeepAlive(rpc: SupabaseRpc, logger: Logger): Promise<vo
 }
 
 export interface ScheduledDeps {
-  repository: Pick<GameRepository, "decayDens">;
+  repository: Pick<GameRepository, "decayDens" | "worldTick">;
   rpc: SupabaseRpc;
 }
 
@@ -113,6 +123,7 @@ export async function runScheduledTask(
 ): Promise<void> {
   const steps: Array<[string, () => Promise<void>]> = [];
   if (task === "decay") {
+    steps.push(["world_tick", () => runWorldTick(deps.repository, nowMs, logger)]);
     steps.push(["den_decay", () => runDecayTick(deps.repository, nowMs, logger)]);
     steps.push(["rate_limit_cleanup", () => runRateLimitCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["encounter_cleanup", () => runEncounterCleanup(deps.rpc, nowMs, logger)]);

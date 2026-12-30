@@ -240,4 +240,24 @@ describe("Worker API client", () => {
     const { client } = setup({ fetchImpl: fetchMock as unknown as typeof fetch });
     await expect(client.getDenSnapshot()).rejects.toBeInstanceOf(ApiError);
   });
+
+  it("fetches the World Pulse publicly: GET /world with no token, no body, no URL", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ now: 1, pulse: { hour: 1 }, nextPulseAt: 2 }),
+    );
+    const { client, ensureAccessToken } = setup({
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    await expect(client.getWorld()).resolves.toEqual({
+      now: 1,
+      pulse: { hour: 1 },
+      nextPulseAt: 2,
+    });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.wildweb.example/world");
+    expect(init.method).toBe("GET");
+    expect(init.headers).toBeUndefined();
+    expect(init.body).toBeUndefined();
+    expect(ensureAccessToken).not.toHaveBeenCalled();
+  });
 });

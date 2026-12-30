@@ -28,6 +28,8 @@ export const ENCOUNTER = {
   dailyAttemptCap: 30,
   /** Creatures a player can hold. Catching is refused when full; nothing is ever deleted. */
   rosterCap: 200,
+  /** Upper bound on the spawn chance after world modifiers (ADR-0034). */
+  maxSpawnChance: 0.6,
 } as const;
 
 /** Rarer spawns are harder to catch. */
@@ -87,11 +89,29 @@ export interface Spawn {
   slot: number;
 }
 
+/**
+ * Multipliers the living world applies to a spawn roll (ADR-0034): `chance`
+ * scales the spawn chance (capped at `ENCOUNTER.maxSpawnChance`), `tiers` the
+ * rarity-band weights and `species` a species' weight inside its band.
+ */
+export interface SpawnModifiers {
+  chance?: number;
+  tiers?: Partial<Record<RarityTier, number>>;
+  species?: Partial<Record<SpeciesId, number>>;
+}
+
 export interface SpawnInput {
   playerId: string;
   denKey: string;
   biome: BiomeId;
   slot: number;
+  /**
+   * The World Pulse seed of the slot's hour (ADR-0034). Drawn by the server at
+   * tick time, so nobody can compute a future hour's spawns. Without it the
+   * pre-pulse v1 seed is used (kept for the pinned test vectors only).
+   */
+  pulseSeed?: string;
+  modifiers?: SpawnModifiers;
 }
 
 /** UTC slot index for a timestamp (hours since the epoch). */
@@ -108,15 +128,27 @@ export function siteTierForDenKey(denKey: string): SiteTier {
   return isWildDenKey(denKey) ? "wilds" : "curated";
 }
 
-export function spawnSeed(playerId: string, denKey: string, slot: number): string {
-  return `spawn:v1:${playerId}:${denKey}:${slot}`;
+export function spawnSeed(
+  playerId: string,
+  denKey: string,
+  slot: number,
+  pulseSeed?: string,
+): string {
+  return pulseSeed === undefined
+    ? `spawn:v1:${playerId}:${denKey}:${slot}`
+    : `spawn:v2:${pulseSeed}:${playerId}:${denKey}:${slot}`;
 }
 
-function pickTier(roll: number, weights: Readonly<Record<RarityTier, number>>): RarityTier {
-  const total = RARITY_TIERS.reduce((sum, tier) => sum + weights[tier], 0);
+function pickTier(
+  roll: number,
+  weights: Readonly<Record<RarityTier, number>>,
+  multipliers: Partial<Record<RarityTier, number>> = {},
+): RarityTier {
+  const weight = (tier: RarityTier) => weights[tier] * (multipliers[tier] ?? 1);
+  const total = RARITY_TIERS.reduce((sum, tier) => sum + weight(tier), 0);
   let acc = 0;
   for (const tier of RARITY_TIERS) {
-    acc += weights[tier] / total;
+    acc += weight(tier) / total;
     if (roll < acc) {
       return tier;
     }
@@ -132,14 +164,40 @@ export function rollSpawn(input: SpawnInput): Spawn | null {
   if (!Number.isInteger(input.slot)) {
     throw new RangeError(`slot must be an integer, got ${input.slot}`);
   }
-  const rng = createRng(spawnSeed(input.playerId, input.denKey, input.slot));
-  if (rng.nextFloat() >= ENCOUNTER.spawnChance) {
+  const mods = input.modifiers ?? {};
+  const rng = createRng(spawnSeed(input.playerId, input.denKey, input.slot, input.pulseSeed));
+  const chance = Math.min(ENCOUNTER.maxSpawnChance, ENCOUNTER.spawnChance * (mods.chance ?? 1));
+  if (rng.nextFloat() >= chance) {
     return null;
   }
-  const rarity = pickTier(rng.nextFloat(), TIER_WEIGHTS[siteTierForDenKey(input.denKey)]);
+  const rarity = pickTier(
+    rng.nextFloat(),
+    TIER_WEIGHTS[siteTierForDenKey(input.denKey)],
+    mods.tiers,
+  );
   const pool = SPAWN_TABLES[input.biome][rarity];
-  const speciesId = pool[rng.nextInt(0, pool.length)] as SpeciesId;
-  return { speciesId, rarity, slot: input.slot };
+  return { speciesId: pickSpecies(rng.nextFloat(), pool, mods.species), rarity, slot: input.slot };
+}
+
+function pickSpecies(
+  roll: number,
+  pool: readonly SpeciesId[],
+  multipliers: Partial<Record<SpeciesId, number>> = {},
+): SpeciesId {
+  const weights = pool.map((id) => multipliers[id] ?? 1);
+  if (weights.every((weight) => weight === 1)) {
+    // Unweighted pick, identical to the v1 roll (pinned test vectors).
+    return pool[Math.floor(roll * pool.length)] as SpeciesId;
+  }
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  let acc = 0;
+  for (let i = 0; i < pool.length; i++) {
+    acc += (weights[i] ?? 0) / total;
+    if (roll < acc) {
+      return pool[i] as SpeciesId;
+    }
+  }
+  return pool[pool.length - 1] as SpeciesId;
 }
 
 /** Server-only seed for the catch roll and the caught creature's stats. */

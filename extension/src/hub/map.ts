@@ -8,6 +8,7 @@ import {
   type BiomeId,
   generateWorld,
   LANDMARKS,
+  type PhaseId,
   sampleWorldTile,
   TERRAIN,
   TRIBES,
@@ -19,6 +20,7 @@ import {
   CanvasSource,
   Container,
   Graphics,
+  ImageSource,
   Sprite,
   Text,
   Texture,
@@ -37,7 +39,7 @@ import {
   type Viewport,
   zoomAt,
 } from "./camera";
-import { type DenMarker, fogPixels, territoryGrid, territoryPixels } from "./model";
+import { type DenMarker, fogPixels, skyPixels, territoryGrid, territoryPixels } from "./model";
 import { bakeWorld, TILE_PX } from "./tileart";
 
 /** Terrain is uploaded in square chunks so no single texture gets large. */
@@ -52,8 +54,20 @@ export interface MapHover {
   landmark: string | null;
 }
 
+/** Icons drawn over a continent (phase, weather), anchored at a tile. */
+export interface SkyGlyph {
+  x: number;
+  y: number;
+  icons: readonly string[];
+}
+
+/** Screen size of a 16 px world icon on the map (2x, integer so pixels stay square). */
+const GLYPH_PX = 32;
+
 export interface WorldMapView {
   setFog(fog: FogState): void;
+  /** Tints each continent by its biome's phase and draws its glyphs (ADR-0034). */
+  setSky(phases: Readonly<Record<BiomeId, PhaseId>>, glyphs: readonly SkyGlyph[]): void;
   setDens(markers: readonly DenMarker[]): void;
   zoomBy(factor: number): void;
   reset(): void;
@@ -83,6 +97,24 @@ function rgbaCanvas(width: number, height: number, data: Uint8ClampedArray): HTM
 
 function canvasTexture(canvas: HTMLCanvasElement): Texture {
   return new Texture({ source: new CanvasSource({ resource: canvas, scaleMode: "nearest" }) });
+}
+
+// Bundled art only (rule 4). Loaded through an <img> rather than Pixi's Assets,
+// which may decode in a blob: worker that the extension CSP does not allow.
+const iconTextures = new Map<string, Promise<Texture>>();
+function iconTexture(src: string): Promise<Texture> {
+  let texture = iconTextures.get(src);
+  if (!texture) {
+    texture = new Promise<Texture>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () =>
+        resolve(new Texture({ source: new ImageSource({ resource: img, scaleMode: "nearest" }) }));
+      img.onerror = () => reject(new Error(`icon ${src} failed to load`));
+      img.src = src;
+    });
+    iconTextures.set(src, texture);
+  }
+  return texture;
 }
 
 function hexNumber(hex: string): number {
@@ -158,14 +190,19 @@ export async function createWorldMap(options: WorldMapOptions): Promise<WorldMap
   const denLayer = new Graphics();
   const fogSprite = new Sprite();
   const territorySprite = new Sprite();
+  const skySprite = new Sprite();
   const keepLayer = new Graphics();
   const labelLayer = new Container();
-  worldLayer.addChild(terrainLayer, denLayer, fogSprite, territorySprite, keepLayer);
-  app.stage.addChild(worldLayer, labelLayer);
+  const glyphLayer = new Container();
+  worldLayer.addChild(terrainLayer, denLayer, skySprite, fogSprite, territorySprite, keepLayer);
+  app.stage.addChild(worldLayer, glyphLayer, labelLayer);
 
   bakeTerrainChunks(world, terrainLayer);
   fogSprite.scale.set(TILE_PX);
   territorySprite.scale.set(TILE_PX);
+  skySprite.scale.set(TILE_PX);
+  let glyphs: Array<{ glyph: SkyGlyph; sprites: Sprite[] }> = [];
+  let skyVersion = 0;
 
   let fog: FogState | null = null;
   let markers: readonly DenMarker[] = [];
@@ -225,6 +262,13 @@ export async function createWorldMap(options: WorldMapOptions): Promise<WorldMap
         Math.round((landmark.x + 0.5) * TILE_PX * camera.scale + camera.offsetX),
         Math.round((landmark.y + 1.2) * TILE_PX * camera.scale + camera.offsetY),
       );
+    }
+    for (const { glyph, sprites } of glyphs) {
+      const sx = Math.round((glyph.x + 0.5) * TILE_PX * camera.scale + camera.offsetX);
+      const sy = Math.round((glyph.y + 0.5) * TILE_PX * camera.scale + camera.offsetY);
+      sprites.forEach((sprite, index) => {
+        sprite.position.set(sx + index * (GLYPH_PX + 2) - GLYPH_PX, sy - GLYPH_PX / 2);
+      });
     }
     if (detail !== currentDetail) {
       currentDetail = detail;
@@ -357,6 +401,37 @@ export async function createWorldMap(options: WorldMapOptions): Promise<WorldMap
           rgbaCanvas(world.width, world.height, fogPixels(next, world.width, world.height)),
         ),
       );
+    },
+    setSky(phases, next) {
+      replaceTexture(
+        skySprite,
+        canvasTexture(rgbaCanvas(world.width, world.height, skyPixels(world, phases))),
+      );
+      const version = ++skyVersion;
+      void Promise.all(
+        next.map(async (glyph) => ({
+          glyph,
+          sprites: (await Promise.all(glyph.icons.map(iconTexture))).map((texture) => {
+            const sprite = new Sprite(texture);
+            sprite.width = GLYPH_PX;
+            sprite.height = GLYPH_PX;
+            return sprite;
+          }),
+        })),
+      )
+        .then((built) => {
+          if (version !== skyVersion) {
+            return; // a newer sky arrived while these loaded
+          }
+          glyphLayer.removeChildren();
+          glyphs = built;
+          for (const { sprites } of built) {
+            glyphLayer.addChild(...sprites);
+          }
+          applyCamera();
+          options.host.dataset.skyGlyphs = String(built.length);
+        })
+        .catch(() => undefined);
     },
     setDens(next) {
       markers = next;

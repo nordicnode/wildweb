@@ -1,0 +1,191 @@
+{
+  "version": 1,
+  "notes": "Living-world tuning (ADR-0034). Phase and weather names, icons and effects. Spawn effects multiply weights: 'chance' scales the spawn chance, 'tiers' the rarity-band weights, 'species' a species' weight inside its band. 'battle' is a documented hook only; the battle sim does not read it yet.",
+  "phases": {
+    "dawn": {
+      "name": "Dawn",
+      "description": "Twilight rares stir.",
+      "spawn": { "tiers": { "rare": 1.5 } }
+    },
+    "day": {
+      "name": "Day",
+      "description": "Day creatures are out.",
+      "spawn": { "species": { "gilded-magpie": 1.3, "canopy-howler": 1.3, "highland-ibex": 1.3 } }
+    },
+    "dusk": {
+      "name": "Dusk",
+      "description": "Twilight rares stir.",
+      "spawn": { "tiers": { "rare": 1.5 } }
+    },
+    "night": {
+      "name": "Night",
+      "description": "Nocturnal creatures roam.",
+      "spawn": {
+        "tiers": { "uncommon": 1.2 },
+        "species": { "glowmoth": 2, "bognewt": 1.4 }
+      }
+    }
+  },
+  "weather": {
+    "swamp": [
+      {
+        "id": "mist",
+        "name": "Mist",
+        "icon": "mist",
+        "weight": 40,
+        "spawn": { "tiers": { "uncommon": 1.2 } }
+      },
+      {
+        "id": "drizzle",
+        "name": "Drizzle",
+        "icon": "rain",
+        "weight": 34,
+        "spawn": { "species": { "bognewt": 1.5 } }
+      },
+      { "id": "clear", "name": "Clear", "icon": "clear", "weight": 26 },
+      {
+        "id": "thunderhead",
+        "name": "Thunderhead",
+        "icon": "storm",
+        "signature": true,
+        "chance": 0.03,
+        "description": "Storm-born swamp natives bite harder; rare spawns double.",
+        "spawn": { "tiers": { "rare": 2 }, "species": { "bognewt": 2 } },
+        "battle": { "stat": "bite", "pct": 10, "who": "natives" }
+      }
+    ],
+    "bazaar": [
+      {
+        "id": "bustle",
+        "name": "Bustle",
+        "icon": "wind",
+        "weight": 40,
+        "spawn": { "species": { "gilded-magpie": 1.3 } }
+      },
+      {
+        "id": "haze",
+        "name": "Haze",
+        "icon": "haze",
+        "weight": 32,
+        "spawn": { "tiers": { "uncommon": 1.2 } }
+      },
+      { "id": "clear", "name": "Clear", "icon": "clear", "weight": 28 },
+      {
+        "id": "gold-rain",
+        "name": "Gold Rain",
+        "icon": "gold-rain",
+        "signature": true,
+        "chance": 0.03,
+        "description": "Coins fall from the sky; more creatures come out to forage.",
+        "spawn": { "chance": 1.25, "species": { "gilded-magpie": 2 } }
+      }
+    ],
+    "caverns": [
+      { "id": "still", "name": "Still", "icon": "still", "weight": 40 },
+      {
+        "id": "echo",
+        "name": "Echo",
+        "icon": "echo",
+        "weight": 32,
+        "spawn": { "tiers": { "uncommon": 1.2 } }
+      },
+      {
+        "id": "damp",
+        "name": "Damp",
+        "icon": "rain",
+        "weight": 28,
+        "spawn": { "species": { "bognewt": 1.5 } }
+      },
+      {
+        "id": "glowfall",
+        "name": "Glowfall",
+        "icon": "glowfall",
+        "signature": true,
+        "chance": 0.03,
+        "description": "Glowing spores drift down; glowmoths swarm and wits sharpen.",
+        "spawn": { "tiers": { "rare": 1.5 }, "species": { "glowmoth": 3 } },
+        "battle": { "stat": "wits", "pct": 10, "who": "all" }
+      }
+    ],
+    "reef": [
+      { "id": "calm", "name": "Calm", "icon": "still", "weight": 40 },
+      {
+        "id": "swell",
+        "name": "Swell",
+        "icon": "wave",
+        "weight": 32,
+        "spawn": { "species": { "reef-puffer": 1.3 } }
+      },
+      {
+        "id": "bloom",
+        "name": "Bloom",
+        "icon": "bloom",
+        "weight": 28,
+        "spawn": { "tiers": { "uncommon": 1.3 } }
+      },
+      {
+        "id": "riptide",
+        "name": "Riptide",
+        "icon": "riptide",
+        "signature": true,
+        "chance": 0.03,
+        "description": "Currents favour defenders: attackers lose some guard.",
+        "spawn": { "species": { "reef-puffer": 2 } },
+        "battle": { "stat": "guard", "pct": -10, "who": "attackers" }
+      }
+    ],
+    "jungle": [
+      { "id": "humid", "name": "Humid", "icon": "haze", "weight": 40 },
+      {
+        "id": "downpour",
+        "name": "Downpour",
+        "icon": "downpour",
+        "weight": 32,
+        "spawn": { "species": { "bognewt": 1.5 } }
+      },
+      {
+        "id": "clear",
+        "name": "Clear",
+        "icon": "clear",
+        "weight": 28,
+        "spawn": { "species": { "canopy-howler": 1.3 } }
+      },
+      {
+        "id": "canopy-storm",
+        "name": "Canopy Storm",
+        "icon": "canopy-storm",
+        "signature": true,
+        "chance": 0.03,
+        "description": "Howlers roar with extra vigor; loud rares come out.",
+        "spawn": { "tiers": { "rare": 2 } },
+        "battle": { "stat": "vigor", "pct": 10, "who": "canopy-howler" }
+      }
+    ],
+    "highlands": [
+      {
+        "id": "clear",
+        "name": "Clear",
+        "icon": "clear",
+        "weight": 40,
+        "spawn": { "species": { "highland-ibex": 1.3 } }
+      },
+      {
+        "id": "gale",
+        "name": "Gale",
+        "icon": "wind",
+        "weight": 32,
+        "spawn": { "tiers": { "uncommon": 1.2 } }
+      },
+      { "id": "snow", "name": "Snow", "icon": "snow", "weight": 28 },
+      {
+        "id": "aurora",
+        "name": "Aurora",
+        "icon": "aurora",
+        "signature": true,
+        "chance": 0.02,
+        "description": "Lights over the peaks: highland rares are five times as likely.",
+        "spawn": { "tiers": { "rare": 5 } }
+      }
+    ]
+  }
+}

@@ -2,11 +2,14 @@ import {
   type BattleSide,
   type BiomeId,
   type CreatureStatus,
+  HOUR_MS,
+  parsePulse,
   type SpeciesId,
   type StatBlock,
   type StoredBattleInput,
   TRIBE_IDS,
   type TribeId,
+  type WorldPulse,
 } from "@wildweb/shared";
 import type { ServerEnv } from "./config";
 import type {
@@ -556,6 +559,14 @@ export function createSupabaseRepository(
         default:
           return { outcome: "profile_missing" };
       }
+    },
+
+    async worldTick(now): Promise<WorldPulse | null> {
+      return parsePulse(await rpc<unknown>("world_tick", { p_now: iso(now) }));
+    },
+
+    async getPulse(hour): Promise<WorldPulse | null> {
+      return parsePulse(await rpc<unknown>("world_pulse_at", { p_hour: iso(hour * HOUR_MS) }));
     },
 
     async listDex(userId): Promise<DexRecord[]> {

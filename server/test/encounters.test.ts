@@ -7,8 +7,11 @@ import {
   rollCatch,
   rollCaughtStats,
   rollSpawn,
+  rollWorldSpawn,
   type Spawn,
   slotStartMs,
+  type WorldPulse,
+  weatherBlock,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
@@ -24,11 +27,41 @@ function wildKey(i: number): string {
   return `wilds:jungle:${i.toString(16).padStart(64, "0")}`;
 }
 
-function spawnAt(denKey: string, nowMs: number, userId = USER): Spawn | null {
-  const biome = denKey.startsWith("wilds:")
+/** Deterministic stored pulses for the test hours (as world_tick would write them). */
+function fixturePulse(hour: number): WorldPulse {
+  const seed = (hour % 0xffff).toString(16).padStart(4, "0").repeat(8);
+  return {
+    hour,
+    seed,
+    state: {
+      v: 1,
+      weather: { block: weatherBlock(hour), seed, prev: "f".repeat(32) },
+      day: { index: Math.floor(hour / 24), seed },
+      activity: { attempts: 0, catches: 0 },
+    },
+  };
+}
+
+function biomeOf(denKey: string) {
+  return denKey.startsWith("wilds:")
     ? (denKey.split(":")[1] as "jungle")
     : (lookupBiome(denKey) as NonNullable<ReturnType<typeof lookupBiome>>);
-  return rollSpawn({ playerId: userId, denKey, biome, slot: encounterSlot(nowMs) });
+}
+
+/** The spawn the extension would show: rolled with the slot's World Pulse (ADR-0034). */
+function spawnAt(denKey: string, nowMs: number, userId = USER): Spawn | null {
+  const pulse = fixturePulse(encounterSlot(nowMs));
+  return rollWorldSpawn({ playerId: userId, denKey, biome: biomeOf(denKey), pulse });
+}
+
+/** The pre-pulse (ADR-0030 v1) spawn a scanner could compute ahead of time. */
+function v1SpawnAt(denKey: string, nowMs: number, userId = USER): Spawn | null {
+  return rollSpawn({
+    playerId: userId,
+    denKey,
+    biome: biomeOf(denKey),
+    slot: encounterSlot(nowMs),
+  });
 }
 
 /** A curated den with (or without) a spawn for USER now, optionally with a known catch outcome. */
@@ -57,6 +90,10 @@ function setup(options: { rateLimited?: boolean } = {}) {
   let nowMs = START;
   const now = () => nowMs;
   const repository = new MemoryGameRepository(now);
+  for (let h = -2; h <= 2; h++) {
+    const pulse = fixturePulse(encounterSlot(START) + h);
+    repository.pulses.set(pulse.hour, pulse);
+  }
   const principals = new Map([
     ["token-user", { userId: USER, displayName: "Ada" }],
     ["token-other", { userId: "user-2", displayName: null }],
@@ -333,6 +370,58 @@ describe("POST /encounter/catch", () => {
     expect(ctx.repository.encounterAttempts).toHaveLength(0);
     expect((await ctx.request("/me/dex")).status).toBe(429);
     expect(ctx.limiterCalls()).toBe(2);
+  });
+});
+
+describe("catch verification against the World Pulse (ADR-0034)", () => {
+  it("re-derives the spawn from the stored pulse: a v1 (pre-pulse) spawn is not enough", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    const denKey = CURATED.find((key) => v1SpawnAt(key, START) && !spawnAt(key, START));
+    expect(denKey).toBeDefined();
+    const res = await ctx.catchAt({ denKey });
+    expect(res.status).toBe(404);
+    expect(ctx.repository.encounterAttempts).toHaveLength(0);
+  });
+
+  it("verifies a grace-period claim against the previous hour's stored pulse", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    const { denKey, spawn } = findDen(START, { spawn: true, caught: true });
+    const slot = encounterSlot(START);
+    ctx.setNow(slotStartMs(slot + 1) + 10_000);
+    const res = await ctx.catchAt({ denKey, slot });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ slot, speciesId: spawn?.speciesId });
+    expect(ctx.repository.getPulseCalls).toBe(1);
+    expect(ctx.repository.encounterAttempts[0]?.slotStart).toBe(slotStartMs(slot));
+  });
+
+  it("refuses a claim whose hour has no stored pulse, spending nothing", async () => {
+    const ctx = setup();
+    const profile = await signedUp(ctx);
+    const { denKey } = findDen(START, { spawn: true });
+    const slot = encounterSlot(START);
+    ctx.repository.pulses.delete(slot);
+    ctx.setNow(slotStartMs(slot + 1) + 10_000);
+    const res = await ctx.catchAt({ denKey, slot });
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("no_spawn");
+    expect(profile?.energy).toBe(12);
+  });
+
+  it("writes the current hour's pulse when the cron has not yet, and uses it", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    const later = START + 10 * HOUR; // no fixture pulse this far ahead
+    ctx.setNow(later);
+    const res = await ctx.catchAt({ denKey: "github.com" });
+    const stored = ctx.repository.pulses.get(encounterSlot(later));
+    expect(stored).toBeDefined();
+    const expected = stored
+      ? rollWorldSpawn({ playerId: USER, denKey: "github.com", biome: "caverns", pulse: stored })
+      : null;
+    expect(res.status).toBe(expected ? 200 : 404);
   });
 });
 

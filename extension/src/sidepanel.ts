@@ -11,6 +11,7 @@ import {
   TRIBE_IDS,
   TRIBES,
   type TribeId,
+  type WorldPulse,
 } from "@wildweb/shared";
 import {
   ApiError,
@@ -54,6 +55,7 @@ import {
 import { applyHatch, guardChoices, type PanelStep, resolveStep } from "./flow";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
 import { obtainTurnstileToken } from "./turnstile";
+import { loadWorldPulse, skyView } from "./world";
 
 const config = readExtensionConfig();
 const signInConfigured = isSignInConfigured(config);
@@ -124,6 +126,8 @@ interface UiState {
   picker: { selected: string[]; requestId: string | null } | null;
   /** Battle being replayed (or finished, showing the outcome). */
   battle: { result: ChallengeResult; replay: Replay; frame: number; done: boolean } | null;
+  /** This hour's World Pulse (ADR-0034), or null until fetched. */
+  pulse: WorldPulse | null;
 }
 
 const state: UiState = {
@@ -145,6 +149,7 @@ const state: UiState = {
   snapshotOwner: null,
   picker: null,
   battle: null,
+  pulse: null,
 };
 
 let skipReplay: (() => void) | null = null;
@@ -358,6 +363,24 @@ async function updateBadge(force = false): Promise<void> {
     chrome.action.setBadgeText({ tabId: state.tabId, text: badge.text }),
     chrome.action.setBadgeBackgroundColor({ tabId: state.tabId, color: badge.color }),
   ]);
+}
+
+// The World Pulse is public (no token, no URL). Cached for its hour in storage.
+async function refreshPulse(): Promise<void> {
+  if (!config.apiUrl) {
+    return;
+  }
+  const pulse = await loadWorldPulse({
+    store: localStore,
+    fetchWorld: () => api.getWorld(),
+    now: () => Date.now(),
+  });
+  if (pulse?.seed !== state.pulse?.seed) {
+    state.pulse = pulse;
+    if (!state.busy) {
+      render();
+    }
+  }
 }
 
 function applyEnergy(energy: number, energyUpdatedAt: string): void {
@@ -737,7 +760,7 @@ function renderHome(section: HTMLElement): void {
 }
 
 function renderEncounter(energy: number): HTMLElement | null {
-  const spawn = currentSpawn(state.me?.userId, state.site, state.denKey, Date.now());
+  const spawn = currentSpawn(state.me?.userId, state.site, state.denKey, Date.now(), state.pulse);
   if (!spawn || !state.denKey) {
     return null;
   }
@@ -827,6 +850,7 @@ function renderSiteCard(energy: number): HTMLElement {
   } else {
     card.append(el("h2", { text: `${site.domain} · ${biome.name}` }));
   }
+  card.append(renderSky(site.biome));
   const scout = state.denKey !== null && state.scout?.domain === state.denKey ? state.scout : null;
   if (scout) {
     const owner = scout.ownerTribe ? TRIBES[scout.ownerTribe].name : "Unclaimed";
@@ -990,6 +1014,28 @@ function renderBattle(root: HTMLElement): void {
   root.append(section);
 }
 
+// Time of day and weather in the site's biome (ADR-0034).
+function renderSky(biomeId: SiteInfo["biome"]): HTMLElement {
+  const sky = skyView(biomeId, Date.now(), state.pulse);
+  const row = el("div", { className: "sky", data: { sky: sky.phase } });
+  const phase = el("p", { className: "with-art", data: { phase: sky.phase } });
+  phase.append(pixelArt(sky.phaseIcon, "icon", 2), el("span", { text: sky.title }));
+  row.append(phase);
+  row.append(el("p", { text: sky.nextNote, className: "sky-next" }));
+  if (sky.weather) {
+    const weather = el("p", {
+      className: sky.weather.signature ? "with-art weather signature" : "with-art weather",
+      data: { weather: sky.weather.id },
+    });
+    weather.append(pixelArt(sky.weather.icon, "icon", 2), el("span", { text: sky.weather.name }));
+    row.append(weather);
+    if (sky.weather.description) {
+      row.append(el("p", { text: sky.weather.description, className: "sky-next" }));
+    }
+  }
+  return row;
+}
+
 function renderReveal(root: HTMLElement): void {
   const creature = state.reveal;
   if (!creature) {
@@ -1087,6 +1133,7 @@ async function init(): Promise<void> {
   state.denKey = state.site ? await denKeyFor(state.site) : null;
   render();
   void updateBadge().catch(() => undefined);
+  void refreshPulse().catch(() => undefined);
   // Spawns re-roll on the UTC hour; redraw when the slot turns over.
   let shownSlot = encounterSlot(Date.now());
   setInterval(() => {
@@ -1095,6 +1142,16 @@ async function init(): Promise<void> {
       shownSlot = slot;
       state.catchAnim = null;
       render();
+    }
+    // A new hour needs its pulse; the loader caches it and retries at most once a minute.
+    if (state.pulse?.hour !== slot) {
+      void refreshPulse().catch(() => undefined);
+    } else if (state.site) {
+      // Keep "Night falls in N min" current without redrawing the panel.
+      const next = document.querySelector<HTMLElement>("[data-sky] .sky-next");
+      if (next) {
+        next.textContent = skyView(state.site.biome, Date.now(), state.pulse).nextNote;
+      }
     }
   }, 30_000);
   if (!signInConfigured) {

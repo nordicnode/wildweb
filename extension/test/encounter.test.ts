@@ -3,8 +3,10 @@ import {
   denKeyFor,
   ENCOUNTER,
   encounterSlot,
-  rollSpawn,
+  rollWorldSpawn,
   SPECIES_IDS,
+  type WorldPulse,
+  weatherBlock,
 } from "@wildweb/shared";
 import { describe, expect, it, vi } from "vitest";
 import { type Creature, createApiClient, type DexResponse } from "../src/api";
@@ -23,6 +25,20 @@ import { guardChoices, MAX_GUARD_CHOICES } from "../src/flow";
 import { jsonResponse } from "./fakes";
 
 const PLAYER = "11111111-1111-4111-8111-111111111111";
+
+function testPulse(hour: number, variant = 0): WorldPulse {
+  const seed = ((hour * 31 + variant * 7919) >>> 0).toString(16).padStart(8, "0").repeat(4);
+  return {
+    hour,
+    seed,
+    state: {
+      v: 1,
+      weather: { block: weatherBlock(hour), seed, prev: seed },
+      day: { index: Math.floor(hour / 24), seed },
+      activity: { attempts: 0, catches: 0 },
+    },
+  };
+}
 const NOW = Date.UTC(2027, 0, 1, 12, 10);
 
 function emptyDex(): DexResponse {
@@ -52,8 +68,9 @@ describe("currentSpawn (on-device)", () => {
       const denKey = await denKeyFor(site);
       for (let h = 0; h < 48; h++) {
         const at = NOW + h * ENCOUNTER.slotMs;
-        expect(currentSpawn(PLAYER, site, denKey, at)).toEqual(
-          rollSpawn({ playerId: PLAYER, denKey, biome: site.biome, slot: encounterSlot(at) }),
+        const pulse = testPulse(encounterSlot(at));
+        expect(currentSpawn(PLAYER, site, denKey, at, pulse)).toEqual(
+          rollWorldSpawn({ playerId: PLAYER, denKey, biome: site.biome, pulse }),
         );
       }
     }
@@ -61,9 +78,34 @@ describe("currentSpawn (on-device)", () => {
 
   it("shows nothing when signed out, outside the game or without a key", async () => {
     const site = classifySite("github.com");
-    expect(currentSpawn(null, site, "github.com", NOW)).toBeNull();
-    expect(currentSpawn(PLAYER, null, "github.com", NOW)).toBeNull();
-    expect(currentSpawn(PLAYER, site, null, NOW)).toBeNull();
+    const pulse = testPulse(encounterSlot(NOW));
+    expect(currentSpawn(null, site, "github.com", NOW, pulse)).toBeNull();
+    expect(currentSpawn(PLAYER, null, "github.com", NOW, pulse)).toBeNull();
+    expect(currentSpawn(PLAYER, site, null, NOW, pulse)).toBeNull();
+  });
+
+  it("shows nothing without this hour's World Pulse (never a stale or missing one)", () => {
+    const site = classifySite("github.com");
+    const slot = encounterSlot(NOW);
+    expect(currentSpawn(PLAYER, site, "github.com", NOW, null)).toBeNull();
+    for (let i = 0; i < 200; i++) {
+      // A pulse from the previous hour never produces a spawn now.
+      expect(
+        currentSpawn(PLAYER, site, `s${i}.github.com`, NOW, testPulse(slot - 1, i)),
+      ).toBeNull();
+    }
+  });
+
+  it("changes with the pulse seed: the same site and hour differ across pulses", () => {
+    const site = classifySite("github.com");
+    const slot = encounterSlot(NOW);
+    const outcomes = new Set<string>();
+    for (let i = 0; i < 60; i++) {
+      outcomes.add(
+        JSON.stringify(currentSpawn(PLAYER, site, "github.com", NOW, testPulse(slot, i))),
+      );
+    }
+    expect(outcomes.size).toBeGreaterThan(2);
   });
 });
 
