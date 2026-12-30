@@ -85,3 +85,10 @@ Context: the non-negotiable server-authoritative rule requires every authenticat
 Decision: the Worker enforces a fixed-window counter per Supabase user id (default 60 requests per 60-second window) in Workers KV (`RATE_LIMIT_KV`), keyed per account and window; a request over the limit returns 429 with a `Retry-After` header in seconds. The rate limiter sits behind a small `RateLimiter` interface so the backing store can change without touching routes. If the KV binding is missing the protected route fails closed with a 500 rather than serving unlimited traffic.
 Consequences: KV's read-modify-write is eventually consistent, so a burst spread across edge locations can overshoot the limit slightly; that is acceptable for M1 abuse throttling, and the interface lets a Durable Object replace KV per account later if dens or actions need stronger guarantees. Limits are per account, not per IP, so all users behind one NAT keep their own buckets.
 Status: Proposed.
+
+## ADR-0015 — Extension build with Vite multi-entry; Playwright e2e on headless Chromium
+
+Context: M1-5 needs an MV3 bundle with a side panel and service worker, plus a CI test that proves the unpacked extension loads without network requests or remote code.
+Decision: build `extension/` as a Vite multi-entry bundle (`sidepanel.html` + `background.ts`) with the manifest in `public/`; no CRXJS. The Playwright e2e launches a persistent Chromium context with `channel: "chromium"` (new headless mode) and `--load-extension=dist`, so no xvfb is needed locally or in CI. A separate `extension-e2e` CI job installs Chromium and runs the e2e after building.
+Consequences: build output stays small and plain; the build-safety test rebuilds and checks `dist/` for inline scripts, eval, `new Function` and remote URLs; the main CI job is unchanged.
+Status: Accepted.

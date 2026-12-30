@@ -7,7 +7,9 @@
       "!**/dist",
       "!**/.wrangler",
       "!**/pnpm-lock.yaml",
-      "!**/*.md"
+      "!**/*.md",
+      "!**/test-results",
+      "!**/playwright-report"
     ]
   },
   "formatter": {

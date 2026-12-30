@@ -1,0 +1,83 @@
+import { execSync } from "node:child_process";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { beforeAll, describe, expect, it } from "vitest";
+
+const extensionRoot = fileURLToPath(new URL("..", import.meta.url));
+const distDir = path.join(extensionRoot, "dist");
+
+function listFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const full = path.join(dir, entry);
+    return statSync(full).isDirectory() ? listFiles(full) : [full];
+  });
+}
+
+function byExtension(files: string[], extension: string): string[] {
+  return files.filter((file) => file.endsWith(extension));
+}
+
+beforeAll(() => {
+  execSync("pnpm build", { cwd: extensionRoot, stdio: "pipe" });
+}, 60_000);
+
+describe("built extension output", () => {
+  it("contains the side panel and service worker bundles", () => {
+    const files = listFiles(distDir).map((file) => path.relative(distDir, file));
+    expect(files).toContain("sidepanel.html");
+    expect(files).toContain("background.js");
+    expect(files).toContain("manifest.json");
+  });
+
+  it("ships no inline scripts or inline event handlers", () => {
+    const htmlFiles = byExtension(listFiles(distDir), ".html");
+    expect(htmlFiles.length).toBeGreaterThan(0);
+
+    for (const file of htmlFiles) {
+      const html = readFileSync(file, "utf8");
+      expect(html, `${file} has an inline script`).not.toMatch(
+        /<script(?![^>]*\bsrc\s*=)[^>]*>[\s\S]*?<\/script>/i,
+      );
+      expect(html, `${file} has an inline event handler`).not.toMatch(/\son[a-z]+\s*=/i);
+    }
+  });
+
+  it("ships no eval or new Function", () => {
+    const jsFiles = byExtension(listFiles(distDir), ".js");
+    expect(jsFiles.length).toBeGreaterThan(0);
+
+    for (const file of jsFiles) {
+      const js = readFileSync(file, "utf8");
+      expect(js, `${file} uses eval`).not.toMatch(/\beval\s*\(/);
+      expect(js, `${file} uses new Function`).not.toMatch(/\bnew\s+Function\s*\(/);
+      expect(js, `${file} uses Function constructor`).not.toMatch(/\bFunction\s*\(/);
+    }
+  });
+
+  it("loads no remote scripts, modules, styles or assets", () => {
+    const files = listFiles(distDir).filter((file) => /\.(html|js|css)$/.test(file));
+    expect(files.length).toBeGreaterThan(0);
+
+    for (const file of files) {
+      const content = readFileSync(file, "utf8");
+      expect(content, `${file} references a remote URL`).not.toMatch(
+        /(?:src|href)\s*=\s*["']https?:\/\//i,
+      );
+      expect(content, `${file} imports a remote module`).not.toMatch(
+        /(?:from|import)\s*\(?\s*["']https?:\/\//i,
+      );
+      expect(content, `${file} imports remote CSS or assets`).not.toMatch(
+        /(?:@import|url)\s*\(?\s*["']?https?:\/\//i,
+      );
+    }
+  });
+
+  it("copies the source manifest verbatim", () => {
+    const source = JSON.parse(
+      readFileSync(path.join(extensionRoot, "public/manifest.json"), "utf8"),
+    );
+    const built = JSON.parse(readFileSync(path.join(distDir, "manifest.json"), "utf8"));
+    expect(built).toEqual(source);
+  });
+});
