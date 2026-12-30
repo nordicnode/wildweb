@@ -28,6 +28,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0022 — Battle sim v1: HP from Vigor, Bite vs half Guard, Wits initiative, home advantage
 - ADR-0023 — Whole-web direction: any site is playable, `tabs` permission on-device only, hashed long-tail dens
 - ADR-0024 — On-device site classifier, `tabs` permission and automatic badge (M3-1)
+- ADR-0025 — Rate limiting moves from Workers KV to a Postgres fixed-window counter; daily Supabase keep-alive
 
 New ADRs take the next free number and are added by the PRs that own them.
 
@@ -109,10 +110,11 @@ Consequences: migrations are tested against real Postgres semantics in seconds; 
 Status: Proposed.
 
 ## ADR-0014 — Per-account fixed-window rate limiting in Workers KV
+Superseded by ADR-0025 (the store moved to Postgres; the limit, interface and 429 contract are unchanged).
 Context: the non-negotiable server-authoritative rule requires every authenticated action to be rate-limited per account with a `Retry-After`, while M1 should stay on Cloudflare's free tier and ADR-0003 defers Durable Objects until contention demands them.
 Decision: the Worker enforces a fixed-window counter per Supabase user id (default 60 requests per 60-second window) in Workers KV (`RATE_LIMIT_KV`), keyed per account and window; a request over the limit returns 429 with a `Retry-After` header in seconds. The rate limiter sits behind a small `RateLimiter` interface so the backing store can change without touching routes. If the KV binding is missing the protected route fails closed with a 500 rather than serving unlimited traffic.
 Consequences: KV's read-modify-write is eventually consistent, so a burst spread across edge locations can overshoot the limit slightly; that is acceptable for M1 abuse throttling, and the interface lets a Durable Object replace KV per account later if dens or actions need stronger guarantees. Limits are per account, not per IP, so all users behind one NAT keep their own buckets.
-Status: Proposed.
+Status: Superseded by ADR-0025.
 
 ## ADR-0015 — Extension build with Vite multi-entry; Playwright e2e on headless Chromium
 
@@ -229,5 +231,25 @@ Decision: `shared/src/battle.ts` exports `simulateBattle({denBiome, attackers, d
 - Every creature brought to 0 HP is listed in `knockedOut`; callers KO them for 8h (rule 1). Nothing is deleted or transferred.
 - `BATTLE` holds every number and `BATTLE_VERSION` is 1; changing either changes outcomes and is a rule change.
 Consequences: Mikey approved these v0.1 numbers on 2026-12-30, to be tuned in playtesting. The Challenge endpoint (KO writes, den flip, energy) is a separate change.
+
+Status: Accepted.
+
+## ADR-0025 — Rate limiting moves from Workers KV to a Postgres fixed-window counter; daily Supabase keep-alive
+
+Context: ADR-0014 counted every authenticated action with a KV read and a KV write. The Workers KV free tier allows only 1,000 writes per day, so about 17 minutes of one player at the 60/min limit (or a handful of players over a day) would exhaust it, after which KV writes fail and every protected route errors. Rule 6 forbids per-action KV writes. Separately, a free Supabase project is paused after a week without activity, which would take the game down during quiet periods before launch.
+
+Decision:
+- Migration `0004_rate_limit.sql` adds an UNLOGGED table `rate_limit_windows (key, window_start, hits)` and `rate_limit_hit(p_key text, p_window_start timestamptz, p_limit int) returns boolean`, a single `INSERT ... ON CONFLICT DO UPDATE ... RETURNING` that counts the hit atomically (the row lock serialises concurrent isolates, so no counts are lost, unlike KV) and returns whether it is within the limit. The stored count is capped at limit + 1. `rate_limit_cleanup(p_before)` deletes old windows. All functions are `security definer`, executable only by `service_role`; RLS is on with no policies (ADR-0012).
+- The Worker keeps the `RateLimiter` interface and the 60 actions / 60 s fixed window, 429 + `Retry-After` contract. `createSupabaseRateLimiter` calls the RPC once per action with key `acct:<user id>` and the window start computed from the Worker clock. `app.ts` builds it from `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (cached per isolate) instead of the `RATE_LIMIT_KV` binding; without Supabase config the route still fails closed with 500.
+- Failure mode: if the RPC errors, returns a non-boolean or takes longer than 1.5 s, the request is judged by an in-isolate memory limiter with a budget of 10 actions per account per window (never above the normal limit), and `rate_limit_fallback` is logged at warn. A database blip keeps play going at a reduced rate instead of blocking everyone or lifting the limit. `createMemoryRateLimiter` is also what tests use.
+- Cron (`server/src/scheduled.ts`): the hourly tick (`0 * * * *`) runs den decay and then `rate_limit_cleanup(now - 1h)`; the daily tick (`0 0 * * *`) calls `keep_alive(p_source)`, which upserts the single row of `public.heartbeat`, a real write that keeps the project active even if decay is ever removed or no one plays. Each step is isolated: a failing step is logged as `cron_step_failed` and does not skip the next.
+- KV is removed entirely: the `[[kv_namespaces]]` binding and `RATE_LIMIT_KV` are gone from `wrangler.toml`, `ServerEnv` and the README. Audit of other KV use: none. The den snapshot (`GET /dens/snapshot`) is not cached in KV; it is served from Postgres with `Cache-Control: public, max-age=600` and cached by the extension in `chrome.storage` (ADR-0021), so it costs zero KV writes.
+
+Consequences:
+- Free-tier budget: each action costs one extra Worker subrequest (well inside the 50-per-request limit) and one small PostgREST call (~tens of ms of added latency per action, about 100 bytes of egress). The Supabase free plan has no per-request quota (limits are database size and egress); storage is bounded by the hourly cleanup to at most about 60 rows per active account (~6k rows for 100 players, ~100 bytes each), and the unlogged table writes no WAL. Cron adds 25 database writes per day.
+- Counts are exact across isolates and edge locations (stronger than KV's eventual consistency). Unlogged means a Postgres crash resets the current minute's counters, which only briefly loosens throttling.
+- Rate limiting now depends on Supabase availability; the bounded fallback limits the blast radius, and every gameplay route already depends on Supabase anyway.
+- Deploy: apply migration 0004 before deploying the Worker; the KV namespace created for ADR-0014 can be deleted (`wrangler kv namespace delete`).
+- If action volume ever outgrows this (thousands of concurrent players), the interface allows moving to Durable Objects or Cloudflare's rate-limiting binding without touching routes.
 
 Status: Accepted.

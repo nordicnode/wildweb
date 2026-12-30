@@ -76,7 +76,8 @@ Worker configuration (`server/wrangler.toml` and Worker secrets):
 | `TURNSTILE_SECRET_KEY` | secret | Cloudflare Turnstile siteverify secret for `POST /auth/complete-signup` |
 | `TURNSTILE_SITE_KEY` | var (optional) | Fallback site key for `GET /turnstile` when the query parameter is omitted |
 | `GAME_SEED` | secret (optional) | Seed for deterministic starter hatch rolls (falls back to a dev seed) |
-| `RATE_LIMIT_KV` | KV namespace binding | Per-account fixed-window rate limiting (create with `wrangler kv namespace create RATE_LIMIT_KV` and replace the placeholder id) |
+
+Per-account rate limiting (60 actions per minute) is a Postgres fixed-window counter reached through `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`; there is no KV binding (ADR-0025). Apply `supabase/migrations/0004_rate_limit.sql` before deploying the Worker. The Worker's hourly cron deletes old rate-limit windows, and its daily cron writes a heartbeat row so the free Supabase project is never paused for inactivity.
 
 ## Extension sign-in configuration
 

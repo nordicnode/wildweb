@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { createCaptureLogger } from "./../src/logging";
-import { CRON_SCHEDULES, cronTaskFor, runDecayTick, runScheduled } from "../src/scheduled";
+import { RATE_LIMIT_RETENTION_MS } from "../src/rate-limit";
+import {
+  CRON_SCHEDULES,
+  cronTaskFor,
+  runDecayTick,
+  runScheduled,
+  runScheduledTask,
+} from "../src/scheduled";
+import type { SupabaseRpc } from "../src/supabase-rpc";
 
 describe("scheduled handler", () => {
   it("maps every declared cron trigger to a task", () => {
@@ -44,5 +52,136 @@ describe("scheduled handler", () => {
       densUpdated: 5,
       densCleared: 1,
     });
+  });
+});
+
+describe("scheduled database maintenance", () => {
+  function fakeRpc(failOn: string | null = null) {
+    const calls: Array<{ name: string; body: Record<string, unknown> }> = [];
+    const rpc: SupabaseRpc = async <T>(name: string, body: Record<string, unknown>) => {
+      calls.push({ name, body });
+      if (name === failOn) {
+        throw new Error(`Supabase RPC ${name} failed with status 500`);
+      }
+      if (name === "rate_limit_cleanup") {
+        return 7 as T;
+      }
+      return "2026-12-31T00:00:00.123Z" as T;
+    };
+    return { rpc, calls };
+  }
+
+  const NOW = Date.parse("2026-12-31T00:00:00.000Z");
+
+  it("pings Supabase with a keep-alive write on the daily tick", async () => {
+    const { rpc, calls } = fakeRpc();
+    const decayed: number[] = [];
+    const decayDens = async (now: number) => {
+      decayed.push(now);
+      return { expiredGuards: 0, densUpdated: 0, densCleared: 0 };
+    };
+    const records: Parameters<typeof createCaptureLogger>[0] = [];
+    await runScheduledTask(
+      "season",
+      {
+        repository: { decayDens },
+        rpc,
+      },
+      NOW,
+      createCaptureLogger(records),
+    );
+    expect(calls).toEqual([{ name: "keep_alive", body: { p_source: "worker-cron" } }]);
+    expect(decayed).toEqual([]);
+    expect(records.map((r) => r.event)).toEqual(["supabase_keep_alive"]);
+  });
+
+  it("runs den decay and rate-limit cleanup on the hourly tick", async () => {
+    const { rpc, calls } = fakeRpc();
+    const decayed: number[] = [];
+    const decayDens = async (now: number) => {
+      decayed.push(now);
+      return { expiredGuards: 0, densUpdated: 0, densCleared: 0 };
+    };
+    const records: Parameters<typeof createCaptureLogger>[0] = [];
+    await runScheduledTask(
+      "decay",
+      {
+        repository: { decayDens },
+        rpc,
+      },
+      NOW,
+      createCaptureLogger(records),
+    );
+    expect(decayed).toEqual([NOW]);
+    expect(calls).toEqual([
+      {
+        name: "rate_limit_cleanup",
+        body: { p_before: new Date(NOW - RATE_LIMIT_RETENTION_MS).toISOString() },
+      },
+    ]);
+    expect(records.find((r) => r.event === "rate_limit_cleanup")?.fields.deleted).toBe(7);
+  });
+
+  it("does no database work on the other ticks", async () => {
+    const { rpc, calls } = fakeRpc();
+    for (const task of ["energy", "koRecovery", null] as const) {
+      await runScheduledTask(
+        task,
+        {
+          repository: {
+            decayDens: async () => {
+              throw new Error("should not run");
+            },
+          },
+          rpc,
+        },
+        NOW,
+        createCaptureLogger([]),
+      );
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("logs a failing step and still runs the next one", async () => {
+    const { rpc, calls } = fakeRpc();
+    const records: Parameters<typeof createCaptureLogger>[0] = [];
+    await runScheduledTask(
+      "decay",
+      {
+        repository: {
+          decayDens: async () => {
+            throw new Error("boom");
+          },
+        },
+        rpc,
+      },
+      NOW,
+      createCaptureLogger(records),
+    );
+    expect(calls.map((c) => c.name)).toEqual(["rate_limit_cleanup"]);
+    expect(records[0]).toMatchObject({
+      level: "error",
+      event: "cron_step_failed",
+      fields: { step: "den_decay" },
+    });
+  });
+
+  it("a failing keep-alive is logged, not thrown", async () => {
+    const { rpc } = fakeRpc("keep_alive");
+    const records: Parameters<typeof createCaptureLogger>[0] = [];
+    await expect(
+      runScheduledTask(
+        "season",
+        {
+          repository: {
+            decayDens: async () => ({ expiredGuards: 0, densUpdated: 0, densCleared: 0 }),
+          },
+          rpc,
+        },
+        NOW,
+        createCaptureLogger(records),
+      ),
+    ).resolves.toBeUndefined();
+    expect(records[0]?.fields.step).toBe("supabase_keep_alive");
   });
 });
