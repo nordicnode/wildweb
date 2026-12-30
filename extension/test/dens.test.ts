@@ -73,19 +73,28 @@ describe("badgeFor", () => {
   const snapshot = { fetchedAt: 0, owners: { "github.com": "mossborn" as const } };
 
   it("shows the owning tribe's initial and colour", () => {
-    expect(badgeFor("github.com", snapshot)).toEqual({
-      text: "M",
-      color: TRIBES.mossborn.colour,
-    });
+    expect(badgeFor({ domain: "github.com", biome: "caverns", tier: "curated" }, snapshot)).toEqual(
+      {
+        text: "M",
+        color: TRIBES.mossborn.colour,
+      },
+    );
   });
 
   it("shows a neutral dot for a listed but unowned den", () => {
-    const badge = badgeFor("bbc.co.uk", snapshot);
+    const badge = badgeFor({ domain: "bbc.co.uk", biome: "swamp", tier: "curated" }, snapshot);
     expect(badge.text).toBe("·");
     expect(Object.values(TRIBES).map((tribe) => tribe.colour)).not.toContain(badge.color);
   });
 
-  it("clears the badge text for untamed wilds", () => {
+  it("marks deep-wilds sites with a tilde, even if a snapshot entry matches", () => {
+    const owned = { fetchedAt: 0, owners: { "obscure.example": "emberclaw" as const } };
+    expect(badgeFor({ domain: "obscure.example", biome: "reef", tier: "wilds" }, owned).text).toBe(
+      "~",
+    );
+  });
+
+  it("clears the badge text for sites outside the game", () => {
     expect(badgeFor(null, snapshot).text).toBe("");
   });
 });

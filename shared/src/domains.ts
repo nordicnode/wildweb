@@ -19,7 +19,7 @@ function isIpAddress(hostname: string): boolean {
   return labels.every((label) => /^[0-9]+$/.test(label));
 }
 
-function normalizeHostname(input: string): string | null {
+export function normalizeHostname(input: string): string | null {
   if (typeof input !== "string") {
     return null;
   }

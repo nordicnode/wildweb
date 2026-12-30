@@ -26,6 +26,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0020 — Extension sign-in: identity permission, Supabase OAuth PKCE and Turnstile bridge (M1-6b)
 - ADR-0021 — Side-panel scout/guard and a badge from a cached den snapshot (M2-3)
 - ADR-0023 — Whole-web direction: any site is playable, `tabs` permission on-device only, hashed long-tail dens
+- ADR-0024 — On-device site classifier, `tabs` permission and automatic badge (M3-1)
 
 New ADRs take the next free number and are added by the PRs that own them.
 
@@ -203,3 +204,16 @@ Context: Mikey wants every website to be part of the game, browsing itself to be
 Decision: approved by Mikey on 2026-12-30. Rule 3 now allows the `tabs` permission so the extension can see the active tab's site, processed only on the device. Any site gets a biome from an on-device classifier; long-tail dens are keyed by a peppered SHA-256 of the registrable domain; local spawns derive from hash(domain, day, server event seed) and are verified by the server on claim. The milestones are re-cut to M3 Whole web, M4 Conflict, M5 Clans and world, M6 Depth and season (see docs/PLAN.md).
 Consequences: the manifest and privacy policy change in the M3 PR that adds `tabs`; the Chrome Web Store listing must justify `tabs` as single-purpose. Raw long-tail domains never reach the server; curated popular sites may still be sent by name.
 Status: Accepted.
+
+## ADR-0024 — On-device site classifier, `tabs` permission and automatic badge (M3-1)
+
+Context: ADR-0023 makes every site part of the game. The extension needs to know which site each tab is on, and any site needs a biome.
+
+Decision:
+- `classifySite(urlOrHostname)` in `shared/src/classify.ts` runs on the device from the hostname only. Curated sites keep their hand-tuned biome (`tier: "curated"`). Every other site gets an approximate registrable domain, a biome from hostname keywords or its TLD, or a stable hash when nothing matches (`tier: "wilds"`). Sensitive hostnames (money, health, government, adult, gambling, dating, login/mail subdomains) return null and are never playable. Non-web URLs, IPs and localhost return null.
+- The manifest adds `tabs` and sets `incognito: "not_allowed"`. The service worker classifies a tab's URL on activation or navigation and sets that tab's badge: tribe initial for an owned curated den, a grey dot for an unowned one, `~` for the deep wilds, empty outside the game. Only the public den snapshot is fetched; the URL never leaves the browser.
+- The side panel shows deep-wilds sites with their biome; wild dens (hashed keys, server side) come in a follow-up, so actions stay on curated sites for now.
+
+Consequences: the privacy policy now explains `tabs`. The keyword lists are v0.1 heuristics Mikey can tune; misclassifying an obscure site only changes its biome.
+
+Status: Proposed.
