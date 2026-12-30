@@ -389,8 +389,12 @@ button:disabled {
 }
 
 .onboarding-art.art-row-biome .pixel-art {
-  max-width: 100%;
+  /* Flex items default to min-width: auto, so wide banners overflowed the card. */
+  flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
   height: auto;
+  border-radius: 2px;
 }
 
 .onboarding-art.art-row-creature .pixel-art {
