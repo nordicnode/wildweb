@@ -67,4 +67,15 @@ Status: Proposed.
 Context: extension and server need one deterministic source for timers, RNG and v0.1 content defaults.
 Decision: `shared/src/energy.ts` exposes pure `energyAt(energy, updatedAt, now)` and `spendEnergy(energy, updatedAt, now, cost)`; energy regenerates via whole 20-minute intervals, never banks while at the cap, preserves partial interval progress across spends, and `spendEnergy` returns `{ ok: false, reason: "insufficient_energy" }` instead of going negative (negative/non-finite costs throw `RangeError`). `shared/src/rng.ts` uses mulberry32 seeded from a uint32 or an FNV-1a hash of a string seed, exposing `nextFloat()` in [0,1) and `nextInt(min, max)` (max exclusive). v0.1 defaults: tribes Mossborn (#3fa35c), Emberclaw (#e0552b), Tidewalkers (#2f8fd8); species Bognewt (Swamp), Gilded Magpie (Bazaar), Glowmoth (Caverns), Reef Puffer (Reef), Canopy Howler (Jungle), Highland Ibex (Highlands), each with 18 total base stat points.
 Consequences: changing the PRNG or seed hashing changes battle outcomes and is a rule change; tribe and species names/colours/stats are placeholders Mikey can adjust without touching logic.
+
+## ADR-0012 — Supabase RLS: no client policies, service-role only
+Context: ADR-0004 makes the Worker the only writer; the extension never talks to the database.
+Decision: RLS is enabled on `tribes`, `profiles` and `creatures` with no policies, and `public`/`anon`/`authenticated` have every table privilege revoked (also via default privileges). Only `service_role` is granted access. The first creature insert claims `profiles.hatched_at` under a row lock and a second insert is rejected; `tribe_id` and `hatched_at` are immutable once set via a `before update` trigger. Species ids are validated in `shared/` and the Worker, not in SQL. Seeded tribes mirror the canonical `TRIBES` in `shared/src/constants.ts` (mossborn, emberclaw, tidewalkers).
+Consequences: any accidental direct client query fails closed; supporting a read path later means adding a narrow policy deliberately. M2 non-starter creatures will need an explicit starter flag or a relaxed trigger.
+Status: Proposed.
+
+## ADR-0013 — Schema migration tests run on in-process PGlite
+Context: CI must prove migrations and RLS rules without Docker or a hosted Supabase project.
+Decision: `supabase/` is a pnpm workspace package; its Vitest suite creates a fresh `@electric-sql/pglite` database, stubs `auth.users`, `anon`, `authenticated` and `service_role`, then applies every file in `supabase/migrations/` in sorted order.
+Consequences: migrations are tested against real Postgres semantics in seconds; Supabase-specific extensions and auth internals are not covered.
 Status: Proposed.
