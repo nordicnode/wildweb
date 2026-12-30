@@ -9,7 +9,7 @@ The internet has gone wild. Every website belongs to a biome full of creatures. 
 ## Non-negotiable rules
 1. No perma-death. A creature that loses a fight is knocked out (KO), returns home and recovers for 8 hours. Creatures are never killed, deleted or stolen.
 2. Server-authoritative. The client sends intents only ("guard site X with creature Y"). All state, timers, RNG and battle resolution live on the server. Rate-limit every action per account.
-3. Privacy. Nothing about browsing leaves the device unless the player clicks to act on the current site. No history reading, no background URL collection, no page content. The domain to biome lookup runs locally from a bundled list. Incognito excluded. Permissions: activeTab, identity, storage, sidePanel, alarms, notifications (identity added 2026-12-30 for OAuth, ADR-0020). No <all_urls> in v0.1.
+3. Privacy. Nothing about browsing leaves the device unless the player acts. The extension may see the active tab's site (`tabs` permission, approved by Mikey 2026-12-30) to make every site part of the game, but that is processed only on the device: no history reading, no page content, no background upload of URLs. When the player acts, only a peppered hash of the registrable domain is sent for long-tail sites (curated popular sites may be sent by name). Incognito excluded. Permissions: activeTab, tabs, identity, storage, sidePanel, alarms, notifications. No <all_urls> and no host permissions.
 4. No remote code (Chrome Web Store rule). Game content can be remote JSON; logic ships in the extension.
 5. Monetisation later and cosmetics only. Never sell power, never take back what players have.
 
@@ -57,11 +57,26 @@ Cross-breeding, Blight world events, squad sanctuaries, trading market, Firefox 
 - Tests: Vitest unit tests for battle sim, energy regen, decay, KO recovery, rate limits; Playwright e2e that loads the unpacked extension; GitHub Actions CI on every PR.
 - Budget: aim for free tiers (Cloudflare Workers free/$5, Supabase free) during development.
 
+## Direction update (2026-12-30, approved by Mikey)
+Every website is part of the game, not just a curated 1,000. Browsing itself is play. The game needs variety, dynamic events, depth, clans and worldwide missions. Details in "Whole-web design" below.
+
+## Whole-web design
+- Any site gets a biome: the curated `data/domains.json` stays the hand-tuned core; every other site is classified on the device from its hostname (keywords, TLD) into a biome, and obscure sites form the "deep wilds" with rarer spawns.
+- Dens exist for any site. Long-tail dens are keyed by a peppered SHA-256 of the registrable domain, so the server never stores a readable list of obscure sites.
+- Browsing is play: each site rolls daily spawns, resources and weather on the device from hash(domain, day, server event seed). Seeing one is local; claiming it sends only the den key and the server re-derives and verifies it.
+- The badge updates automatically on tab change from the cached den snapshot (now possible with `tabs`).
+- Dynamic events from server-published event seeds: Blight outbreaks on a biome, weekly migrations of rare species, weekend world bosses on a popular site, day/night cycles.
+- Depth: creature dex, resources and crafting (den upgrades, lures, gear), evolution at Care milestones, traits/personalities, upgradable dens; breeding later.
+- Clans: guilds of 5-50 inside a tribe with roles, a clan hall and shared vault; strongholds (clusters of dens); weekly clan wars; clan missions.
+- World missions: one global goal a week with a live progress bar; tiered rewards for every contributor; cosmetic banners for top clans. Contributions are counts only.
+
 ## Milestones (2-week blocks)
-- M1 Skeleton: monorepo, CI, extension shell with side panel and badge, Worker API, Supabase schema, sign-in, tribe pick, starter creature hatch.
-- M2 The web as a map: domains.json (1,000 domains, 6 biomes), local lookup, scout, guard, dens, den snapshot for the badge, decay cron.
-- M3 Conflict and teams: challenge + battle sim, KO and recovery, biome control and buffs, squads, rally site notifications.
-- M4 Season and launch prep: egg gifting, season timers and underdog boost, care loop, anti-abuse pass, privacy policy, store listing draft, closed alpha build.
+- M1 Skeleton (done): monorepo, CI, extension shell, Worker API, Supabase schema, sign-in, tribe pick, starter hatch.
+- M2 The web as a map (done): domains.json, local lookup, dens, scout, guard, decay, den snapshot, side-panel scout/guard and badge.
+- M3 Whole web: `tabs` permission, on-device classifier for any site, hashed den keys, automatic badge, per-site local spawns and encounters with server verification, creature dex, egg hatching.
+- M4 Conflict: challenge with the battle sim, KO and recovery, biome control and buffs, den upgrades.
+- M5 Clans and world: clans (roles, hall, vault, strongholds, clan wars, clan missions), world missions with global progress, event system (Blight, migrations, world bosses).
+- M6 Depth and season: resources and crafting, evolution, traits, care loop, seasons and underdog boost, egg gifting, anti-abuse pass, privacy policy, store listing draft, closed alpha.
 
 ## Ways of working
 - Break work into small, well-scoped tasks with explicit pass checks. Review every PR line by line; reject tests that pass while checking nothing.
