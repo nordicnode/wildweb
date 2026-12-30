@@ -21,6 +21,10 @@ export async function resolve(specifier, context, next) {
       if (existsSync(fileURLToPath(url))) {
         return next(url.href, context);
       }
+      const index = new URL(`${specifier}/index.ts`, context.parentURL);
+      if (existsSync(fileURLToPath(index))) {
+        return next(index.href, context);
+      }
     }
   }
   return next(specifier, context);

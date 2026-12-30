@@ -110,6 +110,68 @@ node scripts/art/world-icons.ts
 `WEATHER_ICONS` from `shared/`, so a weather in `data/world.json` naming a new icon fails
 the schema test until the icon is drawn. They are shown at 2× (32 px) beside text.
 
+## Procedural creatures (ADR-0033)
+
+Beyond the hand-made founders, creatures can carry a **genome** that is drawn by
+snapping parts from 50 base creatures together at runtime.
+
+### Pose and part skeleton (48 × 48)
+
+Every base is a side view **facing right** with a slight three-quarter turn,
+standing on the ground line (bottom of the feet on row 45). Canonical anchors
+(`SKELETON_ANCHORS` in `shared/src/creature-skeleton.ts`):
+
+| Anchor     | x, y   | Joins                    |
+| ---------- | ------ | ------------------------ |
+| neck       | 33, 20 | head → body              |
+| tail root  | 12, 26 | tail → body              |
+| front hip  | 30, 36 | front limbs → body       |
+| back hip   | 17, 36 | back limbs → body        |
+| dorsal     | 22, 16 | wings / fins / spines → body |
+| crest      | 37, 9  | ears / horns / frill → head |
+| eye        | 39, 14 | procedural eye → head    |
+
+Slots, back to front: `wings`, `tail`, `backLimbs`, `body`, `frontLimbs`, `head`,
+`crest`, then eyes. Each part stores its **anchor** (centre of the seam where it
+met its parent on its own base); each parent stores its **sockets**. A part is
+placed with its anchor on the target socket. The measured sockets of a base win;
+the table above is the fallback for a body that lacks a slot.
+
+### Adding or changing a base
+
+1. Generate the source with the creature prompt above plus: "Same pose, framing and
+   pixel style as the reference sprite: strict side view facing RIGHT (head on the
+   right side, tail on the left side) … Clearly separated readable body parts:
+   distinct head, torso, front legs, back legs and tail, each with a bold dark
+   outline." Pass `style-ref-ibex-right.png` (the ibex sprite flopped, on green,
+   768 px square) as the reference image so the output stays square and on-pose.
+   Green subjects go on magenta.
+2. Key, trim and downscale like a creature sprite (the `sprite()` step of
+   `build-art.sh`) and save the 48 px result as `scripts/art/creature-bases/<id>.png`.
+3. Add its slicing guide to `data/creature-bases.json`: rects `[x0, y0, x1, y1)` for
+   `head`, optional `crest`, `wings`, `tail`, `front`, `back`, a `legsY` row (pixels
+   below it are limbs, split at `split` into front/back), the `eye` point, kinds for
+   crest and wings, and three name syllables.
+4. `node scripts/art/build-creature-parts.ts` (set `PARTS_DEBUG_DIR=<dir>` for a
+   colour-coded slicing overlay per base) rewrites the atlas and
+   `data/creature-parts.json`.
+5. `node --import ./scripts/art/ts-hooks.mjs scripts/art/preview-creatures.ts <dir>`
+   writes `procedural-preview.png` (10 × 10 wild creatures), `procedural-breeding.png`
+   and `procedural-founders.png`. Look at all three; a founder should look like its
+   base.
+
+### Atlas encoding and palettes
+
+The atlas stores no colours: each opaque pixel's grey value is
+`channel * 64 + shade * 8` (channel 0 outline, 1 primary, 2 secondary, 3 accent;
+shade 0–7 by OKLab lightness 0.24–0.94). Colours come from the genome's three
+swatches: biome swatches in `creature-palette.ts` (near the palette anchors above),
+four shiny swatches, or a base's natural ramps. Ramps are hand-shaded (shadows drift
+to violet, highlights to warm) and the outline is a dark tint of the primary. No
+dithering; at most 4 × 8 + 2 colours per creature.
+
+Budget: the atlas and parts data stay under 400 KB together (`extension/test/art.test.ts`).
+
 ## Licensing
 
 Every image in `extension/public/art/` (except `art/world/`, drawn by our own script) was generated in-house for Wildweb with Hark's
