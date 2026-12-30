@@ -40,6 +40,14 @@ export interface Creature {
    * creatures without one keep their founder sprite.
    */
   genome?: CreatureGenome | null;
+  /** Tends used on the current KO and when the last one was (ADR-0036). */
+  koTends?: number;
+  lastTendedAt?: string | null;
+}
+
+export interface TendResult {
+  creature: Creature;
+  tendsLeft: number;
 }
 
 export interface Nudge {
@@ -145,10 +153,23 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** From the Retry-After header on a 429 (or a tend cooldown), when sent. */
+    readonly retryAfterSeconds: number | null = null,
   ) {
     super(message);
     this.name = "ApiError";
   }
+}
+
+/** Status used for a request that never reached the server (offline, DNS, CORS). */
+export const NETWORK_ERROR_STATUS = 0;
+
+function parseRetryAfter(value: string | null): number | null {
+  if (!value) {
+    return null;
+  }
+  const seconds = Number(value);
+  return Number.isFinite(seconds) && seconds >= 0 ? Math.ceil(seconds) : null;
 }
 
 export interface ApiClient {
@@ -167,6 +188,8 @@ export interface ApiClient {
   getDex(): Promise<DexResponse>;
   /** Public; carries no URL, no token and nothing about the player. */
   getWorld(): Promise<WorldResponse>;
+  /** Free, once an hour per KO'd creature: 30 minutes off its rest (ADR-0036). */
+  tend(creatureId: string): Promise<TendResult>;
 }
 
 type TokenSource = Pick<AuthManager, "ensureAccessToken" | "refresh">;
@@ -195,7 +218,21 @@ export function createApiClient(options: {
     } catch {
       // Keep the fallback error text when the body is not JSON.
     }
-    return new ApiError(response.status, code, message);
+    return new ApiError(
+      response.status,
+      code,
+      message,
+      parseRetryAfter(response.headers.get("Retry-After")),
+    );
+  };
+
+  // A rejected fetch never reached the server; give it a code the panel can explain.
+  const send = async (url: string, init: RequestInit): Promise<Response> => {
+    try {
+      return await fetchImpl(url, init);
+    } catch {
+      throw new ApiError(NETWORK_ERROR_STATUS, "network_error", "Could not reach the server");
+    }
   };
 
   const request = async <T>(
@@ -213,7 +250,7 @@ export function createApiClient(options: {
     if (init.body !== undefined) {
       headers["Content-Type"] = "application/json";
     }
-    const response = await fetchImpl(`${baseUrl}${path}`, {
+    const response = await send(`${baseUrl}${path}`, {
       method: init.method ?? "GET",
       headers,
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
@@ -249,6 +286,7 @@ export function createApiClient(options: {
     catchEncounter: (denKey, slot) =>
       request<CatchResult>("/encounter/catch", { method: "POST", body: { denKey, slot } }),
     getDex: () => request<DexResponse>("/me/dex"),
+    tend: (creatureId) => request<TendResult>("/tend", { method: "POST", body: { creatureId } }),
     challenge: (denKey, creatureIds, requestId) =>
       request<ChallengeResult>("/challenge", {
         method: "POST",
@@ -256,7 +294,7 @@ export function createApiClient(options: {
       }),
     // Public and unauthenticated: the request carries no URL and no token.
     getDenSnapshot: async () => {
-      const response = await fetchImpl(`${baseUrl}/dens/snapshot`, { method: "GET" });
+      const response = await send(`${baseUrl}/dens/snapshot`, { method: "GET" });
       if (!response.ok) {
         throw await errorFromResponse(response);
       }

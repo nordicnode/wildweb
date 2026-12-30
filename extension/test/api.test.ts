@@ -261,3 +261,46 @@ describe("Worker API client", () => {
     expect(ensureAccessToken).not.toHaveBeenCalled();
   });
 });
+
+describe("API client edge states (ADR-0036)", () => {
+  it("turns a rejected fetch into a network_error ApiError", async () => {
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: (async () => {
+        throw new TypeError("Failed to fetch");
+      }) as unknown as typeof fetch,
+    });
+    const error = await client.getMe().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({ status: 0, code: "network_error" });
+  });
+
+  it("reads Retry-After from a 429", async () => {
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: (async () =>
+        new Response(JSON.stringify({ error: { code: "rate_limited", message: "x" } }), {
+          status: 429,
+          headers: { "Content-Type": "application/json", "Retry-After": "17" },
+        })) as unknown as typeof fetch,
+    });
+    await expect(client.getMe()).rejects.toMatchObject({
+      status: 429,
+      code: "rate_limited",
+      retryAfterSeconds: 17,
+    });
+  });
+
+  it("posts a tend with only the creature id", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({ creature: { id: "c1" }, tendsLeft: 3 }));
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    await expect(client.tend("c1")).resolves.toMatchObject({ tendsLeft: 3 });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.wildweb.example/tend");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ creatureId: "c1" });
+  });
+});

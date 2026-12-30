@@ -1,0 +1,114 @@
+import { ENCOUNTER, ENERGY } from "@wildweb/shared";
+import { describe, expect, it } from "vitest";
+import type { Creature } from "../src/api";
+import {
+  allKnockedOut,
+  awayNotice,
+  energyStatus,
+  knockedOutGuards,
+  koWatchFrom,
+  noSpawnText,
+  pulseWaitingText,
+  restingCreatures,
+  WHILE_THEY_REST,
+} from "../src/panel-state";
+
+const NOW = Date.UTC(2027, 0, 1, 12, 10);
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+
+function creature(id: string, overrides: Partial<Creature> = {}): Creature {
+  return {
+    id,
+    ownerId: "u",
+    speciesId: "bognewt",
+    stats: { vigor: 1, bite: 1, guard: 1, wits: 1 },
+    care: 0,
+    careDay: null,
+    status: "home",
+    koUntil: null,
+    createdAt: new Date(NOW).toISOString(),
+    ...overrides,
+  };
+}
+
+const ko = (id: string, ms: number, extra: Partial<Creature> = {}) =>
+  creature(id, { status: "ko", koUntil: new Date(NOW + ms).toISOString(), ...extra });
+
+describe("energy status", () => {
+  it("shows when the next point and a full bar arrive", () => {
+    const status = energyStatus(
+      { energy: 0, energyUpdatedAt: new Date(NOW - 5 * MIN).toISOString() },
+      NOW,
+    );
+    expect(status.energy).toBe(0);
+    expect(status.nextInMs).toBe(15 * MIN);
+    expect(status.fullInMs).toBe(15 * MIN + (ENERGY.cap - 1) * ENERGY.regenMs);
+    expect(status.text).toBe("Out of energy · +1 in 15m · full in 3h 55m");
+  });
+
+  it("counts regen since the last update and reports full", () => {
+    const partial = energyStatus(
+      { energy: 3, energyUpdatedAt: new Date(NOW - 45 * MIN).toISOString() },
+      NOW,
+    );
+    expect(partial.energy).toBe(5);
+    expect(partial.text).toBe(`Energy 5/${ENERGY.cap} · +1 in 15m`);
+    const full = energyStatus({ energy: 12, energyUpdatedAt: new Date(NOW).toISOString() }, NOW);
+    expect(full).toMatchObject({ nextInMs: null, fullInMs: null, text: "Energy 12/12 · full" });
+  });
+});
+
+describe("empty states", () => {
+  it("explains the wait for the World Pulse in plain words", () => {
+    expect(pulseWaitingText()).toContain("World Pulse");
+    expect(pulseWaitingText()).not.toMatch(/null|pulse_|error/i);
+  });
+
+  it("says when a new spawn may appear", () => {
+    expect(noSpawnText(NOW)).toContain("in 50m");
+    expect(ENCOUNTER.slotMs).toBe(HOUR);
+  });
+
+  it("detects a fully knocked-out team, but not one with a guard or a healthy creature", () => {
+    expect(allKnockedOut([], NOW)).toBe(false);
+    expect(allKnockedOut([ko("a", HOUR), ko("b", 2 * HOUR)], NOW)).toBe(true);
+    expect(allKnockedOut([ko("a", HOUR), creature("b")], NOW)).toBe(false);
+    expect(allKnockedOut([ko("a", HOUR), creature("b", { status: "posted" })], NOW)).toBe(false);
+    // A KO whose time has passed reads as healthy.
+    expect(allKnockedOut([ko("a", -1)], NOW)).toBe(false);
+  });
+
+  it("lists the five things to do while the team rests", () => {
+    expect(WHILE_THEY_REST.map((i) => i.id)).toEqual(["catch", "scout", "explore", "dex", "tend"]);
+  });
+
+  it("sorts resting creatures by recovery and includes their tend state", () => {
+    const rows = restingCreatures(
+      [
+        ko("late", 5 * HOUR),
+        ko("soon", HOUR, { koTends: 1, lastTendedAt: new Date(NOW - 10 * MIN).toISOString() }),
+        creature("fine"),
+      ],
+      NOW,
+    );
+    expect(rows.map((r) => r.id)).toEqual(["soon", "late"]);
+    expect(rows[0]?.tend).toMatchObject({ canTend: false, reason: "tend_cooldown" });
+    expect(rows[1]?.tend).toEqual({ canTend: true, tendsLeft: 4 });
+    expect(koWatchFrom([ko("a", HOUR)], NOW)).toEqual([
+      { id: "a", name: "Bognewt", koUntil: NOW + HOUR },
+    ]);
+  });
+
+  it("notices guards knocked out while the panel was closed", () => {
+    const names = knockedOutGuards(
+      ["a", "b"],
+      [ko("a", HOUR), creature("b", { status: "posted" })],
+      NOW,
+    );
+    expect(names).toEqual(["Bognewt"]);
+    expect(awayNotice(names)).toContain("Bognewt was knocked out defending a den");
+    expect(awayNotice(["x", "y"])).toContain("2 of your guards");
+    expect(awayNotice([])).toBeNull();
+  });
+});

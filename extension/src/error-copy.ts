@@ -1,0 +1,129 @@
+import { ENCOUNTER, ENERGY, TEND } from "@wildweb/shared";
+import { ApiError, NETWORK_ERROR_STATUS } from "./api";
+import { AuthError } from "./auth";
+
+// Player-facing copy for every error the side panel can hit (ADR-0036). A raw
+// server code or message never reaches the player: unknown codes fall back to a
+// friendly generic line. DOM-free so it is unit-tested.
+
+export type ErrorKind = "auth" | "network" | "rate" | "server" | "game";
+
+export interface FriendlyError {
+  text: string;
+  kind: ErrorKind;
+  /** Show a Retry button (the action can simply be tried again). */
+  retry: boolean;
+}
+
+const REFILL_MIN = Math.round(ENERGY.regenMs / 60_000);
+
+/** Copy for known game refusals, by server error code. */
+export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
+  already_hatched: "Your starter has already hatched.",
+  tribe_locked: "Your tribe is locked in for the season.",
+  tribe_required: "Pick a tribe first.",
+  profile_required: "Finish signing up first.",
+  invalid_tribe: "That tribe doesn't exist. Pick one of the three.",
+  insufficient_energy: `Not enough energy yet. You get 1 back every ${REFILL_MIN} minutes.`,
+  post_cap: "You already have 3 creatures guarding. Wait for a post to fade first.",
+  creature_ko: "That creature is resting after a knockout and can't fight or guard yet.",
+  creature_posted: "That creature is already guarding another den.",
+  creature_not_found: "That creature isn't in your roster any more. Reopen the panel.",
+  own_den: "Your tribe already holds this den.",
+  den_unowned: "Nobody holds this den yet. Guard it to claim it.",
+  enemy_den: "Another tribe holds this den. Challenge it to take it over.",
+  den_cooldown: "This den just changed hands. It can be challenged again in a few minutes.",
+  conflict: "The den changed while you attacked. Nothing was spent. Try again.",
+  throttled: "Catch your breath. You can challenge again in a few seconds.",
+  invalid_domain: "This site can't hold a den.",
+  no_spawn: "The creature has wandered off. A new one may appear next hour.",
+  already_attempted: "You already tried for this one. Spawns change every hour.",
+  catch_cap: `You've used today's ${ENCOUNTER.dailyAttemptCap} catch attempts. More tomorrow.`,
+  roster_full: `Your roster is full (${ENCOUNTER.rosterCap} creatures).`,
+  not_ko: "That creature is already up and about.",
+  tend_cap: `You've tended that creature as much as you can this rest (${TEND.maxPerKo} times).`,
+  tend_cooldown: "You tended that creature recently. You can tend it again in a bit.",
+  turnstile_failed: "The human check didn't go through. Try again.",
+  turnstile_unavailable: "The human check is unavailable right now. Try again soon.",
+};
+
+function waitText(seconds: number | null): string {
+  if (seconds === null || seconds <= 0) {
+    return "in a moment";
+  }
+  if (seconds < 60) {
+    return `in ${seconds}s`;
+  }
+  return `in ${Math.ceil(seconds / 60)} min`;
+}
+
+export function friendlyError(error: unknown): FriendlyError {
+  if (error instanceof ApiError) {
+    if (error.status === NETWORK_ERROR_STATUS || error.code === "network_error") {
+      return {
+        text: "Can't reach the Wildweb server. Check your connection, then try again.",
+        kind: "network",
+        retry: true,
+      };
+    }
+    if (error.status === 401 || error.code === "unauthorized") {
+      return {
+        text: "Your sign-in has expired. Please sign in again.",
+        kind: "auth",
+        retry: false,
+      };
+    }
+    if (error.status === 429 || error.code === "rate_limited") {
+      return {
+        text: `Whoa, that's a lot of clicks. Try again ${waitText(error.retryAfterSeconds)}.`,
+        kind: "rate",
+        retry: true,
+      };
+    }
+    if (error.code === "tend_cooldown") {
+      return {
+        text: `You tended that creature recently. Try again ${waitText(error.retryAfterSeconds)}.`,
+        kind: "game",
+        retry: false,
+      };
+    }
+    const copy = Object.hasOwn(GAME_ERROR_COPY, error.code) ? GAME_ERROR_COPY[error.code] : null;
+    if (copy) {
+      return { text: copy, kind: "game", retry: false };
+    }
+    if (error.status >= 500) {
+      return {
+        text: "Wildweb's server hit a snag. Give it a moment and try again.",
+        kind: "server",
+        retry: true,
+      };
+    }
+    return { text: "That didn't work. Try again in a moment.", kind: "server", retry: true };
+  }
+  if (error instanceof AuthError) {
+    if (/verification/i.test(error.message)) {
+      return {
+        text: "The human check was cancelled. Try again when you're ready.",
+        kind: "auth",
+        retry: false,
+      };
+    }
+    if (/cancel/i.test(error.message)) {
+      return {
+        text: "Sign-in was cancelled. Try again when you're ready.",
+        kind: "auth",
+        retry: false,
+      };
+    }
+    return { text: "Sign-in didn't finish. Please try again.", kind: "auth", retry: false };
+  }
+  if (error instanceof TypeError) {
+    // fetch() rejects with a TypeError when the network is down.
+    return {
+      text: "Can't reach the Wildweb server. Check your connection, then try again.",
+      kind: "network",
+      retry: true,
+    };
+  }
+  return { text: "Something went wrong. Try again in a moment.", kind: "server", retry: true };
+}
