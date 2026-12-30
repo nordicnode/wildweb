@@ -186,6 +186,15 @@ describe("dex rows", () => {
     expect(dexRows(null)).toEqual([]);
   });
 
+  it("shows type chips for seen and caught species and hides them for unseen ones", () => {
+    const dex = emptyDex();
+    dex.species[0] = { ...(dex.species[0] as DexResponse["species"][number]), seen: true };
+    const rows = dexRows(dex);
+    expect(rows[0]?.types.map((t) => t.id)).toEqual(["mire"]);
+    expect(rows[0]?.types[0]).toMatchObject({ name: "Mire", icon: "art/types/mire.png" });
+    expect(rows[1]?.types).toEqual([]);
+  });
+
   it("applies a catch locally and recounts", () => {
     const dex = emptyDex();
     const caught = applyCatchToDex(dex, {

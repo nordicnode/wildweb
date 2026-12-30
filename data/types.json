@@ -1,0 +1,159 @@
+{
+  "version": 1,
+  "multipliers": {
+    "strong": 2,
+    "neutral": 1,
+    "resisted": 0.5,
+    "dualCapHigh": 3,
+    "dualCapLow": 0.33,
+    "blightAttack": 1.25,
+    "blightDefence": 1.25
+  },
+  "types": [
+    {
+      "id": "mire",
+      "name": "Mire",
+      "biome": "swamp",
+      "colour": "#7b5e7b",
+      "flavour": "mud, rot, toxins",
+      "signatureStatus": "poisoned",
+      "statusImmunities": ["poisoned"],
+      "strong": ["verdant", "storm", "mind"],
+      "resisted": ["mire", "gilt", "frost"]
+    },
+    {
+      "id": "storm",
+      "name": "Storm",
+      "biome": "swamp",
+      "colour": "#e8c020",
+      "flavour": "lightning, thunderheads",
+      "signatureStatus": "shocked",
+      "statusImmunities": ["shocked"],
+      "strong": ["tide", "gale", "gilt"],
+      "resisted": ["storm", "mire", "crystal"]
+    },
+    {
+      "id": "gilt",
+      "name": "Gilt",
+      "biome": "bazaar",
+      "colour": "#d4a017",
+      "flavour": "metal, coin, armour",
+      "signatureStatus": "tarnished",
+      "statusImmunities": ["tarnished"],
+      "strong": ["frost", "feral", "mind"],
+      "resisted": ["gilt", "ember", "circuit"]
+    },
+    {
+      "id": "ember",
+      "name": "Ember",
+      "biome": "bazaar",
+      "colour": "#ea6a2a",
+      "flavour": "forges, spice, fire",
+      "signatureStatus": "scorched",
+      "statusImmunities": ["scorched"],
+      "strong": ["verdant", "frost", "gilt"],
+      "resisted": ["ember", "tide", "crystal"]
+    },
+    {
+      "id": "crystal",
+      "name": "Crystal",
+      "biome": "caverns",
+      "colour": "#4fe3ff",
+      "flavour": "gems, stone, light",
+      "signatureStatus": "fractured",
+      "statusImmunities": ["fractured"],
+      "strong": ["ember", "gale", "storm"],
+      "resisted": ["crystal", "feral", "tide"]
+    },
+    {
+      "id": "circuit",
+      "name": "Circuit",
+      "biome": "caverns",
+      "colour": "#8a6cf0",
+      "flavour": "wires, logic, constructs",
+      "signatureStatus": "glitched",
+      "statusImmunities": ["glitched"],
+      "strong": ["gilt", "mind", "storm"],
+      "resisted": ["circuit", "feral", "verdant"]
+    },
+    {
+      "id": "tide",
+      "name": "Tide",
+      "biome": "reef",
+      "colour": "#2f6fd8",
+      "flavour": "water, currents",
+      "signatureStatus": "soaked",
+      "statusImmunities": ["soaked"],
+      "strong": ["ember", "crystal", "circuit"],
+      "resisted": ["tide", "verdant", "mind"]
+    },
+    {
+      "id": "mind",
+      "name": "Mind",
+      "biome": "reef",
+      "colour": "#d94f8a",
+      "flavour": "chorus, empathy, dreams",
+      "signatureStatus": "asleep",
+      "statusImmunities": ["asleep"],
+      "strong": ["feral", "circuit", "mire"],
+      "resisted": ["mind", "gilt", "storm"]
+    },
+    {
+      "id": "verdant",
+      "name": "Verdant",
+      "biome": "jungle",
+      "colour": "#3fae4a",
+      "flavour": "vines, canopy, spores",
+      "signatureStatus": "snared",
+      "statusImmunities": ["snared"],
+      "strong": ["tide", "crystal", "mire"],
+      "resisted": ["verdant", "circuit", "gale"]
+    },
+    {
+      "id": "feral",
+      "name": "Feral",
+      "biome": "jungle",
+      "colour": "#b8692e",
+      "flavour": "claws, roars, packs",
+      "signatureStatus": "rattled",
+      "statusImmunities": ["rattled"],
+      "strong": ["circuit", "crystal", "frost"],
+      "resisted": ["feral", "mind", "gale"]
+    },
+    {
+      "id": "gale",
+      "name": "Gale",
+      "biome": "highlands",
+      "colour": "#b5c99a",
+      "flavour": "wind, wings",
+      "signatureStatus": "buffeted",
+      "statusImmunities": ["buffeted"],
+      "strong": ["ember", "feral", "mire"],
+      "resisted": ["gale", "storm", "frost"]
+    },
+    {
+      "id": "frost",
+      "name": "Frost",
+      "biome": "highlands",
+      "colour": "#a6e3f2",
+      "flavour": "snow, ice, glaciers",
+      "signatureStatus": "chilled",
+      "statusImmunities": ["chilled", "frozen"],
+      "strong": ["gale", "verdant", "tide"],
+      "resisted": ["frost", "ember", "mire"]
+    }
+  ],
+  "plain": {
+    "id": "plain",
+    "name": "Plain",
+    "colour": "#b0a58a",
+    "flavour": "typeless techniques: x1 against every type, never STAB"
+  },
+  "blight": {
+    "id": "blight",
+    "name": "Blight",
+    "colour": "#5b2a86",
+    "flavour": "event-only corruption: deals x1.25 to every type and takes x1.25 from every attack; no player creature has it",
+    "signatureStatus": "blighted"
+  }
+}

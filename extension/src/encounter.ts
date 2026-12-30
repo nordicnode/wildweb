@@ -10,6 +10,7 @@ import {
 } from "@wildweb/shared";
 import type { CatchResult, DexResponse } from "./api";
 import { CREATURE_ART } from "./art";
+import { speciesTypeChips, type TypeChipView } from "./type-chips";
 import { currentPulse } from "./world";
 
 // Wild encounters in the side panel (ADR-0030). The spawn for the current tab is
@@ -144,6 +145,8 @@ export interface DexRow {
   art: string;
   /** Render the sprite as a black silhouette (CSS brightness(0)). */
   silhouette: boolean;
+  /** Type chips; empty for unseen species, whose type stays hidden like their name. */
+  types: TypeChipView[];
 }
 
 export function dexRows(dex: DexResponse | null): DexRow[] {
@@ -158,6 +161,7 @@ export function dexRows(dex: DexResponse | null): DexRow[] {
         state,
         art: CREATURE_ART[entry.speciesId],
         silhouette: state === "unseen",
+        types: state === "unseen" ? [] : speciesTypeChips(entry.speciesId),
       };
     });
 }

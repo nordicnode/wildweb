@@ -85,6 +85,7 @@ import { writeRoster } from "./roster";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
 import { DEFAULT_SETTINGS, loadSettings, type Settings, updateSettings } from "./settings";
 import { obtainTurnstileToken } from "./turnstile";
+import { creatureTypeChips, renderTypeChips } from "./type-chips";
 import { currentPulse, loadWorldPulse, skyView } from "./world";
 
 const config = readExtensionConfig();
@@ -870,6 +871,7 @@ function renderHome(section: HTMLElement): void {
     }
     card.append(sprite);
     card.append(el("h2", { text: creatureDisplayName(creature) }));
+    card.append(renderTypeChips(creatureTypeChips(creature)));
     const statusText = availability.available
       ? "home"
       : availability.reason === "ko"
@@ -1050,6 +1052,9 @@ function renderDex(): HTMLElement {
       sprite.classList.add("silhouette");
     }
     item.append(sprite, el("span", { text: row.label }));
+    if (row.types.length > 0) {
+      item.append(renderTypeChips(row.types));
+    }
     grid.append(item);
   }
   details.append(grid);

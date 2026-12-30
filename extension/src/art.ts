@@ -1,4 +1,4 @@
-import type { BiomeId, PhaseId, SpeciesId, TribeId, WeatherIcon } from "@wildweb/shared";
+import type { AnyTypeId, BiomeId, PhaseId, SpeciesId, TribeId, WeatherIcon } from "@wildweb/shared";
 
 // Bundled pixel-art assets (ADR-0029, docs/ART.md). Paths are relative to the
 // extension root (public/ is copied there by Vite), so they resolve from
@@ -9,6 +9,7 @@ export const ART_SIZES = {
   tribe: { width: 32, height: 32 },
   biome: { width: 192, height: 64 },
   icon: { width: 16, height: 16 },
+  type: { width: 16, height: 16 },
 } as const;
 
 export const CREATURE_ART: Readonly<Record<SpeciesId, string>> = {
@@ -68,6 +69,24 @@ export const WEATHER_ART: Readonly<Record<WeatherIcon, string>> = {
  * encoded (channel, shade) pair painted at runtime by shared/creature-compose.
  */
 export const CREATURE_PARTS_ART = "art/parts/creature-parts.png";
+
+// Type icons (ADR-0035): the twelve creature types plus Plain and Blight.
+export const TYPE_ART: Readonly<Record<AnyTypeId, string>> = {
+  mire: "art/types/mire.png",
+  storm: "art/types/storm.png",
+  gilt: "art/types/gilt.png",
+  ember: "art/types/ember.png",
+  crystal: "art/types/crystal.png",
+  circuit: "art/types/circuit.png",
+  tide: "art/types/tide.png",
+  mind: "art/types/mind.png",
+  verdant: "art/types/verdant.png",
+  feral: "art/types/feral.png",
+  gale: "art/types/gale.png",
+  frost: "art/types/frost.png",
+  plain: "art/types/plain.png",
+  blight: "art/types/blight.png",
+};
 
 export type ArtKind = keyof typeof ART_SIZES;
 
