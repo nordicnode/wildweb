@@ -57,6 +57,11 @@ Copy `.env.example` to `.env` (or `server/.dev.vars` for local `wrangler dev`) a
 | `SUPABASE_ANON_KEY` | Supabase anon key (client auth) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Worker-only Supabase write key — Worker secret, never in the extension |
 | `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile server-side verification at signup |
+| `GAME_SEED` | Worker secret: seed for deterministic starter hatch rolls (ADR-0017) |
+| `VITE_SUPABASE_URL` | Extension build: Supabase project URL for OAuth authorize and token exchange |
+| `VITE_SUPABASE_ANON_KEY` | Extension build: Supabase anon key for auth token requests (never the service-role key) |
+| `VITE_API_URL` | Extension build: Worker base URL the side panel calls |
+| `VITE_TURNSTILE_SITE_KEY` | Extension build: Turnstile site key rendered on the Worker's `/turnstile` bridge page |
 | `CLOUDFLARE_ACCOUNT_ID` | Wrangler deploys |
 | `CLOUDFLARE_API_TOKEN` | Wrangler deploys |
 
@@ -67,7 +72,28 @@ Worker configuration (`server/wrangler.toml` and Worker secrets):
 | `EXTENSION_ORIGIN` | var | Packed extension origin allowed by CORS; unset means no cross-origin request is allowed |
 | `SUPABASE_URL` | secret | Supabase project URL |
 | `SUPABASE_JWT_SECRET` | secret | Verifies Supabase access tokens |
+| `SUPABASE_SERVICE_ROLE_KEY` | secret | Service-role key for PostgREST reads and player RPC writes |
+| `TURNSTILE_SECRET_KEY` | secret | Cloudflare Turnstile siteverify secret for `POST /auth/complete-signup` |
+| `TURNSTILE_SITE_KEY` | var (optional) | Fallback site key for `GET /turnstile` when the query parameter is omitted |
+| `GAME_SEED` | secret (optional) | Seed for deterministic starter hatch rolls (falls back to a dev seed) |
 | `RATE_LIMIT_KV` | KV namespace binding | Per-account fixed-window rate limiting (create with `wrangler kv namespace create RATE_LIMIT_KV` and replace the placeholder id) |
+
+## Extension sign-in configuration
+
+The side panel signs in with Supabase Auth (Google/GitHub OAuth with PKCE) and calls the Worker API. All four `VITE_*` values are substituted at build time, so configure them when building the extension:
+
+```bash
+VITE_SUPABASE_URL=https://<project>.supabase.co \
+VITE_SUPABASE_ANON_KEY=<anon-key> \
+VITE_API_URL=https://<worker-host> \
+VITE_TURNSTILE_SITE_KEY=<turnstile-site-key> \
+pnpm --filter @wildweb/extension build
+```
+
+With the first three unset, the panel shows disabled sign-in buttons and "sign-in is not configured" and makes no network request. Two extra setup steps are outside this repo:
+
+- Add `https://<extension-id>.chromiumapp.org/*` (the extension id is shown on `chrome://extensions`) to the Supabase Auth redirect URL allow-list. The extension uses the flows `chrome.identity.getRedirectURL("oauth")` and `chrome.identity.getRedirectURL("turnstile")`.
+- Set the Worker `EXTENSION_ORIGIN` var to `chrome-extension://<extension-id>` so CORS allows the side panel. `GET /turnstile` serves the Turnstile verification page opened by `chrome.identity.launchWebAuthFlow`; it has no CORS dependency.
 
 ## Local checks
 

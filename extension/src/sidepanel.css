@@ -17,7 +17,36 @@ h1 {
   margin: 0 0 12px;
 }
 
+h2 {
+  font-size: 1.05rem;
+  margin: 12px 0 6px;
+}
+
 button {
   cursor: pointer;
   padding: 8px 12px;
+  margin: 4px 8px 4px 0;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.tribe-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+
+.message {
+  color: #b91c1c;
 }

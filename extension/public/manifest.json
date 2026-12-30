@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "description": "The internet has gone wild. Claim dens across the web with your creatures.",
   "minimum_chrome_version": "116",
-  "permissions": ["activeTab", "storage", "sidePanel", "alarms", "notifications"],
+  "permissions": ["activeTab", "identity", "storage", "sidePanel", "alarms", "notifications"],
   "action": {
     "default_title": "Wildweb"
   },

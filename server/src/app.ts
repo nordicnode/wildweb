@@ -21,6 +21,12 @@ import { createKvRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rat
 import type { GameRepository, TribeCounts } from "./repository";
 import { createSupabaseRepository } from "./supabase-repository";
 import { createTurnstileVerifier, type TurnstileVerifier } from "./turnstile";
+import {
+  isAllowedTurnstileRedirect,
+  isSafeSiteKey,
+  renderTurnstilePage,
+  turnstilePageCsp,
+} from "./turnstile-page";
 
 export interface AppVariables {
   requestId: string;
@@ -229,6 +235,22 @@ export function createApp(deps: AppDeps = {}) {
   };
 
   app.get("/health", (c) => c.json({ ok: true, version: GAME_VERSION }));
+
+  app.get("/turnstile", (c) => {
+    const redirectUri = c.req.query("redirect_uri");
+    if (!isAllowedTurnstileRedirect(redirectUri)) {
+      return errorResponse(c, 400, "bad_request", "Invalid redirect_uri");
+    }
+    const siteKey = c.req.query("sitekey") ?? c.env.TURNSTILE_SITE_KEY;
+    if (!isSafeSiteKey(siteKey)) {
+      return errorResponse(c, 400, "bad_request", "Missing or invalid sitekey");
+    }
+    const nonce = crypto.randomUUID().replace(/-/g, "");
+    c.header("Content-Security-Policy", turnstilePageCsp(nonce));
+    c.header("Cache-Control", "no-store");
+    c.header("Referrer-Policy", "no-referrer");
+    return c.html(renderTurnstilePage({ siteKey, redirectUri, nonce }));
+  });
 
   app.get("/me", requireAuth, enforceRateLimit, async (c) => {
     const userId = c.get("userId") as string;

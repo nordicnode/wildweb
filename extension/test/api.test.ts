@@ -1,0 +1,169 @@
+import { describe, expect, it, vi } from "vitest";
+import { ApiError, createApiClient, type MeResponse } from "../src/api";
+import type { AuthManager } from "../src/auth";
+import { jsonResponse } from "./fakes";
+
+const ME: MeResponse = {
+  userId: "user-1",
+  profile: {
+    id: "user-1",
+    displayName: "Ada",
+    tribeId: null,
+    tribePickedAt: null,
+    energy: 12,
+    energyUpdatedAt: "2026-12-30T00:00:00.000Z",
+    hatchedAt: null,
+    createdAt: "2026-12-30T00:00:00.000Z",
+    smallestTribeBonus: false,
+  },
+  creatures: [],
+};
+
+function setup(options: {
+  token?: string | null;
+  refreshed?: { accessToken: string; expiresAt: number; refreshToken: string } | null;
+  fetchImpl: typeof fetch;
+}) {
+  const ensureAccessToken = vi.fn(async () => options.token ?? null);
+  const refresh = vi.fn(async () => options.refreshed ?? null);
+  const auth = {
+    ensureAccessToken,
+    refresh,
+  } as unknown as Pick<AuthManager, "ensureAccessToken" | "refresh">;
+  const client = createApiClient({
+    apiUrl: "https://api.wildweb.example/",
+    auth,
+    fetchImpl: options.fetchImpl,
+  });
+  return { client, ensureAccessToken, refresh };
+}
+
+describe("Worker API client", () => {
+  it("calls GET /me with the access token", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(ME));
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    await expect(client.getMe()).resolves.toEqual(ME);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.wildweb.example/me");
+    expect(init.method).toBe("GET");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer access-1");
+  });
+
+  it("sends the turnstile token, tribe id and hatch intent as JSON", async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith("/auth/complete-signup")) {
+        return jsonResponse({ profile: ME.profile });
+      }
+      if (url.endsWith("/me/tribe")) {
+        return jsonResponse({
+          profile: { ...ME.profile, tribeId: "mossborn" },
+          nudge: {
+            smallestTribe: "tidewalkers",
+            counts: { mossborn: 1, emberclaw: 0, tidewalkers: 0 },
+          },
+        });
+      }
+      return jsonResponse({ creature: { id: "creature-1" } }, 201);
+    });
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    await client.completeSignup("turnstile-token");
+    await client.pickTribe("mossborn");
+    await client.hatchStarter();
+
+    const signupCall = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(signupCall[0]).toBe("https://api.wildweb.example/auth/complete-signup");
+    expect(signupCall[1].method).toBe("POST");
+    expect((signupCall[1].headers as Record<string, string>)["Content-Type"]).toBe(
+      "application/json",
+    );
+    expect(JSON.parse(String(signupCall[1].body))).toEqual({ turnstileToken: "turnstile-token" });
+
+    const tribeCall = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(tribeCall[0]).toBe("https://api.wildweb.example/me/tribe");
+    expect(JSON.parse(String(tribeCall[1].body))).toEqual({ tribeId: "mossborn" });
+
+    const hatchCall = fetchMock.mock.calls[2] as unknown as [string, RequestInit];
+    expect(hatchCall[0]).toBe("https://api.wildweb.example/me/hatch");
+    expect(hatchCall[1].method).toBe("POST");
+    expect(hatchCall[1].body).toBeUndefined();
+  });
+
+  it("refreshes once on 401 and retries with the new token", async () => {
+    let token = "old-token";
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const auth = (init.headers as Record<string, string>).Authorization;
+      if (auth === "Bearer old-token") {
+        return jsonResponse({ error: { code: "unauthorized", message: "Invalid" } }, 401);
+      }
+      return jsonResponse(ME);
+    });
+    const ensureAccessToken = vi.fn(async () => token);
+    const refresh = vi.fn(async () => {
+      token = "new-token";
+      return { accessToken: "new-token", expiresAt: 1, refreshToken: "refresh-2" };
+    });
+    const client = createApiClient({
+      apiUrl: "https://api.wildweb.example",
+      auth: { ensureAccessToken, refresh } as unknown as Pick<
+        AuthManager,
+        "ensureAccessToken" | "refresh"
+      >,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    await expect(client.getMe()).resolves.toEqual(ME);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const secondInit = fetchMock.mock.calls[1]?.[1] as RequestInit;
+    expect((secondInit.headers as Record<string, string>).Authorization).toBe("Bearer new-token");
+  });
+
+  it("does not loop when the refresh fails after a 401", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ error: { code: "unauthorized", message: "Invalid" } }, 401),
+    );
+    const { client, refresh } = setup({
+      token: "old-token",
+      refreshed: null,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    await expect(client.getMe()).rejects.toMatchObject({ status: 401, code: "unauthorized" });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps error envelopes to ApiError", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ error: { code: "rate_limited", message: "Too many requests" } }, 429),
+    );
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    const error = await client.getMe().catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 429,
+      code: "rate_limited",
+      message: "Too many requests",
+    });
+  });
+
+  it("fails without a request when there is no access token", async () => {
+    const fetchMock = vi.fn();
+    const { client } = setup({
+      token: null,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    await expect(client.getMe()).rejects.toMatchObject({ status: 401, code: "unauthorized" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

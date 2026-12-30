@@ -1,7 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const ALLOWED_PERMISSIONS = ["activeTab", "storage", "sidePanel", "alarms", "notifications"];
+const ALLOWED_PERMISSIONS = [
+  "activeTab",
+  "identity",
+  "storage",
+  "sidePanel",
+  "alarms",
+  "notifications",
+];
 
 const manifest = JSON.parse(
   readFileSync(new URL("../public/manifest.json", import.meta.url), "utf8"),

@@ -5,7 +5,14 @@ import { fileURLToPath } from "node:url";
 import { chromium, expect, test } from "@playwright/test";
 
 const extensionPath = fileURLToPath(new URL("../dist", import.meta.url));
-const ALLOWED_PERMISSIONS = ["activeTab", "storage", "sidePanel", "alarms", "notifications"];
+const ALLOWED_PERMISSIONS = [
+  "activeTab",
+  "identity",
+  "storage",
+  "sidePanel",
+  "alarms",
+  "notifications",
+];
 
 test("unpacked extension loads, serves the side panel and makes no network requests", async () => {
   const userDataDir = mkdtempSync(path.join(tmpdir(), "wildweb-e2e-"));
@@ -66,16 +73,16 @@ test("unpacked extension loads, serves the side panel and makes no network reque
     await page.goto(`chrome-extension://${extensionId}/sidepanel.html`);
     await expect(page.locator("[data-state='signed-out']")).toBeVisible();
     await expect(page.locator("[data-status]")).toContainText("Signed out");
-
-    await page.locator("[data-toggle]").click();
-    await expect(page.locator("[data-state='signed-in']")).toBeVisible();
-    await expect(page.locator("[data-status]")).toContainText("Signed in");
+    await expect(page.locator("[data-status]")).toContainText("not configured");
+    await expect(page.locator("[data-signin='google']")).toBeVisible();
+    await expect(page.locator("[data-signin='google']")).toBeDisabled();
+    await expect(page.locator("[data-signin='github']")).toBeVisible();
+    await expect(page.locator("[data-signin='github']")).toBeDisabled();
+    await expect(page.locator("[data-note='unconfigured']")).toBeVisible();
 
     await page.reload();
-    await expect(page.locator("[data-state='signed-in']")).toBeVisible();
-
-    await page.locator("[data-toggle]").click();
     await expect(page.locator("[data-state='signed-out']")).toBeVisible();
+    await expect(page.locator("[data-signin='google']")).toBeVisible();
 
     expect(consoleErrors).toEqual([]);
     const remoteRequests = networkRequests.filter((url) => /^(https?|wss?):/i.test(url));

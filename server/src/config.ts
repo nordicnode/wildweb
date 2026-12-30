@@ -4,6 +4,7 @@ export interface ServerEnv {
   SUPABASE_JWT_SECRET?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
+  TURNSTILE_SITE_KEY?: string;
   GAME_SEED?: string;
   RATE_LIMIT_KV?: KVNamespace;
 }

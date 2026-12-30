@@ -9,7 +9,7 @@ The internet has gone wild. Every website belongs to a biome full of creatures. 
 ## Non-negotiable rules
 1. No perma-death. A creature that loses a fight is knocked out (KO), returns home and recovers for 8 hours. Creatures are never killed, deleted or stolen.
 2. Server-authoritative. The client sends intents only ("guard site X with creature Y"). All state, timers, RNG and battle resolution live on the server. Rate-limit every action per account.
-3. Privacy. Nothing about browsing leaves the device unless the player clicks to act on the current site. No history reading, no background URL collection, no page content. The domain to biome lookup runs locally from a bundled list. Incognito excluded. Permissions: activeTab, storage, sidePanel, alarms, notifications. No <all_urls> in v0.1.
+3. Privacy. Nothing about browsing leaves the device unless the player clicks to act on the current site. No history reading, no background URL collection, no page content. The domain to biome lookup runs locally from a bundled list. Incognito excluded. Permissions: activeTab, identity, storage, sidePanel, alarms, notifications (identity added 2026-12-30 for OAuth, ADR-0020). No <all_urls> in v0.1.
 4. No remote code (Chrome Web Store rule). Game content can be remote JSON; logic ships in the extension.
 5. Monetisation later and cosmetics only. Never sell power, never take back what players have.
 
