@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import {
   BIOMES,
   type BiomeId,
+  CREATURE_PARTS,
   PHASE_IDS,
   SPECIES_IDS,
   TRIBE_IDS,
@@ -15,6 +16,7 @@ import {
   type ArtKind,
   BIOME_ART,
   CREATURE_ART,
+  CREATURE_PARTS_ART,
   PHASE_ART,
   TRIBE_ART,
   WEATHER_ART,
@@ -88,11 +90,30 @@ describe("pixel-art asset manifest", () => {
         ...Object.values(TRIBE_ART),
         ...Object.values(PHASE_ART),
         ...Object.values(WEATHER_ART),
+        CREATURE_PARTS_ART,
       ].map((relative) => path.join(publicDir, relative)),
     );
     for (const file of listFiles(artDir)) {
       expect(referenced.has(file), `${path.relative(publicDir, file)} is unreferenced`).toBe(true);
     }
+  });
+
+  it("ships the procedural parts atlas the parts data describes", () => {
+    expect(CREATURE_PARTS.atlas.src).toBe(CREATURE_PARTS_ART);
+    const png = readPng(CREATURE_PARTS_ART);
+    expect({ width: png.width, height: png.height }).toEqual({
+      width: CREATURE_PARTS.atlas.width,
+      height: CREATURE_PARTS.atlas.height,
+    });
+    expect(png.colourType).toBe(4); // grey + alpha: encoded (channel, shade)
+  });
+
+  it("keeps the procedural creature assets small (atlas + parts data under 400 KB)", () => {
+    const atlas = statSync(path.join(publicDir, CREATURE_PARTS_ART)).size;
+    const data = statSync(
+      fileURLToPath(new URL("../../data/creature-parts.json", import.meta.url)),
+    ).size;
+    expect(atlas + data).toBeLessThan(400 * 1024);
   });
 
   it("stays within the art size budget", () => {

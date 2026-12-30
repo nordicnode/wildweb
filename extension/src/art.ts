@@ -63,6 +63,12 @@ export const WEATHER_ART: Readonly<Record<WeatherIcon, string>> = {
   aurora: "art/world/aurora.png",
 };
 
+/**
+ * Parts atlas for procedural creatures (ADR-0033): grey + alpha, each pixel an
+ * encoded (channel, shade) pair painted at runtime by shared/creature-compose.
+ */
+export const CREATURE_PARTS_ART = "art/parts/creature-parts.png";
+
 export type ArtKind = keyof typeof ART_SIZES;
 
 /**

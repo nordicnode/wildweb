@@ -195,3 +195,28 @@ body {
 .world-clock li.signature {
   font-weight: 700;
 }
+
+/* Creatures tab (ADR-0033) */
+.roster {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.roster-card {
+  border: 2px solid var(--edge);
+  padding: 8px;
+  text-align: center;
+}
+
+.roster-card h3 {
+  margin: 4px 0 0;
+  font-size: 1rem;
+}
+
+.roster-card p {
+  margin: 2px 0 0;
+}

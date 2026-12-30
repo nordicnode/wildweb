@@ -10,8 +10,10 @@ import {
 import { createApiClient } from "../api";
 import { BIOME_ART, pixelArt, TRIBE_ART } from "../art";
 import { readExtensionConfig } from "../config";
+import { creatureArt, creatureDisplayName } from "../creature-art";
 import { DEN_SNAPSHOT_KEY, loadDenSnapshot, readStoredSnapshot } from "../dens";
 import { FOG_KEY, readFog } from "../fog";
+import { ROSTER_KEY, readRoster } from "../roster";
 import { createChromeKeyValueStore } from "../session";
 import {
   continentSkies,
@@ -230,6 +232,31 @@ async function startMap(): Promise<void> {
   query("[data-zoom='reset']").addEventListener("click", () => map.reset());
 }
 
+// Creatures tab: the roster the side panel cached on this device (ADR-0033).
+// A creature with a genome is drawn procedurally; others keep founder art.
+async function renderRoster(): Promise<void> {
+  const list = query("[data-roster]");
+  const status = query("[data-roster-status]");
+  const roster = await readRoster(store);
+  status.textContent =
+    roster.length === 0
+      ? "Open the side panel and sign in to see your creatures here."
+      : `${roster.length} creature${roster.length === 1 ? "" : "s"}.`;
+  list.replaceChildren(
+    ...roster.map((creature) => {
+      const item = document.createElement("li");
+      item.className = "roster-card";
+      item.dataset.creature = creature.id;
+      const name = document.createElement("h3");
+      name.textContent = creatureDisplayName(creature);
+      const line = document.createElement("p");
+      line.textContent = `Care ${creature.care} · ${creature.status}`;
+      item.append(creatureArt(creature, 2), name, line);
+      return item;
+    }),
+  );
+}
+
 function init(): void {
   for (const tab of TABS) {
     query(`[data-tab='${tab}']`).addEventListener("click", () => selectTab(tab));
@@ -237,6 +264,12 @@ function init(): void {
   renderLegend();
   selectTab("map");
   void startMap();
+  void renderRoster();
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && ROSTER_KEY in changes) {
+      void renderRoster();
+    }
+  });
 }
 
 init();
