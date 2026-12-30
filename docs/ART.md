@@ -169,9 +169,32 @@ the table above is the fallback for a body that lacks a slot.
    colour-coded slicing overlay per base) rewrites the atlas and
    `data/creature-parts.json`.
 5. `node --import ./scripts/art/ts-hooks.mjs scripts/art/preview-creatures.ts <dir>`
-   writes `procedural-preview.png` (10 × 10 wild creatures), `procedural-breeding.png`
-   and `procedural-founders.png`. Look at all three; a founder should look like its
+   writes `procedural-preview.png` (10 × 10 wild creatures), `procedural-breeding.png`,
+   `procedural-founders.png`, `procedural-variants.png` and `procedural-debug.png`, then
+   rebuild the fit table and run the QA script (below). Look at every sheet; a founder should look like its
    base.
+
+### Fit, ground line and quality gate (ADR-0039)
+
+- **Ground line.** Every composed creature is fitted bottom-centre so its lowest
+  opaque pixel sits on row 45 (`GROUND_ROW`), whatever parts it has.
+- **Fit boxes.** Normal creatures fit 40 × 38 px (`NORMAL_FIT`), Giant 46 × 45
+  (`GIANT_FIT`). The size gene scales 0.76–0.93 inside the box; the Giant variant
+  is 1.35× and Tiny 0.6×, nearest-neighbour.
+- **Fit table.** `node --import ./scripts/art/ts-hooks.mjs scripts/art/build-creature-fit.ts`
+  renders every body with every allowed part per slot over nine body shapes and
+  writes the combinations that fail the quality gate to `data/creature-fit.json`;
+  `checkSlot` refuses them. Run it after `build-creature-parts.ts`.
+- **Quality gate.** `resolveGenome` (`shared/src/creature-quality.ts`) repairs any
+  genome that renders with a fault (island, detached, feet, overlap, margin, shape,
+  head, shell-head, crescent, crest, neck) before it is shown.
+- **QA.** `node --import ./scripts/art/ts-hooks.mjs scripts/art/qa-creatures.ts [10000] [2000]`
+  must report 0 faults after the gate and 0 creatures off the ground line; watch the
+  repair rate (about 2%), founder fallbacks and near-duplicates. Needs ImageMagick 7.
+- **Previews.** `preview-creatures.ts` also writes `procedural-variants.png` (a plain
+  reference row, then each of the 20 variants, labelled) and `procedural-debug.png`
+  (part boxes, anchors and ground line for 16 creatures). Look at the preview,
+  breeding, variants and debug sheets after any change.
 
 ### Atlas encoding and palettes
 

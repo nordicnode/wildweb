@@ -43,7 +43,7 @@ import {
 } from "./battle-replay";
 import { cleanseMessage, siteBlightView } from "./blight";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
-import { creatureArt, creatureDisplayName } from "./creature-art";
+import { creatureArt, creatureDisplayName, variantBadgeElement } from "./creature-art";
 import { badgeFor, loadDenSnapshot } from "./dens";
 import {
   type AttemptOutcome,
@@ -871,7 +871,10 @@ function renderHome(section: HTMLElement): void {
       sprite.classList.add("tend-pulse");
     }
     card.append(sprite);
-    card.append(el("h2", { text: creatureDisplayName(creature) }));
+    const title = el("h2", { text: creatureDisplayName(creature) });
+    const badges = variantBadgeElement(creature);
+    if (badges) title.append(" ", badges);
+    card.append(title);
     card.append(renderTypeChips(creatureTypeChips(creature)));
     const statusText = availability.available
       ? "home"

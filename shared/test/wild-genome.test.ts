@@ -110,7 +110,7 @@ describe("wild genomes (ADR-0038)", () => {
     for (const biome of BIOMES) {
       for (let i = 0; i < 60; i++) {
         const genome = wildGenome({ ...input, biome, slot: HOUR + i, rarity: "rare" });
-        expect(validateGenome(genome), JSON.stringify(genome)).toEqual([]);
+        expect(validateGenome(genome, { strict: true }), JSON.stringify(genome)).toEqual([]);
         expect(isCreatureGenome(genome)).toBe(true);
         expect(getBase(genome.body).biome).toBe(biome);
       }
@@ -197,13 +197,19 @@ const PINNED = {
   crest: null,
   wings: "crystal-mole",
   tail: "crystal-mole",
-  frontLimbs: "geode-tortoise",
-  backLimbs: "geode-tortoise",
-  eyes: "wide",
+  frontLimbs: "crystal-mole",
+  backLimbs: "crystal-mole",
+  eyes: "big",
   palette: ["crystal-mole.p", "crystal-mole.s", "crystal-mole.a"],
   hue: 0,
-  pattern: "stripes",
-  size: 3,
+  pattern: "runes",
+  size: 0,
   shiny: false,
   mutations: [],
+  morph: {
+    posture: "standard",
+    shape: { neck: -1, tail: -2, legs: -1, girth: 1, crest: 0 },
+    extra: null,
+    extraSize: 0,
+  },
 };

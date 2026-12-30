@@ -66,6 +66,7 @@ const CHANNEL_STEP = 64;
 const SHADE_STEP = 8;
 const OVERLAP = 2; // px of parent copied under each child's seam
 const EMPTY = -1;
+const OVERLAP_ALPHA = 192;
 
 const config = JSON.parse(readFileSync(path.join(ROOT, "data/creature-bases.json"), "utf8")) as {
   bases: BaseConfig[];
@@ -262,6 +263,8 @@ function slice(base: BaseConfig, codes: Int16Array): Int8Array {
       slots[i] = SLOT_IDS[slot];
     }
   }
+  refineLegs(base, codes, slots);
+  absorbRemnants(slots);
   // Tiny islands (1-2 px) of a slot fall back to the neighbour they touch most.
   const seen = new Uint8Array(N * N);
   for (let start = 0; start < N * N; start++) {
@@ -295,6 +298,166 @@ function slice(base: BaseConfig, codes: Int16Array): Int8Array {
   return slots;
 }
 
+/**
+ * Limbs cut by `legsY` keep only pixels that hang down to the feet: each must
+ * have a path straight or diagonally downwards through limb pixels to the
+ * sprite's bottom rows. Belly pixels between the legs (nothing below them)
+ * go back to the body, so a limb part is the leg itself, not a slab of belly
+ * that would float under a different body (ADR-0039).
+ */
+function refineLegs(base: BaseConfig, codes: Int16Array, slots: Int8Array): void {
+  // Insect legs splay outwards faster than a pixel per row, and fins are not
+  // legs; both stay as cut.
+  if (base.legsY === undefined || base.type === "insectoid" || base.type === "aquatic") return;
+  const explicit = [...rectsOf(base.front), ...rectsOf(base.back)];
+  const isLimb = (s: number) => s === SLOT_IDS.frontLimbs || s === SLOT_IDS.backLimbs;
+  // Feet zone per limb slot: the slot's lowest rows (the far leg of a pair may
+  // stand a few pixels higher in the three-quarter view).
+  const bottomOf = new Map<number, number>();
+  for (let i = 0; i < N * N; i++) {
+    const s = slots[i] as number;
+    if (isLimb(s)) bottomOf.set(s, Math.max(bottomOf.get(s) ?? 0, Math.floor(i / N)));
+  }
+  const reaches = new Uint8Array(N * N);
+  for (let y = N - 1; y >= base.legsY; y--) {
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x;
+      const s = slots[i] as number;
+      if (!isLimb(s)) continue;
+      // A foot: a limb pixel with nothing below it, low enough to stand on.
+      const below = [-1, 0, 1].some((dx) => {
+        const nx = x + dx;
+        return y + 1 < N && nx >= 0 && nx < N && codes[(y + 1) * N + nx] !== EMPTY;
+      });
+      if (!below && y >= Math.max(base.legsY + 3, (bottomOf.get(s) ?? N) - 8)) {
+        reaches[i] = 1;
+        continue;
+      }
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        if (nx >= 0 && nx < N && reaches[(y + 1) * N + nx]) {
+          reaches[i] = 1;
+          break;
+        }
+      }
+    }
+  }
+  for (let y = base.legsY; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x;
+      if (isLimb(slots[i] as number) && !reaches[i] && !inRects(explicit, x, y)) {
+        slots[i] = SLOT_IDS.body;
+      }
+    }
+  }
+}
+
+/**
+ * Thin remnants of a child part left in the body by a guide rect that did not
+ * quite cover it (the outline of a tail, the root of an antenna) move to the
+ * child they touch: body pixels that a 3x3 morphological opening of the body
+ * removes and that connect to a child slot. Otherwise those lines stay on the
+ * body and float wherever another base's part replaces the child (ADR-0039).
+ */
+function absorbRemnants(slots: Int8Array): void {
+  const body = (i: number) => slots[i] === SLOT_IDS.body;
+  const eroded = new Uint8Array(N * N);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      let all = true;
+      for (let dy = -1; dy <= 1 && all; dy++) {
+        for (let dx = -1; dx <= 1 && all; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          all = nx >= 0 && ny >= 0 && nx < N && ny < N && body(ny * N + nx);
+        }
+      }
+      eroded[y * N + x] = all ? 1 : 0;
+    }
+  }
+  const core = new Uint8Array(N * N);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      if (!eroded[y * N + x]) continue;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx >= 0 && ny >= 0 && nx < N && ny < N) core[ny * N + nx] = 1;
+        }
+      }
+    }
+  }
+  reassignBodyIslands(slots);
+  // Grow children into thin body pixels until nothing changes.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let i = 0; i < N * N; i++) {
+      if (!body(i) || core[i]) continue;
+      const votes = new Map<number, number>();
+      for (const j of neighbours4(i)) {
+        const s = slots[j] as number;
+        if (s > 0) votes.set(s, (votes.get(s) ?? 0) + 1);
+      }
+      const best = [...votes.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+      if (best) {
+        slots[i] = best[0];
+        changed = true;
+      }
+    }
+  }
+  reassignBodyIslands(slots);
+}
+
+/** Body pieces cut off from the main body (a tail tip outside its guide rect) join the child they touch most. */
+function reassignBodyIslands(slots: Int8Array): void {
+  const body = (i: number) => slots[i] === SLOT_IDS.body;
+  const label = new Int32Array(N * N).fill(-1);
+  const sizes: number[] = [];
+  for (let s = 0; s < N * N; s++) {
+    if (!body(s) || label[s] !== -1) continue;
+    const id = sizes.length;
+    const stack = [s];
+    label[s] = id;
+    let n = 0;
+    while (stack.length > 0) {
+      const i = stack.pop() as number;
+      n++;
+      const x = i % N;
+      const y = Math.floor(i / N);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+          const j = ny * N + nx;
+          if (body(j) && label[j] === -1) {
+            label[j] = id;
+            stack.push(j);
+          }
+        }
+      }
+    }
+    sizes.push(n);
+  }
+  const mainBody = sizes.indexOf(Math.max(...sizes));
+  for (let id = 0; id < sizes.length; id++) {
+    if (id === mainBody) continue;
+    const members: number[] = [];
+    for (let i = 0; i < N * N; i++) if (label[i] === id) members.push(i);
+    const votes = new Map<number, number>();
+    for (const i of members) {
+      for (const j of neighbours4(i)) {
+        const s = slots[j] as number;
+        if (s > 0) votes.set(s, (votes.get(s) ?? 0) + 1);
+      }
+    }
+    const best = [...votes.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+    if (best) for (const i of members) slots[i] = best[0];
+  }
+}
+
 type PartOut = {
   x: number;
   y: number;
@@ -306,10 +469,13 @@ type PartOut = {
   kind?: string;
   anchor?: [number, number];
   seam?: number;
+  seamDir?: "h" | "v";
   sockets?: Record<string, [number, number]>;
   own?: string[];
   eye?: [number, number];
   pixels: Int16Array; // w*h codes, filled before packing
+  /** 1 where the pixel is the parent's overlap under the seam, not the part itself. */
+  overlap: Uint8Array;
 };
 
 const neighbours4 = (i: number): number[] => {
@@ -349,7 +515,10 @@ function buildParts(base: BaseConfig, codesIn: Int16Array, slots: Int8Array) {
 
   const parts: Partial<Record<SlotName, PartOut>> = {};
   const measured: Partial<
-    Record<SlotName, { at: [number, number]; socketAt: [number, number]; seam: number }>
+    Record<
+      SlotName,
+      { at: [number, number]; socketAt: [number, number]; seam: number; dir: "h" | "v" }
+    >
   > = {};
   const parentOf = (slot: SlotName): SlotName => (slot === "crest" ? "head" : "body");
   const extra: Partial<Record<SlotName, number[]>> = {};
@@ -395,7 +564,13 @@ function buildParts(base: BaseConfig, codesIn: Int16Array, slots: Int8Array) {
       at = [best.c % N, Math.floor(best.c / N)];
       socketAt = [best.p % N, Math.floor(best.p / N)];
     }
-    measured[slot] = { at, socketAt: socketAt ?? at, seam: Math.max(1, seam.length) };
+    const sx = seam.map((i) => i % N);
+    const sy = seam.map((i) => Math.floor(i / N));
+    const dir: "h" | "v" =
+      seam.length === 0 || Math.max(...sx) - Math.min(...sx) >= Math.max(...sy) - Math.min(...sy)
+        ? "h"
+        : "v";
+    measured[slot] = { at, socketAt: socketAt ?? at, seam: Math.max(1, seam.length), dir };
   }
 
   const crop = (slot: SlotName): PartOut => {
@@ -407,9 +582,14 @@ function buildParts(base: BaseConfig, codesIn: Int16Array, slots: Int8Array) {
     const w = Math.max(...xs) - ox + 1;
     const h = Math.max(...ys) - oy + 1;
     const pixels = new Int16Array(w * h).fill(EMPTY);
-    for (const i of members)
-      pixels[(Math.floor(i / N) - oy) * w + ((i % N) - ox)] = codes[i] as number;
-    return { x: 0, y: 0, w, h, ox, oy, px: pixelsOf(slot).length, pixels };
+    const overlap = new Uint8Array(w * h);
+    const ownSet = new Set(pixelsOf(slot));
+    for (const i of members) {
+      const at = (Math.floor(i / N) - oy) * w + ((i % N) - ox);
+      pixels[at] = codes[i] as number;
+      overlap[at] = ownSet.has(i) ? 0 : 1;
+    }
+    return { x: 0, y: 0, w, h, ox, oy, px: ownSet.size, pixels, overlap };
   };
 
   const socketFor = (parentSlot: SlotName, child: SlotName, part: PartOut): [number, number] => {
@@ -443,6 +623,7 @@ function buildParts(base: BaseConfig, codesIn: Int16Array, slots: Int8Array) {
     const part = crop(slot);
     part.anchor = [m.at[0] - part.ox, m.at[1] - part.oy];
     part.seam = m.seam;
+    part.seamDir = m.dir;
     part.kind =
       slot === "head"
         ? (base.headKind ?? kinds.head)
@@ -518,7 +699,9 @@ for (const { part } of flat) {
       const shade = code % SHADES;
       const o = ((part.y + y) * ATLAS_WIDTH + part.x + x) * 2;
       atlas[o] = channel * CHANNEL_STEP + shade * SHADE_STEP;
-      atlas[o + 1] = 255;
+      // Overlap pixels (the parent's, copied under a child's seam) are marked
+      // with a lower alpha; the composer draws them only inside the new parent.
+      atlas[o + 1] = part.overlap[y * part.w + x] ? OVERLAP_ALPHA : 255;
     }
   }
 }
@@ -557,7 +740,7 @@ const json = {
     swatches,
     parts: Object.fromEntries(
       Object.entries(parts).map(([slot, p]) => {
-        const { pixels: _pixels, ...rest } = p as PartOut;
+        const { pixels: _pixels, overlap: _overlap, ...rest } = p as PartOut;
         return [slot, rest];
       }),
     ),

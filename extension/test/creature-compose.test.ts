@@ -5,6 +5,7 @@ import {
   composeCreature,
   EYE_STAMPS,
   founderGenome,
+  GROUND_ROW,
   genomeKey,
   genomeToRecipe,
   makeRamp,
@@ -12,7 +13,6 @@ import {
   randomGenome,
   rgbToOklab,
   SHADES,
-  SKELETON_ANCHORS,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { decodePng } from "./png";
@@ -76,7 +76,7 @@ describe("composer", () => {
     expect(genomeKey(genome)).toBe(genomeKey(structuredClone(genome)));
   });
 
-  it("draws parts back to front and stands the sprite on the ground line", () => {
+  it("draws parts back to front, centred across the frame and standing on the ground line (ADR-0039)", () => {
     for (let i = 0; i < 40; i++) {
       const genome = randomGenome(`stand:${i}`);
       const recipe = genomeToRecipe(genome);
@@ -84,17 +84,30 @@ describe("composer", () => {
       expect([...order].sort((p, q) => p - q)).toEqual(order);
       const px = composeCreature(genome, atlas);
       expect(px.length).toBe(48 * 48 * 4);
+      let top = 48;
       let bottom = -1;
       let opaque = 0;
       for (let p = 0; p < 48 * 48; p++) {
-        if ((px[p * 4 + 3] as number) === 255) {
+        if ((px[p * 4 + 3] as number) > 0) {
           opaque++;
+          top = Math.min(top, Math.floor(p / 48));
           bottom = Math.max(bottom, Math.floor(p / 48));
         }
       }
       expect(opaque, genomeKey(genome)).toBeGreaterThan(150);
-      expect(bottom).toBeLessThanOrEqual(SKELETON_ANCHORS.groundY - 1);
-      expect(bottom).toBeGreaterThanOrEqual(SKELETON_ANCHORS.groundY - 3);
+      expect(top).toBeGreaterThanOrEqual(1);
+      // Every creature stands on the same ground line, whatever its size.
+      expect(bottom).toBe(GROUND_ROW);
+      let left = 48;
+      let right = -1;
+      for (let p = 0; p < 48 * 48; p++) {
+        if ((px[p * 4 + 3] as number) > 0) {
+          left = Math.min(left, p % 48);
+          right = Math.max(right, p % 48);
+        }
+      }
+      // Centred across by its real bounds, give or take one column.
+      expect(Math.abs(left - (47 - right))).toBeLessThanOrEqual(1);
     }
   });
 

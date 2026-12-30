@@ -114,7 +114,7 @@ type SlotKinds = {
  */
 export const COMPATIBILITY: Readonly<Record<BodyType, SlotKinds>> = {
   quadruped: {
-    head: ["beast", "serpent"],
+    head: ["beast"],
     limbs: ["leg"],
     tail: ["tail", "feather-tail"],
     wings: ["membrane", "spines", "hump"],
@@ -135,7 +135,7 @@ export const COMPATIBILITY: Readonly<Record<BodyType, SlotKinds>> = {
     crest: ["frill", "ears", "horns", "antlers"],
   },
   aquatic: {
-    head: ["fish", "serpent"],
+    head: ["fish"],
     limbs: ["fin"],
     tail: ["fin-tail"],
     wings: ["dorsal-fin", "spines"],
@@ -149,7 +149,7 @@ export const COMPATIBILITY: Readonly<Record<BodyType, SlotKinds>> = {
     crest: ["antennae", "horns"],
   },
   serpent: {
-    head: ["serpent", "beast", "fish"],
+    head: ["serpent"],
     limbs: ["leg"],
     tail: ["tail", "fin-tail"],
     wings: ["dorsal-fin", "spines", "membrane"],
@@ -158,10 +158,30 @@ export const COMPATIBILITY: Readonly<Record<BodyType, SlotKinds>> = {
 };
 
 /**
+ * Which crests a head of each kind wears (ADR-0039): a crest snaps onto the
+ * head, so it must suit the head, whatever the body is.
+ */
+export const CREST_BY_HEAD: Readonly<Record<HeadKind, readonly CrestKind[]>> = {
+  beast: ["ears", "horns", "antlers", "frill", "gills"],
+  bird: ["frill", "horns"],
+  fish: ["frill", "gills", "horns"],
+  bug: ["antennae", "horns"],
+  serpent: ["frill", "horns", "gills"],
+};
+
+/**
  * Fit rule: a child part's seam (the pixels where it met its parent on its own
  * base) must be within this ratio of the target socket's seam, so a huge head
- * never lands on a tiny neck.
+ * never lands on a tiny neck (tightened from 2.2 in ADR-0039).
  */
-export const SEAM_FIT_RATIO = 2.2;
+export const SEAM_FIT_RATIO = 1.8;
 /** A head may be at most this many times the body's own head area, and at least 1/this. */
-export const HEAD_AREA_RATIO = 2.4;
+export const HEAD_AREA_RATIO = 1.9;
+/** A head's width and height may each differ from the body's own head by at most this ratio. */
+export const HEAD_BOX_RATIO = 1.5;
+/** A crest may be at most this many times as wide as the head's own crest (or 0.9 of a bare head). */
+export const CREST_WIDTH_RATIO = 1.6;
+/** Front and back legs must be within this height ratio, so one pair never dangles. */
+export const LIMB_PAIR_RATIO = 1.5;
+/** A limb may be at most this many times as tall as the body's own limb in that slot, and at least 1/this. */
+export const LIMB_HEIGHT_RATIO = 1.8;

@@ -25,6 +25,8 @@ export type CreaturePart = {
   anchor?: Point;
   /** How many pixels the joint was wide on its own base. */
   seam?: number;
+  /** Whether that joint ran mostly horizontally (h) or vertically (v). */
+  seamDir?: "h" | "v";
   /** Where children join this part, in part-local pixels. */
   sockets?: Partial<Record<PartSlot, Point>>;
   /** Child slots the base itself had (measured sockets). */

@@ -1,0 +1,250 @@
+{
+  "$comment": "Creature variants (ADR-0039). Each variant: odds per wild egg when its conditions hold (biomes, phases, weathers, source), whether it is inherited (recessive: a creature that shows it carries two copies, a carrier one), its exclusive group (one per group), and how it shows: a palette transform, a procedural overlay drawn by shared/src/creature-compose.ts, alpha, size, eyes. Odds are per egg; conditions with no list match everything. Legendary variants have odds 0 and are only granted by titans and events (grantVariant).",
+  "version": 1,
+  "maxExpressed": 3,
+  "variants": [
+    {
+      "id": "shiny",
+      "prefix": "Shiny",
+      "badge": "✦",
+      "tier": "rare",
+      "group": "shine",
+      "inherit": "palette",
+      "odds": 0.00390625,
+      "show": { "shiny": true, "overlay": "sparkle-frame" }
+    },
+    {
+      "id": "frost",
+      "prefix": "Frost",
+      "badge": "❄",
+      "tier": "biome",
+      "group": "colour",
+      "inherit": "recessive",
+      "odds": 0.03,
+      "when": { "biomes": ["highlands"], "weathers": ["snow", "gale", "aurora"] },
+      "show": { "tint": { "h": 225, "c": 0.04, "l": 0.06, "mix": 0.55 }, "overlay": "snowcap" }
+    },
+    {
+      "id": "ember",
+      "prefix": "Ember",
+      "badge": "♨",
+      "tier": "biome",
+      "group": "colour",
+      "inherit": "recessive",
+      "odds": 0.03,
+      "when": { "biomes": ["caverns", "highlands"] },
+      "show": {
+        "tint": { "h": 30, "c": 0.03, "l": -0.12, "mix": 0.6 },
+        "overlay": "cracks",
+        "fx": "#ff9a2e"
+      }
+    },
+    {
+      "id": "abyssal",
+      "prefix": "Abyssal",
+      "badge": "◉",
+      "tier": "biome",
+      "group": "colour",
+      "inherit": "recessive",
+      "odds": 0.03,
+      "when": { "biomes": ["reef"] },
+      "show": {
+        "tint": { "h": 250, "c": 0.06, "l": -0.14, "mix": 0.65 },
+        "overlay": "biolum",
+        "fx": "#5cf2ff"
+      }
+    },
+    {
+      "id": "verdant",
+      "prefix": "Verdant",
+      "badge": "❦",
+      "tier": "biome",
+      "group": "colour",
+      "inherit": "recessive",
+      "odds": 0.03,
+      "when": { "biomes": ["jungle", "swamp"] },
+      "show": {
+        "tint": { "h": 130, "c": 0.05, "l": 0, "mix": 0.35 },
+        "overlay": "moss",
+        "fx": "#6fcf4a"
+      }
+    },
+    {
+      "id": "gilded",
+      "prefix": "Gilded",
+      "badge": "◆",
+      "tier": "biome",
+      "group": "colour",
+      "inherit": "recessive",
+      "odds": 0.03,
+      "when": { "biomes": ["bazaar"] },
+      "show": {
+        "tint": { "h": 85, "c": 0.09, "l": 0.04, "mix": 0.5 },
+        "overlay": "facets",
+        "fx": "#ffe27a"
+      }
+    },
+    {
+      "id": "nocturnal",
+      "prefix": "Nocturnal",
+      "badge": "☾",
+      "tier": "biome",
+      "group": "colour",
+      "inherit": "recessive",
+      "odds": 0.04,
+      "when": { "phases": ["night"] },
+      "show": {
+        "tint": { "h": 275, "c": 0.04, "l": -0.16, "mix": 0.6 },
+        "eyes": "glow",
+        "fx": "#c8ff6a"
+      }
+    },
+    {
+      "id": "charged",
+      "prefix": "Charged",
+      "badge": "ϟ",
+      "tier": "biome",
+      "group": "overlay",
+      "inherit": "recessive",
+      "odds": 0.05,
+      "when": { "weathers": ["thunderhead", "canopy-storm", "downpour", "riptide"] },
+      "show": { "overlay": "sparks", "fx": "#fff36a" }
+    },
+    {
+      "id": "blighted",
+      "prefix": "Blighted",
+      "badge": "☣",
+      "tier": "event",
+      "group": "blight",
+      "inherit": "none",
+      "cleansable": true,
+      "odds": 1,
+      "when": { "source": "blighted-den" },
+      "show": {
+        "tint": { "h": 300, "c": 0.02, "l": -0.05, "mix": 0.25 },
+        "overlay": "veins",
+        "fx": "#b14cff"
+      }
+    },
+    {
+      "id": "giant",
+      "prefix": "Giant",
+      "badge": "▲",
+      "tier": "rare",
+      "group": "size",
+      "inherit": "recessive",
+      "odds": 0.008,
+      "show": { "scale": 1.35 }
+    },
+    {
+      "id": "tiny",
+      "prefix": "Tiny",
+      "badge": "▼",
+      "tier": "rare",
+      "group": "size",
+      "inherit": "recessive",
+      "odds": 0.008,
+      "show": { "scale": 0.6 }
+    },
+    {
+      "id": "albino",
+      "prefix": "Albino",
+      "badge": "○",
+      "tier": "rare",
+      "group": "colour",
+      "inherit": "recessive",
+      "odds": 0.002,
+      "show": { "tint": { "h": 60, "c": 0.012, "l": 0.22, "mix": 0.92 }, "eyes": "red" }
+    },
+    {
+      "id": "melanistic",
+      "prefix": "Melanistic",
+      "badge": "●",
+      "tier": "rare",
+      "group": "colour",
+      "inherit": "recessive",
+      "odds": 0.002,
+      "show": { "tint": { "h": 280, "c": 0.015, "l": -0.26, "mix": 0.85 }, "keepAccent": true }
+    },
+    {
+      "id": "spectral",
+      "prefix": "Spectral",
+      "badge": "☁",
+      "tier": "epic",
+      "group": "colour",
+      "inherit": "recessive",
+      "odds": 0.001,
+      "show": {
+        "tint": { "h": 200, "c": 0.05, "l": 0.12, "mix": 0.7 },
+        "alpha": 165,
+        "eyes": "glow",
+        "fx": "#bff6ff"
+      }
+    },
+    {
+      "id": "crystalline",
+      "prefix": "Crystalline",
+      "badge": "◇",
+      "tier": "epic",
+      "group": "colour",
+      "inherit": "recessive",
+      "odds": 0.001,
+      "show": {
+        "tint": { "h": 290, "c": 0.07, "l": 0.08, "mix": 0.6 },
+        "overlay": "facets",
+        "fx": "#e8f8ff"
+      }
+    },
+    {
+      "id": "striped",
+      "prefix": "Striped",
+      "badge": "≡",
+      "tier": "rare",
+      "group": "marking",
+      "inherit": "recessive",
+      "odds": 0.005,
+      "show": { "overlay": "tiger" }
+    },
+    {
+      "id": "spotted",
+      "prefix": "Spotted",
+      "badge": "∴",
+      "tier": "rare",
+      "group": "marking",
+      "inherit": "recessive",
+      "odds": 0.005,
+      "show": { "overlay": "rosettes" }
+    },
+    {
+      "id": "runed",
+      "prefix": "Runed",
+      "badge": "ᚱ",
+      "tier": "epic",
+      "group": "marking",
+      "inherit": "recessive",
+      "odds": 0.0015,
+      "show": { "overlay": "runes", "fx": "#7af7ff" }
+    },
+    {
+      "id": "chimera",
+      "prefix": "Chimera",
+      "badge": "⁂",
+      "tier": "rare",
+      "group": "form",
+      "inherit": "none",
+      "odds": 0.003,
+      "show": { "chimera": true }
+    },
+    {
+      "id": "titanborn",
+      "prefix": "Titanborn",
+      "badge": "♛",
+      "tier": "legendary",
+      "group": "legend",
+      "inherit": "none",
+      "odds": 0,
+      "when": { "source": "titan" },
+      "show": { "overlay": "aura", "fx": "#ffd54a" }
+    }
+  ]
+}

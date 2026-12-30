@@ -22,7 +22,7 @@ import {
   heartRows,
 } from "../blight";
 import { readExtensionConfig } from "../config";
-import { creatureArt, creatureDisplayName } from "../creature-art";
+import { creatureArt, creatureDisplayName, variantBadgeElement } from "../creature-art";
 import { DEN_SNAPSHOT_KEY, loadDenSnapshot, readStoredSnapshot } from "../dens";
 import { friendlyError } from "../error-copy";
 import { FOG_KEY, readFog } from "../fog";
@@ -401,6 +401,8 @@ async function renderRoster(): Promise<void> {
       item.dataset.creature = creature.id;
       const name = document.createElement("h3");
       name.textContent = creatureDisplayName(creature);
+      const badges = variantBadgeElement(creature);
+      if (badges) name.append(" ", badges);
       const line = document.createElement("p");
       line.textContent = `Care ${creature.care} · ${creature.status}`;
       item.append(

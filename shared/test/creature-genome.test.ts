@@ -110,7 +110,7 @@ describe("random wild genomes", () => {
   it("always produces a valid genome", () => {
     for (let i = 0; i < 600; i++) {
       const genome = randomGenome(`valid:${i}`, { mutationRate: i % 3 === 0 ? 1 : 0.02 });
-      expect(validateGenome(genome), JSON.stringify(genome)).toEqual([]);
+      expect(validateGenome(genome, { strict: true }), JSON.stringify(genome)).toEqual([]);
     }
   });
 
@@ -133,6 +133,23 @@ describe("random wild genomes", () => {
 });
 
 describe("breeding", () => {
+  it("never hatches a look-alike of a parent (same parts and main colour)", () => {
+    const parts = ["body", "head", "crest", "wings", "tail", "frontLimbs", "backLimbs"] as const;
+    const clone = (c: CreatureGenome, p: CreatureGenome) =>
+      parts.every((k) => c[k] === p[k]) && c.palette[0] === p.palette[0] && c.hue === p.hue;
+    let clones = 0;
+    for (let i = 0; i < 2000; i++) {
+      const a = randomGenome(`clone-a:${i}`);
+      const b =
+        i % 2 === 0
+          ? randomGenome(`clone-b:${i}`)
+          : randomGenome(`clone-b:${i}`, { biome: getBase(a.body).biome });
+      const { child, mutated } = breed(a, b, `clone:${i}`);
+      if (mutated === null && (clone(child, a) || clone(child, b))) clones++;
+    }
+    expect(clones).toBe(0);
+  });
+
   const a = founderGenome("fennec");
   const b = founderGenome("amber-tabby");
 
@@ -198,10 +215,10 @@ describe("breeding", () => {
     const fox = founderGenome("fennec");
     for (let i = 0; i < 300; i++) {
       const { child } = breed(fish, fox, `fit:${i}`);
-      expect(validateGenome(child)).toEqual([]);
+      expect(validateGenome(child, { strict: true })).toEqual([]);
       // A fox body never takes fish fins as legs without a chimera flag.
       if (child.body === "fennec" && !child.mutations.includes("chimera-frontLimbs")) {
-        expect(child.frontLimbs).toBe("fennec");
+        expect(getBase(child.frontLimbs as string).parts.frontLimbs?.kind).toBe("leg");
       }
     }
   });
@@ -231,7 +248,9 @@ describe("names and the combinatorial space", () => {
   it("reports a practically unlimited space of creatures", () => {
     const space = genomeSpace();
     expect(space.bodies).toBe(50);
-    expect(space.partCombinations).toBeGreaterThan(1e8);
+    // Stricter fit rules (ADR-0039) trade some raw combinations for clean drawings.
+    expect(space.partCombinations).toBeGreaterThan(5e6);
+    expect(space.shapes).toBeGreaterThan(1e4);
     expect(space.total).toBeGreaterThan(1e18);
   });
 });

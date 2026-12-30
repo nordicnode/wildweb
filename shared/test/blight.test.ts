@@ -370,7 +370,12 @@ describe("blight in the pulse and spawns", () => {
       }
       checked++;
       expect(plain.blighted).toBeUndefined();
-      expect(blighted).toEqual({ ...plain, blighted: true });
+      // Same creature, now showing the Blighted variant (ADR-0039).
+      expect(blighted).toEqual({
+        ...plain,
+        blighted: true,
+        genome: { ...plain.genome, variants: [...(plain.genome.variants ?? []), "blighted"] },
+      });
       expect(isDenBlighted(pulseWith(dirty, hour), key)).toBe(true);
     }
     expect(checked).toBeGreaterThan(0);

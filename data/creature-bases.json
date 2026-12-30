@@ -74,8 +74,8 @@
       "syll": ["Gloo", "mga", "tor"],
       "head": [35, 13, 48, 30],
       "tail": [0, 16, 15, 42],
-      "legsY": 31,
-      "split": 25,
+      "legsY": 28,
+      "split": 24,
       "eye": [39, 17]
     },
     {
@@ -201,7 +201,7 @@
       "syll": ["Saf", "fro", "caw"],
       "head": [34, 0, 48, 16],
       "tail": [0, 27, 20, 47],
-      "legsY": 39,
+      "legsY": 36,
       "split": 99,
       "eye": [42, 8]
     },
@@ -318,8 +318,6 @@
       "crest": [32, 0, 44, 7],
       "crestKind": "horns",
       "tail": [38, 21, 48, 46],
-      "legsY": 37,
-      "split": 24,
       "eye": [42, 8]
     },
     {
@@ -359,12 +357,10 @@
       "types": ["mind", "tide"],
       "headKind": "fish",
       "syll": ["Co", "rasea", "horse"],
-      "head": [27, 2, 48, 22],
-      "crest": [20, 2, 31, 18],
+      "head": [26, 1, 44, 21],
+      "crest": [[14, 3, 26, 19], [21, 0, 34, 5]],
       "crestKind": "frill",
-      "tail": [3, 29, 26, 48],
-      "wings": [17, 21, 25, 30],
-      "wingKind": "dorsal-fin",
+      "tail": [3, 29, 20, 48],
       "eye": [34, 13]
     },
     {
@@ -416,8 +412,6 @@
       "syll": ["Sea", "lo", "pup"],
       "head": [30, 4, 48, 22],
       "tail": [0, 21, 12, 37],
-      "legsY": 30,
-      "split": 20,
       "eye": [38, 10]
     },
     {
@@ -697,7 +691,7 @@
       "crestKind": "antlers",
       "tail": [20, 16, 26, 25],
       "legsY": 33,
-      "split": 30,
+      "split": 21,
       "eye": [37, 18]
     }
   ]

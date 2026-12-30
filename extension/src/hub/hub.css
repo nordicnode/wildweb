@@ -296,3 +296,11 @@ body {
     transition: none;
   }
 }
+
+/* Variant badges next to a creature's name (ADR-0039). */
+.variant-badges {
+  font-size: 0.75em;
+  letter-spacing: 0.1em;
+  color: #ffd76a;
+  cursor: help;
+}

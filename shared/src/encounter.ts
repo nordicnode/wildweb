@@ -1,6 +1,7 @@
 import type { SiteTier } from "./classify";
 import { type CreatureGenome, randomGenome } from "./creature-genome";
 import { type CreatureSpeciesId, DEX_SPECIES_IDS } from "./creature-species";
+import type { CaptureContext } from "./creature-variants";
 import { isWildDenKey } from "./den-key";
 import { createRng } from "./rng";
 import { SPECIES } from "./species";
@@ -295,6 +296,8 @@ export interface WildGenomeInput {
   rarity: RarityTier;
   /** The pulse's species multipliers, applied to the body pick. */
   species?: Partial<Record<CreatureSpeciesId, number>>;
+  /** Phase, weather and Blight of the encounter: they unlock context variants (ADR-0039). */
+  context?: CaptureContext;
 }
 
 /** Seed of a wild genome: the hour's pulse, the den and the slot, never the player. */
@@ -316,6 +319,7 @@ export function wildGenome(input: WildGenomeInput): CreatureGenome {
     shinyRate: WILD_GENOME.shinyRate[input.rarity],
     bodyWeight: (base) =>
       (base.rare ? WILD_GENOME.rareBodyWeight[input.rarity] : 1) * (species[base.id] ?? 1),
+    ...(input.context ? { context: input.context } : {}),
   });
 }
 
@@ -331,7 +335,12 @@ export interface WildSpawn extends Spawn {
  */
 export function withWildGenome(
   spawn: Spawn,
-  input: { pulseSeed: string; denKey: string; modifiers?: SpawnModifiers },
+  input: {
+    pulseSeed: string;
+    denKey: string;
+    modifiers?: SpawnModifiers;
+    context?: CaptureContext;
+  },
 ): WildSpawn {
   const founder = SPECIES[spawn.speciesId as SpeciesId];
   if (!founder) {
@@ -344,6 +353,7 @@ export function withWildGenome(
     biome: founder.nativeBiome,
     rarity: spawn.rarity,
     ...(input.modifiers?.species ? { species: input.modifiers.species } : {}),
+    ...(input.context ? { context: input.context } : {}),
   });
   return { speciesId: genome.body, rarity: spawn.rarity, slot: spawn.slot, genome };
 }
