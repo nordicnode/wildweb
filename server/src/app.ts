@@ -13,7 +13,7 @@ import {
 } from "@wildweb/shared";
 import { Hono, type MiddlewareHandler } from "hono";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
-import { configuredExtensionOrigin, type ServerEnv } from "./config";
+import { configuredExtensionId, configuredExtensionOrigin, type ServerEnv } from "./config";
 import { biomeForDomain, normalizeDomain } from "./domains";
 import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
@@ -238,10 +238,11 @@ export function createApp(deps: AppDeps = {}) {
 
   app.get("/turnstile", (c) => {
     const redirectUri = c.req.query("redirect_uri");
-    if (!isAllowedTurnstileRedirect(redirectUri)) {
+    if (!isAllowedTurnstileRedirect(redirectUri, configuredExtensionId(c.env))) {
       return errorResponse(c, 400, "bad_request", "Invalid redirect_uri");
     }
-    const siteKey = c.req.query("sitekey") ?? c.env.TURNSTILE_SITE_KEY;
+    // The Worker's configured site key always wins; the query is a dev fallback only.
+    const siteKey = c.env.TURNSTILE_SITE_KEY || c.req.query("sitekey");
     if (!isSafeSiteKey(siteKey)) {
       return errorResponse(c, 400, "bad_request", "Missing or invalid sitekey");
     }

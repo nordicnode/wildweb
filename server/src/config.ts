@@ -18,3 +18,14 @@ export function configuredExtensionOrigin(env: ServerEnv): string | null {
   }
   return origin;
 }
+
+const EXTENSION_ID_PATTERN = /^[a-p]{32}$/;
+
+export function configuredExtensionId(env: ServerEnv): string | null {
+  const origin = configuredExtensionOrigin(env);
+  if (!origin) {
+    return null;
+  }
+  const id = origin.slice(EXTENSION_ORIGIN_PREFIX.length).replace(/\/+$/, "").toLowerCase();
+  return EXTENSION_ID_PATTERN.test(id) ? id : null;
+}

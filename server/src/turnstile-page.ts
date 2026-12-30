@@ -7,18 +7,22 @@ export interface TurnstilePageOptions {
 const CHROMIUMAPP_SUFFIX = ".chromiumapp.org";
 const SITE_KEY_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 
-export function isAllowedTurnstileRedirect(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0) {
+// Only our own extension's identity redirect (https://<extension-id>.chromiumapp.org/...)
+// may receive the Turnstile token. The id comes from the Worker's EXTENSION_ORIGIN;
+// without it the bridge refuses every redirect (fail closed).
+export function isAllowedTurnstileRedirect(
+  value: unknown,
+  extensionId: string | null,
+): value is string {
+  if (typeof value !== "string" || value.length === 0 || !extensionId) {
     return false;
   }
   try {
     const url = new URL(value);
-    if (url.protocol !== "https:") {
+    if (url.protocol !== "https:" || url.port !== "" || url.username || url.password) {
       return false;
     }
-    return (
-      url.hostname.endsWith(CHROMIUMAPP_SUFFIX) && url.hostname.length > CHROMIUMAPP_SUFFIX.length
-    );
+    return url.hostname === `${extensionId.toLowerCase()}${CHROMIUMAPP_SUFFIX}`;
   } catch {
     return false;
   }
