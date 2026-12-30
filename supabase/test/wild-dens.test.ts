@@ -31,7 +31,7 @@ async function seedPlayer(db: PGlite): Promise<string> {
   return res.rows[0]?.id as string;
 }
 
-describe("wild dens (0004)", () => {
+describe("wild dens (0005)", () => {
   let db: PGlite;
 
   beforeEach(async () => {

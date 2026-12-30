@@ -384,7 +384,7 @@ export class MemoryGameRepository implements GameRepository {
         den.strength = strength;
       }
       den.updatedAt = new Date(now).toISOString();
-      // Mirrors 0004 decay_dens: wild dens hold no state once unowned and unguarded.
+      // Mirrors 0005 decay_dens: wild dens hold no state once unowned and unguarded.
       if (
         den.domain.startsWith("wilds:") &&
         den.ownerTribe === null &&
