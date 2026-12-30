@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { DEFAULT_RATE_LIMIT } from "../src/rate-limit";
-import { MemoryKv, TEST_EXTENSION_ORIGIN } from "./helpers";
+import { MemoryGameRepository, MemoryKv, TEST_EXTENSION_ORIGIN } from "./helpers";
 
 function setup(now: () => number) {
   const tokens = new Map([
@@ -10,8 +10,12 @@ function setup(now: () => number) {
   ]);
   const kv = new MemoryKv();
   const app = createApp({
-    tokenVerifier: async (token) => tokens.get(token) ?? null,
+    tokenVerifier: async (token) => {
+      const userId = tokens.get(token);
+      return userId ? { userId, displayName: null } : null;
+    },
     logger: { info: () => {}, warn: () => {}, error: () => {} },
+    repository: new MemoryGameRepository(now),
     now,
   });
   const env = {
@@ -79,8 +83,9 @@ describe("per-account fixed-window rate limit", () => {
 
   it("fails closed when the KV binding is missing", async () => {
     const app = createApp({
-      tokenVerifier: async () => "user-a",
+      tokenVerifier: async () => ({ userId: "user-a", displayName: null }),
       logger: { info: () => {}, warn: () => {}, error: () => {} },
+      repository: new MemoryGameRepository(),
     });
     const res = await app.request(
       "/me",
