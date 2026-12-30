@@ -3,7 +3,8 @@ main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
 [vars]
-# Set to the packed extension origin, e.g. "chrome-extension://<32-char-id>".
+# Packed extension origin(s), comma-separated, e.g. "chrome-extension://<edge-id>,chrome-extension://<chrome-tester-id>"
+# (ADR-0026). docs/DEPLOY.md sets it with `wrangler secret put EXTENSION_ORIGIN` instead; do not set both.
 # Left unset here so no fake extension id ships; unset means no cross-origin request is allowed.
 # EXTENSION_ORIGIN = ""
 
@@ -26,5 +27,5 @@ crons = [
 # SUPABASE_SERVICE_ROLE_KEY    — service-role key for PostgREST reads, player RPC writes and the rate-limit counter
 # TURNSTILE_SECRET_KEY         — Cloudflare Turnstile siteverify secret
 # TURNSTILE_SITE_KEY           — site key for the GET /turnstile bridge page (wins over the ?sitekey query)
-# EXTENSION_ORIGIN (var)       — chrome-extension://<id>; also pins the Turnstile redirect to <id>.chromiumapp.org
+# EXTENSION_ORIGIN (var)       — comma-separated chrome-extension://<id> list; also pins Turnstile redirects to <id>.chromiumapp.org
 # GAME_SEED                    — server seed for deterministic starter rolls

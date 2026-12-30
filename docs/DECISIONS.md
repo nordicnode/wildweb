@@ -29,6 +29,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0023 — Whole-web direction: any site is playable, `tabs` permission on-device only, hashed long-tail dens
 - ADR-0024 — On-device site classifier, `tabs` permission and automatic badge (M3-1)
 - ADR-0025 — Rate limiting moves from Workers KV to a Postgres fixed-window counter; daily Supabase keep-alive
+- ADR-0026 — Closed-alpha distribution: Edge Add-ons (free) plus a pinned-id load-unpacked zip for Chrome until the Chrome Web Store in March 2027
 - ADR-0027 — Wild dens on any site: `wilds:<biome>:<peppered hash>` den keys (M3-2)
 - ADR-0029 — Bundled pixel-art asset set, typed manifest and pipeline
 
@@ -282,3 +283,20 @@ Status: Accepted.
 - **Display.** All art uses `image-rendering: pixelated`. The panel shows the tribe emblem beside the player's name, in the tribe picker and on a scouted den's owner line; the biome banner heads the site card; the creature sprite sits on the creature card (2×) and the hatch reveal (3×). Text stays the source of meaning; art is decoration.
 - **Licensing.** All assets are generated in-house for Wildweb and project-owned; adding third-party art requires recording its licence in `docs/ART.md`.
 - **Consequences.** New species/biomes/tribes need an art asset in the same PR (enforced by types and tests). Animation frames, egg/KO variants and a world-map view are follow-ups; they should reuse the same sizes, palette anchors and pipeline.
+
+## ADR-0026 — Closed-alpha distribution: Edge Add-ons (free) plus a pinned-id load-unpacked zip for Chrome until the Chrome Web Store in March 2027
+
+Context: the budget is $0 until March 2027 (rule 6). The Chrome Web Store charges a one-time $5 developer fee; Microsoft Edge Add-ons is free. Sign-in depends on the extension id twice: Supabase only redirects to allow-listed `https://<id>.chromiumapp.org/*` URLs, and the Worker only grants CORS and Turnstile redirects to `EXTENSION_ORIGIN`. An unpacked extension's id comes from its folder path, so without a fixed id every Chrome tester would get a different id and sign-in would fail. The store build cannot carry a manifest `key` (Edge assigns its own id).
+
+Decision:
+- Edge testers install from Edge Add-ons, listed as Hidden during the closed alpha (`docs/store/edge-listing.md`). Chrome testers load an unpacked zip (`docs/TESTERS.md`) until Mikey pays the $5 Chrome Web Store fee in March 2027.
+- `pnpm package:extension` (`scripts/package-extension.ts`, Node 24 type stripping, no new dependencies) builds the production bundle from build-time env only and writes `dist/wildweb-extension-v<version>.zip` (Edge upload, no `key`) and, when `WILDWEB_CHROME_EXTENSION_KEY` is set, `dist/wildweb-extension-v<version>-chrome-testers.zip` whose manifest carries that public key. It refuses missing or non-https `VITE_*` values, a Supabase secret or `service_role` key in the extension env, a manifest/package version mismatch, source maps, `.env` and `.pem` files, and writes deterministic zips with `manifest.json` at the root. `--allow-unconfigured` makes a clearly named `-unconfigured` zip for package checks only.
+- `pnpm extension:key` creates the tester RSA key once in `.keys/` (gitignored, to be backed up) and prints the public key, the extension id, the origin and the Supabase redirect URL. A Playwright e2e loads the unzipped tester build in Chromium and checks the id and `chrome.identity` redirect match the key.
+- The Worker's `EXTENSION_ORIGIN` accepts a comma-separated list; invalid entries are ignored (fail closed). CORS and the Turnstile bridge accept any listed id.
+- The Worker sends a new Supabase secret key (`sb_secret_...`) on the `apikey` header only and keeps the bearer header for legacy `service_role` JWTs (repository and RPC client alike), since new Supabase projects issue the new keys and Supabase retires the legacy ones in early 2027.
+- The manifest declares the bundled 128px icon.
+- `docs/DEPLOY.md` is the step-by-step free-tier deployment (Supabase with all migrations before the Worker, Cloudflare Worker secrets with no KV, Turnstile, OAuth providers, packaging, Edge id wiring, smoke test), marking what Mikey clicks and what scripts do. No tooling submits to a store or creates accounts.
+
+Consequences: two extension ids to allow in Supabase and the Worker. Chrome testers get no automatic updates and must reload a new zip each release. The Chrome Web Store listing in March 2027 gets its own id (or keeps the tester id if the store accepts the tester key; check at the time), which is one more `EXTENSION_ORIGIN` entry and redirect URL. The `.keys/` file is the only way to keep the tester id, so losing it means testers reinstall.
+
+Status: Accepted.

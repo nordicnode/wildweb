@@ -1,6 +1,6 @@
 # Wildweb privacy policy (draft, v0.1)
 
-Status: draft for the Chrome Web Store submission of v0.1. This describes what the extension and server actually do in the code on `main`; update it in the same PR as any change to data collection, permissions or endpoints.
+Status: draft for the v0.1 store submissions (Microsoft Edge Add-ons now, Chrome Web Store later; ADR-0026). This describes what the extension and server actually do in the code on `main`; update it in the same PR as any change to data collection, permissions or endpoints.
 
 Plain-English summary: Wildweb does not collect your browsing history, page content, or the sites you visit in the background. The only thing that can leave your device is the domain of the current site, and only when you click a button in the side panel to act on that site.
 
@@ -16,7 +16,7 @@ The build plan's privacy rule ([docs/PLAN.md](PLAN.md), rule 3) has seven commit
 | No page content | "What never leaves your device" |
 | Domain-to-biome lookup runs locally from a bundled list | "The one thing that is sent", ADR-0007 |
 | Incognito excluded | "What never leaves your device" |
-| Permissions: activeTab, identity, storage, sidePanel, alarms, notifications — no `<all_urls>` | "Extension permissions and why each is needed" |
+| Permissions: activeTab, tabs, identity, storage, sidePanel, alarms, notifications — no `<all_urls>` | "Extension permissions and why each is needed" |
 
 ## What the game stores (on the server)
 
@@ -30,8 +30,8 @@ No browsing data — no visited URLs, no page content, no history — is stored 
 
 ## What never leaves your device
 
-- **No history reading.** The extension never requests or uses Chrome's history API and has no `history` or `tabs` permission.
-- **No background URL collection.** The extension does not request `host_permissions`, has no content scripts, and does not ask for `<all_urls>`. It reads the current tab's hostname only while the side panel is open, using `activeTab`.
+- **No history reading.** The extension never requests or uses the browser's history API and has no `history` permission. The `tabs` permission is used only to see the address of the tab you are on, on your device (see below).
+- **No background URL collection.** The extension does not request `host_permissions`, has no content scripts, and does not ask for `<all_urls>`. It reads the address of the tab you are on to show its biome and badge, processes it on your device, and never uploads it in the background.
 - **No page content.** The extension cannot read the text, forms, images or DOM of pages you visit.
 - **No incognito.** The extension does not request incognito access; Chrome does not load it in Incognito windows unless you personally turn on "Allow in Incognito". Wildweb is not meant to be used there.
 
@@ -77,7 +77,7 @@ All game logic ships in the extension bundle. Remote data is limited to JSON con
 
 - Game data is kept for as long as your account exists. Your profile and creatures are linked to your Supabase Auth user with `on delete cascade`, so deleting the account removes them.
 - Rate-limit counters expire after roughly one minute.
-- **Account deletion:** v0.1 has no self-service delete button yet. To delete your account and game data, contact the project operator through the support contact listed on the Chrome Web Store listing. A self-service deletion flow is planned before launch; this section must be updated when it ships.
+- **Account deletion:** v0.1 has no self-service delete button yet. To delete your account and game data, contact the project operator through the support contact listed on the store listing (Microsoft Edge Add-ons or Chrome Web Store). A self-service deletion flow is planned before launch; this section must be updated when it ships.
 - Choosing to uninstall the extension removes its local storage from your browser; nothing about your browsing was stored on our servers to delete.
 
 ## Changes to this policy
