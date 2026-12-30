@@ -9,3 +9,7 @@ dist/
 .DS_Store
 test-results/
 playwright-report/
+!.env.production.example
+# Chrome tester signing key (pnpm extension:key); back it up, never commit it
+.keys/
+*.pem

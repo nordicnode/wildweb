@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "description": "The internet has gone wild. Claim dens across the web with your creatures.",
   "minimum_chrome_version": "116",
+  "icons": {
+    "128": "icon-128.png"
+  },
   "permissions": [
     "activeTab",
     "tabs",

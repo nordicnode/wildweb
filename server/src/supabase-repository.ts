@@ -121,6 +121,22 @@ function mapCreature(row: DbCreature): CreatureRecord {
   };
 }
 
+/**
+ * Headers for service-role PostgREST calls. A legacy `service_role` key is a JWT and is also
+ * sent as the bearer token. A new secret key (`sb_secret_...`, the default for new Supabase
+ * projects) is not a JWT and Supabase requires it on the `apikey` header only (ADR-0026).
+ */
+export function supabaseServiceHeaders(serviceKey: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    apikey: serviceKey,
+    "Content-Type": "application/json",
+  };
+  if (!serviceKey.startsWith("sb_")) {
+    headers.Authorization = `Bearer ${serviceKey}`;
+  }
+  return headers;
+}
+
 type RequiredSupabaseEnv = Pick<ServerEnv, "SUPABASE_URL" | "SUPABASE_SERVICE_ROLE_KEY">;
 
 export function createSupabaseRepository(
@@ -133,11 +149,7 @@ export function createSupabaseRepository(
     throw new Error("Supabase repository requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY");
   }
 
-  const headers = {
-    apikey: serviceKey,
-    Authorization: `Bearer ${serviceKey}`,
-    "Content-Type": "application/json",
-  };
+  const headers = supabaseServiceHeaders(serviceKey);
 
   const selectRows = async <T>(path: string): Promise<T[]> => {
     const response = await fetchImpl(`${baseUrl}/rest/v1/${path}`, { headers });

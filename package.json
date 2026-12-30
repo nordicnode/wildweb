@@ -11,7 +11,9 @@
     "format": "biome format --write .",
     "typecheck": "pnpm -r --if-present run typecheck",
     "test": "pnpm -r --if-present run test",
-    "build": "pnpm -r --if-present run build"
+    "build": "pnpm -r --if-present run build",
+    "package:extension": "node scripts/package-extension.ts",
+    "extension:key": "node scripts/extension-key.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",

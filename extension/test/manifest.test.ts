@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const ALLOWED_PERMISSIONS = [
@@ -33,5 +33,10 @@ describe("manifest.json", () => {
   it("opens a side panel from a service worker", () => {
     expect(manifest.side_panel?.default_path).toBe("sidepanel.html");
     expect(manifest.background?.service_worker).toBe("background.js");
+  });
+
+  it("declares a bundled 128px icon for the toolbar and store package (ADR-0026)", () => {
+    expect(manifest.icons?.["128"]).toBe("icon-128.png");
+    expect(existsSync(new URL("../public/icon-128.png", import.meta.url))).toBe(true);
   });
 });
