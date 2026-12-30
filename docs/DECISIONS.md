@@ -62,3 +62,9 @@ Status: Accepted (from the plan).
 Energy 1 per 20 minutes, cap 12; action costs Scout 1, Guard 2, Challenge 3; KO recovery 8 hours; den decay 72 hours; max 3 posted creatures; squads 5-30; season 4 weeks. All constants live in `shared/` so both sides and the tests read one source.
 Consequences: changing a number is a one-line change in one place and a rule change (ask Mikey first).
 Status: Proposed.
+
+## ADR-0011 — Shared energy model, seeded RNG and v0.1 defaults (M1-2)
+Context: extension and server need one deterministic source for timers, RNG and v0.1 content defaults.
+Decision: `shared/src/energy.ts` exposes pure `energyAt(energy, updatedAt, now)` and `spendEnergy(energy, updatedAt, now, cost)`; energy regenerates via whole 20-minute intervals, never banks while at the cap, preserves partial interval progress across spends, and `spendEnergy` returns `{ ok: false, reason: "insufficient_energy" }` instead of going negative (negative/non-finite costs throw `RangeError`). `shared/src/rng.ts` uses mulberry32 seeded from a uint32 or an FNV-1a hash of a string seed, exposing `nextFloat()` in [0,1) and `nextInt(min, max)` (max exclusive). v0.1 defaults: tribes Mossborn (#3fa35c), Emberclaw (#e0552b), Tidewalkers (#2f8fd8); species Bognewt (Swamp), Gilded Magpie (Bazaar), Glowmoth (Caverns), Reef Puffer (Reef), Canopy Howler (Jungle), Highland Ibex (Highlands), each with 18 total base stat points.
+Consequences: changing the PRNG or seed hashing changes battle outcomes and is a rule change; tribe and species names/colours/stats are placeholders Mikey can adjust without touching logic.
+Status: Proposed.
