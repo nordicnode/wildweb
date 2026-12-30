@@ -6,6 +6,8 @@ A browser-extension MMO: every website is a biome, three tribes fight for dens a
 
 Plan and non-negotiable rules: [docs/PLAN.md](docs/PLAN.md). Architecture decisions: [docs/DECISIONS.md](docs/DECISIONS.md). Privacy policy draft: [docs/privacy-policy-draft.md](docs/privacy-policy-draft.md).
 
+New here? Start with [docs/HANDOFF.md](docs/HANDOFF.md).
+
 ## Workspaces
 
 | Path | What it is |
