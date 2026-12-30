@@ -1,3 +1,23 @@
 name = "wildweb-server"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
+
+[vars]
+# Set to the packed extension origin, e.g. "chrome-extension://<32-char-id>".
+# Left unset here so no fake extension id ships; unset means no cross-origin request is allowed.
+# EXTENSION_ORIGIN = ""
+
+# Per-account fixed-window rate limiting (ADR-0014). Create the namespace with
+# `wrangler kv namespace create RATE_LIMIT_KV` and paste its id here.
+[[kv_namespaces]]
+binding = "RATE_LIMIT_KV"
+id = "00000000000000000000000000000000"
+
+# Stubs implemented by the scheduled handler (see src/scheduled.ts).
+[triggers]
+crons = [
+  "*/20 * * * *",
+  "0 * * * *",
+  "*/5 * * * *",
+  "0 0 * * *",
+]
