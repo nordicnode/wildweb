@@ -9,10 +9,17 @@ export interface OAuthConfig {
 }
 
 export class AuthError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
     super(message);
     this.name = "AuthError";
   }
+}
+
+export function isRetryableAuthStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
 }
 
 export type LaunchWebAuthFlow = (options: {
@@ -115,7 +122,10 @@ async function postToken(
     },
   );
   if (!response.ok) {
-    throw new AuthError(`Sign-in token request failed with status ${response.status}`);
+    throw new AuthError(
+      `Sign-in token request failed with status ${response.status}`,
+      response.status,
+    );
   }
   return parseTokenResponse(await response.json(), now());
 }
@@ -189,7 +199,11 @@ export function createAuthManager(options: AuthManagerOptions): AuthManager {
       await options.store.saveSession(session);
       return session;
     } catch (error) {
-      if (error instanceof AuthError) {
+      if (
+        error instanceof AuthError &&
+        error.status !== undefined &&
+        !isRetryableAuthStatus(error.status)
+      ) {
         await options.store.clear();
         return null;
       }

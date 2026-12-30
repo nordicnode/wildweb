@@ -258,6 +258,31 @@ describe("access token lifecycle", () => {
     await expect(store.hasSession()).resolves.toBe(false);
   });
 
+  it("keeps valid credentials when refresh fails transiently", async () => {
+    for (const status of [429, 503]) {
+      const sessionStore = new MemoryKeyValueStore();
+      const localStore = new MemoryKeyValueStore();
+      const store = createAuthStore(sessionStore, localStore);
+      await store.saveSession({
+        accessToken: "expired",
+        expiresAt: 1,
+        refreshToken: "refresh-valid",
+      });
+      const manager = createAuthManager({
+        config: CONFIG,
+        store,
+        redirectUrl: REDIRECT,
+        launchWebAuthFlow: async () => undefined,
+        fetchImpl: (async () => jsonResponse({ error: "busy" }, status)) as unknown as typeof fetch,
+        now: () => 1_890_000_000_000,
+      });
+
+      await expect(manager.ensureAccessToken()).rejects.toThrow(AuthError);
+      await expect(store.readRefreshToken()).resolves.toBe("refresh-valid");
+      expect(sessionStore.data.get(AUTH_KEYS.accessToken)).toBe("expired");
+    }
+  });
+
   it("returns a valid token without a network call and can force a refresh", async () => {
     const sessionStore = new MemoryKeyValueStore();
     const localStore = new MemoryKeyValueStore();

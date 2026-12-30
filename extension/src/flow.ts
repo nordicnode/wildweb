@@ -1,4 +1,4 @@
-import type { MeResponse } from "./api";
+import type { Creature, MeResponse } from "./api";
 
 export type PanelStep = "signed-out" | "signup" | "tribe" | "hatch" | "home";
 
@@ -16,4 +16,18 @@ export function resolveStep(me: MeResponse | null): PanelStep {
     return "hatch";
   }
   return "home";
+}
+
+export function applyHatch(me: MeResponse | null, creature: Creature): MeResponse | null {
+  if (!me?.profile) {
+    return me;
+  }
+  return {
+    ...me,
+    profile: {
+      ...me.profile,
+      hatchedAt: me.profile.hatchedAt ?? creature.createdAt,
+    },
+    creatures: [creature, ...me.creatures.filter((existing) => existing.id !== creature.id)],
+  };
 }

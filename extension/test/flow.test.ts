@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { MeResponse } from "../src/api";
-import { resolveStep } from "../src/flow";
+import type { Creature, MeResponse } from "../src/api";
+import { applyHatch, resolveStep } from "../src/flow";
 
 const PROFILE = {
   id: "user-1",
@@ -54,5 +54,40 @@ describe("panel state machine", () => {
         }),
       ),
     ).toBe("home");
+  });
+});
+
+describe("applyHatch", () => {
+  const CREATURE: Creature = {
+    id: "creature-1",
+    ownerId: "user-1",
+    speciesId: "bognewt",
+    stats: { vigor: 6, bite: 4, guard: 4, wits: 4 },
+    care: 0,
+    careDay: null,
+    status: "home",
+    koUntil: null,
+    createdAt: "2026-12-30T00:06:00.000Z",
+  };
+
+  it("moves a picked account to home from the hatch response alone", () => {
+    const picked = me({ tribeId: "mossborn", tribePickedAt: "2026-12-30T00:05:00.000Z" });
+    const hatched = applyHatch(picked, CREATURE);
+    expect(hatched?.profile?.hatchedAt).toBe(CREATURE.createdAt);
+    expect(hatched?.creatures).toEqual([CREATURE]);
+    expect(resolveStep(hatched)).toBe("home");
+  });
+
+  it("does not duplicate an already-listed creature", () => {
+    const existing = me({
+      tribeId: "mossborn",
+      hatchedAt: "2026-12-30T00:06:00.000Z",
+    });
+    const withCreature: MeResponse = { ...existing, creatures: [CREATURE] };
+    expect(applyHatch(withCreature, CREATURE)?.creatures).toEqual([CREATURE]);
+  });
+
+  it("leaves a missing account untouched", () => {
+    expect(applyHatch(null, CREATURE)).toBeNull();
   });
 });
