@@ -1,6 +1,6 @@
 import {
   type BiomeId,
-  curatedBiome,
+  biomeOfDenKey,
   type Landmark,
   landmarkFor,
   mapPositionFor,
@@ -28,9 +28,9 @@ export interface DenMarker {
 }
 
 /**
- * Markers for every owned den in the snapshot whose biome we know. v1 snapshot
- * keys are curated domains; hashed long-tail keys need their biome from the
- * server (follow-up) and are skipped until then.
+ * Markers for every owned den in the snapshot. Keys are den keys (ADR-0027):
+ * curated domains, or `wilds:<biome>:<hash>` whose biome is read from the key.
+ * Anything else is skipped.
  */
 export function denMarkers(snapshot: StoredDenSnapshot | null): DenMarker[] {
   if (!snapshot) {
@@ -38,7 +38,7 @@ export function denMarkers(snapshot: StoredDenSnapshot | null): DenMarker[] {
   }
   const markers: DenMarker[] = [];
   for (const [key, tribe] of Object.entries(snapshot.owners)) {
-    const biome = curatedBiome(key);
+    const biome = biomeOfDenKey(key);
     if (!biome || !TRIBE_IDS.includes(tribe)) {
       continue;
     }

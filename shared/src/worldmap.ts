@@ -1,3 +1,4 @@
+import { parseWildDenKey } from "./den-key";
 import { DOMAIN_BIOMES } from "./domains";
 import { createRng } from "./rng";
 import type { BiomeId } from "./types";
@@ -402,4 +403,23 @@ export function mapPositionFor(
 /** Biome of a curated den key, or null when the key is not curated. */
 export function curatedBiome(denKey: string): BiomeId | null {
   return Object.hasOwn(DOMAIN_BIOMES, denKey) ? (DOMAIN_BIOMES[denKey] ?? null) : null;
+}
+
+/**
+ * Biome of any den key (ADR-0027): a curated domain's listed biome, or the biome
+ * carried in a `wilds:<biome>:<hash>` key. Null for anything else.
+ */
+export function biomeOfDenKey(denKey: string): BiomeId | null {
+  return curatedBiome(denKey) ?? parseWildDenKey(denKey)?.biome ?? null;
+}
+
+/**
+ * Map position of a den by its key alone: landmark city or deterministic spot in
+ * its biome's continent. Null for keys that are neither curated nor valid wild keys.
+ * A wild den is placed by its full key, so every player (and the server) puts it
+ * at the same spot without ever knowing the site's domain.
+ */
+export function denKeyPosition(denKey: string, seed: string = WORLD_SEED): MapPoint | null {
+  const biome = biomeOfDenKey(denKey);
+  return biome ? mapPositionFor(denKey, biome, seed) : null;
 }

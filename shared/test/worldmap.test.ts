@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { BIOMES } from "../src/constants";
+import { wildDenKey } from "../src/den-key";
 import { DOMAIN_BIOMES } from "../src/domains";
 import type { BiomeId } from "../src/types";
 import {
+  biomeOfDenKey,
   CONTINENTS,
   continentAt,
   curatedBiome,
+  denKeyPosition,
   generateWorld,
   isDenGround,
   LANDMARKS,
@@ -130,10 +133,28 @@ describe("placeDen", () => {
     }
   });
 
-  it("places hashed long-tail keys too", () => {
-    const hashed = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
-    const point = placeDen(hashed, "reef");
-    expect(isDenGround(point.x, point.y, "reef")).toBe(true);
+  it("places wild den keys inside the biome carried in the key", async () => {
+    for (const biome of biomeIds) {
+      for (let i = 0; i < 25; i++) {
+        const key = await wildDenKey(`tiny-site-${i}.example`, biome);
+        expect(biomeOfDenKey(key)).toBe(biome);
+        const point = denKeyPosition(key);
+        expect(point, key).not.toBeNull();
+        expect(point).toEqual(placeDen(key, biome));
+        expect(isDenGround(point?.x ?? -1, point?.y ?? -1, biome), key).toBe(true);
+      }
+    }
+  });
+
+  it("reads biomes from den keys and rejects anything else", () => {
+    const hash = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    expect(biomeOfDenKey("github.com")).toBe("caverns");
+    expect(biomeOfDenKey(`wilds:reef:${hash}`)).toBe("reef");
+    expect(biomeOfDenKey(`wilds:moon:${hash}`)).toBeNull();
+    expect(biomeOfDenKey(`wilds:reef:${hash.toUpperCase()}`)).toBeNull();
+    expect(biomeOfDenKey("unknown.example")).toBeNull();
+    expect(denKeyPosition("unknown.example")).toBeNull();
+    expect(denKeyPosition("github.com")).toEqual(mapPositionFor("github.com", "caverns"));
   });
 
   it("spreads different keys across the continent", () => {

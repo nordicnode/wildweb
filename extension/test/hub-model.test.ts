@@ -1,4 +1,11 @@
-import { generateWorld, isDenGround, landmarkFor, mapPositionFor, TRIBES } from "@wildweb/shared";
+import {
+  generateWorld,
+  isDenGround,
+  landmarkFor,
+  mapPositionFor,
+  TRIBES,
+  wildDenKey,
+} from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import type { StoredDenSnapshot } from "../src/dens";
 import { emptyFog, FOG_CELL_TILES, revealAround } from "../src/fog";
@@ -53,6 +60,14 @@ describe("den markers", () => {
     for (const marker of markers) {
       expect(isDenGround(marker.x, marker.y, marker.biome), marker.key).toBe(true);
     }
+  });
+
+  it("shows wild dens at the spot their key places them, in the key's biome", async () => {
+    const key = await wildDenKey("tiny-blog.example", "reef");
+    const [marker] = denMarkers(snapshot({ [key]: "tidewalkers" }));
+    expect(marker?.biome).toBe("reef");
+    expect(marker?.landmark).toBeNull();
+    expect({ x: marker?.x, y: marker?.y }).toEqual(mapPositionFor(key, "reef"));
   });
 
   it("skips keys whose biome is unknown and bad tribes, and handles no snapshot", () => {

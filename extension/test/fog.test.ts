@@ -1,4 +1,10 @@
-import { classifySite, mapPositionFor, type SiteInfo } from "@wildweb/shared";
+import {
+  classifySite,
+  denKeyPosition,
+  mapPositionFor,
+  type SiteInfo,
+  wildDenKey,
+} from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import {
   createVisitRecorder,
@@ -12,6 +18,7 @@ import {
   FOG_ROWS,
   isRevealed,
   readFog,
+  recordDenVisit,
   recordVisit,
   revealAround,
   revealedCount,
@@ -101,6 +108,30 @@ describe("recordVisit", () => {
     const [col, row] = cellOf(point.x, point.y);
     expect(isRevealed(fog, col, row)).toBe(true);
     expect(isRevealed(fog, col + 3, row)).toBe(true); // curated sites reveal radius 3
+  });
+
+  it("reveals a wild site at its den key's spot and stores neither domain nor hash", async () => {
+    const store = new MemoryKeyValueStore();
+    const site: SiteInfo = { domain: "tiny-blog.example", biome: "highlands", tier: "wilds" };
+    expect(await recordVisit(store, site)).toBe(true);
+    const key = await wildDenKey(site.domain, site.biome);
+    const point = denKeyPosition(key);
+    expect(point).not.toBeNull();
+    const fog = await readFog(store);
+    const [col, row] = cellOf(point?.x ?? 0, point?.y ?? 0);
+    expect(isRevealed(fog, col, row)).toBe(true);
+    expect(isRevealed(fog, col + 2, row)).toBe(true);
+    expect(isRevealed(fog, col + 3, row)).toBe(false); // wild dens reveal radius 2
+    const json = JSON.stringify(store.data.get(FOG_KEY));
+    expect(json).not.toContain("tiny-blog");
+    expect(json).not.toContain(key.slice(-64));
+  });
+
+  it("ignores keys that are not den keys", async () => {
+    const store = new MemoryKeyValueStore();
+    expect(await recordDenVisit(store, "not-curated.example")).toBe(false);
+    expect(await recordDenVisit(store, "wilds:moon:abc")).toBe(false);
+    expect(store.data.has(FOG_KEY)).toBe(false);
   });
 
   it("does not write again when the patch is already revealed", async () => {

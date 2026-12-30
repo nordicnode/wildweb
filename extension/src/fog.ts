@@ -1,8 +1,16 @@
-import { mapPositionFor, type SiteInfo, WORLD_HEIGHT, WORLD_WIDTH } from "@wildweb/shared";
+import {
+  denKeyFor,
+  denKeyPosition,
+  isWildDenKey,
+  type SiteInfo,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from "@wildweb/shared";
 import type { KeyValueStore } from "./session";
 
 // Personal fog of war for the Hub map (ADR-0028). Visiting a site reveals a
-// patch of the map around its den's spot. The revealed patches are kept ONLY in
+// patch of the map around its den's spot, found from its den key (ADR-0027:
+// curated domain or `wilds:<biome>:<hash>`, computed on the device). The revealed patches are kept ONLY in
 // chrome.storage.local, as a fixed-size bitset of coarse map cells: no domain,
 // URL, time or visit list is stored, and nothing is ever sent to the server.
 
@@ -142,18 +150,27 @@ export async function readFog(store: KeyValueStore): Promise<FogState> {
 }
 
 /**
- * Records a visit to a classified site on the device: reveals the patch around
- * the site's den spot and writes the bitset only when it changed.
+ * Records a visit to a den on the device: reveals the patch around the den's
+ * map spot and writes the bitset only when it changed. Keys that are neither
+ * curated nor valid wild keys reveal nothing.
  */
-export async function recordVisit(store: KeyValueStore, site: SiteInfo): Promise<boolean> {
+export async function recordDenVisit(store: KeyValueStore, denKey: string): Promise<boolean> {
+  const point = denKeyPosition(denKey);
+  if (!point) {
+    return false;
+  }
   const fog = await readFog(store);
-  const point = mapPositionFor(site.domain, site.biome);
-  const radius = site.tier === "curated" ? FOG_LANDMARK_RADIUS : FOG_REVEAL_RADIUS;
+  const radius = isWildDenKey(denKey) ? FOG_REVEAL_RADIUS : FOG_LANDMARK_RADIUS;
   if (!revealAround(fog, point.x, point.y, radius)) {
     return false;
   }
   await store.set(FOG_KEY, encodeFog(fog));
   return true;
+}
+
+/** Records a visit to a classified site: hashes it to its den key locally, then reveals. */
+export async function recordVisit(store: KeyValueStore, site: SiteInfo): Promise<boolean> {
+  return recordDenVisit(store, await denKeyFor(site));
 }
 
 /** Serialises visit writes so two tab events never race on the same record. */
