@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import constantsSource from "../src/constants.ts?raw";
+import domainsSource from "../src/domains.ts?raw";
 import energySource from "../src/energy.ts?raw";
 import indexSource from "../src/index.ts?raw";
 import rngSource from "../src/rng.ts?raw";
@@ -9,6 +10,7 @@ import typesSource from "../src/types.ts?raw";
 
 const sources: Record<string, string> = {
   "constants.ts": constantsSource,
+  "domains.ts": domainsSource,
   "energy.ts": energySource,
   "index.ts": indexSource,
   "rng.ts": rngSource,
@@ -44,7 +46,14 @@ describe("shared/ stays portable", () => {
   });
 
   it("re-exports the full shared surface from index", () => {
-    for (const moduleName of ["./constants", "./energy", "./rng", "./species", "./types"]) {
+    for (const moduleName of [
+      "./constants",
+      "./domains",
+      "./energy",
+      "./rng",
+      "./species",
+      "./types",
+    ]) {
       expect(indexSource).toContain(`export * from "${moduleName}"`);
     }
   });
