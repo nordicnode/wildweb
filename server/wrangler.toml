@@ -27,4 +27,6 @@ crons = [
 # SUPABASE_JWT_SECRET          — legacy HS256 JWT secret (optional; JWKS is used otherwise)
 # SUPABASE_SERVICE_ROLE_KEY    — service-role key for PostgREST reads and player RPC writes
 # TURNSTILE_SECRET_KEY         — Cloudflare Turnstile siteverify secret
+# TURNSTILE_SITE_KEY           — site key for the GET /turnstile bridge page (wins over the ?sitekey query)
+# EXTENSION_ORIGIN (var)       — chrome-extension://<id>; also pins the Turnstile redirect to <id>.chromiumapp.org
 # GAME_SEED                    — server seed for deterministic starter rolls

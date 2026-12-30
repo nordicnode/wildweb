@@ -13,7 +13,7 @@ import {
 } from "@wildweb/shared";
 import { Hono, type MiddlewareHandler } from "hono";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
-import { configuredExtensionOrigin, type ServerEnv } from "./config";
+import { configuredExtensionId, configuredExtensionOrigin, type ServerEnv } from "./config";
 import { biomeForDomain, normalizeDomain } from "./domains";
 import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
@@ -21,6 +21,12 @@ import { createKvRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rat
 import type { GameRepository, TribeCounts } from "./repository";
 import { createSupabaseRepository } from "./supabase-repository";
 import { createTurnstileVerifier, type TurnstileVerifier } from "./turnstile";
+import {
+  isAllowedTurnstileRedirect,
+  isSafeSiteKey,
+  renderTurnstilePage,
+  turnstilePageCsp,
+} from "./turnstile-page";
 
 export interface AppVariables {
   requestId: string;
@@ -229,6 +235,23 @@ export function createApp(deps: AppDeps = {}) {
   };
 
   app.get("/health", (c) => c.json({ ok: true, version: GAME_VERSION }));
+
+  app.get("/turnstile", (c) => {
+    const redirectUri = c.req.query("redirect_uri");
+    if (!isAllowedTurnstileRedirect(redirectUri, configuredExtensionId(c.env))) {
+      return errorResponse(c, 400, "bad_request", "Invalid redirect_uri");
+    }
+    // The Worker's configured site key always wins; the query is a dev fallback only.
+    const siteKey = c.env.TURNSTILE_SITE_KEY || c.req.query("sitekey");
+    if (!isSafeSiteKey(siteKey)) {
+      return errorResponse(c, 400, "bad_request", "Missing or invalid sitekey");
+    }
+    const nonce = crypto.randomUUID().replace(/-/g, "");
+    c.header("Content-Security-Policy", turnstilePageCsp(nonce));
+    c.header("Cache-Control", "no-store");
+    c.header("Referrer-Policy", "no-referrer");
+    return c.html(renderTurnstilePage({ siteKey, redirectUri, nonce }));
+  });
 
   app.get("/me", requireAuth, enforceRateLimit, async (c) => {
     const userId = c.get("userId") as string;

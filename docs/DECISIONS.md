@@ -18,10 +18,14 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0012 — Supabase RLS: no client policies, service-role only
 - ADR-0013 — Schema migration tests run on in-process PGlite
 - ADR-0014 — Per-account fixed-window rate limiting in Workers KV
+- ADR-0015 — Extension build with Vite multi-entry; Playwright e2e on headless Chromium
+- ADR-0016 — Player setup writes via SQL RPC functions called over PostgREST (M1-6a)
+- ADR-0017 — Starter hatch roll and smallest-tribe bonus (M1-6a)
 - ADR-0018 — Bundled domain-to-biome map and longest-match local lookup (M2-1)
 - ADR-0019 — Dens, den guards, scout eggs and 72h decay via SQL RPCs (M2-2)
+- ADR-0020 — Extension sign-in: identity permission, Supabase OAuth PKCE and Turnstile bridge (M1-6b)
 
-ADR-0015 is reserved by an in-flight extension PR; ADR-0016 and above are reserved for in-flight work and are added by the PRs that own them.
+New ADRs take the next free number and are added by the PRs that own them.
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -162,3 +166,18 @@ Decision:
 Consequences: changing the egg chance/cap, the guard-stat contribution or the seed format is a rule change; eggs are recorded but not yet hatchable into creatures (a follow-up needs an egg-hatch flow); guarding an enemy-owned den is allowed and does not flip ownership (flips stay with Challenge in M3).
 
 Status: Proposed.
+
+## ADR-0020 — Extension sign-in: identity permission, Supabase OAuth PKCE and Turnstile bridge (M1-6b)
+
+Context: the side panel must sign players in with Supabase Auth (Google and GitHub OAuth), verify signup with Cloudflare Turnstile, pick a tribe and hatch a starter, while keeping rule 3 (nothing leaves the device before a click), rule 4 (no remote code in the extension bundle), and the manifest's minimal permission set.
+
+Decision:
+- **Permission amendment.** The owner (Mikey, 2026-12-30) approved adding the `identity` permission for `chrome.identity.launchWebAuthFlow`. The manifest permissions are now `activeTab`, `identity`, `storage`, `sidePanel`, `alarms`, `notifications`; still no `host_permissions`, no content scripts and no `<all_urls>`. Manifest tests and the e2e allow-list assert this exact set.
+- **OAuth with PKCE.** `extension/src/auth.ts` builds `https://<VITE_SUPABASE_URL>/auth/v1/authorize?provider=<google|github>&redirect_to=<chrome.identity.getRedirectURL("oauth")>&code_challenge=<S256>&code_challenge_method=s256` and opens it with `chrome.identity.launchWebAuthFlow`. The S256 `code_verifier` is stored in `chrome.storage.session` while the flow runs, then exchanged at `https://<VITE_SUPABASE_URL>/auth/v1/token?grant_type=pkce` (with `apikey: <anon key>`, body `{ auth_code, code_verifier }`). The Supabase project must allow `https://<extension-id>.chromiumapp.org/*` as a redirect URL.
+- **Token storage and refresh.** The access token and expiry live in `chrome.storage.session`; the refresh token lives in `chrome.storage.local` (the only auth value that survives a browser restart). The API client refreshes via `grant_type=refresh_token` when the access token is within 30 s of expiry or after a 401, retries once, and clears the session if the refresh is rejected.
+- **Config via Vite env.** `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_API_URL` and `VITE_TURNSTILE_SITE_KEY` are substituted at build time (`extension/src/config.ts`). If the first three are unset the panel says sign-in is not configured, shows disabled sign-in buttons, sends nothing and makes no request. Missing `VITE_TURNSTILE_SITE_KEY` only disables the signup verification step.
+- **Turnstile without remote code in the bundle.** The Worker serves a tiny `GET /turnstile?redirect_uri=...&sitekey=...` page (`server/src/turnstile-page.ts`) that loads Cloudflare's Turnstile script and widget on that web page, then redirects to the validated `https://<id>.chromiumapp.org/...` redirect URL with `?token=...`. The side panel opens it through `chrome.identity.launchWebAuthFlow` (no `tabs` permission needed) and sends the token to `POST /auth/complete-signup`. The page validates the redirect host (only our own extension's `https://<id>.chromiumapp.org`, with the id taken from the Worker's `EXTENSION_ORIGIN`; no redirect is accepted when it is unset), uses the Worker's configured `TURNSTILE_SITE_KEY` over any `sitekey` query, validates the site key, and sets a nonce-based CSP. The extension bundle still contains no remote scripts (`build-safety.test.ts` unchanged).
+- **Side-panel flow.** Signed out -> OAuth -> `GET /me`; `profile` null -> Turnstile signup; `tribeId` null -> tribe pick (names and colours from shared `TRIBES`); `hatchedAt` null -> hatch; then starter reveal and home (profile + creature). Reload restores state from `GET /me` when a stored session exists. No network request happens before a user click on a fresh install, and the only browsing data read remains the active tab's hostname for display.
+- **Nudge follow-up.** The smallest-tribe nudge is computed after the pick, so the tribe screen only notes that the nudge comes after picking, and the hatch screen shows the returned nudge. A pre-pick highlight would need a new public server endpoint; that is deliberately left as a follow-up rather than added here.
+
+Consequences: sign-in and signup depend on the Supabase redirect allow-list and on the Worker's `EXTENSION_ORIGIN` CORS var; the Turnstile page is a normal remote web page opened in Chrome's auth window, not extension code. The refresh token sits in `chrome.storage.local` (extension-only storage) and is removed on sign out or when a refresh is rejected. Added env var names are documented in `README.md` and `.env.example` without values.

@@ -16,7 +16,7 @@ The build plan's privacy rule ([docs/PLAN.md](PLAN.md), rule 3) has seven commit
 | No page content | "What never leaves your device" |
 | Domain-to-biome lookup runs locally from a bundled list | "The one thing that is sent", ADR-0007 |
 | Incognito excluded | "What never leaves your device" |
-| Permissions: activeTab, storage, sidePanel, alarms, notifications — no `<all_urls>` | "Extension permissions and why each is needed" |
+| Permissions: activeTab, identity, storage, sidePanel, alarms, notifications — no `<all_urls>` | "Extension permissions and why each is needed" |
 
 ## What the game stores (on the server)
 
@@ -41,16 +41,18 @@ When you open the side panel on a site and click an action (Scout, Guard, Challe
 
 - **Domain-to-biome lookup is local.** The list mapping domains to biomes ships inside the extension bundle (`data/domains.json`); the lookup happens on your device.
 - **The toolbar badge** reads a cached den-owner snapshot that the extension fetches every ~10 minutes. That request does not include the current URL or domain; the cached snapshot is matched against the current site locally. The badge therefore lags the server by design.
-- **The M1 skeleton sends no browsing data at all**: the only network activity in the v0.1 skeleton is the placeholder UI and future explicit actions. (Sign-in and game actions arrive later in M1/M2 and follow the rule above.)
+- **Signing in sends no browsing data.** When you click a sign-in button, the extension opens Supabase Auth (Google or GitHub) and calls our Worker API with your account token to load your profile. It sends only what is needed for sign-in and game setup: no current URL, hostname or page content. Before you click anything on a fresh install, the side panel makes no network request at all.
+- **Human verification at signup.** Turnstile runs on a small verification page served by our Worker and opened in Chrome's sign-in window; it loads Cloudflare's Turnstile widget on that web page, not inside the extension bundle, and no browsing data is passed to it.
 
 ## Extension permissions and why each is needed
 
-The manifest requests exactly five permissions — `activeTab`, `storage`, `sidePanel`, `alarms`, `notifications` — and no host permissions. A manifest test fails if the set changes or if `host_permissions`/`content_scripts` appear.
+The manifest requests exactly six permissions — `activeTab`, `identity`, `storage`, `sidePanel`, `alarms`, `notifications` — and no host permissions. A manifest test fails if the set changes or if `host_permissions`/`content_scripts` appear. The `identity` permission was added on 2026-12-30 (ADR-0020) for sign-in.
 
 | Permission | Why it is needed |
 |---|---|
 | `activeTab` | Read the current tab's hostname while the side panel is open, to show the current site and to identify the site you clicked an action on. Grants access only to the active tab, only after you interact with the extension. |
-| `storage` | Save small local UI state in `chrome.storage.local` (for now, the side-panel sign-in placeholder). |
+| `identity` | Open Chrome's sign-in window for Supabase OAuth (Google or GitHub) and the Turnstile verification page. It does not read your Chrome profile or browsing data. |
+| `storage` | Save your game sign-in state: the short-lived access token in `chrome.storage.session` and the refresh token in `chrome.storage.local`. |
 | `sidePanel` | Open the game in Chrome's side panel. |
 | `alarms` | Run the service worker's 15-minute heartbeat to refresh the badge and later to check server state. |
 | `notifications` | Send the welcome notification on install and, later, squad rally notifications you have opted into. |
@@ -59,12 +61,12 @@ There is no `<all_urls>`, no `host_permissions`, and no content scripts in v0.1.
 
 ## No remote code
 
-All game logic ships in the extension bundle. Remote data is limited to JSON content such as the den-owner snapshot; the build-safety test checks the built `dist/` for inline scripts, `eval`, `new Function` and remote script URLs.
+All game logic ships in the extension bundle. Remote data is limited to JSON content such as the den-owner snapshot; the build-safety test checks the built `dist/` for inline scripts, `eval`, `new Function` and remote script URLs. The Turnstile widget script runs only on the Worker-hosted verification page opened in Chrome's sign-in window, never inside the extension.
 
 ## Who receives data
 
-- **Supabase** hosts authentication and the Postgres database.
-- **Cloudflare Workers** hosts our API and the rate-limit KV store.
+- **Supabase** hosts authentication (including Google and GitHub OAuth sign-in) and the Postgres database.
+- **Cloudflare Workers** hosts our API and the rate-limit KV store; **Cloudflare Turnstile** serves the human-verification challenge at signup.
 - **No analytics, advertising or tracking services.** We do not sell or share data with third parties.
 
 ## Retention and deletion

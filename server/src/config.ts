@@ -4,6 +4,7 @@ export interface ServerEnv {
   SUPABASE_JWT_SECRET?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;
+  TURNSTILE_SITE_KEY?: string;
   GAME_SEED?: string;
   RATE_LIMIT_KV?: KVNamespace;
 }
@@ -16,4 +17,15 @@ export function configuredExtensionOrigin(env: ServerEnv): string | null {
     return null;
   }
   return origin;
+}
+
+const EXTENSION_ID_PATTERN = /^[a-p]{32}$/;
+
+export function configuredExtensionId(env: ServerEnv): string | null {
+  const origin = configuredExtensionOrigin(env);
+  if (!origin) {
+    return null;
+  }
+  const id = origin.slice(EXTENSION_ORIGIN_PREFIX.length).replace(/\/+$/, "").toLowerCase();
+  return EXTENSION_ID_PATTERN.test(id) ? id : null;
 }
