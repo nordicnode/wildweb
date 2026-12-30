@@ -1,7 +1,9 @@
 import type { SiteTier } from "./classify";
+import { type CreatureGenome, randomGenome } from "./creature-genome";
+import { type CreatureSpeciesId, DEX_SPECIES_IDS } from "./creature-species";
 import { isWildDenKey } from "./den-key";
 import { createRng } from "./rng";
-import { SPECIES_IDS } from "./species";
+import { SPECIES } from "./species";
 import { rollStarterStats } from "./starter";
 import type { BiomeId, SpeciesId, StatBlock } from "./types";
 
@@ -83,7 +85,11 @@ export const SPAWN_TABLES: Readonly<
 };
 
 export interface Spawn {
-  speciesId: SpeciesId;
+  /**
+   * The species: for `rollSpawn` the founder picked from the spawn table; for a
+   * live spawn (`rollWorldSpawn`, ADR-0038) the base of the genome's body.
+   */
+  speciesId: CreatureSpeciesId;
   rarity: RarityTier;
   /** The UTC slot index the spawn belongs to (`encounterSlot`). */
   slot: number;
@@ -97,7 +103,8 @@ export interface Spawn {
 export interface SpawnModifiers {
   chance?: number;
   tiers?: Partial<Record<RarityTier, number>>;
-  species?: Partial<Record<SpeciesId, number>>;
+  /** Keyed by any species (base) id: founders in the table pick, every base in the body pick. */
+  species?: Partial<Record<CreatureSpeciesId, number>>;
 }
 
 export interface SpawnInput {
@@ -136,7 +143,7 @@ export function spawnSeed(
 ): string {
   return pulseSeed === undefined
     ? `spawn:v1:${playerId}:${denKey}:${slot}`
-    : `spawn:v2:${pulseSeed}:${playerId}:${denKey}:${slot}`;
+    : `spawn:v3:${pulseSeed}:${playerId}:${denKey}:${slot}`;
 }
 
 function pickTier(
@@ -182,7 +189,7 @@ export function rollSpawn(input: SpawnInput): Spawn | null {
 function pickSpecies(
   roll: number,
   pool: readonly SpeciesId[],
-  multipliers: Partial<Record<SpeciesId, number>> = {},
+  multipliers: Partial<Record<CreatureSpeciesId, number>> = {},
 ): SpeciesId {
   const weights = pool.map((id) => multipliers[id] ?? 1);
   if (weights.every((weight) => weight === 1)) {
@@ -215,7 +222,7 @@ export function rollCatch(seed: string, rarity: RarityTier): boolean {
 }
 
 /** Base stats of the species ±1 each, like a starter (ADR-0017). */
-export function rollCaughtStats(seed: string, speciesId: SpeciesId): StatBlock {
+export function rollCaughtStats(seed: string, speciesId: CreatureSpeciesId): StatBlock {
   return rollStarterStats(seed, speciesId);
 }
 
@@ -236,19 +243,104 @@ export function claimableSlot(nowMs: number, requested?: number): number | null 
 }
 
 export interface DexEntry {
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   seen: boolean;
   caught: boolean;
 }
 
-/** Full dex in canonical species order, from the species a player has seen and caught. */
-export function buildDex(seen: Iterable<SpeciesId>, caught: Iterable<SpeciesId>): DexEntry[] {
+/**
+ * Full dex in canonical order (`DEX_SPECIES_IDS`: the six founders, then the
+ * other 44 bases, ADR-0038), from the species a player has seen and caught.
+ * Unknown ids are ignored.
+ */
+export function buildDex(
+  seen: Iterable<CreatureSpeciesId>,
+  caught: Iterable<CreatureSpeciesId>,
+): DexEntry[] {
   const caughtSet = new Set(caught);
   const seenSet = new Set(seen);
-  return SPECIES_IDS.map((speciesId) => ({
+  return DEX_SPECIES_IDS.map((speciesId) => ({
     speciesId,
     caught: caughtSet.has(speciesId),
     // Catching (or owning) a species implies having seen it.
     seen: seenSet.has(speciesId) || caughtSet.has(speciesId),
   }));
+}
+
+// --- live genomes (ADR-0038) ------------------------------------------------
+
+/**
+ * How a spawn's rarity band shapes its genome: rarer spawns mutate and shine
+ * more often and are likelier to grow on one of the two rare bases.
+ */
+export const WILD_GENOME: Readonly<{
+  mutationRate: Readonly<Record<RarityTier, number>>;
+  shinyRate: Readonly<Record<RarityTier, number>>;
+  rareBodyWeight: Readonly<Record<RarityTier, number>>;
+}> = {
+  mutationRate: { common: 0.02, uncommon: 0.05, rare: 0.12 },
+  shinyRate: { common: 1 / 256, uncommon: 1 / 128, rare: 1 / 64 },
+  rareBodyWeight: { common: 0.15, uncommon: 0.3, rare: 1 },
+};
+
+export interface WildGenomeInput {
+  pulseSeed: string;
+  denKey: string;
+  slot: number;
+  /** Biome the creature comes from (its body is one of that biome's bases). */
+  biome: BiomeId;
+  rarity: RarityTier;
+  /** The pulse's species multipliers, applied to the body pick. */
+  species?: Partial<Record<CreatureSpeciesId, number>>;
+}
+
+/** Seed of a wild genome: the hour's pulse, the den and the slot, never the player. */
+export function wildGenomeSeed(pulseSeed: string, denKey: string, slot: number): string {
+  return `wild:v1:${pulseSeed}:${denKey}:${slot}`;
+}
+
+/**
+ * The genome of a wild creature (ADR-0038). Deterministic from (pulse seed,
+ * den key, slot) plus the spawn's biome and rarity, so the extension can draw
+ * it and the Worker recomputes the same one at catch time. Every player whose
+ * spawn on this den this hour has the same biome and band meets the same animal.
+ */
+export function wildGenome(input: WildGenomeInput): CreatureGenome {
+  const species = input.species ?? {};
+  return randomGenome(wildGenomeSeed(input.pulseSeed, input.denKey, input.slot), {
+    biome: input.biome,
+    mutationRate: WILD_GENOME.mutationRate[input.rarity],
+    shinyRate: WILD_GENOME.shinyRate[input.rarity],
+    bodyWeight: (base) =>
+      (base.rare ? WILD_GENOME.rareBodyWeight[input.rarity] : 1) * (species[base.id] ?? 1),
+  });
+}
+
+/** A live spawn: species is the genome's body base. */
+export interface WildSpawn extends Spawn {
+  genome: CreatureGenome;
+}
+
+/**
+ * Turns a table spawn into a live one: the founder picked from the spawn table
+ * sets the biome the creature comes from (so the ADR-0030 travel structure
+ * holds: uncommon neighbours, a far-off rare), then the genome is grown there.
+ */
+export function withWildGenome(
+  spawn: Spawn,
+  input: { pulseSeed: string; denKey: string; modifiers?: SpawnModifiers },
+): WildSpawn {
+  const founder = SPECIES[spawn.speciesId as SpeciesId];
+  if (!founder) {
+    throw new RangeError(`Spawn table species must be a founder, got ${spawn.speciesId}`);
+  }
+  const genome = wildGenome({
+    pulseSeed: input.pulseSeed,
+    denKey: input.denKey,
+    slot: spawn.slot,
+    biome: founder.nativeBiome,
+    rarity: spawn.rarity,
+    ...(input.modifiers?.species ? { species: input.modifiers.species } : {}),
+  });
+  return { speciesId: genome.body, rarity: spawn.rarity, slot: spawn.slot, genome };
 }

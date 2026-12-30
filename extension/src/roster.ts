@@ -1,4 +1,9 @@
-import { type CreatureStatus, SPECIES, type SpeciesId, type StatBlock } from "@wildweb/shared";
+import {
+  type CreatureSpeciesId,
+  type CreatureStatus,
+  isCreatureSpeciesId,
+  type StatBlock,
+} from "@wildweb/shared";
 import type { Creature } from "./api";
 import type { KeyValueStore } from "./session";
 
@@ -12,7 +17,7 @@ const MAX_CREATURES = 200;
 
 export type RosterCreature = {
   id: string;
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   status: CreatureStatus;
   care: number;
   stats: StatBlock;
@@ -39,8 +44,7 @@ function isRosterCreature(value: unknown): value is RosterCreature {
   const c = value as Partial<RosterCreature>;
   return (
     typeof c.id === "string" &&
-    typeof c.speciesId === "string" &&
-    c.speciesId in SPECIES &&
+    isCreatureSpeciesId(c.speciesId) &&
     typeof c.care === "number" &&
     typeof c.status === "string" &&
     typeof c.stats === "object" &&

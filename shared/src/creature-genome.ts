@@ -256,22 +256,13 @@ export function founderGenome(baseId: string): CreatureGenome {
 // --- random wild genomes -------------------------------------------------------
 
 /**
- * Seeds `createRng` through a full avalanche of the string. Plain string seeds
- * that differ only in their last character give correlated first draws from
- * `createRng`, which would make sibling eggs and neighbouring spawns look alike.
+ * The RNG for genomes and eggs. ADR-0033 added its own avalanche here because
+ * `createRng`'s old FNV-1a seed hash was weak for seeds differing only in their
+ * last character; ADR-0038 fixed that in `createRng` itself, so this is now an
+ * alias kept for callers and readability.
  */
 export function creatureRng(seed: string): Rng {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < seed.length; i++) {
-    h ^= seed.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  h ^= h >>> 16;
-  h = Math.imul(h, 0x85ebca6b);
-  h ^= h >>> 13;
-  h = Math.imul(h, 0xc2b2ae35);
-  h ^= h >>> 16;
-  return createRng(h >>> 0);
+  return createRng(seed);
 }
 
 function pick<T>(rng: Rng, items: readonly T[]): T {
@@ -321,6 +312,14 @@ export type RandomGenomeOptions = {
   biome?: BiomeId;
   /** Chance of one mutation; defaults to MUTATION_RATE. */
   mutationRate?: number;
+  /** Chance of a shiny; defaults to SHINY_RATE. */
+  shinyRate?: number;
+  /**
+   * Weight of each candidate body (bases of the biome). Defaults to 1, or 0.15
+   * for the two rare bases. Wild spawns (ADR-0038) shift it by rarity and by
+   * the World Pulse's species multipliers.
+   */
+  bodyWeight?: (base: CreatureBase) => number;
 };
 
 /** A wild creature, deterministic for `seed`. */
@@ -334,7 +333,9 @@ export function randomGenome(
   // Wild creatures grow on a body native to their biome; rare bodies are rarer.
   const body = weightedPick(
     rng,
-    bases.filter((b) => b.biome === biome).map((b) => [b, b.rare ? 0.15 : 1] as const),
+    bases
+      .filter((b) => b.biome === biome)
+      .map((b) => [b, options.bodyWeight ? options.bodyWeight(b) : b.rare ? 0.15 : 1] as const),
   );
   const genome = founderGenome(body.id);
   for (const slot of GENOME_SLOTS) {
@@ -383,7 +384,7 @@ export function randomGenome(
   if (rng.nextFloat() < (options.mutationRate ?? MUTATION_RATE)) {
     mutate(genome, rng);
   }
-  if (rng.nextFloat() < SHINY_RATE) {
+  if (rng.nextFloat() < (options.shinyRate ?? SHINY_RATE)) {
     makeShiny(genome, rng);
   }
   return genome;

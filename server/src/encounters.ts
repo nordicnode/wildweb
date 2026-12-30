@@ -3,11 +3,12 @@ import {
   catchSeed,
   claimableSlot,
   ENCOUNTER,
+  isCreatureSpeciesId,
   rollCatch,
   rollCaughtStats,
   rollWorldSpawn,
-  SPECIES,
   slotStartMs,
+  validateGenome,
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
@@ -80,6 +81,19 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     if (!spawn) {
       return errorResponse(c, 404, "no_spawn", "No creature here right now");
     }
+    // The genome is the Worker's own computation (ADR-0038), never the client's.
+    // It is checked with the shared validator before it can be stored.
+    const problems = validateGenome(spawn.genome);
+    if (problems.length > 0 || spawn.genome.body !== spawn.speciesId) {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          event: "invalid_wild_genome",
+          problems: problems.join("; "),
+        }),
+      );
+      return errorResponse(c, 500, "internal_error", "That creature could not be created");
+    }
 
     const seed = catchSeed(ctx.resolveGameSeed(c.env), userId, den.key, slot);
     const result = await repository.attemptCatch({
@@ -88,6 +102,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
       slotStart: slotStartMs(slot),
       speciesId: spawn.speciesId,
       rarity: spawn.rarity,
+      genome: spawn.genome,
       caught: rollCatch(seed, spawn.rarity),
       stats: rollCaughtStats(seed, spawn.speciesId),
       cost: ENCOUNTER.catchCost,
@@ -112,6 +127,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
           outcome: result.outcome,
           speciesId: spawn.speciesId,
           rarity: spawn.rarity,
+          genome: spawn.genome,
           slot,
           creature: result.creature,
           energy: result.energy,
@@ -127,7 +143,8 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
     const rows = await repository.listDex(userId);
-    const known = rows.filter((row) => Object.hasOwn(SPECIES, row.speciesId));
+    // Founders and every base species (ADR-0038); ids this build does not know are ignored.
+    const known = rows.filter((row) => isCreatureSpeciesId(row.speciesId));
     const byId = new Map(known.map((row) => [row.speciesId, row]));
     const entries = buildDex(
       known.filter((row) => row.timesSeen > 0).map((row) => row.speciesId),

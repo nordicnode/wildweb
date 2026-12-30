@@ -150,3 +150,34 @@ describe("simulateBattle", () => {
     });
   });
 });
+
+describe("battle v1 with base species (ADR-0038)", () => {
+  const bat = (id: string): Combatant => ({
+    creatureId: id,
+    speciesId: "echo-bat",
+    stats: { vigor: 4, bite: 4, guard: 3, wits: 7 },
+  });
+
+  it("gives a non-founder species home advantage in its own biome only", () => {
+    const input = (denBiome: BattleInput["denBiome"]) => ({
+      denBiome,
+      attackers: [bat("a")],
+      // An equal-stat highlands bird: neither side is at home in the swamp.
+      defenders: [{ ...bat("d"), speciesId: "crag-eagle" }],
+    });
+    // Echo Bat is a caverns species: it wins more often at home than in the swamp.
+    const home = winRate((seed) => ({ ...input("caverns"), seed }), "attacker");
+    const away = winRate((seed) => ({ ...input("swamp"), seed }), "attacker");
+    expect(home).toBeGreaterThan(away);
+  });
+
+  it("pins a v1 founder battle: the legacy RNG keeps stored battles replayable", () => {
+    const result = simulateBattle({ ...EVEN, seed: "0123456789abcdef0123456789abcdef" });
+    expect({ winner: result.winner, rounds: result.rounds, hits: result.hits.length }).toEqual(
+      PINNED_V1,
+    );
+  });
+});
+
+// Computed with the pre-ADR-0038 code; battle v1 must keep producing it.
+const PINNED_V1 = { winner: "defender", rounds: 8, hits: 28 };

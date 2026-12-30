@@ -1,10 +1,11 @@
 import {
   type BattleSide,
   type BiomeId,
+  type CreatureSpeciesId,
   type CreatureStatus,
   HOUR_MS,
+  isCreatureGenome,
   parsePulse,
-  type SpeciesId,
   type StatBlock,
   type StoredBattleInput,
   TRIBE_IDS,
@@ -52,7 +53,7 @@ interface DbProfile {
 interface DbCreature {
   id: string;
   owner_id: string;
-  species_id: SpeciesId;
+  species_id: CreatureSpeciesId;
   stats: StatBlock;
   care: number;
   care_day: string | null;
@@ -61,6 +62,7 @@ interface DbCreature {
   created_at: string;
   ko_tends?: number;
   last_tended_at?: string | null;
+  genome?: unknown;
 }
 
 interface DbTribeCount {
@@ -94,7 +96,7 @@ interface DbBattle {
 
 interface DbChallengeCreature {
   creature_id: string;
-  species_id: SpeciesId;
+  species_id: CreatureSpeciesId;
   stats: StatBlock;
   player_id?: string;
   posted_at?: string;
@@ -167,7 +169,7 @@ interface DbDenGuard {
   creature_id: string;
   player_id: string;
   den_domain?: string;
-  species_id: SpeciesId;
+  species_id: CreatureSpeciesId;
   guard_stat: number | string;
   posted_at: string;
 }
@@ -226,6 +228,11 @@ function mapCreature(row: DbCreature): CreatureRecord {
     status: row.status,
     koUntil: row.ko_until,
     createdAt: row.created_at,
+    // Only a genome that passes the shared validator is served; anything else
+    // (impossible behind the 0012 check plus the Worker's validation) reads as founder.
+    ...(row.genome !== undefined
+      ? { genome: row.genome !== null && isCreatureGenome(row.genome) ? row.genome : null }
+      : {}),
     ...(row.ko_tends !== undefined ? { koTends: Number(row.ko_tends) } : {}),
     ...(row.last_tended_at !== undefined ? { lastTendedAt: row.last_tended_at } : {}),
   };
@@ -337,7 +344,7 @@ export function createSupabaseRepository(
         outcome: string;
         den?: DbDen;
         guards?: DbDenGuard[];
-        egg?: { species_id: SpeciesId } | null;
+        egg?: { species_id: CreatureSpeciesId } | null;
         energy?: number;
         energy_updated_at?: string;
       }>("scout_den", {
@@ -579,6 +586,7 @@ export function createSupabaseRepository(
         p_now: iso(input.now),
         p_daily_cap: input.dailyCap,
         p_roster_cap: input.rosterCap,
+        p_genome: input.genome,
       });
       switch (result.outcome) {
         case "caught":
@@ -615,7 +623,7 @@ export function createSupabaseRepository(
     async listDex(userId): Promise<DexRecord[]> {
       const rows = await rpc<
         Array<{
-          species_id: SpeciesId;
+          species_id: CreatureSpeciesId;
           times_seen: number;
           times_caught: number;
           first_seen_at: string | null;

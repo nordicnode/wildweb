@@ -134,6 +134,12 @@ button:disabled {
   margin: 0 0 4px;
 }
 
+.species-line {
+  font-size: 0.8rem;
+  margin: 0 0 2px;
+  opacity: 0.8;
+}
+
 .rarity-uncommon {
   color: #2f8fd8;
 }

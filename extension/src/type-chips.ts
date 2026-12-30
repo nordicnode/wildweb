@@ -1,9 +1,11 @@
 import {
   type AnyTypeId,
+  baseTypes,
+  type CreatureSpeciesId,
   genomeTypes,
   isCreatureGenome,
+  isFounderSpecies,
   SPECIES,
-  type SpeciesId,
   typeDisplay,
 } from "@wildweb/shared";
 import { pixelArt, TYPE_ART } from "./art";
@@ -58,13 +60,17 @@ export function typeChipViews(types: readonly AnyTypeId[]): TypeChipView[] {
   });
 }
 
-export function speciesTypeChips(speciesId: SpeciesId): TypeChipView[] {
-  return typeChipViews(SPECIES[speciesId].types);
+/** A founder's own types; any other base species its base's types (ADR-0038); unknown ids none. */
+export function speciesTypeChips(speciesId: CreatureSpeciesId): TypeChipView[] {
+  if (isFounderSpecies(speciesId)) {
+    return typeChipViews(SPECIES[speciesId].types);
+  }
+  return typeChipViews(baseTypes(speciesId) ?? []);
 }
 
 /** A generated creature shows its body base's types; a founder its species' types. */
 export function creatureTypeChips(creature: {
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   genome?: unknown;
 }): TypeChipView[] {
   if (

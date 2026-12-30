@@ -3,8 +3,8 @@ import type {
   BattleSide,
   BiomeId,
   CreatureGenome,
+  CreatureSpeciesId,
   CreatureStatus,
-  SpeciesId,
   StatBlock,
   TribeId,
   WorldPulse,
@@ -26,7 +26,7 @@ export interface Profile {
 export interface Creature {
   id: string;
   ownerId: string;
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   stats: StatBlock;
   care: number;
   careDay: string | null;
@@ -64,7 +64,7 @@ export interface MeResponse {
 export interface DenGuard {
   creatureId: string;
   playerId: string;
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   postedAt: string;
 }
 
@@ -75,7 +75,7 @@ export interface ScoutResult {
   ownerTribe: TribeId | null;
   strength: number;
   guards: DenGuard[];
-  egg: { speciesId: SpeciesId } | null;
+  egg: { speciesId: CreatureSpeciesId } | null;
   energy: number;
   energyUpdatedAt: string;
 }
@@ -126,9 +126,11 @@ export type CatchRarity = "common" | "uncommon" | "rare";
 
 export interface CatchResult {
   outcome: "caught" | "escaped";
-  speciesId: SpeciesId;
+  speciesId: CreatureSpeciesId;
   rarity: CatchRarity;
   slot: number;
+  /** The genome the server recomputed for the spawn (ADR-0038); absent from older servers. */
+  genome?: CreatureGenome;
   creature: Creature | null;
   energy: number;
   energyUpdatedAt: string;
@@ -136,7 +138,7 @@ export interface CatchResult {
 
 export interface DexResponse {
   species: Array<{
-    speciesId: SpeciesId;
+    speciesId: CreatureSpeciesId;
     seen: boolean;
     caught: boolean;
     timesSeen: number;

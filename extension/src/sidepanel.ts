@@ -8,7 +8,7 @@ import {
   encounterSlot,
   formatKoRemaining,
   type SiteInfo,
-  SPECIES,
+  speciesName,
   TEND,
   TRIBE_IDS,
   TRIBES,
@@ -25,7 +25,7 @@ import {
   type Nudge,
   type ScoutResult,
 } from "./api";
-import { BIOME_ART, CREATURE_ART, pixelArt, TRIBE_ART } from "./art";
+import { BIOME_ART, pixelArt, TRIBE_ART } from "./art";
 import { AuthError, chromeLaunchWebAuthFlow, createAuthManager, type OAuthProvider } from "./auth";
 import {
   availabilityOf,
@@ -451,7 +451,7 @@ function scoutSite(): void {
     state.scout = result;
     applyEnergy(result.energy, result.energyUpdatedAt);
     if (result.egg) {
-      state.notice = `You found a ${SPECIES[result.egg.speciesId].name} egg!`;
+      state.notice = `You found a ${speciesName(result.egg.speciesId)} egg!`;
     }
   });
 }
@@ -999,8 +999,12 @@ function renderEncounter(energy: number): HTMLElement | null {
     className: "encounter-card",
     data: { encounter: view.speciesId, rarity: view.rarity, anim: state.catchAnim ?? "idle" },
   });
-  card.append(pixelArt(view.art, "creature", 2));
+  card.append(creatureArt(view.look, 2));
   card.append(el("h2", { text: view.title }));
+  card.append(el("p", { text: view.speciesLine, className: "species-line" }));
+  if (view.types.length > 0) {
+    card.append(renderTypeChips(view.types));
+  }
   card.append(
     el("p", {
       text: `${view.rarityLabel} · ${view.oddsHint}`,
@@ -1047,7 +1051,7 @@ function renderDex(): HTMLElement {
       className: `dex-${row.state}`,
       data: { dexEntry: row.speciesId, state: row.state },
     });
-    const sprite = pixelArt(row.art, "creature");
+    const sprite = creatureArt(row.look, 1);
     if (row.silhouette) {
       sprite.classList.add("silhouette");
     }
@@ -1225,7 +1229,7 @@ function renderBattle(root: HTMLElement): void {
         className: hp <= 0 ? "fighter is-ko" : "fighter",
         data: { fighter: fighter.id },
       });
-      cell.append(pixelArt(CREATURE_ART[fighter.speciesId], "creature"));
+      cell.append(creatureArt({ speciesId: fighter.speciesId }, 1));
       const bar = el("div", { className: "hp-bar" });
       const fill = el("div", { className: "hp-fill" });
       fill.style.width = `${hpPercent(hp, fighter.maxHp)}%`;

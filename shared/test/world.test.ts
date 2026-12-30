@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import worldJson from "../../data/world.json";
 import { BIOMES } from "../src/constants";
+import { getBase } from "../src/creature-parts";
+import { DEX_SPECIES_IDS } from "../src/creature-species";
 import { ENCOUNTER, RARITY_TIERS, rollSpawn, SPAWN_TABLES, spawnSeed } from "../src/encounter";
-import { SPECIES, SPECIES_IDS } from "../src/species";
+import { SPECIES } from "../src/species";
 import type { BiomeId } from "../src/types";
 import {
   CLOCK_OFFSETS,
@@ -156,7 +158,7 @@ describe("world.json", () => {
         expect(value).toBeLessThanOrEqual(5);
       }
       for (const [species, value] of Object.entries(mods.species ?? {})) {
-        expect(SPECIES_IDS).toContain(species);
+        expect(DEX_SPECIES_IDS).toContain(species);
         expect(value).toBeGreaterThanOrEqual(0.25);
         expect(value).toBeLessThanOrEqual(5);
       }
@@ -173,7 +175,7 @@ describe("world.json", () => {
         if (!w.battle) continue;
         expect(["vigor", "bite", "guard", "wits"]).toContain(w.battle.stat);
         expect(Math.abs(w.battle.pct)).toBeLessThanOrEqual(10);
-        expect(["all", "natives", "attackers", "defenders", ...SPECIES_IDS]).toContain(
+        expect(["all", "natives", "attackers", "defenders", ...DEX_SPECIES_IDS]).toContain(
           w.battle.who,
         );
       }
@@ -238,10 +240,10 @@ describe("weather", () => {
 });
 
 describe("world spawns", () => {
-  it("mixes the pulse seed into the spawn seed (v2) and keeps v1 without it", () => {
+  it("mixes the pulse seed into the spawn seed (v3) and keeps v1 without it", () => {
     expect(spawnSeed(PLAYER, "github.com", HOUR)).toBe(`spawn:v1:${PLAYER}:github.com:${HOUR}`);
     expect(spawnSeed(PLAYER, "github.com", HOUR, hex(1))).toBe(
-      `spawn:v2:${hex(1)}:${PLAYER}:github.com:${HOUR}`,
+      `spawn:v3:${hex(1)}:${PLAYER}:github.com:${HOUR}`,
     );
   });
 
@@ -264,9 +266,11 @@ describe("world spawns", () => {
     expect(differ).toBeGreaterThan(100);
   });
 
-  it("keeps spawned species inside the biome's tables", () => {
+  it("grows live spawns on bodies from the biomes of the biome's tables", () => {
     for (const biome of BIOME_IDS) {
-      const allowed = new Set(RARITY_TIERS.flatMap((t) => SPAWN_TABLES[biome][t]));
+      const allowed = new Set(
+        RARITY_TIERS.flatMap((t) => SPAWN_TABLES[biome][t]).map((id) => SPECIES[id].nativeBiome),
+      );
       for (let i = 0; i < 400; i++) {
         const s = rollWorldSpawn({
           playerId: PLAYER,
@@ -274,7 +278,10 @@ describe("world spawns", () => {
           biome,
           pulse: pulse(HOUR + i),
         });
-        if (s) expect(allowed.has(s.speciesId), `${biome} ${s.speciesId}`).toBe(true);
+        if (s) {
+          expect(s.speciesId).toBe(s.genome.body);
+          expect(allowed.has(getBase(s.speciesId).biome), `${biome} ${s.speciesId}`).toBe(true);
+        }
       }
     }
   });

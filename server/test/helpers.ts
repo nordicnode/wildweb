@@ -1,9 +1,9 @@
 import {
+  type CreatureSpeciesId,
   denStrengthAt,
   isGuardExpired,
   MAX_POSTED_CREATURES,
   SCOUT_EGG,
-  type SpeciesId,
   type StatBlock,
   spendEnergy,
   TRIBE_IDS,
@@ -58,7 +58,7 @@ export class MemoryGameRepository implements GameRepository {
     playerId: string;
     denKey: string;
     slotStart: number;
-    speciesId: SpeciesId;
+    speciesId: CreatureSpeciesId;
     rarity: string;
     caught: boolean;
     attemptedAt: number;
@@ -312,7 +312,7 @@ export class MemoryGameRepository implements GameRepository {
       this.dens.set(input.domain, den);
     }
 
-    let egg: { speciesId: SpeciesId } | null = null;
+    let egg: { speciesId: CreatureSpeciesId } | null = null;
     if (input.eggSpeciesId) {
       const dayStart = Math.floor(input.now / 86_400_000) * 86_400_000;
       const foundToday = this.eggs.filter(
@@ -480,7 +480,7 @@ export class MemoryGameRepository implements GameRepository {
     };
   }
 
-  /** Mirrors 0006 attempt_catch: same checks, same order, same outcomes. */
+  /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */
   async attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult> {
     const profile = this.profiles.get(input.userId);
     if (!profile) {
@@ -516,6 +516,10 @@ export class MemoryGameRepository implements GameRepository {
     }
     let creature: CreatureRecord | null = null;
     if (input.caught) {
+      // Mirrors the 0012 creatures_genome_shape check.
+      if (input.genome && input.genome.body !== input.speciesId) {
+        throw new Error("creatures_genome_shape");
+      }
       creature = {
         id: crypto.randomUUID(),
         ownerId: input.userId,
@@ -526,6 +530,7 @@ export class MemoryGameRepository implements GameRepository {
         status: "home",
         koUntil: null,
         createdAt: new Date(input.now).toISOString(),
+        genome: input.genome ? structuredClone(input.genome) : null,
       };
       this.creatures.push(creature);
     }
@@ -561,10 +566,10 @@ export class MemoryGameRepository implements GameRepository {
   }
 
   async listDex(userId: string): Promise<DexRecord[]> {
-    const species = new Set<SpeciesId>();
+    const species = new Set<CreatureSpeciesId>();
     for (const key of this.dex.keys()) {
       if (key.startsWith(`${userId}:`)) {
-        species.add(key.slice(userId.length + 1) as SpeciesId);
+        species.add(key.slice(userId.length + 1) as CreatureSpeciesId);
       }
     }
     const owned = this.creatures.filter((c) => c.ownerId === userId);

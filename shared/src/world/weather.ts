@@ -1,8 +1,8 @@
 import worldJson from "../../../data/world.json";
+import { type CreatureSpeciesId, speciesBiome } from "../creature-species";
 import type { RarityTier, SpawnModifiers } from "../encounter";
 import { createRng } from "../rng";
-import { SPECIES } from "../species";
-import type { BiomeId, SpeciesId, StatKey } from "../types";
+import type { BiomeId, StatKey } from "../types";
 import type { PhaseId } from "./clock";
 import { phaseAtHour } from "./clock";
 import type { WorldPulse } from "./pulse";
@@ -51,7 +51,7 @@ export type WeatherIcon = (typeof WEATHER_ICONS)[number];
 export interface WeatherBattleHook {
   stat: StatKey;
   pct: number;
-  who: "all" | "natives" | "attackers" | "defenders" | SpeciesId;
+  who: "all" | "natives" | "attackers" | "defenders" | CreatureSpeciesId;
 }
 
 export interface WeatherDef {
@@ -108,7 +108,7 @@ function toSpawn(spawn: RawSpawn | undefined): SpawnModifiers {
     out.tiers = spawn.tiers as Partial<Record<RarityTier, number>>;
   }
   if (spawn?.species) {
-    out.species = spawn.species as Partial<Record<SpeciesId, number>>;
+    out.species = spawn.species as Partial<Record<CreatureSpeciesId, number>>;
   }
   return out;
 }
@@ -206,7 +206,7 @@ function mergeModifiers(...all: SpawnModifiers[]): SpawnModifiers {
     }
     for (const [species, value] of Object.entries(mods.species ?? {})) {
       out.species ??= {};
-      const key = species as SpeciesId;
+      const key = species as CreatureSpeciesId;
       out.species[key] = (out.species[key] ?? 1) * (value ?? 1);
     }
   }
@@ -229,7 +229,7 @@ export function worldSpawnModifiers(pulse: WorldPulse, biome: BiomeId): SpawnMod
  */
 export function weatherBattleModifier(
   weather: WeatherDef,
-  combatant: { speciesId: SpeciesId; side: "attacker" | "defender" },
+  combatant: { speciesId: CreatureSpeciesId; side: "attacker" | "defender" },
   biome: BiomeId,
 ): { stat: StatKey; pct: number } | null {
   const hook = weather.battle;
@@ -238,7 +238,7 @@ export function weatherBattleModifier(
   }
   const applies =
     hook.who === "all" ||
-    (hook.who === "natives" && SPECIES[combatant.speciesId].nativeBiome === biome) ||
+    (hook.who === "natives" && speciesBiome(combatant.speciesId) === biome) ||
     (hook.who === "attackers" && combatant.side === "attacker") ||
     (hook.who === "defenders" && combatant.side === "defender") ||
     hook.who === combatant.speciesId;

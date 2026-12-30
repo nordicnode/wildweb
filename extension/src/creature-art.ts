@@ -1,13 +1,16 @@
 import {
   CREATURE_PARTS,
   type CreatureGenome,
+  type CreatureSpeciesId,
   composeCreature,
   creatureName,
+  founderGenome,
   genomeKey,
   isCreatureGenome,
+  isCreatureSpeciesId,
+  isFounderSpecies,
   type RgbaImage,
-  SPECIES,
-  type SpeciesId,
+  speciesName,
 } from "@wildweb/shared";
 import { ART_SIZES, CREATURE_ART, CREATURE_PARTS_ART, pixelArt } from "./art";
 
@@ -115,28 +118,56 @@ export function genomeArt(genome: CreatureGenome, scale = 1): HTMLCanvasElement 
   return canvas;
 }
 
-export type CreatureLook = { speciesId: SpeciesId; genome?: unknown };
+export type CreatureLook = { speciesId: CreatureSpeciesId; genome?: unknown };
 
-/** The genome sprite when the creature carries a valid genome, else the founder art. */
-export function creatureArt(creature: CreatureLook, scale = 1): HTMLElement {
-  if (
-    creature.genome !== undefined &&
+function validGenome(creature: CreatureLook): CreatureGenome | null {
+  return creature.genome !== undefined &&
     creature.genome !== null &&
     isCreatureGenome(creature.genome)
-  ) {
-    return genomeArt(creature.genome, scale);
+    ? creature.genome
+    : null;
+}
+
+export type ArtSource =
+  { kind: "genome"; genome: CreatureGenome } | { kind: "founder"; src: string } | { kind: "none" };
+
+/**
+ * How a creature is drawn (ADR-0038): its own genome when it carries a valid
+ * one; otherwise a founder species' hand-made sprite; otherwise a base
+ * species' founder genome (all parts from that base, natural colours), so any
+ * of the 50 species can be drawn (dex silhouettes, older payloads). An id this
+ * build does not know draws nothing.
+ */
+export function creatureArtSource(creature: CreatureLook): ArtSource {
+  const genome = validGenome(creature);
+  if (genome) {
+    return { kind: "genome", genome };
   }
-  return pixelArt(CREATURE_ART[creature.speciesId], "creature", scale);
+  if (isFounderSpecies(creature.speciesId)) {
+    return { kind: "founder", src: CREATURE_ART[creature.speciesId] };
+  }
+  if (isCreatureSpeciesId(creature.speciesId)) {
+    return { kind: "genome", genome: founderGenome(creature.speciesId) };
+  }
+  return { kind: "none" };
+}
+
+export function creatureArt(creature: CreatureLook, scale = 1): HTMLElement {
+  const source = creatureArtSource(creature);
+  if (source.kind === "genome") {
+    return genomeArt(source.genome, scale);
+  }
+  if (source.kind === "founder") {
+    return pixelArt(source.src, "creature", scale);
+  }
+  const blank = document.createElement("span");
+  blank.className = "pixel-art art-creature";
+  blank.setAttribute("aria-hidden", "true");
+  return blank;
 }
 
 /** The genome's name when it has one, else the species name. */
 export function creatureDisplayName(creature: CreatureLook): string {
-  if (
-    creature.genome !== undefined &&
-    creature.genome !== null &&
-    isCreatureGenome(creature.genome)
-  ) {
-    return creatureName(creature.genome);
-  }
-  return SPECIES[creature.speciesId].name;
+  const genome = validGenome(creature);
+  return genome ? creatureName(genome) : speciesName(creature.speciesId);
 }

@@ -1,3 +1,4 @@
+import { founderGenome } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createSupabaseRepository } from "../src/supabase-repository";
 
@@ -24,6 +25,7 @@ const INPUT = {
   slotStart: Date.UTC(2027, 0, 1, 12),
   speciesId: "glowmoth" as const,
   rarity: "uncommon" as const,
+  genome: null,
   caught: true,
   stats: { vigor: 4, bite: 4, guard: 5, wits: 5 },
   cost: 1,
@@ -66,12 +68,42 @@ describe("Supabase repository: encounters", () => {
       p_now: "2027-01-01T12:10:00.000Z",
       p_daily_cap: 30,
       p_roster_cap: 200,
+      p_genome: null,
     });
     expect(result).toMatchObject({
       outcome: "caught",
       energy: 11,
       creature: { id: "c-1", ownerId: "user-1", speciesId: "glowmoth", status: "home" },
     });
+  });
+
+  it("passes the Worker's genome to attempt_catch and serves only valid stored genomes", async () => {
+    const genome = founderGenome("echo-bat");
+    const row = (g: unknown) => ({
+      outcome: "caught",
+      creature: {
+        id: "c-2",
+        owner_id: "user-1",
+        species_id: "echo-bat",
+        stats: INPUT.stats,
+        care: 0,
+        care_day: null,
+        status: "home",
+        ko_until: null,
+        created_at: "t",
+        genome: g,
+      },
+      energy: 11,
+      energy_updated_at: "t",
+    });
+    const { requests, repo } = fakeSupabase([row(genome), row({ v: 1, body: "echo-bat" })]);
+    const input = { ...INPUT, speciesId: "echo-bat", genome };
+    const ok = await repo.attemptCatch(input);
+    expect(requests[0]?.body.p_genome).toEqual(genome);
+    expect(ok).toMatchObject({ creature: { speciesId: "echo-bat", genome } });
+    // A malformed stored genome never reaches a client: the creature reads as a founder.
+    const bad = await repo.attemptCatch(input);
+    expect(bad).toMatchObject({ creature: { speciesId: "echo-bat", genome: null } });
   });
 
   it("maps escape and refusal outcomes", async () => {

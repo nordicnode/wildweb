@@ -4,7 +4,7 @@ import {
   energyAt,
   formatKoRemaining,
   koStateAt,
-  SPECIES,
+  speciesName,
   type TendState,
   tendStateAt,
 } from "@wildweb/shared";
@@ -67,13 +67,13 @@ export interface RestingCreature {
 /** How the panel names a creature (procedural genomes have their own names). */
 export type NameOf = (creature: Creature) => string;
 
-const speciesName: NameOf = (creature) => SPECIES[creature.speciesId]?.name ?? "Creature";
+const speciesNameOf: NameOf = (creature) => speciesName(creature.speciesId);
 
 /** KO'd creatures, soonest to recover first, with their tend state. */
 export function restingCreatures(
   creatures: readonly Creature[],
   now: number,
-  nameOf: NameOf = speciesName,
+  nameOf: NameOf = speciesNameOf,
 ): RestingCreature[] {
   const rows: RestingCreature[] = [];
   for (const creature of creatures) {
@@ -115,7 +115,7 @@ export const WHILE_THEY_REST: readonly { id: string; text: string }[] = [
 export function koWatchFrom(
   creatures: readonly Creature[],
   now: number,
-  nameOf: NameOf = speciesName,
+  nameOf: NameOf = speciesNameOf,
 ): KoWatchEntry[] {
   return restingCreatures(creatures, now, nameOf).map((r) => ({
     id: r.id,
@@ -132,7 +132,7 @@ export function knockedOutGuards(
   previouslyPosted: readonly string[],
   creatures: readonly Creature[],
   now: number,
-  nameOf: NameOf = speciesName,
+  nameOf: NameOf = speciesNameOf,
 ): string[] {
   const before = new Set(previouslyPosted);
   return creatures

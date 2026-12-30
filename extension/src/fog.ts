@@ -15,7 +15,7 @@ import type { KeyValueStore } from "./session";
 // URL, time or visit list is stored, and nothing is ever sent to the server.
 
 export const FOG_KEY = "wildweb.fog";
-export const FOG_VERSION = 1;
+export const FOG_VERSION = 2;
 /** One fog cell covers FOG_CELL_TILES x FOG_CELL_TILES map tiles. */
 export const FOG_CELL_TILES = 4;
 export const FOG_COLS = Math.ceil(WORLD_WIDTH / FOG_CELL_TILES);

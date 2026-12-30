@@ -303,7 +303,7 @@ const PLACEMENT_TRIES = 96;
  */
 export function placeDen(denKey: string, biome: BiomeId, seed: string = WORLD_SEED): MapPoint {
   const continent = CONTINENTS[biome];
-  const rng = createRng(`den:v1:${seed}:${biome}:${denKey}`);
+  const rng = createRng(`den:v2:${seed}:${biome}:${denKey}`);
   const spanX = continent.rx * (1 + COAST_WARP);
   const spanY = continent.ry * (1 + COAST_WARP);
   for (let i = 0; i < PLACEMENT_TRIES; i++) {
