@@ -1,8 +1,13 @@
-import { GAME_VERSION } from "@wildweb/shared";
-import { Hono } from "hono";
+import { createApp } from "./app";
+import type { ServerEnv } from "./config";
+import { createJsonLogger } from "./logging";
+import { runScheduled } from "./scheduled";
 
-const app = new Hono();
+const app = createApp();
 
-app.get("/health", (c) => c.json({ ok: true, version: GAME_VERSION }));
-
-export default app;
+export default {
+  fetch: app.fetch,
+  scheduled: (controller: ScheduledController, _env: ServerEnv, _ctx: ExecutionContext) => {
+    runScheduled(controller, createJsonLogger());
+  },
+};
