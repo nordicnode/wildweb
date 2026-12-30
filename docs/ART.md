@@ -16,13 +16,15 @@ Vite). Nothing is fetched at runtime (ADR-0008, ADR-0029).
 | Tribe    | `art/tribes/<tribeId>.png`            | 32 × 32     | ≤ 16 colours        | transparent |
 | Biome    | `art/biomes/<biomeId>.png`            | 192 × 64    | ≤ 32 colours        | opaque 3:1  |
 | World icon | `art/world/<phase-id or icon>.png`  | 16 × 16     | small fixed palette | transparent |
+| Type     | `art/types/<typeId>.png`              | 16 × 16     | ≤ 8 colours         | transparent |
 
-Ids are exactly the ids in `shared/` (`SPECIES_IDS`, `BIOMES`, `TRIBE_IDS`).
+Ids are exactly the ids in `shared/` (`SPECIES_IDS`, `BIOMES`, `TRIBE_IDS`, and for types
+`TYPE_IDS` plus `plain` and `blight`, ADR-0035).
 `extension/src/art.ts` is the typed manifest (`CREATURE_ART`, `BIOME_ART`,
-`TRIBE_ART`, `ART_SIZES`, `pixelArt()`); because each map is a
+`TRIBE_ART`, `TYPE_ART`, `ART_SIZES`, `pixelArt()`); because each map is a
 `Record<Id, string>`, adding an id to `shared/` without art fails `pnpm typecheck`,
 and `extension/test/art.test.ts` fails if a file is missing, the wrong size, not a
-PNG, unreferenced, or if `art/` grows past **600 KB** (it is about 87 KB today).
+PNG, unreferenced, or if `art/` grows past **600 KB** (it is about 92 KB today).
 
 ### Palette anchors
 
@@ -61,7 +63,7 @@ set stays coherent:
      large shapes* for anything shown at 32 px.
    - Prompts used for v1 are listed below.
 2. **Name the sources** `creature-<speciesId>.png`, `biome-<biomeId>.png`,
-   `tribe-<tribeId>.png` in one folder (sources are not committed; they are large).
+   `tribe-<tribeId>.png`, `type-<typeId>.png` in one folder (sources are not committed; they are large).
 3. **Run the pipeline** (ImageMagick 7):
 
    ```sh
@@ -95,6 +97,17 @@ set stays coherent:
 - Tribe: "Simple bold 16-bit pixel art tribe emblem: a heraldic shield in *<colour>*
   with a *<motif>* (Mossborn sprouting leaf pair, Emberclaw flame with three claw
   marks, Tidewalkers curling wave), bold dark outline … no letters, no text."
+
+- Type icon (16 px, ADR-0035): "A single game type icon: *<symbol>*, very simple bold large
+  shape, readable at 16x16 pixels. Cosy 16-bit pixel art, chunky clean pixels, bold dark
+  navy outline, limited palette (3-4 colours) … on a solid flat pure chroma green #00FF00
+  background. No text …". Symbols: Mire dripping mud blob with a toxic bubble; Storm
+  yellow lightning bolt; Gilt gold coin with a star; Ember orange flame; Crystal cyan gem
+  shard; Circuit grey microchip with a violet core; Tide blue droplet; Mind pink third eye;
+  Verdant green leaf (magenta background, corner flood-fill keyed); Feral three claw
+  marks; Gale pale feather; Frost six-armed snowflake; Plain beige token; Blight jagged
+  purple-black blot. Chips sit on the type's colour, so the icons are shown at 1× next to
+  the type name.
 
 ## World icons (phases and weather)
 

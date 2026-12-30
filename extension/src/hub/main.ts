@@ -15,6 +15,7 @@ import { DEN_SNAPSHOT_KEY, loadDenSnapshot, readStoredSnapshot } from "../dens";
 import { FOG_KEY, readFog } from "../fog";
 import { ROSTER_KEY, readRoster } from "../roster";
 import { createChromeKeyValueStore } from "../session";
+import { creatureTypeChips, renderTypeChips } from "../type-chips";
 import {
   continentSkies,
   currentPulse,
@@ -251,7 +252,12 @@ async function renderRoster(): Promise<void> {
       name.textContent = creatureDisplayName(creature);
       const line = document.createElement("p");
       line.textContent = `Care ${creature.care} · ${creature.status}`;
-      item.append(creatureArt(creature, 2), name, line);
+      item.append(
+        creatureArt(creature, 2),
+        name,
+        renderTypeChips(creatureTypeChips(creature)),
+        line,
+      );
       return item;
     }),
   );

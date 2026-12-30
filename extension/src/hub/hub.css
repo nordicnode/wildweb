@@ -220,3 +220,24 @@ body {
 .roster-card p {
   margin: 2px 0 0;
 }
+
+/* Type chips (ADR-0035): coloured pills with a 16 px icon. */
+.type-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin: 2px 0 4px;
+}
+
+.type-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px 1px 3px;
+  border-radius: 999px;
+  border: 1px solid rgb(26 22 38 / 45%);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 16px;
+}
