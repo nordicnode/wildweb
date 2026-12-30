@@ -21,6 +21,7 @@ import type {
   ScoutDenResult,
   TribeCounts,
 } from "./repository";
+import { supabaseServiceHeaders } from "./supabase-rpc";
 
 interface DbProfile {
   id: string;
@@ -133,11 +134,7 @@ export function createSupabaseRepository(
     throw new Error("Supabase repository requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY");
   }
 
-  const headers = {
-    apikey: serviceKey,
-    Authorization: `Bearer ${serviceKey}`,
-    "Content-Type": "application/json",
-  };
+  const headers = supabaseServiceHeaders(serviceKey);
 
   const selectRows = async <T>(path: string): Promise<T[]> => {
     const response = await fetchImpl(`${baseUrl}/rest/v1/${path}`, { headers });

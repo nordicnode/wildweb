@@ -13,7 +13,7 @@ import {
 } from "@wildweb/shared";
 import { Hono, type MiddlewareHandler } from "hono";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
-import { configuredExtensionId, configuredExtensionOrigin, type ServerEnv } from "./config";
+import { configuredExtensionIds, configuredExtensionOrigins, type ServerEnv } from "./config";
 import { type ResolvedDen, resolveDenKey } from "./domains";
 import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
@@ -193,8 +193,7 @@ export function createApp(deps: AppDeps = {}) {
       return;
     }
     c.header("Vary", "Origin");
-    const allowedOrigin = configuredExtensionOrigin(c.env);
-    if (allowedOrigin && origin === allowedOrigin) {
+    if (configuredExtensionOrigins(c.env).includes(origin)) {
       c.header("Access-Control-Allow-Origin", origin);
       c.header("Access-Control-Allow-Methods", ALLOWED_METHODS);
       c.header("Access-Control-Allow-Headers", ALLOWED_HEADERS);
@@ -251,7 +250,7 @@ export function createApp(deps: AppDeps = {}) {
 
   app.get("/turnstile", (c) => {
     const redirectUri = c.req.query("redirect_uri");
-    if (!isAllowedTurnstileRedirect(redirectUri, configuredExtensionId(c.env))) {
+    if (!isAllowedTurnstileRedirect(redirectUri, configuredExtensionIds(c.env))) {
       return errorResponse(c, 400, "bad_request", "Invalid redirect_uri");
     }
     // The Worker's configured site key always wins; a query value must match it.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createSupabaseRepository } from "../src/supabase-repository";
+import { createSupabaseRpc } from "../src/supabase-rpc";
 import { createTurnstileVerifier } from "../src/turnstile";
 
 describe("Turnstile verifier", () => {
@@ -219,5 +220,56 @@ describe("Supabase repository", () => {
       "decay_dens",
     ]);
     expect(requests[0]?.body).toMatchObject({ p_egg_species_id: "canopy-howler", p_cost: 1 });
+  });
+});
+
+describe("Supabase service headers (ADR-0026)", () => {
+  async function headersSent(serviceKey: string): Promise<Headers> {
+    let sent: Headers | null = null;
+    const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      sent = new Headers(init?.headers);
+      return new Response("[]", { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(
+      { SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: serviceKey },
+      fakeFetch,
+    );
+    await repo.getProfile("user-1");
+    if (!sent) {
+      throw new Error("no request made");
+    }
+    return sent;
+  }
+
+  it("sends a legacy service_role JWT as both apikey and bearer token", async () => {
+    const headers = await headersSent("eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig");
+    expect(headers.get("apikey")).toMatch(/^eyJ/);
+    expect(headers.get("authorization")).toMatch(/^Bearer eyJ/);
+  });
+
+  it("sends a new sb_secret_ key on the apikey header only", async () => {
+    const headers = await headersSent("sb_secret_abc123");
+    expect(headers.get("apikey")).toBe("sb_secret_abc123");
+    expect(headers.get("authorization")).toBeNull();
+  });
+});
+
+describe("Supabase RPC headers (ADR-0026)", () => {
+  it("uses the same apikey-only rule for sb_secret_ keys on RPC calls", async () => {
+    const seen: Headers[] = [];
+    const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      seen.push(new Headers(init?.headers));
+      return new Response("true", { status: 200, headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    for (const key of ["sb_secret_abc123", "eyJhbGciOiJIUzI1NiJ9.e30.sig"]) {
+      const rpc = createSupabaseRpc(
+        { SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: key },
+        fakeFetch,
+      );
+      await rpc("keep_alive", { p_source: "test" });
+    }
+    expect(seen[0]?.get("apikey")).toBe("sb_secret_abc123");
+    expect(seen[0]?.get("authorization")).toBeNull();
+    expect(seen[1]?.get("authorization")).toBe("Bearer eyJhbGciOiJIUzI1NiJ9.e30.sig");
   });
 });

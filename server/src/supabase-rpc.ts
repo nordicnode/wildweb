@@ -12,6 +12,22 @@ export type SupabaseRpc = <T>(
   options?: RpcOptions,
 ) => Promise<T>;
 
+/**
+ * Headers for service-role PostgREST calls. A legacy `service_role` key is a JWT and is also
+ * sent as the bearer token. A new secret key (`sb_secret_...`, the default for new Supabase
+ * projects) is not a JWT and Supabase requires it on the `apikey` header only (ADR-0026).
+ */
+export function supabaseServiceHeaders(serviceKey: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    apikey: serviceKey,
+    "Content-Type": "application/json",
+  };
+  if (!serviceKey.startsWith("sb_")) {
+    headers.Authorization = `Bearer ${serviceKey}`;
+  }
+  return headers;
+}
+
 type RequiredSupabaseEnv = Pick<ServerEnv, "SUPABASE_URL" | "SUPABASE_SERVICE_ROLE_KEY">;
 
 export function hasSupabaseConfig(env: ServerEnv): env is ServerEnv & {
@@ -30,11 +46,7 @@ export function createSupabaseRpc(
   if (!baseUrl || !serviceKey) {
     throw new Error("Supabase RPC requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY");
   }
-  const headers = {
-    apikey: serviceKey,
-    Authorization: `Bearer ${serviceKey}`,
-    "Content-Type": "application/json",
-  };
+  const headers = supabaseServiceHeaders(serviceKey);
 
   return async <T>(name: string, body: Record<string, unknown>, options: RpcOptions = {}) => {
     const init: RequestInit = { method: "POST", headers, body: JSON.stringify(body) };

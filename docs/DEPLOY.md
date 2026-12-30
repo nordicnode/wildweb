@@ -1,0 +1,300 @@
+# Deploying the Wildweb closed alpha ($0)
+
+This guide takes you from nothing to a working closed alpha: a free Supabase project (database and sign-in), a free Cloudflare Worker (the game API), a free Turnstile widget (bot check at signup), and two extension zips: one to upload to Microsoft Edge Add-ons, one for Chrome testers to load unpacked. Plan for about 90 minutes the first time. Nothing here costs money. The distribution plan is in ADR-0026 (docs/DECISIONS.md).
+
+How to read it:
+
+- 🖱️ **You click**: something only you can do in a website (accounts, dashboards, copying keys).
+- ⌨️ **You run**: a command you paste into a terminal at the repo root.
+- 🤖 **Script**: work a repo script does for you (you only run its command).
+
+Keep a scratch text file (not in the repo) open while you work. Every value you copy goes into it under the name shown in **bold**, and later steps tell you where to paste each one.
+
+## Checklist
+
+Tick these off in order. Each links to its step.
+
+- [ ] 0. Tools installed: Node 24, pnpm, repo cloned, `pnpm install` ([step 0](#0-tools))
+- [ ] 1. Supabase project created, all migrations applied, keys copied ([step 1](#1-supabase-project-and-database))
+- [ ] 2. Cloudflare account, `workers.dev` subdomain, wrangler logged in ([step 2](#2-cloudflare-account-and-wrangler))
+- [ ] 3. Turnstile widget created for the Worker's hostname ([step 3](#3-turnstile-widget))
+- [ ] 4. Chrome tester key made with `pnpm extension:key` ([step 4](#4-chrome-tester-key-fixed-extension-id))
+- [ ] 5. GitHub and Google sign-in turned on in Supabase ([step 5](#5-sign-in-providers-github-and-google))
+- [ ] 6. Worker secrets set and Worker deployed ([step 6](#6-deploy-the-worker))
+- [ ] 7. Extension zips built with `pnpm package:extension` ([step 7](#7-build-the-extension-zips))
+- [ ] 8. Edge Add-ons: package uploaded, Edge extension id added everywhere ([step 8](#8-edge-add-ons-id-and-final-wiring))
+- [ ] 9. Smoke test passes ([step 9](#9-smoke-test))
+
+Order matters in one place: **apply the database migrations (step 1) before deploying the Worker (step 6)**. The Worker's rate limiter and daily keep-alive call Postgres functions from migration `0004_rate_limit.sql`, so without them every signed-in action fails.
+
+## What goes where (reference)
+
+| Value | Where it comes from | Goes into |
+|---|---|---|
+| **SUPABASE_URL** (`https://<ref>.supabase.co`) | Supabase, step 1 | Worker secret `SUPABASE_URL` and `.env.production` as `VITE_SUPABASE_URL` |
+| **SUPABASE_PUBLIC_KEY** (`sb_publishable_...` or legacy `anon`) | Supabase, step 1 | `.env.production` as `VITE_SUPABASE_ANON_KEY` only |
+| **SUPABASE_SECRET_KEY** (`sb_secret_...` or legacy `service_role`) | Supabase, step 1 | Worker secret `SUPABASE_SERVICE_ROLE_KEY` only. **Never** in `.env.production` or the extension |
+| **SUPABASE_JWT_SECRET** | Supabase, step 1 (only if needed) | Worker secret `SUPABASE_JWT_SECRET` |
+| **WORKER_URL** (`https://wildweb-server.<subdomain>.workers.dev`) | Cloudflare, step 2 | `.env.production` as `VITE_API_URL`, Turnstile hostname, Supabase Site URL |
+| **TURNSTILE_SITE_KEY** | Cloudflare Turnstile, step 3 | Worker secret `TURNSTILE_SITE_KEY` and `.env.production` as `VITE_TURNSTILE_SITE_KEY` |
+| **TURNSTILE_SECRET_KEY** | Cloudflare Turnstile, step 3 | Worker secret `TURNSTILE_SECRET_KEY` only |
+| **CHROME_ID** and its public key | `pnpm extension:key`, step 4 | `.env.production` (`WILDWEB_CHROME_EXTENSION_KEY`), Worker `EXTENSION_ORIGIN`, Supabase redirect URLs |
+| **EDGE_ID** | Partner Center, step 8 | Worker `EXTENSION_ORIGIN`, Supabase redirect URLs |
+| **GAME_SEED** | a random string you generate, step 6 | Worker secret `GAME_SEED` |
+
+Two env files, two different jobs:
+
+- **Worker secrets** live in Cloudflare (set with `wrangler secret put`). They never touch a file in the repo.
+- **`.env.production`** at the repo root holds only the four public `VITE_*` values plus the Chrome tester public key. It is gitignored. The Vite build bakes the `VITE_*` values into the extension, which is why the secret Supabase key must never be in this file (the packaging script refuses if it is).
+
+---
+
+## 0. Tools
+
+⌨️ You need Node 24 or newer (`node --version`) and pnpm. From the repo root:
+
+```bash
+corepack enable        # makes the pnpm version pinned in package.json available
+pnpm install
+pnpm test              # optional: proves your checkout is healthy
+```
+
+All `wrangler` commands below run through the repo's pinned copy: `pnpm --filter @wildweb/server exec wrangler ...`. You do not need to install wrangler globally.
+
+## 1. Supabase project and database
+
+Free plan: 2 projects, 500 MB database. A free project pauses after a week with no activity; the Worker's daily keep-alive cron prevents that once the Worker is deployed (ADR-0025).
+
+1. 🖱️ Go to <https://supabase.com/dashboard> and sign up (GitHub sign-in is quickest). Create an organization on the **Free** plan if asked.
+2. 🖱️ **New project**: name `wildweb`, pick a strong database password (save it in your password manager; the game never needs it), and the region closest to most testers. Wait for it to finish setting up (about 2 minutes).
+3. 🖱️ **Apply the migrations.** Open **SQL Editor** → **New query**. For each file below, in this exact order, open it in your editor, copy all of it, paste it into the query box, press **Run**, and wait for "Success. No rows returned":
+   1. `supabase/migrations/0001_init.sql`
+   2. `supabase/migrations/0002_player_actions.sql`
+   3. `supabase/migrations/0003_dens.sql`
+   4. `supabase/migrations/0004_rate_limit.sql`
+   5. `supabase/migrations/0005_wild_dens.sql`
+
+   Then check in a new query: `select id from public.tribes;` should list `mossborn`, `emberclaw`, `tidewalkers`. If a migration fails halfway, do not re-run earlier files; fix the cause and re-run only the failing file. If any later migrations (`0006_...` and up) exist when you read this, apply them too, in number order. (Every migration is tested on every PR against an in-process Postgres, so a failure here is almost always a copy-paste slip.)
+4. 🖱️ **Copy the keys.** Open **Project Settings** → **API Keys**.
+   - **SUPABASE_URL**: the project URL, `https://<ref>.supabase.co` (also shown under **Project Settings** → **Data API**).
+   - **SUPABASE_PUBLIC_KEY**: the **publishable** key (`sb_publishable_...`). If your project only shows the **Legacy API keys** tab, use the `anon` key instead.
+   - **SUPABASE_SECRET_KEY**: a **secret** key (`sb_secret_...`; click to reveal). Legacy projects: the `service_role` key. Treat it like a password.
+
+   Both kinds of key work with Wildweb. Supabase says it is retiring the legacy `anon`/`service_role` keys in early 2027, so prefer the new ones. The Worker sends a new `sb_secret_...` key on the `apikey` header only, as Supabase requires.
+5. 🖱️ **Check how sign-in tokens are signed.** Open `https://<ref>.supabase.co/auth/v1/.well-known/jwks.json` in your browser.
+   - It lists one or more keys (`"keys":[{...}]`): nothing to do. The Worker verifies tokens with these public keys.
+   - It shows `"keys":[]`: your project still signs tokens with the legacy shared secret. Open **Project Settings** → **JWT Keys**, copy the **Legacy JWT secret** as **SUPABASE_JWT_SECRET**, and set it in step 6.
+
+## 2. Cloudflare account and wrangler
+
+Free plan: 100,000 Worker requests per day and 5 cron triggers per account (Wildweb uses 4). No KV namespace or other storage is needed; all game state lives in Supabase.
+
+1. 🖱️ Sign up at <https://dash.cloudflare.com/sign-up> and verify your email. You do not need to add a domain.
+2. 🖱️ Open **Workers & Pages** once. If Cloudflare asks you to choose a `workers.dev` subdomain, pick one (for example `wildweb-mikey`). Your **WORKER_URL** will be `https://wildweb-server.<subdomain>.workers.dev` (`wildweb-server` is the `name` in `server/wrangler.toml`). If you are not asked now, wrangler asks on the first deploy.
+3. ⌨️ Log wrangler in (it opens a browser window where you 🖱️ click **Allow**):
+
+   ```bash
+   pnpm --filter @wildweb/server exec wrangler login
+   pnpm --filter @wildweb/server exec wrangler whoami   # shows your account
+   ```
+
+   `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` in `.env.example` are only for deploying from CI or a machine without a browser. With `wrangler login` you can leave them empty.
+
+## 3. Turnstile widget
+
+Turnstile is free. The extension opens a small verification page served by the Worker (`GET /turnstile`), so the widget must allow the Worker's hostname.
+
+1. 🖱️ Cloudflare dashboard → **Turnstile** → **Add widget**.
+2. 🖱️ Name `Wildweb signup`. Hostname: your Worker host without `https://`, for example `wildweb-server.wildweb-mikey.workers.dev`. Widget mode: **Managed**. Leave pre-clearance off. Create.
+3. 🖱️ Copy **TURNSTILE_SITE_KEY** (starts `0x4...`, public) and **TURNSTILE_SECRET_KEY** (secret).
+
+## 4. Chrome tester key (fixed extension id)
+
+A browser gives an unpacked extension an id based on the folder it was loaded from, so every tester would get a different id and sign-in would fail for all of them. A public key in the tester build's manifest pins one id for everyone (ADR-0026).
+
+1. 🤖 ⌨️ Run:
+
+   ```bash
+   pnpm extension:key
+   ```
+
+   It creates `.keys/wildweb-chrome-testers.pem` (gitignored) the first time and prints:
+   - a line `WILDWEB_CHROME_EXTENSION_KEY=MIIB...` (save it for step 7),
+   - **CHROME_ID** (32 letters a to p), its `chrome-extension://...` origin and its Supabase redirect URL.
+2. 🖱️ Back up `.keys/wildweb-chrome-testers.pem` somewhere safe (password manager or a private drive). Losing it means a new id, and every tester would have to reinstall. Never commit it. `pnpm extension:key --print` shows the values again later.
+
+## 5. Sign-in providers (GitHub and Google)
+
+The extension signs in with Supabase Auth using GitHub or Google (OAuth with PKCE, through the browser's sign-in window). Both providers send the user back to Supabase first, at this callback URL:
+
+```
+https://<ref>.supabase.co/auth/v1/callback
+```
+
+**GitHub** (simplest; set this up first):
+
+1. 🖱️ <https://github.com/settings/developers> → **OAuth Apps** → **New OAuth App**. Name `Wildweb`, Homepage URL your **WORKER_URL**, Authorization callback URL the Supabase callback above. Register.
+2. 🖱️ Copy the **Client ID**, then **Generate a new client secret** and copy it.
+3. 🖱️ Supabase → **Authentication** → **Sign In / Providers** → **GitHub**: enable, paste Client ID and Client Secret, save.
+
+**Google**:
+
+1. 🖱️ <https://console.cloud.google.com/> → create a project `wildweb`.
+2. 🖱️ **Google Auth Platform** (formerly "OAuth consent screen") → **Get started**: app name `Wildweb`, your email as support and developer contact, audience **External**. Only the basic scopes (`openid`, email, profile) are used, which Google does not need to review.
+3. 🖱️ **Audience**: while the app is in **Testing**, only Google accounts you add under **Test users** can sign in (up to 100), which suits a closed alpha. Add each tester's Gmail address there, or press **Publish app** to let anyone with a Google account in.
+4. 🖱️ **Clients** → **Create client** → type **Web application**, name `Wildweb Supabase`, **Authorized redirect URIs**: the Supabase callback above. Create and copy the Client ID and Client secret.
+5. 🖱️ Supabase → **Authentication** → **Sign In / Providers** → **Google**: enable, paste both, save.
+
+**Redirect URLs** (where Supabase may send the user back to the extension):
+
+1. 🖱️ Supabase → **Authentication** → **URL Configuration**.
+2. 🖱️ **Site URL**: your **WORKER_URL** (anything that is yours; it is only a fallback).
+3. 🖱️ **Redirect URLs** → **Add URL**: `https://<CHROME_ID>.chromiumapp.org/**`. You add the Edge one in step 8.
+
+## 6. Deploy the Worker
+
+1. ⌨️ Make a game seed (any long random string) and keep it as **GAME_SEED**:
+
+   ```bash
+   node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+   ```
+
+2. ⌨️ Set the Worker secrets. Each command asks you to paste the value (it is not echoed and never stored in the repo):
+
+   ```bash
+   cd server
+   pnpm exec wrangler secret put SUPABASE_URL                # https://<ref>.supabase.co
+   pnpm exec wrangler secret put SUPABASE_SERVICE_ROLE_KEY   # SUPABASE_SECRET_KEY (sb_secret_... or service_role)
+   pnpm exec wrangler secret put TURNSTILE_SECRET_KEY
+   pnpm exec wrangler secret put TURNSTILE_SITE_KEY
+   pnpm exec wrangler secret put GAME_SEED
+   pnpm exec wrangler secret put EXTENSION_ORIGIN            # chrome-extension://<CHROME_ID>  (Edge added in step 8)
+   # only if jwks.json showed "keys":[] in step 1.5:
+   pnpm exec wrangler secret put SUPABASE_JWT_SECRET
+   cd ..
+   ```
+
+   If this is the very first upload, wrangler may say the Worker does not exist yet and offer to create it: answer yes.
+
+   What the Worker reads (`server/src/config.ts`, `server/wrangler.toml`):
+
+   | Name | Required | What it does |
+   |---|---|---|
+   | `SUPABASE_URL` | yes | Supabase project URL; also where the Worker fetches the token-signing public keys |
+   | `SUPABASE_SERVICE_ROLE_KEY` | yes | Secret key for every database read and write, the rate limiter and the crons |
+   | `TURNSTILE_SECRET_KEY` | yes | Checks the Turnstile token at signup (`POST /auth/complete-signup`) |
+   | `TURNSTILE_SITE_KEY` | recommended | Pins the site key the `/turnstile` page uses; a different `?sitekey=` is refused |
+   | `EXTENSION_ORIGIN` | yes | Comma-separated extension origins allowed by CORS and as Turnstile redirect targets. Unset means the side panel is refused |
+   | `GAME_SEED` | yes for real players | Seed for starter hatch rolls; without it a public dev seed is used |
+   | `SUPABASE_JWT_SECRET` | only for legacy-secret projects | Verifies tokens with the shared secret instead of the public keys |
+
+   `EXTENSION_ORIGIN` is set as a secret here only to keep `server/wrangler.toml` free of per-deployment values. It is not sensitive. Do not also add it under `[vars]` in `wrangler.toml`, or wrangler reports a clash.
+
+3. ⌨️ Deploy:
+
+   ```bash
+   pnpm --filter @wildweb/server exec wrangler deploy
+   ```
+
+   It prints your **WORKER_URL** and the four cron schedules. Check that `https://<WORKER_URL>/health` shows `{"ok":true,"version":"0.1.0"}`.
+
+   The crons (`server/wrangler.toml`): hourly den decay plus cleanup of old rate-limit windows, a daily Supabase keep-alive at 00:00 UTC, and two ticks that do nothing yet. Rate limiting (60 actions per minute per account) is a Postgres function, so there is no KV namespace or other binding to create (ADR-0025).
+
+## 7. Build the extension zips
+
+1. 🖱️ Create `.env.production` at the repo root by copying `.env.production.example`, and fill it in:
+
+   ```bash
+   VITE_SUPABASE_URL=https://<ref>.supabase.co
+   VITE_SUPABASE_ANON_KEY=<SUPABASE_PUBLIC_KEY>          # sb_publishable_... or legacy anon, never the secret key
+   VITE_API_URL=https://wildweb-server.<subdomain>.workers.dev
+   VITE_TURNSTILE_SITE_KEY=<TURNSTILE_SITE_KEY>
+   WILDWEB_CHROME_EXTENSION_KEY=<the MIIB... line from step 4>
+   ```
+
+   These are the only settings the extension has. The server URL and Supabase settings come only from these build-time values; nothing is typed in by players or fetched at runtime.
+2. 🤖 ⌨️ Build and package:
+
+   ```bash
+   pnpm package:extension
+   ```
+
+   The script:
+   - checks the four `VITE_*` values are present and use `https://`, and refuses outright if the Supabase value is a secret/`service_role` key,
+   - checks `extension/public/manifest.json` and `extension/package.json` have the same version,
+   - runs the production Vite build with exactly those values,
+   - refuses to package source maps, `.env` files, `.pem` keys, or the secret Supabase key,
+   - writes `dist/wildweb-extension-v<version>.zip` for **Edge Add-ons** (no `key` in the manifest; the store assigns the id),
+   - writes `dist/wildweb-extension-v<version>-chrome-testers.zip` for **Chrome testers** (manifest pinned to **CHROME_ID**),
+   - re-reads both zips to confirm `manifest.json` is at the root.
+
+   Without the settings it stops and lists what is missing. `pnpm package:extension --allow-unconfigured` builds a zip named `...-unconfigured.zip` with sign-in switched off; that is only for checking the package, never for testers.
+3. For each new tester release, bump `"version"` in both `extension/public/manifest.json` and `extension/package.json` (for example `0.1.1`), then run the command again. Edge and Chrome only update to a higher version number.
+
+## 8. Edge Add-ons id and final wiring
+
+Microsoft Edge Add-ons is free. Partner Center shows the extension's id as soon as the package is uploaded, before you submit anything, and the reviewers need sign-in to work, so wire the id up first.
+
+1. 🖱️ Register as an Edge extension developer at <https://partner.microsoft.com/dashboard/microsoftedge/public/login?ref=dd> with a personal Microsoft account (free; choose **Individual**).
+2. 🖱️ **Create new extension** → drag in `dist/wildweb-extension-v<version>.zip`. On the extension's **Overview** page copy the **Extension ID** as **EDGE_ID**. Stop here; do not press Publish yet.
+3. ⌨️ Allow both ids on the Worker (comma-separated, no spaces needed):
+
+   ```bash
+   cd server
+   pnpm exec wrangler secret put EXTENSION_ORIGIN
+   # paste: chrome-extension://<EDGE_ID>,chrome-extension://<CHROME_ID>
+   cd ..
+   ```
+
+   A secret change takes effect immediately; no redeploy needed.
+4. 🖱️ Supabase → **Authentication** → **URL Configuration** → **Redirect URLs** → add `https://<EDGE_ID>.chromiumapp.org/**`. (Edge also uses `chromiumapp.org` redirect addresses.)
+5. You do not need to rebuild: the id is not baked into the build.
+6. Fill in the listing from `docs/store/edge-listing.md` when you are ready to submit. Submitting is a separate, deliberate step.
+
+## 9. Smoke test
+
+Run these after every deploy. Replace the placeholders.
+
+**Server (⌨️, about 2 minutes):**
+
+```bash
+W=https://wildweb-server.<subdomain>.workers.dev
+curl -s $W/health
+# expect {"ok":true,"version":"0.1.0"}
+
+curl -s -o /dev/null -w "%{http_code}\n" $W/me
+# expect 401 (signed-in routes refuse requests without a token)
+
+curl -s $W/dens/snapshot | head -c 200; echo
+# expect {"dens":[...]} ({"dens":[]} on a fresh database). An error here means
+# SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY is wrong, or the migrations were not applied.
+
+curl -s -o /dev/null -w "%{http_code}\n" -X OPTIONS \
+  -H "Origin: chrome-extension://<CHROME_ID>" -H "Access-Control-Request-Method: GET" $W/health
+# expect 204. A 403 means EXTENSION_ORIGIN does not contain this id.
+
+curl -s -o /dev/null -w "%{http_code}\n" \
+  "$W/turnstile?redirect_uri=https://<CHROME_ID>.chromiumapp.org/turnstile"
+# expect 200 (the verification page). 400 means EXTENSION_ORIGIN or TURNSTILE_SITE_KEY is missing.
+```
+
+Keep a live log open while testing the extension: `pnpm --filter @wildweb/server exec wrangler tail`.
+
+**Extension (🖱️, about 5 minutes, in Chrome):**
+
+1. Install `dist/wildweb-extension-v<version>-chrome-testers.zip` as in `docs/TESTERS.md`. On `chrome://extensions` the Wildweb card's ID must equal **CHROME_ID**.
+2. Click the Wildweb toolbar icon. The side panel shows **Sign in with Google** and **Sign in with GitHub** enabled, and no "not configured" note.
+3. Sign in with GitHub. A browser sign-in window opens, then closes.
+4. Complete the Turnstile check when asked, pick a tribe and hatch your starter.
+5. Open a well-known site (for example `github.com`) and press **Scout** in the side panel. It shows the den and your energy goes down by 1.
+6. In Supabase → **Table Editor**, `profiles` has your row and `creatures` has your starter.
+7. The next day, `select * from public.heartbeat;` in the SQL editor shows a `beat_at` from 00:00 UTC (the keep-alive cron ran).
+
+If sign-in fails: "redirect" errors mean the `chromiumapp.org` URL is missing from Supabase Redirect URLs, or the extension id differs from the one you allowed; "Failed to fetch" or CORS errors in the side panel's console mean `EXTENSION_ORIGIN` is missing that id.
+
+## Known limits of the free setup
+
+- Workers free: 100,000 requests per day across all players, 10 ms CPU per request. Watch **Workers & Pages** → `wildweb-server` → **Metrics**.
+- Supabase free: 500 MB database and the usual free-plan rate limits on Auth. Watch **Project Settings** → **Usage**.
+- Google sign-in in **Testing** mode only lets listed test users in (up to 100).
+- Chrome testers install by hand and do not get automatic updates; send them the new zip each release (ADR-0026).
