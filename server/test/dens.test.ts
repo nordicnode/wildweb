@@ -238,15 +238,35 @@ describe("POST /guard", () => {
     expect(scoutBody.guards.map((guard) => guard.creatureId)).toEqual([mine.id]);
   });
 
-  it("does not change ownership of a den already owned by another tribe", async () => {
+  it("refuses to post on a den another tribe holds (enemy_den, ADR-0036) and spends nothing", async () => {
     const ctx = setup();
     const mine = await ctx.seedPlayer("user-1", "mossborn");
     const theirs = await ctx.seedPlayer("user-2", "emberclaw");
 
     await ctx.postJson("/guard", { domain: "github.com", creatureId: mine.id });
+    const energyBefore = ctx.repository.profiles.get("user-2")?.energy;
     const res = await ctx.postJson(
       "/guard",
       { domain: "github.com", creatureId: theirs.id },
+      "token-other",
+    );
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("enemy_den");
+    expect(ctx.repository.profiles.get("user-2")?.energy).toBe(energyBefore);
+    expect(theirs.status).toBe("home");
+    expect(ctx.repository.dens.get("github.com")?.ownerTribe).toBe("mossborn");
+    expect(ctx.repository.denGuards.map((guard) => guard.creatureId)).toEqual([mine.id]);
+  });
+
+  it("still lets a tribe-mate reinforce an own-tribe den", async () => {
+    const ctx = setup();
+    const mine = await ctx.seedPlayer("user-1", "mossborn");
+    const mate = await ctx.seedPlayer("user-2", "mossborn");
+
+    await ctx.postJson("/guard", { domain: "github.com", creatureId: mine.id });
+    const res = await ctx.postJson(
+      "/guard",
+      { domain: "github.com", creatureId: mate.id },
       "token-other",
     );
     expect(res.status).toBe(200);

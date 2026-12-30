@@ -467,3 +467,39 @@ describe("encounter time sanity", () => {
     expect(ENCOUNTER.slotMs).toBe(HOUR);
   });
 });
+
+describe("a fully KO'd team (ADR-0036)", () => {
+  it("can still scout, catch, and read the dex; the new catch is healthy at once", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    await ctx.repository.pickTribe(USER, "mossborn");
+    ctx.repository.creatures.push({
+      id: crypto.randomUUID(),
+      ownerId: USER,
+      speciesId: "bognewt",
+      stats: { vigor: 6, bite: 4, guard: 4, wits: 4 },
+      care: 0,
+      careDay: null,
+      status: "ko",
+      koUntil: new Date(START + 8 * HOUR).toISOString(),
+      createdAt: new Date(START).toISOString(),
+    });
+    const { denKey } = findDen(START, { spawn: true, caught: true });
+
+    const scout = await ctx.request("/scout", {
+      method: "POST",
+      body: JSON.stringify({ denKey }),
+      headers: { "Content-Type": "application/json" },
+    });
+    expect(scout.status).toBe(200);
+
+    const res = await ctx.catchAt({ denKey });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { outcome: string; creature: { status: string } };
+    expect(body.outcome).toBe("caught");
+    expect(body.creature.status).toBe("home");
+
+    const dex = await ctx.request("/me/dex");
+    expect(dex.status).toBe(200);
+  });
+});

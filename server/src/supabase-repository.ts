@@ -35,6 +35,7 @@ import type {
   TribeCounts,
 } from "./repository";
 import { supabaseServiceHeaders } from "./supabase-rpc";
+import type { TendCreatureResult } from "./tend";
 
 interface DbProfile {
   id: string;
@@ -58,6 +59,8 @@ interface DbCreature {
   status: CreatureStatus;
   ko_until: string | null;
   created_at: string;
+  ko_tends?: number;
+  last_tended_at?: string | null;
 }
 
 interface DbTribeCount {
@@ -223,6 +226,8 @@ function mapCreature(row: DbCreature): CreatureRecord {
     status: row.status,
     koUntil: row.ko_until,
     createdAt: row.created_at,
+    ...(row.ko_tends !== undefined ? { koTends: Number(row.ko_tends) } : {}),
+    ...(row.last_tended_at !== undefined ? { lastTendedAt: row.last_tended_at } : {}),
   };
 }
 
@@ -370,6 +375,7 @@ export function createSupabaseRepository(
         guard?: DbDenGuard;
         energy?: number;
         energy_updated_at?: string;
+        owner_tribe?: TribeId;
       }>("guard_den", {
         p_user_id: input.userId,
         p_creature_id: input.creatureId,
@@ -397,6 +403,9 @@ export function createSupabaseRepository(
           energy: Number(result.energy),
           energyUpdatedAt: result.energy_updated_at ?? iso(input.now),
         };
+      }
+      if (result.outcome === "enemy_den" && result.owner_tribe) {
+        return { outcome: "enemy_den", ownerTribe: result.owner_tribe };
       }
       switch (result.outcome) {
         case "tribe_required":
@@ -516,6 +525,40 @@ export function createSupabaseRepository(
         densCleared: Number(result.dens_cleared),
         densPruned: Number(result.dens_pruned ?? 0),
       };
+    },
+
+    async tendCreature(input): Promise<TendCreatureResult> {
+      const result = await rpc<{
+        outcome: string;
+        creature?: DbCreature;
+        tends_left?: number;
+        retry_at?: string;
+      }>("tend_creature", {
+        p_user_id: input.userId,
+        p_creature_id: input.creatureId,
+        p_now: iso(input.now),
+        p_cut_s: Math.round(input.cutMs / 1000),
+        p_max_tends: input.maxTends,
+        p_interval_s: Math.round(input.intervalMs / 1000),
+      });
+      switch (result.outcome) {
+        case "tended":
+          if (!result.creature) {
+            break;
+          }
+          return {
+            outcome: "tended",
+            creature: mapCreature(result.creature),
+            tendsLeft: Number(result.tends_left ?? 0),
+          };
+        case "tend_cooldown":
+          return { outcome: "tend_cooldown", retryAt: result.retry_at ?? iso(input.now) };
+        case "creature_not_found":
+        case "not_ko":
+        case "tend_cap":
+          return { outcome: result.outcome };
+      }
+      return { outcome: "profile_missing" };
     },
 
     async attemptCatch(input): Promise<AttemptCatchResult> {

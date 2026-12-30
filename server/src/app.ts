@@ -29,6 +29,7 @@ import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from 
 import type { GameRepository, TribeCounts } from "./repository";
 import { createSupabaseRepository } from "./supabase-repository";
 import { createSupabaseRpc, hasSupabaseConfig } from "./supabase-rpc";
+import { registerTendRoutes } from "./tend";
 import { createTurnstileVerifier, type TurnstileVerifier } from "./turnstile";
 import {
   isAllowedTurnstileRedirect,
@@ -503,6 +504,14 @@ export function createApp(deps: AppDeps = {}) {
     if (result.outcome === "post_cap") {
       return errorResponse(c, 409, "post_cap", "Maximum posted creatures reached");
     }
+    if (result.outcome === "enemy_den") {
+      return errorResponse(
+        c,
+        409,
+        "enemy_den",
+        "Another tribe holds this den; challenge it instead of guarding",
+      );
+    }
     if (result.outcome !== "guarded" && result.outcome !== "refreshed") {
       return errorResponse(c, 500, "internal_error", "Internal server error");
     }
@@ -546,6 +555,8 @@ export function createApp(deps: AppDeps = {}) {
     pulses,
     now,
   });
+
+  registerTendRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerChallengeRoutes(app, {
     requireAuth,

@@ -39,6 +39,7 @@ import type {
   ScoutDenResult,
   TribeCounts,
 } from "../src/repository";
+import type { TendCreatureInput, TendCreatureResult } from "../src/tend";
 
 export const TEST_EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
 
@@ -357,6 +358,11 @@ export class MemoryGameRepository implements GameRepository {
     if (!creature || creature.ownerId !== input.userId) {
       return { outcome: "creature_not_found" };
     }
+    // ADR-0036 (migration 0010): another tribe's den must be challenged, not guarded.
+    const heldBy = this.dens.get(input.domain)?.ownerTribe ?? null;
+    if (heldBy !== null && heldBy !== profile.tribeId) {
+      return { outcome: "enemy_den", ownerTribe: heldBy };
+    }
     if (
       creature.status === "ko" &&
       (creature.koUntil === null || Date.parse(creature.koUntil) > input.now)
@@ -434,6 +440,43 @@ export class MemoryGameRepository implements GameRepository {
       guard: { ...guard },
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,
+    };
+  }
+
+  /** Mirrors 0010 tend_creature: same checks, same order, same outcomes. */
+  async tendCreature(input: TendCreatureInput): Promise<TendCreatureResult> {
+    if (!this.profiles.has(input.userId)) {
+      return { outcome: "profile_missing" };
+    }
+    const creature = this.creatureById(input.creatureId);
+    if (!creature || creature.ownerId !== input.userId) {
+      return { outcome: "creature_not_found" };
+    }
+    const until = creature.koUntil === null ? Number.NaN : Date.parse(creature.koUntil);
+    if (creature.status !== "ko" || !Number.isFinite(until) || until <= input.now) {
+      return { outcome: "not_ko" };
+    }
+    const used = creature.koTends ?? 0;
+    if (used >= input.maxTends) {
+      return { outcome: "tend_cap" };
+    }
+    const last = creature.lastTendedAt ? Date.parse(creature.lastTendedAt) : Number.NaN;
+    if (Number.isFinite(last) && last > input.now - input.intervalMs) {
+      return { outcome: "tend_cooldown", retryAt: new Date(last + input.intervalMs).toISOString() };
+    }
+    const next = Math.max(input.now, until - input.cutMs);
+    creature.koTends = used + 1;
+    creature.lastTendedAt = new Date(input.now).toISOString();
+    if (next <= input.now) {
+      creature.status = "home";
+      creature.koUntil = null;
+    } else {
+      creature.koUntil = new Date(next).toISOString();
+    }
+    return {
+      outcome: "tended",
+      creature: { ...creature },
+      tendsLeft: Math.max(0, input.maxTends - creature.koTends),
     };
   }
 
@@ -726,6 +769,9 @@ export class MemoryGameRepository implements GameRepository {
       if (creature) {
         creature.status = "ko";
         creature.koUntil = koUntil;
+        // 0010 trigger: a new KO starts with a fresh tend allowance.
+        creature.koTends = 0;
+        creature.lastTendedAt = null;
       }
     }
     const den = check.den;

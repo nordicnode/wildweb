@@ -15,6 +15,7 @@ import indexSource from "../src/index.ts?raw";
 import rngSource from "../src/rng.ts?raw";
 import speciesSource from "../src/species.ts?raw";
 import starterSource from "../src/starter.ts?raw";
+import tendSource from "../src/tend.ts?raw";
 import typesSource from "../src/types.ts?raw";
 import clockSource from "../src/world/clock.ts?raw";
 import worldIndexSource from "../src/world/index.ts?raw";
@@ -40,6 +41,7 @@ const sources: Record<string, string> = {
   "rng.ts": rngSource,
   "species.ts": speciesSource,
   "starter.ts": starterSource,
+  "tend.ts": tendSource,
   "types.ts": typesSource,
   "worldmap.ts": worldmapSource,
   "world/clock.ts": clockSource,

@@ -8,6 +8,7 @@ import type {
   TribeId,
   WorldPulse,
 } from "@wildweb/shared";
+import type { TendRepository } from "./tend";
 
 export interface ProfileRecord {
   id: string;
@@ -31,6 +32,9 @@ export interface CreatureRecord {
   status: CreatureStatus;
   koUntil: string | null;
   createdAt: string;
+  /** Tends used on the current KO (ADR-0036); absent before migration 0010. */
+  koTends?: number;
+  lastTendedAt?: string | null;
 }
 
 export type PickTribeResult =
@@ -91,6 +95,8 @@ export type GuardDenResult =
       energyUpdatedAt: string;
     }
   | { outcome: "insufficient_energy"; energy: number; energyUpdatedAt: string }
+  /** ADR-0036: another tribe holds this den; it must be challenged, not guarded. */
+  | { outcome: "enemy_den"; ownerTribe: TribeId }
   | {
       outcome:
         | "profile_missing"
@@ -127,7 +133,11 @@ export interface GuardDenInput {
   now: number;
 }
 
-export interface GameRepository extends EncounterRepository, ChallengeRepository, WorldRepository {
+export interface GameRepository
+  extends EncounterRepository,
+    ChallengeRepository,
+    WorldRepository,
+    TendRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
