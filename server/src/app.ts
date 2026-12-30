@@ -15,6 +15,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
 import { configuredExtensionIds, configuredExtensionOrigins, type ServerEnv } from "./config";
 import { type ResolvedDen, resolveDenKey } from "./domains";
+import { registerEncounterRoutes } from "./encounters";
 import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
 import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
@@ -509,6 +510,14 @@ export function createApp(deps: AppDeps = {}) {
     const dens = await repository.listDenSnapshot(now());
     c.header("Cache-Control", "public, max-age=600");
     return c.json({ dens });
+  });
+
+  registerEncounterRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    resolveRepository,
+    resolveGameSeed: (env) => deps.gameSeed ?? env.GAME_SEED ?? DEFAULT_GAME_SEED,
+    now,
   });
 
   deps.extend?.(app);

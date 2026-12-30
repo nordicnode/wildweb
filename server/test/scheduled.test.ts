@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ENCOUNTER_ATTEMPT_RETENTION_MS } from "../src/encounters";
 import { createCaptureLogger } from "./../src/logging";
 import { RATE_LIMIT_RETENTION_MS } from "../src/rate-limit";
 import {
@@ -67,6 +68,9 @@ describe("scheduled database maintenance", () => {
       if (name === "rate_limit_cleanup") {
         return 7 as T;
       }
+      if (name === "encounter_attempts_cleanup") {
+        return 3 as T;
+      }
       return "2026-12-31T00:00:00.123Z" as T;
     };
     return { rpc, calls };
@@ -96,7 +100,7 @@ describe("scheduled database maintenance", () => {
     expect(records.map((r) => r.event)).toEqual(["supabase_keep_alive"]);
   });
 
-  it("runs den decay and rate-limit cleanup on the hourly tick", async () => {
+  it("runs den decay, rate-limit and encounter cleanup on the hourly tick", async () => {
     const { rpc, calls } = fakeRpc();
     const decayed: number[] = [];
     const decayDens = async (now: number) => {
@@ -119,8 +123,14 @@ describe("scheduled database maintenance", () => {
         name: "rate_limit_cleanup",
         body: { p_before: new Date(NOW - RATE_LIMIT_RETENTION_MS).toISOString() },
       },
+      {
+        name: "encounter_attempts_cleanup",
+        body: { p_before: new Date(NOW - ENCOUNTER_ATTEMPT_RETENTION_MS).toISOString() },
+      },
     ]);
+    expect(ENCOUNTER_ATTEMPT_RETENTION_MS).toBe(48 * 60 * 60 * 1000);
     expect(records.find((r) => r.event === "rate_limit_cleanup")?.fields.deleted).toBe(7);
+    expect(records.find((r) => r.event === "encounter_attempts_cleanup")?.fields.deleted).toBe(3);
   });
 
   it("does no database work on the other ticks", async () => {
@@ -159,7 +169,7 @@ describe("scheduled database maintenance", () => {
       NOW,
       createCaptureLogger(records),
     );
-    expect(calls.map((c) => c.name)).toEqual(["rate_limit_cleanup"]);
+    expect(calls.map((c) => c.name)).toEqual(["rate_limit_cleanup", "encounter_attempts_cleanup"]);
     expect(records[0]).toMatchObject({
       level: "error",
       event: "cron_step_failed",

@@ -8,11 +8,13 @@ import {
 } from "@wildweb/shared";
 import type { ServerEnv } from "./config";
 import type {
+  AttemptCatchResult,
   CreatureRecord,
   DecayResult,
   DenGuardRecord,
   DenRecord,
   DenSnapshotEntry,
+  DexRecord,
   GameRepository,
   GuardDenResult,
   HatchResult,
@@ -330,6 +332,70 @@ export function createSupabaseRepository(
         densCleared: Number(result.dens_cleared),
         densPruned: Number(result.dens_pruned ?? 0),
       };
+    },
+
+    async attemptCatch(input): Promise<AttemptCatchResult> {
+      const result = await rpc<{
+        outcome: string;
+        creature?: DbCreature | null;
+        energy?: number;
+        energy_updated_at?: string;
+      }>("attempt_catch", {
+        p_user_id: input.userId,
+        p_den_key: input.denKey,
+        p_slot_start: iso(input.slotStart),
+        p_species_id: input.speciesId,
+        p_rarity: input.rarity,
+        p_caught: input.caught,
+        p_stats: input.stats,
+        p_cost: input.cost,
+        p_now: iso(input.now),
+        p_daily_cap: input.dailyCap,
+        p_roster_cap: input.rosterCap,
+      });
+      switch (result.outcome) {
+        case "caught":
+        case "escaped":
+          return {
+            outcome: result.outcome,
+            creature: result.creature ? mapCreature(result.creature) : null,
+            energy: Number(result.energy),
+            energyUpdatedAt: result.energy_updated_at ?? iso(input.now),
+          };
+        case "insufficient_energy":
+          return {
+            outcome: "insufficient_energy",
+            energy: Number(result.energy),
+            energyUpdatedAt: result.energy_updated_at ?? iso(input.now),
+          };
+        case "already_attempted":
+        case "daily_cap":
+        case "roster_full":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "profile_missing" };
+      }
+    },
+
+    async listDex(userId): Promise<DexRecord[]> {
+      const rows = await rpc<
+        Array<{
+          species_id: SpeciesId;
+          times_seen: number;
+          times_caught: number;
+          first_seen_at: string | null;
+          first_caught_at: string | null;
+          owned: number;
+        }>
+      >("player_dex_list", { p_user_id: userId });
+      return rows.map((row) => ({
+        speciesId: row.species_id,
+        timesSeen: Number(row.times_seen),
+        timesCaught: Number(row.times_caught),
+        firstSeenAt: row.first_seen_at,
+        firstCaughtAt: row.first_caught_at,
+        owned: Number(row.owned),
+      }));
     },
   };
 }

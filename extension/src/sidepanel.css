@@ -88,3 +88,125 @@ button:disabled {
   flex-direction: column;
   gap: 6px;
 }
+
+.notice {
+  color: #15803d;
+}
+
+/* Wild encounters (ADR-0030). */
+.encounter-card {
+  border: 2px dashed #a3a3a3;
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin: 8px 0;
+  text-align: center;
+}
+
+.encounter-card[data-rarity="uncommon"] {
+  border-color: #2f8fd8;
+}
+
+.encounter-card[data-rarity="rare"] {
+  border-color: #d4a017;
+  box-shadow: 0 0 8px rgba(212, 160, 23, 0.5);
+}
+
+.encounter-card .art-creature {
+  display: block;
+  margin: 0 auto;
+  animation: encounter-idle 1.6s steps(2) infinite;
+}
+
+.encounter-card[data-anim="throw"] .art-creature {
+  animation: encounter-wobble 0.4s steps(4) infinite;
+}
+
+.encounter-card[data-anim="caught"] .art-creature {
+  animation: encounter-caught 0.8s steps(6) forwards;
+}
+
+.encounter-card[data-anim="escaped"] .art-creature {
+  animation: encounter-escape 0.8s steps(6) forwards;
+}
+
+.rarity {
+  font-size: 0.85rem;
+  margin: 0 0 4px;
+}
+
+.rarity-uncommon {
+  color: #2f8fd8;
+}
+
+.rarity-rare {
+  color: #b7860b;
+  font-weight: 600;
+}
+
+@keyframes encounter-idle {
+  50% {
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes encounter-wobble {
+  25% {
+    transform: rotate(-8deg);
+  }
+  75% {
+    transform: rotate(8deg);
+  }
+}
+
+@keyframes encounter-caught {
+  to {
+    transform: scale(0.2);
+    opacity: 0;
+  }
+}
+
+@keyframes encounter-escape {
+  to {
+    transform: translateX(120px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .encounter-card .art-creature,
+  .encounter-card[data-anim] .art-creature {
+    animation: none;
+  }
+}
+
+.dex summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin: 8px 0;
+}
+
+.dex-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.dex-grid li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 0.8rem;
+}
+
+.dex-grid li.dex-seen .art-creature {
+  opacity: 0.6;
+}
+
+/* Unseen species show only a silhouette. */
+.dex-grid li .pixel-art.silhouette {
+  filter: brightness(0);
+  opacity: 0.35;
+}

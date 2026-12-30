@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import { createSupabaseRepository } from "../src/supabase-repository";
+
+const env = {
+  SUPABASE_URL: "https://example.supabase.co/",
+  SUPABASE_SERVICE_ROLE_KEY: "service-role-key",
+};
+
+function fakeSupabase(payloads: unknown[]) {
+  const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+  const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
+    requests.push({ url: String(url), body: JSON.parse(String(init?.body ?? "{}")) });
+    return new Response(JSON.stringify(payloads.shift()), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+  return { requests, repo: createSupabaseRepository(env, fetchImpl) };
+}
+
+const INPUT = {
+  userId: "user-1",
+  denKey: "github.com",
+  slotStart: Date.UTC(2027, 0, 1, 12),
+  speciesId: "glowmoth" as const,
+  rarity: "uncommon" as const,
+  caught: true,
+  stats: { vigor: 4, bite: 4, guard: 5, wits: 5 },
+  cost: 1,
+  now: Date.UTC(2027, 0, 1, 12, 10),
+  dailyCap: 30,
+  rosterCap: 200,
+};
+
+describe("Supabase repository: encounters", () => {
+  it("calls attempt_catch with the full spawn and maps a caught creature", async () => {
+    const { requests, repo } = fakeSupabase([
+      {
+        outcome: "caught",
+        creature: {
+          id: "c-1",
+          owner_id: "user-1",
+          species_id: "glowmoth",
+          stats: INPUT.stats,
+          care: 0,
+          care_day: null,
+          status: "home",
+          ko_until: null,
+          created_at: "2027-01-01T12:10:00.000Z",
+        },
+        energy: 11,
+        energy_updated_at: "2027-01-01T12:10:00.000Z",
+      },
+    ]);
+    const result = await repo.attemptCatch(INPUT);
+    expect(requests[0]?.url).toBe("https://example.supabase.co/rest/v1/rpc/attempt_catch");
+    expect(requests[0]?.body).toEqual({
+      p_user_id: "user-1",
+      p_den_key: "github.com",
+      p_slot_start: "2027-01-01T12:00:00.000Z",
+      p_species_id: "glowmoth",
+      p_rarity: "uncommon",
+      p_caught: true,
+      p_stats: INPUT.stats,
+      p_cost: 1,
+      p_now: "2027-01-01T12:10:00.000Z",
+      p_daily_cap: 30,
+      p_roster_cap: 200,
+    });
+    expect(result).toMatchObject({
+      outcome: "caught",
+      energy: 11,
+      creature: { id: "c-1", ownerId: "user-1", speciesId: "glowmoth", status: "home" },
+    });
+  });
+
+  it("maps escape and refusal outcomes", async () => {
+    const { repo } = fakeSupabase([
+      { outcome: "escaped", creature: null, energy: 10, energy_updated_at: "x" },
+      { outcome: "already_attempted" },
+      { outcome: "daily_cap" },
+      { outcome: "roster_full" },
+      { outcome: "insufficient_energy", energy: 0, energy_updated_at: "y" },
+      { outcome: "profile_missing" },
+    ]);
+    expect(await repo.attemptCatch(INPUT)).toEqual({
+      outcome: "escaped",
+      creature: null,
+      energy: 10,
+      energyUpdatedAt: "x",
+    });
+    expect(await repo.attemptCatch(INPUT)).toEqual({ outcome: "already_attempted" });
+    expect(await repo.attemptCatch(INPUT)).toEqual({ outcome: "daily_cap" });
+    expect(await repo.attemptCatch(INPUT)).toEqual({ outcome: "roster_full" });
+    expect(await repo.attemptCatch(INPUT)).toEqual({
+      outcome: "insufficient_energy",
+      energy: 0,
+      energyUpdatedAt: "y",
+    });
+    expect(await repo.attemptCatch(INPUT)).toEqual({ outcome: "profile_missing" });
+  });
+
+  it("reads the dex through player_dex_list", async () => {
+    const { requests, repo } = fakeSupabase([
+      [
+        {
+          species_id: "bognewt",
+          times_seen: 2,
+          times_caught: "1",
+          first_seen_at: "a",
+          first_caught_at: "b",
+          owned: 1,
+        },
+      ],
+    ]);
+    expect(await repo.listDex("user-1")).toEqual([
+      {
+        speciesId: "bognewt",
+        timesSeen: 2,
+        timesCaught: 1,
+        firstSeenAt: "a",
+        firstCaughtAt: "b",
+        owned: 1,
+      },
+    ]);
+    expect(requests[0]?.url).toBe("https://example.supabase.co/rest/v1/rpc/player_dex_list");
+    expect(requests[0]?.body).toEqual({ p_user_id: "user-1" });
+  });
+});

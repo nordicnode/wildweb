@@ -3,6 +3,7 @@ import battleSource from "../src/battle.ts?raw";
 import constantsSource from "../src/constants.ts?raw";
 import denKeySource from "../src/den-key.ts?raw";
 import domainsSource from "../src/domains.ts?raw";
+import encounterSource from "../src/encounter.ts?raw";
 import energySource from "../src/energy.ts?raw";
 import indexSource from "../src/index.ts?raw";
 import rngSource from "../src/rng.ts?raw";
@@ -16,6 +17,7 @@ const sources: Record<string, string> = {
   "constants.ts": constantsSource,
   "den-key.ts": denKeySource,
   "domains.ts": domainsSource,
+  "encounter.ts": encounterSource,
   "energy.ts": energySource,
   "index.ts": indexSource,
   "rng.ts": rngSource,
@@ -55,6 +57,7 @@ describe("shared/ stays portable", () => {
     for (const moduleName of [
       "./constants",
       "./domains",
+      "./encounter",
       "./energy",
       "./rng",
       "./species",

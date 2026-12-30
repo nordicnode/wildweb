@@ -6,6 +6,7 @@ export * from "./constants";
 export * from "./den";
 export * from "./den-key";
 export * from "./domains";
+export * from "./encounter";
 export * from "./energy";
 export * from "./rng";
 export * from "./species";

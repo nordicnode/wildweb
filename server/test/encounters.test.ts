@@ -1,0 +1,380 @@
+import {
+  catchSeed,
+  DOMAIN_BIOMES,
+  ENCOUNTER,
+  encounterSlot,
+  lookupBiome,
+  rollCatch,
+  rollCaughtStats,
+  rollSpawn,
+  type Spawn,
+  slotStartMs,
+} from "@wildweb/shared";
+import { describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { MemoryGameRepository, TEST_EXTENSION_ORIGIN } from "./helpers";
+
+const HOUR = 60 * 60 * 1000;
+const START = Date.UTC(2027, 0, 1, 12, 10);
+const GAME_SEED = "test-game-seed";
+const USER = "user-1";
+const CURATED = Object.keys(DOMAIN_BIOMES).sort();
+
+function wildKey(i: number): string {
+  return `wilds:jungle:${i.toString(16).padStart(64, "0")}`;
+}
+
+function spawnAt(denKey: string, nowMs: number, userId = USER): Spawn | null {
+  const biome = denKey.startsWith("wilds:")
+    ? (denKey.split(":")[1] as "jungle")
+    : (lookupBiome(denKey) as NonNullable<ReturnType<typeof lookupBiome>>);
+  return rollSpawn({ playerId: userId, denKey, biome, slot: encounterSlot(nowMs) });
+}
+
+/** A curated den with (or without) a spawn for USER now, optionally with a known catch outcome. */
+function findDen(
+  nowMs: number,
+  want: { spawn: boolean; caught?: boolean; wild?: boolean },
+): { denKey: string; spawn: Spawn | null } {
+  const candidates = want.wild ? Array.from({ length: 4000 }, (_, i) => wildKey(i)) : CURATED;
+  for (const denKey of candidates) {
+    const spawn = spawnAt(denKey, nowMs);
+    if (Boolean(spawn) !== want.spawn) {
+      continue;
+    }
+    if (spawn && want.caught !== undefined) {
+      const seed = catchSeed(GAME_SEED, USER, denKey, spawn.slot);
+      if (rollCatch(seed, spawn.rarity) !== want.caught) {
+        continue;
+      }
+    }
+    return { denKey, spawn };
+  }
+  throw new Error("no fixture den found");
+}
+
+function setup(options: { rateLimited?: boolean } = {}) {
+  let nowMs = START;
+  const now = () => nowMs;
+  const repository = new MemoryGameRepository(now);
+  const principals = new Map([
+    ["token-user", { userId: USER, displayName: "Ada" }],
+    ["token-other", { userId: "user-2", displayName: null }],
+  ]);
+  let limiterCalls = 0;
+  const app = createApp({
+    tokenVerifier: async (token) => principals.get(token) ?? null,
+    repository,
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    gameSeed: GAME_SEED,
+    now,
+    rateLimiter: {
+      consume: async () => {
+        limiterCalls += 1;
+        return options.rateLimited
+          ? { allowed: false, retryAfterSeconds: 17 }
+          : { allowed: true, retryAfterSeconds: 0 };
+      },
+    },
+  });
+  const env = { EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN };
+
+  function request(path: string, init: RequestInit = {}, token: string | null = "token-user") {
+    const headers = new Headers(init.headers);
+    if (token) {
+      headers.set("Authorization", `Bearer ${token}`);
+    }
+    return app.request(path, { ...init, headers }, env);
+  }
+
+  function catchAt(body: Record<string, unknown>, token: string | null = "token-user") {
+    return request(
+      "/encounter/catch",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      },
+      token,
+    );
+  }
+
+  return {
+    repository,
+    request,
+    catchAt,
+    setNow: (ms: number) => {
+      nowMs = ms;
+    },
+    limiterCalls: () => limiterCalls,
+  };
+}
+
+async function signedUp(ctx: ReturnType<typeof setup>, userId = USER) {
+  await ctx.repository.createProfileIfMissing(userId, "Fixture");
+  return ctx.repository.profiles.get(userId);
+}
+
+describe("POST /encounter/catch", () => {
+  it("requires auth and a valid den key", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    expect((await ctx.catchAt({ denKey: "github.com" }, null)).status).toBe(401);
+    for (const denKey of [undefined, "", "not-listed-site.example", "wilds:jungle:xyz", 42]) {
+      const res = await ctx.catchAt({ denKey });
+      expect(res.status, String(denKey)).toBe(400);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("invalid_domain");
+    }
+    expect((await ctx.catchAt({ denKey: "github.com", slot: "1" })).status).toBe(400);
+  });
+
+  it("rejects a den with no spawn for this player now, spending nothing", async () => {
+    const ctx = setup();
+    const profile = await signedUp(ctx);
+    const { denKey } = findDen(START, { spawn: false });
+    const res = await ctx.catchAt({ denKey });
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("no_spawn");
+    expect(profile?.energy).toBe(12);
+    expect(ctx.repository.encounterAttempts).toHaveLength(0);
+  });
+
+  it("catches the recomputed spawn: creature added, 1 energy spent, dex updated", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    const { denKey, spawn } = findDen(START, { spawn: true, caught: true });
+    const res = await ctx.catchAt({ denKey });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      outcome: string;
+      speciesId: string;
+      rarity: string;
+      slot: number;
+      creature: { speciesId: string; stats: unknown; ownerId: string } | null;
+      energy: number;
+    };
+    expect(body).toMatchObject({
+      outcome: "caught",
+      speciesId: spawn?.speciesId,
+      rarity: spawn?.rarity,
+      slot: encounterSlot(START),
+      energy: 12 - ENCOUNTER.catchCost,
+    });
+    expect(body.creature).toMatchObject({ speciesId: spawn?.speciesId, ownerId: USER });
+    expect(body.creature?.stats).toEqual(
+      rollCaughtStats(
+        catchSeed(GAME_SEED, USER, denKey, encounterSlot(START)),
+        spawn?.speciesId ?? "bognewt",
+      ),
+    );
+    expect(await ctx.repository.listCreatures(USER)).toHaveLength(1);
+
+    const dex = (await (await ctx.request("/me/dex")).json()) as {
+      species: Array<{ speciesId: string; seen: boolean; caught: boolean; timesCaught: number }>;
+      seen: number;
+      caught: number;
+      total: number;
+    };
+    expect(dex.total).toBe(6);
+    expect(dex.caught).toBe(1);
+    expect(dex.species.find((s) => s.speciesId === spawn?.speciesId)).toMatchObject({
+      seen: true,
+      caught: true,
+      timesCaught: 1,
+    });
+  });
+
+  it("records an escape as seen, costs energy and adds no creature", async () => {
+    const ctx = setup();
+    const profile = await signedUp(ctx);
+    const { denKey, spawn } = findDen(START, { spawn: true, caught: false });
+    const res = await ctx.catchAt({ denKey });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ outcome: "escaped", creature: null });
+    expect(profile?.energy).toBe(11);
+    expect(await ctx.repository.listCreatures(USER)).toHaveLength(0);
+    const dex = (await (await ctx.request("/me/dex")).json()) as {
+      species: Array<{ speciesId: string; seen: boolean; caught: boolean }>;
+    };
+    expect(dex.species.find((s) => s.speciesId === spawn?.speciesId)).toMatchObject({
+      seen: true,
+      caught: false,
+    });
+  });
+
+  it("allows one attempt per spawn per player", async () => {
+    const ctx = setup();
+    const profile = await signedUp(ctx);
+    const { denKey } = findDen(START, { spawn: true, caught: false });
+    expect((await ctx.catchAt({ denKey })).status).toBe(200);
+    const again = await ctx.catchAt({ denKey });
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { error: { code: string } }).error.code).toBe(
+      "already_attempted",
+    );
+    expect(profile?.energy).toBe(11);
+  });
+
+  it("refuses without energy and lets the player retry once it regenerates", async () => {
+    const ctx = setup();
+    const profile = await signedUp(ctx);
+    if (profile) {
+      profile.energy = 0;
+      profile.energyUpdatedAt = new Date(START).toISOString();
+    }
+    const { denKey } = findDen(START + 20 * 60 * 1000, { spawn: true });
+    // Same slot: 12:10 and 12:30 are both in the 12:00 hour.
+    const res = await ctx.catchAt({ denKey });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+      "insufficient_energy",
+    );
+    ctx.setNow(START + 20 * 60 * 1000);
+    expect((await ctx.catchAt({ denKey })).status).toBe(200);
+  });
+
+  it("honours the previous slot only during the grace period after the hour", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    const { denKey } = findDen(START, { spawn: true, caught: true });
+    const prevSlot = encounterSlot(START);
+    const nextHour = slotStartMs(prevSlot + 1);
+
+    ctx.setNow(nextHour + ENCOUNTER.graceMs + 1);
+    const late = await ctx.catchAt({ denKey, slot: prevSlot });
+    expect(late.status).toBe(404);
+
+    ctx.setNow(nextHour + 30_000);
+    const res = await ctx.catchAt({ denKey, slot: prevSlot });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ outcome: "caught", slot: prevSlot });
+    // A future slot is never claimable.
+    expect((await ctx.catchAt({ denKey, slot: prevSlot + 2 })).status).toBe(404);
+  });
+
+  it("recomputes the spawn per player: another player's spawn is not mine", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    await signedUp(ctx, "user-2");
+    const denKey = CURATED.find(
+      (key) => !spawnAt(key, START, USER) && spawnAt(key, START, "user-2"),
+    );
+    expect(denKey).toBeDefined();
+    expect((await ctx.catchAt({ denKey })).status).toBe(404);
+    expect((await ctx.catchAt({ denKey }, "token-other")).status).toBe(200);
+  });
+
+  it("catches on a wild den by hashed key", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    const { denKey, spawn } = findDen(START, { spawn: true, caught: true, wild: true });
+    const res = await ctx.catchAt({ denKey });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ outcome: "caught", speciesId: spawn?.speciesId });
+    expect(ctx.repository.encounterAttempts[0]?.denKey).toBe(denKey);
+  });
+
+  it("enforces the daily attempt cap", async () => {
+    const ctx = setup();
+    const profile = await signedUp(ctx);
+    const dens = Array.from({ length: 4000 }, (_, i) => wildKey(i)).filter((k) =>
+      spawnAt(k, START),
+    );
+    expect(dens.length).toBeGreaterThan(ENCOUNTER.dailyAttemptCap);
+    for (let i = 0; i < ENCOUNTER.dailyAttemptCap; i++) {
+      if (profile) {
+        profile.energy = 12;
+      }
+      expect((await ctx.catchAt({ denKey: dens[i] })).status).toBe(200);
+    }
+    const res = await ctx.catchAt({ denKey: dens[ENCOUNTER.dailyAttemptCap] });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("catch_cap");
+  });
+
+  it("refuses when the roster is full and never removes a creature", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    for (let i = 0; i < ENCOUNTER.rosterCap; i++) {
+      ctx.repository.creatures.push({
+        id: crypto.randomUUID(),
+        ownerId: USER,
+        speciesId: "bognewt",
+        stats: { vigor: 1, bite: 1, guard: 1, wits: 1 },
+        care: 0,
+        careDay: null,
+        status: "home",
+        koUntil: null,
+        createdAt: new Date(START).toISOString(),
+      });
+    }
+    const { denKey } = findDen(START, { spawn: true });
+    const res = await ctx.catchAt({ denKey });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("roster_full");
+    expect(await ctx.repository.listCreatures(USER)).toHaveLength(ENCOUNTER.rosterCap);
+  });
+
+  it("requires a profile", async () => {
+    const ctx = setup();
+    const { denKey } = findDen(START, { spawn: true });
+    const res = await ctx.catchAt({ denKey });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("profile_required");
+  });
+
+  it("is rate limited per account with Retry-After, like every action", async () => {
+    const ctx = setup({ rateLimited: true });
+    await signedUp(ctx);
+    const { denKey } = findDen(START, { spawn: true });
+    const res = await ctx.catchAt({ denKey });
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("17");
+    expect(ctx.repository.encounterAttempts).toHaveLength(0);
+    expect((await ctx.request("/me/dex")).status).toBe(429);
+    expect(ctx.limiterCalls()).toBe(2);
+  });
+});
+
+describe("GET /me/dex", () => {
+  it("lists all species, counting the starter as caught", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    await ctx.repository.hatchStarter(
+      USER,
+      "glowmoth",
+      { vigor: 4, bite: 4, guard: 5, wits: 5 },
+      0,
+    );
+    const res = await ctx.request("/me/dex");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      species: Array<{ speciesId: string; seen: boolean; caught: boolean; owned: number }>;
+      seen: number;
+      caught: number;
+      total: number;
+    };
+    expect(body).toMatchObject({ seen: 1, caught: 1, total: 6 });
+    expect(body.species.map((s) => s.speciesId)).toEqual([
+      "bognewt",
+      "gilded-magpie",
+      "glowmoth",
+      "reef-puffer",
+      "canopy-howler",
+      "highland-ibex",
+    ]);
+    expect(body.species[2]).toMatchObject({ seen: true, caught: true, owned: 1 });
+    expect(body.species[0]).toMatchObject({ seen: false, caught: false, owned: 0 });
+  });
+
+  it("requires auth", async () => {
+    const ctx = setup();
+    expect((await ctx.request("/me/dex", {}, null)).status).toBe(401);
+  });
+});
+
+describe("encounter time sanity", () => {
+  it("uses one-hour slots", () => {
+    expect(ENCOUNTER.slotMs).toBe(HOUR);
+  });
+});

@@ -1,8 +1,10 @@
 import type { Context } from "hono";
 
 export type ErrorCode =
+  | "already_attempted"
   | "already_hatched"
   | "bad_request"
+  | "catch_cap"
   | "conflict"
   | "cors_forbidden"
   | "creature_ko"
@@ -12,10 +14,12 @@ export type ErrorCode =
   | "internal_error"
   | "invalid_domain"
   | "invalid_tribe"
+  | "no_spawn"
   | "not_found"
   | "post_cap"
   | "profile_required"
   | "rate_limited"
+  | "roster_full"
   | "tribe_locked"
   | "tribe_required"
   | "turnstile_failed"

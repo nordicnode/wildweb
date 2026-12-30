@@ -11,11 +11,14 @@ import {
   type TribeId,
 } from "@wildweb/shared";
 import type {
+  AttemptCatchInput,
+  AttemptCatchResult,
   CreatureRecord,
   DecayResult,
   DenGuardRecord,
   DenRecord,
   DenSnapshotEntry,
+  DexRecord,
   GameRepository,
   GuardDenInput,
   GuardDenResult,
@@ -36,6 +39,20 @@ export class MemoryGameRepository implements GameRepository {
   readonly denGuards: DenGuardRecord[] = [];
   readonly eggs: Array<{ ownerId: string; speciesId: string; domain: string; foundAt: number }> =
     [];
+
+  readonly encounterAttempts: Array<{
+    playerId: string;
+    denKey: string;
+    slotStart: number;
+    speciesId: SpeciesId;
+    rarity: string;
+    caught: boolean;
+    attemptedAt: number;
+  }> = [];
+  readonly dex = new Map<
+    string,
+    { timesSeen: number; timesCaught: number; firstSeenAt: string; firstCaughtAt: string | null }
+  >();
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -355,6 +372,112 @@ export class MemoryGameRepository implements GameRepository {
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,
     };
+  }
+
+  /** Mirrors 0006 attempt_catch: same checks, same order, same outcomes. */
+  async attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    if (
+      this.encounterAttempts.some(
+        (a) =>
+          a.playerId === input.userId &&
+          a.denKey === input.denKey &&
+          a.slotStart === input.slotStart,
+      )
+    ) {
+      return { outcome: "already_attempted" };
+    }
+    const dayStart = Math.floor(input.now / 86_400_000) * 86_400_000;
+    const today = this.encounterAttempts.filter(
+      (a) => a.playerId === input.userId && a.attemptedAt >= dayStart,
+    ).length;
+    if (today >= input.dailyCap) {
+      return { outcome: "daily_cap" };
+    }
+    if (this.creatures.filter((c) => c.ownerId === input.userId).length >= input.rosterCap) {
+      return { outcome: "roster_full" };
+    }
+    const spend = this.applySpend(profile, input.cost, input.now);
+    if (!spend.ok) {
+      return {
+        outcome: "insufficient_energy",
+        energy: spend.energy,
+        energyUpdatedAt: spend.energyUpdatedAt,
+      };
+    }
+    let creature: CreatureRecord | null = null;
+    if (input.caught) {
+      creature = {
+        id: crypto.randomUUID(),
+        ownerId: input.userId,
+        speciesId: input.speciesId,
+        stats: { ...input.stats },
+        care: 0,
+        careDay: null,
+        status: "home",
+        koUntil: null,
+        createdAt: new Date(input.now).toISOString(),
+      };
+      this.creatures.push(creature);
+    }
+    this.encounterAttempts.push({
+      playerId: input.userId,
+      denKey: input.denKey,
+      slotStart: input.slotStart,
+      speciesId: input.speciesId,
+      rarity: input.rarity,
+      caught: input.caught,
+      attemptedAt: input.now,
+    });
+    const key = `${input.userId}:${input.speciesId}`;
+    const at = new Date(input.now).toISOString();
+    const dex = this.dex.get(key) ?? {
+      timesSeen: 0,
+      timesCaught: 0,
+      firstSeenAt: at,
+      firstCaughtAt: null as string | null,
+    };
+    dex.timesSeen += 1;
+    if (input.caught) {
+      dex.timesCaught += 1;
+      dex.firstCaughtAt ??= at;
+    }
+    this.dex.set(key, dex);
+    return {
+      outcome: input.caught ? "caught" : "escaped",
+      creature,
+      energy: spend.energy,
+      energyUpdatedAt: spend.energyUpdatedAt,
+    };
+  }
+
+  async listDex(userId: string): Promise<DexRecord[]> {
+    const species = new Set<SpeciesId>();
+    for (const key of this.dex.keys()) {
+      if (key.startsWith(`${userId}:`)) {
+        species.add(key.slice(userId.length + 1) as SpeciesId);
+      }
+    }
+    const owned = this.creatures.filter((c) => c.ownerId === userId);
+    for (const c of owned) {
+      species.add(c.speciesId);
+    }
+    return [...species].sort().map((speciesId) => {
+      const row = this.dex.get(`${userId}:${speciesId}`);
+      const mine = owned.filter((c) => c.speciesId === speciesId);
+      const firstOwned = mine[0]?.createdAt ?? null;
+      return {
+        speciesId,
+        timesSeen: row?.timesSeen ?? 0,
+        timesCaught: row?.timesCaught ?? 0,
+        firstSeenAt: row?.firstSeenAt ?? firstOwned,
+        firstCaughtAt: row?.firstCaughtAt ?? firstOwned,
+        owned: mine.length,
+      };
+    });
   }
 
   async listDenSnapshot(now: number): Promise<DenSnapshotEntry[]> {

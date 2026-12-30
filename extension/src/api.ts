@@ -70,6 +70,32 @@ export interface DenSnapshotResponse {
   dens: Array<{ domain: string; ownerTribe: TribeId }>;
 }
 
+export type CatchRarity = "common" | "uncommon" | "rare";
+
+export interface CatchResult {
+  outcome: "caught" | "escaped";
+  speciesId: SpeciesId;
+  rarity: CatchRarity;
+  slot: number;
+  creature: Creature | null;
+  energy: number;
+  energyUpdatedAt: string;
+}
+
+export interface DexResponse {
+  species: Array<{
+    speciesId: SpeciesId;
+    seen: boolean;
+    caught: boolean;
+    timesSeen: number;
+    timesCaught: number;
+    owned: number;
+  }>;
+  seen: number;
+  caught: number;
+  total: number;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -90,6 +116,9 @@ export interface ApiClient {
   scout(denKey: string): Promise<ScoutResult>;
   guard(denKey: string, creatureId: string): Promise<GuardResult>;
   getDenSnapshot(): Promise<DenSnapshotResponse>;
+  /** Sends only the den key and the slot the spawn was seen in (ADR-0030). */
+  catchEncounter(denKey: string, slot: number): Promise<CatchResult>;
+  getDex(): Promise<DexResponse>;
 }
 
 type TokenSource = Pick<AuthManager, "ensureAccessToken" | "refresh">;
@@ -169,6 +198,9 @@ export function createApiClient(options: {
     scout: (denKey) => request<ScoutResult>("/scout", { method: "POST", body: { denKey } }),
     guard: (denKey, creatureId) =>
       request<GuardResult>("/guard", { method: "POST", body: { denKey, creatureId } }),
+    catchEncounter: (denKey, slot) =>
+      request<CatchResult>("/encounter/catch", { method: "POST", body: { denKey, slot } }),
+    getDex: () => request<DexResponse>("/me/dex"),
     // Public and unauthenticated: the request carries no URL and no token.
     getDenSnapshot: async () => {
       const response = await fetchImpl(`${baseUrl}/dens/snapshot`, { method: "GET" });
