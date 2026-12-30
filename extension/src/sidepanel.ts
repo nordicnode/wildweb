@@ -17,6 +17,7 @@ import {
   type Nudge,
   type ScoutResult,
 } from "./api";
+import { BIOME_ART, CREATURE_ART, pixelArt, TRIBE_ART } from "./art";
 import { AuthError, chromeLaunchWebAuthFlow, createAuthManager, type OAuthProvider } from "./auth";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
 import { badgeFor, loadDenSnapshot } from "./dens";
@@ -395,9 +396,9 @@ function renderTribe(section: HTMLElement): void {
   for (const id of TRIBE_IDS) {
     const tribe = TRIBES[id];
     const row = el("div", { className: "tribe-row", data: { tribeRow: id } });
-    const swatch = el("span", { className: "swatch" });
-    swatch.style.background = tribe.colour;
-    row.append(swatch, el("span", { text: tribe.name }));
+    const emblem = pixelArt(TRIBE_ART[id], "tribe");
+    emblem.style.borderColor = tribe.colour;
+    row.append(emblem, el("span", { text: tribe.name }));
     row.append(actionButton(`Join ${tribe.name}`, { tribe: id }, () => pickTribe(id)));
     list.append(row);
   }
@@ -440,12 +441,15 @@ function renderHome(section: HTMLElement): void {
     return;
   }
   const tribeName = profile.tribeId ? TRIBES[profile.tribeId].name : "No tribe";
-  section.append(
-    el("p", {
-      text: `${profile.displayName} · ${tribeName}`,
-      data: { status: "" },
-    }),
-  );
+  const status = el("p", {
+    text: `${profile.displayName} · ${tribeName}`,
+    className: "with-art",
+    data: { status: "" },
+  });
+  if (profile.tribeId) {
+    status.prepend(pixelArt(TRIBE_ART[profile.tribeId], "tribe"));
+  }
+  section.append(status);
   section.append(el("p", { text: `Energy: ${profile.energy}`, data: { energy: "" } }));
   if (profile.smallestTribeBonus) {
     section.append(
@@ -459,6 +463,7 @@ function renderHome(section: HTMLElement): void {
   if (creature) {
     const card = el("div", { className: "creature-card", data: { creature: creature.id } });
     const species = SPECIES[creature.speciesId];
+    card.append(pixelArt(CREATURE_ART[creature.speciesId], "creature", 2));
     card.append(el("h2", { text: species.name }));
     card.append(el("p", { text: `Care ${creature.care} · ${creature.status}` }));
     card.append(
@@ -484,6 +489,7 @@ function renderSiteCard(energy: number): HTMLElement {
     return card;
   }
   const biome = BIOMES[site.biome];
+  card.append(pixelArt(BIOME_ART[site.biome], "biome", 2));
   if (site.tier === "wilds") {
     card.append(el("h2", { text: `${site.domain} · Deep wilds (${biome.name})` }));
     card.append(
@@ -498,12 +504,15 @@ function renderSiteCard(energy: number): HTMLElement {
   const scout = state.scout?.domain === site.domain ? state.scout : null;
   if (scout) {
     const owner = scout.ownerTribe ? TRIBES[scout.ownerTribe].name : "Unclaimed";
-    card.append(
-      el("p", {
-        text: `${owner} den · strength ${scout.strength} · ${scout.guards.length} guard${scout.guards.length === 1 ? "" : "s"}`,
-        data: { denOwner: scout.ownerTribe ?? "none" },
-      }),
-    );
+    const denLine = el("p", {
+      text: `${owner} den · strength ${scout.strength} · ${scout.guards.length} guard${scout.guards.length === 1 ? "" : "s"}`,
+      className: "with-art",
+      data: { denOwner: scout.ownerTribe ?? "none" },
+    });
+    if (scout.ownerTribe) {
+      denLine.prepend(pixelArt(TRIBE_ART[scout.ownerTribe], "tribe"));
+    }
+    card.append(denLine);
   }
   card.append(
     actionButton(
@@ -534,6 +543,7 @@ function renderReveal(root: HTMLElement): void {
   }
   const section = el("section", { data: { state: "reveal" } });
   const species = SPECIES[creature.speciesId];
+  section.append(pixelArt(CREATURE_ART[creature.speciesId], "creature", 3));
   section.append(el("h2", { text: `A ${species.name} hatched!` }));
   const stats = el("ul", { data: { stats: "" } });
   for (const { key, label } of REVEAL_STATS) {

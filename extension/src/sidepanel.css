@@ -40,11 +40,38 @@ button:disabled {
   margin: 6px 0;
 }
 
-.swatch {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
+/* Pixel art (ADR-0029): nearest-neighbour scaling so pixels stay crisp.
+   Sprites and emblems are drawn at integer multiples of their native size;
+   the biome banner stretches to the card width. */
+.pixel-art {
+  image-rendering: pixelated;
+  flex: none;
+}
+
+.with-art {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tribe-row .art-tribe {
+  border-bottom: 3px solid transparent;
+  padding-bottom: 2px;
+}
+
+.site-card .art-biome {
+  display: block;
+  width: calc(100% + 24px);
+  height: auto;
+  aspect-ratio: 3 / 1;
+  object-fit: cover;
+  margin: -8px -12px 0;
+  border-radius: 8px 8px 0 0;
+}
+
+.creature-card .art-creature,
+[data-state="reveal"] .art-creature {
+  display: block;
 }
 
 .message {
@@ -52,6 +79,7 @@ button:disabled {
 }
 
 .site-card {
+  overflow: hidden;
   border: 1px solid #d1d5db;
   border-radius: 8px;
   padding: 8px 12px;
