@@ -1,5 +1,6 @@
 export const GAME_VERSION = "0.1.0";
 
+export * from "./battle";
 export * from "./classify";
 export * from "./constants";
 export * from "./den";

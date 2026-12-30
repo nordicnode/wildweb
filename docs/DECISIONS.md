@@ -25,6 +25,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0019 — Dens, den guards, scout eggs and 72h decay via SQL RPCs (M2-2)
 - ADR-0020 — Extension sign-in: identity permission, Supabase OAuth PKCE and Turnstile bridge (M1-6b)
 - ADR-0021 — Side-panel scout/guard and a badge from a cached den snapshot (M2-3)
+- ADR-0022 — Battle sim v1: HP from Vigor, Bite vs half Guard, Wits initiative, home advantage
 - ADR-0023 — Whole-web direction: any site is playable, `tabs` permission on-device only, hashed long-tail dens
 - ADR-0024 — On-device site classifier, `tabs` permission and automatic badge (M3-1)
 
@@ -217,3 +218,16 @@ Decision:
 Consequences: the privacy policy now explains `tabs`. The keyword lists are v0.1 heuristics Mikey can tune; misclassifying an obscure site only changes its biome.
 
 Status: Proposed.
+
+## ADR-0022 — Battle sim v1: HP from Vigor, Bite vs half Guard, Wits initiative, home advantage
+Context: Challenge (M3) needs the deterministic auto-battle promised in ADR-0005, reusable by the Worker (authoritative) and the extension (replay).
+Decision: `shared/src/battle.ts` exports `simulateBattle({denBiome, attackers, defenders, seed})`, pure and seeded via `createRng("battle:v1:<seed>")`.
+- HP = 10 + 2 x Vigor. Each round every living creature acts in Wits order (seeded tie-break), hitting a random living enemy for `max(1, round(Bite x roll - 0.5 x target Guard))`, roll in [0.85, 1.15).
+- Home advantage: a species native to the den's biome gets +10% Bite and Guard.
+- Defenders fight at their post freshness (1 at posting, fading over 72h like den strength), never below 25%.
+- The battle ends when one side has no creature above 0 HP; after 30 rounds the defenders hold.
+- Every creature brought to 0 HP is listed in `knockedOut`; callers KO them for 8h (rule 1). Nothing is deleted or transferred.
+- `BATTLE` holds every number and `BATTLE_VERSION` is 1; changing either changes outcomes and is a rule change.
+Consequences: Mikey approved these v0.1 numbers on 2026-12-30, to be tuned in playtesting. The Challenge endpoint (KO writes, den flip, energy) is a separate change.
+
+Status: Accepted.
