@@ -20,6 +20,8 @@ export type MarkCanvas = {
   isCoat: (code: number) => boolean;
   /** Shade 0-7 of a code (its place on its own four-tone ramp, dark to light). */
   shade?: (code: number) => number;
+  /** OKLab lightness 0-1 of a code as drawn (ADR-0051); absent: judged by shade. */
+  lightness?: (code: number) => number;
   /** Slot indices. */
   body: number;
   tail: number;
@@ -301,42 +303,105 @@ const CROWNS: readonly (readonly string[])[] = [
 ];
 
 /**
- * Titanborn (ADR-0050): a gold rim that follows the creature's own shading,
- * and a crown seated on the head (ADR-0048). No plates: along the upper
- * contour of the body, head, tail and crest, the first two coat rows under
+ * Titanborn (ADR-0050, ADR-0051): a gold rim that follows the creature's own
+ * shading, and a crown seated on the head (ADR-0048). No plates: along the
+ * upper contour of the body, head, tail and crest, the coat rows right under
  * the outline are recoloured to the gold ramp, keeping the coat's light and
- * dark (a lit coat pixel becomes bright gold, a shaded one deeper gold), so
- * the gold reads as polish on the animal, not armour stamped over it. Legs,
- * wings, bellies and faces below the top rows keep their coat. Pixels keep
- * their slot (nothing is added), so nothing can float.
+ * dark, so the gold reads as polish on the animal, not armour stamped over it.
+ * Legs, wings, bellies and faces below the top rows keep their coat. Pixels
+ * keep their slot (nothing is added), so nothing can float.
+ *
+ * The brightest gold (fx 7) belongs to the crown alone, so there is only ever
+ * one crown to read: the rim's lit row is at most fx 6, and the tips of
+ * spikes along the contour (a tortoise's scutes, a seahorse's crest, a fin's
+ * rays) take the deep gold for one row, so a jagged back never reads as a
+ * second row of crown points. A pale coat takes a single row of softer gold.
  */
 export function titanPlating(cv: MarkCanvas): number {
   const N = cv.size;
   const rim = new Set([cv.body, cv.head, cv.tail, cv.crest]);
   const shade = cv.shade ?? (() => 4);
+  const tops: number[] = [];
+  for (let x = 0; x < N; x++) {
+    const t = topAnySlot(cv, x);
+    tops.push(t < 0 || !rim.has(cv.slots[t * N + x] as number) ? -1 : t);
+  }
+  const light = cv.lightness ?? ((c: number) => (shade(c) >= 7 ? 0.9 : 0.5));
   let n = 0;
   for (let x = 0; x < N; x++) {
     // The column's topmost pixel must be this creature's outline over a rim
     // part (not an ear, horn, wing or leg); then gold the coat right under it.
-    const top = topAnySlot(cv, x);
-    if (top < 0 || !rim.has(cv.slots[top * N + x] as number)) continue;
+    const top = tops[x] as number;
+    if (top < 0) continue;
+    // A spike tip on the back, tail or crest keeps its coat: gold there would
+    // read as a crown point. The head keeps its gold (the crown sits there).
+    const onHead = cv.slots[top * N + x] === cv.head;
+    if (!onHead && spikeTip(tops, x)) continue;
+    const spike = !onHead && (spikeTip(tops, x - 1) || spikeTip(tops, x + 1));
+    // A pale coat (a white hare, a cream ram, a frost deer) takes one row of
+    // the palest gold, a soft sheen rather than a glaring yellow band.
+    const first = firstCoat(cv, x, top, rim);
+    const pale = first >= 0 && light(cv.codes[first * N + x] as number) >= PALE_L;
+    const depth = spike || pale ? 1 : 2;
     let d = 0;
-    for (let y = top; y < N && d < 2; y++) {
+    for (let y = top; y < N && d < depth; y++) {
       const i = y * N + x;
       if (cv.codes[i] === cv.outline) {
         if (d > 0) break;
         continue;
       }
       if (!coatAt(cv, x, y, rim)) break;
-      const s = shade(cv.codes[i] as number);
-      // Four tones: 7/6 on the lit top row, 5/4 under it.
-      cv.codes[i] = cv.fx(d === 0 ? (s >= 4 ? 7 : 6) : s >= 4 ? 5 : 4);
+      const lit = shade(cv.codes[i] as number) >= 4;
+      cv.codes[i] = cv.fx(rimShade(d, lit, spike, pale));
       n++;
       d++;
     }
   }
   n += seatCrown(cv);
   return n;
+}
+
+/** OKLab lightness at or above which a coat pixel is pale (ADR-0051). */
+export const PALE_L = 0.75;
+
+/**
+ * The fx shade of a rim pixel: row d under the outline, on a lit or shaded
+ * coat pixel, on a spike tip or along the contour, on a pale or other coat.
+ * Four tones with hard breaks. Along a coloured coat fx 7 is left to the
+ * crown; a pale coat takes the palest gold (fx 7, low chroma) as a soft sheen.
+ */
+function rimShade(d: number, lit: boolean, spike: boolean, pale: boolean): number {
+  if (spike) return lit ? 5 : 4;
+  if (pale) return lit ? 7 : 6;
+  if (d === 0) return lit ? 6 : 5;
+  return lit ? 5 : 4;
+}
+
+/**
+ * Whether column x is on the tip of a spike on the upper contour: a run of at
+ * most two columns at the same height with the contour lower on both sides
+ * (a scute, a crest ray, a fin point, an ear-like flare), so gold there would
+ * stand up like a crown point.
+ */
+export function spikeTip(tops: readonly number[], x: number): boolean {
+  const t = tops[x] as number;
+  if (t < 0) return false;
+  let l = x;
+  while (l - 1 >= 0 && tops[l - 1] === t) l--;
+  let r = x;
+  while (r + 1 < tops.length && tops[r + 1] === t) r++;
+  if (r - l + 1 > 2) return false;
+  const lower = (v: number | undefined) => v === undefined || v < 0 || v > t;
+  return lower(tops[l - 1]) && lower(tops[r + 1]);
+}
+
+/** Row of the first rim coat pixel under the outline at the top of column x, or -1. */
+function firstCoat(cv: MarkCanvas, x: number, top: number, rim: ReadonlySet<number>): number {
+  for (let y = top; y < cv.size; y++) {
+    if (cv.codes[y * cv.size + x] === cv.outline) continue;
+    return coatAt(cv, x, y, rim) ? y : -1;
+  }
+  return -1;
 }
 
 /** Topmost non-empty pixel of any slot in column x, or -1. */
