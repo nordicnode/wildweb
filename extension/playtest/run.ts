@@ -392,9 +392,12 @@ async function playIn(ctx: BrowserContext, p: Profile): Promise<void> {
 
   const spot = { x: 131, y: 115.4 };
   // ---- lair/landmark flicker while wheel-zooming (Mikey 2026-12-31) ----
-  await step(hub, "flicker", "Wheel-zoom Region<->Close on Canopy Throne, frames recorded", () =>
-    flicker(hub, cdp, p.name),
-  );
+  // The quick gate probes flicker on the veteran only (the fresh profile's
+  // cold Close paint would dominate its two minutes).
+  if (!quick || p.name === "veteran")
+    await step(hub, "flicker", "Wheel-zoom Region<->Close on Canopy Throne, frames recorded", () =>
+      flicker(hub, cdp, p.name),
+    );
   if (flickerOnly) return;
 
   // ---- one wheel notch sticks (Mikey 2026-12-31: it zoomed, then sprang back) ----

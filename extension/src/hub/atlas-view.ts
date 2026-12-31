@@ -892,6 +892,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       for (const c of outer) for (const layer of LAYERS) order.push([lod, c, layer]);
     }
     const holding = fadeFrom !== null && fadeDone();
+    const toRequest: ChunkEntry[] = [];
     for (const [lod, { cx, cy }, layer] of order) {
       if (!layerOn(layer, lod)) continue;
       // Close terrain clears the ground under the den lairs drawn on it, so its
@@ -918,17 +919,22 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
           dens,
         };
         chunks.set(key, e);
-        request(e);
+        toRequest.push(e);
       } else {
         e.used = ++useTick;
         if (e.version !== ver && e.state !== "loading") {
           e.version = ver;
           e.state = "loading";
-          request(e);
+          toRequest.push(e);
         }
       }
     }
+    // `needed` is set before anything is requested, so a request's `wanted`
+    // check can be exactly "still needed": paints for chunks that scrolled or
+    // zoomed away are dropped from the worker queue instead of painted
+    // (they used to stay queued for up to a minute after zooming out; ADR-0075).
     needed = next;
+    for (const e of toRequest) request(e);
     pool.prune();
     for (const layer of LAYERS)
       for (let l = 0; l < 3; l++) layerC[l]![layer].visible = layerOn(layer, l as Lod);
@@ -938,7 +944,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
 
   const cacheable = (layer: Layer): boolean => layer === "terrain" || layer === "roads";
   async function fetchChunk(e: ChunkEntry): Promise<ImageResult | null> {
-    const wanted = () => needed.has(e.key) || chunks.get(e.key) === e;
+    const wanted = () => needed.has(e.key) && chunks.get(e.key) === e;
     if (cacheable(e.layer)) {
       const blob = await cache.get<Blob>(e.key);
       if (blob) {
@@ -965,7 +971,9 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
           return;
         }
         if (!r) {
-          if (!needed.has(e.key)) chunks.delete(e.key);
+          // Dropped while it was briefly not needed; wanted again since: ask again.
+          if (needed.has(e.key)) request(e);
+          else chunks.delete(e.key);
           reportPending();
           return;
         }
