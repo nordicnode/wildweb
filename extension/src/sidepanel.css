@@ -1048,3 +1048,54 @@ li::marker {
     animation: none;
   }
 }
+
+/* Breeding preview: two parent slots and the egg they will lay (ADR-0056). */
+.breed-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 8px 0 10px;
+  padding: 10px 6px;
+  background: var(--panel-hi);
+  border: 2px solid var(--edge);
+  box-shadow: 2px 2px 0 #060b19;
+}
+
+.breed-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  border: 2px dashed var(--edge);
+  background: rgba(6, 11, 25, 0.45);
+}
+
+.breed-slot.is-filled {
+  border-style: solid;
+  border-color: var(--accent-lo);
+}
+
+.breed-slot .art-icon,
+.breed-slot canvas {
+  max-width: 56px;
+  max-height: 56px;
+}
+
+.breed-egg {
+  border-style: solid;
+  opacity: 0.55;
+  filter: grayscale(0.6);
+}
+
+.breed-egg.is-ready {
+  opacity: 1;
+  filter: drop-shadow(0 0 4px rgba(255, 226, 122, 0.55));
+  border-color: var(--accent);
+}
+
+.breed-sign {
+  font-size: 18px;
+  color: var(--accent);
+}

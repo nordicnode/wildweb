@@ -1388,6 +1388,40 @@ function renderEggs(): HTMLElement | null {
   return card;
 }
 
+const BREED_EGG_PALETTE = eggPalette("breed-mystery", true);
+
+/** Parent slots and a mystery egg, so the pick reads as a pairing (ADR-0056). */
+function renderBreedPreview(
+  selected: readonly string[],
+  creatures: readonly Creature[],
+): HTMLElement {
+  const strip = el("div", { className: "breed-preview", data: { breedPreview: "" } });
+  const slot = (id: string | undefined): HTMLElement => {
+    const found = id ? creatures.find((creature) => creature.id === id) : undefined;
+    const cell = el("div", {
+      className: `breed-slot${found ? " is-filled" : ""}`,
+      data: { breedSlot: found ? found.id : "empty" },
+    });
+    if (found) {
+      cell.append(creatureArt(found, 2));
+    }
+    return cell;
+  };
+  const egg = el("div", {
+    className: `breed-slot breed-egg${breedReady(selected) ? " is-ready" : ""}`,
+    data: { breedChild: "" },
+  });
+  egg.append(iconCanvas({ ...EGG_ICON, palette: BREED_EGG_PALETTE }, 3, "egg"));
+  strip.append(
+    slot(selected[0]),
+    el("span", { className: "breed-sign", text: "×" }),
+    slot(selected[1]),
+    el("span", { className: "breed-sign", text: "→" }),
+    egg,
+  );
+  return strip;
+}
+
 /** Breeding picker as text with a Breed button (ADR-0103). */
 function renderBreeding(): HTMLElement | null {
   const creatures = state.me?.creatures ?? [];
@@ -1412,6 +1446,7 @@ function renderBreeding(): HTMLElement | null {
     return found ? creatureDisplayName(found) : id;
   });
   card.append(el("p", { text: breedPickText(names), data: { breedPick: "" } }));
+  card.append(renderBreedPreview(pick.selected, creatures));
   const list = el("ul", { className: "rest-list", data: { breedList: "" } });
   for (const creature of creatures) {
     const chosen = pick.selected.includes(creature.id);
