@@ -242,3 +242,24 @@ Every change that touches anything a player sees (map at any zoom, Hub tabs, sid
 - **Performance is part of the game:** report p50/p95 frame time while panning and zooming, chunk settle time per level, and heap growth over three zoom cycles, against `main`. No regressions. Never trade away game features for speed; find the faster way.
 - Once `pnpm playtest` exists on main (ADR-0075), run `pnpm playtest --quick` before every visual merge and paste its numbers in the PR body. Full `pnpm playtest` before releases.
 - Post finished screenshots to Mikey as FYI.
+
+## Hark wind-down handoff (2026-12-31 15:45 PT)
+
+Hark (lead) wound down at ~86% daily usage. A fresh Hark agent picks up from here. Read AGENTS.md (merge rules, playtest standard, "Working with Mikey") first.
+
+**Alpha backend is live (free tiers):** Supabase project `wildweb` (ref `ornsxcnzldztmkilkvit`, us-west-1, migrations 0001-0030 applied), Cloudflare Worker `https://wildweb-server.nordicnode-6d3.workers.dev` (8 secrets set), Turnstile widget, GitHub + Google sign-in (Google consent in Testing; test user nordicnode@gmail.com). Tokens/passwords are in Mikey's Hark vault (Supabase PAT expires 2027-01-07; Cloudflare deploy token expires 2027-01-30). New migrations: apply via Supabase Management API `POST /v1/projects/{ref}/database/query`, then `wrangler deploy` from `server/` with `CLOUDFLARE_ACCOUNT_ID=6d39c51576e378ba107f359b05c77051`. Never change `WILDS_SECRET_PEPPER`. Build for Mikey: `pnpm package:extension` with `.env.production` (Hark keeps one outside the repo) → give him the chrome-testers zip (id `emipdcnnlhodlaphmfnbjeodfcbhhife`).
+
+**Draft PRs to verify and merge (full local check incl. e2e + `pnpm playtest`, on a quiet machine, one at a time, rebase each on main):**
+1. #115 qa/playtest (ADR-0075): playtest harness; flicker fixes (pooled lairs/keeps, LOD hysteresis); sticky wheel notch; scale bar; chunk paint retry. Last commit is unverified WIP. Merge first: others should be measured with it.
+2. #110 feat/your-sites (ADR-0077): visited-but-unclaimed sites as lairs with signpost; pin-placement fix (pin tip on the current site's lair at every zoom, never in water) pushed on top.
+3. #111 graphics/landmarks-v2 (ADR-0078): Mirehaven redrawn, 24-landmark audit, roads never through footprints. Follow-up: name labels cover the plank landing.
+4. #99 feat/alive-layer (ADR-0073) and #101 feat/den-battle-replay-anim (ADR-0069): need quiet e2e. Follow-ups: darker night/window glow, readable villagers; 3v3 replay sprites overlap.
+5. fog-close (ADR-0074), chunk-seams (ADR-0076, mountains seam + pine white rim), blight-heart-art (ADR-0079, real Blight Heart sprite + small screen-space HP bar), perf/asset-cache (ADR-0080, measure then cache sprites/icons/lairs/textures): draft PRs pushed at wind-down; read each PR body for done/left. Fog: right-edge giant cloud balls at Close must be gone before merge.
+
+**Bugs queued:** Chrome error pages (auth error, certificate "Privacy error") count as real visits: `visits.ts` title check only matches bare host/URL titles.
+
+**Next graphics ADR: 0081.** Code ADRs below 0130 for non-sorting work; 0130-0139 sorting; migrations 0041-0042 reserved for map scale.
+
+**DeepSeek (Capy code agent):** merged today B3, B4, Clans v0, L1 bustle, #106 snapshot cap, #108 S3 site sorting stable dens. Next: MS1 map tiles + ranking (ADR-0132, migration 0041) → E1 real-world events → B5 → B6. Watchdog scheduled task nudges it every 10 min.
+
+**Owed to Mikey (one plain yes each, no jargon):** rotate the Radar and Capy keys he pasted in chat earlier; About-panel credits (Radar CC BY-NC, UT1 CC BY-SA, Wikidata CC0, IMO, NOAA); Edge/Firefox store uploads when he wants (store submission needs his yes); Cloudflare $5/mo only at scale.
