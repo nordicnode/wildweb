@@ -23,6 +23,7 @@ import { BEACH_EDGE, LAND_EDGE, sample } from "../terrain";
 import { type FloraKind, flora } from "./flora";
 import { closeRoadPts, riverField } from "./paths";
 import type { SprArt } from "./spr";
+import { lairSpurs } from "./spurs";
 
 const R = (a: string, b: string, c: string, d: string): Ramp => [hex(a), hex(b), hex(c), hex(d)];
 
@@ -166,13 +167,13 @@ export interface DenFoot {
  */
 function clearings(features: AtlasFeatures, dens: readonly DenFoot[]) {
   const out: { x: number; y: number; rx: number; up: number; down: number }[] = [];
-  // A grand landmark is about 6.5 tiles wide and 5 tall (ADR-0049).
-  for (const l of LANDMARKS) out.push({ x: l.x + 0.5, y: l.y + 0.5, rx: 3.6, up: 5.2, down: 2.2 });
+  // A grand landmark is about 4.5 tiles wide and 3.5 tall (ADR-0049).
+  for (const l of LANDMARKS) out.push({ x: l.x + 0.5, y: l.y + 0.5, rx: 2.5, up: 3.6, down: 1.6 });
   for (const d of dens) out.push(lairClearing(d));
   for (const p of features.places) {
     for (const h of hamletLairs(p, features)) out.push(lairClearing(h));
     const w = wildlifeAt(p, features);
-    if (w) out.push({ x: w.x, y: w.y, rx: 1.1, up: 1.5, down: 1.5 });
+    if (w) out.push({ x: w.x, y: w.y, rx: 0.7, up: 0.9, down: 0.6 });
   }
   return out;
 }
@@ -643,6 +644,9 @@ export function paintCloseTerrain(
   const MARGIN = 64;
   const OW = CHUNK + MARGIN * 2;
   const occ = new Uint8Array(OW * OW);
+  // Road surface only (no tree may draw any opaque pixel over it: the roads
+  // layer sits above the terrain, so a canopy over a road would be cut).
+  const roadOcc = new Uint8Array(OW * OW);
   const ox0 = ox - MARGIN;
   const oy0 = oy - MARGIN;
   const markBox = (x0: number, y0: number, x1: number, y1: number): void => {
@@ -674,8 +678,29 @@ export function paintCloseTerrain(
       if (p.x < wx0 || p.y < wy0 || p.x > wx1 || p.y > wy1) continue;
       const R0 = 11;
       markBox(p.x * A - R0, p.y * A - R0, p.x * A + R0, p.y * A + R0 + 4);
+      const rx = Math.round(p.x * A) - ox0;
+      const ry = Math.round(p.y * A) - oy0;
+      for (let j = -9; j <= 9; j++)
+        for (let i = -9; i <= 9; i++) {
+          const lx = rx + i;
+          const ly = ry + j;
+          if (lx >= 0 && ly >= 0 && lx < OW && ly < OW) roadOcc[ly * OW + lx] = 1;
+        }
     }
   }
+  // Lair footpaths: trees keep off them too.
+  for (const pts of lairSpurs(features, dens, { x0: wx0, y0: wy0, x1: wx1, y1: wy1 }))
+    for (const p of pts) {
+      markBox(p.x * A - 6, p.y * A - 6, p.x * A + 6, p.y * A + 6);
+      const rx = Math.round(p.x * A) - ox0;
+      const ry = Math.round(p.y * A) - oy0;
+      for (let j = -5; j <= 5; j++)
+        for (let i = -5; i <= 5; i++) {
+          const lx = rx + i;
+          const ly = ry + j;
+          if (lx >= 0 && ly >= 0 && lx < OW && ly < OW) roadOcc[ly * OW + lx] = 1;
+        }
+    }
   for (const c of clearings(features, dens)) {
     if (c.x + c.rx < wx0 || c.x - c.rx > wx1 || c.y + c.down < wy0 || c.y - c.up > wy1) continue;
     markBox((c.x - c.rx) * A, (c.y - c.up) * A, (c.x + c.rx) * A, (c.y + c.down) * A);
@@ -691,7 +716,21 @@ export function paintCloseTerrain(
 
   type Spr = { y: number; x: number; draw: () => void };
   const sprites: Spr[] = [];
+  const overRoad = (art: SprArt, x: number, y: number, flip: boolean): boolean => {
+    const left = x - (flip ? art.w - 1 - art.ax : art.ax);
+    const topY = y - art.ay;
+    for (let j = 0; j < art.h; j += 2)
+      for (let i = 0; i < art.w; i += 2) {
+        const si = flip ? art.w - 1 - i : i;
+        if (!art.data[(j * art.w + si) * 4 + 3]) continue;
+        const lx = left + i - ox0;
+        const ly = topY + j - oy0;
+        if (lx >= 0 && ly >= 0 && lx < OW && ly < OW && roadOcc[ly * OW + lx]) return true;
+      }
+    return false;
+  };
   const place = (art: SprArt, x: number, y: number, flip: boolean, shadow = true): void => {
+    if (overRoad(art, x, y, flip)) return;
     sprites.push({
       y,
       x,

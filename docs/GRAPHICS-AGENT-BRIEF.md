@@ -177,6 +177,8 @@ Everything Mikey (the owner) has said about the art, as of **2026-12-30**. Image
 - **World and Region views: approved** (`good-map-world.png`, `good-map-region.png`).
 - **Close view: rejected.** Buildings and graphics "look terrible": first the stilt huts and palace, then the jungle Close view with **blob trees, flat roads and clip-art logs** (`bad-closeview-jungle-trees-roads-logs.png`). Lairs and buildings must be biome-specific, in the creature style, procedurally varied with tribe trims. ADR-0049 is the rework.
 
+- 2026-12-30 (Close view shots): "Looks good." Fish belong in the water and land animals must never stand in water. Lairs, landmarks and creatures look far too large next to trees and rivers: bring them down toward tree scale, redraw rather than shrink pixels.
+- 2026-12-30: roads must actually reach the buildings (paths to each door). The big black circle doorways "look shit": entrances need a real frame and a lit, shaded interior, not a black hole.
 ## 10. Lessons learned
 
 - **Inspect every creature on the sheets at full scale** before showing or merging. Every defect in section 9 passed CI and a summary; all were visible on the sheets at 1:1.

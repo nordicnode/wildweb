@@ -10,6 +10,7 @@ import { hex, PixBuf, type RGB } from "../pix";
 import type { Ramp } from "../style";
 import { sample } from "../terrain";
 import { riverField, roadField } from "./paths";
+import { lairSpurs, SPUR_HALF, type SpurDen } from "./spurs";
 
 const R = (a: string, b: string, c: string, d: string): Ramp => [hex(a), hex(b), hex(c), hex(d)];
 
@@ -23,14 +24,26 @@ const ROAD: Record<BiomeId, Ramp> = {
 };
 const PLANK = R("#c89a62", "#a07446", "#7a5434", "#4c3220");
 
-export function paintCloseRoads(features: AtlasFeatures, cx: number, cy: number): PixBuf {
+export function paintCloseRoads(
+  features: AtlasFeatures,
+  cx: number,
+  cy: number,
+  dens: readonly SpurDen[] = [],
+): PixBuf {
   const A = ART_PX[2];
   const ox = cx * CHUNK;
   const oy = cy * CHUNK;
   const buf = new PixBuf(CHUNK, CHUNK, ox, oy);
   const P = 2;
   const W = CHUNK + P * 2;
-  const rf = roadField(features, A, ox - P, oy - P, W, W);
+  const t = CHUNK / A;
+  const spurs = lairSpurs(features, dens, {
+    x0: cx * t,
+    y0: cy * t,
+    x1: (cx + 1) * t,
+    y1: (cy + 1) * t,
+  });
+  const rf = roadField(features, A, ox - P, oy - P, W, W, spurs, SPUR_HALF);
   let any = false;
   for (let i = 0; i < rf.d.length; i++)
     if (rf.d[i]! < 2) {

@@ -1102,11 +1102,14 @@ export function flora(biome: BiomeId, kind: FloraKind, roll: number): SprArt {
  * lair hollow in its foot (ADR-0049). Drawn like the scenery trees, larger.
  * Returns the art and the hollow's place (for trims and the banner).
  */
-export function grandTree(seed: string): SprArt & { door: { x: number; w: number; h: number } } {
+export function grandTree(
+  seed: string,
+  k = 1,
+): SprArt & { door: { x: number; w: number; h: number } } {
   const rng = mulberry(hashString(`grand-tree:v1:${seed}`));
   const w = 300;
   const h = 290;
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, k);
   const ax = 150;
   const ay = h - 6;
   const bark = R("#b4885a", "#86603c", "#5e4128", "#3c281a");
@@ -1203,7 +1206,7 @@ export function grandTree(seed: string): SprArt & { door: { x: number; w: number
     s.mark(x - 1, y + 1, bark[0]);
   }
   const art = s.finish(ax, ay, 40);
-  return Object.assign(art, { door: { x: art.ax, w: 16, h: 38 } });
+  return Object.assign(art, { door: { x: art.ax, w: Math.round(16 * k), h: Math.round(38 * k) } });
 }
 
 // ---------- grand landmarks (ADR-0049) ----------
@@ -1214,11 +1217,11 @@ export function grandTree(seed: string): SprArt & { door: { x: number; w: number
 type Door = { door: { x: number; w: number; h: number } };
 
 /** The swamp's landmark: a drowned mangrove on arching stilt roots, moss curtains, a hollow in its foot. */
-export function grandMangrove(seed: string): SprArt & Door {
+export function grandMangrove(seed: string, k = 1): SprArt & Door {
   const rng = mulberry(hashString(`grand-mangrove:v1:${seed}`));
   const w = 300;
   const h = 270;
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, k);
   const ax = 150;
   const ay = h - 6;
   const bark = BARK.grey;
@@ -1323,15 +1326,15 @@ export function grandMangrove(seed: string): SprArt & Door {
     if (s.has(x, y) && (x * 5) % 7 < 4) s.put(x, y, MOSS[x < ax ? 0 : 1]);
   }
   const art = s.finish(ax, ay, 60);
-  return Object.assign(art, { door: { x: art.ax, w: 16, h: 30 } });
+  return Object.assign(art, { door: { x: art.ax, w: Math.round(16 * k), h: Math.round(30 * k) } });
 }
 
 /** The reef's landmark: a giant conch with whorled ridges and spikes, mouth to the front. */
-export function grandConch(seed: string): SprArt & Door {
+export function grandConch(seed: string, k = 1): SprArt & Door {
   const rng = mulberry(hashString(`grand-conch:v1:${seed}`));
   const w = 300;
   const h = 210;
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, k);
   const ax = 140;
   const ay = h - 6;
   const shell = R("#fff0dc", "#f6c4a6", "#dc8e7c", "#a65a62");
@@ -1443,15 +1446,17 @@ export function grandConch(seed: string): SprArt & Door {
     s.mark(gx + 1, gy, hex("#fff6ea"));
   }
   const art = s.finish(ax, ay, 80);
-  return Object.assign(art, { door: { x: art.ax + (mx - ax), w: 22, h: 34 } });
+  return Object.assign(art, {
+    door: { x: art.ax + Math.round((mx - ax) * k), w: Math.round(22 * k), h: Math.round(34 * k) },
+  });
 }
 
 /** A carved stone gate (the highlands' hall door): pillars of fitted blocks, a lintel with runes, steps. */
-export function grandGate(seed: string, stone: Ramp): SprArt & Door {
+export function grandGate(seed: string, stone: Ramp, k = 1): SprArt & Door {
   const rng = mulberry(hashString(`grand-gate:v1:${seed}`));
   const w = 120;
   const h = 110;
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, k);
   const ax = 60;
   const ay = h - 4;
   const pw = 14;
@@ -1533,14 +1538,16 @@ export function grandGate(seed: string, stone: Ramp): SprArt & Door {
       if (y < lt + 2) s.mark(x, y, MOSS[x < ax ? 0 : 1]);
     }
   const art = s.finish(ax, ay, 40);
-  return Object.assign(art, { door: { x: art.ax, w: gap - 4, h: 44 } });
+  return Object.assign(art, {
+    door: { x: art.ax, w: Math.round((gap - 4) * k), h: Math.round(44 * k) },
+  });
 }
 
 /**
  * Carved windows with striped awnings for the bazaar's mesa warren, as
  * pixels around (0, 0) at the mesa's foot (the caller paints them on rock).
  */
-export function warrenFacade(seed: string): [number, number, RGB][] {
+export function warrenFacade(seed: string, sc = 1): [number, number, RGB][] {
   const rng = mulberry(hashString(`warren:v1:${seed}`));
   const out: [number, number, RGB][] = [];
   const hole = [hex("#3a2230"), hex("#2a1824"), hex("#1e1018")] as const;
@@ -1558,9 +1565,14 @@ export function warrenFacade(seed: string): [number, number, RGB][] {
     [-36, -30],
     [40, -24],
   ];
-  for (const [k, [wx, wy]] of wins.entries()) {
-    const ww = 4 + Math.floor(rng() * 2);
-    const wh = 9 + Math.floor(rng() * 3);
+  for (const [k, [px, py]] of wins.entries()) {
+    const ww0 = 4 + Math.floor(rng() * 2);
+    const wh0 = 9 + Math.floor(rng() * 3);
+    if (sc < 0.8 && k >= 4) continue;
+    const wx = Math.round(px * sc);
+    const wy = Math.round(py * sc);
+    const ww = Math.max(2, Math.round(ww0 * Math.max(0.7, sc)));
+    const wh = Math.max(6, Math.round(wh0 * Math.max(0.75, sc)));
     // The arched opening: a dark lintel shadow inside, lit sill below.
     for (let y = wy - wh; y <= wy; y++)
       for (let x = wx - ww; x <= wx + ww; x++) {

@@ -33,7 +33,7 @@ export interface LairArt {
 const LAIR_W = 260;
 const LAIR_H = 240;
 const LAIR_GROUND = 214;
-export const LAIR_KIT_VERSION = 2;
+export const LAIR_KIT_VERSION = 3;
 let W = LAIR_W;
 let H = LAIR_H;
 let GROUND = LAIR_GROUND;
@@ -831,44 +831,114 @@ export const LAIR_BASES: Readonly<Record<BiomeId, readonly string[]>> = Object.f
 const HOLE: Ramp = [hex("#6a4a46"), hex("#47303a"), hex("#2a1c26"), hex("#120c12")];
 
 export function ownHole(c: Ctx, x: number, y: number, rx: number, ry: number): void {
+  // A hollow's mouth (log end, jar neck): a shaded rim, then the same door
+  // the biome's other lairs use, never a black hole.
   const m = c.sk.mask(x - rx, y - ry, x + rx, y + ry, ellipseFn(x, y, rx, ry));
-  c.sk.fill("entrance-hole", m, HOLE, { flat: 3 });
-  // Depth: lighter far wall at the bottom of the hole.
-  for (let yy = m.y0; yy <= m.y1; yy++)
-    for (let xx = m.x0; xx <= m.x1; xx++)
-      if (m.has(xx, yy) && !m.has(xx, yy + 2) && m.has(xx, yy - 1)) c.sk.dot(xx, yy, HOLE[2]!);
+  c.sk.fill("entrance-rim", m, HOLE, { flat: 1 });
+  const irx = Math.max(1.5, rx - 1.5);
+  const iry = Math.max(2, ry - 1.5);
+  const inner = c.sk.mask(x - irx, y - iry, x + irx, y + iry, ellipseFn(x, y + 0.5, irx, iry));
+  if (inner.count > 4) paintDoor(c, inner, "entrance-hole", x, irx, y - iry, y + iry);
+}
+
+/**
+ * A lair's doorway (ADR-0049, Mikey 2026-12-30: no black holes): a framed
+ * opening a little smaller than the old hole, closed by a door that fits the
+ * biome (plank doors, woven kelp, striped cloth, a crystal-lit hide), standing
+ * ajar so a sliver of warm light shows inside.
+ */
+const DOOR: Record<BiomeId, { r: Ramp; kind: "planks" | "curtain"; glow: RGB }> = {
+  jungle: { r: ramp4(hex("#a06a3a")), kind: "planks", glow: hex("#ffd27a") },
+  swamp: { r: ramp4(hex("#7c6a44")), kind: "planks", glow: hex("#e8e07a") },
+  highlands: { r: ramp4(hex("#8e5c36")), kind: "planks", glow: hex("#ffcf80") },
+  reef: { r: ramp4(hex("#3e9a8e")), kind: "curtain", glow: hex("#bff4ff") },
+  bazaar: { r: ramp4(hex("#c4503c")), kind: "curtain", glow: hex("#ffd890") },
+  caverns: { r: ramp4(hex("#5c4c78")), kind: "curtain", glow: hex("#7ff0f0") },
+};
+
+/** Fills an opening with the biome's door, ajar on its right with warm light behind. */
+function paintDoor(
+  c: Ctx,
+  m: Mask,
+  name: string,
+  ex: number,
+  ew: number,
+  top: number,
+  bottom: number,
+): void {
+  const d = DOOR[c.biome];
+  const eh = bottom - top;
+  c.sk.fill(name, m, d.r, { flat: 1 });
+  const gapX = ex + ew - Math.max(2, ew * 0.35);
+  for (let y = m.y0; y <= m.y1; y++)
+    for (let x = m.x0; x <= m.x1; x++) {
+      if (!m.has(x, y)) continue;
+      // The door stands ajar: warm light in the gap on the hinge-free side.
+      if (x > gapX && y > m.y0 + 1) {
+        c.sk.dot(x, y, x > gapX + 1 ? d.glow : mix(d.glow, d.r[2]!, 0.45));
+        continue;
+      }
+      let tone = x < ex - ew * 0.3 ? 0 : 1;
+      if (d.kind === "planks") {
+        // Plank seams every 3 px, a cross brace, a ring handle.
+        if (Math.round(x - ex + 30) % 3 === 0) tone = 3;
+        else if (Math.abs(y - (bottom - eh * 0.4)) < 0.6) tone = 2;
+      } else {
+        // Hanging folds and a fringe at the hem.
+        tone = (Math.round(x - ex + 30) % 3 === 0 ? 2 : tone) as number;
+        if (y >= bottom - 1 && (x & 1) === 0) tone = 3;
+        if (c.biome === "bazaar" && Math.abs(y - (top + eh * 0.35)) < 1) {
+          c.sk.dot(x, y, c.m.accent[1]!);
+          continue;
+        }
+      }
+      // Top of the opening in shadow under the lintel.
+      if (!m.has(x, y - 1)) tone = 3;
+      c.sk.dot(x, y, d.r[tone]!);
+    }
+  if (d.kind === "planks") {
+    const hx = Math.round(ex + ew * 0.25);
+    const hy = Math.round(bottom - eh * 0.45);
+    if (m.has(hx, hy)) c.sk.dot(hx, hy, hex("#e8c860"));
+  }
 }
 
 export function entrance(c: Ctx): void {
   if (c.entrance === "own" || c.ew <= 0) return;
-  const { ex, ew, eh } = c;
+  const ex = c.ex;
+  const ew = Math.max(3, c.ew * 0.72);
+  const eh = Math.max(5, c.eh * 0.82);
   const bottom = GROUND - 1;
-  const m = c.sk.mask(ex - ew, bottom - eh, ex + ew, bottom, (x, y) => {
+  const top = bottom - eh;
+  const m = c.sk.mask(ex - ew, top, ex + ew, bottom, (x, y) => {
     const dx = (x + 0.5 - ex) / ew;
-    if (c.entrance === "slit")
-      return Math.abs(dx) <= 0.45 + ((y - (bottom - eh)) / eh) * 0.4 && y > bottom - eh;
+    if (c.entrance === "slit") return Math.abs(dx) <= 0.5 + ((y - top) / eh) * 0.4 && y > top;
     if (c.entrance === "round")
       return ellipseFn(ex, bottom - eh * 0.45, ew, eh * 0.62)(x, y) && y <= bottom;
-    const cy = bottom - eh + ew;
+    const cy = top + ew;
     return (y >= cy && Math.abs(dx) <= 1) || ellipseFn(ex, cy, ew, ew)(x, y);
   });
-  // The hole must sit on the structure (inside or touching it).
+  // The doorway must sit on the structure (inside or touching it).
   if (!c.sk.attaches(m, false)) {
     c.sk.dropped.push("entrance");
     return;
   }
-  c.sk.fill("entrance", m, HOLE, { flat: 3 });
-  // Depth: a lit inner rim, a second shadow ring, black only deep inside;
-  // the floor catches a little light.
-  const ring = (x: number, y: number, r: number): boolean =>
-    !m.has(x - r, y) || !m.has(x + r, y) || !m.has(x, y - r);
-  for (let y = m.y0; y <= m.y1; y++)
-    for (let x = m.x0; x <= m.x1; x++) {
-      if (!m.has(x, y)) continue;
-      if (ring(x, y, 1)) c.sk.dot(x, y, x > ex + 1 && y > m.y0 + 2 ? HOLE[1]! : HOLE[2]!);
-      else if (ew > 6 && ring(x, y, 2)) c.sk.dot(x, y, HOLE[2]!);
-      else if (y >= bottom - 1 && Math.abs(x - ex) < ew * 0.6) c.sk.dot(x, y, HOLE[2]!);
+  paintDoor(c, m, "entrance", ex, ew, top, bottom);
+  // Frame: the structure's pixels hugging the opening become a lintel and
+  // posts (lit on the left, shaded on the right), two pixels deep.
+  const frame = c.m.alt;
+  for (let y = m.y0 - 2; y <= m.y1; y++)
+    for (let x = m.x0 - 2; x <= m.x1 + 2; x++) {
+      if (m.has(x, y) || !c.sk.filled(x, y)) continue;
+      let near = 0;
+      for (let r = 1; r <= 2 && !near; r++)
+        if (m.has(x + r, y) || m.has(x - r, y) || m.has(x, y + r)) near = r;
+      if (!near) continue;
+      c.sk.dot(x, y, near === 1 ? frame[3]! : x < ex ? frame[1]! : frame[2]!);
     }
+  // A step of trodden ground at the threshold.
+  for (let x = Math.round(ex - ew); x <= ex + ew; x++)
+    if (m.has(x, bottom)) c.sk.dot(x, bottom, c.m.ground[1]!);
 }
 
 function eyes(c: Ctx, tribe: TribeId | null): void {
@@ -1204,8 +1274,9 @@ export function banner(c: Ctx, tribe: TribeId): void {
 
 // ----- compose -----
 
+/** Lair size by tier: about tree height (Mikey 2026-12-30: lairs dwarfed the trees). */
 function tierScale(tier: LairTier): number {
-  return [1.9, 2.4, 2.95][tier]!;
+  return [1.25, 1.55, 1.9][tier]!;
 }
 
 /** Size tier from den strength (0-100) or, without it, from a stable weight in [0, 1). */

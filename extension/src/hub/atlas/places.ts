@@ -24,9 +24,9 @@ export interface HamletLair {
  * flora clearings all use it, so lairs keep clear of each other and of trees.
  */
 export const LAIR_FOOT: Readonly<Record<LairTier, { hw: number; up: number; down: number }>> = {
-  0: { hw: 1.45, up: 2.5, down: 0.25 },
-  1: { hw: 1.8, up: 3.05, down: 0.3 },
-  2: { hw: 2.2, up: 3.65, down: 0.35 },
+  0: { hw: 0.98, up: 1.7, down: 0.2 },
+  1: { hw: 1.2, up: 2.05, down: 0.22 },
+  2: { hw: 1.45, up: 2.4, down: 0.26 },
 };
 
 /** Air kept between two lairs (tiles). */
@@ -92,7 +92,14 @@ export function hamletLairs(place: Place, world?: LairWorld): HamletLair[] {
  * Whether a lair's ground (its width along the ground line) would sit on a
  * river or its banks: a lair never straddles water.
  */
-export function lairWet(world: LairWorld, x: number, y: number, tier: LairTier): boolean {
+export function lairWet(
+  world: LairWorld,
+  x: number,
+  y: number,
+  tier: LairTier,
+  /** Baked into the terrain (hamlets): the roads layer draws above it, so no road may cross any of it. */
+  baked = false,
+): boolean {
   const hw = LAIR_FOOT[tier].hw + 0.15;
   for (const dx of [-hw, 0, hw]) {
     const s = sample(x + dx, y, 1);
@@ -119,7 +126,12 @@ export function lairWet(world: LairWorld, x: number, y: number, tier: LairTier):
     const pts = closeRoadPts(rd);
     if (!nearBox(pts, x, y, hw + 1)) continue;
     for (const pt of pts)
-      if (Math.abs(pt.x - x) < hw + 0.15 && pt.y > y - 0.7 && pt.y < y + 0.4) return true;
+      if (
+        Math.abs(pt.x - x) < hw + 0.15 &&
+        pt.y > y - (baked ? LAIR_FOOT[tier].up + 0.25 : 0.7) &&
+        pt.y < y + 0.4
+      )
+        return true;
   }
   return false;
 }
@@ -226,7 +238,7 @@ function settleHamlets(world: LairWorld): Map<string, HamletLair[]> {
           const c = { ...l0, x: l0.x + dx, y: l0.y + dy };
           const f = LAIR_FOOT[c.tier];
           const moved = dx !== 0 || dy !== 0;
-          if (lairWet(world, c.x, c.y, c.tier)) continue;
+          if (lairWet(world, c.x, c.y, c.tier, true)) continue;
           if (clear(c) && (!moved || !nearLandmark(c.x, c.y, f.hw, f.up))) {
             l = c;
             break;
@@ -251,7 +263,7 @@ export function nearLandmark(x: number, y: number, hw: number, up: number): bool
     const ly = l.y + 0.5;
     // In front of the grand lair a lair would cover it; behind it, it would
     // poke out around the canopy or tower: keep the whole silhouette clear.
-    return Math.abs(lx - x) < 3.4 + hw && y - ly > -5.5 && y - ly < up + 0.6;
+    return Math.abs(lx - x) < 2.4 + hw && y - ly > -3.8 && y - ly < up + 0.6;
   });
 }
 

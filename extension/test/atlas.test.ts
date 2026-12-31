@@ -13,6 +13,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { type FloraKind, flora } from "../src/hub/atlas/close/flora";
 import { closeRoadPts } from "../src/hub/atlas/close/paths";
+import { lairSpurs } from "../src/hub/atlas/close/spurs";
 import {
   CELL_TILES,
   influenceFrom,
@@ -37,7 +38,14 @@ import {
   snapZoom,
 } from "../src/hub/atlas/lod";
 import { paintFog, paintRoads, paintTerrain } from "../src/hub/atlas/paint";
-import { hamletLairs, lairSpot, lairsClash, lairWet, wildlifeAt } from "../src/hub/atlas/places";
+import {
+  hamletLairs,
+  LAIR_FOOT,
+  lairSpot,
+  lairsClash,
+  lairWet,
+  wildlifeAt,
+} from "../src/hub/atlas/places";
 import { resolveTypedSite, searchNames } from "../src/hub/atlas/search";
 import { sample } from "../src/hub/atlas/terrain";
 import { cardView, lastBattleView } from "../src/hub/den-card";
@@ -316,17 +324,18 @@ describe("Close view art (ADR-0049)", () => {
         }
   });
 
-  it("sizes lairs 64-112 px by tier next to 48 px creatures, landmarks larger", () => {
+  it("sizes lairs about tree height (32-90 px wide by tier), landmarks larger", () => {
     for (const biome of WORLD_BIOMES)
       for (let i = 0; i < 6; i++) {
         const tier = (i % 3) as 0 | 1 | 2;
         const art = composeLair(fakeWildKey(biome, 300 + i), biome, tier, null);
         const bw = art.body.x1 - art.body.x0;
-        expect(bw, `${biome} tier ${tier}`).toBeGreaterThan(48);
-        expect(bw, `${biome} tier ${tier}`).toBeLessThan(140);
+        expect(bw, `${biome} tier ${tier}`).toBeGreaterThan(30);
+        expect(bw, `${biome} tier ${tier}`).toBeLessThan(92);
       }
     const lmArt = composeLandmark("youtube.com", "jungle", null);
-    expect(lmArt.w).toBeGreaterThan(180);
+    expect(lmArt.w).toBeGreaterThan(120);
+    expect(lmArt.w).toBeLessThan(300);
   });
 
   it("keeps every hamlet lair clear of the others, of water, rock and roads", () => {
@@ -334,7 +343,7 @@ describe("Close view art (ADR-0049)", () => {
     expect(all.length).toBeGreaterThan(features.places.length * 0.9);
     for (let i = 0; i < all.length; i++) {
       const a = all[i]!;
-      expect(lairWet(features, a.x, a.y, a.tier), a.key).toBe(false);
+      expect(lairWet(features, a.x, a.y, a.tier, true), a.key).toBe(false);
       for (let j = i + 1; j < all.length; j++) {
         const b = all[j]!;
         if (Math.abs(a.x - b.x) > 8 || Math.abs(a.y - b.y) > 8) continue;
@@ -372,6 +381,42 @@ describe("Close view art (ADR-0049)", () => {
     }
     expect(swimmers).toBeGreaterThan(0);
     expect(walkers).toBeGreaterThan(0);
+  });
+
+  it("runs a footpath from lair doors to the roads, never through a lair or water", () => {
+    const box = { x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT };
+    const spurs = lairSpurs(features, [], box);
+    expect(spurs.length).toBeGreaterThan(features.places.length * 0.5);
+    const lairs = features.places.flatMap((p) => hamletLairs(p, features));
+    for (const s of spurs) {
+      const door = s[0]!;
+      const own = lairs.find(
+        (l) => Math.abs(l.x - door.x) < 1e-6 && Math.abs(l.y + 0.25 - door.y) < 1e-6,
+      );
+      expect(own).toBeTruthy();
+      const hw = LAIR_FOOT[own!.tier].hw;
+      for (const p of s) {
+        expect(sample(p.x, p.y, 1).land).toBe(true);
+        // Never up through its own lair's body.
+        if (Math.abs(p.x - own!.x) < hw - 0.1) expect(p.y).toBeGreaterThan(own!.y - 0.1);
+      }
+    }
+  });
+
+  it("closes every lair doorway with a door, not a black hole", () => {
+    for (const biome of WORLD_BIOMES)
+      for (let i = 0; i < 4; i++) {
+        const art = composeLair(fakeWildKey(biome, 500 + i), biome, (i % 3) as 0 | 1 | 2, null);
+        // The old hole's deep tones (#120c12, #2a1c26) never appear: the
+        // opening is closed by a lit door or curtain.
+        let hole = 0;
+        for (let k = 0; k < art.data.length; k += 4) {
+          if (!art.data[k + 3]) continue;
+          const rgb = (art.data[k]! << 16) | (art.data[k + 1]! << 8) | art.data[k + 2]!;
+          if (rgb === 0x120c12 || rgb === 0x2a1c26) hole++;
+        }
+        expect(hole, `${biome} ${i}`).toBe(0);
+      }
   });
 
   it("moves a den's lair off water onto dry ground, or leaves it out", () => {

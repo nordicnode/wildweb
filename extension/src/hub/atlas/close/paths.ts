@@ -180,10 +180,23 @@ export function roadField(
   oy: number,
   w: number,
   h: number,
+  spurs: readonly (readonly Pt[])[] = [],
+  spurHalf = 3,
 ): Field & { track: Uint8Array } {
   const fl = newField(ox, oy, w, h);
   const track = new Uint8Array(w * h);
   const m = 1.2;
+  // Lair footpaths first (drawn like tracks), so a road wins where they join.
+  for (const pts of spurs)
+    stampSegments(
+      fl,
+      pts,
+      A,
+      () => spurHalf,
+      (_k, _r, ang) => ang,
+      track,
+      1,
+    );
   for (const r of f.roads) {
     if (r.kind === "ferry") continue;
     if (!nearBox(r.pts, ox / A - 12, oy / A - 12, (ox + w) / A + 12, (oy + h) / A + 12)) continue;

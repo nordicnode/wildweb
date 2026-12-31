@@ -580,9 +580,15 @@ function hamletIcon(b: PixBuf, x: number, y: number, biome: BiomeId): void {
 }
 
 /** Roads, tracks, ferries and sea lanes on a transparent layer (toggled by the Roads chip). */
-export function paintRoads(features: AtlasFeatures, lod: Lod, cx: number, cy: number): PixBuf {
+export function paintRoads(
+  features: AtlasFeatures,
+  lod: Lod,
+  cx: number,
+  cy: number,
+  dens?: readonly DenFoot[],
+): PixBuf {
   return lod === 2
-    ? paintCloseRoads(features, cx, cy)
+    ? paintCloseRoads(features, cx, cy, dens)
     : paintFarRoads(features, lod as FarLod, cx, cy);
 }
 

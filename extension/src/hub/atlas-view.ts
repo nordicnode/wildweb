@@ -469,6 +469,8 @@ interface Marker {
   anchorY: number;
   /** "art": scales with the map at Close; "fixed": a constant 2x icon. */
   mode: "art" | "fixed";
+  /** Extra size factor on an "art" marker (wild creatures stand at half size). */
+  artScale?: number;
   select: AtlasSelection | null;
   /** Cluster markers zoom in instead of selecting. */
   cluster?: boolean;
@@ -700,7 +702,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   /** The dens drawn as lairs whose clearing reaches Close chunk (cx, cy), in a stable order. */
   function closeDens(cx: number, cy: number): DenFoot[] {
     const t = CHUNK / ART_PX[2];
-    const m = 4; // a lair's clearing reaches at most about this far (tiles)
+    const m = 6; // a lair's clearing or footpath reaches at most about this far (tiles)
     const rect = { x0: cx * t - m, y0: cy * t - m, x1: (cx + 1) * t + m, y1: (cy + 1) * t + m };
     return denLayout(rect)
       .map((l) => ({
@@ -810,7 +812,8 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       if (!layerOn(layer, lod)) continue;
       // Close terrain clears the ground under the den lairs drawn on it, so its
       // key carries those dens: a chunk repaints (and caches) per den layout.
-      const dens = layer === "terrain" && lod === 2 ? closeDens(cx, cy) : undefined;
+      const dens =
+        (layer === "terrain" || layer === "roads") && lod === 2 ? closeDens(cx, cy) : undefined;
       const key = chunkKey(layer, lod, cx, cy) + (dens?.length ? `:d${densSig(dens)}` : "");
       next.add(key);
       let e = chunks.get(key);
@@ -1144,6 +1147,9 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
             anchorX: 24,
             anchorY: 46,
             mode: "art",
+            // Creature sprites are 48 px; at half size they stand below the
+            // trees' crowns, as a wild animal should (Mikey 2026-12-30).
+            artScale: 0.5,
             select: null,
           };
           if (wl.flip) s.scale.x = -1;
@@ -1255,7 +1261,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
 
   function markerScale(m: Marker): number {
     if (m.mode === "fixed") return 2;
-    return cam.scale / ART_PX[2];
+    return (cam.scale / ART_PX[2]) * (m.artScale ?? 1);
   }
 
   // ---- labels ----
@@ -1408,14 +1414,14 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         for (const h of hamletLairs(pl, features)) {
           const p = screenOf(h.x, h.y);
           if (p.x < -200 || p.y < -200 || p.x > v.width + 200 || p.y > v.height + 200) continue;
-          const hw = [36, 46, 56][h.tier]! * s;
-          const hh = [54, 68, 84][h.tier]! * s;
+          const hw = [24, 30, 36][h.tier]! * s;
+          const hh = [36, 44, 54][h.tier]! * s;
           obstacles.push([p.x - hw, p.y - hh, hw * 2, hh + 6 * s]);
         }
         const wl = wildlifeAt(pl, features);
         if (wl) {
           const p = screenOf(wl.x, wl.y);
-          obstacles.push([p.x - 22 * s, p.y - 44 * s, 44 * s, 46 * s]);
+          obstacles.push([p.x - 11 * s, p.y - 22 * s, 22 * s, 23 * s]);
         }
       }
       const dens = reqs

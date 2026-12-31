@@ -21,33 +21,54 @@ export interface SprArt {
 export type Shade = (x: number, y: number) => number; // tone 0..3
 
 export class Spr {
+  /** Storage at the drawn resolution (w·k by h·k). */
   readonly col: Uint8ClampedArray;
   readonly part: Int16Array;
   private readonly ramps: Ramp[] = [];
   private readonly noOutline = new Set<number>();
+  private readonly W: number;
+  private readonly H: number;
+  /**
+   * `w`, `h` and every coordinate passed in are in design pixels; `k` draws
+   * the sprite at k times that size. Shapes are re-rasterised at the new size
+   * (each output pixel asks the part's own inside/shade at its design point)
+   * and contours and outlines are added afterwards at 1 px, so a smaller
+   * landmark is redrawn, not shrunk.
+   */
   constructor(
     readonly w: number,
     readonly h: number,
+    readonly k = 1,
   ) {
-    this.col = new Uint8ClampedArray(w * h * 4);
-    this.part = new Int16Array(w * h).fill(-1);
+    this.W = Math.ceil(w * k);
+    this.H = Math.ceil(h * k);
+    this.col = new Uint8ClampedArray(this.W * this.H * 4);
+    this.part = new Int16Array(this.W * this.H).fill(-1);
   }
 
-  has(x: number, y: number): boolean {
-    return x >= 0 && y >= 0 && x < this.w && y < this.h && this.part[y * this.w + x]! >= 0;
+  private rawPart(x: number, y: number): number {
+    return x >= 0 && y >= 0 && x < this.W && y < this.H ? this.part[y * this.W + x]! : -1;
   }
 
-  partAt(x: number, y: number): number {
-    return x >= 0 && y >= 0 && x < this.w && y < this.h ? this.part[y * this.w + x]! : -1;
-  }
-
-  put(x: number, y: number, c: RGB): void {
-    if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
-    const i = (y * this.w + x) * 4;
+  private rawPut(x: number, y: number, c: RGB): void {
+    if (x < 0 || y < 0 || x >= this.W || y >= this.H) return;
+    const i = (y * this.W + x) * 4;
     this.col[i] = c[0];
     this.col[i + 1] = c[1];
     this.col[i + 2] = c[2];
     this.col[i + 3] = 255;
+  }
+
+  has(x: number, y: number): boolean {
+    return this.partAt(x, y) >= 0;
+  }
+
+  partAt(x: number, y: number): number {
+    return this.rawPart(Math.floor(x * this.k), Math.floor(y * this.k));
+  }
+
+  put(x: number, y: number, c: RGB): void {
+    this.rawPut(Math.floor(x * this.k), Math.floor(y * this.k), c);
   }
 
   /** Paints a detail pixel over an existing part only. */
@@ -69,12 +90,23 @@ export class Spr {
     const id = this.ramps.length;
     this.ramps.push(r);
     if (opts.outline === false) this.noOutline.add(id);
-    for (let y = Math.max(0, Math.floor(y0)); y <= Math.min(this.h - 1, Math.ceil(y1)); y++)
-      for (let x = Math.max(0, Math.floor(x0)); x <= Math.min(this.w - 1, Math.ceil(x1)); x++) {
+    const k = this.k;
+    for (
+      let ty = Math.max(0, Math.floor(y0 * k));
+      ty <= Math.min(this.H - 1, Math.ceil(y1 * k));
+      ty++
+    )
+      for (
+        let tx = Math.max(0, Math.floor(x0 * k));
+        tx <= Math.min(this.W - 1, Math.ceil(x1 * k));
+        tx++
+      ) {
+        const x = k === 1 ? tx : Math.round((tx + 0.5) / k - 0.5);
+        const y = k === 1 ? ty : Math.round((ty + 0.5) / k - 0.5);
         if (!inside(x, y)) continue;
         const t = Math.max(0, Math.min(3, Math.round(shade(x, y))));
-        this.put(x, y, r[t]!);
-        this.part[y * this.w + x] = id;
+        this.rawPut(tx, ty, r[t]!);
+        this.part[ty * this.W + tx] = id;
       }
     return id;
   }
@@ -87,8 +119,12 @@ export class Spr {
    * Contours: a part pixel touching a part drawn later (in front) takes the
    * back part's deep tone; then the outer outline around everything.
    */
-  finish(ax: number, ay: number, foot: number): SprArt {
-    const { w, h } = this;
+  finish(dax: number, day: number, dfoot: number): SprArt {
+    const w = this.W;
+    const h = this.H;
+    const ax = Math.round(dax * this.k);
+    const ay = Math.round(day * this.k);
+    const foot = Math.max(1, Math.round(dfoot * this.k));
     // Attach-or-drop (as the lair kit and creatures): pixels not joined to the
     // part standing on the ground are dropped, so no crumbs float.
     const seen = new Uint8Array(w * h);
@@ -135,7 +171,7 @@ export class Spr {
           [0, 1],
           [1, 0],
         ] as const) {
-          const q = this.partAt(x + dx, y + dy);
+          const q = this.rawPart(x + dx, y + dy);
           if (q > p && !this.noOutline.has(q)) {
             const r = this.ramps[p]!;
             const i = (y * w + x) * 4;
@@ -147,7 +183,7 @@ export class Spr {
           }
         }
       }
-    for (const [x, y, c] of inner) this.put(x, y, c);
+    for (const [x, y, c] of inner) this.rawPut(x, y, c);
     const outer: [number, number, RGB][] = [];
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
@@ -159,12 +195,12 @@ export class Spr {
           [-1, 0],
           [0, -1],
         ] as const) {
-          const q = this.partAt(x + dx, y + dy);
+          const q = this.rawPart(x + dx, y + dy);
           if (q >= 0 && !this.noOutline.has(q)) best = Math.max(best, q);
         }
         if (best >= 0) outer.push([x, y, outlineOf(this.ramps[best]![1])]);
       }
-    for (const [x, y, c] of outer) this.put(x, y, c);
+    for (const [x, y, c] of outer) this.rawPut(x, y, c);
     // Trim to the opaque box.
     let x0 = w;
     let y0 = h;

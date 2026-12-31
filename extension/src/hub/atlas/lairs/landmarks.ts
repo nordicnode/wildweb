@@ -58,171 +58,177 @@ function withS(c: Ctx, S: number, fn: () => void): void {
 
 /** Landmarks are drawn larger than den lairs (ADR-0049): every hand-placed offset scales by Q. */
 const Q = 1.5;
-const K = 1.3 * Q;
+/**
+ * Landmark scale against the trees and rivers (Mikey 2026-12-30: buildings
+ * looked far too large). The grand pieces are redrawn at this size (close/
+ * spr.ts re-rasterises them), and every hand-placed offset scales with it.
+ */
+const L = 0.66;
+const o = (n: number): number => Math.round(n * L);
 const GRAND: Record<BiomeId, (c: Ctx, cx: number, g: number) => void> = {
   jungle: (c, cx, g) => {
-    skirt(c, 78);
-    const tree = grandTree(c.biome + c.rng());
+    skirt(c, o(78));
+    const tree = grandTree(c.biome + c.rng(), L);
     c.sk.stamp("ancient-tree", tree, cx, g, hex("#5e4128"));
-    c.bx0 = cx - 44;
-    c.bx1 = cx + 44;
-    c.btop = g - 140;
+    c.bx0 = cx - o(44);
+    c.bx1 = cx + o(44);
+    c.btop = g - o(140);
     c.ex = cx;
     c.ew = tree.door.w;
     c.eh = tree.door.h;
     c.entrance = "arch";
     entrance(c);
-    withS(c, 2.4, () => {
-      SIDES.jungle[0]!(c, cx - 70, g - 1, -1);
-      SIDES.jungle[2]!(c, cx + 74, g - 1, 1);
+    withS(c, 2.4 * L, () => {
+      SIDES.jungle[0]!(c, cx - o(70), g - o(1), -1);
+      SIDES.jungle[2]!(c, cx + o(74), g - o(1), 1);
     });
   },
   swamp: (c, cx, g) => {
-    skirt(c, 92);
-    const tree = grandMangrove(c.biome + c.rng());
+    skirt(c, o(92));
+    const tree = grandMangrove(c.biome + c.rng(), L);
     c.sk.stamp("drowned-mangrove", tree, cx, g, hex("#4c5a44"));
-    door(c, cx, g, tree, 9, 28);
-    c.sk.stamp("reeds-l", flora("swamp", "reeds", 0.2), cx - 104, g, hex("#4c663e"));
-    c.sk.stamp("reeds-r", flora("swamp", "reeds", 0.7), cx + 98, g + 1, hex("#4c663e"));
-    c.sk.stamp("toadstools", flora("swamp", "mushroom", 0.4), cx + 40, g + 1, hex("#8a3a2a"));
+    door(c, cx, g, tree, o(9), o(28));
+    c.sk.stamp("reeds-l", flora("swamp", "reeds", 0.2), cx - o(104), g, hex("#4c663e"));
+    c.sk.stamp("reeds-r", flora("swamp", "reeds", 0.7), cx + o(98), g + o(1), hex("#4c663e"));
+    c.sk.stamp("toadstools", flora("swamp", "mushroom", 0.4), cx + o(80), g + o(1), hex("#8a3a2a"));
   },
   bazaar: (c, cx, g) => {
-    skirt(c, 96);
+    skirt(c, o(96));
     const mr = mulberry(hashString(`lm-mesa:${c.rng()}`));
     // A taller upper tier behind the main mesa gives the souk its height.
     c.sk.stamp(
       "mesa-top",
-      crag(mr, STONE.warm, 2.2, { mesa: true }),
-      cx + 14,
-      g - 30,
+      crag(mr, STONE.warm, 2.2 * L, { mesa: true }),
+      cx + o(14),
+      g - o(30),
       hex("#8e5636"),
     );
-    const mesa = crag(mr, STONE.warm, 3.6, { mesa: true });
+    const mesa = crag(mr, STONE.warm, 3.6 * L, { mesa: true });
     c.sk.stamp("mesa", mesa, cx, g, hex("#8e5636"));
-    for (const [dx, dy, col] of warrenFacade(c.biome))
+    for (const [dx, dy, col] of warrenFacade(c.biome, L))
       if (c.sk.filled(cx + dx, g + dy)) c.sk.dot(cx + dx, g + dy, col);
     c.bx0 = cx - mesa.ax;
     c.bx1 = cx + mesa.w - mesa.ax;
     c.btop = g - (mesa.ay - topRow(mesa));
     c.ex = cx;
-    c.ew = 13;
-    c.eh = 30;
+    c.ew = o(13);
+    c.eh = o(30);
     c.entrance = "arch";
     entrance(c);
     const leaf = LEAF.dry;
     c.sk.stamp(
       "palm-l",
-      palm(mulberry(hashString("lm-palm-a")), leaf, BARK.palm, 2.2),
-      cx - 108,
+      palm(mulberry(hashString("lm-palm-a")), leaf, BARK.palm, 2.2 * L),
+      cx - o(108),
       g,
       hex("#567a30"),
     );
     c.sk.stamp(
       "palm-r",
-      palm(mulberry(hashString("lm-palm-b")), leaf, BARK.palm, 1.4),
-      cx + 104,
-      g + 2,
+      palm(mulberry(hashString("lm-palm-b")), leaf, BARK.palm, 1.4 * L),
+      cx + o(104),
+      g + o(2),
       hex("#567a30"),
     );
-    c.sk.stamp("pots", flora("bazaar", "rock", 0.3), cx + 30, g + 2, hex("#623826"));
+    c.sk.stamp("pots", flora("bazaar", "rock", 0.3), cx + o(30), g + o(2), hex("#623826"));
   },
   caverns: (c, cx, g) => {
-    skirt(c, 92);
+    skirt(c, o(92));
     const r = mulberry(hashString(`lm-cave:${c.rng()}`));
     c.sk.stamp(
       "spire-l",
-      crag(r, STONE.dark, 2.2, { spire: true }),
-      cx - 74,
-      g - 2,
+      crag(r, STONE.dark, 2.2 * L, { spire: true }),
+      cx - o(74),
+      g - o(2),
       hex("#2c2a42"),
     );
     c.sk.stamp(
       "spire-r",
-      crag(r, STONE.dark, 1.8, { spire: true }),
-      cx + 80,
-      g - 1,
+      crag(r, STONE.dark, 1.8 * L, { spire: true }),
+      cx + o(80),
+      g - o(1),
       hex("#2c2a42"),
     );
-    const hill = crag(r, STONE.dark, 3.2);
+    const hill = crag(r, STONE.dark, 3.2 * L);
     c.sk.stamp("cave-hill", hill, cx, g, hex("#2c2a42"));
     c.bx0 = cx - hill.ax;
     c.bx1 = cx + hill.w - hill.ax;
     c.btop = g - (hill.ay - topRow(hill));
     c.ex = cx;
-    c.ew = 15;
-    c.eh = 36;
+    c.ew = o(15);
+    c.eh = o(36);
     c.entrance = "arch";
     entrance(c);
     c.sk.stamp(
       "crystals-l",
-      crystals(mulberry(hashString("lm-cr-a")), GLASS, 2.4),
-      cx - 42,
-      g + 1,
+      crystals(mulberry(hashString("lm-cr-a")), GLASS, 2.4 * L),
+      cx - o(66),
+      g + o(1),
       hex("#2aa6c6"),
     );
     c.sk.stamp(
       "crystals-r",
-      crystals(mulberry(hashString("lm-cr-b")), GLASS, 1.6),
-      cx + 44,
-      g + 2,
+      crystals(mulberry(hashString("lm-cr-b")), GLASS, 1.6 * L),
+      cx + o(66),
+      g + o(2),
       hex("#2aa6c6"),
     );
-    c.sk.stamp("glowcaps", flora("caverns", "mushroom", 0.6), cx + 64, g + 2, hex("#2c2a42"));
+    c.sk.stamp("glowcaps", flora("caverns", "mushroom", 0.6), cx + o(92), g + o(2), hex("#2c2a42"));
     // Glow spilling from the cave mouth.
-    for (let y = g - 6; y < g + 3; y++)
-      for (let x = Math.round(c.ex - 12); x <= c.ex + 12; x++)
-        if (c.sk.filled(x, y) && (x + y) % 2 === 0 && Math.abs(x - c.ex) < 12 - (g - y))
+    for (let y = g - o(6); y < g + o(3); y++)
+      for (let x = Math.round(c.ex - o(12)); x <= c.ex + o(12); x++)
+        if (c.sk.filled(x, y) && (x + y) % 2 === 0 && Math.abs(x - c.ex) < o(12) - (g - y))
           c.sk.dot(x, y, hex("#5fe6e8"));
   },
   reef: (c, cx, g) => {
-    skirt(c, 96);
-    const conch = grandConch(c.biome + c.rng());
+    skirt(c, o(96));
+    const conch = grandConch(c.biome + c.rng(), L);
     c.sk.stamp("giant-conch", conch, cx, g, hex("#8a3a5c"));
-    door(c, cx, g, conch, 11, 30);
+    door(c, cx, g, conch, o(11), o(30));
     c.sk.stamp(
       "palm-r",
-      palm(mulberry(hashString("lm-reef-palm")), LEAF.palm, BARK.palm, 2.0),
-      cx + 120,
+      palm(mulberry(hashString("lm-reef-palm")), LEAF.palm, BARK.palm, 2.0 * L),
+      cx + o(120),
       g,
       hex("#2c5e2c"),
     );
-    c.sk.stamp("coral-l", flora("reef", "bloomBush", 0.3), cx - 98, g + 1, hex("#2c6430"));
-    c.sk.stamp("coral-r", flora("reef", "bloomBush", 0.8), cx + 60, g + 2, hex("#2c6430"));
+    c.sk.stamp("coral-l", flora("reef", "bloomBush", 0.3), cx - o(98), g + o(1), hex("#2c6430"));
+    c.sk.stamp("coral-r", flora("reef", "bloomBush", 0.8), cx + o(60), g + o(2), hex("#2c6430"));
   },
   highlands: (c, cx, g) => {
-    skirt(c, 92);
+    skirt(c, o(92));
     const r = mulberry(hashString(`lm-peak:${c.rng()}`));
-    const peak = crag(r, STONE.grey, 4.6, { snow: true });
-    c.sk.stamp("peak", peak, cx, g - 10, hex("#4a4954"));
+    const peak = crag(r, STONE.grey, 4.6 * L, { snow: true });
+    c.sk.stamp("peak", peak, cx, g - o(10), hex("#4a4954"));
     c.sk.stamp(
       "pine-l",
-      pine(mulberry(hashString("lm-pine-a")), LEAF.pine, BARK.brown, 2.2, true),
-      cx - 92,
+      pine(mulberry(hashString("lm-pine-a")), LEAF.pine, BARK.brown, 2.2 * L, true),
+      cx - o(92),
       g,
       hex("#193a2e"),
     );
     c.sk.stamp(
       "pine-l2",
-      pine(mulberry(hashString("lm-pine-b")), LEAF.pine, BARK.brown, 1.4, true),
-      cx - 112,
-      g + 2,
+      pine(mulberry(hashString("lm-pine-b")), LEAF.pine, BARK.brown, 1.4 * L, true),
+      cx - o(112),
+      g + o(2),
       hex("#193a2e"),
     );
     c.sk.stamp(
       "pine-r",
-      pine(mulberry(hashString("lm-pine-c")), LEAF.pine, BARK.brown, 1.8, true),
-      cx + 96,
-      g + 1,
+      pine(mulberry(hashString("lm-pine-c")), LEAF.pine, BARK.brown, 1.8 * L, true),
+      cx + o(96),
+      g + o(1),
       hex("#193a2e"),
     );
-    const gate = grandGate(c.biome, STONE.slate);
+    const gate = grandGate(c.biome, STONE.slate, L);
     c.sk.stamp("hall-gate", gate, cx, g, hex("#3c3e4c"));
     c.bx0 = cx - peak.ax;
     c.bx1 = cx + peak.w - peak.ax;
-    c.btop = g - 10 - (peak.ay - topRow(peak));
+    c.btop = g - o(10) - (peak.ay - topRow(peak));
     c.ex = cx;
-    c.ew = 12;
-    c.eh = 44;
+    c.ew = o(12);
+    c.eh = o(44);
     c.entrance = "arch";
     entrance(c);
   },
@@ -261,12 +267,12 @@ function door(
   entrance(c);
 }
 
-export const LANDMARK_KIT_VERSION = 3;
+export const LANDMARK_KIT_VERSION = 4;
 
 /** The grand lair for a landmark site. */
 export function composeLandmark(domain: string, biome: BiomeId, tribe: TribeId | null): LairArt {
   const { cx, ground } = useCanvas(460, 420, 400);
-  const S = (biome === "jungle" ? 3.2 : 3.5) * Q;
+  const S = (biome === "jungle" ? 3.2 : 3.5) * Q * L;
   const c = newCtx(`landmark:v${LANDMARK_KIT_VERSION}:${domain}`, biome, S);
   GRAND[biome](c, cx, ground);
   if (tribe === "mossborn") mossTrim(c);
@@ -274,7 +280,7 @@ export function composeLandmark(domain: string, biome: BiomeId, tribe: TribeId |
   else if (tribe === "tidewalkers") tideTrim(c);
   if (tribe) {
     const keep = c.S;
-    c.S = 2.6;
+    c.S = 2.6 * L;
     banner(c, tribe);
     c.S = keep;
   }
