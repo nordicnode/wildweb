@@ -171,7 +171,9 @@ function weatherDots(s: AmbientScene, grid: AmbientGrid, out: Dot[]): void {
       if (!fall) continue;
       const night = s.phases[biome] === "night";
       const rng = rngFor("wx", cx, cy, s.hour, fall);
-      const n = { rain: 3, heavy: 6, snow: 3, mist: 1, gold: 2, glow: 2 }[fall];
+      const n = { rain: close ? 5 : 3, heavy: close ? 9 : 6, snow: 3, mist: 1, gold: 2, glow: 2 }[
+        fall
+      ];
       for (let i = 0; i < n; i++) {
         const bx = rng();
         const by = rng();
@@ -292,8 +294,8 @@ function lightDots(s: AmbientScene, grid: AmbientGrid, out: Dot[]): void {
       for (let k = 0; k < panes; k++) {
         const on = rng() < lit * (0.35 + 0.65 * bustle);
         const side = k === 0 ? -1 : 1;
-        const wx = l.x + side * f.hw * (0.32 + rng() * 0.08);
-        const wy = l.y - f.up * (0.42 + rng() * 0.06);
+        const wx = l.x + side * f.hw * (0.16 + rng() * 0.04);
+        const wy = l.y - f.up * (0.5 + rng() * 0.05);
         if (!on || !inRect(s.rect, wx, wy)) continue;
         // A slow candle flicker: one frame in a few dims.
         const dim = frac(sec * 0.9 + rng() * 3) < 0.12;
@@ -308,8 +310,8 @@ function lightDots(s: AmbientScene, grid: AmbientGrid, out: Dot[]): void {
       }
       // Chimney smoke from the top of the lair.
       if (rng() < smokeShare(phase) * (0.3 + 0.7 * bustle)) {
-        const sx = l.x + f.hw * 0.28;
-        const sy = l.y - f.up * 0.92;
+        const sx = l.x + f.hw * 0.15;
+        const sy = l.y - f.up * 0.72;
         if (inRect(s.rect, sx, sy)) puffs(out, sx, sy, px, sec, rng(), true);
       }
     }
@@ -696,6 +698,22 @@ function stall(out: Dot[], x: number, y: number, px: number, biome: BiomeId): vo
         a: 1,
       });
     }
+}
+
+/**
+ * A light wash over the view for the phase at its centre, so night reads as
+ * night and the lights carry (the baked sky tint stays the base layer).
+ */
+export function phaseWash(phase: PhaseId | undefined): { c: string; a: number } | null {
+  if (phase === "night") return { c: "#0a1230", a: 0.3 };
+  if (phase === "dusk") return { c: "#3a2040", a: 0.12 };
+  if (phase === "dawn") return { c: "#40304a", a: 0.06 };
+  return null;
+}
+
+export function viewPhase(s: AmbientScene, grid: AmbientGrid): PhaseId | undefined {
+  const b = zoneAt(grid, (s.rect.x0 + s.rect.x1) / 2, (s.rect.y0 + s.rect.y1) / 2);
+  return b ? s.phases[b] : undefined;
 }
 
 /** Everything the layer draws this frame, back to front. */

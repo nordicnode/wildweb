@@ -37,9 +37,12 @@ import { FOG_CELL_TILES, type FogState, isRevealed } from "../fog";
 import {
   type AmbientLair,
   AmbientLoop,
+  type AmbientScene,
   ambientDots,
   ambientEnabled,
   DEFAULT_BUSTLE,
+  phaseWash,
+  viewPhase,
   zoneGrid,
 } from "./atlas/ambient";
 import { AtlasCache } from "./atlas/cache";
@@ -616,6 +619,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     frameMsTotal: 0,
     cacheHits: 0,
     blankMarkerFrames: 0,
+    ambientMs: 0,
   };
 
   // ---- rendering on demand ----
@@ -1936,21 +1940,28 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   const ambientOn = () => ambientCanvas !== null && ambientEnabled(shownLod, reducedMotion);
   function sceneFor(rect: TileRect): void {
     // Lairs and paths change only with the view; gather them once per rect.
-    const key = `${shownLod}:${Math.floor(rect.x0)}:${Math.floor(rect.y0)}:${Math.ceil(rect.x1)}:${Math.ceil(rect.y1)}:${markerKey}`;
+    // Snapped to a 6-tile grid with a margin, so panning and zoom tweens reuse it.
+    const g = 6;
+    const near = {
+      x0: Math.floor(rect.x0 / g) * g - g,
+      y0: Math.floor(rect.y0 / g) * g - g,
+      x1: Math.ceil(rect.x1 / g) * g + g,
+      y1: Math.ceil(rect.y1 / g) * g + g,
+    };
+    const key = `${shownLod}:${near.x0}:${near.y0}:${near.x1}:${near.y1}:${markerKey}`;
     if (key === sceneKey) return;
     sceneKey = key;
     sceneLairs = [];
     scenePaths = [];
     if (shownLod !== 2) return;
-    const near = { x0: rect.x0 - 3, y0: rect.y0 - 3, x1: rect.x1 + 3, y1: rect.y1 + 3 };
-    const dens = denLayout(near).map((l) => ({ x: l.x, y: l.y, tier: l.tier }));
+    const laid = denLayout(near);
+    const dens = laid.map((l) => ({ x: l.x, y: l.y, tier: l.tier }));
     for (const p of features.places) {
       if (p.x < near.x0 - 3 || p.x > near.x1 + 3 || p.y < near.y0 - 3 || p.y > near.y1 + 3)
         continue;
       for (const h of hamletLairs(p, features)) sceneLairs.push({ ...h, biome: p.biome });
     }
-    for (const d of denLayout(near))
-      sceneLairs.push({ x: d.x, y: d.y, tier: d.tier, biome: d.d.biome });
+    for (const d of laid) sceneLairs.push({ x: d.x, y: d.y, tier: d.tier, biome: d.d.biome });
     scenePaths = lairSpurs(features, dens, near).map((pts) => [...pts]);
     for (const r of features.roads) {
       if (r.kind === "ferry") continue;
@@ -1970,6 +1981,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   }
   function drawAmbient(): void {
     if (!ambientCanvas) return;
+    const t0 = performance.now();
     const ctx = ambientCanvas.getContext("2d");
     if (!ctx) return;
     const dpr = window.devicePixelRatio || 1;
@@ -1989,24 +2001,28 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     const rect = tileRect();
     sceneFor(rect);
     const now = Date.now();
-    const dots = ambientDots(
-      {
-        lod: shownLod,
-        rect,
-        hour: Math.floor(now / 3_600_000),
-        t: now,
-        phases: skyPhases,
-        weather: layers.weather ? skyWeather : {},
-        bustle: (b) => bustle[b] ?? DEFAULT_BUSTLE,
-        lairs: sceneLairs,
-        places: shownLod === 1 ? features.places : [],
-        paths: scenePaths,
-      },
-      grid,
-    );
+    const scene: AmbientScene = {
+      lod: shownLod,
+      rect,
+      hour: Math.floor(now / 3_600_000),
+      t: now,
+      phases: skyPhases,
+      weather: layers.weather ? skyWeather : {},
+      bustle: (b) => bustle[b] ?? DEFAULT_BUSTLE,
+      lairs: sceneLairs,
+      places: shownLod === 1 ? features.places : [],
+      paths: scenePaths,
+    };
+    const dots = ambientDots(scene, grid);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
     ctx.imageSmoothingEnabled = false;
+    const wash = phaseWash(viewPhase(scene, grid));
+    if (wash) {
+      ctx.globalAlpha = wash.a;
+      ctx.fillStyle = wash.c;
+      ctx.fillRect(0, 0, w, h);
+    }
     const art = (cam.scale / ART_PX[shownLod]) * dpr; // device px per art px
     const ox = cam.offsetX * dpr;
     const oy = cam.offsetY * dpr;
@@ -2021,6 +2037,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     ctx.globalAlpha = 1;
     ambientDrawn = true;
     host.dataset.ambientDots = String(dots.length);
+    perf.ambientMs = Math.max(perf.ambientMs, performance.now() - t0);
   }
   const loop = new AmbientLoop(
     () => {
@@ -2209,6 +2226,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         markerRebuilds: markerStats.rebuilds,
         markersReused: markerStats.reused,
         markersCreated: markerStats.created,
+        ambientMsMax: Math.round(perf.ambientMs * 100) / 100,
       };
     },
     markerInfo(id) {
