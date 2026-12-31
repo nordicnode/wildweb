@@ -1,53 +1,129 @@
 # Wildweb handoff
 
+> **Code agent: start with [docs/CODE-AGENT-BRIEF.md](CODE-AGENT-BRIEF.md)** (task queue, rules, numbering). Then read this file, in particular "Work split and file ownership" and "Rules for the next agent". Append what you did to the "Code agent log" at the end.
+
 Read this first if you are picking up development (a person or an AI agent). It is the single entry point; everything else is linked from here. Keep it current when milestones land.
 
 ## What Wildweb is
 A browser-extension MMO (Chrome, Edge, Firefox; MV3). Every website is a place in a pixel-art world of six biomes. Players join one of three tribes, catch and raise creatures while they browse, hold dens on sites, fight for them (KO only, never death), and cooperate against the Blight. Owner: Mikey (solo dev).
 
 ## Owner's standing rules
-- **Make the best game possible.** Design, balance and merge calls are delegated to the developer; use good judgment.
-- **Ask Mikey first** before spending money, adding paid services, or submitting to any store.
+- **Make the best game possible.** Design, balance and merge calls are delegated to the developer; use good judgment, inside the rules below.
+- **One art style.** Everything drawn next to a creature must look like the same artist made it (docs/ART.md). No asset packs, no mockups shipped as art.
+- **Procedural everything.** Creatures, lairs, map features and names are generated from seeds in code, deterministically; no hand-placed content that does not scale.
+- **No mockups.** Show real renders from the real code (preview sheets, screenshots of the built extension), never a painted "what it could look like".
+- **Ask Mikey first** before spending money, adding paid services, changing CI (`.github/workflows`), or submitting to any store.
 - **$0 budget until March 2027**, and real people must be able to play before then. Target about 100 players first; free tiers only (Cloudflare Workers free, Supabase free; no per-action KV writes).
+- **Focused PRs:** one change per PR, with an ADR in docs/DECISIONS.md and tests that check real behaviour. Merge (squash) only when both `ci` and `extension-e2e` are green. Never leave main red. Push to origin after each meaningful commit.
+- **Inspect every creature** a creature change can produce: look at the preview sheets yourself, creature by creature, before calling it done.
 - Non-negotiables (see `docs/design/contributor-brief.md`): no perma-death (KO + recovery, creatures never deleted or stolen); server-authoritative; browsing processed on-device only (the current site's domain sent only on a player action, verified and keyed with a secret pepper by the Worker, never logged or stored; ADR-0043); no remote code; cosmetic-only monetisation; fixed permission list.
+
+## Work split and file ownership
+Mikey split the work (2026-12-30). Two teams work in parallel on the same repo:
+
+- **Graphics: Hark** (Mikey's assistant). Creature parts, variants and the quality gate; all map art, lairs and landmarks; UI art; screenshots and store imagery.
+- **Code: the code agent** (a separate model, run unattended for long sessions). L4 quests, server endpoints, the breeding endpoint, deploy plumbing, scale work, bug fixes, tests and docs for those.
+
+Paths owned by **graphics** (the code agent does not change these; if a code change needs one, open an issue or leave a note in the Code agent log):
+- `shared/src/creature-*.ts` that decide how a creature looks: compose, genome, families, features, feature-art, marks, palette, parts, quality, skeleton, variants. Exceptions owned by **code**: `creature-stats.ts` (stats, XP, `grantXp`), `creature-types.ts` and `creature-species.ts` (battle types and species data); ask graphics before changing the genome shape or `breed`.
+- `scripts/art/` (atlas, fit table, previews, QA, world icons).
+- `data/creature-bases.json`, `data/creature-parts.json`, `data/creature-fit.json`, `data/creature-variants.json`.
+- `extension/public/art/`, `extension/public/fonts/`, `extension/src/art.ts`, `extension/src/creature-art.ts`.
+- `extension/src/hub/atlas/` (terrain, paint, features, labels, lairs, landmarks, icons, sprites, style) and the visual parts of `extension/src/hub/atlas-view.ts`.
+- CSS and visual markup: `extension/src/*.css`, `extension/src/hub/hub.css`.
+- `docs/ART.md`, `docs/screenshots/`, `docs/store/` images.
+- Tests of those: `shared/test/creature-*.test.ts`, `shared/test/wild-genome.test.ts`, `extension/test/art.test.ts`, `extension/test/atlas.test.ts`, `extension/test/creature-*.test.ts`.
+
+Everything else is **code**: `server/`, `supabase/` (migrations, SQL tests), `shared/src/` outside the creature art files (battle, encounter, den, den-key, classify, public-suffix, wild-daily, world, worldmap, energy, tend, stats), `extension/src/` logic (background, sidepanel logic, api, auth, session, visits, wild-keys, flow, onboarding, hub data sources and den card logic), `scripts/` outside `scripts/art/`, `docs/DEPLOY.md`, `docs/DEVELOPING.md`, `docs/PLAN.md`.
+
+Shared: `docs/DECISIONS.md` (each side adds its own ADRs), this file, `README.md`.
+
+Numbering: graphics ADRs continue from 0048 (0049, 0050, ...). **The code agent takes ADRs 0100+ and owns migrations 0017+.** Check `docs/DECISIONS.md` and `supabase/migrations/` before taking a number.
+
+How to coordinate:
+- Separate branches, one small PR each, prefixed by owner (`feat/`, `fix/`, `docs/` as usual; graphics branches touch only graphics paths).
+- Each side reviews only for its own paths; a PR that must touch the other side's paths says so in its description and keeps that part minimal.
+- Rebase on `origin/main` often (before every push of a long branch); never force-push `main`.
+- A change to a shared interface (genome shape, `CreatureRender`, `MapDataSource`, `grantXp`) gets an ADR and a note in the Code agent log.
+- Stored genomes must stay valid (rule 1): new genome fields are optional, and old genomes must still validate and draw.
+
+## Rules for the next agent
+The next developer may be a model with weaker visual judgment. These rules are not optional:
+1. **Keep patches small and focused.** One concern per PR. Do not refactor files you do not need to touch.
+2. **Anything the player SEES needs Mikey's explicit approval before merging**: creature parts, variants, colours, marks, map art, lairs, landmarks, UI, icons. Produce the preview sheets (commands below), attach or link them in the PR, and wait for Mikey's "yes". Green CI is not approval.
+3. **Never re-enable a code-drawn feature kind** (`ENABLED_FEATURE_KINDS`, ADR-0046) without a 20-body, zero-defect sheet for that kind approved by Mikey.
+4. **Before every creature PR** run the creature QA script and the gate tests and paste the numbers into the PR: 0 faults after the gate, 0 off the ground line, near-duplicates at or below 1.0% of 2,000 and 1.5% of 4,000, repair rate under 10%.
+5. Never change `.github/workflows`, the permission list, or anything that costs money without asking Mikey.
+6. If stuck twice on the same failure, stop: push the WIP branch, write what is blocked in the ADR's status block and in the log below, and move to the next task.
+
+Exact commands (from the repo root, Node 24, pnpm, ImageMagick 7 for the art scripts):
+
+```sh
+pnpm install --frozen-lockfile
+pnpm lint && pnpm typecheck && pnpm test && pnpm build          # what `ci` runs
+pnpm --filter @wildweb/extension e2e                             # what `extension-e2e` runs (needs playwright chromium)
+
+# Creature QA (must print 0 faults after the gate and 0 off the ground line)
+node --import ./scripts/art/ts-hooks.mjs scripts/art/qa-creatures.ts 10000 4000
+node --import ./scripts/art/ts-hooks.mjs scripts/art/qa-creatures.ts 10000 2000
+
+# Creature gate tests
+pnpm --filter @wildweb/shared exec vitest run test/creature-quality.test.ts test/creature-coherence.test.ts test/creature-features.test.ts test/creature-polish.test.ts test/wild-genome.test.ts
+
+# After changing parts, the composer or the gate: rebuild the fit table
+node --import ./scripts/art/ts-hooks.mjs scripts/art/build-creature-fit.ts
+
+# Preview sheets (look at every creature): preview, 300, breeding, founders,
+# variants, titanborn, shape genes, per-body sheets, review, debug
+node --import ./scripts/art/ts-hooks.mjs scripts/art/preview-creatures.ts /tmp/wildweb-previews
+```
 
 ## Where things are
 - `docs/DEVELOPING.md`: workspaces, commands, local dev, packaging, env vars and secrets, loading the unpacked extension.
-- `docs/PLAN.md`: milestones. `docs/DECISIONS.md`: every ADR (0001 onward). `docs/DEPLOY.md`: free-tier deploy steps. `docs/TESTERS.md`, `docs/store/`: distribution. `docs/ART.md`: art pipeline.
+- `docs/PLAN.md`: milestones. `docs/DECISIONS.md`: every ADR (0001 onward). `docs/DEPLOY.md`: free-tier deploy steps. `docs/TESTERS.md`, `docs/store/`: distribution. `docs/ART.md`: art pipeline and style rules.
 - `docs/design/`: the design docs behind the roadmap:
   - `depth-proposal.md`: whole web, co-op and Blight story, PvP and clan wars, world map.
   - `living-world.md`: World Pulse, clock, weather, ecosystems, Blight spread, quests, economy, seasons (milestones L1-L5).
   - `creature-depth.md` + `creature-depth-data-draft.json`: 12 types, stats, 80 techniques, traits, buffs, battle engine v2, orders (milestones D1-D11).
   - `titans.md` + `titans-brand-policy.md`: Capitals and weekly titans on the biggest sites, brand-safe rules (milestones T1-T5).
-  - `contributor-brief.md`: how parallel contributors work (own clone, one PR each, ADR per PR, all checks green, coordinator merges).
+  - `contributor-brief.md`, `specialist-brief.md`: how parallel contributors work.
 
-## Status (2026-12-30)
-Merged to main: sign-in, tribes, starter hatch; on-device site classifier and tab badge; dens on any site (hashed keys); scout/guard; pixel-art set; Hub page with PixiJS world map and fog of war; wild encounters, catching and dex; challenge battles with KO and den flips; rate limiting in Postgres; release kit (packaging for Edge, Chrome testers, Firefox); Firefox support; World Pulse, biome clock and weather (ADR-0034, migration 0009); procedural creatures from 50 bases (ADR-0033); D1 types (ADR-0035); alpha polish (ADR-0036, migration 0010); the Blight, Hearts and Cleanse (L3, ADR-0037, migration 0011); live genomes and the RNG seed mixer (ADR-0038, migration 0012); creature parts fix, quality gate and 20 variants (ADR-0039); D2 creature stats (ADR-0040, migration 0014); verified wild dens, secret pepper, real-visit rule and soft daily cap (ADR-0043, migration 0016); the map rebuild: painted atlas with World/Region/Close, roads, rivers, names, search, "you are here", den cards and procedural lairs (ADR-0044, no migration).
+## State of main (2026-12-30 evening PST)
+Merged earlier: sign-in, tribes, starter hatch; on-device site classifier and tab badge; dens on any site; scout/guard; pixel-art set; Hub; wild encounters, catching and dex; challenge battles with KO and den flips; rate limiting in Postgres; release kit; Firefox support; World Pulse, clock and weather (ADR-0034, migration 0009); procedural creatures from 50 bases (ADR-0033); D1 types (ADR-0035); alpha polish (ADR-0036, 0010); the Blight, Hearts and Cleanse (ADR-0037, 0011); live genomes (ADR-0038, 0012); creature parts fix and quality gate (ADR-0039); D2 creature stats (ADR-0040, 0014); creature polish (ADR-0042).
 
-Numbering: check `docs/DECISIONS.md` and `supabase/migrations/` before taking a number. The next free ADR is 0046 (0041 is taken by `wip/l4-quests`, 0042 is creature polish, 0043 is verified wild dens, 0044 is the map rebuild, 0045 is more creature parts) and the next free migration 0017 (0015 is taken by `wip/l4-quests`, 0016 by verified wild dens; 0013 is reserved and unused, renumber freely).
+Merged most recently:
+- **#36** verified wild dens, secret pepper, real-visit rule, soft daily cap (ADR-0043, migration 0016).
+- **#37** more creature parts: 29 code-drawn feature kinds (ADR-0045).
+- **#38** map rebuild: painted atlas with World/Region/Close, rivers, roads, names, search, "you are here", den cards, procedural lairs (ADR-0044).
+- **#39** code-drawn features switched off until each reaches base-part quality (ADR-0046).
+- **#40** player-facing README with screenshots. **#41** developer guide in docs/DEVELOPING.md.
+- **#42** creature coherence: one animal per creature, families and stances, seam/split gate faults (ADR-0047).
+- **In progress (graphics): `feat/creature-variety`** (ADR-0048): variety within families (length/span/curl shape genes, kin fit, more swatches), the Titanborn crown seated on the head and a gate check that variant marks are attached. See ADR-0048's status block.
 
-## Handoff snapshot (2026-12-30 evening PST)
-Merged to main since the last snapshot:
-- #33 creature parts fix + quality gate + 20 variants (ADR-0039, no migration): single ground line, attach-or-drop composer, `creature-quality.ts` repair ladder (`resolveGenome`), exhaustive fit table (`data/creature-fit.json`), 20 variants with recessive inheritance, breeding never hatches an exact parent look-alike.
-- #32 onboarding banner fix: biome banners stay inside the side panel's intro card.
-- #31 D2 creature stats (ADR-0040, migration 0014): seven stats derived on read, genes, 13 temperaments, training points (`POST /creatures/train`), levels 1-50 from lifetime XP, XP/TP from scout, catch, guard and battles, stat panel in the side panel and Hub, v1 battle bridge. Reward API for quests: server `grantXp(repository, userId, creature, source, amount)` in `server/src/progress.ts` (shared pure preview `grantXp(creature, source, amount)` in `shared/src/creature-stats.ts`); quests should use source `"quest"` with an explicit amount.
+ADRs: 0043-0047 merged, 0048 in progress (graphics). 0041 is taken by `wip/l4-quests`. Migrations: 0015 is taken by `wip/l4-quests` (renumber it to the next free number, 0017 or later, when you rebase it; 0013 reserved and unused), 0016 is verified wild dens; **next free migration is 0017**.
 
-Still WIP (pushed, not reviewed, may not pass CI):
-- `wip/l4-quests` (ADR-0041, migration 0015): daily/weekly quests, Shells currency, streaks. Early stage. Rebase onto main (D2 is merged) and grant quest XP through `grantXp` with source `"quest"`.
-
-Other follow-ups: breeding endpoint (shape in ADR-0038), Blighted creature trait and purification, titans T1-T5, clans M5, battle v2 (D3+), set PRIVACY_POLICY_URL, real Firefox smoke test, deploy the closed alpha.
-
-How work was run: a coordinator dispatched parallel specialists, each with its own clone, branch, ADR number and migration number, one PR each, merged only when `ci` and `extension-e2e` were green. The brief each specialist followed is `docs/design/specialist-brief.md`.
+## Deploy needs (alpha)
+- Mikey creates the free Supabase, Cloudflare and Edge/AMO accounts himself; never submit to a store without asking him.
+- Worker secret **`WILDS_SECRET_PEPPER`** (32+ random characters; see DEPLOY.md). Without it every deep-wilds action answers `503 wilds_unavailable`.
+- Apply **migration 0016 together with the Worker that ships ADR-0043**: 0016's attempt-key check rejects the old Worker's catch rows, and the old Worker accepts forged wild keys.
+- Set `PRIVACY_POLICY_URL`; run the Firefox smoke test in DEPLOY.md (never verified in a real Firefox).
 
 ## Next steps, in order
-1. **More creature parts** landed in ADR-0045 (29 code-drawn feature kinds on 7 anchors, bolder variant marks, water under aquatic creatures, lifted rims on dark coats, readable Chimeras, `breedClutch` for varied siblings; its weaknesses are listed at the end of ADR-0045). **Creature polish** landed in ADR-0042 (bolder Chimera/Spectral/Nocturnal/Charged, thick stalks, no table crabs or boxed talons, visible mixing in breeding, seahorse snouts and fins). Remaining weaknesses are listed at the end of ADR-0042 (Charged bolts on slim trunks, small seahorse fins, Echo Bat near-duplicates, about 4% of children resembling a parent).
-2. **Map follow-ups** (ADR-0044 landed the painted atlas): lair kit v2 (more bases, tops and props per biome; seasonal and Blighted lairs), real den strength in the snapshot so lair tiers follow it, battle replay inside the den card, a quadtree tile `MapDataSource` when the player base grows, road meander and bridges in the Close view, fog cloud polish in the World view. Code: `extension/src/hub/atlas/*`, `extension/src/hub/atlas-view.ts`, `extension/src/hub/den-card.ts`; art rules in docs/ART.md "Map art style".
-3. **Art-direction pass:** bring the side panel to the Hub's dark pixel theme; hide the dev env-var note for the alpha; smaller reveals and landmark discovery (the "% of the map" label shipped with ADR-0044).
-4. Finish and merge `wip/l4-quests` (Living world L4, ADR-0041, migration 0015).
-5. Deploy the closed alpha per `docs/DEPLOY.md` (Mikey creates the free Supabase, Cloudflare and Edge/AMO accounts; never submit to a store without asking him). Set the Worker secret `WILDS_SECRET_PEPPER` (ADR-0043) or deep-wilds actions answer 503.
-6. Living world L5 (and L3 follow-ups in ADR-0037), creature depth D3-D11, then titans T1-T5 and clans (M5).
-7. Not yet verified in a real Firefox; run the Firefox smoke test in DEPLOY.md.
 
-## Working conventions
-- One focused PR per change, with tests that check real behaviour and an ADR. `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build` must pass; CI (`ci`, `extension-e2e`) must be green before merging. Never leave main red.
-- Do not change `.github/workflows` or the permission list without a clear reason recorded in an ADR.
+For the **code agent** (details and acceptance criteria in docs/CODE-AGENT-BRIEF.md):
+1. **L4 quests** (`wip/l4-quests`, early stage): rebase onto main; renumber its ADR (0041 is fine to keep if still free, else take 0100+) and its migration (0015 -> 0017+); adapt to the ADR-0043 rename (`denKeyFor`/`wildDenKey` are gone: use `siteKeyFor`/`wildSiteKey` on the device, server-verified den keys on the Worker); grant quest XP through `grantXp(repository, userId, creature, source, amount)` with source `"quest"` and an explicit amount.
+2. Breeding endpoint (shape in ADR-0038; use `breedClutch` for varied eggs).
+3. Deploy plumbing for the alpha (above), then a scale PR after the alpha (quadtree `MapDataSource` tiles, per-isolate DNS cache).
+4. Bug fixes and test gaps as found. Activities/Habits stay parked.
+
+For **graphics** (Hark):
+1. Finish `feat/creature-variety` (ADR-0048).
+2. Re-enable code-drawn feature kinds one at a time, each redrawn to base-part quality with a 20-body zero-defect sheet approved by Mikey (ADR-0046).
+3. Lair kit v2: the swamp nest reads boxy; landmark texture; more bases, tops and props per biome; seasonal and Blighted lairs.
+4. Map pan performance on a real GPU (headless e2e uses software GL); road meander and bridges in the Close view; fog cloud polish.
+5. Side panel dark art pass (bring it to the Hub's dark pixel theme) and hide the dev env-var note for the alpha.
+
+## Code agent log
+Append-only. One entry per session or PR: date and time (PT), branch/PR, what changed, what is blocked, what is next. Never edit earlier entries.
+
+- 2026-12-30 18:50 PT (Hark, graphics): work split recorded; feat/creature-variety in progress.
