@@ -903,6 +903,19 @@ Consequences:
 - Known: Pixelify's `5`, `B` and `C` read close to `S`, `G` and `O` at panel sizes; numbers in prose are harder to scan. The Hub has the same font (and the same Chrome default-font bug: its body text currently falls back to DejaVu). A legible OFL pixel body font for both screens is a candidate follow-up ADR, shown to Mikey first.
 - Tests: `extension/test/sidepanel-theme.test.ts` (dark-only tokens, no system colours, body font set, only bundled fonts that exist, no rounded corners; the demo API serves a home-step player with every card's data, claimable and in-progress quests, deterministic, 404 otherwise, `.invalid` hosts only).
 
+## ADR-0054 — Quest card art: a procedural pixel Shells icon, segmented pixel progress bars, quest rows as tiles
+
+**Status (2026-12-31, branch `feat/quest-art`):** done, tests; merged overnight under Mikey's "don't wait for my go-ahead" (shots in the PR).
+
+**Context.** The quests card (ADR-0101) was a bullet list of text lines ("1 / 1", "+20 Shells, ...") with no sign of the currency or of progress.
+
+**Decision.**
+- `extension/src/pixel-icons.ts`: icons are character grids plus a palette painted to a canvas at an integer scale (no image files). `SHELL_ICON` (12x12 scallop, outlined, ridged, in the panel's gold) marks every open quest; `TICK_ICON` replaces it once claimed.
+- Quest rows are tiles: icon, title, a 10-segment pixel progress bar (`barSegments`: a started quest always lights a segment, only a finished one is full; gold while in progress, green when complete or claimed), the n / goal text, the reward line, status, and the Claim/Reroll buttons under the text. A complete tile has a gold edge, a claimed one is dimmed. The bar carries `role="progressbar"` with the text as its value.
+- `QuestRow` gains `progress` and `goal`; text and data attributes are unchanged, so the e2e selectors still hold.
+
+**Consequences.** Tests: `extension/test/pixel-icons.test.ts` (grid shape, outline, bar maths). Eggs (0055), breeding preview (0056) and Blighted/Cleansed (0057) follow.
+
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
 Status: Accepted.

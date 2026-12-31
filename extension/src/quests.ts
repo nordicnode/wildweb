@@ -58,6 +58,8 @@ export interface QuestRow {
   period: "daily" | "weekly";
   slot: number;
   title: string;
+  progress: number;
+  goal: number;
   progressText: string;
   rewardText: string;
   /** "Claimed" or "Complete" when there is something to say, else null. */
@@ -85,6 +87,8 @@ export function questRow(
     period: quest.period,
     slot: quest.slot,
     title: quest.title,
+    progress: quest.progress,
+    goal: quest.goal,
     progressText: questProgressText(quest),
     rewardText: questRewardLine(quest.reward),
     statusText: quest.claimed ? "Claimed" : quest.complete ? "Complete" : null,

@@ -99,7 +99,8 @@ import {
   settlingText,
   WHILE_THEY_REST,
 } from "./panel-state";
-import { questClaimNotice, questSectionModel } from "./quests";
+import { barSegments, iconCanvas, SHELL_ICON, TICK_ICON } from "./pixel-icons";
+import { type QuestRow, questClaimNotice, questSectionModel } from "./quests";
 import { writeRoster } from "./roster";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
 import { DEFAULT_SETTINGS, loadSettings, type Settings, updateSettings } from "./settings";
@@ -1257,6 +1258,19 @@ function renderEncounter(energy: number): HTMLElement | null {
 }
 
 /** Today's quests as plain text with Claim and Reroll buttons (ADR-0101). */
+/** A segmented pixel progress bar for one quest row. */
+function questBar(row: QuestRow): HTMLElement {
+  const bar = el("div", { className: "pixel-bar", data: { questBar: "" } });
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-label", row.title);
+  bar.setAttribute("aria-valuetext", row.progressText);
+  const lit = barSegments(row.progress, row.goal);
+  for (let i = 0; i < 10; i++) {
+    bar.append(el("span", { className: i < lit ? "seg on" : "seg" }));
+  }
+  return bar;
+}
+
 function renderQuests(): HTMLElement | null {
   const listing = state.quests;
   if (!listing) {
@@ -1276,21 +1290,33 @@ function renderQuests(): HTMLElement | null {
     ["Weekly", model.weekly, listing.weekly],
   ] as const) {
     card.append(el("h3", { text: label, data: { questsPeriod: label.toLowerCase() } }));
-    const list = el("ul", { className: "rest-list", data: { questList: label.toLowerCase() } });
+    const list = el("ul", { className: "quest-list", data: { questList: label.toLowerCase() } });
     for (const row of rows) {
       const quest = quests.find((candidate) => candidate.slot === row.slot);
       if (!quest) {
         continue;
       }
-      const item = el("li", { data: { quest: row.id, slot: String(row.slot) } });
-      item.append(el("p", { text: row.title, data: { questTitle: "" } }));
-      item.append(el("p", { text: row.progressText, data: { questProgress: "" } }));
-      item.append(el("p", { text: row.rewardText, data: { questReward: "" } }));
+      const item = el("li", {
+        className: row.claimed
+          ? "quest-tile is-claimed"
+          : row.complete
+            ? "quest-tile is-complete"
+            : "quest-tile",
+        data: { quest: row.id, slot: String(row.slot) },
+      });
+      item.append(
+        row.claimed ? iconCanvas(TICK_ICON, 3, "tick") : iconCanvas(SHELL_ICON, 3, "shell"),
+      );
+      const body = el("div", { className: "quest-body" });
+      body.append(el("p", { text: row.title, data: { questTitle: "" } }));
+      body.append(questBar(row));
+      body.append(el("p", { text: row.progressText, data: { questProgress: "" } }));
+      body.append(el("p", { text: row.rewardText, data: { questReward: "" } }));
       if (row.statusText) {
-        item.append(el("p", { text: row.statusText, data: { questStatus: "" } }));
+        body.append(el("p", { text: row.statusText, data: { questStatus: "" } }));
       }
       if (row.canClaim) {
-        item.append(
+        body.append(
           actionButton(
             "Claim",
             { action: "quest-claim", quest: row.id, slot: String(row.slot), period: row.period },
@@ -1299,7 +1325,7 @@ function renderQuests(): HTMLElement | null {
         );
       }
       if (row.canReroll) {
-        item.append(
+        body.append(
           actionButton(
             "Reroll",
             { action: "quest-reroll", quest: row.id, slot: String(row.slot) },
@@ -1307,6 +1333,7 @@ function renderQuests(): HTMLElement | null {
           ),
         );
       }
+      item.append(body);
       list.append(item);
     }
     card.append(list);
