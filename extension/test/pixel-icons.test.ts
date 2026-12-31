@@ -47,3 +47,10 @@ describe("egg icons (ADR-0055)", () => {
     expect(EGG_CRACKED_ICON.rows.join("")).toContain("y");
   });
 });
+
+describe("breeding preview (ADR-0056)", () => {
+  it("the mystery egg palette is the pink-spotted bred egg", async () => {
+    const { eggPalette } = await import("../src/eggs");
+    expect(eggPalette("breed-mystery", true).m).toBe("#f08fa8");
+  });
+});

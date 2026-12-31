@@ -930,6 +930,16 @@ Consequences:
 
 **Consequences.** Tests in `pixel-icons.test.ts` and `eggs.test.ts`. Breeding preview (0056) and Blighted/Cleansed (0057) follow.
 
+## ADR-0056 — Breeding preview: two parent slots, an arrow and the egg they will lay
+
+**Status (2026-12-31, branch `feat/breed-preview`):** done, tests; merged overnight under Mikey's "don't wait for my go-ahead" (shot in the PR).
+
+**Context.** The breeding picker was a checkbox list with a text line.
+
+**Decision.** Above the list sits a preview strip: parent slot, ×, parent slot, →, the egg. Empty slots are dashed; a chosen parent shows its creature sprite at 2x in a gold frame. The child is always the pink-spotted bred egg (the species is rolled by the server, so the preview never names it); it is dimmed until both parents are chosen, then lit with a gold edge. Text, `data-breed-*` attributes and buttons are unchanged.
+
+**Consequences.** Pure CSS plus `renderBreedPreview` in `sidepanel.ts`; a palette test in `pixel-icons.test.ts`. Blighted/Cleansed visuals (0057) follow.
+
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
 Status: Accepted.
