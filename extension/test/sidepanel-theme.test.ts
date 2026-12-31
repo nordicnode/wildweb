@@ -38,7 +38,7 @@ describe("side-panel dark pixel theme (ADR-0053)", () => {
   });
 
   it("sets the pixel font on body, where Chrome's extension default would win", () => {
-    expect(rule("body")).toMatch(/Pixelify/);
+    expect(rule("body")).toMatch(/Jersey10/);
     expect(rule("h1")).toMatch(/Silkscreen/);
     expect(rule("button")).toMatch(/Silkscreen/);
   });
