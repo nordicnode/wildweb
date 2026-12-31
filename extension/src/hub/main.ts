@@ -32,7 +32,7 @@ import { bustleBiomeValues } from "../bustle";
 import { readExtensionConfig } from "../config";
 import { withCost } from "../cost-pips";
 import { friendlyError } from "../error-copy";
-import { FOG_CELL_TILES, FOG_KEY, type FogState, isRevealed, readFog } from "../fog";
+import { FOG_CELL_TILES, FOG_KEY, type FogState, isRevealed, readFog, withHerePatch } from "../fog";
 import { IndexedDbTileCache } from "../map-tile-cache";
 import { ROSTER_KEY, readRoster } from "../roster";
 import { createAuthStore, createChromeKeyValueStore } from "../session";
@@ -591,10 +591,22 @@ async function startMap(): Promise<void> {
     map.refitIfFitted();
   });
 
+  // What the map shows: the stored fog plus the patch under the pin (ADR-0074).
+  let storedFog: FogState | null = null;
+  const showFog = () => {
+    if (!storedFog) return;
+    const shown = withHerePatch(storedFog, here);
+    const key = `${shown.bits.join(",")}`;
+    if (key === shownFogKey) return;
+    shownFogKey = key;
+    fog = shown;
+    map.setFog(shown);
+    explored.textContent = `Explored: ${exploredPercent(shown)}% of the map. Browse to reveal more.`;
+  };
+  let shownFogKey = "";
   const refreshFog = async () => {
-    fog = await readFog(store);
-    map.setFog(fog);
-    explored.textContent = `Explored: ${exploredPercent(fog)}% of the map. Browse to reveal more.`;
+    storedFog = await readFog(store);
+    showFog();
   };
   async function refreshDens(force = false): Promise<void> {
     if (config.apiUrl) {
@@ -659,6 +671,7 @@ async function startMap(): Promise<void> {
     here = await currentSite().catch(() => null);
     map.setHere(here);
     host.dataset.here = here ? "1" : "0";
+    showFog();
     await refreshVisited();
   };
 

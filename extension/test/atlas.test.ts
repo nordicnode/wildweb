@@ -39,7 +39,7 @@ import {
   REGION_FROM,
   snapZoom,
 } from "../src/hub/atlas/lod";
-import { paintFog, paintRoads, paintTerrain } from "../src/hub/atlas/paint";
+import { paintRoads, paintTerrain } from "../src/hub/atlas/paint";
 import {
   hamletLairs,
   LAIR_FOOT,
@@ -474,28 +474,7 @@ describe("Close view art (ADR-0049)", () => {
     expect(diff).toBeLessThan(CHUNK * CHUNK * 0.5);
   });
 
-  it("draws Close fog as outlined cloud banks, nothing where the map is explored", () => {
-    const cols = Math.ceil(WORLD_WIDTH / 4);
-    const rows = Math.ceil(WORLD_HEIGHT / 4);
-    const explored = new Float32Array(cols * rows).fill(1);
-    const field = { cols, rows, cellTiles: 4, explored };
-    const clear = paintFog(field, 2, cx, cy);
-    let any = 0;
-    for (let i = 3; i < clear.data.length; i += 4) if (clear.data[i]) any++;
-    expect(any).toBe(0);
-    explored.fill(0);
-    const fogged = paintFog(field, 2, cx, cy);
-    const colours = new Set<number>();
-    let solid = 0;
-    for (let i = 0; i < fogged.data.length; i += 4) {
-      if (fogged.data[i + 3] !== 255) continue;
-      solid++;
-      colours.add((fogged.data[i]! << 16) | (fogged.data[i + 1]! << 8) | fogged.data[i + 2]!);
-    }
-    expect(solid).toBeGreaterThan(CHUNK * CHUNK * 0.95);
-    // Hard-edged tones only (outline, belly, shade, body, crown): no dither, no blends.
-    expect(colours.size).toBeLessThanOrEqual(5);
-  });
+  // Close fog: see fog-veil.test.ts (ADR-0074).
 });
 
 describe("den trails (ADR-0066)", () => {

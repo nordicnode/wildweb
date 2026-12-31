@@ -17,6 +17,7 @@ import { type DenFoot, paintCloseRect, paintCloseTerrain } from "./close/ground"
 import { paintCloseRoads } from "./close/roads";
 import { type InfluenceGrid, territoryAt } from "./datasource";
 import type { AtlasFeatures, Pt, Road } from "./features";
+import { paintVeil, VEIL_RIM } from "./fog-veil";
 import { ART_PX, CHUNK, type Lod } from "./lod";
 import { clamp, fbm, hash2, hashString, sstep } from "./noise";
 import { bayer, hex, mix, PixBuf, pal, type RGB, ramp, shade } from "./pix";
@@ -62,7 +63,6 @@ const SWAMPW = pal("#152a2b", "#1c3634", "#24433e", "#2e5148");
 const LAKEW = pal("#1d4a78", "#255d8c", "#2f72a0", "#4a8fb8");
 const FOAM = hex("#cdeef0");
 // Cloud banks: shaded underside, two body tones, lit rim, bright crest.
-const FOG = pal("#1a2342", "#2c3a62", "#3c4d7c", "#6f82b4", "#b4c2e6");
 
 const p4 = (...h: [string, string, string, string]): S.Pal4 => [
   hex(h[0]),
@@ -93,7 +93,7 @@ const ROOF: Record<BiomeId, RGB> = {
 export type Layer = "terrain" | "roads" | "territory" | "fog";
 
 /** Bump when the painters change so cached chunks are repainted. */
-export const PAINT_VERSION = 7; // 4: den trails (ADR-0066); 5: shore clearance (ADR-0072); 6: seamless chunks (ADR-0076); 7: bazaar village clusters (ADR-0556)
+export const PAINT_VERSION = 8; // 4: den trails (ADR-0066); 5: shore clearance (ADR-0072); 6: seamless chunks (ADR-0076); 7: bazaar village clusters (ADR-0556); 8: fog veil (ADR-0074)
 
 interface Frame {
   lod: Lod;
@@ -757,68 +757,27 @@ export interface FogField {
   explored: Float32Array;
 }
 
-const S_FOG = hashString("atlas:fog");
-
-/** Fog of war as painted cloud banks over unexplored land (on-device data only). */
+/**
+ * Fog of war over unexplored land (on-device data only, ADR-0074): a dithered
+ * veil that keeps the continents' coastlines and ground readable underneath,
+ * a thin flat wash over water, and at World/Region a lit cloud-bank rim where
+ * the veil begins. Close adds small cloud banks along the edge (close/fog.ts).
+ */
 export function paintFog(field: FogField, lod: Lod, cx: number, cy: number): PixBuf {
-  // Close view: billowing outlined cloud banks at the creatures' density (ADR-0049).
   if (lod === 2) return paintCloseFog(field, cx, cy);
   const f = frame(lod, cx, cy);
   const buf = new PixBuf(CHUNK, CHUNK, f.ox, f.oy);
-  const PAD = 5;
-  const W = CHUNK + PAD * 2;
-  const C = new Float32Array(W * W);
-  const exploredAt = (x: number, y: number): number => {
-    const gx = x / field.cellTiles - 0.5;
-    const gy = y / field.cellTiles - 0.5;
-    const c0 = Math.floor(gx);
-    const r0 = Math.floor(gy);
-    const fx = gx - c0;
-    const fy = gy - r0;
-    const at = (c: number, r: number): number =>
-      c < 0 || r < 0 || c >= field.cols || r >= field.rows
-        ? 0
-        : field.explored[r * field.cols + c]!;
-    return (
-      at(c0, r0) * (1 - fx) * (1 - fy) +
-      at(c0 + 1, r0) * fx * (1 - fy) +
-      at(c0, r0 + 1) * (1 - fx) * fy +
-      at(c0 + 1, r0 + 1) * fx * fy
-    );
-  };
-  const cs = 1;
-  for (let y = 0; y < W; y++)
-    for (let x = 0; x < W; x++) {
-      const w = a2w(f, f.ox + x - PAD + 0.5, f.oy + y - PAD + 0.5);
-      const edge = Math.min(w.x, w.y, WORLD_WIDTH - w.x, WORLD_HEIGHT - w.y);
-      const fogv = Math.max(1 - sstep(2, 26, edge), 1 - sstep(0.1, 0.75, exploredAt(w.x, w.y)));
-      C[y * W + x] = fogv + (fbm(w.x / (7 * cs), w.y / (5 * cs), S_FOG, 3) - 0.5) * 0.8;
-    }
-  const cAt = (x: number, y: number): number =>
-    C[Math.max(0, Math.min(W - 1, y + PAD)) * W + Math.max(0, Math.min(W - 1, x + PAD))]!;
+  // Edge noise scaled per level: World's wander is coarser than Region's.
+  const depth = paintVeil(buf, field, f.A, lod === 0 ? 1.6 : 1, lod === 0 ? 1 : 2, 2, 2);
+  if (!depth) return buf;
+  // A lit rim where the bank begins: the fog's edge reads as a cloud bank's lip
+  // seen from above (top-left light), drawn as a broken dither line.
   for (let y = 0; y < CHUNK; y++)
     for (let x = 0; x < CHUNK; x++) {
-      const c = cAt(x, y);
-      const ax = f.ox + x;
-      const ay = f.oy + y;
-      if (c < 0.44) continue;
-      if (c < 0.5) {
-        if ((ax + ay) % 2 === 0) buf.set(ax, ay, FOG[1]!, 0.65);
-        continue;
-      }
-      let col = ramp([FOG[1]!, FOG[2]!], clamp((c - 0.5) * 1.2), ax, ay);
-      if (cAt(x, y - 2) < 0.5 || cAt(x, y - 1) < 0.5) col = FOG[4]!;
-      else if (cAt(x, y - 4) < 0.5) col = FOG[3]!;
-      else if (cAt(x, y + 2) < 0.5) col = FOG[0]!;
-      else if (c > 0.6) {
-        const w = a2w(f, ax + 0.5, ay + 0.5);
-        const w2 = a2w(f, ax + 0.5, ay - 1.5);
-        const n2 = fbm(w.x / (3.2 * cs), w.y / (2 * cs), S_FOG ^ 0x77, 3);
-        const n2u = fbm(w2.x / (3.2 * cs), w2.y / (2 * cs), S_FOG ^ 0x77, 3);
-        if (n2 > 0.56) col = n2u <= 0.56 ? FOG[4]! : FOG[2]!;
-        else if (n2 > 0.5 && n2u <= 0.5) col = FOG[3]!;
-      }
-      buf.set(ax, ay, col);
+      const d = depth(x, y);
+      if (d < 0.5 || ((f.ox + x + f.oy + y) & 1) !== 0) continue;
+      if (depth(x, y - 1) < 0.5) buf.set(f.ox + x, f.oy + y, VEIL_RIM, 0.75);
+      else if (depth(x - 1, y) < 0.5) buf.set(f.ox + x, f.oy + y, VEIL_RIM, 0.5);
     }
   return buf;
 }

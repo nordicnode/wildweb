@@ -185,6 +185,7 @@ Everything Mikey (the owner) has said about the art, as of **2026-12-30**. Image
 - 2026-12-31 Mikey (freebuff.com at Close: only the pin on empty grass): "There's no village there or anything... Nothing to tell anybody the website is there or exists." Every site a player visited must stand as a place on their map, held or not: unheld ones are drawn as an unclaimed lair (that site's future lair, overgrown and dimmed, signpost, faint sparkle at the door), ADR-0077.
 - 2026-12-31 Mikey: visible chunk seams across mountains ("a visible line and it looks terrible... like they are not properly aligned"). Chunks must meet invisibly: every chunk draws every sprite that reaches into it, chosen the same way on both sides (ADR-0076, seam test).
 - 2026-12-31 Mikey: "some trees seem to have some weird white outline" (pines near Windmoor). Trees keep their dark outline and own leaf shading; snow only on pines up at the Highland snow line (ADR-0076).
+- 2026-12-31 Mikey: Close-view fog looked like giant cloud balls covering everything, pin hidden; at World the fog hid the continents (all one wavy "sea", only labels). Fog must let unexplored land show through as dimmed silhouettes, sea must look like sea, and the "you are here" spot is never fogged (ADR-0074).
 ## 10. Lessons learned
 
 - **Inspect every creature on the sheets at full scale** before showing or merging. Every defect in section 9 passed CI and a summary; all were visible on the sheets at 1:1.
