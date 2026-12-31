@@ -1,6 +1,7 @@
 import { CHALLENGE, utcDay } from "@wildweb/shared";
 import { ENCOUNTER_ATTEMPT_RETENTION_MS } from "./encounters";
 import type { Logger } from "./logging";
+import { questCleanupBeforeDay } from "./quests";
 import { RATE_LIMIT_RETENTION_MS } from "./rate-limit";
 import type { GameRepository } from "./repository";
 import type { SupabaseRpc } from "./supabase-rpc";
@@ -100,6 +101,18 @@ export async function runBattleCleanup(
   logger.info("battle_cleanup", { deleted: Number(deleted) || 0 });
 }
 
+/** Hourly: quest counters older than 14 days, old rerolls and claims (ADR-0100). */
+export async function runQuestCleanup(
+  rpc: SupabaseRpc,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const deleted = await rpc<number>("quest_cleanup", {
+    p_before_day: questCleanupBeforeDay(nowMs),
+  });
+  logger.info("quest_cleanup", { deleted: Number(deleted) || 0 });
+}
+
 /** Hourly: delete soft-daily-cap counts older than yesterday (ADR-0043). They
  * are one number per player per UTC day and only today's is ever read. */
 export async function runWildActionCleanup(
@@ -141,6 +154,7 @@ export async function runScheduledTask(
     steps.push(["encounter_cleanup", () => runEncounterCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["battle_cleanup", () => runBattleCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["wild_action_cleanup", () => runWildActionCleanup(deps.rpc, nowMs, logger)]);
+    steps.push(["quest_cleanup", () => runQuestCleanup(deps.rpc, nowMs, logger)]);
   }
   if (task === "season") {
     steps.push(["supabase_keep_alive", () => runKeepAlive(deps.rpc, logger)]);

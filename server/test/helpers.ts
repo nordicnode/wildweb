@@ -1,4 +1,5 @@
 import {
+  advanceStreak,
   type BiomeId,
   BLIGHT_WEEK_HOURS,
   blightedCount,
@@ -9,7 +10,9 @@ import {
   checkTraining,
   decodeBlightGrid,
   denStrengthAt,
+  ENERGY,
   encodeBlightGrid,
+  energyAt,
   isGuardExpired,
   levelForXp,
   MAX_POSTED_CREATURES,
@@ -17,6 +20,7 @@ import {
   type ProgressAward,
   type ProgressUpdate,
   placeHearts,
+  type QuestStreak,
   SCOUT_EGG,
   type StatBlock,
   spendEnergy,
@@ -36,6 +40,14 @@ import type {
   CleanseResult,
   HeartRecord,
 } from "../src/blight";
+import type {
+  ClaimQuestInput,
+  ClaimQuestResult,
+  QuestClaimRecord,
+  QuestStateInput,
+  QuestStateRecord,
+  RerollQuestResult,
+} from "../src/quests";
 import type {
   ApplyChallengeInput,
   ApplyChallengeResult,
@@ -876,6 +888,211 @@ export class MemoryGameRepository implements GameRepository {
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,
     };
+  }
+
+  // Quests (0017): a mirror of quest_note / quest_state / quest_reroll / quest_claim.
+  readonly questActivity = new Map<string, Record<string, number>>();
+  readonly questWeeks = new Map<number, string>();
+  readonly questRerolls = new Map<string, number>();
+  readonly questClaims: Array<QuestClaimRecord & { playerId: string }> = [];
+  readonly questStreaks = new Map<string, QuestStreak>();
+  questNotes = 0;
+  /** Test hook: make quest_note fail (the action must still succeed). */
+  failQuestNotes = false;
+
+  async noteQuestActivity(
+    userId: string,
+    day: number,
+    tags: readonly string[],
+    _now: number,
+  ): Promise<void> {
+    if (this.failQuestNotes) {
+      throw new Error("quest_note failed");
+    }
+    if (!this.profiles.has(userId)) return;
+    this.questNotes += 1;
+    const key = `${userId}:${day}`;
+    const counters = this.questActivity.get(key) ?? {};
+    for (const tag of tags.slice(0, 16)) {
+      if (/^[a-z0-9._-]{1,64}$/.test(tag)) counters[tag] = Math.min(1000, (counters[tag] ?? 0) + 1);
+    }
+    this.questActivity.set(key, counters);
+  }
+
+  private questReadings(userId: string, from: number, now: number): Record<string, number> {
+    const profile = this.profiles.get(userId);
+    let dexNew = 0;
+    for (const [key, row] of this.dex) {
+      if (
+        key.startsWith(`${userId}:`) &&
+        row.firstCaughtAt &&
+        Date.parse(row.firstCaughtAt) >= from
+      ) {
+        dexNew += 1;
+      }
+    }
+    const mine = this.battles.filter(
+      (b) => b.attackerId === userId && b.winner === "attacker" && Date.parse(b.createdAt) >= from,
+    );
+    let hold = 0;
+    for (const g of this.denGuards) {
+      const den = this.dens.get(g.denDomain);
+      if (g.playerId === userId && profile?.tribeId && den?.ownerTribe === profile.tribeId) {
+        hold = Math.max(hold, Math.floor((now - Date.parse(g.postedAt)) / 3_600_000));
+      }
+    }
+    return {
+      "dex.new": dexNew,
+      win: mine.length,
+      flip: mine.filter((b) => b.flipped).length,
+      "hold.hours": hold,
+    };
+  }
+
+  async questState(input: QuestStateInput): Promise<QuestStateRecord | null> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return null;
+    if (!this.questWeeks.has(input.week)) this.questWeeks.set(input.week, input.weekSeed);
+    const day = this.questActivity.get(`${input.userId}:${input.day}`) ?? {};
+    const week: Record<string, number> = {};
+    for (let d = input.weekStartDay; d <= input.day; d++) {
+      for (const [tag, n] of Object.entries(this.questActivity.get(`${input.userId}:${d}`) ?? {})) {
+        week[tag] = (week[tag] ?? 0) + n;
+      }
+    }
+    return {
+      weekSeed: this.questWeeks.get(input.week) ?? null,
+      shells: profile.shells ?? 0,
+      rerollSlot: this.questRerolls.get(`${input.userId}:${input.day}`) ?? null,
+      dayCounters: {
+        ...day,
+        ...this.questReadings(input.userId, input.day * 86_400_000, input.now),
+      },
+      weekCounters: {
+        ...week,
+        ...this.questReadings(input.userId, input.weekStartDay * 86_400_000, input.now),
+      },
+      claims: this.questClaims
+        .filter(
+          (c) =>
+            c.playerId === input.userId &&
+            ((c.periodKind === "daily" && c.period === input.day) ||
+              (c.periodKind === "weekly" && c.period === input.week)),
+        )
+        .map(({ playerId: _p, ...rest }) => rest),
+      streak: this.questStreaks.get(input.userId) ?? null,
+    };
+  }
+
+  async rerollQuest(
+    userId: string,
+    day: number,
+    slot: number,
+    now: number,
+  ): Promise<RerollQuestResult> {
+    void now;
+    if (!this.profiles.has(userId)) return "profile_missing";
+    const key = `${userId}:${day}`;
+    if (this.questRerolls.has(key)) return "already_rerolled";
+    if (
+      this.questClaims.some(
+        (c) =>
+          c.playerId === userId && c.periodKind === "daily" && c.period === day && c.slot === slot,
+      )
+    ) {
+      return "claimed";
+    }
+    this.questRerolls.set(key, slot);
+    return "rerolled";
+  }
+
+  async claimQuest(input: ClaimQuestInput): Promise<ClaimQuestResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    if (input.shells < 0 || input.energy < 0 || input.xp < 0 || input.slot < 0 || input.slot >= 3) {
+      return { outcome: "invalid" };
+    }
+    const existing = this.questClaims.find(
+      (c) =>
+        c.playerId === input.userId &&
+        c.periodKind === input.periodKind &&
+        c.period === input.period &&
+        c.slot === input.slot,
+    );
+    const snapshot = (
+      outcome: "claimed" | "already_claimed",
+      reward: QuestClaimRecord["reward"],
+      bonus: { days: number; shells: number; eggSpecies: string | null } | null,
+    ): ClaimQuestResult => ({
+      outcome,
+      reward,
+      bonus,
+      shells: profile.shells ?? 0,
+      energy: profile.energy,
+      energyUpdatedAt: profile.energyUpdatedAt,
+      streak: this.questStreaks.get(input.userId) ?? null,
+    });
+    if (existing) return snapshot("already_claimed", existing.reward, null);
+    const reward = {
+      shells: input.shells,
+      energy: input.energy,
+      xp: input.xp,
+      eggSpecies: input.eggSpecies,
+    };
+    this.questClaims.push({
+      playerId: input.userId,
+      periodKind: input.periodKind,
+      period: input.period,
+      slot: input.slot,
+      templateId: input.templateId,
+      reward,
+      claimedAt: new Date(input.now).toISOString(),
+    });
+    profile.shells = (profile.shells ?? 0) + input.shells;
+    if (input.energy > 0) {
+      const current = energyAt(profile.energy, Date.parse(profile.energyUpdatedAt), input.now);
+      profile.energy = Math.min(ENERGY.cap, current + input.energy);
+      profile.energyUpdatedAt = new Date(input.now).toISOString();
+    }
+    if (input.eggSpecies) {
+      this.eggs.push({
+        ownerId: input.userId,
+        speciesId: input.eggSpecies,
+        domain: `quest:${input.periodKind === "daily" ? "d" : "w"}${input.period}`,
+        foundAt: input.now,
+      });
+    }
+    let bonus: { days: number; shells: number; eggSpecies: string | null } | null = null;
+    if (input.periodKind === "daily" && input.period === input.day) {
+      const done = this.questClaims.filter(
+        (c) => c.playerId === input.userId && c.periodKind === "daily" && c.period === input.day,
+      ).length;
+      if (done >= 3) {
+        const next = advanceStreak(this.questStreaks.get(input.userId) ?? null, input.day);
+        this.questStreaks.set(input.userId, {
+          current: next.current,
+          best: next.best,
+          lastDay: next.lastDay,
+        });
+        if (next.bonus) {
+          profile.shells = (profile.shells ?? 0) + input.bonusShells;
+          if (input.bonusEggSpecies) {
+            this.eggs.push({
+              ownerId: input.userId,
+              speciesId: input.bonusEggSpecies,
+              domain: `quest:streak:${input.day}`,
+              foundAt: input.now,
+            });
+          }
+          bonus = {
+            days: next.current,
+            shells: input.bonusShells,
+            eggSpecies: input.bonusEggSpecies,
+          };
+        }
+      }
+    }
+    return snapshot("claimed", reward, bonus);
   }
 
   async listDex(userId: string): Promise<DexRecord[]> {

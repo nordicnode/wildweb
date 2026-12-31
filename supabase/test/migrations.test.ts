@@ -36,6 +36,11 @@ describe("migrations", () => {
       "heartbeat",
       "player_dex",
       "profiles",
+      "quest_activity",
+      "quest_claims",
+      "quest_rerolls",
+      "quest_streaks",
+      "quest_weeks",
       "rate_limit_windows",
       "tribes",
       "wild_action_days",
@@ -65,7 +70,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(18);
+    expect(rows.rows).toHaveLength(23);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }

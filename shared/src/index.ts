@@ -22,6 +22,7 @@ export * from "./domains";
 export * from "./encounter";
 export * from "./energy";
 export * from "./public-suffix";
+export * from "./quests";
 export * from "./rng";
 export * from "./species";
 export * from "./species-stats";

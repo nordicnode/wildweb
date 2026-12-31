@@ -78,6 +78,9 @@ describe("scheduled database maintenance", () => {
       if (name === "wild_action_cleanup") {
         return 4 as T;
       }
+      if (name === "quest_cleanup") {
+        return 5 as T;
+      }
       return "2026-12-31T00:00:00.123Z" as T;
     };
     return { rpc, calls };
@@ -148,8 +151,14 @@ describe("scheduled database maintenance", () => {
       },
       // Soft-daily-cap counts (ADR-0043): only today's matters; keep yesterday's.
       { name: "wild_action_cleanup", body: { p_before: "2026-12-30" } },
+      // Quest counters older than 14 days (ADR-0100).
+      {
+        name: "quest_cleanup",
+        body: { p_before_day: Math.floor(NOW / 86_400_000) - 14 },
+      },
     ]);
     expect(records.find((r) => r.event === "wild_action_cleanup")?.fields.deleted).toBe(4);
+    expect(records.find((r) => r.event === "quest_cleanup")?.fields.deleted).toBe(5);
     expect(ENCOUNTER_ATTEMPT_RETENTION_MS).toBe(48 * 60 * 60 * 1000);
     expect(records.find((r) => r.event === "rate_limit_cleanup")?.fields.deleted).toBe(7);
     expect(records.find((r) => r.event === "encounter_attempts_cleanup")?.fields.deleted).toBe(3);
@@ -201,6 +210,7 @@ describe("scheduled database maintenance", () => {
       "encounter_attempts_cleanup",
       "battle_cleanup",
       "wild_action_cleanup",
+      "quest_cleanup",
     ]);
     expect(records.find((r) => r.event === "cron_step_failed")).toMatchObject({
       level: "error",

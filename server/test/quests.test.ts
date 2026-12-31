@@ -1,0 +1,786 @@
+import {
+  type BiomeId,
+  BLIGHT,
+  blightCells,
+  catchSeed,
+  cellBiome,
+  DEX_SPECIES_IDS,
+  DOMAIN_BIOMES,
+  decodeBlightGrid,
+  ENERGY,
+  encounterSlot,
+  energyAt,
+  generateQuests,
+  grantXp,
+  LANDMARKS,
+  lookupBiome,
+  phaseAtHour,
+  questDay,
+  questWeek,
+  rollCatch,
+  rollWorldSpawn,
+  TYPE_IDS,
+  WORLD_BIOMES,
+  type WorldPulse,
+  weatherAt,
+} from "@wildweb/shared";
+import { describe, expect, it, vi } from "vitest";
+import { createApp } from "../src/app";
+import { createCaptureLogger, type LogRecord } from "../src/logging";
+import type { QuestView } from "../src/quests";
+import type { CreatureRecord } from "../src/repository";
+import { MemoryGameRepository, TEST_EXTENSION_ORIGIN } from "./helpers";
+
+const START = Date.UTC(2027, 0, 4, 12, 10);
+const DAY_MS = 86_400_000;
+const GAME_SEED = "test-game-seed";
+const USER = "user-1";
+const PEPPER = "test-wilds-secret-pepper-0123456789abcdef";
+const SITE = "quiet-heron-birding-forum.org";
+const HOUR_MS = 3_600_000;
+
+interface ErrorBody {
+  error: { code: string; message: string };
+}
+
+interface Listing {
+  day: number;
+  week: number;
+  now: number;
+  resetsAt: number;
+  weekResetsAt: number;
+  daily: QuestView[];
+  weekly: QuestView[];
+  rerolledSlot: number | null;
+  rerollAvailable: boolean;
+  shells: number;
+  streak: {
+    current: number;
+    best: number;
+    doneToday: boolean;
+    toBonus: number;
+    lastDay: number | null;
+  };
+  rules: { streakDays: number; streakBonusShells: number; streakBonusXp: number };
+}
+
+interface ClaimResponse {
+  outcome: "claimed" | "already_claimed";
+  alreadyClaimed: boolean;
+  quest: QuestView;
+  reward: { shells: number; energy: number; xp: number; eggSpecies: string | null };
+  bonus: { days: number; shells: number; eggSpecies: string | null } | null;
+  progress: { creatureId: string; xp: number; tpUnspent: number; level: number } | null;
+  shells: number;
+  energy: number;
+  energyUpdatedAt: string;
+  streak: {
+    current: number;
+    best: number;
+    doneToday: boolean;
+    toBonus: number;
+    lastDay: number | null;
+  };
+}
+
+function setup(options: { rateLimited?: boolean } = {}) {
+  let nowMs = START;
+  const repository = new MemoryGameRepository(() => nowMs);
+  const records: LogRecord[] = [];
+  let limiterCalls = 0;
+  const app = createApp({
+    tokenVerifier: async (token) =>
+      token === "token-user" ? { userId: USER, displayName: "Ada" } : null,
+    repository,
+    logger: createCaptureLogger(records),
+    gameSeed: GAME_SEED,
+    now: () => nowMs,
+    domainResolver: async (domain) => (domain === SITE ? "resolves" : "no_records"),
+    rateLimiter: {
+      consume: async () => {
+        limiterCalls += 1;
+        return options.rateLimited
+          ? { allowed: false, retryAfterSeconds: 12 }
+          : { allowed: true, retryAfterSeconds: 0 };
+      },
+    },
+  });
+  const env = { EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN, WILDS_SECRET_PEPPER: PEPPER };
+
+  const request = async (
+    path: string,
+    init: RequestInit = {},
+    token: string | null = "token-user",
+  ) => {
+    const headers = new Headers(init.headers);
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    if (init.body !== undefined) headers.set("Content-Type", "application/json");
+    const res = await app.request(path, { ...init, headers }, env);
+    const text = await res.text();
+    let body: unknown = null;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+    return { status: res.status, body, text, headers: res.headers };
+  };
+  const get = (path: string, token: string | null = "token-user") => request(path, {}, token);
+  const post = (path: string, body: unknown, token: string | null = "token-user") =>
+    request(path, { method: "POST", body: JSON.stringify(body) }, token);
+  const world = async (): Promise<WorldPulse> => {
+    const res = await get("/world", null);
+    return (res.body as { pulse: WorldPulse }).pulse;
+  };
+  return {
+    repository,
+    records,
+    get,
+    post,
+    world,
+    setNow: (ms: number) => {
+      nowMs = ms;
+    },
+    now: () => nowMs,
+    limiterCalls: () => limiterCalls,
+  };
+}
+
+async function signUp(ctx: ReturnType<typeof setup>) {
+  await ctx.repository.createProfileIfMissing(USER, "Ada");
+  await ctx.repository.pickTribe(USER, "mossborn");
+  await ctx.repository.hatchStarter(USER, "bognewt", { vigor: 6, bite: 4, guard: 4, wits: 4 }, 0);
+  return ctx.repository.profiles.get(USER)!;
+}
+
+/** A mutable preview of the partner's XP through the shared pure grantXp. */
+function progressPreview(creature: CreatureRecord) {
+  const state = {
+    genes: creature.genes ?? null,
+    temperament: creature.temperament ?? null,
+    xp: creature.xp ?? 0,
+    tp: creature.tp ?? {},
+    tpUnspent: creature.tpUnspent ?? 0,
+  };
+  return {
+    grant(amount: number) {
+      const result = grantXp(state, "quest", amount);
+      state.xp = result.xp;
+      state.tpUnspent = result.tpUnspent;
+      return result;
+    },
+  };
+}
+
+/** Makes the quest's progress meet its goal the way the server counts it. */
+async function satisfy(ctx: ReturnType<typeof setup>, quest: QuestView) {
+  const day = questDay(ctx.now());
+  const now = ctx.now();
+  const profile = ctx.repository.profiles.get(USER)!;
+  if (quest.mode === "gauge") {
+    const tribe = profile.tribeId ?? "mossborn";
+    const postedAt = new Date(now - quest.goal * HOUR_MS).toISOString();
+    ctx.repository.dens.set("github.com", {
+      domain: "github.com",
+      biome: "caverns",
+      ownerTribe: tribe,
+      strength: 1,
+      updatedAt: postedAt,
+    });
+    const creatureId = crypto.randomUUID();
+    ctx.repository.creatures.push({
+      id: creatureId,
+      ownerId: USER,
+      speciesId: "bognewt",
+      stats: { vigor: 5, bite: 5, guard: 5, wits: 5 },
+      care: 0,
+      careDay: null,
+      status: "posted",
+      koUntil: null,
+      createdAt: postedAt,
+    });
+    ctx.repository.denGuards.push({
+      denDomain: "github.com",
+      creatureId,
+      playerId: USER,
+      speciesId: "bognewt",
+      guardStat: 3,
+      postedAt,
+    });
+    return;
+  }
+  // Readings Postgres derives from its own tables override noted counters.
+  if (quest.metric === "dex.new") {
+    for (let i = 0; i < quest.goal; i++) {
+      ctx.repository.dex.set(`${USER}:${DEX_SPECIES_IDS[i]}`, {
+        timesSeen: 1,
+        timesCaught: 1,
+        firstSeenAt: new Date(now).toISOString(),
+        firstCaughtAt: new Date(now).toISOString(),
+      });
+    }
+    return;
+  }
+  if (quest.metric === "win" || quest.metric === "flip") {
+    for (let i = 0; i < quest.goal; i++) {
+      ctx.repository.battles.push({
+        id: crypto.randomUUID(),
+        attackerId: USER,
+        attackerTribe: "mossborn",
+        defenderTribe: "emberclaw",
+        denDomain: "github.com",
+        winner: "attacker",
+        flipped: quest.metric === "flip",
+        requestId: `req-${String(i).padStart(8, "0")}`,
+        seed: "seed",
+        input: { v: 1, denBiome: "caverns", attackers: [], defenders: [] },
+        knockedOut: [],
+        createdAt: new Date(now).toISOString(),
+      });
+    }
+    return;
+  }
+  const tags: string[] = [];
+  if (quest.mode === "distinct") {
+    const pool = quest.metric.includes("biome") ? [...WORLD_BIOMES] : [...TYPE_IDS];
+    for (const value of pool.slice(0, quest.goal)) {
+      tags.push(`${quest.metric}${value}`);
+    }
+  } else {
+    for (let i = 0; i < quest.goal; i++) {
+      tags.push(quest.metric);
+    }
+  }
+  await ctx.repository.noteQuestActivity(USER, day, tags, now);
+}
+
+describe("GET /quests", () => {
+  it("requires sign-in and goes through the rate limiter", async () => {
+    const ctx = setup();
+    expect((await ctx.get("/quests", null)).status).toBe(401);
+    const limited = setup({ rateLimited: true });
+    await signUp(limited);
+    expect((await limited.get("/quests")).status).toBe(429);
+    expect(limited.limiterCalls()).toBe(1);
+  });
+
+  it("lists three daily and three weekly server quests with progress and rules", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const res = await ctx.get("/quests");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const body = res.body as Listing;
+    expect(body.daily).toHaveLength(3);
+    expect(body.weekly).toHaveLength(3);
+    for (const quest of [...body.daily, ...body.weekly]) {
+      expect(quest.trust).toBe("server");
+      expect(quest.progress).toBe(0);
+      expect(quest.complete).toBe(false);
+      expect(quest.claimed).toBe(false);
+      expect(quest.reward.xp).toBeGreaterThan(0);
+      expect(quest.reward.xp).toBeLessThanOrEqual(200);
+    }
+    expect(new Set(body.daily.map((q) => q.family)).size).toBe(3);
+    expect(new Set(body.weekly.map((q) => q.family)).size).toBe(3);
+    expect(body.day).toBe(questDay(START));
+    expect(body.week).toBe(questWeek(questDay(START)));
+    expect(body.shells).toBe(0);
+    expect(body.rerolledSlot).toBeNull();
+    expect(body.rerollAvailable).toBe(true);
+    expect(body.streak).toMatchObject({ current: 0, best: 0, doneToday: false, toBonus: 7 });
+    expect(body.rules).toEqual({ streakDays: 7, streakBonusShells: 100, streakBonusXp: 150 });
+    // Same quests as the shared generator for the current pulse's day seed.
+    const pulse = await ctx.world();
+    const expected = generateQuests({
+      period: "daily",
+      seed: pulse.state.day.seed,
+      playerId: USER,
+      periodIndex: questDay(START),
+    });
+    expect(body.daily.map((q) => [q.templateId, q.metric, q.goal, q.reward.xp])).toEqual(
+      expected.map((q) => [q.templateId, q.metric, q.goal, q.reward.xp]),
+    );
+  });
+
+  it("needs a profile and today's World Pulse", async () => {
+    const ctx = setup();
+    const noProfile = await ctx.get("/quests");
+    expect(noProfile.status).toBe(409);
+    expect((noProfile.body as ErrorBody).error.code).toBe("profile_required");
+
+    // A fresh app (no cached pulse) whose world tick cannot write today's pulse.
+    const noPulseCtx = setup();
+    await signUp(noPulseCtx);
+    noPulseCtx.repository.worldTick = async () => null;
+    const noPulse = await noPulseCtx.get("/quests");
+    expect(noPulse.status).toBe(503);
+    expect((noPulse.body as ErrorBody).error.code).toBe("world_unavailable");
+  });
+});
+
+describe("POST /quests/claim", () => {
+  it("refuses an incomplete quest and malformed claims", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const incomplete = await ctx.post("/quests/claim", { period: "daily", slot: 0 });
+    expect(incomplete.status).toBe(409);
+    const body = incomplete.body as ErrorBody & { progress: number; goal: number };
+    expect(body.error.code).toBe("quest_incomplete");
+    expect(body.progress).toBe(0);
+    expect(body.goal).toBeGreaterThan(0);
+    expect(ctx.repository.questClaims).toHaveLength(0);
+    expect(ctx.repository.awards).toHaveLength(0);
+
+    for (const bad of [
+      { period: "daily" },
+      { period: "monthly", slot: 0 },
+      { period: "daily", slot: 3 },
+      { period: "daily", slot: "0" },
+    ]) {
+      expect((await ctx.post("/quests/claim", bad)).status).toBe(400);
+    }
+    expect((await ctx.post("/quests/claim", { period: "daily", slot: 0 }, null)).status).toBe(401);
+    const limited = setup({ rateLimited: true });
+    await signUp(limited);
+    expect((await limited.post("/quests/claim", { period: "daily", slot: 0 })).status).toBe(429);
+  });
+
+  it("claims once: grants the template's XP to the partner through award_progress", async () => {
+    const ctx = setup();
+    const profile = await signUp(ctx);
+    const listing = (await ctx.get("/quests")).body as Listing;
+    const quest = listing.daily[0]!;
+    const starter = ctx.repository.creatures[0]!;
+    const preview = progressPreview(starter);
+    await satisfy(ctx, quest);
+    const energyBefore = energyAt(profile.energy, Date.parse(profile.energyUpdatedAt), ctx.now());
+
+    const res = await ctx.post("/quests/claim", { period: "daily", slot: quest.slot });
+    expect(res.status, `${JSON.stringify(quest)} -> ${res.text}`).toBe(200);
+    const claim = res.body as ClaimResponse;
+    expect(claim.outcome).toBe("claimed");
+    expect(claim.alreadyClaimed).toBe(false);
+    expect(claim.reward).toEqual({
+      shells: quest.reward.shells,
+      energy: quest.reward.energy,
+      xp: quest.reward.xp,
+      eggSpecies: quest.reward.eggSpecies,
+    });
+    expect(claim.shells).toBe(quest.reward.shells);
+    expect(claim.bonus).toBeNull();
+    expect(claim.quest.claimed).toBe(true);
+    expect(ctx.repository.awards).toHaveLength(1);
+    expect(ctx.repository.awards[0]).toEqual({
+      userId: USER,
+      awards: [{ target: { partner: true }, source: "quest", xp: quest.reward.xp, tp: 0 }],
+    });
+    const expected = preview.grant(quest.reward.xp);
+    expect(claim.progress).toEqual({
+      creatureId: starter.id,
+      xp: expected.xp,
+      tpUnspent: expected.tpUnspent,
+      level: expected.level,
+    });
+    expect(starter.xp).toBe(expected.xp);
+    // Energy is granted after banking regen, never past the cap.
+    expect(profile.energy).toBe(Math.min(ENERGY.cap, energyBefore + quest.reward.energy));
+
+    // A retry answers the same claim and grants nothing again.
+    const again = await ctx.post("/quests/claim", { period: "daily", slot: quest.slot });
+    expect(again.status).toBe(200);
+    const repeat = again.body as ClaimResponse;
+    expect(repeat.outcome).toBe("already_claimed");
+    expect(repeat.alreadyClaimed).toBe(true);
+    expect(repeat.reward).toEqual(claim.reward);
+    expect(repeat.progress).toBeNull();
+    expect(repeat.shells).toBe(claim.shells);
+    expect(ctx.repository.awards).toHaveLength(1);
+    expect(ctx.repository.questClaims).toHaveLength(1);
+  });
+
+  it("grants a weekly quest's XP and puts its egg under a site-less quest domain", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const listing = (await ctx.get("/quests")).body as Listing;
+    const quest = listing.weekly[1]!;
+    const starter = ctx.repository.creatures[0]!;
+    const preview = progressPreview(starter);
+    await satisfy(ctx, quest);
+
+    const res = await ctx.post("/quests/claim", { period: "weekly", slot: quest.slot });
+    expect(res.status).toBe(200);
+    const claim = res.body as ClaimResponse;
+    expect(claim.outcome).toBe("claimed");
+    expect(quest.reward.egg).toBe(true);
+    expect(quest.reward.eggSpecies).not.toBeNull();
+    expect(claim.reward.eggSpecies).toBe(quest.reward.eggSpecies);
+    expect(ctx.repository.awards[0]?.awards[0]).toEqual({
+      target: { partner: true },
+      source: "quest",
+      xp: quest.reward.xp,
+      tp: 0,
+    });
+    expect(claim.progress?.xp).toBe(preview.grant(quest.reward.xp).xp);
+    expect(ctx.repository.eggs).toHaveLength(1);
+    expect(ctx.repository.eggs[0]).toMatchObject({
+      ownerId: USER,
+      speciesId: quest.reward.eggSpecies,
+      domain: `quest:w${quest.periodIndex}`,
+    });
+  });
+
+  it("answers 200 with progress null when the XP award fails, and keeps the claim", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const listing = (await ctx.get("/quests")).body as Listing;
+    const quest = listing.daily[1]!;
+    await satisfy(ctx, quest);
+    ctx.repository.failAwards = true;
+    const errors: unknown[][] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      errors.push(args);
+    });
+    try {
+      const res = await ctx.post("/quests/claim", { period: "daily", slot: quest.slot });
+      expect(res.status).toBe(200);
+      const claim = res.body as ClaimResponse;
+      expect(claim.outcome).toBe("claimed");
+      expect(claim.progress).toBeNull();
+      expect(claim.shells).toBe(quest.reward.shells);
+      expect(ctx.repository.questClaims).toHaveLength(1);
+      expect(ctx.repository.profiles.get(USER)?.shells).toBe(quest.reward.shells);
+      expect(errors.map((args) => String(args[0]))).toContainEqual(
+        expect.stringContaining("award_progress_failed"),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("pays the streak bonus and its XP on the 7th full daily set, with cumulative progress", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const starter = ctx.repository.creatures[0]!;
+    const preview = progressPreview(starter);
+    let shells = 0;
+    let bonusClaim: ClaimResponse | null = null;
+    for (let dayOffset = 0; dayOffset < 7; dayOffset++) {
+      ctx.setNow(START + dayOffset * DAY_MS);
+      const listing = (await ctx.get("/quests")).body as Listing;
+      for (const quest of listing.daily) await satisfy(ctx, quest);
+      for (const quest of listing.daily) {
+        const res = await ctx.post("/quests/claim", { period: "daily", slot: quest.slot });
+        expect(res.status, `${JSON.stringify(quest)} -> ${res.text}`).toBe(200);
+        const claim = res.body as ClaimResponse;
+        expect(claim.outcome, `${JSON.stringify(quest)} -> ${res.text}`).toBe("claimed");
+        shells += quest.reward.shells;
+        const expected = preview.grant(quest.reward.xp);
+        if (dayOffset === 6 && quest === listing.daily[2]) {
+          // The third daily claim of the 7th consecutive full day pays the bonus.
+          expect(claim.bonus).toEqual({ days: 7, shells: 100, eggSpecies: expect.any(String) });
+          shells += 100;
+          const bonus = preview.grant(150);
+          expect(claim.progress).toEqual({
+            creatureId: starter.id,
+            xp: bonus.xp,
+            tpUnspent: bonus.tpUnspent,
+            level: bonus.level,
+          });
+          expect(claim.streak).toMatchObject({
+            current: 7,
+            best: 7,
+            doneToday: true,
+            toBonus: 7,
+          });
+          bonusClaim = claim;
+        } else {
+          expect(claim.bonus).toBeNull();
+          expect(claim.progress).toEqual({
+            creatureId: starter.id,
+            xp: expected.xp,
+            tpUnspent: expected.tpUnspent,
+            level: expected.level,
+          });
+        }
+      }
+    }
+    expect(bonusClaim).not.toBeNull();
+    expect(bonusClaim!.shells).toBe(shells);
+    // 21 daily quest awards plus one streak-bonus award of 150 XP.
+    const awards = ctx.repository.awards.map((entry) => entry.awards[0]);
+    expect(awards).toHaveLength(22);
+    expect(awards.filter((award) => award?.xp === 150)).toHaveLength(1);
+    expect(
+      ctx.repository.eggs.some((e) => e.domain === `quest:streak:${questDay(START) + 6}`),
+    ).toBe(true);
+  });
+});
+
+describe("POST /quests/reroll", () => {
+  it("rerolls one unclaimed daily slot once a day", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const before = (await ctx.get("/quests")).body as Listing;
+    const res = await ctx.post("/quests/reroll", { slot: 0 });
+    expect(res.status).toBe(200);
+    const after = res.body as Listing;
+    expect(after.rerolledSlot).toBe(0);
+    expect(after.rerollAvailable).toBe(false);
+    expect(after.daily[0]!.rerolled).toBe(true);
+    expect(after.daily[0]!.templateId).not.toBe(before.daily[0]!.templateId);
+    expect(after.daily[0]!.family).not.toBe(before.daily[0]!.family);
+    expect(after.daily[1]).toEqual(before.daily[1]);
+    expect(after.daily[2]).toEqual(before.daily[2]);
+
+    // A second reroll the same day is refused.
+    const again = await ctx.post("/quests/reroll", { slot: 1 });
+    expect(again.status).toBe(409);
+    expect((again.body as ErrorBody).error.code).toBe("quest_reroll_used");
+
+    // A claimed slot cannot be rerolled; the next day gets a fresh reroll.
+    ctx.setNow(START + DAY_MS);
+    const day2 = (await ctx.get("/quests")).body as Listing;
+    const claimed = day2.daily[0]!;
+    await satisfy(ctx, claimed);
+    expect((await ctx.post("/quests/claim", { period: "daily", slot: claimed.slot })).status).toBe(
+      200,
+    );
+    const claimedReroll = await ctx.post("/quests/reroll", { slot: claimed.slot });
+    expect(claimedReroll.status).toBe(409);
+    expect((claimedReroll.body as ErrorBody).error.code).toBe("quest_claimed");
+
+    expect((await ctx.post("/quests/reroll", { slot: 5 })).status).toBe(400);
+    expect((await ctx.post("/quests/reroll", { slot: 0 }, null)).status).toBe(401);
+    const limited = setup({ rateLimited: true });
+    await signUp(limited);
+    expect((await limited.post("/quests/reroll", { slot: 0 })).status).toBe(429);
+  });
+});
+
+describe("noteQuest after verified actions", () => {
+  it("records scout and guard counters only after the action succeeded", async () => {
+    const ctx = setup();
+    const profile = await signUp(ctx);
+    const site = "github.com";
+    const biome = lookupBiome(site) as BiomeId;
+    const day = questDay(ctx.now());
+
+    const scout = await ctx.post("/scout", { site });
+    expect(scout.status).toBe(200);
+    expect(ctx.repository.questNotes).toBe(1);
+    expect(ctx.repository.questActivity.get(`${USER}:${day}`)).toMatchObject({
+      scout: 1,
+      [`scout.biome.${biome}`]: 1,
+    });
+
+    // Out of energy: the refusal records nothing.
+    profile.energy = 0;
+    profile.energyUpdatedAt = new Date(ctx.now()).toISOString();
+    const refusedScout = await ctx.post("/scout", { site });
+    expect(refusedScout.status).toBe(409);
+    expect(ctx.repository.questNotes).toBe(1);
+    expect(ctx.repository.questActivity.get(`${USER}:${day}`)?.scout).toBe(1);
+
+    profile.energy = 12;
+    profile.energyUpdatedAt = new Date(ctx.now()).toISOString();
+    const starter = ctx.repository.creatures[0]!;
+    const guard = await ctx.post("/guard", { site, creatureId: starter.id });
+    expect(guard.status).toBe(200);
+    expect(ctx.repository.questNotes).toBe(2);
+    expect(ctx.repository.questActivity.get(`${USER}:${day}`)).toMatchObject({
+      guard: 1,
+      [`guard.biome.${biome}`]: 1,
+    });
+
+    // Unknown creature: refused, nothing recorded.
+    const refusedGuard = await ctx.post("/guard", { site, creatureId: crypto.randomUUID() });
+    expect(refusedGuard.status).toBe(404);
+    expect(ctx.repository.questNotes).toBe(2);
+    expect(ctx.repository.questActivity.get(`${USER}:${day}`)?.guard).toBe(1);
+
+    // A wild site's scout also notes the wilds tag (and stores no domain).
+    const wild = await ctx.post("/scout", { site: SITE });
+    expect(wild.status).toBe(200);
+    expect(ctx.repository.questNotes).toBe(3);
+    expect(ctx.repository.questActivity.get(`${USER}:${day}`)).toMatchObject({
+      scout: 2,
+      "scout.biome.reef": 1,
+      "scout.wilds": 1,
+    });
+    expect(JSON.stringify([...ctx.repository.questActivity])).not.toContain("heron");
+  });
+
+  it("records catch counters only after a catch attempt succeeded", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const pulse = await ctx.world();
+    const biomeOf = (domain: string) => DOMAIN_BIOMES[domain] as BiomeId;
+    type Spawn = NonNullable<ReturnType<typeof rollWorldSpawn>>;
+    const caughtOutcome = (domain: string, spawn: Spawn) =>
+      rollCatch(
+        catchSeed(GAME_SEED, USER, domain, spawn.slot),
+        spawn.rarity,
+        spawn.blighted ? BLIGHT.catchChanceFactor : 1,
+      );
+    let caughtDen: { domain: string; spawn: Spawn } | null = null;
+    let escapedDen: { domain: string; spawn: Spawn } | null = null;
+    for (const domain of Object.keys(DOMAIN_BIOMES)) {
+      const spawn = rollWorldSpawn({
+        playerId: USER,
+        denKey: domain,
+        biome: biomeOf(domain),
+        pulse,
+      });
+      if (!spawn) continue;
+      if (!caughtDen && caughtOutcome(domain, spawn)) {
+        caughtDen = { domain, spawn };
+      }
+      if (
+        !escapedDen &&
+        !caughtOutcome(domain, spawn) &&
+        spawn.rarity === "common" &&
+        !spawn.genome.shiny
+      ) {
+        escapedDen = { domain, spawn };
+      }
+      if (caughtDen && escapedDen) break;
+    }
+    expect(caughtDen).not.toBeNull();
+    expect(escapedDen).not.toBeNull();
+
+    const day = questDay(ctx.now());
+    const caught = caughtDen!;
+    const res = await ctx.post("/encounter/catch", { site: caught.domain });
+    expect(res.status).toBe(200);
+    expect((res.body as { outcome: string }).outcome).toBe("caught");
+    expect(ctx.repository.questNotes).toBe(1);
+    const counters = ctx.repository.questActivity.get(`${USER}:${day}`)!;
+    const biome = biomeOf(caught.domain);
+    expect(counters.catch).toBe(1);
+    expect(counters[`catch.biome.${biome}`]).toBe(1);
+    expect(counters["catch.curated"]).toBe(1);
+    expect(counters[`catch.phase.${phaseAtHour(biome, pulse.hour)}`]).toBe(1);
+    expect(counters[`catch.weather.${biome}.${weatherAt(pulse, biome).id}`]).toBe(1);
+    expect(counters[`catch.rarity.${caught.spawn.rarity}`]).toBe(1);
+    expect(Object.keys(counters).some((tag) => tag.startsWith("catch.type."))).toBe(true);
+
+    // The same spawn cannot be attempted twice: no extra counter.
+    const again = await ctx.post("/encounter/catch", { site: caught.domain });
+    expect(again.status).toBe(409);
+    expect(ctx.repository.questNotes).toBe(1);
+    expect(ctx.repository.questActivity.get(`${USER}:${day}`)?.catch).toBe(1);
+
+    // A common, non-shiny escape succeeded but adds no tags to count.
+    const escaped = escapedDen!;
+    const esc = await ctx.post("/encounter/catch", { site: escaped.domain });
+    expect(esc.status).toBe(200);
+    expect((esc.body as { outcome: string }).outcome).toBe("escaped");
+    expect(ctx.repository.questActivity.get(`${USER}:${day}`)?.catch).toBe(1);
+    expect(ctx.repository.questNotes).toBe(1);
+  });
+
+  it("records a cleanse counter only after a cleanse succeeded", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const pulse = await ctx.world();
+    const grid = decodeBlightGrid(pulse.state.blight?.grid) as Uint8Array;
+    const heartCells = new Set(pulse.state.blight?.hearts.map((h) => h.cell));
+    const land = blightCells().land;
+    const blighted = land.find((c) => grid[c] === 1 && !heartCells.has(c)) as number;
+    const biome = cellBiome(blighted) as BiomeId;
+    const den = LANDMARKS.find((landmark) => landmark.biome === biome)!.domain;
+    const day = questDay(ctx.now());
+
+    const res = await ctx.post("/cleanse", { site: den, cell: blighted });
+    expect(res.status).toBe(200);
+    expect((res.body as { outcome: string }).outcome).toBe("cleansed");
+    expect(ctx.repository.questNotes).toBe(1);
+    expect(ctx.repository.questActivity.get(`${USER}:${day}`)).toMatchObject({
+      cleanse: 1,
+      [`cleanse.biome.${biome}`]: 1,
+    });
+
+    // A clean cell is refused and records nothing.
+    const clean = land.find((c) => grid[c] === 0) as number;
+    const cleanBiome = cellBiome(clean) as BiomeId;
+    const cleanDen = LANDMARKS.find((landmark) => landmark.biome === cleanBiome)!.domain;
+    const refused = await ctx.post("/cleanse", { site: cleanDen, cell: clean });
+    expect(refused.status).toBe(409);
+    expect(ctx.repository.questNotes).toBe(1);
+    expect(ctx.repository.questActivity.get(`${USER}:${day}`)?.cleanse).toBe(1);
+  });
+
+  it("records a tend counter only when a KO'd creature was tended", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const day = questDay(ctx.now());
+    const koCreature: CreatureRecord = {
+      id: crypto.randomUUID(),
+      ownerId: USER,
+      speciesId: "bognewt",
+      stats: { vigor: 5, bite: 5, guard: 5, wits: 5 },
+      care: 0,
+      careDay: null,
+      status: "ko",
+      koUntil: new Date(ctx.now() + 8 * HOUR_MS).toISOString(),
+      createdAt: new Date(ctx.now()).toISOString(),
+      koTends: 0,
+      lastTendedAt: null,
+    };
+    ctx.repository.creatures.push(koCreature);
+    const res = await ctx.post("/tend", { creatureId: koCreature.id });
+    expect(res.status).toBe(200);
+    expect(ctx.repository.questNotes).toBe(1);
+    expect(ctx.repository.questActivity.get(`${USER}:${day}`)?.tend).toBe(1);
+
+    // A creature that is not KO: refused, nothing recorded.
+    const starter = ctx.repository.creatures[0]!;
+    const refused = await ctx.post("/tend", { creatureId: starter.id });
+    expect(refused.status).toBe(409);
+    expect(ctx.repository.questNotes).toBe(1);
+    expect(ctx.repository.questActivity.get(`${USER}:${day}`)?.tend).toBe(1);
+  });
+
+  it("keeps the action working when quest_note fails, logging no site", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    ctx.repository.failQuestNotes = true;
+    const errors: unknown[][] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      errors.push(args);
+    });
+    try {
+      const res = await ctx.post("/scout", { site: SITE });
+      expect(res.status).toBe(200);
+      expect(errors.map((args) => String(args[0]))).toContainEqual(
+        expect.stringContaining("quest_note_failed"),
+      );
+      expect(JSON.stringify(errors)).not.toContain("heron");
+      expect(res.text).not.toContain("heron");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe("quests keep the site out of storage", () => {
+  it("stores counters and claims without any domain", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const res = await ctx.post("/scout", { site: SITE });
+    expect(res.status).toBe(200);
+    const stored = JSON.stringify({
+      activity: [...ctx.repository.questActivity.entries()],
+      weeks: [...ctx.repository.questWeeks.entries()],
+      rerolls: [...ctx.repository.questRerolls.entries()],
+      claims: ctx.repository.questClaims,
+      streaks: [...ctx.repository.questStreaks.entries()],
+      responses: res.text,
+    });
+    for (const fragment of [SITE, "quiet-heron", "heron", "birding"]) {
+      expect(stored).not.toContain(fragment);
+    }
+    expect(ctx.repository.questActivity.get(`${USER}:${questDay(START)}`)?.scout).toBe(1);
+  });
+});

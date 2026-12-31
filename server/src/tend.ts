@@ -2,6 +2,7 @@ import { koStateAt, TEND } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { errorResponse } from "./errors";
+import { noteQuest } from "./quests";
 import type { CreatureRecord, GameRepository } from "./repository";
 
 // Tending KO'd creatures (ADR-0036, amendment to the KO rule of ADR-0031). Free,
@@ -70,6 +71,7 @@ export function registerTendRoutes(app: Hono<AppEnv>, ctx: TendRouteContext): vo
     });
     switch (result.outcome) {
       case "tended":
+        await noteQuest(repository, userId, nowMs, { kind: "tend" });
         return c.json({
           creature: {
             ...result.creature,
