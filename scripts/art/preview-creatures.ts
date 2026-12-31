@@ -8,6 +8,9 @@
 // <out-dir>/procedural-new-parts.png one row per feature kind (ADR-0045) on five creatures, labelled
 // <out-dir>/procedural-review.png   aquatic creatures in water, dark coats, Chimeras, on #0b1329 (ADR-0045)
 // <out-dir>/procedural-debug.png     layout debug sheet (debug-creatures.ts) for 16 wild creatures
+// <out-dir>/procedural-shape-genes.png length, span and curl from -2 to +2 on the few-part bodies (ADR-0048)
+// <out-dir>/procedural-titanborn.png  a wild creature and the founder of every body, Titanborn (ADR-0048)
+// <out-dir>/procedural-body-<id>.png 40 wild creatures of each few-part body (ADR-0048)
 // Every sprite goes through the quality gate (resolveGenome), as in the game.
 // Requires ImageMagick 7 (`magick`).
 

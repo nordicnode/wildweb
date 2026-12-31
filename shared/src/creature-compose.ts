@@ -1428,7 +1428,10 @@ export function layoutCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
       const keep = Math.max(k, -Math.floor(img.w / 3));
       img = reshapeCols(img, col, keep, [anchor]);
     }
-    if (shape.curl !== 0) img = curlTail(img, anchor, shape.curl);
+    // The lagoon ray's whip ends in a hook: lifted two steps, the hook tears
+    // from the shaft at 48 px, so it curls up one step at most (ADR-0048).
+    const curl = tailLayer.base === "lagoon-ray" ? Math.min(1, shape.curl) : shape.curl;
+    if (curl !== 0) img = curlTail(img, anchor, curl);
     placeChild("tail", img, anchor);
   }
   // Limbs: longer or shorter by rows in the middle of the leg.
