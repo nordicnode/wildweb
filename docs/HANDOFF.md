@@ -128,3 +128,4 @@ Append-only. One entry per session or PR: date and time (PT), branch/PR, what ch
 
 - 2026-12-30 18:50 PT (Hark, graphics): work split recorded; feat/creature-variety in progress.
 - 2026-12-30 19:30 PT (Hark, graphics): PR #45 feat/creature-variety (ADR-0048): length/span/curl genes, kin fit, 12 swatches, calmer coats, seated Titanborn crown, `mark` gate fault. QA 0 faults/10k, 0 off ground, 8.2% repaired, near-dupes 0.60%@2k / 1.10%@4k. Next: graphics backlog item 2 (ADR-0046 features).
+- 2026-12-30 19:30 PT (Hark, graphics): PR #48 fix/titanborn-look (ADR-0050): Titanborn brick plating replaced by a shaded gold rim on the upper contour (crown kept); Shiny corner sparkle frame replaced by glints set into the coat (no detached pixels). QA 0 faults/10k, 0 off ground, 8.2% repaired, near-dupes 0.60%@2k. Blocked: nothing. Needs code: none.
