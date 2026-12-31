@@ -34,4 +34,4 @@ Wildweb is in closed alpha for invited testers on **Microsoft Edge**, **Google C
 
 ---
 
-<sub>For developers: start with [docs/HANDOFF.md](docs/HANDOFF.md), deploy with [docs/DEPLOY.md](docs/DEPLOY.md), and see design decisions in [docs/DECISIONS.md](docs/DECISIONS.md).</sub>
+<sub>For developers: start with [docs/HANDOFF.md](docs/HANDOFF.md), build and run locally with [docs/DEVELOPING.md](docs/DEVELOPING.md), deploy with [docs/DEPLOY.md](docs/DEPLOY.md), and see design decisions in [docs/DECISIONS.md](docs/DECISIONS.md).</sub>
