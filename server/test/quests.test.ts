@@ -251,7 +251,10 @@ async function satisfy(ctx: ReturnType<typeof setup>, quest: QuestView) {
       tags.push(quest.metric);
     }
   }
-  await ctx.repository.noteQuestActivity(USER, day, tags, now);
+  // quest_note takes at most 16 tags per note, so a goal above 16 needs several notes.
+  for (let i = 0; i < tags.length; i += 16) {
+    await ctx.repository.noteQuestActivity(USER, day, tags.slice(i, i + 16), now);
+  }
 }
 
 describe("GET /quests", () => {
