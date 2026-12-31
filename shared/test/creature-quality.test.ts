@@ -78,7 +78,6 @@ describe("composer quality gate: exhaustive pairs", () => {
       Array.from(render(x).codes, (c) => (c >= 0 ? 1 : 0)).join("");
     const plain = mask(g);
     for (const shape of [
-      { neck: 2, tail: 0, legs: 0, girth: 0, crest: 0 },
       { neck: 0, tail: -2, legs: 0, girth: 0, crest: 0 },
       { neck: 0, tail: 0, legs: 0, girth: -2, crest: 0 },
     ]) {
@@ -89,6 +88,28 @@ describe("composer quality gate: exhaustive pairs", () => {
     expect(
       compatibleParts("coral-seahorse", "tail").filter((id) => id !== "coral-seahorse"),
     ).toEqual([]);
+    // ADR-0042: on an upright body the neck gene shapes the snout instead. The
+    // head never rises (same height), the snout grows or shrinks (width), and
+    // the sprite stays clean.
+    const at = (neck: number) => {
+      const x: CreatureGenome = {
+        ...g,
+        morph: {
+          posture: "standard",
+          shape: { neck, tail: 0, legs: 0, girth: 0, crest: 0 },
+          extra: null,
+          extraSize: 0,
+        },
+      };
+      const r = render(x);
+      expect(describeFaults(x, r)).toEqual([]);
+      return { w: r.bounds[2] - r.bounds[0], h: r.bounds[3] - r.bounds[1] };
+    };
+    const [short, base, long] = [at(-2), at(0), at(2)];
+    expect(long.h).toBe(base.h);
+    expect(short.h).toBe(base.h);
+    expect(long.w).toBeGreaterThan(base.w);
+    expect(short.w).toBeLessThan(base.w);
   });
 
   it("stretches every founder's neck without a hair-thin stalk or a floating head", () => {

@@ -94,9 +94,10 @@
       "odds": 0.04,
       "when": { "phases": ["night"] },
       "show": {
-        "tint": { "h": 275, "c": 0.04, "l": -0.16, "mix": 0.6 },
+        "tint": { "h": 272, "c": 0.07, "l": -0.2, "mix": 0.75 },
+        "overlay": "moonspots",
         "eyes": "glow",
-        "fx": "#c8ff6a"
+        "fx": "#d4ff5a"
       }
     },
     {
@@ -175,10 +176,11 @@
       "inherit": "recessive",
       "odds": 0.001,
       "show": {
-        "tint": { "h": 200, "c": 0.05, "l": 0.12, "mix": 0.7 },
-        "alpha": 165,
+        "tint": { "h": 195, "c": 0.05, "l": 0.2, "mix": 0.85 },
+        "overlay": "ghost",
+        "alpha": 175,
         "eyes": "glow",
-        "fx": "#bff6ff"
+        "fx": "#7ff6ff"
       }
     },
     {

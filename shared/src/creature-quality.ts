@@ -48,7 +48,8 @@ export type FaultKind =
   | "shell-head" // a foreign head riding on top of a shell / dome body
   | "crescent" // an upright legless body without the tail drawn for it
   | "crest" // a foreign crest draped over the back instead of on the head
-  | "neck"; // a head joined to its body by a hair-thin neck
+  | "neck" // a head joined to its body by a hair-thin neck
+  | "tail-low"; // a foreign tail hanging to the ground among the legs, read as a leg
 
 export type Fault = { kind: FaultKind; slot: PartSlot | "extra" | null };
 
@@ -209,6 +210,12 @@ export function creatureFaults(genome: CreatureGenome, render: CreatureRender): 
       faults.push({ kind: "crescent", slot: "tail" });
     }
   }
+  // A foreign tail that reaches the ground on a legged creature stands among
+  // the feet and reads as a strange leg (a looped tail under a bird, ADR-0042).
+  const tailPart = render.layout.parts.find((p) => p.slot === "tail");
+  if (bodyPart && tailPart && render.legged && tailPart.base !== bodyPart.base) {
+    if (tailOnGround(render) >= TAIL_GROUND_MAX) faults.push({ kind: "tail-low", slot: "tail" });
+  }
   if (render.overlap > QUALITY_THRESHOLDS.overlap) {
     faults.push({ kind: "overlap", slot: render.overlapSlot });
   }
@@ -217,6 +224,31 @@ export function creatureFaults(genome: CreatureGenome, render: CreatureRender): 
     faults.push({ kind: "shape", slot: null });
   }
   return faults;
+}
+
+/** Rows above the ground line a foreign tail may not reach into, and how many of its pixels may. */
+export const TAIL_GROUND_ROWS = 3;
+export const TAIL_GROUND_MAX = 4;
+
+/**
+ * Tail pixels in the bottom TAIL_GROUND_ROWS rows (the feet's rows) that sit
+ * among the feet: at or in front of the hindmost foot. A tail lying on the
+ * ground behind the feet (a lizard's) is fine.
+ */
+export function tailOnGround(render: CreatureRender): number {
+  const tail = PART_SLOTS.indexOf("tail");
+  const legs = new Set([PART_SLOTS.indexOf("frontLimbs"), PART_SLOTS.indexOf("backLimbs")]);
+  const y0 = render.ground - TAIL_GROUND_ROWS + 1;
+  let hind = 48;
+  for (let y = y0; y <= render.ground; y++) {
+    for (let x = 0; x < 48; x++)
+      if (legs.has(render.slots[y * 48 + x] as number)) hind = Math.min(hind, x);
+  }
+  let n = 0;
+  for (let y = y0; y <= render.ground; y++) {
+    for (let x = hind; x < 48; x++) if (render.slots[y * 48 + x] === tail) n++;
+  }
+  return n;
 }
 
 /** Head pixels that must touch the body: below this the head hangs on a stalk. */

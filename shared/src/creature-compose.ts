@@ -55,6 +55,8 @@ export const SIZE_SCALES: readonly number[] = [0.76, 0.82, 0.88, 0.93];
 const EMPTY = -1;
 const OUTLINE = 0;
 const FX_CHANNEL = 4;
+/** The Chimera's second coat (palette.alt), ADR-0042. */
+const ALT_CHANNEL = 5;
 const EYE_WHITE = 100;
 const EYE_SHINE = 101;
 const code = (channel: number, shade: number) => channel * SHADES + shade;
@@ -83,6 +85,12 @@ export type CreaturePalette = {
   ramps: readonly [Ramp, Ramp, Ramp];
   /** The variants' glow / marking ramp. */
   fx: Ramp;
+  /**
+   * The Chimera's second coat (ADR-0042): the primary ramp swung round the
+   * colour wheel with a lightness step, worn by the back half and the foreign
+   * part. Equal to the primary ramp on every other creature.
+   */
+  alt: Ramp;
 };
 
 export type RenderRecipe = {
@@ -98,6 +106,8 @@ export type RenderRecipe = {
   morph: Morph;
   /** Variant looks to draw (overlays, alpha, eyes), resolved from the data file. */
   looks: VariantShow[];
+  /** Slots holding a Chimera part (from `chimera-<slot>` mutations); a split two-tone coat when non-empty. */
+  chimeraSlots?: PartSlot[];
 };
 
 // --- palette -------------------------------------------------------------------------
@@ -132,6 +142,29 @@ function glowRamp(hex: string): Ramp {
 
 const RED_EYES: Ramp = glowRamp("#ff3a4a");
 
+/**
+ * The Chimera's second coat (ADR-0042): the primary ramp turned 150 degrees,
+ * with at least a moderate chroma (a grey creature still gets a clearly
+ * coloured half) and a lightness step away from the primary, so the split
+ * reads at 48 px on any palette.
+ */
+export function chimeraRamp(primary: Ramp): Ramp {
+  const lch = primary.map(rgbToOklch);
+  const meanL = lch.reduce((a, c) => a + c.l, 0) / lch.length;
+  const meanC = lch.reduce((a, c) => a + c.c, 0) / lch.length;
+  const meanH = lch[Math.floor(lch.length / 2)]?.h ?? 0;
+  const dl = meanL < 0.58 ? 0.12 : -0.12;
+  // A grey primary has no meaningful hue: start from a warm red so the turn lands on teal.
+  const hue = ((meanC < 0.03 ? 25 : meanH) + 150) % 360;
+  return lch.map((c) =>
+    oklchToRgb({
+      l: Math.max(0.14, Math.min(0.95, c.l + dl)),
+      c: Math.min(0.2, Math.max(c.c * 1.2, 0.085)),
+      h: hue,
+    }),
+  );
+}
+
 export function genomePalette(genome: CreatureGenome): CreaturePalette {
   const degrees = genome.hue * 30;
   let ramps = genome.palette.map((id) => shiftRamp(rampForId(id), degrees)) as unknown as [
@@ -163,7 +196,15 @@ export function genomePalette(genome: CreatureGenome): CreaturePalette {
   }
   const fx = glowRamp(fxHex);
   const aura = looks.some((l) => l.overlay === "aura");
-  return { outline: aura ? (fx[1] as Rgb) : outlineFor(ramps[0]), ramps, fx };
+  const ghost = looks.some((l) => l.overlay === "ghost");
+  const chimera = genome.mutations.some((m) => m.startsWith("chimera-"));
+  return {
+    // Spectral wears a glowing outline; Titanborn a golden one.
+    outline: ghost ? (fx[6] as Rgb) : aura ? (fx[1] as Rgb) : outlineFor(ramps[0]),
+    ramps,
+    fx,
+    alt: chimera ? chimeraRamp(ramps[0]) : ramps[0],
+  };
 }
 
 /** The `show` entries of every variant the genome shows. */
@@ -232,6 +273,9 @@ export function genomeToRecipe(genome: CreatureGenome): RenderRecipe {
     fit: sizeFit(sizeLook?.scale ?? 1),
     morph: genomeMorph(genome),
     looks,
+    chimeraSlots: PART_SLOTS.filter((slot) =>
+      genome.mutations.some((m) => m === `chimera-${slot}`),
+    ),
   };
 }
 
@@ -880,6 +924,22 @@ export function isUprightBody(baseId: string): boolean {
   return !base.parts.frontLimbs && !base.parts.backLimbs && body.h > body.w * 1.2;
 }
 
+/** Leg parts at least this much wider than tall are stubby and never stretch (ADR-0042). */
+export const STUBBY_LEG_RATIO = 1.5;
+
+/** Bodies flatter than this (height / width) are slabs (ADR-0042). */
+export const FLAT_BODY_RATIO = 0.65;
+
+/** A legged body much wider than tall (a crab, a camel's trunk, a lizard's barrel). */
+export function isFlatBody(baseId: string): boolean {
+  const base = getBase(baseId);
+  const body = base.parts.body;
+  return (
+    (base.parts.frontLimbs !== undefined || base.parts.backLimbs !== undefined) &&
+    body.h < body.w * FLAT_BODY_RATIO
+  );
+}
+
 /** Rows of a limb allowed inside the body above its underside (front legs may cover the shoulder). */
 const LIMB_TUCK = 2;
 const FRONT_LIMB_REACH = 4;
@@ -901,6 +961,9 @@ export function layoutCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
   const shape = effectiveShape(recipe.morph);
   const src = new Map(recipe.layers.map((l) => [l.slot, l] as const));
   const bodyLayer = src.get("body");
+  // On an upright body the neck gene shapes the snout instead (ADR-0042).
+  const upright = bodyLayer !== undefined && isUprightBody(bodyLayer.base);
+  const snout = upright ? shape.neck : 0;
   if (bodyLayer && isUprightBody(bodyLayer.base)) {
     // A seahorse keeps its S: no raised head, shortened curl or mane, squashed or lengthened trunk.
     shape.neck = Math.min(0, shape.neck);
@@ -908,6 +971,24 @@ export function layoutCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
     shape.girth = Math.max(0, shape.girth);
     shape.crest = Math.max(0, shape.crest);
     shape.length = 0;
+  }
+  if (bodyLayer && isFlatBody(bodyLayer.base)) {
+    // A slab-like body on legs never gets thinner, and a flat bug never gets
+    // stilts: squashed flat on long straight legs it reads as a table (ADR-0042).
+    shape.girth = Math.max(0, shape.girth);
+    if (getBase(bodyLayer.base).type === "insectoid") shape.legs = Math.min(0, shape.legs);
+  }
+  // Squat, wide feet (perching talons, stubby paws) are cut tight: stretched,
+  // their toe rows repeat into a box under the body. A long-legs gene makes
+  // such a creature deeper-bodied instead, so the gene still shows (ADR-0042).
+  const stubby = (["frontLimbs", "backLimbs"] as const).some((slot) => {
+    const l = src.get(slot);
+    const part = l ? getBase(l.base).parts[slot] : undefined;
+    return part !== undefined && part.w >= part.h * STUBBY_LEG_RATIO;
+  });
+  if (stubby && shape.legs > 0) {
+    shape.girth = Math.min(2, shape.girth + 1);
+    shape.legs = 0;
   }
   const detached: PartSlot[] = [];
   if (!bodyLayer) {
@@ -963,6 +1044,14 @@ export function layoutCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
     const eyeLocal: Pt = eye ? [eye.x - headLayer.dx, eye.y - headLayer.dy] : [0, 0];
     const crestSocket: Pt = [...(part.sockets?.crest ?? [0, 0])] as Pt;
     let img = extract(atlas, headLayer);
+    if (snout !== 0 && eye && headLayer.base === bodyLayer.base) {
+      // A longer or shorter snout: columns in front of the eye are repeated or
+      // dropped, so the eye, the crest and the neck stay where they were.
+      img = reshapeCols(img, Math.min(img.w - 2, eyeLocal[0] + 3), snout * 2, [
+        anchor,
+        crestSocket,
+      ]);
+    }
     const neck = shape.neck * 2;
     if (neck > 0) {
       // The head (with its eye and crest) rises by `neck`; its throat rows are
@@ -1178,14 +1267,63 @@ function slotBox(g: Grid, slot: number): Box | null {
   return b;
 }
 
-/** A thick stroke (3 px at the root tapering to 1) from (x, y) along `path` offsets. */
+/** A thick stroke (3 px, tapering to 1 only at the tip) from (x, y) along `path` offsets. */
 function stroke(g: Grid, x: number, y: number, path: Pt[], light: number): void {
   path.forEach(([px, py], i) => {
-    const w = i < path.length * 0.6 ? 1 : 0;
+    // Thick for most of its length (ADR-0042: thin tips read as noise at 48 px).
+    const w = i < path.length * 0.85 ? 1 : 0;
     for (let dx = -w; dx <= w; dx++) {
       for (let dy = -w; dy <= w; dy++) setIfEmpty(g, x + px + dx, y + py + dy, code(3, light));
     }
   });
+}
+
+/** Leftmost column in row y held by one of `wanted` slots, or -1. */
+function leftOf(g: Grid, wanted: ReadonlySet<number>, y: number): number {
+  for (let x = 0; x < WORK; x++) if (wanted.has(g.slots[at(x, y)] as number)) return x;
+  return -1;
+}
+
+/**
+ * An upright body's back is its left edge (a seahorse faces right, standing
+ * up): a dorsal fin or a row of spines grows out of the trunk there instead
+ * of from the top, which is the head (ADR-0042). Like every appendage it
+ * grows from the body's own edge, so it is always attached.
+ */
+function drawUprightBack(g: Grid, extra: "fin" | "spikes", size: number): void {
+  const bodyIdx = SLOT_INDEX.body;
+  const body = slotBox(g, bodyIdx);
+  if (!body) return;
+  // The trunk's back, above the tail curl: the upper part of the body slot,
+  // whose left edge may be the mane running down the neck.
+  const back = new Set([bodyIdx, SLOT_INDEX.crest, SLOT_INDEX.head]);
+  const y0 = body.y0 - 2;
+  const y1 = body.y0 + Math.round((body.y1 - body.y0) * 0.45);
+  if (extra === "fin") {
+    const depth = 7 + size * 2;
+    const span = Math.max(1, y1 - y0);
+    for (let y = y0; y <= y1; y++) {
+      const lx = leftOf(g, back, y);
+      if (lx < 0) continue;
+      const t = (y - y0) / span;
+      // A sail that rises quickly and trails off downwards, with ray lines.
+      const reach = Math.round(depth * (t < 0.3 ? 0.4 + (0.6 * t) / 0.3 : (1 - t) / 0.7));
+      for (let k = 1; k <= reach; k++) {
+        const ray = (y - y0) % 3 === 0;
+        setIfEmpty(g, lx - k, y + Math.round(k * 0.3), code(3, ray ? 3 : k >= reach ? 6 : 5));
+      }
+    }
+    return;
+  }
+  const h = 3 + size;
+  for (let y = y0; y <= y1 + 2; y += 4) {
+    const lx = leftOf(g, back, y + 1);
+    if (lx < 0) continue;
+    for (let k = 0; k <= h; k++) {
+      const half = Math.max(0, Math.round((h - k) / 2));
+      for (let d = -half; d <= half; d++) setIfEmpty(g, lx - 1 - k, y + 1 + d, code(3, 5));
+    }
+  }
 }
 
 /**
@@ -1193,8 +1331,12 @@ function stroke(g: Grid, x: number, y: number, path: Pt[], light: number): void 
  * head, spikes or a fin along a bare back, a tuft on the tail tip or crown.
  * They grow out of the parent's own top edge, so they are always attached.
  */
-function drawAppendage(g: Grid, extra: Morph["extra"], size: number): void {
+function drawAppendage(g: Grid, extra: Morph["extra"], size: number, upright = false): void {
   if (!extra) return;
+  if (upright && (extra === "fin" || extra === "spikes")) {
+    drawUprightBack(g, extra, size);
+    return;
+  }
   const headIdx = SLOT_INDEX.head;
   const bodyIdx = SLOT_INDEX.body;
   const tailIdx = SLOT_INDEX.tail;
@@ -1367,28 +1509,11 @@ function drawOverlay(g: Grid, overlay: VariantOverlay, box: Box): void {
         else if (a === 1 || b === 1) codes[i] = fx(5);
       }
       return;
-    case "sparks": {
-      // Two thick lightning bolts across the coat: a bright core two rows deep
-      // with a darker underside, so they survive the downscale.
-      for (const [frac, phase] of [
-        [0.32, 0],
-        [0.62, 3],
-      ] as const) {
-        const mid = Math.round(box.y0 + (box.y1 - box.y0) * frac);
-        for (let x = box.x0; x <= box.x1; x++) {
-          const y = mid + (ZIGZAG[(x + phase) % 8] ?? 0);
-          for (const [dy, shade] of [
-            [-1, 7],
-            [0, 7],
-            [1, 3],
-          ] as const) {
-            const i = at(x, y + dy);
-            if (inWork(x, y + dy) && interior(i) && coat(i)) codes[i] = fx(shade);
-          }
-        }
-      }
+    case "sparks":
+    case "moonspots":
+    case "ghost":
+      // Drawn on the 48 px sprite instead (finishSprite), so they keep their weight.
       return;
-    }
     case "veins": {
       for (let n = 0; n < 7; n++) {
         let x = box.x0 + (hash(n, 1) % Math.max(1, box.x1 - box.x0));
@@ -1453,7 +1578,257 @@ function drawOverlay(g: Grid, overlay: VariantOverlay, box: Box): void {
   }
 }
 
-const ZIGZAG: readonly number[] = [0, -1, -2, -1, 0, 1, 2, 1];
+// --- finishing on the 48 px sprite (ADR-0042) -------------------------------------------------
+
+const oi = (x: number, y: number) => y * OUT + x;
+const inOut = (x: number, y: number) => x >= 0 && y >= 0 && x < OUT && y < OUT;
+/** Highest column/row a finishing step may add a pixel in (the frame margin and the ground line). */
+const OUT_MAX_X = OUT - 2; // OUT - 1 - FRAME_MARGIN
+
+function outBox(slots: Int8Array, codes: Int16Array, wanted: ReadonlySet<number>): Box | null {
+  let b: Box | null = null;
+  for (let i = 0; i < OUT * OUT; i++) {
+    if (codes[i] === EMPTY || !wanted.has(slots[i] as number)) continue;
+    const x = i % OUT;
+    const y = Math.floor(i / OUT);
+    if (!b) b = { x0: x, y0: y, x1: x, y1: y };
+    else {
+      b.x0 = Math.min(b.x0, x);
+      b.y0 = Math.min(b.y0, y);
+      b.x1 = Math.max(b.x1, x);
+      b.y1 = Math.max(b.y1, y);
+    }
+  }
+  return b;
+}
+
+/** A coloured (not outline, not eye, not glow) pixel. */
+const coatCode = (c: number) => c > 0 && c < EYE_WHITE && channelOf(c) >= 1 && channelOf(c) <= 3;
+
+/**
+ * Hair-thin stalks (antennae, crest posts, whip tails) are one pixel wide at
+ * 48 px and read as noise. Every pixel of such a stalk (no neighbour on
+ * either side across it, with a thin neighbour along it) gains a second
+ * pixel beside it: outline on the new side and an accent highlight on the
+ * old one, a 2 px stalk with a rounded read. Only adds pixels that touch
+ * the stalk, inside the frame margin and above the ground line.
+ */
+export function thickenStalks(codes: Int16Array, slots: Int8Array): number {
+  const stalky = new Set([SLOT_INDEX.crest, SLOT_INDEX.tail, EXTRA_SLOT_INDEX]);
+  const filled = (x: number, y: number) => inOut(x, y) && codes[oi(x, y)] !== EMPTY;
+  const isOutline = (x: number, y: number) => inOut(x, y) && codes[oi(x, y)] === OUTLINE;
+  // 1: a one-pixel line running up/down; 2: running sideways; 3: a one-pixel
+  // fill between two outline pixels running up/down; 4: the same sideways.
+  // Only the silhouette and the outline decide (never colours), so variant
+  // overlays cannot change which stalks widen.
+  const thin = new Uint8Array(OUT * OUT);
+  for (let i = 0; i < OUT * OUT; i++) {
+    if (codes[i] === EMPTY || !stalky.has(slots[i] as number)) continue;
+    const x = i % OUT;
+    const y = Math.floor(i / OUT);
+    if (!filled(x - 1, y) && !filled(x + 1, y)) thin[i] = 1;
+    else if (!filled(x, y - 1) && !filled(x, y + 1)) thin[i] = 2;
+    else if (isOutline(x - 1, y) && isOutline(x + 1, y) && !filled(x - 2, y) && !filled(x + 2, y)) {
+      thin[i] = 3;
+    } else if (
+      isOutline(x, y - 1) &&
+      isOutline(x, y + 1) &&
+      !filled(x, y - 2) &&
+      !filled(x, y + 2)
+    ) {
+      thin[i] = 4;
+    }
+  }
+  const run = (x: number, y: number) => {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if ((dx || dy) && inOut(x + dx, y + dy) && thin[oi(x + dx, y + dy)]) return true;
+      }
+    }
+    return false;
+  };
+  const free = (x: number, y: number) =>
+    x <= OUT_MAX_X && y <= GROUND_ROW && y >= FRAME_MARGIN && inOut(x, y) && !filled(x, y);
+  // Planned writes: [index, code, slot]; applied after the scan so nothing cascades.
+  const writes: Array<[number, number, number]> = [];
+  let widened = 0;
+  for (let i = 0; i < OUT * OUT; i++) {
+    const t = thin[i] as number;
+    if (t === 0) continue;
+    const x = i % OUT;
+    const y = Math.floor(i / OUT);
+    if (!run(x, y)) continue;
+    const slot = slots[i] as number;
+    // Vertical stalks widen towards the face side (right), horizontal ones downwards.
+    const [dx, dy] = t === 1 || t === 3 ? [1, 0] : [0, 1];
+    if (t <= 2) {
+      if (!free(x + dx, y + dy)) continue;
+      writes.push([oi(x + dx, y + dy), OUTLINE, slot], [i, code(3, 6), slot]);
+    } else {
+      // The outline beside the fill becomes fill, and a new outline closes it.
+      if (!free(x + 2 * dx, y + 2 * dy)) continue;
+      writes.push([oi(x + dx, y + dy), codes[i] as number, slot]);
+      writes.push([oi(x + 2 * dx, y + 2 * dy), OUTLINE, slot]);
+    }
+    widened++;
+  }
+  for (const [j, c, slot] of writes) {
+    // Never overwrite a pixel another write already filled with fill.
+    if (codes[j] !== EMPTY && c === OUTLINE && codes[j] !== OUTLINE) continue;
+    codes[j] = c;
+    slots[j] = slot;
+  }
+  return widened;
+}
+
+/**
+ * The Chimera (ADR-0042): two animals fused down the middle. The back half
+ * of the coat (body, tail, back legs, wings behind the split; main and
+ * marking colours, the accent stays) and every
+ * foreign Chimera part wear the second coat, and a stitched seam of outline
+ * dashes runs down the split.
+ */
+function chimeraSplit(
+  codes: Int16Array,
+  slots: Int8Array,
+  chimeraSlots: readonly PartSlot[],
+): void {
+  const body = outBox(slots, codes, new Set([SLOT_INDEX.body]));
+  if (!body) return;
+  const split = Math.round((body.x0 + body.x1) / 2);
+  const back = new Set([SLOT_INDEX.body, SLOT_INDEX.tail, SLOT_INDEX.backLimbs, SLOT_INDEX.wings]);
+  const foreign = new Set(chimeraSlots.map((s) => SLOT_INDEX[s]));
+  for (let i = 0; i < OUT * OUT; i++) {
+    const c = codes[i] as number;
+    if (!coatCode(c)) continue;
+    const s = slots[i] as number;
+    const x = i % OUT;
+    const ch = channelOf(c);
+    if (foreign.has(s) && ch !== 3) codes[i] = code(ALT_CHANNEL, shadeOf(c));
+    else if (back.has(s) && x < split && ch !== 3) codes[i] = code(ALT_CHANNEL, shadeOf(c));
+  }
+  // The seam: outline stitches every other row down the split, body pixels only.
+  for (let y = body.y0 + 1; y < body.y1; y++) {
+    const i = oi(split, y);
+    if (slots[i] === SLOT_INDEX.body && coatCode(codes[i] as number) && y % 2 === 0) {
+      codes[i] = OUTLINE;
+    }
+  }
+}
+
+/** A lightning bolt glyph, 2 px thick: `#` bright core, drawn with a dark rim around it. */
+const BOLT: readonly string[] = ["...##", "..##.", ".##..", "#####", "..##.", ".##..", "##..."];
+
+/** Charged (ADR-0042): two thick bright lightning bolts on the flank, each with a dark rim. */
+function chargedBolts(codes: Int16Array, slots: Int8Array): void {
+  const coat = new Set([SLOT_INDEX.body, SLOT_INDEX.tail]);
+  const body = outBox(slots, codes, new Set([SLOT_INDEX.body]));
+  if (!body) return;
+  const paintable = (x: number, y: number) =>
+    inOut(x, y) && coat.has(slots[oi(x, y)] as number) && coatCode(codes[oi(x, y)] as number);
+  const bh = BOLT.length;
+  const bw = (BOLT[0] as string).length;
+  const cy = Math.round((body.y0 + body.y1) / 2) - Math.floor(bh / 2);
+  const w = body.x1 - body.x0;
+  for (const frac of [0.3, 0.68]) {
+    const ox = body.x0 + Math.round(w * frac) - Math.floor(bw / 2);
+    const core = new Set<number>();
+    BOLT.forEach((row, y) => {
+      [...row].forEach((ch, x) => {
+        if (ch === "#" && paintable(ox + x, cy + y)) core.add(oi(ox + x, cy + y));
+      });
+    });
+    const rim = new Set<number>();
+    for (const i of core) {
+      const x = i % OUT;
+      const y = Math.floor(i / OUT);
+      for (const [nx, ny] of [
+        [x - 1, y],
+        [x + 1, y],
+        [x, y - 1],
+        [x, y + 1],
+      ] as const) {
+        if (paintable(nx, ny) && !core.has(oi(nx, ny))) rim.add(oi(nx, ny));
+      }
+    }
+    for (const i of rim) codes[i] = code(FX_CHANNEL, 0);
+    for (const i of core) {
+      const y = Math.floor(i / OUT);
+      codes[i] = code(FX_CHANNEL, y - cy < 3 ? 7 : 6);
+    }
+  }
+}
+
+/** Nocturnal (ADR-0042): a row of glowing spots along the back and tail, like a night lantern fish. */
+function moonspots(codes: Int16Array, slots: Int8Array): void {
+  const coat = new Set([SLOT_INDEX.body, SLOT_INDEX.tail]);
+  const box = outBox(slots, codes, coat);
+  if (!box) return;
+  let n = 0;
+  for (let x = box.x0 + 1; x <= box.x1 - 1; x++) {
+    let top = -1;
+    for (let y = box.y0; y <= box.y1; y++) {
+      const i = oi(x, y);
+      if (coat.has(slots[i] as number) && coatCode(codes[i] as number)) {
+        top = y;
+        break;
+      }
+    }
+    if (top < 0) continue;
+    if (n++ % 4 !== 0) continue;
+    // A 2x2 spot one pixel in from the top edge, bright core, softer bottom.
+    for (const [dx, dy, shade] of [
+      [0, 0, 7],
+      [1, 0, 7],
+      [0, 1, 5],
+      [1, 1, 5],
+    ] as const) {
+      const i = oi(x + dx, top + dy);
+      if (inOut(x + dx, top + dy) && coat.has(slots[i] as number) && coatCode(codes[i] as number)) {
+        codes[i] = code(FX_CHANNEL, shade);
+      }
+    }
+  }
+}
+
+/** Spectral (ADR-0042): a glowing inner rim one pixel inside the (glowing) outline. */
+function ghostRim(codes: Int16Array): void {
+  const rim: number[] = [];
+  for (let i = 0; i < OUT * OUT; i++) {
+    if (!coatCode(codes[i] as number)) continue;
+    const x = i % OUT;
+    const y = Math.floor(i / OUT);
+    const edge = [
+      [x - 1, y],
+      [x + 1, y],
+      [x, y - 1],
+      [x, y + 1],
+    ].some(
+      ([nx, ny]) =>
+        !inOut(nx as number, ny as number) || codes[oi(nx as number, ny as number)] === OUTLINE,
+    );
+    if (edge) rim.push(i);
+  }
+  for (const i of rim) codes[i] = code(FX_CHANNEL, 4);
+}
+
+/**
+ * Finishing on the 48 px sprite, after scaling (ADR-0042): stalks are
+ * thickened, then variant marks that must keep a fixed pixel weight are
+ * drawn (Chimera split, Charged bolts, Nocturnal spots, Spectral rim). Only
+ * stalk thickening adds pixels; the variant marks recolour the silhouette.
+ */
+export function finishSprite(codes: Int16Array, slots: Int8Array, recipe: RenderRecipe): void {
+  thickenStalks(codes, slots);
+  if (recipe.chimeraSlots && recipe.chimeraSlots.length > 0) {
+    chimeraSplit(codes, slots, recipe.chimeraSlots);
+  }
+  for (const look of recipe.looks) {
+    if (look.overlay === "sparks") chargedBolts(codes, slots);
+    if (look.overlay === "moonspots") moonspots(codes, slots);
+    if (look.overlay === "ghost") ghostRim(codes);
+  }
+}
 
 // --- raster ---------------------------------------------------------------------------
 
@@ -1658,7 +2033,13 @@ export function renderCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
     }
   }
   const grid: Grid = { codes, slots };
-  drawAppendage(grid, recipe.morph.extra, recipe.morph.extraSize);
+  const bodyBase = layout.parts.find((p) => p.slot === "body")?.base;
+  drawAppendage(
+    grid,
+    recipe.morph.extra,
+    recipe.morph.extraSize,
+    bodyBase !== undefined && isUprightBody(bodyBase),
+  );
   if (recipe.pattern !== "none") {
     for (let i = 0; i < WORK * WORK; i++) {
       const c = codes[i] as number;
@@ -1772,11 +2153,31 @@ export function renderCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
     outSlots.fill(-1, 0, drop * OUT);
   }
   outCodes.set(scale < 1 ? seal(scaled, OUT, OUT) : scaled);
+  finishSprite(outCodes, outSlots, recipe);
   const pixels = new Uint8ClampedArray(OUT * OUT * 4);
   const { outline, ramps, fx } = recipe.palette;
+  const alt = recipe.palette.alt ?? ramps[0];
   const white: Rgb = [244, 240, 230];
   const shine: Rgb = [255, 255, 255];
   const alpha = recipe.looks.find((l) => l.alpha !== undefined)?.alpha ?? 255;
+  const ghost = recipe.looks.some((l) => l.overlay === "ghost");
+  // Translucent variants fade towards the ground (a ghost's trailing hem);
+  // outline and glow stay brighter than the fill (ADR-0042).
+  let gy0 = OUT;
+  for (let i = 0; i < OUT * OUT; i++) {
+    if (outCodes[i] !== EMPTY) {
+      gy0 = Math.floor(i / OUT);
+      break;
+    }
+  }
+  const fade = (y: number) =>
+    ghost ? 1 - 0.55 * Math.max(0, Math.min(1, (y - gy0) / Math.max(1, GROUND_ROW - gy0))) : 1;
+  const alphaAt = (c: number, y: number): number => {
+    if (c === EYE_WHITE || c === EYE_SHINE) return 255;
+    const glow = c === OUTLINE || channelOf(c) === FX_CHANNEL;
+    if (!ghost) return glow ? 255 : alpha;
+    return Math.round((glow ? 255 : alpha) * (glow ? 0.35 + 0.65 * fade(y) : fade(y)));
+  };
   let bx0 = OUT;
   let by0 = OUT;
   let bx1 = -1;
@@ -1800,11 +2201,13 @@ export function renderCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
             ? shine
             : ch === FX_CHANNEL
               ? (fx[shadeOf(c)] as Rgb)
-              : ((ramps[ch - 1] as Ramp)[shadeOf(c)] as Rgb);
+              : ch === ALT_CHANNEL
+                ? (alt[shadeOf(c)] as Rgb)
+                : ((ramps[ch - 1] as Ramp)[shadeOf(c)] as Rgb);
     pixels[i * 4] = rgb[0];
     pixels[i * 4 + 1] = rgb[1];
     pixels[i * 4 + 2] = rgb[2];
-    pixels[i * 4 + 3] = c === OUTLINE || ch === FX_CHANNEL ? 255 : alpha;
+    pixels[i * 4 + 3] = alphaAt(c, y);
   }
   const frame = recipe.looks.some((l) => l.overlay === "sparkle-frame")
     ? drawSparkleFrame(pixels, outCodes)
