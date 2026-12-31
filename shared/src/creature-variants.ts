@@ -43,6 +43,8 @@ export const VARIANT_OVERLAYS = [
   "rosettes",
   "runes",
   "aura",
+  "moonspots",
+  "ghost",
 ] as const;
 export type VariantOverlay = (typeof VARIANT_OVERLAYS)[number];
 

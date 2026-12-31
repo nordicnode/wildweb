@@ -184,10 +184,12 @@ the table above is the fallback for a body that lacks a slot.
 - **Fit table.** `node --import ./scripts/art/ts-hooks.mjs scripts/art/build-creature-fit.ts`
   renders every body with every allowed part per slot over nine body shapes and
   writes the combinations that fail the quality gate to `data/creature-fit.json`;
-  `checkSlot` refuses them. Run it after `build-creature-parts.ts`.
+  `checkSlot` refuses them. Since ADR-0042 it also tries Chimera donors (parts the
+  kind table refuses), so a Chimera part stays attached. Run it after
+  `build-creature-parts.ts`, and after any composer or gate change.
 - **Quality gate.** `resolveGenome` (`shared/src/creature-quality.ts`) repairs any
   genome that renders with a fault (island, detached, feet, overlap, margin, shape,
-  head, shell-head, crescent, crest, neck) before it is shown.
+  head, shell-head, crescent, crest, neck, tail-low) before it is shown.
 - **QA.** `node --import ./scripts/art/ts-hooks.mjs scripts/art/qa-creatures.ts [10000] [2000]`
   must report 0 faults after the gate and 0 creatures off the ground line; watch the
   repair rate (about 2%), founder fallbacks and near-duplicates. Needs ImageMagick 7.
@@ -195,6 +197,49 @@ the table above is the fallback for a body that lacks a slot.
   reference row, then each of the 20 variants, labelled) and `procedural-debug.png`
   (part boxes, anchors and ground line for 16 creatures). Look at the preview,
   breeding, variants and debug sheets after any change.
+
+### Creature polish rules (ADR-0042)
+
+What the composer does so a creature reads clearly at 48 px:
+
+- **Finishing pass on the 48 px sprite** (`finishSprite`, after scaling). Marks
+  that must keep a fixed pixel weight are drawn here, not on the work canvas
+  (where scaling thinned them):
+  - *Stalks.* Hair-thin crest, tail and appendage stalks are widened to 2 px
+    (`thickenStalks`): a one-pixel line gains an outline beside it, a one-pixel
+    fill between two outlines gains a second fill column. Decided on the
+    silhouette only, so a variant never changes the outline.
+  - *Chimera.* Two animals fused down the middle: the back half of the coat and
+    the foreign part wear a second coat (`palette.alt`, `chimeraRamp`: the main
+    ramp turned 150°, at least moderate chroma, a lightness step), with a dashed
+    outline seam down the split.
+  - *Charged.* Two lightning-bolt glyphs (2 px thick, bright core, dark rim) on
+    the flank.
+  - *Nocturnal.* Deep indigo coat, glowing eyes and a row of 2 × 2 glowing
+    spots along the back (`moonspots`).
+  - *Spectral.* A glowing cyan outline and inner rim, a pale translucent fill
+    that fades towards the ground (`ghost`).
+  Melanistic (near-black, accent kept), Abyssal (deep teal with cyan specks),
+  Nocturnal and Spectral must stay distinct from each other; the polish tests
+  check their colour distance on the same creatures.
+- **Shape rules.**
+  - Flat, legged bodies (height < 0.65 × width) never get thinner (girth ≥ 0);
+    flat bugs never get longer legs (no "table").
+  - Squat, wide legs (width ≥ 1.5 × height: perching talons, stubby paws) never
+    stretch; a long-legs gene deepens the body instead.
+  - A foreign tail that reaches the bottom three rows among the feet is a
+    `tail-low` fault (it reads as a strange leg).
+  - Narrow beetle horns (`WIRY_CRESTS`: brass-beetle, bark-rhino-beetle,
+    ember-drake) are donated only to bug heads.
+  - Code-drawn horns and antlers stay 3 px thick for most of their length.
+- **Chimera parts** prefer wings, tail and crest (never the head; limbs rarely).
+- **Breeding** (`mixParentLooks`): a child whose head came from its body's
+  parent takes an outline part (tail, wings, crest, then legs) from the other
+  parent where one fits, wears the other's main colour and pattern, and if no
+  part fits, the other's build (morph).
+- **Seahorses** (upright bodies): the neck gene sets the snout length; a dorsal
+  fin or back spines grow from the back (the left edge), and they grow an
+  appendage more often (80%, as do bare creatures with neither crest nor tail).
 
 ### Atlas encoding and palettes
 

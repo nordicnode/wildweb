@@ -380,6 +380,17 @@ const DRAPED_CRESTS: ReadonlySet<string> = new Set([
   "leaf-chameleon",
 ]);
 
+/**
+ * Narrow horns cut as a single curved post (ADR-0042). On a bug's head they
+ * read as horns; on any other head they become a hair-thin stalk that reads
+ * as noise at 48 px, so they are donated only to bug heads (chimera included).
+ */
+export const WIRY_CRESTS: ReadonlySet<string> = new Set([
+  "brass-beetle",
+  "bark-rhino-beetle",
+  "ember-drake",
+]);
+
 /** Heads whose crest socket sits in or under their body's silhouette (a tilted snout, a spine dome). */
 const OWN_CREST_ONLY_HEADS: ReadonlySet<string> = new Set(["coral-seahorse", "thistle-hedgehog"]);
 
@@ -396,6 +407,9 @@ export function checkCrest(headId: string, crestBaseId: string, chimera = false)
     }
     if (OWN_CREST_ONLY_HEADS.has(headId)) {
       return { ok: false, reason: `${headId} wears only its own crest` };
+    }
+    if (WIRY_CRESTS.has(crestBaseId) && head.kind !== "bug") {
+      return { ok: false, reason: `${crestBaseId}'s horn is a thin stalk off a bug's head` };
     }
   }
   const headKind = (head.kind ?? "beast") as HeadKind;
@@ -777,6 +791,10 @@ export function appendageAllowed(genome: CreatureGenome, extra: Appendage): bool
   }
 }
 
+/** Chance a wild creature grows a code-drawn appendage (ADR-0039), and an upright or bare one (ADR-0042). */
+export const APPENDAGE_CHANCE = 0.4;
+export const UPRIGHT_APPENDAGE_CHANCE = 0.8;
+
 function randomMorph(rng: Rng, genome: CreatureGenome): Morph {
   const posture = weightedPick<Posture>(rng, [
     ["standard", 5],
@@ -788,7 +806,15 @@ function randomMorph(rng: Rng, genome: CreatureGenome): Morph {
     SHAPE_GENES.map((gene) => [gene, weightedPick(rng, SHAPE_STEPS)]),
   ) as Record<ShapeGene, number>;
   const allowed = APPENDAGES.filter((a) => appendageAllowed(genome, a));
-  const extra = allowed.length > 0 && rng.nextFloat() < 0.4 ? pick(rng, allowed) : null;
+  // An upright body (a seahorse) keeps its own head, crest and tail, so its
+  // appendage (a dorsal fin, back spines, a tail tuft) is most of its shape
+  // variety: it grows one more often (ADR-0042).
+  // So does a bare creature, with neither crest nor tail (a bat): an
+  // appendage is the shape it would otherwise lack.
+  const bare = genome.crest === null && genome.tail === null;
+  const chance =
+    uprightBody(getBase(genome.body)) || bare ? UPRIGHT_APPENDAGE_CHANCE : APPENDAGE_CHANCE;
+  const extra = allowed.length > 0 && rng.nextFloat() < chance ? pick(rng, allowed) : null;
   return { posture, shape, extra, extraSize: extra ? rng.nextInt(0, 3) : 0 };
 }
 
@@ -882,9 +908,22 @@ export function randomGenome(
   return genome;
 }
 
+/** How strongly the Chimera prefers each slot: parts that change the outline most (ADR-0042). */
+const CHIMERA_SLOT_WEIGHT: Readonly<Record<GenomeSlot, number>> = {
+  head: 0,
+  crest: 3,
+  wings: 4,
+  tail: 4,
+  frontLimbs: 1,
+  backLimbs: 1,
+};
+
 /**
  * The Chimera variant: one extra part of a kind the body would never take,
- * in a slot that is empty (or else any slot), flagged `chimera-<slot>`.
+ * flagged `chimera-<slot>`. It prefers the slots that change the outline most
+ * (wings, tail, crest), an empty slot doubly, so the foreign part is plain to
+ * see; the fit table (built with chimera donors too) keeps it attached. The
+ * composer paints it and the back half in a second coat (ADR-0042).
  */
 export function addChimeraPart(genome: CreatureGenome, rng: Rng): boolean {
   const mismatched = (slot: GenomeSlot) =>
@@ -894,11 +933,11 @@ export function addChimeraPart(genome: CreatureGenome, rng: Rng): boolean {
         (slot !== "backLimbs" || checkLimbPair(genome.frontLimbs, id).ok) &&
         (slot !== "frontLimbs" || checkLimbPair(id, genome.backLimbs).ok),
     );
-  const empty = GENOME_SLOTS.filter((s) => genome[s] === null && mismatched(s).length > 0);
-  const any = GENOME_SLOTS.filter((s) => s !== "head" && mismatched(s).length > 0);
-  const slots = empty.length > 0 ? empty : any;
-  if (slots.length === 0) return false;
-  const slot = pick(rng, slots);
+  const weighted = GENOME_SLOTS.filter(
+    (s) => CHIMERA_SLOT_WEIGHT[s] > 0 && mismatched(s).length > 0,
+  ).map((s) => [s, CHIMERA_SLOT_WEIGHT[s] * (genome[s] === null ? 2 : 1)] as const);
+  if (weighted.length === 0) return false;
+  const slot = weightedPick(rng, weighted);
   genome[slot] = pick(rng, mismatched(slot));
   if (!genome.mutations.includes(`chimera-${slot}`)) genome.mutations.push(`chimera-${slot}`);
   if (genome.morph?.extra && !appendageAllowed(genome, genome.morph.extra)) {
@@ -1065,6 +1104,49 @@ function avoidParentLook(child: CreatureGenome, a: CreatureGenome, b: CreatureGe
   } else child.hue = (child.hue + 1) % HUE_STEPS;
 }
 
+/** Outline-changing slots a child may take from the parent that did not give its body, in order. */
+const MIX_SLOTS: readonly GenomeSlot[] = ["tail", "wings", "crest", "frontLimbs", "backLimbs"];
+
+/**
+ * Visible mixing (ADR-0042): a child shows both parents. When the head came
+ * from the body's parent (so the silhouette is that parent's), the child
+ * takes at least one outline part (tail, wings, crest, then legs) from the
+ * other parent where one fits, and wears the other parent's main colour and
+ * pattern. Returns whether the outline still came from one parent alone, in
+ * which case `breed` gives the child the other parent's build (morph). A
+ * child whose head came from the other parent already mixes, and is left alone.
+ */
+function mixParentLooks(
+  child: CreatureGenome,
+  bodyParent: CreatureGenome,
+  other: CreatureGenome,
+): boolean {
+  if (child.head !== bodyParent.head || child.head === other.head) return false;
+  const fits = (slot: GenomeSlot, value: string | null) =>
+    value !== null &&
+    checkSlot(child.body, slot, value, false, child.head).ok &&
+    (slot !== "backLimbs" || checkLimbPair(child.frontLimbs, value).ok) &&
+    (slot !== "frontLimbs" || checkLimbPair(value, child.backLimbs).ok);
+  let mixed = MIX_SLOTS.some(
+    (slot) =>
+      other[slot] !== null && other[slot] !== bodyParent[slot] && child[slot] === other[slot],
+  );
+  for (const slot of MIX_SLOTS) {
+    if (mixed) break;
+    const value = other[slot];
+    if (value === bodyParent[slot] || child[slot] === value || !fits(slot, value)) continue;
+    (child as Record<GenomeSlot, string | null>)[slot] = value;
+    repairGenome(child);
+    mixed = child[slot] === value;
+  }
+  if (!child.shiny) {
+    if (other.palette[0] !== bodyParent.palette[0]) child.palette[0] = other.palette[0];
+    else if (other.palette[1] !== bodyParent.palette[0]) child.palette[0] = other.palette[1];
+  }
+  if (other.pattern !== bodyParent.pattern) child.pattern = other.pattern;
+  return !mixed;
+}
+
 function sameParts(x: CreatureGenome, y: CreatureGenome): boolean {
   return x.body === y.body && GENOME_SLOTS.every((slot) => x[slot] === y[slot]);
 }
@@ -1138,10 +1220,26 @@ export function breed(a: CreatureGenome, b: CreatureGenome, seed: number | strin
     makeShiny(child, rng);
   }
   repairGenome(child);
+  const bodyOnly = mixParentLooks(
+    child,
+    parents[bodyParent] as CreatureGenome,
+    parents[1 - bodyParent] as CreatureGenome,
+  );
   harmonizePalette(child);
   avoidParentLook(child, a, b);
   child.mutations = [...new Set(child.mutations)];
   child.morph = breedMorph(a, b, child, rng);
+  if (bodyOnly) {
+    // No part of the other parent fits: its build (posture, shape genes) shows instead.
+    const om = genomeMorph(parents[1 - bodyParent] as CreatureGenome);
+    const extra = om.extra && appendageAllowed(child, om.extra) ? om.extra : child.morph.extra;
+    child.morph = {
+      posture: om.posture,
+      shape: { ...om.shape },
+      extra,
+      extraSize: extra === om.extra ? om.extraSize : child.morph.extraSize,
+    };
+  }
   const genes = inheritVariants(a, b, rng);
   if (genes.variants.length > 0) child.variants = genes.variants;
   if (genes.carriers.length > 0) child.carriers = genes.carriers;

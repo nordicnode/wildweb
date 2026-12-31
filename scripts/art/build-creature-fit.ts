@@ -2,7 +2,7 @@
 //   node --import ./scripts/art/ts-hooks.mjs scripts/art/build-creature-fit.ts
 // Renders every body with every part the static rules allow in each slot
 // (head x body, body x crest/wings/tail/limbs), each on the body's founder
-// parts, and records the combinations that fail the quality gate in
+// parts (chimera donors included, ADR-0042), and records the combinations that fail the quality gate in
 // data/creature-fit.json. checkSlot refuses those, so generation and breeding
 // never pick them. Run after build-creature-parts.ts.
 
@@ -62,7 +62,8 @@ const blocked: Record<string, string> = {};
 let tried = 0;
 for (const body of CREATURE_PARTS.bases) {
   for (const slot of GENOME_SLOTS) {
-    for (const donor of compatibleParts(body.id, slot)) {
+    // Chimera donors too (ADR-0042): the kind table is lifted for them, the fit never is.
+    for (const donor of compatibleParts(body.id, slot, true)) {
       const g: CreatureGenome = founderGenome(body.id);
       (g as Record<string, unknown>)[slot] = donor;
       if (slot === "head") repairGenome(g);
