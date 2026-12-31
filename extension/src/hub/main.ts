@@ -541,7 +541,10 @@ async function startMap(): Promise<void> {
     map.reset();
   });
   query("[data-zoom='here']").addEventListener("click", () => {
-    if (here) map.flyTo(here.x, here.y, LEVEL_ZOOM.region);
+    if (!here) return;
+    // The same spot the pin marks: the anchor of the current site's own lair.
+    const at = map.placeOf(here.key, here.biome);
+    map.flyTo(at.x, at.y, LEVEL_ZOOM.region);
   });
   for (const b of panel.querySelectorAll<HTMLElement>("[data-zoom-level]"))
     b.addEventListener("click", () => map.zoomToLevel(b.dataset.zoomLevel as LodName));
@@ -606,11 +609,9 @@ function setupSearch(
     if (Number.isNaN(r.x)) return;
     list.hidden = true;
     input.blur();
-    map.flyTo(
-      r.x,
-      r.y,
-      r.kind === "landmark" || r.kind === "place" ? LEVEL_ZOOM.close : LEVEL_ZOOM.close,
-    );
+    // A site jumps to where its lair (and the pin, for the current site) really stands.
+    const at = r.denKey && r.biome ? map.placeOf(r.denKey, r.biome) : { x: r.x, y: r.y };
+    map.flyTo(at.x, at.y, LEVEL_ZOOM.close);
     if (r.denKey && r.biome) {
       const landmark = LANDMARKS.find((l) => l.domain === r.denKey) ?? null;
       window.setTimeout(
@@ -621,8 +622,8 @@ function setupSearch(
             biome: r.biome as BiomeId,
             tribe: source.ownerOf(r.denKey as string),
             name: landmark?.name ?? r.title,
-            x: r.x,
-            y: r.y,
+            x: at.x,
+            y: at.y,
             landmark,
             weight: 0.5,
             ...(r.kind === "visited" ? { domain: r.title } : {}),

@@ -100,6 +100,8 @@ export interface MapDataSource {
   ownerOf(key: string): TribeId | null;
   /** The player's visited places with their names, for search (ADR-0077). */
   visitedPlaces?(): readonly DenPoint[];
+  /** One held den's point (after spreading), or null when nobody holds it. */
+  denPoint?(key: string): DenPoint | null;
 }
 
 function hash01(text: string): number {
@@ -147,6 +149,7 @@ export class SnapshotDataSource implements MapDataSource {
   private visited: readonly VisitedPlace[] = [];
   private visitedPoints: DenPoint[] = [];
   private placeBuckets: DenPoint[][] = [];
+  private heldByKey = new Map<string, DenPoint>();
 
   constructor(
     owners: Readonly<Record<string, TribeId>> = {},
@@ -182,6 +185,7 @@ export class SnapshotDataSource implements MapDataSource {
       });
     }
     const spread = spreadDens(points);
+    this.heldByKey = new Map(spread.map((p) => [p.key, p]));
     this.buckets = Array.from({ length: CELL_COLS * CELL_ROWS }, () => []);
     this.cells = new Array(CELL_COLS * CELL_ROWS).fill(null);
     const totals: [number, number, number] = [0, 0, 0];
@@ -227,6 +231,10 @@ export class SnapshotDataSource implements MapDataSource {
 
   visitedPlaces(): readonly DenPoint[] {
     return this.visitedPoints;
+  }
+
+  denPoint(key: string): DenPoint | null {
+    return this.heldByKey.get(key) ?? null;
   }
 
   private indexVisited(): void {
