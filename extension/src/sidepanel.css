@@ -970,3 +970,81 @@ li::marker {
 .quest-tile button {
   margin: 6px 6px 0 0;
 }
+
+/* Egg tiles (ADR-0055): a pixel egg, a gentle wobble when ready, a shake on hatch. */
+.egg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.egg-tile {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 10px;
+  background: var(--panel-hi);
+  border: 2px solid var(--edge);
+  box-shadow: 2px 2px 0 #060b19;
+}
+
+.egg-tile.is-ready {
+  border-color: var(--accent);
+}
+
+.egg-tile .art-icon {
+  flex: none;
+}
+
+.egg-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.egg-body p {
+  margin: 0 0 6px;
+}
+
+.egg-tile.is-ready .art-egg-ready {
+  animation: egg-wobble 2.4s steps(1, end) infinite;
+  filter: drop-shadow(0 0 4px rgba(255, 226, 122, 0.55));
+}
+
+.egg-tile.is-hatching .art-icon {
+  animation: egg-shake 0.16s steps(1, end) infinite;
+  filter: drop-shadow(0 0 8px rgba(255, 226, 122, 0.95));
+}
+
+@keyframes egg-wobble {
+  0%,
+  70% {
+    transform: rotate(0);
+  }
+  75% {
+    transform: rotate(-6deg);
+  }
+  85% {
+    transform: rotate(6deg);
+  }
+  95% {
+    transform: rotate(-3deg);
+  }
+}
+
+@keyframes egg-shake {
+  0% {
+    transform: translate(-2px, 0) rotate(-6deg);
+  }
+  50% {
+    transform: translate(2px, 0) rotate(6deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .egg-tile.egg-tile .art-icon.art-icon {
+    animation: none;
+  }
+}

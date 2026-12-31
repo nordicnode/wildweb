@@ -916,6 +916,20 @@ Consequences:
 
 **Consequences.** Tests: `extension/test/pixel-icons.test.ts` (grid shape, outline, bar maths). Eggs (0055), breeding preview (0056) and Blighted/Cleansed (0057) follow.
 
+## ADR-0055 — Egg art: speckled pixel egg per species family, a cracked glowing egg when ready, a shake on hatch
+
+**Status (2026-12-31, branch `feat/egg-art`):** done, tests; merged overnight under Mikey's "don't wait for my go-ahead" (shots in the PR).
+
+**Context.** The Eggs card (ADR-0102/0103) was text lines with a Hatch button.
+
+**Decision.**
+- `pixel-icons.ts`: `EGG_ICON` (12x14, outlined, shaded, speckled) and `EGG_CRACKED_ICON` (same size, a crack with light showing); icons may carry a palette override.
+- `eggs.ts` `eggPalette(speciesId, bred)`: a deterministic shell family per species (cream, mint, sky, lilac, clay); a bred egg has pink spots.
+- Egg rows are tiles like quests: egg sprite at 3x, text, Hatch button. A ready egg shows the cracked sprite, a gold edge, a glow and a slow wobble; pressing Hatch plays a 650 ms shake before the request goes out. `prefers-reduced-motion` turns the motion off.
+- Row text, `data-egg*` attributes and the button are unchanged (e2e selectors hold).
+
+**Consequences.** Tests in `pixel-icons.test.ts` and `eggs.test.ts`. Breeding preview (0056) and Blighted/Cleansed (0057) follow.
+
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
 Status: Accepted.

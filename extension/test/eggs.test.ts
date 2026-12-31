@@ -51,8 +51,29 @@ describe("egg view helpers (ADR-0102)", () => {
       NOW,
     );
     expect(rows).toEqual([
-      { id: "egg-1", text: "Bognewt egg · Hatches in 5 h", canHatch: false },
-      { id: "egg-2", text: "Glowmoth egg · Ready to hatch", canHatch: true },
+      {
+        id: "egg-1",
+        speciesId: "bognewt",
+        bred: false,
+        text: "Bognewt egg · Hatches in 5 h",
+        canHatch: false,
+      },
+      {
+        id: "egg-2",
+        speciesId: "glowmoth",
+        bred: false,
+        text: "Glowmoth egg · Ready to hatch",
+        canHatch: true,
+      },
     ]);
+  });
+});
+
+describe("eggPalette (ADR-0055)", () => {
+  it("is deterministic per species and gives bred eggs pink spots", async () => {
+    const { eggPalette } = await import("../src/eggs");
+    expect(eggPalette("bognewt", false)).toEqual(eggPalette("bognewt", false));
+    expect(eggPalette("bognewt", true).m).toBe("#f08fa8");
+    expect(eggPalette("bognewt", false).m).not.toBe("#f08fa8");
   });
 });
