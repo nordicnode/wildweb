@@ -25,6 +25,7 @@ import {
   isAllowedExtensionOrigin,
   type ServerEnv,
 } from "./config";
+import { registerEggRoutes } from "./eggs";
 import { registerEncounterRoutes } from "./encounters";
 import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
@@ -310,6 +311,7 @@ export function createApp(deps: AppDeps = {}) {
     }
     const profile = await repository.getProfile(userId);
     const creatures = profile ? await repository.listCreatures(userId) : [];
+    const eggs = profile ? await repository.listEggs(userId) : [];
     // KO recovery is computed on read (ADR-0031): a KO whose time has passed
     // shows as home with no write and no cron.
     const nowMs = now();
@@ -320,6 +322,7 @@ export function createApp(deps: AppDeps = {}) {
         ...creature,
         ...koStateAt(creature.status, creature.koUntil, nowMs),
       })),
+      eggs,
     });
   });
 
@@ -650,6 +653,7 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   registerTendRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+  registerEggRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerBlightRoutes(app, {
     requireAuth,

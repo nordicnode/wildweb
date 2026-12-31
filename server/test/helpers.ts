@@ -4,6 +4,7 @@ import {
   BLIGHT_WEEK_HOURS,
   blightedCount,
   CREATURE_STATS,
+  type CreatureGenome,
   type CreatureProgressFields,
   type CreatureSpeciesId,
   cellBiome,
@@ -62,9 +63,12 @@ import type {
   DenRecord,
   DenSnapshotEntry,
   DexRecord,
+  EggRecord,
   GameRepository,
   GuardDenInput,
   GuardDenResult,
+  HatchEggInput,
+  HatchEggResult,
   HatchResult,
   PickTribeResult,
   PrepareChallengeInput,
@@ -105,8 +109,17 @@ export class MemoryGameRepository implements GameRepository {
   readonly creatures: CreatureRecord[] = [];
   readonly dens = new Map<string, DenRecord>();
   readonly denGuards: DenGuardRecord[] = [];
-  readonly eggs: Array<{ ownerId: string; speciesId: string; domain: string; foundAt: number }> =
-    [];
+  readonly eggs: Array<{
+    id: string;
+    ownerId: string;
+    speciesId: string;
+    domain: string;
+    foundAt: number;
+    hatchAt: string;
+    genome?: unknown;
+    training?: { genes?: string; temperament?: string; xp?: number } | null;
+    hatchedAt: string | null;
+  }> = [];
   readonly battles: BattleRecord[] = [];
   /** Test hook: runs between prepare and apply (e.g. to make the den change). */
   beforeApply: (() => void) | null = null;
@@ -308,12 +321,12 @@ export class MemoryGameRepository implements GameRepository {
         if (Number(id) !== heart.id || hc.rewarded) continue;
         hc.rewarded = true;
         rewarded++;
-        this.eggs.push({
-          ownerId: player as string,
-          speciesId: input.rewardSpecies[heart.biome],
-          domain: `blight:heart:${heart.id}`,
-          foundAt: input.now,
-        });
+        this.addEgg(
+          player as string,
+          input.rewardSpecies[heart.biome],
+          `blight:heart:${heart.id}`,
+          input.now,
+        );
         const p = this.profiles.get(player as string);
         if (p) {
           p.energy = 12;
@@ -481,6 +494,82 @@ export class MemoryGameRepository implements GameRepository {
     return { outcome: "hatched", creature };
   }
 
+  /** Adds an egg the way the triggers would (0018): hatch_at = found_at + 24 h. */
+  private addEgg(
+    ownerId: string,
+    speciesId: string,
+    domain: string,
+    foundAt: number,
+    extra: {
+      hatchAt?: string;
+      genome?: unknown;
+      training?: { genes?: string; temperament?: string; xp?: number } | null;
+    } = {},
+  ): void {
+    this.eggs.push({
+      id: crypto.randomUUID(),
+      ownerId,
+      speciesId,
+      domain,
+      foundAt,
+      hatchAt: extra.hatchAt ?? new Date(foundAt + 24 * 3_600_000).toISOString(),
+      genome: extra.genome ?? null,
+      training: extra.training ?? null,
+      hatchedAt: null,
+    });
+  }
+
+  async listEggs(userId: string): Promise<EggRecord[]> {
+    return this.eggs
+      .filter((egg) => egg.ownerId === userId && egg.hatchedAt === null)
+      .sort((a, b) => a.foundAt - b.foundAt)
+      .map((egg) => ({
+        id: egg.id,
+        speciesId: egg.speciesId as CreatureSpeciesId,
+        hatchAt: egg.hatchAt,
+        bred: egg.genome != null || egg.training != null,
+      }));
+  }
+
+  async hatchEgg(input: HatchEggInput): Promise<HatchEggResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    const egg = this.eggs.find((e) => e.id === input.eggId && e.ownerId === input.userId);
+    if (!egg) {
+      return { outcome: "egg_not_found" };
+    }
+    if (egg.hatchedAt !== null) {
+      return { outcome: "already_hatched" };
+    }
+    if (Date.parse(egg.hatchAt) > input.now) {
+      return { outcome: "not_ready", hatchAt: egg.hatchAt };
+    }
+    if (this.creatures.filter((c) => c.ownerId === input.userId).length >= input.rosterCap) {
+      return { outcome: "roster_full" };
+    }
+    const created = this.timestamp();
+    const creature: CreatureRecord = {
+      id: crypto.randomUUID(),
+      ownerId: input.userId,
+      speciesId: egg.speciesId as CreatureSpeciesId,
+      stats: { vigor: 5, bite: 5, guard: 4, wits: 4 },
+      care: 0,
+      careDay: null,
+      status: "home",
+      koUntil: null,
+      createdAt: created,
+      ...(egg.genome != null ? { genome: egg.genome as CreatureGenome } : {}),
+      ...(egg.training?.genes ? { genes: egg.training.genes } : {}),
+      ...(egg.training?.temperament ? { temperament: egg.training.temperament } : {}),
+      xp: egg.training?.xp ?? 0,
+    };
+    this.creatures.push(creature);
+    egg.hatchedAt = created;
+    return { outcome: "hatched", creature };
+  }
+
   private creatureById(id: string): CreatureRecord | undefined {
     return this.creatures.find((creature) => creature.id === id);
   }
@@ -579,15 +668,13 @@ export class MemoryGameRepository implements GameRepository {
         (entry) => entry.ownerId === input.userId && entry.foundAt >= dayStart,
       ).length;
       if (foundToday < SCOUT_EGG.dailyCapPerPlayer) {
-        this.eggs.push({
-          ownerId: input.userId,
-          speciesId: input.eggSpeciesId,
+        this.addEgg(
+          input.userId,
+          input.eggSpeciesId,
           // Mirrors the 0016 eggs_strip_wild_key trigger: a wild egg keeps its biome only.
-          domain: input.domain.startsWith("wilds:")
-            ? `wilds:${input.domain.split(":")[1]}`
-            : input.domain,
-          foundAt: input.now,
-        });
+          input.domain.startsWith("wilds:") ? `wilds:${input.domain.split(":")[1]}` : input.domain,
+          input.now,
+        );
         egg = { speciesId: input.eggSpeciesId };
       }
     }
@@ -1055,12 +1142,12 @@ export class MemoryGameRepository implements GameRepository {
       profile.energyUpdatedAt = new Date(input.now).toISOString();
     }
     if (input.eggSpecies) {
-      this.eggs.push({
-        ownerId: input.userId,
-        speciesId: input.eggSpecies,
-        domain: `quest:${input.periodKind === "daily" ? "d" : "w"}${input.period}`,
-        foundAt: input.now,
-      });
+      this.addEgg(
+        input.userId,
+        input.eggSpecies,
+        `quest:${input.periodKind === "daily" ? "d" : "w"}${input.period}`,
+        input.now,
+      );
     }
     let bonus: { days: number; shells: number; eggSpecies: string | null } | null = null;
     if (input.periodKind === "daily" && input.period === input.day) {
@@ -1077,12 +1164,12 @@ export class MemoryGameRepository implements GameRepository {
         if (next.bonus) {
           profile.shells = (profile.shells ?? 0) + input.bonusShells;
           if (input.bonusEggSpecies) {
-            this.eggs.push({
-              ownerId: input.userId,
-              speciesId: input.bonusEggSpecies,
-              domain: `quest:streak:${input.day}`,
-              foundAt: input.now,
-            });
+            this.addEgg(
+              input.userId,
+              input.bonusEggSpecies,
+              `quest:streak:${input.day}`,
+              input.now,
+            );
           }
           bonus = {
             days: next.current,

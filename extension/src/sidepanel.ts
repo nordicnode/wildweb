@@ -48,6 +48,7 @@ import { cleanseMessage, siteBlightView } from "./blight";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "./creature-art";
 import { badgeFor, loadDenSnapshot } from "./dens";
+import { eggRows } from "./eggs";
 import {
   type AttemptOutcome,
   applyCatchToDex,
@@ -451,6 +452,14 @@ function hatchStarter(): void {
     state.me = applyHatch(state.me, creature);
     state.step = resolveStep(state.me);
     state.nudge = null;
+  });
+}
+
+function hatchEgg(eggId: string): void {
+  void withBusy(async () => {
+    const { creature } = await api.hatchEgg(eggId);
+    state.notice = `A ${creatureDisplayName(creature)} hatched!`;
+    await refreshMe();
   });
 }
 
@@ -967,6 +976,10 @@ function renderHome(section: HTMLElement): void {
   if (quests) {
     section.append(quests);
   }
+  const eggs = renderEggs();
+  if (eggs) {
+    section.append(eggs);
+  }
   for (const creature of homeCards(creatures, now)) {
     const availability = availabilityOf(creature, now);
     const isKo = !availability.available && availability.reason === "ko";
@@ -1224,6 +1237,29 @@ function renderQuests(): HTMLElement | null {
     }
     card.append(list);
   }
+  return card;
+}
+
+/** Unhatched eggs as plain text with a Hatch button once ready (ADR-0102). */
+function renderEggs(): HTMLElement | null {
+  const eggs = state.me?.eggs ?? [];
+  if (eggs.length === 0) {
+    return null;
+  }
+  const card = el("div", { className: "site-card", data: { eggs: "" } });
+  card.append(el("h2", { text: "Eggs" }));
+  const list = el("ul", { className: "rest-list", data: { eggList: "" } });
+  for (const row of eggRows(eggs, Date.now())) {
+    const item = el("li", { data: { egg: row.id } });
+    item.append(el("p", { text: row.text, data: { eggText: "" } }));
+    if (row.canHatch) {
+      item.append(
+        actionButton("Hatch", { action: "hatch-egg", eggId: row.id }, () => hatchEgg(row.id)),
+      );
+    }
+    list.append(item);
+  }
+  card.append(list);
   return card;
 }
 

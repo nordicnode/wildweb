@@ -103,6 +103,36 @@ describe("Worker API client", () => {
     expect(hatchCall[1].body).toBeUndefined();
   });
 
+  it("lists eggs from GET /me and hatches one via POST /eggs/hatch", async () => {
+    const egg = {
+      id: "egg-1",
+      speciesId: "bognewt",
+      hatchAt: "2027-01-04T12:00:00.000Z",
+      bred: false,
+    };
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith("/eggs/hatch")) {
+        return jsonResponse({ creature: { id: "creature-1", speciesId: "bognewt" } });
+      }
+      return jsonResponse({ ...ME, eggs: [egg] });
+    });
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    const me = await client.getMe();
+    expect(me.eggs).toEqual([egg]);
+
+    await expect(client.hatchEgg("egg-1")).resolves.toMatchObject({
+      creature: { id: "creature-1" },
+    });
+    const hatchCall = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(hatchCall[0]).toBe("https://api.wildweb.example/eggs/hatch");
+    expect(hatchCall[1].method).toBe("POST");
+    expect(JSON.parse(String(hatchCall[1].body))).toEqual({ eggId: "egg-1" });
+  });
+
   it("refreshes once on 401 and retries with the new token", async () => {
     let token = "old-token";
     const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {

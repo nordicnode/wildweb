@@ -190,7 +190,12 @@ describe("GET /me", () => {
     const { app, env } = setup();
     const before = await request(app, env, "/me");
     expect(before.status).toBe(200);
-    expect(await before.json()).toEqual({ userId: "user-1", profile: null, creatures: [] });
+    expect(await before.json()).toEqual({
+      userId: "user-1",
+      profile: null,
+      creatures: [],
+      eggs: [],
+    });
 
     await signup(app, env);
     await request(app, env, "/me/tribe", {

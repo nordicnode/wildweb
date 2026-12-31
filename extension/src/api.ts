@@ -64,10 +64,22 @@ export interface Nudge {
   counts: Record<TribeId, number>;
 }
 
+/** One unhatched egg from GET /me (ADR-0102). */
+export interface Egg {
+  id: string;
+  speciesId: CreatureSpeciesId;
+  /** ISO time the egg can hatch (found_at + 24 h). */
+  hatchAt: string;
+  /** True for a bred egg (genome or training stored on the egg, ADR-0103). */
+  bred: boolean;
+}
+
 export interface MeResponse {
   userId: string;
   profile: Profile | null;
   creatures: Creature[];
+  /** Unhatched eggs; absent from older servers. */
+  eggs?: Egg[];
 }
 
 export interface DenGuard {
@@ -279,6 +291,8 @@ export interface ApiClient {
   completeSignup(turnstileToken: string): Promise<{ profile: Profile }>;
   pickTribe(tribeId: TribeId): Promise<{ profile: Profile; nudge: Nudge }>;
   hatchStarter(): Promise<{ creature: Creature }>;
+  /** Hatch one ready egg (free, ADR-0102). */
+  hatchEgg(eggId: string): Promise<{ creature: Creature }>;
   /**
    * `site` is the registrable domain of the site the player is on (ADR-0043): sent
    * only when the player acts, verified and turned into a den key by the server,
@@ -395,6 +409,8 @@ export function createApiClient(options: {
         body: { tribeId },
       }),
     hatchStarter: () => request<{ creature: Creature }>("/me/hatch", { method: "POST" }),
+    hatchEgg: (eggId) =>
+      request<{ creature: Creature }>("/eggs/hatch", { method: "POST", body: { eggId } }),
     scout: (site) => request<ScoutResult>("/scout", { method: "POST", body: { site } }),
     guard: (site, creatureId) =>
       request<GuardResult>("/guard", { method: "POST", body: { site, creatureId } }),
