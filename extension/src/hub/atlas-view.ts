@@ -699,19 +699,81 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
 
   /** The dens drawn as lairs whose clearing reaches Close chunk (cx, cy), in a stable order. */
   function closeDens(cx: number, cy: number): DenFoot[] {
-    if (!source) return [];
     const t = CHUNK / ART_PX[2];
     const m = 4; // a lair's clearing reaches at most about this far (tiles)
     const rect = { x0: cx * t - m, y0: cy * t - m, x1: (cx + 1) * t + m, y1: (cy + 1) * t + m };
-    const out: DenFoot[] = [];
-    for (const d of source.getRegion(rect, 2).dens) {
+    return denLayout(rect)
+      .map((l) => ({
+        x: Math.round(l.x * 100) / 100,
+        y: Math.round(l.y * 100) / 100,
+        tier: l.tier,
+      }))
+      .sort((a, b) => a.y - b.y || a.x - b.x);
+  }
+
+  /** What every Close lair keeps clear of: hamlet lairs, wild creatures, landmarks (world-wide, once). */
+  let fixedSpots: {
+    hamlets: { x: number; y: number; tier: LairTier }[];
+    wild: { x: number; y: number }[];
+  } | null = null;
+  function blockedSpot(me: { x: number; y: number; tier: LairTier }): boolean {
+    if (!fixedSpots)
+      fixedSpots = {
+        hamlets: features.places.flatMap((p) => hamletLairs(p, features)),
+        wild: features.places.flatMap((p) => {
+          const w = wildlifeAt(p, features);
+          return w ? [{ x: w.x, y: w.y }] : [];
+        }),
+      };
+    const f = LAIR_FOOT[me.tier];
+    return (
+      nearLandmark(me.x, me.y, f.hw, f.up) ||
+      fixedSpots.hamlets.some(
+        (h) => Math.abs(h.x - me.x) < 6 && Math.abs(h.y - me.y) < 6 && lairsClash(h, me),
+      ) ||
+      fixedSpots.wild.some((w) => Math.abs(w.x - me.x) < 0.9 + f.hw && Math.abs(w.y - me.y) < 1.4)
+    );
+  }
+
+  /**
+   * The den lairs drawn up close (ADR-0049), the same whatever part of the map
+   * is on screen: each den stands on its dry spot unless a stronger den's lair
+   * (higher weight, then key) would overlap it, in which case it folds into
+   * that lair's "+n". The terrain clears ground under exactly these lairs.
+   */
+  function denLayout(rect: { x0: number; y0: number; x1: number; y1: number }): {
+    d: DenPoint;
+    x: number;
+    y: number;
+    tier: LairTier;
+    extra: number;
+  }[] {
+    if (!source) return [];
+    const m = 6;
+    const wide = { x0: rect.x0 - m, y0: rect.y0 - m, x1: rect.x1 + m, y1: rect.y1 + m };
+    const cands: { d: DenPoint; x: number; y: number; tier: LairTier; extra: number }[] = [];
+    for (const d of source.getRegion(wide, 2).dens) {
       if (d.landmark) continue;
       const tier = tierFor(d.weight, true);
       const at = lairSpot(features, d.x, d.y, tier);
       if (!at) continue;
-      out.push({ x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100, tier });
+      const me = { x: at.x, y: at.y, tier };
+      if (blockedSpot(me)) continue;
+      cands.push({ d, ...me, extra: 0 });
     }
-    return out.sort((a, b) => a.y - b.y || a.x - b.x);
+    const stronger = (a: (typeof cands)[number], b: (typeof cands)[number]) =>
+      a.d.weight > b.d.weight || (a.d.weight === b.d.weight && a.d.key < b.d.key);
+    const shown = cands.filter(
+      (c) => !cands.some((e) => e !== c && stronger(e, c) && lairsClash(e, c)),
+    );
+    for (const c of cands) {
+      if (shown.includes(c)) continue;
+      const host = shown.find((s) => lairsClash(s, c));
+      if (host) host.extra++;
+    }
+    return shown.filter(
+      (c) => c.x >= rect.x0 && c.x <= rect.x1 && c.y >= rect.y0 && c.y <= rect.y1,
+    );
   }
   function densSig(dens: readonly DenFoot[]): string {
     let h = 2166136261;
@@ -1095,47 +1157,11 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       }
       if (source) {
         // Individual dens, spaced so lairs never overlap; crowded ones fold into a badge.
-        const region = source.getRegion(rect, 2);
-        const hamlets = features.places
-          .flatMap((p) => hamletLairs(p, features))
-          .filter(
-            (h) => h.x > rect.x0 - 5 && h.x < rect.x1 + 5 && h.y > rect.y0 - 5 && h.y < rect.y1 + 5,
-          );
-        const hamletCount = hamlets.length;
-        const taken: { x: number; y: number }[] = [
-          ...hamlets,
-          ...features.places.flatMap((p) => {
-            const w = wildlifeAt(p, features);
-            return w ? [{ x: w.x, y: w.y }] : [];
-          }),
-          ...LANDMARKS.map((l) => ({ x: l.x + 0.5, y: l.y + 0.5 })),
-        ];
-        const placed: { m: Marker; extra: number; tier: LairTier }[] = [];
-        for (const d of region.dens) {
-          if (d.landmark) continue;
-          // Lairs keep their own footprints apart (ADR-0049); a landmark's grand
-          // lair and a wild creature keep a fixed box clear.
-          const tier = tierFor(d.weight, true);
-          // Off rivers and shores: the same spot the terrain cleared for it.
-          const at = lairSpot(features, d.x, d.y, tier);
-          if (!at) continue;
-          const me = { x: at.x, y: at.y, tier };
-          const near = placed.find((p) => lairsClash({ x: p.m.wx, y: p.m.wy, tier: p.tier }, me));
-          if (near) {
-            near.extra++;
-            continue;
-          }
-          const blocked = taken.some((t, i) =>
-            i < hamletCount
-              ? lairsClash(t as { x: number; y: number; tier: LairTier }, me)
-              : i >= taken.length - LANDMARKS.length
-                ? nearLandmark(me.x, me.y, LAIR_FOOT[tier].hw, LAIR_FOOT[tier].up)
-                : Math.abs(t.x - me.x) < 0.9 + LAIR_FOOT[tier].hw && Math.abs(t.y - me.y) < 1.4,
-          );
-          if (blocked) continue;
-          const m = denMarker({ ...d, x: me.x, y: me.y }, gen);
+        const placed: { m: Marker; extra: number }[] = [];
+        for (const l of denLayout(rect)) {
+          const m = denMarker({ ...l.d, x: l.x, y: l.y }, gen);
           add(m);
-          placed.push({ m, extra: 0, tier });
+          placed.push({ m, extra: l.extra });
         }
         for (const p of placed)
           if (p.extra > 0) {

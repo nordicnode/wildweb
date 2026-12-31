@@ -62,19 +62,24 @@ export function paintCloseFog(field: CloseFogField, cx: number, cy: number): Pix
   // Puffs: round lobes on a jittered grid; a lobe exists where its centre is
   // under the bank. Lower lobes stand in front of higher ones, like clusters
   // in a tree crown, so the bank reads as heaped cumulus.
-  const G = 1.0; // grid step in tiles
-  const R0 = 0.82;
+  // Two sizes: small puffs fringe the bank's edge, big heaped ones fill the
+  // deep fog, so the interior reads as a few large clouds, not fish scales.
   type Puff = { x: number; y: number; r: number };
+  const LAYERS = [
+    { g: 1.0, r: 0.82, seed: 301, keep: (d: number) => d >= 0.5 && d < 1.05 },
+    { g: 2.4, r: 1.75, seed: 401, keep: (d: number) => d >= 0.95 },
+  ] as const;
   const cells = new Map<number, Puff | null>();
-  const puffAt = (i: number, j: number): Puff | null => {
-    const key = i * 100003 + j;
+  const puffAt = (l: 0 | 1, i: number, j: number): Puff | null => {
+    const key = (i * 100003 + j) * 2 + l;
     let p = cells.get(key);
     if (p === undefined) {
-      const x = (i + 0.15 + hash2(i, j, 301) * 0.7) * G;
-      const y = (j + 0.15 + hash2(i, j, 302) * 0.7) * G;
+      const L = LAYERS[l];
+      const x = (i + 0.15 + hash2(i, j, L.seed) * 0.7) * L.g;
+      const y = (j + 0.15 + hash2(i, j, L.seed + 1) * 0.7) * L.g;
       const deep = bank(x, y);
-      const r = R0 * (0.75 + hash2(i, j, 303) * 0.65) * (deep > 0.8 ? 1.2 : 1);
-      p = deep >= 0.5 ? { x, y, r } : null;
+      const r = L.r * (0.75 + hash2(i, j, L.seed + 2) * 0.6);
+      p = L.keep(deep) ? { x, y, r } : null;
       cells.set(key, p);
     }
     return p;
@@ -89,19 +94,22 @@ export function paintCloseFog(field: CloseFogField, cx: number, cy: number): Pix
       if (bank(wx0 + (i / 6) * span, wy0 + (j / 6) * span) > 0.3) near = true;
   if (!near) return buf;
   const front = (wx: number, wy: number): { p: Puff; u: number; v: number; d: number } | null => {
-    const gi = Math.floor(wx / G);
-    const gj = Math.floor(wy / G);
     let best: { p: Puff; u: number; v: number; d: number } | null = null;
-    for (let j = gj - 2; j <= gj + 2; j++)
-      for (let i = gi - 2; i <= gi + 2; i++) {
-        const p = puffAt(i, j);
-        if (!p) continue;
-        const u = (wx - p.x) / p.r;
-        const v = ((wy - p.y) * 1.2) / p.r;
-        const d = u * u + v * v;
-        if (d > 1) continue;
-        if (!best || p.y > best.p.y) best = { p, u, v, d };
-      }
+    for (const l of [0, 1] as const) {
+      const g = LAYERS[l].g;
+      const gi = Math.floor(wx / g);
+      const gj = Math.floor(wy / g);
+      for (let j = gj - 2; j <= gj + 2; j++)
+        for (let i = gi - 2; i <= gi + 2; i++) {
+          const p = puffAt(l, i, j);
+          if (!p) continue;
+          const u = (wx - p.x) / p.r;
+          const v = ((wy - p.y) * 1.2) / p.r;
+          const d = u * u + v * v;
+          if (d > 1) continue;
+          if (!best || p.y > best.p.y) best = { p, u, v, d };
+        }
+    }
     return best;
   };
   // Neighbours up to 8 px away are read (crowns, bellies), so pad by 8.

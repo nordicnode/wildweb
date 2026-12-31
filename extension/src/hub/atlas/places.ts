@@ -307,24 +307,56 @@ export interface Wildlife {
   flip: boolean;
 }
 
-/** A wild creature near some places (about a third), on dry land in a clearing. */
+/** Creatures that live in the water: they swim in the shallows off a hamlet's shore. */
+const AQUATIC = new Set(["reef-puffer"]);
+
+/**
+ * A wild creature near some places (about a third): on dry land in a clearing,
+ * or, for a sea creature, in the shallow water just off the nearest shore.
+ */
 export function wildlifeAt(place: Place, world?: LairWorld): Wildlife | null {
   const r = mulberry(hashString(`wildlife:${place.id}`));
   if (r() > 0.38) return null;
   const a = r() * Math.PI * 2;
   const flip = r() < 0.5;
+  const kind = BIOME_WILDLIFE[place.biome];
+  if (AQUATIC.has(kind.species)) {
+    // Walk out from the hamlet in rings; the first sea point with land close
+    // by (shallows, so it reads as near the shore) holds the swimmer.
+    for (const reach of [3, 4, 5, 6, 7, 8, 9])
+      for (let k = 0; k < 12; k++) {
+        const t = a + (k * Math.PI * 2) / 12;
+        const x = place.x + Math.cos(t) * reach;
+        const y = place.y + Math.sin(t) * reach * 0.7;
+        if (sample(x, y, 1).land) continue;
+        // Wholly in water (the sprite is about a tile wide), land within two tiles.
+        if (sample(x - 0.6, y, 1).land || sample(x + 0.6, y, 1).land) continue;
+        if (sample(x, y - 0.8, 1).land || sample(x, y + 0.4, 1).land) continue;
+        const shore = [-2, 2].some((d) => sample(x + d, y, 1).land || sample(x, y + d, 1).land);
+        if (!shore) continue;
+        return { ...kind, x, y, flip };
+      }
+    return null;
+  }
   // Out past the hamlet's lairs (a creature never stands on one).
-  const lairs = hamletLairs(place, world);
+  // Every hamlet near by, not only its own: neighbours' lairs reach this far.
+  const lairs = (world ? world.places : [place])
+    .filter((p) => Math.abs(p.x - place.x) < 14 && Math.abs(p.y - place.y) < 10)
+    .flatMap((p) => hamletLairs(p, world));
   for (const reach of [1, 1.35, 1.7]) {
     const x = place.x + Math.cos(a) * 4.4 * reach;
     const y = place.y + Math.sin(a) * 2.6 * reach + 0.8;
     const onLair = lairs.some((l) => {
       const c = lairClearing(l);
-      return Math.abs(x - c.x) < c.rx && y > c.y - c.up && y < c.y + c.down;
+      return Math.abs(x - c.x) < c.rx + 0.9 && y > c.y - c.up - 0.4 && y < c.y + c.down + 1;
     });
     if (onLair || nearLandmark(x, y, 0.8, 1.4)) continue;
-    if (!sample(x, y, 1).land) return null;
-    return { ...BIOME_WILDLIFE[place.biome], x, y, flip };
+    // Dry under the whole sprite: no sea, shore or river beneath its feet.
+    const dry = [-0.6, 0, 0.6].every(
+      (dx) => sample(x + dx, y, 1).land && sample(x + dx, y - 0.8, 1).land,
+    );
+    if (!dry || (world && lairWet(world, x, y, 0))) continue;
+    return { ...kind, x, y, flip };
   }
   return null;
 }

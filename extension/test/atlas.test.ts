@@ -37,7 +37,7 @@ import {
   snapZoom,
 } from "../src/hub/atlas/lod";
 import { paintFog, paintRoads, paintTerrain } from "../src/hub/atlas/paint";
-import { hamletLairs, lairSpot, lairsClash, lairWet } from "../src/hub/atlas/places";
+import { hamletLairs, lairSpot, lairsClash, lairWet, wildlifeAt } from "../src/hub/atlas/places";
 import { resolveTypedSite, searchNames } from "../src/hub/atlas/search";
 import { sample } from "../src/hub/atlas/terrain";
 import { cardView, lastBattleView } from "../src/hub/den-card";
@@ -341,6 +341,37 @@ describe("Close view art (ADR-0049)", () => {
         expect(lairsClash(a, b), `${a.key} / ${b.key}`).toBe(false);
       }
     }
+  });
+
+  it("puts sea creatures in the water and land creatures on dry ground", () => {
+    let swimmers = 0;
+    let walkers = 0;
+    for (const p of features.places) {
+      const w = wildlifeAt(p, features);
+      if (!w) continue;
+      if (w.species === "reef-puffer") {
+        swimmers++;
+        for (const [dx, dy] of [
+          [0, 0],
+          [-0.6, 0],
+          [0.6, 0],
+          [0, -0.8],
+        ] as const)
+          expect(sample(w.x + dx, w.y + dy, 1).land, p.name).toBe(false);
+      } else {
+        walkers++;
+        for (const [dx, dy] of [
+          [0, 0],
+          [-0.6, 0],
+          [0.6, 0],
+          [0, -0.8],
+        ] as const)
+          expect(sample(w.x + dx, w.y + dy, 1).land, p.name).toBe(true);
+        expect(lairWet(features, w.x, w.y, 0), p.name).toBe(false);
+      }
+    }
+    expect(swimmers).toBeGreaterThan(0);
+    expect(walkers).toBeGreaterThan(0);
   });
 
   it("moves a den's lair off water onto dry ground, or leaves it out", () => {
