@@ -9,23 +9,27 @@
   src: url("/fonts/Silkscreen-Bold.ttf") format("truetype");
 }
 @font-face {
-  font-family: Pixelify;
-  src: url("/fonts/PixelifySans.ttf") format("truetype");
+  font-family: Jersey10;
+  src: url("/fonts/Jersey10-Regular.ttf") format("truetype");
 }
 
-/* Pixelify's liga feature turns "fi" and "fl" into glyphs that read as "A"
-   ("first" showed as "Arst"). The `font` shorthand used across this sheet
+/* Pixelify's liga feature turned "fi" and "fl" into glyphs that read as "A"
+   ("first" showed as "Arst"); kept off for every bundled font. The `font` shorthand used across this sheet
    resets font-variant-ligatures on every element, so this must be a
    universal !important rule rather than an inherited one on :root. */
 *,
 *::before,
 *::after {
   font-variant-ligatures: none !important;
+  /* Jersey 10 ships one weight; a faux bold smears its pixels (ADR-0064). */
+  font-synthesis-weight: none;
 }
 
 :root {
   color-scheme: dark;
-  font-family: Pixelify, system-ui, sans-serif;
+  font-family: Jersey10, system-ui, sans-serif;
+  /* Jersey 10 sets small; rem sizes below are sized for it (ADR-0064). */
+  font-size: 18px;
   --ink: #f4ecd8;
   --muted: #8d97b8;
   --panel: #141b31;
@@ -42,6 +46,11 @@
 html,
 body {
   margin: 0;
+  /* Chrome's extension default body font (DejaVu at 75%) beats :root. */
+  font:
+    16px / 1.3 Jersey10,
+    system-ui,
+    sans-serif;
   height: 100%;
   background: #0b1328;
   color: var(--ink);
@@ -174,7 +183,7 @@ body {
   outline: 0;
   color: var(--ink);
   font:
-    18px Pixelify,
+    21px Jersey10,
     sans-serif;
 }
 
@@ -258,7 +267,7 @@ body {
 
 .search-results .d {
   font:
-    13px Pixelify,
+    16px Jersey10,
     sans-serif;
   color: var(--muted);
 }
@@ -447,7 +456,7 @@ body {
 
 .map-legend .explored {
   font:
-    13px Pixelify,
+    16px Jersey10,
     sans-serif;
   color: #d8d0bc;
 }
@@ -493,7 +502,7 @@ body {
 .map-status,
 .map-hover {
   font:
-    13px Pixelify,
+    16px Jersey10,
     sans-serif;
   color: #c9c2ae;
 }
@@ -611,7 +620,7 @@ body {
 
 .den-card .site {
   font:
-    15px Pixelify,
+    18px Jersey10,
     sans-serif;
   color: #9cc3f0;
 }
@@ -641,7 +650,7 @@ body {
 
 .den-card .note {
   font:
-    14px Pixelify,
+    17px Jersey10,
     sans-serif;
   color: #d8d0bc;
 }
@@ -705,7 +714,7 @@ body {
   align-items: center;
   padding: 3px 0;
   font:
-    14px Pixelify,
+    17px Jersey10,
     sans-serif;
 }
 
@@ -875,4 +884,10 @@ body {
   letter-spacing: 0.1em;
   color: #ffd76a;
   cursor: help;
+}
+
+/* Jersey 10 (ADR-0064) is narrower than the old fallback font, so the roster's
+   stat rows take tighter em columns and stay inside the 140px cards. */
+.roster-card .stat-row {
+  grid-template-columns: 3.8em 1fr 1.7em 1.4em;
 }
