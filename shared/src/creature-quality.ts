@@ -4,6 +4,7 @@ import {
   crestOffHead,
   EXTRA_SLOT_INDEX,
   effectiveShape,
+  FEATURE_SLOT_INDEX,
   featureSlotOf,
   genomeToRecipe,
   headOnTop,
@@ -14,6 +15,7 @@ import {
   SHELL_BODIES,
   SHELL_HEAD_MAX_ON_TOP,
 } from "./creature-compose";
+import { familyCheck, limbStanceMatch } from "./creature-families";
 import { FEATURE_SLOTS, type FeatureSlot } from "./creature-features";
 import {
   type CreatureGenome,
@@ -25,6 +27,7 @@ import {
   type GenomeSlot,
   genomeMorph,
   harmonizePalette,
+  keepsOwnPart,
   paletteHarmony,
   repairGenome,
   type ShapeGene,
@@ -52,7 +55,14 @@ export type FaultKind =
   | "crescent" // an upright legless body without the tail drawn for it
   | "crest" // a foreign crest draped over the back instead of on the head
   | "neck" // a head joined to its body by a hair-thin neck
-  | "tail-low"; // a foreign tail hanging to the ground among the legs, read as a leg
+  | "tail-low" // a foreign tail hanging to the ground among the legs, read as a leg
+  | "seam" // a foreign head or tail split from the body by an empty slit (a dark bar)
+  | "family" // a part from an animal family the body does not take (ADR-0047)
+  | "split" // a code-drawn part that reads as a separate blob on the 48 px sprite
+  | "head-size" // a foreign head out of scale with the body it sits on
+  | "tail-size" // a foreign tail out of scale with the body
+  | "missing" // a stored genome without a part its body needs (a ray's tail)
+  | "small"; // drawn much smaller than its body's founder (a ray without its tail)
 
 /** A feature anchor's fault slot (ADR-0045), e.g. `feature:top`. */
 export type FeatureFaultSlot = `feature:${FeatureSlot}`;
@@ -123,7 +133,11 @@ export function qualityScore(genome: CreatureGenome, render: CreatureRender): Qu
 }
 
 /** Every reason the render is not a clean creature, empty when it passes. */
-export function creatureFaults(genome: CreatureGenome, render: CreatureRender): Fault[] {
+export function creatureFaults(
+  genome: CreatureGenome,
+  render: CreatureRender,
+  atlas?: RgbaImage,
+): Fault[] {
   const faults: Fault[] = [];
   render.specks.kept.forEach((_, i) => {
     faults.push({ kind: "island", slot: slotName(render.specks.keptSlots[i] ?? -1) });
@@ -225,6 +239,64 @@ export function creatureFaults(genome: CreatureGenome, render: CreatureRender): 
   if (bodyPart && tailPart && render.legged && tailPart.base !== bodyPart.base) {
     if (tailOnGround(render) >= TAIL_GROUND_MAX) faults.push({ kind: "tail-low", slot: "tail" });
   }
+  // One animal (ADR-0047): parts from a family the body does not take. New
+  // genomes never carry them; stored ones are repaired here before drawing.
+  const family = familyFault(genome);
+  if (family) faults.push({ kind: "family", slot: family });
+  for (const slot of ["tail", "crest", "wings"] as const) {
+    if (genome[slot] === null && slotRequired(genome.body, slot))
+      faults.push({ kind: "missing", slot });
+  }
+  // A foreign head or tail cut off from the body by a slit (ADR-0047).
+  const shape = effectiveShape(genomeMorph(genome));
+  for (const slot of ["head", "tail"] as const) {
+    const part = render.layout.parts.find((p) => p.slot === slot);
+    const moved = slot === "head" ? shape.neck !== 0 : shape.tail !== 0;
+    if (!bodyPart || !part || (part.base === bodyPart.base && !moved)) continue;
+    if (seamRun(render, PART_SLOTS.indexOf(slot)) >= SEAM_MIN_ROWS) {
+      faults.push({ kind: "seam", slot });
+    }
+  }
+  // Foreign heads and tails in scale with the body (ADR-0047), against what the
+  // body's founder shows when the atlas is at hand: a dragonfly's head is
+  // bigger than its thorax, a ram's is a tenth of its fleece.
+  const shares = slotShares(render);
+  const founder = atlas ? founderStats(genome, atlas) : null;
+  if (bodyPart && founder) {
+    const body = Math.max(1, shares.body ?? 0);
+    if (headPart && headPart.base !== bodyPart.base) {
+      const r = (shares.head ?? 0) / body;
+      const own = founder.head;
+      if (
+        r > Math.max(SIZE_LIMITS.headMax, own * SIZE_LIMITS.overFounder) ||
+        r < SIZE_LIMITS.headMin
+      ) {
+        faults.push({ kind: "head-size", slot: "head" });
+      }
+    }
+    const tail = render.layout.parts.find((p) => p.slot === "tail");
+    if (tail && tail.base !== bodyPart.base) {
+      const r = (shares.tail ?? 0) / body;
+      const own = founder.tail;
+      if (r > Math.max(SIZE_LIMITS.tailMax, own * SIZE_LIMITS.overFounder)) {
+        faults.push({ kind: "tail-size", slot: "tail" });
+      }
+    }
+  }
+  // Much smaller than the body's founder at the same size (ADR-0047): a
+  // lagoon ray that lost the long tail its tiny body relies on reads as a speck.
+  if (founder && opaque(render) < SMALL_SHARE * founder.pixels) {
+    const body = getBase(genome.body);
+    const slot =
+      body.parts.tail && genome.tail !== genome.body
+        ? "tail"
+        : body.parts.wings && genome.wings !== genome.body
+          ? "wings"
+          : null;
+    faults.push({ kind: "small", slot });
+  }
+  const split = splitSlot(render);
+  if (split !== null) faults.push({ kind: "split", slot: slotName(split) });
   if (render.overlap > QUALITY_THRESHOLDS.overlap) {
     faults.push({ kind: "overlap", slot: render.overlapSlot });
   }
@@ -233,6 +305,234 @@ export function creatureFaults(genome: CreatureGenome, render: CreatureRender): 
     faults.push({ kind: "shape", slot: null });
   }
   return faults;
+}
+
+// --- one animal (ADR-0047) -------------------------------------------------------------
+
+/** The first slot whose part comes from a family the body (or, for a crest, the head) does not take. */
+export function familyFault(genome: CreatureGenome): GenomeSlot | null {
+  for (const slot of ["head", "frontLimbs", "backLimbs", "tail", "wings", "crest"] as const) {
+    const id = genome[slot];
+    if (id === null) continue;
+    if (id !== genome.body && keepsOwnPart(genome.body, slot)) {
+      const own = getBase(genome.body).parts[slot];
+      const theirs = getBase(id).parts[slot];
+      if (slot !== "wings" || !keepsOwnPart(id, slot) || own?.kind !== theirs?.kind) return slot;
+    }
+    const parent = slot === "crest" ? genome.head : genome.body;
+    const kind = getBase(id).parts[slot]?.kind;
+    const chimera = genome.mutations.includes(`chimera-${slot}`);
+    const headKind = slot === "crest" ? getBase(parent).parts.head.kind : undefined;
+    const type = getBase(genome.body).type;
+    if (!familyCheck(parent, slot, id, kind, chimera, headKind, type).ok) return slot;
+  }
+  if (
+    genome.frontLimbs &&
+    genome.backLimbs &&
+    genome.frontLimbs !== genome.backLimbs &&
+    !limbStanceMatch(genome.frontLimbs, genome.backLimbs)
+  ) {
+    return genome.backLimbs === genome.body ? "frontLimbs" : "backLimbs";
+  }
+  return null;
+}
+
+/** Consecutive rows (or columns) of slit between a part and the body that count as a seam. */
+export const SEAM_MIN_ROWS = 4;
+
+/**
+ * The longest run of rows (scanning across) or columns (scanning down) in which
+ * a fill pixel of `slot` and a body fill pixel face each other across a narrow
+ * slit (2 to 4 non-fill pixels with at least one empty, or 3 to 4 outline
+ * pixels): the part's own outline, a gap or a sliver, then the body's outline,
+ * read as a dark bar down the joint or a shelf under a lifted head.
+ */
+export function seamRun(render: CreatureRender, slot: number): number {
+  const { codes, slots } = render;
+  const body = PART_SLOTS.indexOf("body");
+  const fill = (i: number) => (codes[i] as number) > 0;
+  let best = 0;
+  for (const across of [true, false]) {
+    let run = 0;
+    for (let line = 0; line < 48; line++) {
+      let hit = false;
+      for (let k = 0; k < 48 && !hit; k++) {
+        const i = across ? line * 48 + k : k * 48 + line;
+        const step = across ? 1 : 48;
+        if (!fill(i)) continue;
+        const s = slots[i] as number;
+        if (s !== slot && s !== body) continue;
+        let m = k + 1;
+        let empty = false;
+        while (m < 48 && !fill(i + (m - k) * step)) {
+          if ((codes[i + (m - k) * step] as number) < 0) empty = true;
+          m++;
+        }
+        const gap = m - k - 1;
+        // A slit with a gap in it, or a band of three or four outline pixels.
+        if (m >= 48 || gap < 2 || gap > 4 || (!empty && gap < 3)) continue;
+        const t = slots[i + (m - k) * step] as number;
+        if ((s === slot && t === body) || (s === body && t === slot)) hit = true;
+      }
+      run = hit ? run + 1 : 0;
+      best = Math.max(best, run);
+    }
+  }
+  return best;
+}
+
+/**
+ * How big a foreign head and tail may be against the body, in drawn pixels on
+ * the 48 px sprite: at most headMax (tailMax), or overFounder times what the
+ * body's own founder shows when that is more (a dragonfly's head outweighs its
+ * thorax), and at least headMin. Founders span head/body 0.06-1.42.
+ */
+export const SIZE_LIMITS = { headMin: 0.12, headMax: 0.9, tailMax: 1, overFounder: 1.3 } as const;
+
+/** Opaque pixels per part slot on the 48 px sprite. */
+function slotShares(render: CreatureRender): Partial<Record<PartSlot, number>> {
+  const out: Partial<Record<PartSlot, number>> = {};
+  for (let i = 0; i < 48 * 48; i++) {
+    const s = PART_SLOTS[render.slots[i] as number];
+    if (s && (render.codes[i] as number) >= 0) out[s] = (out[s] ?? 0) + 1;
+  }
+  return out;
+}
+
+/** Code-drawn part pixels a separate blob may hold before it is a `split` fault. */
+export const SPLIT_MAX_PIXELS = 3;
+
+/**
+ * Visual islands on the 48 px sprite (ADR-0047). The eye reads a creature as
+ * its solid areas: 2x2 blocks of fill joined edge to edge. Areas that meet
+ * across one or two outline pixels along at least three pixels are one area
+ * (a part drawn over the body with its own outline, like a side fin). A
+ * code-drawn part (an appendage or feature) with more than SPLIT_MAX_PIXELS
+ * fill pixels outside the largest area hangs off the creature as a blob on a
+ * thread (a tail club on a one-pixel stalk). Returns that part's slot index.
+ * Cut base parts are not judged: their own drawn contours and thin curls
+ * already read correctly on the founders.
+ */
+export function splitSlot(render: CreatureRender): number | null {
+  const N = 48;
+  const { codes, slots } = render;
+  const fill = (i: number) => (codes[i] as number) > 0;
+  const solid = new Uint8Array(N * N);
+  for (let y = 0; y < N - 1; y++) {
+    for (let x = 0; x < N - 1; x++) {
+      const i = y * N + x;
+      if (fill(i) && fill(i + 1) && fill(i + N) && fill(i + N + 1)) solid[i] = 1;
+    }
+  }
+  const comp = new Int32Array(N * N).fill(-1);
+  let count = 0;
+  for (let i = 0; i < N * N; i++) {
+    if (!solid[i] || (comp[i] as number) >= 0) continue;
+    const stack = [i];
+    comp[i] = count;
+    while (stack.length > 0) {
+      const j = stack.pop() as number;
+      for (const k of [j - 1, j + 1, j - N, j + N]) {
+        if (k < 0 || k >= N * N || Math.abs((k % N) - (j % N)) > 1) continue;
+        if (solid[k] && (comp[k] as number) < 0) {
+          comp[k] = count;
+          stack.push(k);
+        }
+      }
+    }
+    count++;
+  }
+  if (count < 2) return null;
+  const pc = new Int32Array(N * N).fill(-1);
+  for (let i = 0; i < N * N; i++) {
+    if (!solid[i]) continue;
+    for (const p of [i, i + 1, i + N, i + N + 1])
+      if ((pc[p] as number) < 0) pc[p] = comp[i] as number;
+  }
+  const parent = Array.from({ length: count }, (_, i) => i);
+  const find = (a: number): number => {
+    while (parent[a] !== a) a = parent[a] as number;
+    return a;
+  };
+  const contacts = new Map<number, number>();
+  for (let i = 0; i < N * N; i++) {
+    if (codes[i] !== 0) continue;
+    const x = i % N;
+    const pairs: Array<[number, number]> = [];
+    if (x > 0 && x < N - 1) pairs.push([i - 1, i + 1]);
+    if (x > 0 && x < N - 2 && codes[i + 1] === 0) pairs.push([i - 1, i + 2]);
+    pairs.push([i - N, i + N]);
+    if (codes[i + N] === 0) pairs.push([i - N, i + 2 * N]);
+    for (const [a, b] of pairs) {
+      if (a < 0 || b >= N * N) continue;
+      const ca = pc[a] as number;
+      const cb = pc[b] as number;
+      if (ca < 0 || cb < 0 || ca === cb) continue;
+      const key = Math.min(ca, cb) * count + Math.max(ca, cb);
+      contacts.set(key, (contacts.get(key) ?? 0) + 1);
+    }
+  }
+  for (const [key, n] of contacts) {
+    if (n >= 3) parent[find(Math.floor(key / count))] = find(key % count);
+  }
+  const size = new Map<number, number>();
+  for (let i = 0; i < N * N; i++) {
+    const c = pc[i] as number;
+    if (c >= 0) size.set(find(c), (size.get(find(c)) ?? 0) + 1);
+  }
+  let main = -1;
+  for (const [root, n] of size) if (main < 0 || n > (size.get(main) as number)) main = root;
+  const drawn = new Set([EXTRA_SLOT_INDEX, ...Object.values(FEATURE_SLOT_INDEX)]);
+  const stray = new Map<number, number>();
+  for (let i = 0; i < N * N; i++) {
+    const s = slots[i] as number;
+    if (!drawn.has(s) || !fill(i)) continue;
+    const c = pc[i] as number;
+    if (c < 0 || find(c) === main) continue;
+    stray.set(s, (stray.get(s) ?? 0) + 1);
+  }
+  for (const [s, n] of stray) if (n > SPLIT_MAX_PIXELS) return s;
+  return null;
+}
+
+/** A creature may be drawn with no fewer than this share of its body's founder's pixels. */
+export const SMALL_SHARE = 0.65;
+
+function opaque(render: CreatureRender): number {
+  let n = 0;
+  for (let i = 0; i < 48 * 48; i++) if ((render.codes[i] as number) >= 0) n++;
+  return n;
+}
+
+/** Variants that change how big a creature is drawn. */
+const SIZE_VARIANTS: ReadonlySet<string> = new Set(["tiny", "giant", "titanborn"]);
+const founderCache = new WeakMap<RgbaImage, Map<string, FounderStats>>();
+
+type FounderStats = { pixels: number; head: number; tail: number };
+
+/** The body's founder at this genome's size (and size variants): its pixels and head/tail share. */
+function founderStats(genome: CreatureGenome, atlas: RgbaImage): FounderStats {
+  const variants = (genome.variants ?? []).filter((v) => SIZE_VARIANTS.has(v));
+  const key = `${genome.body}|${genome.size}|${variants.join(",")}`;
+  const cache = founderCache.get(atlas) ?? new Map<string, FounderStats>();
+  founderCache.set(atlas, cache);
+  const hit = cache.get(key);
+  if (hit !== undefined) return hit;
+  const founder: CreatureGenome = {
+    ...founderGenome(genome.body),
+    size: genome.size,
+    ...(variants.length > 0 ? { variants } : {}),
+  };
+  const render = renderCreature(genomeToRecipe(founder), atlas);
+  const shares = slotShares(render);
+  const body = Math.max(1, shares.body ?? 0);
+  const stats = {
+    pixels: opaque(render),
+    head: (shares.head ?? 0) / body,
+    tail: (shares.tail ?? 0) / body,
+  };
+  cache.set(key, stats);
+  return stats;
 }
 
 /** Rows above the ground line a foreign tail may not reach into, and how many of its pixels may. */
@@ -304,7 +604,7 @@ export function resolveGenome(input: CreatureGenome, atlas: RgbaImage): Resolved
   const tried = new Map<GenomeSlot, Set<string | null>>();
   for (let attempt = 0; attempt <= MAX_REPAIRS; attempt++) {
     const render = renderCreature(genomeToRecipe(genome), atlas);
-    const faults = creatureFaults(genome, render);
+    const faults = creatureFaults(genome, render, atlas);
     if (faults.length === 0) return { genome, render, repairs };
     if (attempt === MAX_REPAIRS) break;
     genome = structuredCloneGenome(genome);
@@ -326,7 +626,15 @@ export function resolveGenome(input: CreatureGenome, atlas: RgbaImage): Resolved
     ...(input.carriers ? { carriers: [...input.carriers] } : {}),
   };
   repairs.push("founder parts");
-  return { genome: fallback, render: renderCreature(genomeToRecipe(fallback), atlas), repairs };
+  let render = renderCreature(genomeToRecipe(fallback), atlas);
+  // At the smallest sizes (Tiny at size 0) a founder's thinnest feet can scale
+  // away: draw it a size up until it stands (ADR-0047).
+  while (fallback.size < 3 && creatureFaults(fallback, render, atlas).length > 0) {
+    fallback.size = (fallback.size + 1) as CreatureGenome["size"];
+    repairs.push(`size -> ${fallback.size}`);
+    render = renderCreature(genomeToRecipe(fallback), atlas);
+  }
+  return { genome: fallback, render, repairs };
 }
 
 function structuredCloneGenome(g: CreatureGenome): CreatureGenome {
@@ -426,7 +734,20 @@ function repairFault(
   const other = (["head", "crest", "wings", "tail", "frontLimbs", "backLimbs"] as const).find(
     (s) => s !== fault.slot && genome[s] !== null && genome[s] !== genome.body,
   );
-  return other ? swapPart(genome, other, tried) : swapped;
+  if (other) return swapPart(genome, other, tried);
+  // Nothing to swap: the body's own build is the last thing to try before founder parts.
+  if (
+    genome.morph &&
+    (genome.morph.posture !== "standard" || Object.values(genome.morph.shape).some((v) => v !== 0))
+  ) {
+    genome.morph = {
+      ...genome.morph,
+      posture: "standard",
+      shape: { neck: 0, tail: 0, legs: 0, girth: 0, crest: 0 },
+    };
+    return "reset shape";
+  }
+  return swapped;
 }
 
 function swapPart(

@@ -189,10 +189,12 @@ the table above is the fallback for a body that lacks a slot.
   `build-creature-parts.ts`, and after any composer or gate change.
 - **Quality gate.** `resolveGenome` (`shared/src/creature-quality.ts`) repairs any
   genome that renders with a fault (island, detached, feet, overlap, margin, shape,
-  head, shell-head, crescent, crest, neck, tail-low) before it is shown.
+  head, shell-head, crescent, crest, neck, tail-low, and since ADR-0047 seam,
+  family, split, head-size, tail-size, small, missing) before it is shown.
 - **QA.** `node --import ./scripts/art/ts-hooks.mjs scripts/art/qa-creatures.ts [10000] [2000]`
   must report 0 faults after the gate and 0 creatures off the ground line; watch the
-  repair rate (about 2%), founder fallbacks and near-duplicates. Needs ImageMagick 7.
+  repair rate (about 7% since ADR-0047), founder fallbacks and near-duplicates
+  (about 1.9% of 2,000). Needs ImageMagick 7.
 - **Previews.** `preview-creatures.ts` also writes `procedural-variants.png` (a plain
   reference row, then each of the 20 variants, labelled) and `procedural-debug.png`
   (part boxes, anchors and ground line for 16 creatures). Look at the preview,
@@ -237,9 +239,37 @@ What the composer does so a creature reads clearly at 48 px:
   parent takes an outline part (tail, wings, crest, then legs) from the other
   parent where one fits, wears the other's main colour and pattern, and if no
   part fits, the other's build (morph).
-- **Seahorses** (upright bodies): the neck gene sets the snout length; a dorsal
-  fin or back spines grow from the back (the left edge), and they grow an
-  appendage more often (80%, as do bare creatures with neither crest nor tail).
+- **Seahorses** (upright bodies): the neck gene sets the snout length. Their
+  back fin and spines (ADR-0042) broke into crumbs at 48 px and no longer
+  grow (ADR-0047).
+
+### One animal per creature (ADR-0047)
+
+Every creature must read as one plausible animal. The rules live in
+`shared/src/creature-families.ts` and hold wherever a part is chosen (wild
+spawns, breeding, repair, mutations, the Chimera):
+
+- **Families**: fur, scale, bird, insect, fish, stone. Heads, legs and tails
+  come from the body's family; wings and crests from families that suit it.
+- **Stances**: paw, hoof, bat, sprawl, pillar, drake, flipper, talon,
+  arthropod, crab, fin, stone. Heads, both pairs of legs and tails share the
+  body's stance (a horse takes a goat's head, never a cat's). Ears go on
+  paws' heads, horns and antlers on hooves'.
+- **Size**: a foreign crest at most 1.1x its head's pixels; a foreign tail or
+  wings within 2.5x of the body's own; on the sprite, a foreign head at most
+  0.9 of the body (or 1.3x the founder's share), a foreign tail at most 1.0
+  (or 1.3x); a creature at least 0.65 of its founder's pixels.
+- **Shape-carrying parts** stay: a ray's or dragonfly's tail, a moth's, bat's
+  or drake's wings (wings may trade for another animal's of the same kind).
+- **Gate checks on the 48 px sprite**: `seam` (an empty slit or a 3-4 px
+  outline band between a head or tail and the body, four lines or more),
+  `split` (a code-drawn part outside the creature's solid 2x2-block area;
+  areas joined across 1-2 outline pixels for 3+ pixels count as one), plus
+  `family`, `head-size`, `tail-size`, `small` and `missing`. A plain double
+  outline between a foreign or stretched head/tail and the body is merged to
+  one line.
+- **Review**: `procedural-300.png` (300 wild creatures). Look at every one:
+  no gaps, splits, stray bits or legs from another kind of animal.
 
 ### Features and variant marks (ADR-0045)
 

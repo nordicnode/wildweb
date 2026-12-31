@@ -1,4 +1,5 @@
 import fitJson from "../../data/creature-fit.json";
+import { familyCheck, limbStanceMatch } from "./creature-families";
 import {
   type CreatureFeatures,
   EARED_HEADS,
@@ -29,6 +30,7 @@ import {
 import { CREATURE_BASES, CREATURE_PARTS, type CreatureBase, getBase } from "./creature-parts";
 import {
   COMPATIBILITY,
+  CREST_AREA_RATIO,
   CREST_BY_HEAD,
   CREST_WIDTH_RATIO,
   type CrestKind,
@@ -37,6 +39,7 @@ import {
   type HeadKind,
   LIMB_HEIGHT_RATIO,
   LIMB_PAIR_RATIO,
+  PART_AREA_RATIO,
   type PartKind,
   type PartSlot,
   SEAM_FIT_RATIO,
@@ -290,7 +293,35 @@ export function slotRequired(bodyId: string, slot: GenomeSlot): boolean {
   // A seahorse needs its own tail curl and its own mane: without the mane
   // joining head to body it reads as a bare crescent (ADR-0039).
   if ((slot === "tail" || slot === "crest") && uprightBody(body)) return true;
+  // A small body that is mostly its tail (a lagoon ray, a dragonfly) shrinks
+  // to a speck without it, and a moth or a bat is mostly wings (ADR-0047).
+  if (slot === "tail" && tailCarriesShape(body)) return true;
+  if (slot === "wings" && wingsCarryShape(body)) return true;
   return (slot === "frontLimbs" || slot === "backLimbs") && hasOwn(body, slot);
+}
+
+/** Bodies under this many pixels whose own tail is at least half their size need a tail. */
+export const TAIL_SHAPE_BODY_PX = 200;
+
+function tailCarriesShape(body: CreatureBase): boolean {
+  const tail = body.parts.tail;
+  return (
+    tail !== undefined &&
+    body.parts.body.px < TAIL_SHAPE_BODY_PX &&
+    tail.px >= body.parts.body.px * 0.5
+  );
+}
+
+/** The body's own tail or wings carry its shape, so it never takes another's (ADR-0047). */
+export function keepsOwnPart(bodyId: string, slot: GenomeSlot): boolean {
+  const body = getBase(bodyId);
+  return (slot === "tail" && tailCarriesShape(body)) || (slot === "wings" && wingsCarryShape(body));
+}
+
+/** Wings at least as big as the body they grow from are what the animal is (a moth, a bat). */
+function wingsCarryShape(body: CreatureBase): boolean {
+  const wings = body.parts.wings;
+  return wings !== undefined && wings.px >= body.parts.body.px;
 }
 
 function hasOwn(body: CreatureBase, slot: PartSlot): boolean {
@@ -342,6 +373,16 @@ export function checkSlot(
   if (slot === "tail" && partBaseId !== bodyId && uprightBody(body)) {
     return { ok: false, reason: `${bodyId} stands on its own tail` };
   }
+  // Parts that carry the animal's shape stay its own (ADR-0047): a lagoon ray
+  // or a dragonfly without its long tail, a moth, bat or drake without its
+  // wings, shrinks or turns into another animal stacked on the first.
+  if (keepsOwnPart(bodyId, slot) && partBaseId !== bodyId) {
+    // Shape-carrying wings may trade for another animal's of the same kind
+    // (a moth's for a dragonfly's), never for a lesser part.
+    const swap =
+      slot === "wings" && keepsOwnPart(partBaseId, "wings") && body.parts.wings?.kind === part.kind;
+    if (!swap) return { ok: false, reason: `${bodyId} keeps its own ${slot}` };
+  }
   if ((slot === "frontLimbs" || slot === "backLimbs") && !hasOwn(body, slot)) {
     return { ok: false, reason: `${bodyId} has no ${slot} socket` };
   }
@@ -353,6 +394,10 @@ export function checkSlot(
   if (!chimera && !kindAllowed(body, slot, part.kind)) {
     return { ok: false, reason: `${body.type} body does not take ${part.kind} ${slot}` };
   }
+  // One animal (ADR-0047): heads and legs from the body's family and stance,
+  // tails and wings from families that suit it.
+  const family = familyCheck(bodyId, slot, partBaseId, part.kind, chimera, undefined, body.type);
+  if (!family.ok) return family;
   const own = body.parts[slot];
   if (own?.seam && part.seam && !withinRatio(own.seam, part.seam, SEAM_FIT_RATIO)) {
     return { ok: false, reason: `${slot} seam does not fit` };
@@ -371,6 +416,16 @@ export function checkSlot(
     if (bodyHead.seamDir && part.seamDir && bodyHead.seamDir !== part.seamDir) {
       return { ok: false, reason: "head joins the neck the other way" };
     }
+  }
+  // A foreign tail or wings in scale with the ones the body was drawn with
+  // (ADR-0047): a lagoon ray that swaps its long tail and wide fins for a
+  // puffer's stubs shrinks to a speck, a long tail on a small body drags.
+  if (
+    (slot === "tail" || slot === "wings") &&
+    own &&
+    !withinRatio(own.px, part.px, PART_AREA_RATIO)
+  ) {
+    return { ok: false, reason: `${slot} is out of scale with the body` };
   }
   if ((slot === "frontLimbs" || slot === "backLimbs") && own) {
     if (!withinRatio(own.h, part.h, LIMB_HEIGHT_RATIO)) {
@@ -429,6 +484,8 @@ export function checkCrest(headId: string, crestBaseId: string, chimera = false)
       return { ok: false, reason: `${crestBaseId}'s horn is a thin stalk off a bug's head` };
     }
   }
+  const family = familyCheck(headId, "crest", crestBaseId, crest.kind, chimera, head.kind);
+  if (!family.ok) return family;
   const headKind = (head.kind ?? "beast") as HeadKind;
   if (!chimera && !CREST_BY_HEAD[headKind].includes(crest.kind as CrestKind)) {
     return { ok: false, reason: `${headKind} head does not wear ${crest.kind}` };
@@ -437,6 +494,11 @@ export function checkCrest(headId: string, crestBaseId: string, chimera = false)
   const limit = ownCrest ? ownCrest.w * CREST_WIDTH_RATIO : head.w * 0.9;
   if (crest.w > Math.max(limit, 6)) {
     return { ok: false, reason: "crest is too wide for the head" };
+  }
+  // A foreign crest may not outweigh the head it sits on (ADR-0047): a ram's
+  // curled horns on a stag's small head read as a box.
+  if (headId !== crestBaseId && crest.px > head.px * CREST_AREA_RATIO) {
+    return { ok: false, reason: "crest is too heavy for the head" };
   }
   return { ok: true };
 }
@@ -450,6 +512,9 @@ export function checkLimbPair(front: string | null, back: string | null): SlotCh
   const b = CREATURE_BASES.get(back)?.parts.backLimbs;
   if (f && b && !withinRatio(f.h, b.h, LIMB_PAIR_RATIO)) {
     return { ok: false, reason: "front and back legs differ too much in height" };
+  }
+  if (f && b && !limbStanceMatch(front, back)) {
+    return { ok: false, reason: "front and back legs come from different kinds of animal" };
   }
   return { ok: true };
 }
@@ -739,6 +804,8 @@ export type RandomGenomeOptions = {
   context?: CaptureContext;
 };
 
+/** Chance a wild creature with fewer than two foreign parts wears a base's natural colours (others 0.3). */
+export const NATURAL_PALETTE_FEW_PARTS = 0.08;
 /** Chance a wild creature is a purebred: every part from its body's base. */
 export const PUREBRED_RATE = 0.04;
 /** Wild non-purebreds take at least this many slots from other bases (when the body allows). */
@@ -777,6 +844,9 @@ function addForeignParts(genome: CreatureGenome, rng: Rng, target: number, biome
     if (genome[slot] !== null && genome[slot] !== genome.body) continue;
     const options = slotOptions(genome, slot).filter((id) => id !== genome.body);
     if (options.length === 0) continue;
+    // A slot with one or two foreign options would make every creature of this
+    // body the same hybrid; some keep their own part instead (ADR-0047).
+    if (options.length <= 2 && rng.nextFloat() < 0.6 / options.length) continue;
     const local = options.filter((id) => getBase(id).biome === biome);
     genome[slot] = pick(rng, local.length > 0 && rng.nextFloat() < 0.5 ? local : options);
     repairGenome(genome);
@@ -1101,7 +1171,11 @@ export function randomGenome(
     PATTERNS.map((p) => [p, p === "none" ? 3 : 1] as const),
   );
   genome.size = pick(rng, SIZES);
-  if (rng.nextFloat() < 0.3) {
+  // Natural or local colours make every few-part creature of a body a twin of
+  // the next, so where the parts vary little the coat varies more (ADR-0047).
+  const fewParts = foreignSlots(genome) < 2;
+  const naturalChance = fewParts ? NATURAL_PALETTE_FEW_PARTS : 0.3;
+  if (rng.nextFloat() < naturalChance) {
     const donor = pick(
       rng,
       [genome.body, genome.head, genome.tail].filter((id): id is string => id !== null),
@@ -1111,15 +1185,16 @@ export function randomGenome(
   } else {
     const local = BIOME_SWATCHES.filter((s) => s.biome === biome);
     genome.palette = [
-      pick(rng, rng.nextFloat() < 0.7 ? local : BIOME_SWATCHES).id,
+      pick(rng, rng.nextFloat() < (fewParts ? 0.3 : 0.7) ? local : BIOME_SWATCHES).id,
       pick(rng, rng.nextFloat() < 0.5 ? local : BIOME_SWATCHES).id,
       pick(rng, rng.nextFloat() < 0.5 ? ACCENT_SWATCHES : BIOME_SWATCHES).id,
     ];
   }
   genome.morph = randomMorph(rng, genome);
-  // Features (ADR-0045) replace the legacy appendages on wild creatures, except
-  // the back fin and spines of upright bodies, drawn along their back edge.
-  if (genome.morph.extra && !uprightBody(getBase(genome.body))) {
+  // Features (ADR-0045) replace the legacy appendages on wild creatures. The
+  // upright bodies' back fin and spines went too (ADR-0047): at 48 px they
+  // break into crumbs along the seahorse's back (the gate's split check).
+  if (genome.morph.extra) {
     genome.morph = { ...genome.morph, extra: null, extraSize: 0 };
   }
   if (rng.nextFloat() < (options.mutationRate ?? MUTATION_RATE)) {

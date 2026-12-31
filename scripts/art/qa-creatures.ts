@@ -29,13 +29,13 @@ let offGround = 0;
 const repairedFaults = new Map<string, number>();
 for (let i = 0; i < N; i++) {
   const genome = randomGenome(`qa:${i}`);
-  const first = creatureFaults(genome, renderCreature(genomeToRecipe(genome), atlas));
+  const first = creatureFaults(genome, renderCreature(genomeToRecipe(genome), atlas), atlas);
   for (const f of first) {
     const key = `${f.kind}:${f.slot ?? "-"}`;
     repairedFaults.set(key, (repairedFaults.get(key) ?? 0) + 1);
   }
   const r = resolveGenome(genome, atlas);
-  if (creatureFaults(r.genome, r.render).length > 0) faulty++;
+  if (creatureFaults(r.genome, r.render, atlas).length > 0) faulty++;
   if (r.repairs.length > 0) repaired++;
   if (r.repairs.includes("founder parts")) founder++;
   if (r.render.bounds[3] !== GROUND_ROW) offGround++;

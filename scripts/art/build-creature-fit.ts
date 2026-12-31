@@ -14,6 +14,7 @@ import {
   CREATURE_PARTS,
   type CreatureGenome,
   checkLimbPair,
+  checkSlot,
   compatibleParts,
   creatureFaults,
   founderGenome,
@@ -66,16 +67,18 @@ for (const body of CREATURE_PARTS.bases) {
     for (const donor of compatibleParts(body.id, slot, true)) {
       const g: CreatureGenome = founderGenome(body.id);
       (g as Record<string, unknown>)[slot] = donor;
+      // A donor only the Chimera may give is tried as one (flagged), as the game draws it.
+      if (!checkSlot(body.id, slot, donor, false, g.head).ok) g.mutations = [`chimera-${slot}`];
       if (slot === "head") repairGenome(g);
       if (slot === "frontLimbs" && !checkLimbPair(donor, g.backLimbs).ok) g.backLimbs = donor;
       if (slot === "backLimbs" && !checkLimbPair(g.frontLimbs, donor).ok) g.frontLimbs = donor;
       tried++;
-      const faults = creatureFaults(g, renderCreature(genomeToRecipe(g), atlas));
+      const faults = creatureFaults(g, renderCreature(genomeToRecipe(g), atlas), atlas);
       // Also under the common morphs: a pair that breaks under two or more of
       // them would mostly be repaired at draw time, so it is refused up front.
       const morphFaults = MORPHS.map((morph) => {
         const m: CreatureGenome = { ...g, morph };
-        return creatureFaults(m, renderCreature(genomeToRecipe(m), atlas));
+        return creatureFaults(m, renderCreature(genomeToRecipe(m), atlas), atlas);
       }).filter((f) => f.length > 0);
       const shown = faults.length > 0 ? faults : morphFaults.length >= 2 ? morphFaults[0] : [];
       if (shown && shown.length > 0) {

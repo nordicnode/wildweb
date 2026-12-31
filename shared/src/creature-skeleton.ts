@@ -181,6 +181,10 @@ export const HEAD_AREA_RATIO = 1.9;
 export const HEAD_BOX_RATIO = 1.5;
 /** A crest may be at most this many times as wide as the head's own crest (or 0.9 of a bare head). */
 export const CREST_WIDTH_RATIO = 1.6;
+/** A foreign crest may have at most this many times the pixels of the head it sits on (ADR-0047). */
+export const CREST_AREA_RATIO = 1.1;
+/** A foreign tail or wings may have at most this many times (or 1/this) the pixels of the body's own (ADR-0047). */
+export const PART_AREA_RATIO = 2.5;
 /** Front and back legs must be within this height ratio, so one pair never dangles. */
 export const LIMB_PAIR_RATIO = 1.5;
 /** A limb may be at most this many times as tall as the body's own limb in that slot, and at least 1/this. */
