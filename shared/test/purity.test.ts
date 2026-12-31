@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+import battleV2ContentSource from "../src/battle/v2/content.ts?raw";
 import battleV2EngineSource from "../src/battle/v2/engine.ts?raw";
+import battleV2FieldSource from "../src/battle/v2/field.ts?raw";
 import battleV2IndexSource from "../src/battle/v2/index.ts?raw";
 import battleV2LoadoutSource from "../src/battle/v2/loadout.ts?raw";
 import battleV2RulesSource from "../src/battle/v2/rules.ts?raw";
+import battleV2StatusesSource from "../src/battle/v2/statuses.ts?raw";
 import battleV2TechniquesSource from "../src/battle/v2/techniques.ts?raw";
 import battleSource from "../src/battle.ts?raw";
 import challengeSource from "../src/challenge.ts?raw";
@@ -41,10 +44,13 @@ import worldmapSource from "../src/worldmap.ts?raw";
 
 const sources: Record<string, string> = {
   "battle.ts": battleSource,
+  "battle/v2/content.ts": battleV2ContentSource,
   "battle/v2/engine.ts": battleV2EngineSource,
+  "battle/v2/field.ts": battleV2FieldSource,
   "battle/v2/index.ts": battleV2IndexSource,
   "battle/v2/loadout.ts": battleV2LoadoutSource,
   "battle/v2/rules.ts": battleV2RulesSource,
+  "battle/v2/statuses.ts": battleV2StatusesSource,
   "battle/v2/techniques.ts": battleV2TechniquesSource,
   "challenge.ts": challengeSource,
   "constants.ts": constantsSource,
