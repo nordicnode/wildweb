@@ -23,7 +23,7 @@ import {
   territoryAt,
 } from "../src/hub/atlas/datasource";
 import { buildFeatures, mst, PLACES_PER_BIOME } from "../src/hub/atlas/features";
-import { type LabelReq, placeLabels } from "../src/hub/atlas/labels";
+import { type LabelReq, placeGlyphs, placeLabels } from "../src/hub/atlas/labels";
 import { composeLair, LAIR_BASES, lairTierOf, tierFor } from "../src/hub/atlas/lairs/kit";
 import { composeLandmark } from "../src/hub/atlas/lairs/landmarks";
 import {
@@ -614,6 +614,30 @@ describe("map data source", () => {
     expect(lairTierOf(d)).toBe(2);
     src.setOwners({ [key]: "mossborn" });
     expect(src.getRegion(bounds, 2).dens.find((p) => p.key === key)!.hasTier).toBe(false);
+  });
+
+  it("moves weather glyphs off placed labels, nearest free spot first (ADR-0059)", () => {
+    const title = [100, 100, 200, 30] as const;
+    const groups = [[260, 100, 66, 32] as const, [500, 500, 32, 32] as const];
+    const [a, b] = placeGlyphs(groups, [title], { w: 800, h: 600 });
+    const hit = (x: number, y: number, w: number, h: number) =>
+      x < title[0] + title[2] && title[0] < x + w && y < title[1] + title[3] && title[1] < y + h;
+    expect(hit(a![0], a![1], 66, 32)).toBe(false);
+    // It moves only as far as it must, never past the search radius.
+    expect(Math.abs(a![0] - 260) + Math.abs(a![1] - 100)).toBeLessThanOrEqual(96 * 2);
+    // A glyph already clear stays put.
+    expect(b).toEqual([500, 500]);
+    // Two glyphs never stack on each other.
+    const [c, d] = placeGlyphs(
+      [
+        [10, 10, 32, 32],
+        [10, 10, 32, 32],
+      ],
+      [],
+      { w: 800, h: 600 },
+    );
+    expect(c).toEqual([10, 10]);
+    expect(d).not.toEqual([10, 10]);
   });
 
   it("caps Close-view dens per request, landmarks first", () => {
