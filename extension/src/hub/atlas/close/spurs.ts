@@ -12,6 +12,11 @@
 // where the roads layer draws planks), from the door to the nearest road or
 // hamlet door path. It depends only on the map and the lair, so every chunk and
 // every worker draws the same trail.
+//
+// Neither ever comes near still water (ADR-0072): a door path that would is
+// dropped for a trail, and the trail search closes every cell within a shore
+// band plus the trail's half-width of the sea or a lake, and prices the next
+// band up, so trails run inland of the shore instead of along its rim.
 import { LANDMARKS } from "@wildweb/shared";
 import type { AtlasFeatures, Pt } from "../features";
 import type { LairTier } from "../lairs/kit";
@@ -19,6 +24,7 @@ import { hash2 } from "../noise";
 import { hamletLairs, LAIR_FOOT } from "../places";
 import { sample } from "../terrain";
 import { closeRiverPts, closeRoadPts, riverRadius } from "./paths";
+import { awayFromWater, shoreGap, waterWithin } from "./shore";
 
 /** A den lair on the page (world tiles). */
 export interface SpurDen {
@@ -63,7 +69,7 @@ function indexOf(f: AtlasFeatures): Index {
   const segs = new Map<number, Seg[]>();
   for (const r of f.roads) {
     if (r.kind === "ferry") continue;
-    const pts = closeRoadPts(r);
+    const pts = closeRoadPts(r, f);
     for (let k = 0; k < pts.length - 1; k++) {
       const seg = { a: pts[k]!, b: pts[k + 1]! };
       const i0 = Math.floor(Math.min(seg.a.x, seg.b.x) / CELL);
@@ -101,7 +107,9 @@ function indexOf(f: AtlasFeatures): Index {
         ? { x: p.x, y: p.y + 0.6 }
         : p,
     )
-    .filter((p) => sample(p.x, p.y, 1).land);
+    .filter((p) => sample(p.x, p.y, 1).land)
+    // A trail ends just inland of a landing, clear of the shore band.
+    .map((p) => awayFromWater(p, TRAIL_GAP + 0.06, 1.2));
   ix = {
     segs,
     rivers,
@@ -194,7 +202,7 @@ function spurFor(_f: AtlasFeatures, ix: Index, x: number, y: number, tier: LairT
       x: u * u * door.x + 2 * u * t * c.x + t * t * n.q.x,
       y: u * u * door.y + 2 * u * t * c.y + t * t * n.q.y,
     };
-    if (wet(ix, p)) return null;
+    if (wet(ix, p) || waterWithin(p.x, p.y, SPUR_GAP)) return null;
     pts.push(p);
   }
   return pts;
@@ -305,16 +313,39 @@ function trailFor(
   // Step out of the door: straight ahead, else round the front corners.
   const out = [
     { x, y: door.y + 0.55 },
+    // A shorter step when the long one would reach the shore band.
+    { x, y: door.y + 0.3 },
     { x: x - foot.hw * 0.6, y: door.y + 0.45 },
     { x: x + foot.hw * 0.6, y: door.y + 0.45 },
-    { x, y: door.y + 0.3 },
-  ].find((p) => sample(p.x, p.y, 1).land && !inRiver(ix, p));
+  ].find((p) => sample(p.x, p.y, 1).land && !inRiver(ix, p) && !waterWithin(p.x, p.y, TRAIL_GAP));
   if (!out) return null;
   const all = targetPts(ix, out, TRAIL_REACH);
   if (all.length === 0) return null;
   let dmin = Number.POSITIVE_INFINITY;
   for (const q of all) dmin = Math.min(dmin, Math.hypot(q.x - out.x, q.y - out.y));
-  const run = (tg: Pt[]): Pt[] | null => {
+  // Land on the search grid, shared by every run (the shore test reads it).
+  const landAt = new Map<number, boolean>();
+  const lk = (i: number, j: number): number => (i + 4096) * 16384 + (j + 4096);
+  const isLand = (i: number, j: number): boolean => {
+    const k = lk(i, j);
+    let v = landAt.get(k);
+    if (v === undefined) {
+      v = sample(i / G, j / G, 1).land;
+      landAt.set(k, v);
+    }
+    return v;
+  };
+  /** Squared distance in cells to the nearest sea or lake cell, up to 3 cells (else 99). */
+  const shore2 = (i: number, j: number): number => {
+    let m = 99;
+    for (let dj = -3; dj <= 3; dj++)
+      for (let di = -3; di <= 3; di++) {
+        const d2 = di * di + dj * dj;
+        if (d2 <= 9 && d2 < m && !isLand(i + di, j + dj)) m = d2;
+      }
+    return m;
+  };
+  const run = (tg: Pt[], ban: ReadonlySet<number>): Pt[] | null => {
     const goal = new Set<number>();
     const R = TRAIL_REACH * G + 12;
     const si = Math.round(out.x * G);
@@ -352,10 +383,13 @@ function trailFor(
           const dy = py - (l.y + 0.5);
           return Math.abs(dx) < 2 && dy > -3 && dy < 0.3;
         });
-      if (s.land && (doorstep || (!ownBody && !otherBody() && !landmark()))) {
+      // Shore band (ADR-0072): closed within 1.5 cells of still water, dearer
+      // out to 3 cells, so a trail keeps its distance instead of hugging the rim.
+      const sh = s.land && !ban.has(lk(i, j)) ? shore2(i, j) : 0;
+      if (sh > 2.25 && (doorstep || (!ownBody && !otherBody() && !landmark()))) {
         river = inRiver(ix, { x: px, y: py });
         // Ridges and rock cost more; a little seeded unevenness makes it wander.
-        w = 1 + s.mtn * 3 + (river ? 6 : 0) + hash2(i, j, 4242) * 0.35;
+        w = 1 + s.mtn * 3 + (river ? 6 : 0) + (sh <= 9 ? 3 : 0) + hash2(i, j, 4242) * 0.35;
       }
       c = { w, h: s.h, river };
       wcache.set(k, c);
@@ -435,16 +469,24 @@ function trailFor(
   // detours to a far road past a near one, and the search stays small); all
   // of them when the near ones are across water.
   const near0 = all.filter((q) => Math.hypot(q.x - out.x, q.y - out.y) <= dmin * 1.5 + 4);
-  const cells = run(near0) ?? (near0.length < all.length ? run(all) : null);
-  if (!cells) return null;
   // Smooth the grid steps (Chaikin), keeping both ends, then join the door;
-  // smooth less where a full smoothing would cut a corner over the shore.
-  for (const passes of [3, 2, 1, 0]) {
-    const dense = smoothTrail([door, out, ...cells.slice(1)], passes);
-    if (dense.every((p) => sample(p.x, p.y, 1).land)) {
-      trails.add(dense);
-      return dense;
+  // smooth less where a full smoothing would cut a corner into the shore band.
+  // A grid path that still grazes the band somewhere (water finer than the
+  // grid) is searched again with those cells closed.
+  const ban = new Set<number>();
+  const clear = (p: Pt) => sample(p.x, p.y, 1).land && !waterWithin(p.x, p.y, TRAIL_GAP);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const cells = run(near0, ban) ?? (near0.length < all.length ? run(all, ban) : null);
+    if (!cells) return null;
+    for (const passes of [3, 2, 1, 0]) {
+      const dense = smoothTrail([door, out, ...cells.slice(1)], passes);
+      if (dense.every(clear)) {
+        trails.add(dense);
+        return dense;
+      }
     }
+    for (const c of cells) if (!clear(c)) ban.add(lk(Math.round(c.x * G), Math.round(c.y * G)));
+    if (!clear(door)) return null;
   }
   return null;
 }
@@ -506,3 +548,6 @@ export function lairSpurs(
 export const SPUR_HALF = 3;
 /** Trail half-width (art px): narrower than a door path. */
 export const TRAIL_HALF = 2;
+/** Tiles a door path's and a trail's centre line keep from still water (ADR-0072). */
+const SPUR_GAP = shoreGap(SPUR_HALF);
+const TRAIL_GAP = shoreGap(TRAIL_HALF);

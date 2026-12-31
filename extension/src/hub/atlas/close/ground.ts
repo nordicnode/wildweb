@@ -673,7 +673,7 @@ export function paintCloseTerrain(
   const wy1 = (oy0 + OW) * tpp + 1;
   for (const r of features.roads) {
     if (r.kind === "ferry") continue;
-    const pts = closeRoadPts(r);
+    const pts = closeRoadPts(r, features);
     for (const p of pts) {
       if (p.x < wx0 || p.y < wy0 || p.x > wx1 || p.y > wy1) continue;
       const R0 = 11;

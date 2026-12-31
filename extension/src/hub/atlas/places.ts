@@ -123,7 +123,7 @@ export function lairWet(
   // Nor on a road (a lair's front sits on its ground line).
   for (const rd of world.roads ?? []) {
     if (rd.kind === "ferry") continue;
-    const pts = closeRoadPts(rd);
+    const pts = closeRoadPts(rd, world);
     if (!nearBox(pts, x, y, hw + 1)) continue;
     for (const pt of pts)
       if (

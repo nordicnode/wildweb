@@ -12,8 +12,9 @@ import {
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { type FloraKind, flora } from "../src/hub/atlas/close/flora";
-import { closeRoadPts } from "../src/hub/atlas/close/paths";
-import { isTrail, lairSpurs, TRAIL_REACH } from "../src/hub/atlas/close/spurs";
+import { closeRoadPts, riverField } from "../src/hub/atlas/close/paths";
+import { BANK_CLEAR, SHORE_CLEAR, shoreGap, waterWithin } from "../src/hub/atlas/close/shore";
+import { isTrail, lairSpurs, TRAIL_HALF, TRAIL_REACH } from "../src/hub/atlas/close/spurs";
 import {
   CELL_TILES,
   influenceFrom,
@@ -272,11 +273,18 @@ describe("Close view art (ADR-0049)", () => {
   it("meanders roads but keeps their endpoints, so roads still meet landmarks", () => {
     for (const r of features.roads.slice(0, 20)) {
       if (r.kind === "ferry") continue;
-      const pts = closeRoadPts(r);
+      const pts = closeRoadPts(r, features);
       expect(pts[0]).toEqual(r.pts[0]);
       expect(pts[pts.length - 1]).toEqual(r.pts[r.pts.length - 1]);
-      for (let k = 1; k < pts.length; k++)
-        expect(Math.hypot(pts[k]!.x - pts[k - 1]!.x, pts[k]!.y - pts[k - 1]!.y)).toBeLessThan(1.3);
+      for (let k = 1; k < pts.length; k++) {
+        const step = Math.hypot(pts[k]!.x - pts[k - 1]!.x, pts[k]!.y - pts[k - 1]!.y);
+        // A river crossing is one straight span from bank to bank (ADR-0072).
+        const mx = ((pts[k]!.x + pts[k - 1]!.x) / 2) * ART_PX[2];
+        const my = ((pts[k]!.y + pts[k - 1]!.y) / 2) * ART_PX[2];
+        const overRiver =
+          riverField(features, ART_PX[2], Math.floor(mx), Math.floor(my), 1, 1).d[0]! < 0;
+        expect(step).toBeLessThan(overRiver ? 2 : 1.3);
+      }
     }
   });
 
@@ -504,7 +512,9 @@ describe("den trails (ADR-0066)", () => {
       return at ? [{ x: at.x, y: at.y, tier }] : [];
     });
   const paths = lairSpurs(features, dens, world);
-  const roadPts = features.roads.filter((r) => r.kind !== "ferry").flatMap((r) => closeRoadPts(r));
+  const roadPts = features.roads
+    .filter((r) => r.kind !== "ferry")
+    .flatMap((r) => closeRoadPts(r, features));
   const landings = features.roads
     .filter((r) => r.kind === "ferry")
     .flatMap((r) => [r.pts[0]!, r.pts[r.pts.length - 1]!])
@@ -518,8 +528,13 @@ describe("den trails (ADR-0066)", () => {
   const nearestRoad = (p: { x: number; y: number }) =>
     Math.min(...roadPts.map((q) => Math.hypot(q.x - p.x, q.y - p.y)));
 
-  /** Whether any road or ferry landing can be walked to over land within TRAIL_REACH (half-tile flood fill). */
+  /**
+   * Whether any road or ferry landing can be walked to within TRAIL_REACH
+   * over land clear of the shore band (ADR-0072; half-tile flood fill).
+   */
   function roadReachable(d: { x: number; y: number }): boolean {
+    const gap = shoreGap(TRAIL_HALF);
+    if (waterWithin(d.x, d.y + 0.25, gap)) return false;
     const goals = [...roadPts, ...landings].filter(
       (q) => Math.abs(q.x - d.x) < TRAIL_REACH && Math.abs(q.y - d.y) < TRAIL_REACH,
     );
@@ -530,7 +545,7 @@ describe("den trails (ADR-0066)", () => {
       const k = `${i},${j}`;
       if (seen.has(k) || Math.hypot(i / 2 - d.x, j / 2 - d.y) > TRAIL_REACH) continue;
       seen.add(k);
-      if (!sample(i / 2, j / 2, 1).land) continue;
+      if (waterWithin(i / 2, j / 2, gap)) continue;
       if (goals.some((q) => Math.hypot(q.x - i / 2, q.y - j / 2) < 0.5)) return true;
       queue.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
     }
@@ -596,6 +611,149 @@ describe("den trails (ADR-0066)", () => {
     expect(lum(buf, px, py)).toBeGreaterThan(0);
     expect(lum(bare, px, py)).toBe(-1);
   }, 60_000);
+});
+
+describe("shore clearance (ADR-0072)", () => {
+  // Mikey 2026-12-31: roads and trails never overlap water; keep a clear shore
+  // band (bridges excepted). The demo den set, as in the den trail tests.
+  const owners: Record<string, (typeof TRIBE_IDS)[number]> = {};
+  for (const b of WORLD_BIOMES)
+    for (let i = 0; i < 150; i++) owners[fakeWildKey(b, i)] = TRIBE_IDS[i % 3]!;
+  const world = { x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT };
+  const dens = new SnapshotDataSource(owners)
+    .getRegion(world, 2)
+    .dens.filter((d) => !d.landmark)
+    .flatMap((d) => {
+      const tier = lairTierOf(d);
+      const at = lairSpot(features, d.x, d.y, tier);
+      return at ? [{ x: at.x, y: at.y, tier }] : [];
+    });
+
+  it("keeps every road, door path and trail centre line a shore band plus its width off still water", () => {
+    for (const r of features.roads) {
+      if (r.kind === "ferry") continue;
+      const gap = shoreGap(r.kind === "track" ? 4 : 6);
+      for (const p of closeRoadPts(r, features))
+        expect(waterWithin(p.x, p.y, gap), `road at ${p.x},${p.y}`).toBe(false);
+    }
+    const paths = lairSpurs(features, dens, world);
+    expect(paths.filter(isTrail).length).toBeGreaterThan(20);
+    for (const t of paths) {
+      const gap = shoreGap(isTrail(t) ? TRAIL_HALF : 3);
+      for (let k = 0; k < t.length; k += 2)
+        expect(waterWithin(t[k]!.x, t[k]!.y, gap), `path at ${t[k]!.x},${t[k]!.y}`).toBe(false);
+    }
+  }, 60_000);
+
+  // Painted Close chunks: no opaque road or trail pixel lies on still water or
+  // within SHORE_CLEAR px of it, nor on a river or its bank, except on a
+  // bridge (planks) and the few px of road joining it.
+  const A = ART_PX[2];
+  const painted = new Map<string, Uint8ClampedArray>();
+  const roadsAt = (cx: number, cy: number): Uint8ClampedArray => {
+    const k = `${cx},${cy}`;
+    let d = painted.get(k);
+    if (!d) {
+      d = paintRoads(features, 2, cx, cy, dens).data;
+      painted.set(k, d);
+    }
+    return d;
+  };
+  function offenders(cx: number, cy: number) {
+    // The chunk and its eight neighbours, so a bridge just over the edge counts.
+    const W = CHUNK * 3;
+    const ox = (cx - 1) * CHUNK;
+    const oy = (cy - 1) * CHUNK;
+    const road = new Uint8Array(W * W);
+    for (let j = 0; j < 3; j++)
+      for (let i = 0; i < 3; i++) {
+        const b = roadsAt(cx + i - 1, cy + j - 1);
+        for (let y = 0; y < CHUNK; y++)
+          for (let x = 0; x < CHUNK; x++) {
+            const k = (y * CHUNK + x) * 4;
+            // Ferry dashes (pale, over the sea) are sea lanes, not roads.
+            const ferry = b[k]! > 220 && b[k + 1]! > 235 && b[k + 2]! > 245;
+            if (b[k + 3] === 255 && !ferry) road[(j * CHUNK + y) * W + i * CHUNK + x] = 1;
+          }
+      }
+    const rv = riverField(features, A, ox, oy, W, W);
+    // Bridge spans and the 16 px of road either side of them.
+    const reach = new Int16Array(W * W).fill(-1);
+    const queue: number[] = [];
+    let planks = 0;
+    for (let i = 0; i < W * W; i++)
+      if (road[i] && rv.d[i]! < 2.5) {
+        reach[i] = 0;
+        queue.push(i);
+        planks++;
+      }
+    for (let h = 0; h < queue.length; h++) {
+      const i = queue[h]!;
+      if (reach[i]! >= 16) continue;
+      for (const n of [i - 1, i + 1, i - W, i + W])
+        if (n >= 0 && n < W * W && road[n] && reach[n]! < 0) {
+          reach[n] = reach[i]! + 1;
+          queue.push(n);
+        }
+    }
+    // Still water around the middle chunk.
+    const M = SHORE_CLEAR;
+    const LW = CHUNK + 2 * M;
+    const land = new Uint8Array(LW * LW);
+    for (let y = 0; y < LW; y++)
+      for (let x = 0; x < LW; x++)
+        land[y * LW + x] = sample((cx * CHUNK - M + x + 0.5) / A, (cy * CHUNK - M + y + 0.5) / A, 1)
+          .land
+          ? 1
+          : 0;
+    const bad: string[] = [];
+    let pixels = 0;
+    for (let y = 0; y < CHUNK; y++)
+      for (let x = 0; x < CHUNK; x++) {
+        const i = (CHUNK + y) * W + CHUNK + x;
+        if (!road[i]) continue;
+        pixels++;
+        if (reach[i]! >= 0) continue;
+        let wet = false;
+        for (let dy = -M + 1; dy < M && !wet; dy++)
+          for (let dx = -M + 1; dx < M && !wet; dx++)
+            if (dx * dx + dy * dy < M * M && !land[(y + M + dy) * LW + x + M + dx]) wet = true;
+        if (wet || rv.d[i]! < BANK_CLEAR)
+          bad.push(`${wet ? "shore" : "bank"} ${(cx * CHUNK + x) / A},${(cy * CHUNK + y) / A}`);
+      }
+    return { bad, pixels, planks };
+  }
+  const chunkOf = (x: number, y: number) =>
+    [Math.floor((x * A) / CHUNK), Math.floor((y * A) / CHUNK)] as const;
+
+  it("paints no path pixel on water or the shore band in swamp, reef and river-crossing chunks", () => {
+    // The swamp lake by the hamlet trail Mikey flagged (ADR-0066 shot): that
+    // trail is still there, now well clear of the lake.
+    const swamp = lairSpurs(features, dens, { x0: 24, y0: 36, x1: 29, y1: 40 }).find(
+      (t) => isTrail(t) && Math.abs(t[0]!.x - 24.67) < 0.1 && Math.abs(t[0]!.y - 36.67) < 0.1,
+    );
+    expect(swamp).toBeDefined();
+    const spots = {
+      swampTrail: chunkOf(26.5, 37.5),
+      swampLake: chunkOf(27.5, 38.5),
+      swampCoast: chunkOf(21.2, 40.3),
+      reefCoast: chunkOf(54, 107.3),
+      riverBridge: chunkOf(62.1, 43.4),
+      riverMouth: chunkOf(188.6, 116),
+    };
+    expect(sample(54, 107.3, 1).bi).toBe(WORLD_BIOMES.indexOf("reef"));
+    let pixels = 0;
+    let planks = 0;
+    for (const [name, [cx, cy]] of Object.entries(spots)) {
+      const o = offenders(cx, cy);
+      expect(o.bad, name).toEqual([]);
+      pixels += o.pixels;
+      planks += o.planks;
+    }
+    // The spots do carry paths and bridges, so the check is not vacuous.
+    expect(pixels).toBeGreaterThan(5000);
+    expect(planks).toBeGreaterThan(200);
+  }, 120_000);
 });
 
 describe("labels", () => {
