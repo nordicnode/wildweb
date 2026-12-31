@@ -454,6 +454,9 @@ async function startMap(): Promise<void> {
         y: sky.glyphY,
         icons: sky.weather ? [sky.phaseIcon, sky.weather.icon] : [sky.phaseIcon],
       })),
+      Object.fromEntries(
+        skies.flatMap((sky) => (sky.weather ? [[sky.biome, sky.weather.icon]] : [])),
+      ),
     );
     const storedPulse = await readStoredPulse(store);
     const bustleMap = map as AtlasView & {
