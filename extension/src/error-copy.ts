@@ -42,6 +42,7 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   conflict: "The den changed while you attacked. Nothing was spent. Try again.",
   throttled: "Catch your breath. You can challenge again in a few seconds.",
   invalid_domain: "This site can't hold a den.",
+  no_battle: "No battle has been fought here yet.",
   no_spawn: "The creature has wandered off. A new one may appear next hour.",
   already_attempted: "You already tried for this one. Spawns change every hour.",
   catch_cap: `You've used today's ${ENCOUNTER.dailyAttemptCap} catch attempts. More tomorrow.`,

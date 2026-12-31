@@ -1,6 +1,7 @@
 import {
   ACTION_COSTS,
   type BattleInput,
+  type BattleLog,
   bridgeBattleStats,
   CHALLENGE,
   type Combatant,
@@ -103,17 +104,21 @@ export const CHALLENGE_RULES: ChallengeRules = {
 };
 
 /** Rebuilds the replay log from a stored battle (seed + combatant snapshot). */
-function battleBody(
-  battle: BattleRecord,
-  extra: { den: DenRecord | null; energy: number | null; energyUpdatedAt: string | null },
-) {
+export function battleLogFor(battle: BattleRecord): BattleLog {
   const input: BattleInput = {
     denBiome: battle.input.denBiome,
     attackers: battle.input.attackers,
     defenders: battle.input.defenders,
     seed: battle.seed,
   };
-  const log = toBattleLog(input, simulateBattle(input));
+  return toBattleLog(input, simulateBattle(input));
+}
+
+function battleBody(
+  battle: BattleRecord,
+  extra: { den: DenRecord | null; energy: number | null; energyUpdatedAt: string | null },
+) {
+  const log = battleLogFor(battle);
   const createdAt = Date.parse(battle.createdAt);
   return {
     battleId: battle.id,

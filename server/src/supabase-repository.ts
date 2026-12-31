@@ -771,6 +771,13 @@ export function createSupabaseRepository(
       return mapChallengeRefusal(result, input.now);
     },
 
+    async latestDenBattle(denKey) {
+      const rows = await selectRows<DbBattle>(
+        `battles?den_domain=eq.${encodeURIComponent(denKey)}&select=id,attacker_id,attacker_tribe,defender_tribe,den_domain,winner,flipped,request_id,seed,input,knocked_out,created_at&order=created_at.desc&limit=1`,
+      );
+      return rows[0] ? mapBattle(rows[0]) : null;
+    },
+
     async decayDens(now): Promise<DecayResult> {
       const result = await rpc<{
         expired_guards: number;

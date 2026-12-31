@@ -116,6 +116,41 @@ export function outcomeText(
   };
 }
 
+/**
+ * Text lines for a stored battle log (ADR-0105): the line-up, every blow in
+ * round order, and the outcome. Pure, so the den card's text replay is unit
+ * tested without a DOM.
+ */
+export function battleTextLines(log: BattleLog): string[] {
+  const totals = new Map<string, number>();
+  for (const fighter of log.fighters) {
+    const key = `${fighter.side}:${fighter.speciesId}`;
+    totals.set(key, (totals.get(key) ?? 0) + 1);
+  }
+  const seen = new Map<string, number>();
+  const labels = log.fighters.map((fighter) => {
+    const key = `${fighter.side}:${fighter.speciesId}`;
+    const n = (seen.get(key) ?? 0) + 1;
+    seen.set(key, n);
+    const species = fighter.speciesId.replaceAll("-", " ");
+    const side = fighter.side === "attacker" ? "Attacker" : "Defender";
+    return (totals.get(key) ?? 0) > 1 ? `${side} ${species} ${n}` : `${side} ${species}`;
+  });
+  const side = (wanted: BattleLogFighter["side"]) =>
+    log.fighters.flatMap((fighter, i) => (fighter.side === wanted ? [labels[i] as string] : []));
+  const lines = [
+    `Attackers: ${side("attacker").join(", ") || "none"} vs Defenders: ${side("defender").join(", ") || "none"}.`,
+  ];
+  for (const [round, actor, target, damage, hpAfter] of log.hits) {
+    lines.push(
+      `Round ${round}: ${labels[actor] ?? "Unknown"} hits ${labels[target] ?? "Unknown"} for ${damage} (${hpAfter} HP left).`,
+    );
+  }
+  const outcome = log.winner === "attacker" ? "Attackers win" : "Defenders hold";
+  lines.push(`${outcome} in ${log.rounds} ${log.rounds === 1 ? "round" : "rounds"}.`);
+  return lines;
+}
+
 export interface Scheduler {
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;

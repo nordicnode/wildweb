@@ -512,6 +512,62 @@ describe("Supabase RPC headers (ADR-0026)", () => {
   });
 });
 
+describe("Supabase repository: den battle history (ADR-0105)", () => {
+  const env = {
+    SUPABASE_URL: "https://example.supabase.co/",
+    SUPABASE_SERVICE_ROLE_KEY: "service-role-key",
+  };
+  const battleRow = {
+    id: "b1",
+    attacker_id: "user-1",
+    attacker_tribe: "mossborn",
+    defender_tribe: "emberclaw",
+    den_domain: "youtube.com",
+    winner: "attacker",
+    flipped: true,
+    request_id: "req-00000001",
+    seed: "abc",
+    input: { v: 1, denBiome: "jungle", attackers: [], defenders: [] },
+    knocked_out: ["g1"],
+    created_at: "2027-01-01T00:00:00+00:00",
+  };
+
+  it("reads the latest battle for a den key, newest first, and maps it", async () => {
+    const urls: string[] = [];
+    const fakeFetch = (async (url: string | URL | Request) => {
+      urls.push(String(url));
+      const rows = urls.length === 1 ? [battleRow] : [];
+      return new Response(JSON.stringify(rows), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+
+    expect(await repo.latestDenBattle("youtube.com")).toEqual({
+      id: "b1",
+      attackerId: "user-1",
+      attackerTribe: "mossborn",
+      defenderTribe: "emberclaw",
+      denDomain: "youtube.com",
+      winner: "attacker",
+      flipped: true,
+      requestId: "req-00000001",
+      seed: "abc",
+      input: battleRow.input,
+      knockedOut: ["g1"],
+      createdAt: "2027-01-01T00:00:00+00:00",
+    });
+    expect(urls[0]).toBe(
+      "https://example.supabase.co/rest/v1/battles?den_domain=eq.youtube.com&select=id,attacker_id,attacker_tribe,defender_tribe,den_domain,winner,flipped,request_id,seed,input,knocked_out,created_at&order=created_at.desc&limit=1",
+    );
+
+    const wildKey = `wilds:reef:${"a".repeat(64)}`;
+    expect(await repo.latestDenBattle(wildKey)).toBeNull();
+    expect(urls[1]).toContain(`den_domain=eq.${encodeURIComponent(wildKey)}&`);
+  });
+});
+
 describe("Supabase repository: creature progress (ADR-0040)", () => {
   const env = {
     SUPABASE_URL: "https://example.supabase.co/",

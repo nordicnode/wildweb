@@ -150,6 +150,17 @@ export interface DenSnapshotResponse {
   dens: Array<{ domain: string; ownerTribe: TribeId; tier?: DenTier }>;
 }
 
+/** The latest stored battle on a den: public game data only, no player ids or names (ADR-0105). */
+export interface DenBattleResult {
+  denKey: string;
+  winner: BattleSide;
+  flipped: boolean;
+  attackerTribe: TribeId;
+  defenderTribe: TribeId;
+  createdAt: string;
+  log: BattleLog;
+}
+
 /** `GET /world` (ADR-0034): the current World Pulse, public and cached until the hour ends. */
 export interface WorldResponse {
   now: number;
@@ -316,6 +327,8 @@ export interface ApiClient {
   /** `requestId` makes a resubmit safe: the server replays the first result (ADR-0031). */
   challenge(site: string, creatureIds: string[], requestId: string): Promise<ChallengeResult>;
   getDenSnapshot(): Promise<DenSnapshotResponse>;
+  /** Latest stored battle for a den key (signed in, ADR-0105). */
+  getDenBattle(denKey: string): Promise<DenBattleResult>;
   /** Sends only the site and the slot the spawn was seen in (ADR-0030, ADR-0043). */
   catchEncounter(site: string, slot: number): Promise<CatchResult>;
   getDex(): Promise<DexResponse>;
@@ -453,6 +466,8 @@ export function createApiClient(options: {
         method: "POST",
         body: { site, creatureIds, requestId },
       }),
+    getDenBattle: (denKey) =>
+      request<DenBattleResult>(`/dens/battle?denKey=${encodeURIComponent(denKey)}`),
     // Public and unauthenticated: the request carries no URL and no token.
     getDenSnapshot: async () => {
       const response = await send(`${baseUrl}/dens/snapshot`, { method: "GET" });

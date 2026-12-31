@@ -1,0 +1,60 @@
+import type { BattleLog, BattleSide, TribeId } from "@wildweb/shared";
+import type { Hono, MiddlewareHandler } from "hono";
+import type { AppEnv } from "./app";
+import { battleLogFor } from "./challenge";
+import { resolveDenKey } from "./domains";
+import { errorResponse } from "./errors";
+import type { GameRepository } from "./repository";
+
+// Den battle history for the Hub den card (ADR-0105). Returns the latest stored
+// battle for a den key as the same BattleLog the challenge response carries,
+// plus public game data only (tribes, outcome, time): no player ids or names.
+// Den keys only — curated domains or strict wilds keys — so no site lookup is
+// needed and the domain never enters this route.
+
+export interface DenBattleRouteContext {
+  requireAuth: MiddlewareHandler<AppEnv>;
+  enforceRateLimit: MiddlewareHandler<AppEnv>;
+  resolveRepository: (env: AppEnv["Bindings"]) => GameRepository | null;
+}
+
+export interface DenBattleResponse {
+  denKey: string;
+  winner: BattleSide;
+  flipped: boolean;
+  attackerTribe: TribeId;
+  defenderTribe: TribeId;
+  createdAt: string;
+  log: BattleLog;
+}
+
+export function registerDenBattleRoutes(app: Hono<AppEnv>, ctx: DenBattleRouteContext): void {
+  app.get("/dens/battle", ctx.requireAuth, ctx.enforceRateLimit, async (c) => {
+    const denKey = c.req.query("denKey");
+    if (typeof denKey !== "string" || denKey.length === 0) {
+      return errorResponse(c, 400, "bad_request", "denKey is required");
+    }
+    const resolved = resolveDenKey(denKey);
+    if (!resolved) {
+      return errorResponse(c, 404, "no_battle", "No battle recorded for this den");
+    }
+    const repository = ctx.resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const battle = await repository.latestDenBattle(resolved.key);
+    if (!battle) {
+      return errorResponse(c, 404, "no_battle", "No battle recorded for this den");
+    }
+    const body: DenBattleResponse = {
+      denKey: battle.denDomain,
+      winner: battle.winner,
+      flipped: battle.flipped,
+      attackerTribe: battle.attackerTribe,
+      defenderTribe: battle.defenderTribe,
+      createdAt: battle.createdAt,
+      log: battleLogFor(battle),
+    };
+    return c.json(body);
+  });
+}
