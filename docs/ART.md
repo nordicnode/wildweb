@@ -241,6 +241,50 @@ What the composer does so a creature reads clearly at 48 px:
   fin or back spines grow from the back (the left edge), and they grow an
   appendage more often (80%, as do bare creatures with neither crest nor tail).
 
+### Features and variant marks (ADR-0045)
+
+Extra body parts are **drawn in code** and snapped to fixed anchors on the
+composed creature (`shared/src/creature-features.ts` lists the kinds and
+rules, `creature-feature-art.ts` draws them):
+
+| Anchor | Where | Kinds |
+| ------ | ----- | ----- |
+| top    | head top, behind the eye (bare heads only) | ram, spike, bull horns; unicorn horn; pointed, round, long ears; stag, palm antlers |
+| face   | the muzzle | boar tusks, sabre fangs, cat whiskers, barbels |
+| neck   | behind the head | frill fan, feathery gills, mane |
+| back   | top of the back (no wings) | sail fin, dorsal fin, back plates, spines, stub wings |
+| side   | the flank | pectoral fin (aquatic, serpent) |
+| tip    | the tail's far end, along the tail | club, spade, tuft, stinger |
+| tail   | a body with no tail | whip, bushy, curly tail |
+
+Style rules every feature follows, so it matches the cut parts:
+
+- Built as a vector shape (tapered strokes, polygons, ellipses) at native
+  sprite scale, rasterised, then **outlined in the creature's outline colour**
+  and **shaded in four tones lit from the top left** (shadow, mid, light,
+  highlight). Shadows drift violet through the ramps.
+- Horns, tusks, antlers, spines, clubs and stingers use the **horn ramp**
+  (palette channel 6, `hornRamp`): violet-brown shadow, tan mid, warm ivory
+  light, nudged toward the creature's hue. Ears, manes, fins and frills use the
+  coat's own ramps (ears have an accent inner ear; fins accent rays).
+- Shapes start inside their parent (always attached), fill only empty pixels
+  behind the creature (a side fin, a mane and tusks lie over their part with
+  their own outline) and never go below the ground line. Sizes 0-2 scale the
+  shape (1.1x, 1.3x, 1.5x); nothing thinner than 2 px survives except
+  whiskers, which are drawn on the finished 48 px sprite as pale 1 px lines.
+- At most two features on a wild creature; the gate drops a feature that
+  faults (`feature:<anchor>`).
+
+Variant **signature marks** are drawn on the 48 px sprite (`creature-marks.ts`):
+Runed rune glyphs, Blighted dark patches and veins, Titanborn golden plating
+and a crown (and 1.2x size), Frost frosted tips and ice shards, Ember embers
+and smoke-dark tips, Abyssal a glowing back edge and lateral line, Verdant
+leaf sprouts. Aquatic bodies rest in a small **pool of water** drawn into the
+pixels only (the ground line and bounds are unchanged), and **dark coats**
+(primary mid-shades below OKLab L 0.42) get a lifted outline and a light top-left
+rim so they read on the `#0b1329` panel. Look at `procedural-new-parts.png` and
+`procedural-review.png` after any change here.
+
 ### Atlas encoding and palettes
 
 The atlas stores no colours: each opaque pixel's grey value is

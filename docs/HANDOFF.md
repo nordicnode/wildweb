@@ -23,7 +23,7 @@ A browser-extension MMO (Chrome, Edge, Firefox; MV3). Every website is a place i
 ## Status (2026-12-30)
 Merged to main: sign-in, tribes, starter hatch; on-device site classifier and tab badge; dens on any site (hashed keys); scout/guard; pixel-art set; Hub page with PixiJS world map and fog of war; wild encounters, catching and dex; challenge battles with KO and den flips; rate limiting in Postgres; release kit (packaging for Edge, Chrome testers, Firefox); Firefox support; World Pulse, biome clock and weather (ADR-0034, migration 0009); procedural creatures from 50 bases (ADR-0033); D1 types (ADR-0035); alpha polish (ADR-0036, migration 0010); the Blight, Hearts and Cleanse (L3, ADR-0037, migration 0011); live genomes and the RNG seed mixer (ADR-0038, migration 0012); creature parts fix, quality gate and 20 variants (ADR-0039); D2 creature stats (ADR-0040, migration 0014); verified wild dens, secret pepper, real-visit rule and soft daily cap (ADR-0043, migration 0016).
 
-Numbering: check `docs/DECISIONS.md` and `supabase/migrations/` before taking a number. The next free ADR is 0044 (0041 is taken by `wip/l4-quests`, 0042 is creature polish, 0043 is verified wild dens) and the next free migration 0017 (0015 is taken by `wip/l4-quests`, 0016 by verified wild dens; 0013 is reserved and unused, renumber freely).
+Numbering: check `docs/DECISIONS.md` and `supabase/migrations/` before taking a number. The next free ADR is 0046 (0041 is taken by `wip/l4-quests`, 0042 is creature polish, 0043 is verified wild dens, 0044 is the map rebuild, 0045 is more creature parts) and the next free migration 0017 (0015 is taken by `wip/l4-quests`, 0016 by verified wild dens; 0013 is reserved and unused, renumber freely).
 
 ## Handoff snapshot (2026-12-30 evening PST)
 Merged to main since the last snapshot:
@@ -39,7 +39,7 @@ Other follow-ups: breeding endpoint (shape in ADR-0038), Blighted creature trait
 How work was run: a coordinator dispatched parallel specialists, each with its own clone, branch, ADR number and migration number, one PR each, merged only when `ci` and `extension-e2e` were green. The brief each specialist followed is `docs/design/specialist-brief.md`.
 
 ## Next steps, in order
-1. **Creature polish** landed in ADR-0042 (bolder Chimera/Spectral/Nocturnal/Charged, thick stalks, no table crabs or boxed talons, visible mixing in breeding, seahorse snouts and fins). Remaining weaknesses are listed at the end of ADR-0042 (Charged bolts on slim trunks, small seahorse fins, Echo Bat near-duplicates, about 4% of children resembling a parent).
+1. **More creature parts** landed in ADR-0045 (29 code-drawn feature kinds on 7 anchors, bolder variant marks, water under aquatic creatures, lifted rims on dark coats, readable Chimeras, `breedClutch` for varied siblings; its weaknesses are listed at the end of ADR-0045). **Creature polish** landed in ADR-0042 (bolder Chimera/Spectral/Nocturnal/Charged, thick stalks, no table crabs or boxed talons, visible mixing in breeding, seahorse snouts and fins). Remaining weaknesses are listed at the end of ADR-0042 (Charged bolts on slim trunks, small seahorse fins, Echo Bat near-duplicates, about 4% of children resembling a parent).
 2. **MAP REBUILD.** Mikey says the Hub map is nothing like the promised "like Google Maps". It needs:
    - smooth zoom with new detail at each level (continents -> regions -> towns -> single dens);
    - place names, roads and rivers;

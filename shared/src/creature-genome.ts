@@ -968,7 +968,7 @@ export const FEATURE_CHANCE: Readonly<Record<FeatureSlot, number>> = {
   neck: 0.16,
   top: 0.42,
   side: 0.35,
-  tip: 0.35,
+  tip: 0.25,
   face: 0.28,
 };
 /** At most this many features on a wild creature, so it still reads at 48 px. */
