@@ -1,9 +1,15 @@
 name: CI
 
+# Actions minutes are limited on a private repo (2,000 a month), so CI skips
+# docs-only changes and draft pull requests, and the browser tests live in
+# e2e.yml, which runs only when game code changes (ADR-0114).
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ["docs/**", "**/*.md"]
   push:
     branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -11,7 +17,9 @@ concurrency:
 
 jobs:
   ci:
+    if: github.event_name == 'push' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -24,17 +32,3 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
-
-  extension-e2e:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @wildweb/extension exec playwright install --with-deps chromium
-      - run: pnpm --filter @wildweb/extension build
-      - run: pnpm --filter @wildweb/extension e2e
