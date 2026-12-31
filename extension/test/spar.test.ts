@@ -1,4 +1,4 @@
-import { baseTypes, computeStats, defaultLoadout, xpForLevel } from "@wildweb/shared";
+import { baseTypes, computeStats, defaultLoadout, parseOrders, xpForLevel } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import type { Creature, DenGuard } from "../src/api";
 import {
@@ -67,7 +67,11 @@ describe("client-side sparring vs den ghosts (ADR-0117)", () => {
     expect(combatant.stats).toEqual(expected);
 
     const auto = buildAttackerCombatant(creature({ loadout: ["patch", "tackle"] }));
-    expect(auto.orders?.rules.length).toBeGreaterThan(0);
+    const parsedAuto = parseOrders(auto.orders);
+    expect(parsedAuto.ok).toBe(true);
+    if (parsedAuto.ok) {
+      expect(parsedAuto.orders.rules.length).toBeGreaterThan(0);
+    }
     expect(auto.item).toBeUndefined();
   });
 
