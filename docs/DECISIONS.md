@@ -1096,3 +1096,19 @@ Consequences:
 - Tests: `shared/test/den.test.ts` (shift maths, 48 h expiry), `server/test/blight-guard-decay.test.ts` (only Blighted dens age; no pulse, no change; 48 h vs 72 h through `decayDens`), `supabase/test/blight-guard-decay.test.ts` (SQL vs shared maths), `scheduled.test.ts` (new cron step).
 - Not idempotent per hour: a repeated hourly cron run would age twice. The cron fires once an hour; a retry is rare and costs a guard half an hour.
 - Deploy order: apply 0023 before the Worker; an old Worker simply never calls the functions.
+
+## ADR-0111 — Per-isolate positive DNS cache for wild-site verification (TTL 10 minutes)
+
+Status: Accepted.
+
+Context: every wild-site action asked DNS whether the site exists (ADR-0043), so a busy site cost one lookup per action.
+
+Decision:
+- `createDnsCache` (server/src/wild-sites.ts) remembers domains that resolved, in Worker memory only, for at most 10 minutes (`DNS_CACHE_TTL_MS`), at most 2,000 entries, oldest evicted first. `createDenTargets` owns one cache per app instance.
+- Only "resolves" is cached. Unavailable and no-record answers are retried at once.
+- Nothing is stored or logged; the cache dies with the isolate (privacy rule, ADR-0043).
+- Out of scope: negative caching, a shared cache between isolates.
+
+Consequences:
+- Tests: `server/test/wild-sites.test.ts` (one lookup per TTL, no failure caching, size and TTL caps).
+- A site that stops resolving stays playable for up to 10 minutes.

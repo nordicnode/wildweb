@@ -173,6 +173,55 @@ export interface DenTargetContext {
   /** WILDS_SECRET_PEPPER; null when unset or too short (wild actions then fail closed). */
   pepper: string | null;
   resolver: DomainResolver;
+  /** Positive-answer cache (ADR-0111); absent means every call asks DNS. */
+  dnsCache?: DnsCache;
+}
+
+/** How long a "resolves" answer is trusted (ADR-0111): at most 10 minutes. */
+export const DNS_CACHE_TTL_MS = 10 * 60 * 1000;
+/** Most entries the cache holds; the oldest goes first. */
+export const DNS_CACHE_MAX = 2000;
+
+/**
+ * Per-isolate memory of domains that resolved, so a busy site is not looked up on
+ * every action. Only positive answers are kept (a failure is retried at once). Held in
+ * Worker memory only, never stored or logged (ADR-0043).
+ */
+export interface DnsCache {
+  has(domain: string): boolean;
+  add(domain: string): void;
+}
+
+export function createDnsCache(
+  now: () => number = Date.now,
+  ttlMs: number = DNS_CACHE_TTL_MS,
+  max: number = DNS_CACHE_MAX,
+): DnsCache {
+  const expiry = new Map<string, number>();
+  return {
+    has(domain) {
+      const until = expiry.get(domain);
+      if (until === undefined) {
+        return false;
+      }
+      if (until <= now()) {
+        expiry.delete(domain);
+        return false;
+      }
+      return true;
+    },
+    add(domain) {
+      expiry.delete(domain);
+      expiry.set(domain, now() + Math.min(ttlMs, DNS_CACHE_TTL_MS));
+      while (expiry.size > max) {
+        const oldest = expiry.keys().next().value;
+        if (oldest === undefined) {
+          break;
+        }
+        expiry.delete(oldest);
+      }
+    },
+  };
 }
 
 /**
@@ -236,7 +285,11 @@ async function verifySite(site: unknown, ctx: DenTargetContext): Promise<DenTarg
       message: "The deep wilds are closed right now",
     };
   }
-  const lookup = await ctx.resolver(info.domain);
+  const cached = ctx.dnsCache?.has(info.domain) ?? false;
+  const lookup = cached ? "resolves" : await ctx.resolver(info.domain);
+  if (lookup === "resolves" && !cached) {
+    ctx.dnsCache?.add(info.domain);
+  }
   if (lookup === "unavailable") {
     return {
       ok: false,
@@ -281,11 +334,13 @@ export function createDenTargets(options: {
   resolver: DomainResolver;
   logger: Logger;
 }): DenTargets {
+  const dnsCache = createDnsCache();
   return {
     resolve: (env, body) =>
       resolveDenTarget(body, {
         pepper: usablePepper(env.WILDS_SECRET_PEPPER),
         resolver: options.resolver,
+        dnsCache,
       }),
     async rewardFactor(repository, userId, den, nowMs) {
       if (den.tier !== "wilds") {

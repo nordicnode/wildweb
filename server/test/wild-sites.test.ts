@@ -12,7 +12,9 @@ import { createCaptureLogger, type LogRecord } from "../src/logging";
 import {
   attemptBucketKey,
   createDenTargets,
+  createDnsCache,
   createDohResolver,
+  DNS_CACHE_TTL_MS,
   DOH_ENDPOINT,
   type DomainLookup,
   resolveDenTarget,
@@ -181,6 +183,42 @@ describe("resolveDenTarget", () => {
     );
     expect(result).toMatchObject({ ok: false, code: "site_unverified" });
     expect(JSON.stringify(result)).not.toContain("heron");
+  });
+});
+
+describe("DNS cache (ADR-0111)", () => {
+  it("asks DNS once per TTL for a resolving site, then again after it", async () => {
+    let t = 0;
+    const dnsCache = createDnsCache(() => t);
+    const resolver = vi.fn(async (): Promise<DomainLookup> => "resolves");
+    const ctx = { pepper: PEPPER, resolver, dnsCache };
+    await resolveDenTarget({ site: SITE }, ctx);
+    await resolveDenTarget({ site: SITE }, ctx);
+    expect(resolver).toHaveBeenCalledTimes(1);
+    t = DNS_CACHE_TTL_MS + 1;
+    await resolveDenTarget({ site: SITE }, ctx);
+    expect(resolver).toHaveBeenCalledTimes(2);
+  });
+
+  it("never caches a failure", async () => {
+    const dnsCache = createDnsCache();
+    const resolver = vi.fn(async (): Promise<DomainLookup> => "unavailable");
+    const ctx = { pepper: PEPPER, resolver, dnsCache };
+    await resolveDenTarget({ site: SITE }, ctx);
+    await resolveDenTarget({ site: SITE }, ctx);
+    expect(resolver).toHaveBeenCalledTimes(2);
+  });
+
+  it("caps its size and caps any TTL at 10 minutes", () => {
+    let t = 0;
+    const cache = createDnsCache(() => t, 99 * 60 * 1000, 2);
+    cache.add("a.com");
+    cache.add("b.com");
+    cache.add("c.com");
+    expect(cache.has("a.com")).toBe(false);
+    expect(cache.has("c.com")).toBe(true);
+    t = DNS_CACHE_TTL_MS + 1;
+    expect(cache.has("c.com")).toBe(false);
   });
 });
 
@@ -374,8 +412,8 @@ describe("a wild site is never logged or stored (ADR-0043)", () => {
       egg: expect.anything(),
     });
     expect(ctx.repository.eggs[0]?.domain).toBe("wilds:reef");
-    // Every action really reached the resolver with the site...
-    expect(ctx.resolved).toEqual([SITE, SITE, SITE, SITE, SITE]);
+    // The first action reached the resolver with the site; the rest used the DNS cache (ADR-0111)...
+    expect(ctx.resolved).toEqual([SITE]);
     // ...yet no trace of it is left anywhere.
     const dump = everything(ctx, responses);
     for (const fragment of [SITE, "quiet-heron", "heron", "birding"]) {
