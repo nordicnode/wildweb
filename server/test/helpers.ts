@@ -36,7 +36,9 @@ import {
   TRIBES,
   type TribeId,
   trainingTotal,
+  WARDEN,
   type WorldPulse,
+  wardenOrder,
   weatherBlock,
   worldHour,
 } from "@wildweb/shared";
@@ -116,6 +118,15 @@ export const TEST_EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefg
 function withProgress(c: CreatureRecord): { progress?: CreatureProgressFields } {
   const progress = progressOf(c);
   return progress ? { progress } : {};
+}
+
+function withChallengeFields(c: CreatureRecord) {
+  return {
+    ...withProgress(c),
+    ...(Array.isArray(c.loadout) ? { loadout: [...c.loadout] } : {}),
+    ...(c.heldItem !== undefined ? { heldItem: c.heldItem } : {}),
+    ...(c.orders !== undefined ? { orders: c.orders } : {}),
+  };
 }
 
 export class MemoryGameRepository implements GameRepository {
@@ -1462,19 +1473,26 @@ export class MemoryGameRepository implements GameRepository {
     if (posts + ids.length > MAX_POSTED_CREATURES) {
       return { outcome: "post_cap" };
     }
-    const defenders = this.activeGuards(input.domain, input.now)
-      .filter((g) => this.profiles.get(g.playerId)?.tribeId === den.ownerTribe)
-      .map((g) => {
-        const creature = this.creatureById(g.creatureId) as CreatureRecord;
-        return {
-          creatureId: g.creatureId,
-          speciesId: creature.speciesId,
-          stats: { ...creature.stats },
-          ...withProgress(creature),
-          playerId: g.playerId,
-          postedAt: g.postedAt,
-        };
-      });
+    const defenders = wardenOrder(
+      this.activeGuards(input.domain, input.now)
+        .filter((g) => this.profiles.get(g.playerId)?.tribeId === den.ownerTribe)
+        .map((g) => {
+          const creature = this.creatureById(g.creatureId) as CreatureRecord;
+          const owner = this.profiles.get(g.playerId);
+          return {
+            creatureId: g.creatureId,
+            speciesId: creature.speciesId,
+            stats: { ...creature.stats },
+            ...withChallengeFields(creature),
+            playerId: g.playerId,
+            postedAt: g.postedAt,
+            ...(owner ? { ownerCreatedAt: owner.createdAt } : {}),
+            level: levelForXp(creature.xp ?? 0),
+          };
+        }),
+      input.now,
+      WARDEN.maxDefenders,
+    ).map(({ level: _level, ...defender }) => defender);
     return { outcome: "ok", den, attackerTribe: profile.tribeId, attackers, defenders };
   }
 
@@ -1489,15 +1507,17 @@ export class MemoryGameRepository implements GameRepository {
     if (check.outcome !== "ok") {
       return check;
     }
+    const accountCreatedAt = this.profiles.get(input.userId)?.createdAt;
     return {
       outcome: "ready",
       den: { ...check.den },
       attackerTribe: check.attackerTribe,
+      ...(accountCreatedAt !== undefined ? { accountCreatedAt } : {}),
       attackers: check.attackers.map((c) => ({
         creatureId: c.id,
         speciesId: c.speciesId,
         stats: { ...c.stats },
-        ...withProgress(c),
+        ...withChallengeFields(c),
       })),
       defenders: check.defenders,
     };
@@ -1520,10 +1540,7 @@ export class MemoryGameRepository implements GameRepository {
       return check;
     }
     const key = (list: Array<{ creatureId: string; postedAt: string }>) =>
-      list
-        .map((g) => `${g.creatureId}@${Date.parse(g.postedAt)}`)
-        .sort()
-        .join(",");
+      list.map((g) => `${g.creatureId}@${Date.parse(g.postedAt)}`).join(",");
     if (
       check.den.ownerTribe !== input.expectedOwner ||
       key(check.defenders) !== key(input.expectedGuards)
@@ -1569,7 +1586,14 @@ export class MemoryGameRepository implements GameRepository {
       }
     }
     const den = check.den;
-    const flipped = input.winner === "attacker";
+    const defenderTribe = den.ownerTribe as TribeId;
+    let flipped = false;
+    if (input.winner === "attacker") {
+      const guardsLeft = this.activeGuards(input.domain, input.now).some(
+        (g) => this.profiles.get(g.playerId)?.tribeId === defenderTribe,
+      );
+      flipped = !guardsLeft;
+    }
     for (const id of survivors) {
       const creature = this.creatureById(id) as CreatureRecord;
       creature.koUntil = null;
@@ -1587,13 +1611,14 @@ export class MemoryGameRepository implements GameRepository {
         creature.status = "home";
       }
     }
-    const defenderTribe = den.ownerTribe as TribeId;
     if (flipped) {
       den.ownerTribe = check.attackerTribe;
       den.flippedAt = nowIso;
     }
     den.strength = this.effectiveStrength(input.domain, input.now);
     den.updatedAt = nowIso;
+    const inputV = (input.input as { v?: number }).v;
+    const dataVersion = (input.input as { dataVersion?: string }).dataVersion;
     const battle: BattleRecord = {
       id: crypto.randomUUID(),
       attackerId: input.userId,
@@ -1607,7 +1632,8 @@ export class MemoryGameRepository implements GameRepository {
       input: input.input,
       knockedOut: [...input.knockedOut],
       createdAt: nowIso,
-      version: 1,
+      version: inputV === 2 ? 2 : 1,
+      ...(dataVersion !== undefined ? { dataVersion } : {}),
     };
     this.battles.push(battle);
     return {

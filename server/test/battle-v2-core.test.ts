@@ -196,7 +196,7 @@ describe("POST /creatures/loadout (ADR-0113)", () => {
     expect(repository.creatures.find((c) => c.id === ko.id)?.loadout).toEqual(["zap"]);
   });
 
-  it("keeps /challenge on v1 and stores version 1 with the battle", async () => {
+  it("runs /challenge on v2 behind the rule flag and stores version 2 with the battle", async () => {
     const { app, env, creature, player, repository } = setup();
     await player("attacker", "mossborn");
     await player("bystander", "emberclaw");
@@ -228,8 +228,45 @@ describe("POST /creatures/loadout (ADR-0113)", () => {
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as Body;
-    expect((body.log as { v: number }).v).toBe(1);
+    expect((body.log as { v: number }).v).toBe(2);
     expect(repository.battles).toHaveLength(1);
+    expect(repository.battles[0]?.version).toBe(2);
+    expect(repository.battles[0]?.dataVersion).toBeTruthy();
+  });
+
+  it("falls back to v1 and stores version 1 when the rule flag is off", async () => {
+    const { app, creature, player, repository } = setup();
+    await player("attacker", "mossborn");
+    await player("bystander", "emberclaw");
+    const attacker = creature("attacker");
+    const guard = creature("bystander");
+    await repository.guardDen({
+      userId: "bystander",
+      domain: DEN,
+      creatureId: guard.id,
+      biome: "swamp",
+      now: T0 - 60_000,
+      cost: 2,
+    });
+    const res = await app.request(
+      "/challenge",
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer token-a",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          denKey: DEN,
+          creatureIds: [attacker.id],
+          requestId: "request-loadout-2",
+        }),
+      },
+      { EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN, BATTLE_RULES: "" },
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Body;
+    expect((body.log as { v: number }).v).toBe(1);
     expect(repository.battles[0]?.version).toBe(1);
   });
 });
@@ -270,11 +307,13 @@ describe("battle version guard (ADR-0113)", () => {
   it("replays version 1 battles exactly as before", () => {
     const log = battleLogFor({ ...base, version: 1 });
     expect(log.v).toBe(1);
-    expect(log.fighters.map((f) => f.id)).toEqual(["c1", "c2"]);
+    if (log.v === 1) {
+      expect(log.fighters.map((f) => f.id)).toEqual(["c1", "c2"]);
+    }
     expect(log.winner === "attacker" || log.winner === "defender").toBe(true);
   });
 
-  it("refuses to replay a version 2 battle with the v1 engine", () => {
-    expect(() => battleLogFor({ ...base, version: 2 })).toThrow(/version 2/);
+  it("replays version 2 with the v2 engine and refuses a v2 row with a v1 snapshot", () => {
+    expect(() => battleLogFor({ ...base, version: 2 })).toThrow(/version must be 2/);
   });
 });

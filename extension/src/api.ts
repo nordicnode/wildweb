@@ -1,5 +1,6 @@
 import type {
   BattleLog,
+  BattleLogV2,
   BattleSide,
   BiomeId,
   CreatureGenome,
@@ -148,7 +149,7 @@ export interface ChallengeResult {
   knockedOut: string[];
   koUntil: string | null;
   cooldownUntil: string | null;
-  log: BattleLog;
+  log: BattleLog | BattleLogV2;
   /** Null when this is a replay of an attempt already applied. */
   energy: number | null;
   energyUpdatedAt: string | null;
@@ -169,7 +170,7 @@ export interface DenBattleResult {
   attackerTribe: TribeId;
   defenderTribe: TribeId;
   createdAt: string;
-  log: BattleLog;
+  log: BattleLog | BattleLogV2;
 }
 
 /** `GET /world` (ADR-0034): the current World Pulse, public and cached until the hour ends. */
@@ -336,7 +337,12 @@ export interface ApiClient {
   scout(site: string): Promise<ScoutResult>;
   guard(site: string, creatureId: string): Promise<GuardResult>;
   /** `requestId` makes a resubmit safe: the server replays the first result (ADR-0031). */
-  challenge(site: string, creatureIds: string[], requestId: string): Promise<ChallengeResult>;
+  challenge(
+    site: string,
+    creatureIds: string[],
+    requestId: string,
+    active?: string[],
+  ): Promise<ChallengeResult>;
   getDenSnapshot(): Promise<DenSnapshotResponse>;
   /** Latest stored battle for a den key (signed in, ADR-0105). */
   getDenBattle(denKey: string): Promise<DenBattleResult>;
@@ -492,10 +498,10 @@ export function createApiClient(options: {
       request<QuestClaimResult>("/quests/claim", { method: "POST", body: { period, slot } }),
     rerollQuest: (slot) =>
       request<QuestsResponse>("/quests/reroll", { method: "POST", body: { slot } }),
-    challenge: (site, creatureIds, requestId) =>
+    challenge: (site, creatureIds, requestId, active) =>
       request<ChallengeResult>("/challenge", {
         method: "POST",
-        body: { site, creatureIds, requestId },
+        body: active ? { site, creatureIds, requestId, active } : { site, creatureIds, requestId },
       }),
     getDenBattle: (denKey) =>
       request<DenBattleResult>(`/dens/battle?denKey=${encodeURIComponent(denKey)}`),

@@ -1,4 +1,4 @@
-import type { BattleLog, BattleSide, TribeId } from "@wildweb/shared";
+import type { BattleLog, BattleLogV2, BattleSide, TribeId } from "@wildweb/shared";
 import type { Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { battleLogFor } from "./challenge";
@@ -25,7 +25,7 @@ export interface DenBattleResponse {
   attackerTribe: TribeId;
   defenderTribe: TribeId;
   createdAt: string;
-  log: BattleLog;
+  log: BattleLog | BattleLogV2;
 }
 
 export function registerDenBattleRoutes(app: Hono<AppEnv>, ctx: DenBattleRouteContext): void {

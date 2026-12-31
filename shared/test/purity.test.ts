@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import battleV2ChallengeSource from "../src/battle/v2/challenge.ts?raw";
 import battleV2ContentSource from "../src/battle/v2/content.ts?raw";
+import battleV2DenSource from "../src/battle/v2/den.ts?raw";
 import battleV2EngineSource from "../src/battle/v2/engine.ts?raw";
 import battleV2FieldSource from "../src/battle/v2/field.ts?raw";
 import battleV2IndexSource from "../src/battle/v2/index.ts?raw";
@@ -46,7 +48,9 @@ import worldmapSource from "../src/worldmap.ts?raw";
 
 const sources: Record<string, string> = {
   "battle.ts": battleSource,
+  "battle/v2/challenge.ts": battleV2ChallengeSource,
   "battle/v2/content.ts": battleV2ContentSource,
+  "battle/v2/den.ts": battleV2DenSource,
   "battle/v2/engine.ts": battleV2EngineSource,
   "battle/v2/field.ts": battleV2FieldSource,
   "battle/v2/index.ts": battleV2IndexSource,

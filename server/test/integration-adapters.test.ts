@@ -414,7 +414,7 @@ describe("Supabase repository", () => {
       defenders: [{ creatureId: "g1", playerId: "user-2", speciesId: "glowmoth" }],
     });
     expect(selects[0]).toBe(
-      "https://example.supabase.co/rest/v1/creatures?id=in.(a1,g1)&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size",
+      "https://example.supabase.co/rest/v1/creatures?id=in.(a1,g1)&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,loadout,held_item,orders",
     );
     expect(prepared).toMatchObject({
       attackers: [
@@ -474,6 +474,168 @@ describe("Supabase repository", () => {
     expect(await repo.applyChallenge(applyInput)).toMatchObject({
       outcome: "duplicate",
       battle: { id: "b1" },
+    });
+  });
+});
+
+describe("Supabase repository: v2 challenge mapping (ADR-0118)", () => {
+  it("maps profile/owner age, loadout, held item, orders and data_version", async () => {
+    const env = {
+      SUPABASE_URL: "https://example.supabase.co",
+      SUPABASE_SERVICE_ROLE_KEY: "service-role-key",
+    };
+    const now = Date.UTC(2027, 0, 1);
+    const rules = { maxAttackers: 3, cooldownMs: 600_000, minIntervalMs: 5_000 };
+    const v2Input = {
+      v: 2,
+      dataVersion: "battle-v2:techniques-80",
+      field: { biome: "jungle", weather: "clear", phase: "day", homeground: "jungle" },
+      sides: [
+        { creatures: [], active: [], defending: false },
+        { creatures: [], active: [], defending: true },
+      ],
+    };
+    const battleRow = {
+      id: "b2",
+      attacker_id: "user-1",
+      attacker_tribe: "mossborn",
+      defender_tribe: "emberclaw",
+      den_domain: "youtube.com",
+      winner: "attacker",
+      flipped: true,
+      request_id: "req-00000002",
+      seed: "seed-v2",
+      input: v2Input,
+      knocked_out: [],
+      created_at: "2027-01-01T00:00:00+00:00",
+      version: 2,
+      data_version: "battle-v2:techniques-80",
+    };
+    const queue: unknown[] = [
+      {
+        outcome: "ok",
+        den: {
+          domain: "youtube.com",
+          biome: "jungle",
+          owner_tribe: "emberclaw",
+          strength: "4",
+          updated_at: "2027-01-01T00:00:00+00:00",
+          flipped_at: null,
+        },
+        attacker_tribe: "mossborn",
+        profile_created_at: "2026-12-30T00:00:00+00:00",
+        attackers: [
+          {
+            creature_id: "a1",
+            species_id: "bognewt",
+            stats: { vigor: 1, bite: 1, guard: 1, wits: 1 },
+          },
+        ],
+        guards: [
+          {
+            creature_id: "g1",
+            player_id: "user-2",
+            species_id: "glowmoth",
+            stats: { vigor: 2, bite: 2, guard: 2, wits: 2 },
+            posted_at: "2027-01-01T00:00:00+00:00",
+            owner_created_at: "2026-11-01T00:00:00+00:00",
+          },
+        ],
+      },
+      {
+        outcome: "resolved",
+        battle: battleRow,
+        den: {
+          domain: "youtube.com",
+          biome: "jungle",
+          owner_tribe: "mossborn",
+          strength: 3,
+          updated_at: "2027-01-01T00:00:00+00:00",
+        },
+        energy: 9,
+        energy_updated_at: "2027-01-01T00:00:00+00:00",
+      },
+    ];
+    const fakeFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      if (!init?.body) {
+        return new Response(
+          JSON.stringify([
+            {
+              id: "a1",
+              genes: "f0f0f0f",
+              temperament: "bold",
+              xp: 666,
+              tp: { bite: 4 },
+              tp_unspent: 2,
+              size: 3,
+              loadout: ["mudslap", "bog-surge"],
+              held_item: "storm-totem",
+              orders: { rules: [{ do: "bog-surge" }] },
+            },
+            {
+              id: "g1",
+              genes: "8888888",
+              temperament: "steady",
+              xp: 0,
+              tp: {},
+              tp_unspent: 0,
+              loadout: [],
+              held_item: null,
+              orders: { rules: [] },
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify(queue.shift()), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const base = {
+      userId: "user-1",
+      domain: "youtube.com",
+      creatureIds: ["a1"],
+      requestId: "req-00000002",
+      now,
+      rules,
+    };
+    const prepared = await repo.prepareChallenge(base);
+    expect(prepared).toMatchObject({
+      outcome: "ready",
+      accountCreatedAt: "2026-12-30T00:00:00+00:00",
+      attackers: [
+        {
+          creatureId: "a1",
+          loadout: ["mudslap", "bog-surge"],
+          heldItem: "storm-totem",
+          orders: { rules: [{ do: "bog-surge" }] },
+        },
+      ],
+      defenders: [
+        {
+          creatureId: "g1",
+          ownerCreatedAt: "2026-11-01T00:00:00+00:00",
+          heldItem: null,
+          orders: { rules: [] },
+        },
+      ],
+    });
+    const applied = await repo.applyChallenge({
+      ...base,
+      expectedOwner: "emberclaw",
+      expectedGuards: [{ creatureId: "g1", postedAt: "2027-01-01T00:00:00+00:00" }],
+      winner: "attacker",
+      knockedOut: [],
+      seed: "seed-v2",
+      input: v2Input as never,
+      cost: 3,
+      koUntil: now + 8 * 3_600_000,
+    });
+    expect(applied).toMatchObject({
+      outcome: "resolved",
+      battle: { id: "b2", version: 2, dataVersion: "battle-v2:techniques-80" },
     });
   });
 });
@@ -576,9 +738,10 @@ describe("Supabase repository: den battle history (ADR-0105)", () => {
       knockedOut: ["g1"],
       createdAt: "2027-01-01T00:00:00+00:00",
       version: 1,
+      dataVersion: null,
     });
     expect(urls[0]).toBe(
-      "https://example.supabase.co/rest/v1/battles?den_domain=eq.youtube.com&select=id,attacker_id,attacker_tribe,defender_tribe,den_domain,winner,flipped,request_id,seed,input,knocked_out,created_at,version&order=created_at.desc&limit=1",
+      "https://example.supabase.co/rest/v1/battles?den_domain=eq.youtube.com&select=id,attacker_id,attacker_tribe,defender_tribe,den_domain,winner,flipped,request_id,seed,input,knocked_out,created_at,version,data_version&order=created_at.desc&limit=1",
     );
 
     const wildKey = `wilds:reef:${"a".repeat(64)}`;

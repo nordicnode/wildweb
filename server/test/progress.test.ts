@@ -2,6 +2,7 @@ import {
   bridgeBattleStats,
   readProgress,
   STATS_BRIDGE,
+  type StoredBattleInput,
   simulateBattle,
   type TribeId,
   toStoredBattleInput,
@@ -36,7 +37,9 @@ function setup() {
     now: () => T0,
     rateLimiter: { consume: async () => ({ allowed: true, retryAfterSeconds: 0 }) },
   });
-  const env = { EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN };
+  // This suite pins the frozen v1 bridge path (ADR-0040/0113): turn the v2
+  // rule flag off so /challenge keeps storing version-1 battles here.
+  const env = { EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN, BATTLE_RULES: "" };
 
   function creature(
     ownerId: string,
@@ -177,18 +180,19 @@ describe("challenges through the stats bridge", () => {
   it("fights with bridged stats, stores them with the bridge version and replays exactly", async () => {
     const { ctx, attacker, guard, body } = await fight({}, {});
     const battle = ctx.repository.battles[0];
-    expect(battle?.input.bridge).toBe(STATS_BRIDGE.version);
+    const stored = battle?.input as StoredBattleInput | undefined;
+    expect(stored?.bridge).toBe(STATS_BRIDGE.version);
     const aStats = bridgeBattleStats("canopy-howler", readProgress(attacker));
     const gStats = bridgeBattleStats("reef-puffer", readProgress(guard));
-    expect(battle?.input.attackers[0]?.stats).toEqual(aStats);
-    expect(battle?.input.defenders[0]?.stats).toEqual(gStats);
+    expect(stored?.attackers[0]?.stats).toEqual(aStats);
+    expect(stored?.defenders[0]?.stats).toEqual(gStats);
     // The stored 4-stat row is not what fought.
     expect(aStats).not.toEqual(attacker.stats);
     // Replay from the stored snapshot gives the same outcome the player saw.
     const replay = simulateBattle({
-      denBiome: battle?.input.denBiome ?? "jungle",
-      attackers: battle?.input.attackers ?? [],
-      defenders: battle?.input.defenders ?? [],
+      denBiome: stored?.denBiome ?? "jungle",
+      attackers: stored?.attackers ?? [],
+      defenders: stored?.defenders ?? [],
       seed: battle?.seed ?? "",
     });
     expect(replay.winner).toBe(body.winner);
@@ -221,7 +225,7 @@ describe("challenges through the stats bridge", () => {
   it("keeps rows without D2 fields on their stored stats (pre-0014 shape)", async () => {
     const legacy = { genes: undefined, temperament: undefined, xp: undefined, tp: undefined };
     const { ctx, attacker } = await fight(legacy as never, legacy as never);
-    const stored = ctx.repository.battles[0]?.input;
+    const stored = ctx.repository.battles[0]?.input as StoredBattleInput | undefined;
     expect(stored?.attackers[0]?.stats).toEqual(attacker.stats);
     // toStoredBattleInput itself is unchanged; the route only adds the marker.
     expect(

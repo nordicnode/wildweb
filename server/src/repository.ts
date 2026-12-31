@@ -11,6 +11,7 @@ import type {
   ProgressUpdate,
   StatBlock,
   StoredBattleInput,
+  StoredBattleInputV2,
   TrainingPoints,
   TrainRefusal,
   TribeId,
@@ -338,11 +339,19 @@ export interface ChallengeAttacker {
   stats: StatBlock;
   /** D2 fields (ADR-0040) the Worker turns into v1 battle stats via the shared bridge. */
   progress?: CreatureProgressFields;
+  /** Equipped loadout ids (ADR-0118): v2 battles use effectiveLoadout when absent. */
+  loadout?: string[];
+  /** Held item id (ADR-0118); null/absent means none. */
+  heldItem?: string | null;
+  /** Saved orders (ADR-0118); effectiveOrders falls back to the suggested preset. */
+  orders?: Orders;
 }
 
 export interface ChallengeDefender extends ChallengeAttacker {
   playerId: string;
   postedAt: string;
+  /** The guard owner's account creation time (newcomer protection, ADR-0118). */
+  ownerCreatedAt?: string;
 }
 
 export interface BattleRecord {
@@ -355,11 +364,13 @@ export interface BattleRecord {
   flipped: boolean;
   requestId: string;
   seed: string;
-  input: StoredBattleInput;
+  input: StoredBattleInput | StoredBattleInputV2;
   knockedOut: string[];
   createdAt: string;
   /** Engine that fought the battle (ADR-0113, migration 0024): 1 = v1, 2 = v2. */
   version?: number;
+  /** Content bundle version for v2 replays (ADR-0118, migration 0027). */
+  dataVersion?: string | null;
 }
 
 export type ChallengeRefusal =
@@ -396,6 +407,8 @@ export type PrepareChallengeResult =
       outcome: "ready";
       den: DenRecord;
       attackerTribe: TribeId;
+      /** Attacker account creation time (newcomer protection, ADR-0118). */
+      accountCreatedAt?: string;
       attackers: ChallengeAttacker[];
       defenders: ChallengeDefender[];
     }
@@ -408,7 +421,7 @@ export interface ApplyChallengeInput extends PrepareChallengeInput {
   winner: BattleSide;
   knockedOut: string[];
   seed: string;
-  input: StoredBattleInput;
+  input: StoredBattleInput | StoredBattleInputV2;
   cost: number;
   koUntil: number;
 }

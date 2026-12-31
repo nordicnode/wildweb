@@ -331,6 +331,25 @@ describe("Worker API client", () => {
     });
   });
 
+  it("sends an optional active pair for the v2 formation (ADR-0118)", async () => {
+    const calls: Array<[string, RequestInit]> = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      calls.push([url, init]);
+      return jsonResponse({ battleId: "b1", winner: "attacker", replayed: false });
+    });
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    await client.challenge("github.com", ["c1", "c2", "c3"], "req-00000001", ["c3", "c1"]);
+    expect(JSON.parse(String(calls[0]?.[1].body))).toEqual({
+      site: "github.com",
+      creatureIds: ["c1", "c2", "c3"],
+      requestId: "req-00000001",
+      active: ["c3", "c1"],
+    });
+  });
+
   it("fetches the den snapshot without a token, a body or any URL data", async () => {
     const fetchMock = vi.fn(async () =>
       jsonResponse({ dens: [{ domain: "github.com", ownerTribe: "mossborn" }] }),
