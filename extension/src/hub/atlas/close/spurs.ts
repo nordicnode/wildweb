@@ -412,6 +412,8 @@ function trailFor(
         if (Number.isNaN(c.w)) continue;
         // Rivers are crossed straight over, never walked along.
         if (here.river && c.river && di !== 0 && dj !== 0) continue;
+        // The step between the two cells stays on land too (thin inlets).
+        if (!sample((i + di / 2) / G, (j + dj / 2) / G, 1).land) continue;
         const len = di !== 0 && dj !== 0 ? Math.SQRT2 : 1;
         const climb = Math.abs(c.h - here.h) * 40;
         const ng = g + len * ((c.w + here.w) / 2) + climb;
