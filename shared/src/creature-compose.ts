@@ -180,6 +180,20 @@ function scaleChroma(ramp: Ramp, k: number): Ramp {
   });
 }
 
+/**
+ * Raises a ramp's chroma so its middle reaches at least `c` (ADR-0060), keeping
+ * each step's lightness and hue. Pale or grey coats need it to read as a colour.
+ */
+function minChroma(ramp: Ramp, c: number): Ramp {
+  const mid = rgbToOklch(ramp[4] as Rgb).c;
+  if (mid >= c) return ramp;
+  const k = mid > 0.005 ? c / mid : 0;
+  return ramp.map((rgb) => {
+    const lch = rgbToOklch(rgb);
+    return oklchToRgb({ ...lch, c: Math.min(0.3, k > 0 ? lch.c * k : c) });
+  });
+}
+
 /** A light-centred ramp around a glow colour. */
 function glowRamp(hex: string): Ramp {
   const base = rgbToOklch(hexToRgb(hex));
@@ -248,6 +262,11 @@ export function liftedOutline(primary: Ramp): Rgb {
   return oklchToRgb({ l: 0.33, c: Math.max(0.03, Math.min(0.07, mid.c * 0.8)), h: mid.h });
 }
 
+/** Hue turn of a Shiny's coat, in degrees (ADR-0060). */
+export const SHINY_COAT_TURN = 70;
+/** Least mid-ramp OKLCH chroma of a Shiny's coat (ADR-0060). */
+export const SHINY_MIN_CHROMA = 0.09;
+
 export function genomePalette(genome: CreatureGenome): CreaturePalette {
   const degrees = genome.hue * 30;
   let ramps = genome.palette.map((id) => shiftRamp(rampForId(id), degrees)) as unknown as [
@@ -258,8 +277,11 @@ export function genomePalette(genome: CreatureGenome): CreaturePalette {
   const looks = genomeLooks(genome);
   if (genome.shiny) {
     // Proper alternate colouring: markings and accent swing round the wheel too.
+    // The coat turns too (ADR-0060): with only the markings moving, a creature
+    // that is mostly coat looked nearly plain. A pale or grey coat gets enough
+    // colour to show the turn.
     ramps = [
-      scaleChroma(ramps[0], 1.15),
+      minChroma(scaleChroma(shiftRamp(ramps[0], SHINY_COAT_TURN), 1.15), SHINY_MIN_CHROMA),
       scaleChroma(shiftRamp(ramps[1], 150), 1.2),
       scaleChroma(shiftRamp(ramps[2], 120), 1.25),
     ];

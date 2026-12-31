@@ -974,6 +974,16 @@ Consequences:
 
 **Consequences.** Titles read cleanly at World zoom; a glyph can sit a little off its continent's centre. Test in `atlas.test.ts`.
 
+## ADR-0060 — Shiny turns the coat too
+
+**Status (2026-12-31, branch `feat/shiny-pop`):** for Mikey's review with a before/after sheet.
+
+**Context.** Shiny (ADR-0050) swung the markings and accent round the colour wheel but only lifted the coat's chroma by 15%. A creature that is mostly coat, especially a pale or grey one, looked almost plain (outside review relayed by Mikey, 2026-12-31).
+
+**Decision.** A Shiny's coat ramp also turns `SHINY_COAT_TURN` = 70° and its mid step gets at least `SHINY_MIN_CHROMA` = 0.09 OKLCH chroma (`minChroma`, lightness and hue kept). Markings (150°) and accent (120°) are unchanged, as are the glints. Stored genomes keep their `shiny` gene; only the rendered colour changes.
+
+**Consequences.** Every Shiny is visibly different from its plain self: `shared/test/shiny.test.ts` checks an OKLab distance above 0.06 between the plain and Shiny mid coat on 300 wild creatures (it fails on the old palette).
+
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
 Status: Accepted.
