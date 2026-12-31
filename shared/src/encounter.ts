@@ -326,6 +326,8 @@ export function wildGenome(input: WildGenomeInput): CreatureGenome {
 /** A live spawn: species is the genome's body base. */
 export interface WildSpawn extends Spawn {
   genome: CreatureGenome;
+  /** Set only when the species is Scarce or Abundant in this biome this hour (ADR-0109). */
+  abundance?: "scarce" | "abundant";
 }
 
 /**

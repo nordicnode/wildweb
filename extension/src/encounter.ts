@@ -121,6 +121,8 @@ export interface EncounterView {
   outcome: AttemptOutcome | null;
   /** The Blighted variant (ADR-0037): purple-tinted, harder to catch. */
   blighted: boolean;
+  /** "scarce" or "abundant" when the species is off the base here this hour (ADR-0109). */
+  abundance: "scarce" | "abundant" | null;
 }
 
 function oddsHint(rarity: RarityTier, blighted: boolean): string {
@@ -146,8 +148,11 @@ export function spawnName(spawn: {
 export function speciesLine(spawn: {
   speciesId: CreatureSpeciesId;
   genome?: CreatureGenome;
+  abundance?: "scarce" | "abundant";
 }): string {
   const tags: string[] = [];
+  // A thinned or plentiful species in this biome this hour (ADR-0109).
+  if (spawn.abundance) tags.push(spawn.abundance);
   if (spawn.genome?.shiny) tags.push("shiny");
   if (spawn.genome && isHybrid(spawn.genome)) tags.push("hybrid");
   if (spawn.genome && spawn.genome.mutations.length > 0) tags.push("mutant");
@@ -162,6 +167,7 @@ export function encounterView(options: {
     slot: number;
     genome?: CreatureGenome;
     blighted?: boolean;
+    abundance?: "scarce" | "abundant";
   };
   energy: number;
   outcome: AttemptOutcome | null;
@@ -193,9 +199,10 @@ export function encounterView(options: {
     types: creatureTypeChips(
       spawn.genome ? { speciesId: spawn.speciesId, genome: spawn.genome } : spawn,
     ),
-    oddsHint: blighted
-      ? `${oddsHint(spawn.rarity, true)} (Blighted)`
-      : oddsHint(spawn.rarity, false),
+    oddsHint:
+      (blighted ? `${oddsHint(spawn.rarity, true)} (Blighted)` : oddsHint(spawn.rarity, false)) +
+      (spawn.abundance === "scarce" ? ", half catch XP" : ""),
+    abundance: spawn.abundance ?? null,
     catchLabel: `Catch (${ENCOUNTER.catchCost} energy)`,
     canCatch: outcome === null && energy >= ENCOUNTER.catchCost && !options.busy,
     note,
