@@ -66,6 +66,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0065 — Battle status icons: 21 procedural 16 px pixel-art icons, one per battle status id, drawn in code in the type-icon style and exported as `STATUS_ICONS` for battle UI
 - ADR-0064 — Jersey 10 body font: sentences in the side panel and Hub use bundled Jersey 10 (OFL) instead of Pixelify Sans; Silkscreen keeps headings, labels and buttons
 - ADR-0066 — Roads reach doors: terrain-following trails from remote den and hamlet lairs to the nearest road, hamlet path or ferry landing in the Close view
+- ADR-0072 — Shore clearance: Close-view roads, door paths and den trails are routed a full shore band clear of the sea, lakes and river banks; only plank bridges cross water
 - ADR-0100 — Daily and weekly quests (L4): server-trusted quest counters, Shells, streaks, XP through grantXp, site-less quest eggs (migration 0017)
 - ADR-0101 — Quests in the extension: text-only daily/weekly quest card with Claim and Reroll in the side panel, pure view helpers and error copy
 - ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card (migration 0018)
@@ -1126,6 +1127,21 @@ The usual repair applies (shape first, then the part swapped for a nearer one). 
 Only Shiny colours change; plain creatures are untouched.
 
 **Consequences.** `shared/test/shiny-wings.test.ts`: every winged base (birds, insect and membrane wings) as a founder and about 300 wild winged creatures, at all eight coat starts, has no visible step (1 to 6) of any channel at hue 50° to 110° unless the coat is there, coloured trim at or above the chroma floor, and neutral trim still neutral; it fails on the old rule. Checked by eye on the founder sheet (9 bases × 8 hues) and a 20-pair wild plain/Shiny sheet.
+## ADR-0072 — Shore clearance: roads and trails never overlap water
+
+**Status (2026-12-31, branch `feat/shore-clearance`):** done, tests; before/after renders inspected.
+
+**Context.** Mikey (2026-12-31), on the ADR-0066 shot of the swamp lake at about (27.5, 38.5): "make sure trails/roads do not overlap the water like that one slightly does." The new hamlet trail ran round the lake's right side over its mud rim. A world-wide audit of painted Close chunks found the same on roads (about 9,600 road or trail pixels within 8 px of still water, a few on the water itself where a meandered road clipped an inlet) and roads running along a river bank away from any bridge.
+
+**Decision.**
+- Rule: a path's drawn pixels, outline included, stay `SHORE_CLEAR` = 8 art px from any sea, lake or reef-water pixel (the sand/mud rim is at most 7 px), and `BANK_CLEAR` = 5 px from a river's edge (its bank is under 4 px), except where the path crosses the river on planks. New `close/shore.ts`: `shoreGap(half)` (centre-line clearance in tiles for a path of that half-width), `waterWithin` (still water within r tiles, three sampled rings) and `awayFromWater` (a pure function: the point moved straight away from the water until clear, else unchanged).
+- Roads are routed, not masked. `closeRoadPts(road, world)` (now takes the map's rivers): each meandered point beside a river is moved off its bank (the points over the water and one either side of a crossing stay, so the road crosses straight on planks; a track ending on a bridge keeps its end there), then away from still water by a highway's clearance (one radius for tracks and highways, so shared points stay joined). Where neighbours were moved apart, points between them are settled too, and near the shore two light smoothing passes ease the push's zigzags (only where the eased point stays clear). Far from water a road is unchanged.
+- Door paths (ADR-0049) are dropped for a trail when any point comes within the band. Trails (ADR-0066): the search closes grid cells within 1.5 cells (0.375 tiles) of still water and adds cost out to 3 cells, so trails run inland instead of hugging the rim; the door step tries a shorter step before the corners; a smoothed trail must keep the clearance at every point, or it is searched again with the offending cells closed. Ferry landings as trail targets are moved just inland.
+- `PAINT_VERSION` 5.
+
+**Tests** (`extension/test/atlas.test.ts`, "shore clearance"): every road, door path and trail centre line on the whole map keeps `shoreGap` of its width off still water; six painted Close chunks (the swamp lake spot with its hamlet trail, a swamp coast, a reef coast, a plank bridge by a lake, a river mouth) have no opaque road or trail pixel within 8 px of still water or on a river bank, except bridge spans and the 16 px of road joining them (each chunk is checked with its eight neighbours so a bridge over the edge counts). The den-trail reachability check now walks only over land clear of the band; the road continuity check allows a longer step for a bridge span. A scratch audit of every chunk where a path comes near water found no offending pixel.
+
+**Consequences.** One more demo den (a lair wedged between two lake arms) has no trail (six of the demo set, was five): its door stands in the shore band. Bridges are straighter spans. Lairs themselves may still stand close to water (`lairSpot` is unchanged).
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 

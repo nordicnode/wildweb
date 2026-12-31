@@ -180,6 +180,7 @@ Everything Mikey (the owner) has said about the art, as of **2026-12-30**. Image
 - 2026-12-30 (Close view shots): "Looks good." Fish belong in the water and land animals must never stand in water. Lairs, landmarks and creatures look far too large next to trees and rivers: bring them down toward tree scale, redraw rather than shrink pixels.
 - 2026-12-30: roads must actually reach the buildings (paths to each door). The big black circle doorways "look shit": entrances need a real frame and a lit, shaded interior, not a black hole.
 - 2026-12-30: mushrooms (caverns) far too large: "make sure things are drawn at a decent scale." Props now pinned under shares of tree height (ADR-0052).
+- 2026-12-31 Mikey: roads and trails never overlap water; keep a clear shore band (bridges excepted).
 ## 10. Lessons learned
 
 - **Inspect every creature on the sheets at full scale** before showing or merging. Every defect in section 9 passed CI and a summary; all were visible on the sheets at 1:1.
