@@ -54,3 +54,24 @@ describe("breeding preview (ADR-0056)", () => {
     expect(eggPalette("breed-mystery", true).m).toBe("#f08fa8");
   });
 });
+
+describe("blight icons (ADR-0057)", () => {
+  it("draws well-formed outlined grids", async () => {
+    const { BLIGHT_ICON, CLEANSED_ICON } = await import("../src/pixel-icons");
+    for (const icon of [BLIGHT_ICON, CLEANSED_ICON]) {
+      expect(iconProblems(icon)).toEqual([]);
+      expect(icon.rows.join("")).toContain("k");
+    }
+    expect(BLIGHT_ICON.rows.join("")).toContain("u");
+    expect(CLEANSED_ICON.rows.join("")).toContain("l");
+  });
+
+  it("clamps care pips to the care days", async () => {
+    const { carePips } = await import("../src/pixel-icons");
+    expect(carePips(3, 7)).toBe(3);
+    expect(carePips(9, 7)).toBe(7);
+    expect(carePips(-1, 7)).toBe(0);
+    expect(carePips(2.9, 7)).toBe(2);
+    expect(carePips(2, 0)).toBe(0);
+  });
+});

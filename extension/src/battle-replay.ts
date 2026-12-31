@@ -276,7 +276,8 @@ export function challengeChoices<
 
 /**
  * Home cards: the first creature (the starter) always, then recovering
- * creatures soonest-back first so their countdowns show, capped.
+ * creatures soonest-back first so their countdowns show, then Blighted
+ * creatures in care, capped.
  */
 export function homeCards<T extends PickerCreature>(
   creatures: readonly T[],
@@ -296,7 +297,12 @@ export function homeCards<T extends PickerCreature>(
         (y.a.available || y.a.reason !== "ko" ? 0 : y.a.koRemainingMs),
     )
     .map((entry) => entry.creature);
-  return [first, ...recovering].slice(0, Math.max(1, max));
+  // Blighted creatures still in care keep a card so their care days show (ADR-0057).
+  const sick = rest.filter(
+    (creature) =>
+      !recovering.includes(creature) && (creature as { blighted?: boolean }).blighted === true,
+  );
+  return [first, ...recovering, ...sick].slice(0, Math.max(1, max));
 }
 
 /** Toggles a creature in the pick, never past the 3-creature limit. */

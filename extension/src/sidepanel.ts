@@ -2,6 +2,7 @@ import "./sidepanel.css";
 import {
   ACTION_COSTS,
   BIOMES,
+  BLIGHT,
   classifySite,
   ENCOUNTER,
   encounterSlot,
@@ -100,7 +101,10 @@ import {
   WHILE_THEY_REST,
 } from "./panel-state";
 import {
+  BLIGHT_ICON,
   barSegments,
+  CLEANSED_ICON,
+  carePips,
   EGG_CRACKED_ICON,
   EGG_ICON,
   iconCanvas,
@@ -1090,12 +1094,26 @@ function renderHome(section: HTMLElement): void {
     );
     const trait = blightTraitText(creature);
     if (trait) {
-      card.append(
-        el("p", {
-          text: trait,
-          data: { blightTrait: creature.cleansed ? "cleansed" : "blighted" },
-        }),
-      );
+      const kind = creature.cleansed ? "cleansed" : "blighted";
+      sprite.classList.add(kind === "cleansed" ? "is-cleansed" : "is-blight-sick");
+      card.classList.add(kind === "cleansed" ? "has-cleansed" : "has-blight");
+      const row = el("div", { className: `blight-trait is-${kind}`, data: { blightTrait: kind } });
+      row.append(iconCanvas(kind === "cleansed" ? CLEANSED_ICON : BLIGHT_ICON, 2, `trait-${kind}`));
+      const body = el("div", { className: "blight-trait-body" });
+      body.append(el("p", { text: trait, className: "blight-trait-text" }));
+      if (kind === "blighted") {
+        const total = BLIGHT.careDays;
+        const done = carePips(creature.blightCareDays ?? 0, total);
+        const pips = el("div", { className: "care-pips", data: { carePips: String(done) } });
+        pips.setAttribute("role", "img");
+        pips.setAttribute("aria-label", `${done} of ${total} days of care`);
+        for (let i = 0; i < total; i++) {
+          pips.append(el("span", { className: i < done ? "pip on" : "pip" }));
+        }
+        body.append(pips);
+      }
+      row.append(body);
+      card.append(row);
     }
     // Seven stats, genes, temperament and level (ADR-0040), from the shared formula.
     const model = statPanelModel(creature);
