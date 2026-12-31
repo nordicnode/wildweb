@@ -77,16 +77,15 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
       return errorResponse(c, 404, "no_spawn", "That encounter has moved on");
     }
 
-    const target = await ctx.denTargets.resolve(c.env, body);
-    if (!target.ok) {
-      return denTargetError(c, target);
-    }
-    const den = target.den;
-
     const repository = ctx.resolveRepository(c.env);
     if (!repository) {
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
+    const target = await ctx.denTargets.resolve(c.env, repository, body);
+    if (!target.ok) {
+      return denTargetError(c, target);
+    }
+    const den = target.den;
 
     // Only pulses from the stored window count; without the slot's pulse nobody
     // (client included) can have computed its spawn.
@@ -195,6 +194,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         return c.json({
           outcome: result.outcome,
           denKey: den.key,
+          biome: den.biome,
           speciesId: spawn.speciesId,
           rarity: spawn.rarity,
           genome: spawn.genome,

@@ -17,8 +17,8 @@ const model = parsePageNb(modelBytes);
 const fixturesDir = new URL("./fixtures/pages/", import.meta.url);
 
 describe("page-classify rules (ADR-0131)", () => {
-  it("is off until S3 wires it in", () => {
-    expect(PAGE_CLASSIFY_ENABLED).toBe(false);
+  it("is on since S3 wired it into classifySite (ADR-0135)", () => {
+    expect(PAGE_CLASSIFY_ENABLED).toBe(true);
   });
 
   it.each([

@@ -305,6 +305,7 @@ function battleBody(
   return {
     battleId: battle.id,
     denKey: battle.denDomain,
+    biome: extra.den?.biome ?? null,
     winner: battle.winner,
     flipped: battle.flipped,
     attackerTribe: battle.attackerTribe,
@@ -404,17 +405,16 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
     if (!isValidRequestId(requestId)) {
       return errorResponse(c, 400, "bad_request", "requestId must be 8-64 letters, digits, - or _");
     }
-    // Same den targets as scout/guard (ADR-0043): `site`, or a curated `denKey`.
-    const target = await ctx.denTargets.resolve(c.env, body);
-    if (!target.ok) {
-      return denTargetError(c, target);
-    }
-    const { key: domain, biome } = target.den;
-
     const repository = ctx.resolveRepository(c.env);
     if (!repository) {
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
+    // Same den targets as scout/guard (ADR-0043): `site`, or a curated `denKey`.
+    const target = await ctx.denTargets.resolve(c.env, repository, body);
+    if (!target.ok) {
+      return denTargetError(c, target);
+    }
+    const { key: domain, biome } = target.den;
 
     const nowMs = ctx.now();
     await ctx.denTargets.rewardFactor(repository, userId, target.den, nowMs);

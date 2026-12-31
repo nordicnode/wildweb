@@ -25,13 +25,13 @@ describe("Firefox manifest (ADR-0032)", () => {
   // biome-ignore lint/suspicious/noExplicitAny: reads arbitrary manifest JSON
   const manifest = toFirefoxManifest(base) as Record<string, any>;
 
-  it("keeps the permission set minus sidePanel, no host permissions, no content scripts", () => {
+  it("keeps the permission set minus sidePanel, no required host permissions, and optional Sharper sorting", () => {
     expect(manifest.manifest_version).toBe(3);
     expect([...manifest.permissions].sort()).toEqual([...FIREFOX_PERMISSIONS].sort());
     expect(manifest.permissions.length).toBe(base.permissions.length - 1);
     expect(manifest.host_permissions).toBeUndefined();
-    expect(manifest.optional_host_permissions).toBeUndefined();
-    expect(manifest.optional_permissions).toBeUndefined();
+    expect(manifest.optional_permissions).toEqual(["scripting"]);
+    expect(manifest.optional_host_permissions).toEqual(["<all_urls>"]);
     expect(manifest.content_scripts).toBeUndefined();
     expect(manifest.incognito).toBe("not_allowed");
   });

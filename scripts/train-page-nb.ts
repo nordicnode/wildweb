@@ -6,11 +6,12 @@
 //   node --import ./scripts/art/ts-hooks.mjs scripts/train-page-nb.ts crawl  [--budget 100] [--concurrency 12]
 //   node --import ./scripts/art/ts-hooks.mjs scripts/train-page-nb.ts train
 //
-// 1. labels: builds .cache/page-nb/labels.csv from data/page-nb-sources.json:
-//    UT1 category lists (CC BY-SA 4.0), Wikidata official websites by type (CC0)
-//    and the curated hand list (data/domains.json). Every domain in
-//    data/eval-domains.csv is left out, so the eval set stays unseen. A fixed hash
-//    order picks the sample, so the same sources give the same labels.
+// 1. labels: builds .cache/page-nb/labels.csv from data/site-categories.json
+//    (the same category mapping the site table uses, ADR-0130): UT1 category
+//    lists (CC BY-SA 4.0), Wikidata official websites by type (CC0) and the
+//    curated hand list (data/domains.json). Every domain in data/eval-domains.csv
+//    is left out, so the eval set stays unseen. A fixed hash order picks the
+//    sample, so the same sources give the same labels.
 // 2. crawl: fetches each labelled homepage once, politely: a named User-Agent,
 //    robots.txt honoured for "/", 8 s timeout, first 512 KB only, a few requests
 //    at a time. Extracted signals (not the HTML) go to .cache/page-nb/pages.jsonl.
@@ -20,7 +21,6 @@
 //
 // Bigger model: raise --per-class (UT1 alone has tens of thousands of shopping
 // and press domains), run crawl until done on a machine with time, then train.
-// Once site sorting S1 lands, point labels at data/site-categories.json instead.
 
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -109,13 +109,17 @@ async function wikidataSites(qid: string): Promise<string[]> {
   return json.results.bindings.map((b) => b.w.value);
 }
 
+function isPageClass(value: unknown): value is PageClass {
+  return typeof value === "string" && (PAGE_CLASSES as readonly string[]).includes(value);
+}
+
 async function buildLabels(): Promise<void> {
   const perClass = arg("per-class", 220);
-  const sources = JSON.parse(
-    readFileSync(path.join(root, "data/page-nb-sources.json"), "utf8"),
+  const categories = JSON.parse(
+    readFileSync(path.join(root, "data/site-categories.json"), "utf8"),
   ) as {
-    ut1: Record<string, PageClass>;
-    wikidata: Record<string, PageClass>;
+    ut1: Record<string, unknown>;
+    wikidata: Record<string, unknown>;
   };
   const held = evalDomains();
   // candidates[class] = Map<domain, source>; first source to claim a domain wins,
@@ -133,7 +137,9 @@ async function buildLabels(): Promise<void> {
     PageClass
   >;
   for (const [d, b] of Object.entries(curated)) add(d, b, "curated");
-  for (const [qid, label] of Object.entries(sources.wikidata)) {
+  for (const [qid, raw] of Object.entries(categories.wikidata)) {
+    const label = Array.isArray(raw) ? raw[0] : raw;
+    if (!isPageClass(label)) continue;
     try {
       for (const w of await wikidataSites(qid)) add(w, label, `wikidata:${qid}`);
       console.log(`wikidata ${qid} -> ${label}`);
@@ -141,10 +147,13 @@ async function buildLabels(): Promise<void> {
       console.warn(String(e));
     }
   }
-  for (const [cat, label] of Object.entries(sources.ut1)) {
+  for (const [cat, raw] of Object.entries(categories.ut1)) {
+    // "infra" and null are not page classes: infrastructure domains and unknown
+    // categories stay out of the training set.
+    if (!isPageClass(raw)) continue;
     try {
-      for (const d of await ut1Domains(cat)) add(d, label, `ut1:${cat}`);
-      console.log(`ut1 ${cat} -> ${label}`);
+      for (const d of await ut1Domains(cat)) add(d, raw, `ut1:${cat}`);
+      console.log(`ut1 ${cat} -> ${raw}`);
     } catch (e) {
       console.warn(String(e));
     }

@@ -3,7 +3,7 @@ import type { BiomeId } from "./types";
 // Page-signal scorer for site sorting v2 (ADR-0131, docs/design/site-sorting.md).
 // Pure and deterministic: the same signals and model bytes always give the same
 // answer, on any device. Runs on the device only; nothing here touches the network.
-// Not wired into classifySite yet (that is phase S3): behind PAGE_CLASSIFY_ENABLED.
+// Wired into classifySite in phase S3 (ADR-0135) behind PAGE_CLASSIFY_ENABLED.
 //
 // Two kinds of evidence are added up per class:
 // - rules on strong, structured signals: a schema.org JSON-LD @type is worth +3,
@@ -16,8 +16,8 @@ import type { BiomeId } from "./types";
 // The scorer abstains (biome null) unless one class clearly leads, so an unsure
 // page falls back to the domain-name rules instead of landing in the wrong biome.
 
-/** Off until S3 wires the scorer into classifySite and the den keys. */
-export const PAGE_CLASSIFY_ENABLED = false;
+/** On since S3 wired the scorer into classifySite and the den keys (ADR-0135). */
+export const PAGE_CLASSIFY_ENABLED = true;
 
 /** A biome, or `sensitive`: a site that is never playable (money, health, adult...). */
 export type PageClass = BiomeId | "sensitive";

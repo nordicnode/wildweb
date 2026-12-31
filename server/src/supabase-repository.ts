@@ -11,6 +11,7 @@ import {
   DEN_SNAPSHOT_LIMIT,
   effectiveLoadout,
   HOUR_MS,
+  isBiomeId,
   isCreatureGenome,
   isDenBlighted,
   isDenTier,
@@ -1006,7 +1007,12 @@ export function createSupabaseRepository(
         total?: number | string;
         limit?: number | string;
         capped?: boolean;
-        dens?: Array<{ domain: string; owner_tribe: TribeId; tier?: number | string }>;
+        dens?: Array<{
+          domain: string;
+          owner_tribe: TribeId;
+          tier?: number | string;
+          biome?: string;
+        }>;
       }>("den_snapshot_capped", { p_now: iso(now), p_limit: DEN_SNAPSHOT_LIMIT });
       const rows = Array.isArray(result?.dens) ? result.dens : [];
       const rawLimit = Number(result?.limit);
@@ -1014,13 +1020,19 @@ export function createSupabaseRepository(
         ? Math.max(1, Math.min(DEN_SNAPSHOT_LIMIT, Math.floor(rawLimit)))
         : DEN_SNAPSHOT_LIMIT;
       const dens = rows
-        .map((row) => {
+        .flatMap((row) => {
+          if (!isBiomeId(row.biome)) {
+            return [];
+          }
           const tier = Number(row.tier);
-          return {
-            domain: row.domain,
-            ownerTribe: row.owner_tribe,
-            tier: isDenTier(tier) ? tier : 0,
-          };
+          return [
+            {
+              domain: row.domain,
+              ownerTribe: row.owner_tribe,
+              tier: isDenTier(tier) ? tier : 0,
+              biome: row.biome,
+            },
+          ];
         })
         .slice(0, limit);
       const rawTotal = Number(result?.total);
@@ -1028,6 +1040,11 @@ export function createSupabaseRepository(
         ? Math.max(dens.length, Math.floor(rawTotal))
         : dens.length;
       return { dens, total, limit, capped: result?.capped === true || total > dens.length };
+    },
+
+    async denBiome(domain): Promise<BiomeId | null> {
+      const biome = await rpc<string | null>("den_biome", { p_domain: domain });
+      return isBiomeId(biome) ? biome : null;
     },
 
     async prepareChallenge(input): Promise<PrepareChallengeResult> {
@@ -1186,8 +1203,17 @@ export function createSupabaseRepository(
       if (!pulse?.state.blight) {
         return 0;
       }
-      const keys = await rpc<string[] | null>("den_guard_keys", {});
-      const blighted = (keys ?? []).filter((key) => isDenBlighted(pulse, key));
+      const guards = await rpc<Array<{ den_key?: unknown; biome?: unknown }> | null>(
+        "den_guard_biomes",
+        {},
+      );
+      const blighted = (guards ?? [])
+        .filter(
+          (row): row is { den_key: string; biome: BiomeId } =>
+            typeof row.den_key === "string" && isBiomeId(row.biome),
+        )
+        .filter((row) => isDenBlighted(pulse, row.den_key, row.biome))
+        .map((row) => row.den_key);
       if (blighted.length === 0) {
         return 0;
       }

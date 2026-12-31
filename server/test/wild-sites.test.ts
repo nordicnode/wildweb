@@ -1,7 +1,11 @@
 import {
   createRng,
+  DOMAIN_BIOMES,
+  decodeSiteTable,
+  encodeSiteTable,
   isWildDenKey,
   SCOUT_EGG,
+  siteTableHash,
   utcDay,
   WILD_DAILY,
   wildSiteKey,
@@ -104,18 +108,19 @@ describe("createDohResolver (mocked DNS-over-HTTPS)", () => {
 
 describe("secret wild den keys", () => {
   it("is HMAC-SHA256 of the versioned domain under the secret pepper", async () => {
-    const key = await secretWildDenKey(PEPPER, SITE, "reef");
+    const key = await secretWildDenKey(PEPPER, SITE);
     // Reference vector computed independently (Python hmac/hashlib): changing the
     // pepper input format re-keys every wild den.
     const expected = "db41e65ee837487f19cdc983683e22dffcdc2f7e2e6d00b203c754275e2b7751";
-    expect(key).toBe(`wilds:reef:${expected}`);
+    expect(key).toBe(`wilds:${expected}`);
     expect(isWildDenKey(key)).toBe(true);
+    expect(key).not.toContain("wilds:reef:");
   });
 
   it("cannot be computed from the public pepper the extension ships", async () => {
-    const den = await secretWildDenKey(PEPPER, SITE, "reef");
+    const den = await secretWildDenKey(PEPPER, SITE);
     expect(den).not.toBe(await wildSiteKey(SITE, "reef"));
-    expect(den).not.toBe(await secretWildDenKey(`${PEPPER}x`, SITE, "reef"));
+    expect(den).not.toBe(await secretWildDenKey(`${PEPPER}x`, SITE));
   });
 
   it("needs a pepper of at least 32 characters", () => {
@@ -125,7 +130,7 @@ describe("secret wild den keys", () => {
   });
 
   it("buckets encounter attempts into 16 bits per biome", async () => {
-    const den = await secretWildDenKey(PEPPER, SITE, "reef");
+    const den = await secretWildDenKey(PEPPER, SITE);
     const bucket = await attemptBucketKey(GAME_SEED, den, "reef");
     expect(bucket).toMatch(/^wilds:reef:[0-9a-f]{4}$/);
     expect(await attemptBucketKey(GAME_SEED, den, "reef")).toBe(bucket);
@@ -142,17 +147,82 @@ describe("secret wild den keys", () => {
 describe("resolveDenTarget", () => {
   const ok = async (): Promise<DomainLookup> => "resolves";
 
-  it("verifies a wild site and returns its secret den key and public site key", async () => {
+  it("verifies a wild site and returns its stable secret den key and public site key", async () => {
     const result = await resolveDenTarget({ site: SITE }, { pepper: PEPPER, resolver: ok });
     expect(result).toEqual({
       ok: true,
       den: {
-        key: await secretWildDenKey(PEPPER, SITE, "reef"),
+        key: await secretWildDenKey(PEPPER, SITE),
         biome: "reef",
         tier: "wilds",
         siteKey: await wildSiteKey(SITE, "reef"),
       },
     });
+  });
+
+  it("accepts a valid biome hint, lets the table override it, and adopts a stored biome first", async () => {
+    const hinted = await resolveDenTarget(
+      { site: SITE, biome: "highlands" },
+      { pepper: PEPPER, resolver: ok },
+    );
+    expect(hinted).toMatchObject({
+      ok: true,
+      den: { biome: "highlands", siteKey: await wildSiteKey(SITE, "highlands") },
+    });
+    expect(
+      await resolveDenTarget({ site: SITE, biome: "desert" }, { pepper: PEPPER, resolver: ok }),
+    ).toMatchObject({ ok: true, den: { biome: "reef" } });
+
+    const table = decodeSiteTable(
+      encodeSiteTable(
+        [
+          {
+            hash: siteTableHash(SITE),
+            value: 3, // caverns, low confidence
+          },
+          {
+            hash: siteTableHash("bank-themed-shop.com"),
+            value: 7, // sensitive
+          },
+        ],
+        { buildDate: 20261231, sources: 1 },
+      ),
+    );
+    expect(
+      await resolveDenTarget(
+        { site: SITE, biome: "highlands" },
+        { pepper: PEPPER, resolver: ok, table },
+      ),
+    ).toMatchObject({ ok: true, den: { biome: "caverns" } });
+    expect(
+      await resolveDenTarget(
+        { site: "bank-themed-shop.com", biome: "highlands" },
+        { pepper: PEPPER, resolver: ok, table },
+      ),
+    ).toMatchObject({ ok: false, status: 400, code: "site_not_playable" });
+    expect(
+      await resolveDenTarget(
+        { site: SITE, biome: "highlands" },
+        {
+          pepper: PEPPER,
+          resolver: ok,
+          table,
+          lookupDenBiome: async () => "jungle",
+        },
+      ),
+    ).toMatchObject({ ok: true, den: { biome: "jungle" } });
+    expect(
+      await resolveDenTarget(
+        { site: "bank-themed-shop.com", biome: "highlands" },
+        {
+          pepper: PEPPER,
+          resolver: ok,
+          table,
+          lookupDenBiome: async () => "swamp",
+        },
+      ),
+    ).toMatchObject({ ok: true, den: { biome: "swamp" } });
+    expect(DOMAIN_BIOMES["github.com"]).toBeDefined();
   });
 
   it("fails closed without a pepper or a working resolver", async () => {
@@ -230,7 +300,7 @@ describe("soft daily cap on the server", () => {
       logger: createCaptureLogger([]),
     });
     const wild = {
-      key: await secretWildDenKey(PEPPER, SITE, "reef"),
+      key: await secretWildDenKey(PEPPER, SITE),
       biome: "reef" as const,
       tier: "wilds" as const,
       siteKey: "x",
@@ -378,7 +448,7 @@ describe("a wild site is never logged or stored (ADR-0043)", () => {
     };
     ctx.repository.creatures.push(creature);
     // Make the scout find an egg so the egg row is exercised too.
-    const den = await secretWildDenKey(PEPPER, SITE, "reef");
+    const den = await secretWildDenKey(PEPPER, SITE);
     let t = DAY;
     while (createRng(`scout:${GAME_SEED}:user-1:${den}:${t}`).nextFloat() >= SCOUT_EGG.chance) {
       t += 1000;

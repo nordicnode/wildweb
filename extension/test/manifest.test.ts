@@ -30,7 +30,7 @@ describe("manifest.json", () => {
     expect(manifest.content_scripts).toBeUndefined();
   });
 
-  it("keeps Sharper sorting optional: scripting and all-sites access only on request (ADR-0131)", () => {
+  it("keeps Sharper sorting optional: scripting and all-sites access only on request (ADR-0131, ADR-0135)", () => {
     expect(manifest.optional_permissions).toEqual(["scripting"]);
     expect(manifest.optional_host_permissions).toEqual(["<all_urls>"]);
     expect(manifest.permissions).not.toContain("scripting");

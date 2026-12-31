@@ -172,18 +172,17 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
     const namesDen =
       (body?.site !== undefined && body?.site !== null) ||
       (body?.denKey !== undefined && body?.denKey !== null);
+    const repository = ctx.resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
     let den: VerifiedDen | null = null;
     if (namesDen) {
-      const target = await ctx.denTargets.resolve(c.env, body);
+      const target = await ctx.denTargets.resolve(c.env, repository, body);
       if (!target.ok) {
         return denTargetError(c, target);
       }
       den = target.den;
-    }
-
-    const repository = ctx.resolveRepository(c.env);
-    if (!repository) {
-      return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
     const nowMs = ctx.now();
     if (den) {

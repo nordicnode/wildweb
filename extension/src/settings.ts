@@ -10,11 +10,14 @@ export interface Settings {
   notifications: boolean;
   /** Turns off the panel's pixel animations (the OS setting is honoured too). */
   reduceMotion: boolean;
+  /** Opt-in "Sharper sorting": read page metadata on the device (ADR-0135). */
+  sharperSorting: boolean;
 }
 
 export const DEFAULT_SETTINGS: Readonly<Settings> = {
   notifications: true,
   reduceMotion: false,
+  sharperSorting: false,
 };
 
 /** Keeps only known boolean fields; anything else falls back to the default. */
@@ -25,6 +28,10 @@ export function normalizeSettings(value: unknown): Settings {
       typeof raw.notifications === "boolean" ? raw.notifications : DEFAULT_SETTINGS.notifications,
     reduceMotion:
       typeof raw.reduceMotion === "boolean" ? raw.reduceMotion : DEFAULT_SETTINGS.reduceMotion,
+    sharperSorting:
+      typeof raw.sharperSorting === "boolean"
+        ? raw.sharperSorting
+        : DEFAULT_SETTINGS.sharperSorting,
   };
 }
 

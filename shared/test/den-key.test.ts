@@ -59,7 +59,7 @@ describe("wild site keys (public pepper, on-device only)", () => {
     );
   });
 
-  it("round-trips through the strict parser for every biome", async () => {
+  it("round-trips through the strict parser for every biome and stable den keys", async () => {
     for (const biome of Object.keys(BIOMES) as Array<keyof typeof BIOMES>) {
       const key = await wildSiteKey("example-site.org", biome);
       expect(parseWildDenKey(key)).toEqual({
@@ -68,12 +68,17 @@ describe("wild site keys (public pepper, on-device only)", () => {
       });
       expect(isWildDenKey(key)).toBe(true);
     }
+    const stable = `wilds:${nodeSha256(`${WILDS_PEPPER}example-site.org`)}`;
+    expect(parseWildDenKey(stable)).toEqual({
+      biome: null,
+      hash: nodeSha256(`${WILDS_PEPPER}example-site.org`),
+    });
+    expect(isWildDenKey(stable)).toBe(true);
   });
 
   it("rejects malformed wild keys", () => {
     const hash = "a".repeat(64);
     for (const bad of [
-      `wilds:${hash}`,
       `wilds:desert:${hash}`,
       `wilds:swamp:${"A".repeat(64)}`,
       `wilds:swamp:${"a".repeat(63)}`,

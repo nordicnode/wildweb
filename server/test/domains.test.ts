@@ -22,7 +22,7 @@ describe("biomeForDomain", () => {
 });
 
 describe("resolveDenKey", () => {
-  it("resolves curated domains and wild keys, with the wild biome taken from the key", async () => {
+  it("resolves curated domains and wild keys, legacy with biome and stable with null", async () => {
     expect(resolveDenKey(" GitHub.com. ")).toEqual({
       key: "github.com",
       biome: "caverns",
@@ -30,6 +30,8 @@ describe("resolveDenKey", () => {
     });
     const key = await wildSiteKey("medieval-history-wiki.org", "highlands");
     expect(resolveDenKey(key)).toEqual({ key, biome: "highlands", tier: "wilds" });
+    const stable = `wilds:${"ab".repeat(32)}`;
+    expect(resolveDenKey(stable)).toEqual({ key: stable, biome: null, tier: "wilds" });
   });
 
   it("rejects malformed wild keys, unlisted domains and non-strings", async () => {

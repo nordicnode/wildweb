@@ -176,6 +176,8 @@ export interface DenSnapshotEntry {
   ownerTribe: TribeId;
   /** Effective-strength tier 0-3 at the snapshot time (ADR-0104). */
   tier: DenTier;
+  /** The den's fixed biome (ADR-0135), used to place stable wild keys on the map. */
+  biome: BiomeId;
 }
 
 export interface DenSnapshotResult {
@@ -275,6 +277,8 @@ export interface GameRepository
   getCreature(userId: string, creatureId: string): Promise<CreatureRecord | null>;
   breedCreatures(input: BreedCreaturesInput): Promise<BreedCreaturesResult>;
   listDenSnapshot(now: number): Promise<DenSnapshotResult>;
+  /** Biome stored on a den row, or null for an unknown key (ADR-0135). */
+  denBiome(domain: string): Promise<BiomeId | null>;
   decayDens(now: number): Promise<DecayResult>;
   /**
    * Hourly, before decayDens: moves the guard posts of every den that sits in a

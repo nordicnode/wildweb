@@ -45,6 +45,12 @@ export const BIOMES: Record<BiomeId, Biome> = {
   },
 };
 
+export const BIOME_IDS: readonly BiomeId[] = Object.keys(BIOMES) as BiomeId[];
+
+export function isBiomeId(value: unknown): value is BiomeId {
+  return typeof value === "string" && Object.hasOwn(BIOMES, value);
+}
+
 export const TRIBES: Record<TribeId, Tribe> = {
   mossborn: { id: "mossborn", name: "Mossborn", colour: "#3fa35c" },
   emberclaw: { id: "emberclaw", name: "Emberclaw", colour: "#e0552b" },

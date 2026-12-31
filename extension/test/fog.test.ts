@@ -141,6 +141,19 @@ describe("recordVisit", () => {
     expect(JSON.stringify(store.data.get(FOG_KEY))).not.toContain("7c7c");
   });
 
+  it("places a stable wild den key using its cached biome (ADR-0135)", async () => {
+    const store = new MemoryKeyValueStore();
+    const site: SiteInfo = { domain: "tiny-blog.example", biome: "highlands", tier: "wilds" };
+    const stable = `wilds:${"9d".repeat(32)}`;
+    await rememberDenKey(store, site, stable, 1, "jungle");
+    expect(await recordVisit(store, site)).toBe(true);
+    const point = mapPositionFor(stable, "jungle");
+    const fog = await readFog(store);
+    const [col, row] = cellOf(point.x, point.y);
+    expect(isRevealed(fog, col, row)).toBe(true);
+    expect(JSON.stringify(store.data.get(FOG_KEY))).not.toContain("9d9d");
+  });
+
   it("ignores keys that are not den keys", async () => {
     const store = new MemoryKeyValueStore();
     expect(await recordDenVisit(store, "not-curated.example")).toBe(false);

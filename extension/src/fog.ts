@@ -1,5 +1,6 @@
 import {
-  denKeyPosition,
+  type BiomeId,
+  denPosition,
   isWildDenKey,
   type SiteInfo,
   siteKeyFor,
@@ -7,7 +8,7 @@ import {
   WORLD_WIDTH,
 } from "@wildweb/shared";
 import type { KeyValueStore } from "./session";
-import { cachedDenKey } from "./wild-keys";
+import { cachedDenInfo } from "./wild-keys";
 
 // Personal fog of war for the Hub map (ADR-0028). A REAL visit (ADR-0043: loaded
 // page, ~20 s in the foreground) reveals a patch of the map around the site's
@@ -158,8 +159,12 @@ export async function readFog(store: KeyValueStore): Promise<FogState> {
  * map spot and writes the bitset only when it changed. Keys that are neither
  * curated nor valid wild keys reveal nothing.
  */
-export async function recordDenVisit(store: KeyValueStore, denKey: string): Promise<boolean> {
-  const point = denKeyPosition(denKey);
+export async function recordDenVisit(
+  store: KeyValueStore,
+  denKey: string,
+  biome?: BiomeId | null,
+): Promise<boolean> {
+  const point = denPosition(denKey, biome);
   if (!point) {
     return false;
   }
@@ -177,8 +182,10 @@ export async function recordDenVisit(store: KeyValueStore, denKey: string): Prom
  * or around its on-device site key when the den key is not known yet.
  */
 export async function recordVisit(store: KeyValueStore, site: SiteInfo): Promise<boolean> {
-  const key = (await cachedDenKey(store, site)) ?? (await siteKeyFor(site));
-  return recordDenVisit(store, key);
+  const cached = site.tier === "wilds" ? await cachedDenInfo(store, site.domain) : null;
+  const key = cached?.key ?? (await siteKeyFor(site));
+  const biome = cached?.biome ?? site.biome;
+  return recordDenVisit(store, key, biome);
 }
 
 /** Serialises visit writes so two tab events never race on the same record. */

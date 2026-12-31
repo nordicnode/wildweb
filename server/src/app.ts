@@ -447,18 +447,17 @@ export function createApp(deps: AppDeps = {}) {
   app.post("/scout", requireAuth, enforceRateLimit, async (c) => {
     const userId = c.get("userId") as string;
     const body = await readJsonObject(c);
-    // Scout, guard and every other den action name the den by `site` (ADR-0043):
-    // curated domains as before, wild sites verified and keyed here.
-    const target = await denTargets.resolve(c.env, body);
-    if (!target.ok) {
-      return denTargetError(c, target);
-    }
-    const { key: domain, biome } = target.den;
-
     const repository = resolveRepository(c.env);
     if (!repository) {
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
+    // Scout, guard and every other den action name the den by `site` (ADR-0043):
+    // curated domains as before, wild sites verified and keyed here.
+    const target = await denTargets.resolve(c.env, repository, body);
+    if (!target.ok) {
+      return denTargetError(c, target);
+    }
+    const { key: domain, biome } = target.den;
 
     const nowMs = now();
     const gameSeed = deps.gameSeed ?? c.env.GAME_SEED ?? DEFAULT_GAME_SEED;
@@ -520,16 +519,15 @@ export function createApp(deps: AppDeps = {}) {
     if (typeof creatureId !== "string" || !UUID_RE.test(creatureId)) {
       return errorResponse(c, 400, "bad_request", "creatureId must be a creature id");
     }
-    const target = await denTargets.resolve(c.env, body);
-    if (!target.ok) {
-      return denTargetError(c, target);
-    }
-    const { key: domain, biome } = target.den;
-
     const repository = resolveRepository(c.env);
     if (!repository) {
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
+    const target = await denTargets.resolve(c.env, repository, body);
+    if (!target.ok) {
+      return denTargetError(c, target);
+    }
+    const { key: domain, biome } = target.den;
     await denTargets.rewardFactor(repository, userId, target.den, now());
 
     const guardNow = now();

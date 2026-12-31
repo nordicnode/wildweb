@@ -10,6 +10,7 @@ import {
   biomeOfDenKey,
   type DenTier,
   hashString,
+  isBiomeId,
   isDenTier,
   type Landmark,
   landmarkFor,
@@ -118,19 +119,22 @@ export class SnapshotDataSource implements MapDataSource {
   constructor(
     owners: Readonly<Record<string, TribeId>> = {},
     tiers: Readonly<Record<string, DenTier>> = {},
+    biomes: Readonly<Record<string, BiomeId>> = {},
   ) {
-    this.setOwners(owners, tiers);
+    this.setOwners(owners, tiers, biomes);
   }
 
   setOwners(
     owners: Readonly<Record<string, TribeId>>,
     tiers: Readonly<Record<string, DenTier>> = {},
+    biomes: Readonly<Record<string, BiomeId>> = {},
   ): void {
     this.owners = owners;
     this.tiers = tiers;
     const points: DenPoint[] = [];
     for (const [key, tribe] of Object.entries(owners)) {
-      const biome = biomeOfDenKey(key);
+      const snapshotBiome = Object.hasOwn(biomes, key) ? biomes[key] : undefined;
+      const biome = biomeOfDenKey(key) ?? (isBiomeId(snapshotBiome) ? snapshotBiome : null);
       if (!biome || !TRIBE_IDS.includes(tribe)) continue;
       const p = mapPositionFor(key, biome);
       points.push({

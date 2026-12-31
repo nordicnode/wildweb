@@ -1,5 +1,6 @@
+import { denPosition } from "../den-position";
 import type { BiomeId } from "../types";
-import { denKeyPosition, generateWorld, TERRAIN, WORLD_BIOMES } from "../worldmap";
+import { generateWorld, TERRAIN, WORLD_BIOMES } from "../worldmap";
 import type { WorldPulse } from "./pulse";
 
 // The Blight (living world L3, ADR-0037). A 64 x 40 grid of 4 x 4-tile cells,
@@ -172,9 +173,9 @@ export function cellOfPoint(x: number, y: number): number | null {
   return cy * BLIGHT_COLS + cx;
 }
 
-/** The Blight cell a den sits in (from `denKeyPosition`), or null for an unknown key. */
-export function denBlightCell(denKey: string): number | null {
-  const point = denKeyPosition(denKey);
+/** The Blight cell a den sits in, or null for an unknown key. Pass the biome for stable wild keys. */
+export function denBlightCell(denKey: string, biome?: BiomeId | null): number | null {
+  const point = denPosition(denKey, biome);
   return point ? cellOfPoint(point.x, point.y) : null;
 }
 
@@ -579,9 +580,13 @@ export function isCellBlighted(grid: BlightGrid | null, cell: number | null): bo
   return grid !== null && cell !== null && grid[cell] === 1;
 }
 
-/** True when the den's cell is Blighted in this pulse. */
-export function isDenBlighted(pulse: WorldPulse | null | undefined, denKey: string): boolean {
-  return isCellBlighted(pulseBlightGrid(pulse), denBlightCell(denKey));
+/** True when the den's cell is Blighted in this pulse. Pass the biome for stable wild keys. */
+export function isDenBlighted(
+  pulse: WorldPulse | null | undefined,
+  denKey: string,
+  biome?: BiomeId | null,
+): boolean {
+  return isCellBlighted(pulseBlightGrid(pulse), denBlightCell(denKey, biome));
 }
 
 /** Blighted share of land cells, 0..1. */

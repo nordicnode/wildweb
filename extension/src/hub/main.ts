@@ -4,8 +4,7 @@ import {
   type BiomeId,
   BLIGHT,
   cellBiome,
-  classifySite,
-  denKeyPosition,
+  denPosition,
   LANDMARKS,
   phasesAt,
   pulseBlightGrid,
@@ -35,6 +34,7 @@ import { friendlyError } from "../error-copy";
 import { FOG_CELL_TILES, FOG_KEY, type FogState, isRevealed, readFog } from "../fog";
 import { ROSTER_KEY, readRoster } from "../roster";
 import { createAuthStore, createChromeKeyValueStore } from "../session";
+import { classifySiteOnDevice } from "../site-sorting";
 import { renderStatPanel, statPanelModel } from "../stat-panel";
 import { creatureTypeChips, renderTypeChips } from "../type-chips";
 import { cachedDenKey } from "../wild-keys";
@@ -195,10 +195,10 @@ async function currentSite(): Promise<HerePin | null> {
     if (!best || (tab.lastAccessed ?? 0) > (best.lastAccessed ?? 0)) best = tab;
   }
   if (!best?.url) return null;
-  const site = classifySite(best.url);
+  const site = await classifySiteOnDevice(best.url, { store, title: best.title });
   if (!site) return null;
   const key = await mapKeyFor(site);
-  const point = denKeyPosition(key);
+  const point = denPosition(key, site.biome);
   return point ? { x: point.x, y: point.y, key, biome: site.biome, domain: site.domain } : null;
 }
 
@@ -359,7 +359,7 @@ async function startMap(): Promise<void> {
   };
   async function refreshDens(fetch: boolean): Promise<void> {
     const snapshot = fetch ? await loadSnapshot() : await readStoredSnapshot(store);
-    source.setOwners(snapshot?.owners ?? {}, snapshot?.tiers ?? {});
+    source.setOwners(snapshot?.owners ?? {}, snapshot?.tiers ?? {}, snapshot?.biomes ?? {});
     map.setData(source);
     renderLegend(source.tribeShares());
     const held = Object.keys(snapshot?.owners ?? {}).length;
@@ -537,7 +537,9 @@ function setupSearch(
     results = searchNames({ places: map.features.places }, q);
     active = 0;
     show();
-    void resolveTypedSite(q, explored, mapKeyFor).then((typed) => {
+    void resolveTypedSite(q, explored, mapKeyFor, (typed) =>
+      classifySiteOnDevice(typed, { store }),
+    ).then((typed) => {
       if (mine !== seq || !typed) return;
       results = [typed, ...results.filter((r) => r.title !== typed.title)].slice(0, 8);
       show();

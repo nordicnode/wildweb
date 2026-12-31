@@ -317,6 +317,42 @@ describe("Worker API client", () => {
     });
   });
 
+  it("sends a biome hint on wild actions only when given (ADR-0135)", async () => {
+    const calls: Array<[string, RequestInit]> = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      calls.push([url, init]);
+      return jsonResponse({ outcome: "escaped", speciesId: "bognewt", slot: 1 });
+    });
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    await client.scout("quiet-heron.example", "reef");
+    await client.guard("quiet-heron.example", "11111111-1111-4111-8111-111111111111", "reef");
+    await client.catchEncounter("quiet-heron.example", 7, "reef");
+    await client.challenge("quiet-heron.example", ["c1"], "req-00000001", undefined, "reef");
+    expect(JSON.parse(String(calls[0]?.[1].body))).toEqual({
+      site: "quiet-heron.example",
+      biome: "reef",
+    });
+    expect(JSON.parse(String(calls[1]?.[1].body))).toEqual({
+      site: "quiet-heron.example",
+      creatureId: "11111111-1111-4111-8111-111111111111",
+      biome: "reef",
+    });
+    expect(JSON.parse(String(calls[2]?.[1].body))).toEqual({
+      site: "quiet-heron.example",
+      slot: 7,
+      biome: "reef",
+    });
+    expect(JSON.parse(String(calls[3]?.[1].body))).toEqual({
+      site: "quiet-heron.example",
+      creatureIds: ["c1"],
+      requestId: "req-00000001",
+      biome: "reef",
+    });
+  });
+
   it("sends a challenge intent with the site, creature ids and request id only", async () => {
     const calls: Array<[string, RequestInit]> = [];
     const fetchMock = vi.fn(async (url: string, init: RequestInit) => {

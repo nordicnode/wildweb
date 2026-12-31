@@ -38,6 +38,7 @@ export interface SiteBlightView {
 export function siteBlightView(options: {
   pulse: WorldPulse | null;
   denKey: string | null;
+  biome?: BiomeId | null;
   energy: number;
   nowMs: number;
   busy?: boolean;
@@ -47,7 +48,7 @@ export function siteBlightView(options: {
   if (!live || !grid || !options.denKey) {
     return null;
   }
-  const cell = denBlightCell(options.denKey);
+  const cell = denBlightCell(options.denKey, options.biome);
   if (cell === null) {
     return null;
   }

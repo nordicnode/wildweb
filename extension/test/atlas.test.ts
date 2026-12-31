@@ -2,6 +2,7 @@ import {
   CONTINENTS,
   hashString,
   LANDMARKS,
+  mapPositionFor,
   placeDen,
   sampleWorldTile,
   TERRAIN,
@@ -884,6 +885,23 @@ describe("map data source", () => {
     expect(src.getRegion(bounds, 2).dens.find((p) => p.key === key)!.hasTier).toBe(false);
   });
 
+  it("places stable wild dens from the snapshot biome map (ADR-0135)", () => {
+    const stable = `wilds:${"7e".repeat(32)}`;
+    const src = new SnapshotDataSource(
+      { [stable]: "mossborn" },
+      { [stable]: 2 },
+      { [stable]: "highlands" },
+    );
+    const bounds = { x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT };
+    const point = src.getRegion(bounds, 2).dens.find((d) => d.key === stable);
+    expect(point).toMatchObject({ biome: "highlands", tier: 2, tribe: "mossborn" });
+    const expected = mapPositionFor(stable, "highlands");
+    expect(point?.x).toBeCloseTo(expected.x);
+    expect(point?.y).toBeCloseTo(expected.y);
+    // Without a biome it cannot be placed and is skipped, not misplaced.
+    expect(new SnapshotDataSource({ [stable]: "mossborn" }).getRegion(bounds, 2).dens).toEqual([]);
+  });
+
   it("moves weather glyphs off placed labels, nearest free spot first (ADR-0059)", () => {
     const title = [100, 100, 200, 30] as const;
     const groups = [[260, 100, 66, 32] as const, [500, 500, 32, 32] as const];
@@ -966,6 +984,17 @@ describe("search", () => {
     expect(shown?.kind).toBe("visited");
     expect(Number.isFinite(shown?.x)).toBe(true);
     expect(await resolveTypedSite("not a domain", () => true, keyFor)).toBeNull();
+    const stable = `wilds:${"7e".repeat(32)}`;
+    const typed = await resolveTypedSite(
+      "my-tiny-blog.example",
+      () => true,
+      async () => stable,
+      async () => ({ domain: "my-tiny-blog.example", biome: "highlands", tier: "wilds" }),
+    );
+    const expected = mapPositionFor(stable, "highlands");
+    expect(typed).toMatchObject({ kind: "visited", biome: "highlands", denKey: stable });
+    expect(typed?.x).toBeCloseTo(expected.x);
+    expect(typed?.y).toBeCloseTo(expected.y);
   });
 });
 
