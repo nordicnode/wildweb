@@ -55,6 +55,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0057 — Blighted and Cleansed creature visuals: pixel spore and sprig marks, care-day pips, tinted or glowing sprite, Blighted creatures keep a home card
 - ADR-0058 — Lairs sized by real den strength: held dens take their lair size from the snapshot tier (ADR-0104); the hash weight only fills in without one
 - ADR-0059 — World view labels breathe: weather glyphs keep off labels and den icons, biome subtitles sit clear of their titles
+- ADR-0060 — Shiny turns the coat too: a 70° coat hue turn and a chroma floor, so no Shiny reads as plain
 - ADR-0100 — Daily and weekly quests (L4): server-trusted quest counters, Shells, streaks, XP through grantXp, site-less quest eggs (migration 0017)
 - ADR-0101 — Quests in the extension: text-only daily/weekly quest card with Claim and Reroll in the side panel, pure view helpers and error copy
 - ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card (migration 0018)
