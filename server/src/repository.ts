@@ -64,6 +64,10 @@ export interface CreatureRecord {
   tpUnspent?: number;
   /** When the creature last bred (ADR-0103); absent before migration 0019. */
   bredAt?: string | null;
+  /** Blight purification (ADR-0108): blighted until cleansed; care days 0..7. */
+  blighted?: boolean;
+  cleansed?: boolean;
+  blightCareDays?: number;
 }
 
 export type PickTribeResult =
@@ -278,6 +282,8 @@ export interface AttemptCatchInput {
   stats: StatBlock;
   /** Genes, temperament and starting XP rolled from the wild genome seed (ADR-0040). */
   training?: { genes: string; temperament: string; xp: number } | null;
+  /** True when the Worker's spawn was Blighted (ADR-0108); sets blighted_at on the catch. */
+  blighted?: boolean;
   cost: number;
   now: number;
   dailyCap: number;

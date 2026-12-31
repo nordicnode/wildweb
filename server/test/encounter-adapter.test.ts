@@ -70,11 +70,42 @@ describe("Supabase repository: encounters", () => {
       p_roster_cap: 200,
       p_genome: null,
       p_training: null,
+      p_blighted: false,
     });
     expect(result).toMatchObject({
       outcome: "caught",
       energy: 11,
       creature: { id: "c-1", ownerId: "user-1", speciesId: "glowmoth", status: "home" },
+    });
+  });
+
+  it("passes p_blighted and maps the Blight trait fields on the caught creature (ADR-0108)", async () => {
+    const { requests, repo } = fakeSupabase([
+      {
+        outcome: "caught",
+        creature: {
+          id: "c-blight",
+          owner_id: "user-1",
+          species_id: "glowmoth",
+          stats: INPUT.stats,
+          care: 0,
+          care_day: null,
+          status: "home",
+          ko_until: null,
+          created_at: "2027-01-01T12:10:00.000Z",
+          blighted_at: "2027-01-01T12:10:00.000Z",
+          cleansed_at: null,
+          blight_care_days: 0,
+        },
+        energy: 11,
+        energy_updated_at: "2027-01-01T12:10:00.000Z",
+      },
+    ]);
+    const result = await repo.attemptCatch({ ...INPUT, blighted: true });
+    expect(requests[0]?.body.p_blighted).toBe(true);
+    expect(result).toMatchObject({
+      outcome: "caught",
+      creature: { id: "c-blight", blighted: true, cleansed: false, blightCareDays: 0 },
     });
   });
 

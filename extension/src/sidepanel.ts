@@ -87,6 +87,7 @@ import {
 import {
   allKnockedOut,
   awayNotice,
+  blightTraitText,
   energyStatus,
   formatWait,
   knockedOutGuards,
@@ -1076,6 +1077,15 @@ function renderHome(section: HTMLElement): void {
         data: isKo ? { koCountdown: creature.id } : {},
       }),
     );
+    const trait = blightTraitText(creature);
+    if (trait) {
+      card.append(
+        el("p", {
+          text: trait,
+          data: { blightTrait: creature.cleansed ? "cleansed" : "blighted" },
+        }),
+      );
+    }
     // Seven stats, genes, temperament and level (ADR-0040), from the shared formula.
     const model = statPanelModel(creature);
     if (model) {

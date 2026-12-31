@@ -125,6 +125,8 @@ export class MemoryGameRepository implements GameRepository {
     requestId?: string | null;
   }> = [];
   readonly battles: BattleRecord[] = [];
+  /** Last UTC day (YYYY-MM-DD) each Blighted creature was tended for care (ADR-0108). */
+  private readonly blightCareDay = new Map<string, string>();
   /** Test hook: runs between prepare and apply (e.g. to make the den change). */
   beforeApply: (() => void) | null = null;
 
@@ -416,7 +418,14 @@ export class MemoryGameRepository implements GameRepository {
   }
 
   async listCreatures(userId: string): Promise<CreatureRecord[]> {
-    return this.creatures.filter((creature) => creature.ownerId === userId);
+    return this.creatures
+      .filter((creature) => creature.ownerId === userId)
+      .map((creature) => ({
+        blighted: false,
+        cleansed: false,
+        blightCareDays: 0,
+        ...creature,
+      }));
   }
 
   async createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord> {
@@ -873,7 +882,7 @@ export class MemoryGameRepository implements GameRepository {
     };
   }
 
-  /** Mirrors 0010 tend_creature: same checks, same order, same outcomes. */
+  /** Mirrors 0021 tend_creature: KO tending plus Blight care, same order, same outcomes. */
   async tendCreature(input: TendCreatureInput): Promise<TendCreatureResult> {
     if (!this.profiles.has(input.userId)) {
       return { outcome: "profile_missing" };
@@ -883,30 +892,51 @@ export class MemoryGameRepository implements GameRepository {
       return { outcome: "creature_not_found" };
     }
     const until = creature.koUntil === null ? Number.NaN : Date.parse(creature.koUntil);
-    if (creature.status !== "ko" || !Number.isFinite(until) || until <= input.now) {
+    const ko = creature.status === "ko" && Number.isFinite(until) && until > input.now;
+    const blighted = creature.blighted === true && creature.cleansed !== true;
+    if (!ko && !blighted) {
       return { outcome: "not_ko" };
     }
-    const used = creature.koTends ?? 0;
-    if (used >= input.maxTends) {
-      return { outcome: "tend_cap" };
+    const today = new Date(input.now).toISOString().slice(0, 10);
+    const careDay = this.blightCareDay.get(creature.id) ?? null;
+    if (ko) {
+      const used = creature.koTends ?? 0;
+      if (used >= input.maxTends) {
+        return { outcome: "tend_cap" };
+      }
+      const last = creature.lastTendedAt ? Date.parse(creature.lastTendedAt) : Number.NaN;
+      if (Number.isFinite(last) && last > input.now - input.intervalMs) {
+        return {
+          outcome: "tend_cooldown",
+          retryAt: new Date(last + input.intervalMs).toISOString(),
+        };
+      }
+      const next = Math.max(input.now, until - input.cutMs);
+      creature.koTends = used + 1;
+      creature.lastTendedAt = new Date(input.now).toISOString();
+      if (next <= input.now) {
+        creature.status = "home";
+        creature.koUntil = null;
+      } else {
+        creature.koUntil = new Date(next).toISOString();
+      }
+    } else if (blighted && careDay !== null && careDay >= today) {
+      const nextDay = Date.parse(`${today}T00:00:00.000Z`) + 86_400_000;
+      return { outcome: "tend_cooldown", retryAt: new Date(nextDay).toISOString() };
     }
-    const last = creature.lastTendedAt ? Date.parse(creature.lastTendedAt) : Number.NaN;
-    if (Number.isFinite(last) && last > input.now - input.intervalMs) {
-      return { outcome: "tend_cooldown", retryAt: new Date(last + input.intervalMs).toISOString() };
-    }
-    const next = Math.max(input.now, until - input.cutMs);
-    creature.koTends = used + 1;
-    creature.lastTendedAt = new Date(input.now).toISOString();
-    if (next <= input.now) {
-      creature.status = "home";
-      creature.koUntil = null;
-    } else {
-      creature.koUntil = new Date(next).toISOString();
+    if (blighted && (careDay === null || careDay < today)) {
+      const days = Math.min((creature.blightCareDays ?? 0) + 1, input.careDays);
+      creature.blightCareDays = days;
+      this.blightCareDay.set(creature.id, today);
+      if (days >= input.careDays) {
+        creature.blighted = false;
+        creature.cleansed = true;
+      }
     }
     return {
       outcome: "tended",
       creature: { ...creature },
-      tendsLeft: Math.max(0, input.maxTends - creature.koTends),
+      tendsLeft: Math.max(0, input.maxTends - (creature.koTends ?? 0)),
     };
   }
 
@@ -1013,6 +1043,9 @@ export class MemoryGameRepository implements GameRepository {
         status: "home",
         koUntil: null,
         createdAt: new Date(input.now).toISOString(),
+        blighted: input.blighted === true,
+        cleansed: false,
+        blightCareDays: 0,
         genome: input.genome ? structuredClone(input.genome) : null,
         ...(input.training
           ? {

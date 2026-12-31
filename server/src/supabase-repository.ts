@@ -84,6 +84,9 @@ interface DbCreature {
   tp?: unknown;
   tp_unspent?: number;
   bred_at?: string | null;
+  blighted_at?: string | null;
+  cleansed_at?: string | null;
+  blight_care_days?: number | null;
 }
 
 interface DbEgg {
@@ -337,6 +340,15 @@ function mapCreature(row: DbCreature): CreatureRecord {
     ...(row.tp !== undefined ? { tp: normaliseTraining(row.tp) } : {}),
     ...(row.tp_unspent !== undefined ? { tpUnspent: Number(row.tp_unspent) } : {}),
     ...(row.bred_at !== undefined ? { bredAt: row.bred_at } : {}),
+    ...(row.blighted_at !== undefined || row.cleansed_at !== undefined
+      ? {
+          blighted: row.blighted_at != null && row.cleansed_at == null,
+          cleansed: row.cleansed_at != null,
+        }
+      : {}),
+    ...(row.blight_care_days !== undefined
+      ? { blightCareDays: Number(row.blight_care_days ?? 0) }
+      : {}),
   };
 }
 
@@ -806,6 +818,7 @@ export function createSupabaseRepository(
         p_cut_s: Math.round(input.cutMs / 1000),
         p_max_tends: input.maxTends,
         p_interval_s: Math.round(input.intervalMs / 1000),
+        p_care_days: input.careDays,
       });
       switch (result.outcome) {
         case "tended":
@@ -892,6 +905,7 @@ export function createSupabaseRepository(
         p_roster_cap: input.rosterCap,
         p_genome: input.genome,
         p_training: input.training ?? null,
+        p_blighted: input.blighted === true,
       });
       switch (result.outcome) {
         case "caught":

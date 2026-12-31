@@ -1,8 +1,11 @@
 import {
+  BLIGHT,
+  BLIGHT_CELL_COUNT,
   catchSeed,
   DEX_SPECIES_IDS,
   DOMAIN_BIOMES,
   ENCOUNTER,
+  encodeBlightGrid,
   encodeGenes,
   encounterSlot,
   lookupBiome,
@@ -209,6 +212,68 @@ describe("POST /encounter/catch", () => {
     });
     // The partner (first creature) earned catch XP; the catch itself is not the partner.
     expect(partner.xp).toBe(XP_AWARDS.catchCaught.xp);
+  });
+
+  it("marks a caught Blighted spawn and exposes the trait on /me (ADR-0108)", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    const hour = encounterSlot(START);
+    const base = fixturePulse(hour);
+    const grid = new Uint8Array(BLIGHT_CELL_COUNT).fill(1);
+    const pulse = {
+      ...base,
+      state: {
+        ...base.state,
+        blight: { grid: encodeBlightGrid(grid), cells: BLIGHT_CELL_COUNT, week: 0, hearts: [] },
+      },
+    };
+    ctx.repository.pulses.set(hour, pulse);
+    let found: { denKey: string } | null = null;
+    for (const denKey of CURATED) {
+      const spawn = rollWorldSpawn({ playerId: USER, denKey, biome: biomeOf(denKey), pulse });
+      if (!spawn || spawn.blighted !== true) {
+        continue;
+      }
+      if (
+        rollCatch(
+          catchSeed(GAME_SEED, USER, denKey, spawn.slot),
+          spawn.rarity,
+          BLIGHT.catchChanceFactor,
+        )
+      ) {
+        found = { denKey };
+        break;
+      }
+    }
+    if (!found) {
+      throw new Error("no Blighted fixture den found");
+    }
+    const res = await ctx.catchAt({ denKey: found.denKey });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      outcome: string;
+      blighted: boolean;
+      creature: { id: string; blighted: boolean; cleansed: boolean; blightCareDays: number };
+    };
+    expect(body).toMatchObject({
+      outcome: "caught",
+      blighted: true,
+      creature: { blighted: true, cleansed: false, blightCareDays: 0 },
+    });
+    const me = await ctx.request("/me");
+    const meBody = (await me.json()) as {
+      creatures: Array<{
+        id: string;
+        blighted: boolean;
+        cleansed: boolean;
+        blightCareDays: number;
+      }>;
+    };
+    expect(meBody.creatures.find((c) => c.id === body.creature.id)).toMatchObject({
+      blighted: true,
+      cleansed: false,
+      blightCareDays: 0,
+    });
   });
 
   it("still answers the catch when awarding XP fails", async () => {

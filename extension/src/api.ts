@@ -55,6 +55,10 @@ export interface Creature {
   tpUnspent?: number;
   /** When the creature last bred (ADR-0103); absent from older servers. */
   bredAt?: string | null;
+  /** Blight purification (ADR-0108); absent from older servers. */
+  blighted?: boolean;
+  cleansed?: boolean;
+  blightCareDays?: number;
 }
 
 /** `POST /breed` (ADR-0103): the egg laid by two parents. */
