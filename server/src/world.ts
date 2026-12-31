@@ -1,6 +1,7 @@
 import { HOUR_MS, PULSE_RETENTION_HOURS, type WorldPulse, worldHour } from "@wildweb/shared";
 import type { Hono } from "hono";
 import type { AppEnv } from "./app";
+import { type BustleRepository, safeWorldRegions } from "./bustle";
 import { errorResponse } from "./errors";
 import type { WorldRepository } from "./repository";
 
@@ -75,7 +76,9 @@ export function pulseMaxAgeSeconds(nowMs: number): number {
 }
 
 export interface WorldRouteContext {
-  resolveRepository: (env: AppEnv["Bindings"]) => WorldRepository | null;
+  resolveRepository: (
+    env: AppEnv["Bindings"],
+  ) => (WorldRepository & Pick<BustleRepository, "bustleRegions">) | null;
   pulses: PulseSource;
   now: () => number;
 }
@@ -93,7 +96,8 @@ export function registerWorldRoutes(app: Hono<AppEnv>, ctx: WorldRouteContext): 
       c.header("Cache-Control", "no-store");
       return errorResponse(c, 503, "world_unavailable", "The world pulse is not ready yet");
     }
+    const regions = await safeWorldRegions(repository);
     c.header("Cache-Control", `public, max-age=${pulseMaxAgeSeconds(nowMs)}`);
-    return c.json({ now: nowMs, pulse, nextPulseAt: (pulse.hour + 1) * HOUR_MS });
+    return c.json({ now: nowMs, pulse, nextPulseAt: (pulse.hour + 1) * HOUR_MS, regions });
   });
 }

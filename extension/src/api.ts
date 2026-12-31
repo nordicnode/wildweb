@@ -335,6 +335,8 @@ export interface WorldResponse {
   now: number;
   pulse: WorldPulse;
   nextPulseAt: number;
+  /** Daily region bustle bytes + festival/quiet flags (ADR-0120); absent from older servers. */
+  regions?: unknown;
 }
 
 /** A Blight Heart (ADR-0037). */
@@ -518,6 +520,11 @@ export interface ApiClient {
   getDex(): Promise<DexResponse>;
   /** Public; carries no URL, no token and nothing about the player. */
   getWorld(): Promise<WorldResponse>;
+  /**
+   * Fixed public URL for the compact sites tier table (ADR-0120): no query, no
+   * hash, no domain and no auth. The client looks its own site up on device.
+   */
+  getBustleSites(): Promise<string>;
   /** Free, once an hour per KO'd creature: 30 minutes off its rest (ADR-0036). */
   tend(creatureId: string): Promise<TendResult>;
   /** 2 energy: a cell (with the current site) or a heart (ADR-0037). */
@@ -737,6 +744,16 @@ export function createApiClient(options: {
         throw await errorFromResponse(response);
       }
       return (await response.json()) as WorldResponse;
+    },
+    getBustleSites: async () => {
+      const response = await fetchImpl(`${baseUrl}/sites`, {
+        method: "GET",
+        headers: { Accept: "text/plain" },
+      });
+      if (!response.ok) {
+        throw await errorFromResponse(response);
+      }
+      return response.text();
     },
   };
 }

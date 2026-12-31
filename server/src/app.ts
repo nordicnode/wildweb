@@ -26,6 +26,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
 import { registerBlightRoutes } from "./blight";
 import { registerBreedRoutes } from "./breeding";
+import { registerBustleRoutes } from "./bustle";
 import { registerChallengeRoutes } from "./challenge";
 import { noteClan, presentClan, registerClanRoutes } from "./clans";
 import {
@@ -808,6 +809,7 @@ export function createApp(deps: AppDeps = {}) {
   const pulses = createPulseSource();
 
   registerWorldRoutes(app, { resolveRepository, pulses, now });
+  registerBustleRoutes(app, { resolveRepository });
 
   registerEncounterRoutes(app, {
     requireAuth,
