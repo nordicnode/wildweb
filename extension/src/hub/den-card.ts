@@ -1,0 +1,270 @@
+// The den info card on the Hub map (ADR-0044): HTML next to the selected
+// lair, wired to the existing Scout and Challenge actions (ADR-0021, ADR-0031).
+// It shows a site's domain only when the device already knows it (a curated
+// site, or the player's own current tab: "only you see this").
+import { ACTION_COSTS, BIOMES, type BiomeId, TRIBES, type TribeId } from "@wildweb/shared";
+import type { ApiClient, ChallengeResult, Creature, ScoutResult } from "../api";
+import { BIOME_ART, pixelArt, TRIBE_ART } from "../art";
+import { canChallengeDen, challengeChoices, newRequestId, togglePick } from "../battle-replay";
+import { friendlyError } from "../error-copy";
+import type { AtlasSelection } from "./atlas-view";
+
+export interface CardDeps {
+  api: () => ApiClient | null;
+  signedIn: () => Promise<boolean>;
+  /** Called after an action changed den ownership, so the map refreshes. */
+  onChanged: () => void;
+}
+
+export interface CardView {
+  key: string | null;
+  biome: BiomeId;
+  title: string;
+  /** The site line and whether it is private to this device. */
+  site: { text: string; private: boolean } | null;
+  owner: TribeId | null;
+  /** True for a den the API can scout or challenge. */
+  actionable: boolean;
+  note: string | null;
+}
+
+/** What the card shows for a selection. Pure, so it is unit tested. */
+export function cardView(sel: AtlasSelection, hereDomain: string | null): CardView {
+  if (sel.kind === "hamlet")
+    return {
+      key: null,
+      biome: sel.place.biome,
+      title: sel.place.name,
+      site: null,
+      owner: null,
+      actionable: false,
+      note: "A hamlet of wild lairs nobody holds. Dens on sites you visit in this biome appear around here.",
+    };
+  if (sel.kind === "here")
+    return {
+      key: sel.key,
+      biome: sel.biome,
+      title: "You are here",
+      site: hereDomain ? { text: hereDomain, private: sel.key.startsWith("wilds:") } : null,
+      owner: null,
+      actionable: true,
+      note: null,
+    };
+  const curated = !sel.key.startsWith("wilds:");
+  return {
+    key: sel.key,
+    biome: sel.biome,
+    title: sel.name,
+    site: curated ? { text: sel.key, private: false } : null,
+    owner: sel.tribe,
+    actionable: true,
+    note: curated ? null : "A wild den. Its site stays secret: only someone who visits it knows which one it is.",
+  };
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+export function createDenCard(root: HTMLElement, deps: CardDeps) {
+  let current: { sel: AtlasSelection; view: CardView } | null = null;
+  let scout: ScoutResult | null = null;
+  let busy = false;
+  let message: string | null = null;
+  let picker: { creatures: Creature[]; selected: string[]; requestId: string | null; myTribe: TribeId | null } | null = null;
+
+  function close(): void {
+    current = null;
+    root.hidden = true;
+    root.replaceChildren();
+  }
+
+  async function doScout(): Promise<void> {
+    const api = deps.api();
+    if (!current?.view.key || !api || busy) return;
+    busy = true;
+    message = null;
+    render();
+    try {
+      scout = await api.scout(current.view.key);
+      if (scout.egg) message = "You found an egg while scouting!";
+    } catch (error) {
+      message = friendlyError(error).text;
+    }
+    busy = false;
+    render();
+  }
+
+  async function openPicker(): Promise<void> {
+    const api = deps.api();
+    if (!current?.view.key || !api || busy) return;
+    busy = true;
+    render();
+    try {
+      const me = await api.getMe();
+      const myTribe = me.profile?.tribeId ?? null;
+      const owner = scout?.ownerTribe ?? current.view.owner;
+      if (!canChallengeDen(myTribe, owner)) {
+        message = owner === null ? "Nobody holds this den yet. Visit the site and guard it from the side panel." : "Your tribe holds this den.";
+        picker = null;
+      } else picker = { creatures: challengeChoices(me.creatures, Date.now()), selected: [], requestId: null, myTribe };
+    } catch (error) {
+      message = friendlyError(error).text;
+    }
+    busy = false;
+    render();
+  }
+
+  async function attack(): Promise<void> {
+    const api = deps.api();
+    if (!current?.view.key || !api || !picker || picker.selected.length === 0 || busy) return;
+    busy = true;
+    picker.requestId ??= newRequestId();
+    render();
+    try {
+      const result: ChallengeResult = await api.challenge(current.view.key, [...picker.selected], picker.requestId);
+      const won = result.winner === "attacker";
+      message = won
+        ? result.flipped
+          ? `Victory! The den is now ${TRIBES[result.ownerTribe].name}.`
+          : "Victory! The guards fell back."
+        : "Defeat. Your creatures were knocked out and are resting.";
+      if (current.view) current.view.owner = result.ownerTribe;
+      picker = null;
+      deps.onChanged();
+    } catch (error) {
+      message = friendlyError(error).text;
+      if (picker) picker.requestId = null;
+    }
+    busy = false;
+    render();
+  }
+
+  function render(): void {
+    if (!current) return;
+    const { view } = current;
+    const owner = scout?.ownerTribe ?? view.owner;
+    root.replaceChildren();
+    root.hidden = false;
+    root.dataset.cardKind = current.sel.kind;
+    const hero = el("div", "hero");
+    hero.style.backgroundImage = `url(${BIOME_ART[view.biome]})`;
+    hero.append(el("span", "tag", `${BIOMES[view.biome].name} · ${BIOMES[view.biome].category}`));
+    const closeBtn = el("button", "close", "×");
+    closeBtn.type = "button";
+    closeBtn.setAttribute("aria-label", "Close");
+    closeBtn.addEventListener("click", close);
+    hero.append(closeBtn);
+    const body = el("div", "body");
+    const title = el("div", "title");
+    if (owner) title.append(pixelArt(TRIBE_ART[owner], "tribe"));
+    const names = el("div");
+    names.append(el("h2", undefined, view.title));
+    if (view.site) {
+      const site = el("div", "site", view.site.text);
+      if (view.site.private) site.append(el("span", "lock", "only you see this"));
+      names.append(site);
+    }
+    title.append(names);
+    body.append(title);
+    const held = el("div", "row");
+    held.append(el("span", "k", "Held by"));
+    const holder = el("span", "v", owner ? TRIBES[owner].name : "Nobody");
+    if (owner) holder.style.color = TRIBES[owner].colour;
+    held.append(holder);
+    body.append(held);
+    if (scout) {
+      const st = el("div", "row");
+      st.append(el("span", "k", "Den strength"));
+      const bar = el("span", "bar2");
+      const fill = el("i");
+      fill.style.width = `${Math.max(0, Math.min(100, scout.strength))}%`;
+      bar.append(fill);
+      st.append(bar, el("span", "v", String(scout.strength)));
+      body.append(st);
+      const g = el("div", "row");
+      g.append(el("span", "k", "Guards"), el("span", "v", String(scout.guards.length)));
+      body.append(g);
+    }
+    if (view.note) body.append(el("p", "row note", view.note));
+    if (message) {
+      const m = el("p", "row note", message);
+      m.setAttribute("role", "status");
+      body.append(m);
+    }
+    if (view.actionable) {
+      if (picker) {
+        const list = el("ul", "picker");
+        if (picker.creatures.length === 0) list.append(el("li", "note", "No creatures can fight right now."));
+        for (const c of picker.creatures) {
+          const li = el("li");
+          const label = el("label");
+          const box = el("input");
+          box.type = "checkbox";
+          box.checked = picker.selected.includes(c.id);
+          box.addEventListener("change", () => {
+            if (!picker) return;
+            picker.selected = togglePick(picker.selected, c.id);
+            picker.requestId = null;
+            render();
+          });
+          label.append(box, `${c.speciesId.replaceAll("-", " ")} · bite ${c.stats.bite} · vigor ${c.stats.vigor}`);
+          li.append(label);
+          list.append(li);
+        }
+        body.append(list);
+      }
+      const btns = el("div", "btns");
+      const challenge = el("button", "primary");
+      challenge.type = "button";
+      challenge.dataset.cardAction = picker ? "attack" : "challenge";
+      challenge.append(picker ? `Attack (${picker.selected.length})` : "Challenge");
+      const em = el("em", undefined, `${ACTION_COSTS.challenge}⚡`);
+      challenge.append(em);
+      const scoutBtn = el("button");
+      scoutBtn.type = "button";
+      scoutBtn.dataset.cardAction = "scout";
+      scoutBtn.append("Scout", el("em", undefined, `${ACTION_COSTS.scout}⚡`));
+      btns.append(challenge, scoutBtn);
+      body.append(btns);
+      void deps.signedIn().then((ok) => {
+        const api = deps.api();
+        const usable = ok && api !== null && !busy;
+        challenge.disabled = !usable || (picker !== null && picker.selected.length === 0);
+        scoutBtn.disabled = !usable;
+        if (!ok && !body.querySelector("[data-signin-note]")) {
+          const n = el("p", "row note", "Sign in from the side panel to scout and challenge.");
+          n.dataset.signinNote = "";
+          body.append(n);
+        }
+      });
+      challenge.addEventListener("click", () => void (picker ? attack() : openPicker()));
+      scoutBtn.addEventListener("click", () => void doScout());
+    }
+    root.append(hero, body, el("span", "tail"));
+  }
+
+  return {
+    open(sel: AtlasSelection, hereDomain: string | null): void {
+      current = { sel, view: cardView(sel, hereDomain) };
+      scout = null;
+      message = null;
+      picker = null;
+      render();
+    },
+    close,
+    /** Places the card beside a screen point, flipping to the left near the right edge. */
+    place(x: number, y: number, bounds: { width: number; height: number }): void {
+      if (root.hidden) return;
+      const w = 360;
+      const flip = x + 40 + w > bounds.width - 90;
+      root.classList.toggle("flip", flip);
+      root.style.left = `${Math.round(flip ? x - w - 40 : x + 40)}px`;
+      root.style.top = `${Math.round(Math.max(60, Math.min(bounds.height - root.offsetHeight - 12, y - 130)))}px`;
+    },
+    selection: () => current?.sel ?? null,
+  };
+}

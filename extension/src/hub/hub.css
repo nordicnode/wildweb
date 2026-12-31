@@ -1,10 +1,28 @@
+/* Bundled pixel fonts (OFL, extension/public/fonts): no remote fonts (rule 4). */
+@font-face {
+  font-family: Silkscreen;
+  src: url("/fonts/Silkscreen-Regular.ttf") format("truetype");
+}
+@font-face {
+  font-family: Silkscreen;
+  font-weight: bold;
+  src: url("/fonts/Silkscreen-Bold.ttf") format("truetype");
+}
+@font-face {
+  font-family: Pixelify;
+  src: url("/fonts/PixelifySans.ttf") format("truetype");
+}
+
 :root {
   color-scheme: dark;
-  font-family: system-ui, sans-serif;
+  font-family: Pixelify, system-ui, sans-serif;
   --ink: #f4ecd8;
+  --muted: #8d97b8;
   --panel: #141b31;
+  --panel2: rgba(11, 19, 41, 0.92);
   --edge: #2b3558;
   --accent: #e9b552;
+  --shadow: 0 0 0 2px #060b19, 4px 4px 0 rgba(0, 0, 0, 0.45);
 }
 
 * {
@@ -28,17 +46,20 @@ body {
 .hub-header {
   display: flex;
   align-items: center;
-  gap: 24px;
-  padding: 10px 16px;
+  gap: 28px;
+  height: 48px;
+  padding: 0 18px;
   background: var(--panel);
   border-bottom: 2px solid var(--edge);
 }
 
-.hub-header h1 {
+.hub-logo {
   margin: 0;
-  font-family: ui-monospace, monospace;
-  font-size: 1.1rem;
-  letter-spacing: 0.04em;
+  font: bold 22px Silkscreen, monospace;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: var(--accent);
+  text-shadow: 2px 2px 0 #3a2410;
 }
 
 .hub-tabs {
@@ -47,20 +68,23 @@ body {
 }
 
 .hub-tabs button,
-.map-controls button {
-  font: inherit;
+.map-controls button,
+.map-chips button,
+.den-card button {
+  font: 15px Silkscreen, monospace;
   color: var(--ink);
   background: #1c2544;
   border: 2px solid var(--edge);
   border-radius: 0;
-  padding: 6px 12px;
+  padding: 5px 14px;
   cursor: pointer;
 }
 
 .hub-tabs button[aria-selected="true"] {
   background: var(--accent);
-  border-color: #c98a35;
-  color: #2a1a08;
+  border-color: #f6d488;
+  color: #1b1208;
+  box-shadow: inset 0 -3px 0 #b27a22;
 }
 
 .hub-main {
@@ -72,54 +96,277 @@ body {
 .hub-panel {
   position: absolute;
   inset: 0;
+  overflow: auto;
+  padding: 0 24px;
+}
+
+.hub-panel.map-panel {
+  padding: 0;
+  overflow: hidden;
 }
 
 .hub-panel[hidden] {
   display: none;
 }
 
+/* ---- the atlas (ADR-0044) ---- */
 .map-host {
   position: absolute;
   inset: 0;
   overflow: hidden;
 }
 
-.map-host canvas {
+.map-host > canvas:first-child {
   display: block;
   image-rendering: pixelated;
   outline: none;
   cursor: grab;
 }
 
-.map-host canvas:active {
+.map-host > canvas:first-child:active {
   cursor: grabbing;
+}
+
+.map-search,
+.map-crumbs,
+.map-chips button,
+.map-controls,
+.map-legend,
+.map-minimap,
+.den-card {
+  box-shadow: var(--shadow);
+}
+
+.map-search {
+  position: absolute;
+  left: 18px;
+  top: 16px;
+  width: min(420px, calc(100% - 140px));
+  height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  background: var(--panel2);
+  border: 2px solid var(--edge);
+  z-index: 3;
+}
+
+.map-search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  color: var(--ink);
+  font: 18px Pixelify, sans-serif;
+}
+
+.map-search input::placeholder {
+  color: var(--muted);
+}
+
+.map-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.map-search .mag {
+  width: 16px;
+  height: 16px;
+  border: 3px solid var(--accent);
+  border-radius: 50%;
+  position: relative;
+  margin-right: 4px;
+  flex: none;
+}
+
+.map-search .mag::after {
+  content: "";
+  position: absolute;
+  width: 4px;
+  height: 8px;
+  background: var(--accent);
+  right: -6px;
+  bottom: -8px;
+  transform: rotate(-45deg);
+}
+
+.map-search kbd {
+  font: 12px Silkscreen, monospace;
+  color: var(--muted);
+  border: 2px solid var(--edge);
+  padding: 1px 6px;
+}
+
+.search-results {
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  top: 44px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: #0f1830;
+  border: 2px solid var(--edge);
+  box-shadow: var(--shadow);
+  max-height: 360px;
+  overflow: auto;
+}
+
+.search-results li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 12px;
+  border-top: 1px dashed #26305a;
+  cursor: pointer;
+}
+
+.search-results li:first-child {
+  border-top: 0;
+}
+
+.search-results li[aria-selected="true"],
+.search-results li:hover {
+  background: #1c2544;
+}
+
+.search-results .t {
+  font: 14px Silkscreen, monospace;
+  color: #fff3d6;
+}
+
+.search-results .d {
+  font: 13px Pixelify, sans-serif;
+  color: var(--muted);
+}
+
+.search-results li[data-kind="unexplored"] .t {
+  color: var(--muted);
+}
+
+.map-crumbs {
+  position: absolute;
+  left: 18px;
+  top: 72px;
+  display: flex;
+  gap: 8px;
+  padding: 4px 10px;
+  font: 13px Silkscreen, monospace;
+  color: #9aa6c8;
+  background: rgba(11, 19, 41, 0.86);
+  border: 2px solid var(--edge);
+  text-transform: uppercase;
+  z-index: 2;
+}
+
+.map-crumbs .cur {
+  color: var(--accent);
+}
+
+.map-crumbs .sep {
+  color: #56608a;
+}
+
+.map-chips {
+  position: absolute;
+  left: 460px;
+  top: 22px;
+  display: flex;
+  gap: 6px;
+  z-index: 2;
+}
+
+.map-chips button {
+  font-size: 12px;
+  padding: 6px 10px;
+  background: var(--panel2);
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.map-chips button[aria-pressed="true"] {
+  color: var(--ink);
+  border-color: #4a5a8f;
+  box-shadow: var(--shadow), inset 0 -3px 0 var(--accent);
 }
 
 .map-controls {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  right: 18px;
+  top: 16px;
+  width: 64px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  background: var(--panel2);
+  border: 2px solid var(--edge);
+  z-index: 2;
 }
 
-.map-controls button {
-  width: 36px;
-  height: 36px;
+.map-controls > button {
+  height: 40px;
   padding: 0;
-  font-size: 1.1rem;
+  font-size: 22px;
+  border: 0;
+  border-bottom: 2px solid var(--edge);
+}
+
+.map-controls > button:last-child {
+  border-bottom: 0;
+}
+
+.map-controls .locate {
+  color: var(--accent);
+  font-size: 20px;
+}
+
+.zoom-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 2px solid var(--edge);
+}
+
+.zoom-rail button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 10px;
+  color: #6d789c;
+  text-transform: uppercase;
+}
+
+.zoom-rail i {
+  width: 12px;
+  height: 12px;
+  background: #2b3558;
+  display: block;
+}
+
+.zoom-rail button[aria-current="true"] {
+  color: var(--accent);
+}
+
+.zoom-rail button[aria-current="true"] i {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px #1b1208, 0 0 0 4px var(--accent);
 }
 
 .map-legend {
   position: absolute;
-  left: 12px;
-  bottom: 12px;
-  max-width: 380px;
-  padding: 8px 12px;
-  background: rgba(20, 27, 49, 0.88);
+  left: 18px;
+  bottom: 18px;
+  width: 250px;
+  padding: 8px 12px 6px;
+  background: var(--panel2);
   border: 2px solid var(--edge);
-  font-size: 0.85rem;
+  font: 13px Silkscreen, monospace;
+  z-index: 2;
 }
 
 .map-legend p {
@@ -128,11 +375,35 @@ body {
 
 .legend-tribes {
   list-style: none;
-  margin: 4px 0;
+  margin: 2px 0;
   padding: 0;
+}
+
+.legend-tribes li {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+}
+
+.legend-tribes .art-tribe {
+  width: 24px;
+  height: 24px;
+}
+
+.legend-tribes .swatch {
+  width: 14px;
+  height: 10px;
+  border: 2px solid #060b19;
+}
+
+.legend-tribes .tn {
+  flex: 1;
+  text-transform: uppercase;
+}
+
+.legend-tribes .pc {
+  color: #9aa6c8;
 }
 
 /* Bundled pixel art (ADR-0029): keep pixels square. */
@@ -140,27 +411,276 @@ body {
   image-rendering: pixelated;
 }
 
-.legend-tribes li {
+.map-legend .explored {
+  font: 13px Pixelify, sans-serif;
+  color: #d8d0bc;
+}
+
+.scalebar {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px dashed #26305a;
+  font-size: 12px;
+  text-shadow: 2px 2px 0 #060b19;
 }
 
-.biome-banner .art-biome {
-  display: block;
-  border: 2px solid var(--edge);
-}
-
-.legend-tribes .swatch {
-  display: inline-block;
-  width: 10px;
+.scalebar .bar {
+  display: flex;
   height: 10px;
-  margin-right: 4px;
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 #060b19;
 }
 
+.scalebar .bar i {
+  display: block;
+  flex: 1;
+}
+
+.scalebar .bar i:first-child {
+  background: var(--ink);
+}
+
+.map-legend details {
+  margin-top: 6px;
+  font-size: 11px;
+}
+
+.map-legend summary {
+  cursor: pointer;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.map-status,
 .map-hover {
-  min-height: 1.2em;
+  font: 13px Pixelify, sans-serif;
   color: #c9c2ae;
+}
+
+.map-hover:empty {
+  display: none;
+}
+
+.map-minimap {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  padding: 6px;
+  background: var(--panel2);
+  border: 2px solid var(--edge);
+  z-index: 2;
+}
+
+.mm-title {
+  margin: 0 0 4px 2px;
+  font: 10px Silkscreen, monospace;
+  letter-spacing: 2px;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.mm-frame {
+  position: relative;
+  width: 200px;
+  height: 125px;
+  cursor: pointer;
+  background: #142a58;
+}
+
+.mm-frame canvas {
+  display: block;
+  width: 200px;
+  height: 125px;
+  image-rendering: pixelated;
+}
+
+.mm-view {
+  position: absolute;
+  border: 1px solid var(--accent);
+  pointer-events: none;
+}
+
+/* Den info card (ADR-0044) */
+.den-card {
+  position: absolute;
+  width: 360px;
+  background: #0f1830;
+  border: 2px solid var(--accent);
+  z-index: 4;
+  font: 13px Silkscreen, monospace;
+}
+
+.den-card .hero {
+  height: 86px;
+  background-size: cover;
+  background-position: center 40%;
+  image-rendering: pixelated;
+  border-bottom: 2px solid var(--accent);
+  position: relative;
+}
+
+.den-card .tag {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  padding: 3px 7px;
+  font-size: 11px;
+  background: rgba(11, 19, 41, 0.85);
+  border: 2px solid #2f7a36;
+  color: #b4d36a;
+  text-transform: uppercase;
+}
+
+.den-card .close {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  padding: 0 7px;
+  font-size: 14px;
+}
+
+.den-card .body {
+  padding: 10px 14px 14px;
+}
+
+.den-card .title {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.den-card .title img {
+  width: 40px;
+  height: 40px;
+}
+
+.den-card h2 {
+  margin: 0;
+  font: bold 20px Silkscreen, monospace;
+  color: #fff3d6;
+  letter-spacing: 1px;
+}
+
+.den-card .site {
+  font: 15px Pixelify, sans-serif;
+  color: #9cc3f0;
+}
+
+.den-card .lock {
+  margin-left: 6px;
+  padding: 1px 4px;
+  font: 10px Silkscreen, monospace;
+  color: #7d88aa;
+  border: 1px solid #3a4670;
+}
+
+.den-card .row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px dashed #26305a;
+}
+
+.den-card .k {
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.den-card .note {
+  font: 14px Pixelify, sans-serif;
+  color: #d8d0bc;
+}
+
+.den-card .bar2 {
+  flex: 1;
+  height: 10px;
+  background: #1c2544;
+  border: 2px solid #060b19;
+}
+
+.den-card .bar2 i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(#ff8a5a 0 50%, #e0552b 50%);
+}
+
+.den-card .btns {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.den-card .btns button {
+  flex: 1;
+  padding: 9px 6px;
+  box-shadow: inset 0 -3px 0 #0b1329;
+  text-transform: uppercase;
+}
+
+.den-card .btns button em {
+  margin-left: 4px;
+  font-style: normal;
+  font-size: 12px;
+  color: #ffd86b;
+}
+
+.den-card .btns button.primary {
+  background: #c8482a;
+  border-color: #ff8a5a;
+  box-shadow: inset 0 -3px 0 #7a2410;
+  color: #fff3d6;
+}
+
+.den-card button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.den-card .picker {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  max-height: 150px;
+  overflow: auto;
+}
+
+.den-card .picker label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
+  font: 14px Pixelify, sans-serif;
+}
+
+.den-card .tail {
+  position: absolute;
+  left: -12px;
+  top: 120px;
+  width: 0;
+  height: 0;
+  border-top: 10px solid transparent;
+  border-bottom: 10px solid transparent;
+  border-right: 12px solid var(--accent);
+}
+
+.den-card.flip .tail {
+  left: auto;
+  right: -12px;
+  border-right: 0;
+  border-left: 12px solid var(--accent);
+}
+
+@media (max-width: 1100px) {
+  .map-chips {
+    top: 72px;
+    left: auto;
+    right: 100px;
+  }
 }
 
 .placeholder {

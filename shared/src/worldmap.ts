@@ -57,9 +57,10 @@ export const CONTINENTS: Readonly<Record<BiomeId, Continent>> = {
   highlands: { biome: "highlands", cx: 210, cy: 116, rx: 33, ry: 27 },
 };
 
-const COAST_WARP = 0.32;
-const LAND_EDGE = 0.86;
-const BEACH_EDGE = 0.8;
+/** Coastline warp amplitude, land and beach thresholds of the continent field (exported for the Hub atlas, ADR-0044). */
+export const COAST_WARP = 0.32;
+export const LAND_EDGE = 0.86;
+export const BEACH_EDGE = 0.8;
 const SHALLOW_EDGE = 1.0;
 const OCEAN_EDGE = 1.45;
 
@@ -83,7 +84,8 @@ export interface WorldMap {
   feature: Uint8Array;
 }
 
-function hashString(text: string): number {
+/** FNV-1a 32-bit string hash (the world generator's salt hash). */
+export function hashString(text: string): number {
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     hash ^= text.charCodeAt(i);
@@ -93,7 +95,7 @@ function hashString(text: string): number {
 }
 
 /** Integer lattice hash to [0, 1). */
-function hash2(ix: number, iy: number, salt: number): number {
+export function hash2(ix: number, iy: number, salt: number): number {
   let h = Math.imul(ix | 0, 0x27d4eb2d) ^ Math.imul(iy | 0, 0x165667b1) ^ salt;
   h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
   h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
@@ -105,7 +107,8 @@ function smooth(t: number): number {
   return t * t * (3 - 2 * t);
 }
 
-function valueNoise(x: number, y: number, salt: number): number {
+/** Smoothstep-interpolated lattice value noise in [0, 1). */
+export function valueNoise(x: number, y: number, salt: number): number {
   const ix = Math.floor(x);
   const iy = Math.floor(y);
   const fx = smooth(x - ix);
@@ -119,13 +122,13 @@ function valueNoise(x: number, y: number, salt: number): number {
   return top + (bottom - top) * fy;
 }
 
-/** Three-octave fractal noise in [0, 1). */
-function fbm(x: number, y: number, salt: number): number {
+/** Fractal value noise in [0, 1); three octaves unless asked otherwise (the world uses three). */
+export function fbm(x: number, y: number, salt: number, octaves = 3): number {
   let sum = 0;
   let amp = 0.5;
   let freq = 1;
   let norm = 0;
-  for (let octave = 0; octave < 3; octave++) {
+  for (let octave = 0; octave < octaves; octave++) {
     sum += amp * valueNoise(x * freq, y * freq, salt + octave * 0x9e37);
     norm += amp;
     amp *= 0.5;
