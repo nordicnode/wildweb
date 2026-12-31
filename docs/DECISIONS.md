@@ -60,6 +60,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0062 — Gilded facets on the finished sprite: one-pixel gold lattice at a fixed 6 px pitch, brighter gold tint, so Gilded reads cleanly at every size
 - ADR-0063 — Pebble Golem gets a face: a heavy lit brow over its eye and a jaw line with a lit chin, so it reads as a creature rather than a rock pile
 - ADR-0068 — Forage material icons: twelve code-drawn 16 px icons (two per biome) with four-tone ramps and tinted outlines, ids in data/materials.json, `MATERIAL_ART` lookup; no gameplay wired
+- ADR-0065 — Battle status icons: 21 procedural 16 px pixel-art icons, one per battle status id, drawn in code in the type-icon style and exported as `STATUS_ICONS` for battle UI
 - ADR-0100 — Daily and weekly quests (L4): server-trusted quest counters, Shells, streaks, XP through grantXp, site-less quest eggs (migration 0017)
 - ADR-0101 — Quests in the extension: text-only daily/weekly quest card with Claim and Reroll in the side panel, pure view helpers and error copy
 - ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card (migration 0018)
@@ -1047,6 +1048,15 @@ The usual repair applies (shape first, then the part swapped for a nearer one). 
 **Achievement badges** are not referenced anywhere in the docs or code (the only "badges" are the existing type badges and the tab badge), so none were drawn.
 
 **Consequences.** Art grows by about 3 KB. The icons were inspected at 1×, 4× and 10× next to the type icons; the amber fly, wool strand and wire end were redrawn after the first pass.
+## ADR-0065 — Battle status icons
+
+**Status (2026-12-31, merged under Mikey's standing merge permission of 10:45).**
+
+**Context.** Battle engine v2 (ADR-0115) added 21 statuses in `data/statuses.json` (`STATUS_IDS` in shared) and the code agent asked for status icons. Battle UI needs an icon per status that reads at 1x beside the type chips.
+
+**Decision.** `extension/src/status-icons.ts` draws one 16 x 16 icon per status id in code (the type and world icon size): each is painted from a few shapes in four-tone ramps, auto-shaded with top-left light, then outlined in the shared `#1a1626` on every empty pixel touching a painted one, and packed as a `PixelIcon` grid so `iconCanvas` from `pixel-icons.ts` draws it at any integer scale. No image files ship. Pictograms are chosen to stay distinct from the type icons: flask (Poisoned), spark burst (Shocked), verdigris coin (Tarnished), flames on coals (Scorched), split crystal (Fractured), torn scanlines (Glitched), three drops (Soaked), Zz (Asleep), rope net (Snared), spiral (Rattled), gusts (Buffeted), thermometer (Chilled), ice block (Frozen), spent battery (Winded), dripping goo (Blighted), green cross (Regenerating), up arrow (Invigorated), double chevron (Evading), shield (Warded), target (Focused), exclamation (Alert). `STATUS_ICONS` / `statusIcon(id)` is the lookup; it is not wired into battle UI yet (the battle screen belongs to the code agent's B-series). `scripts/art/preview-status-icons.ts` writes a 1x + 4x sheet for review.
+
+**Consequences.** `extension/test/status-icons.test.ts` fails if a status id lacks an icon, if a body pixel touches the edge or is left unoutlined, if an icon has fewer than three body tones (blob guard), or if any two icons differ by fewer than 60 pixels or 8 silhouette pixels. A new status in shared fails typecheck until it gets a painter.
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
