@@ -13,7 +13,7 @@ import {
 import { describe, expect, it } from "vitest";
 import { type FloraKind, flora } from "../src/hub/atlas/close/flora";
 import { closeRoadPts } from "../src/hub/atlas/close/paths";
-import { lairSpurs } from "../src/hub/atlas/close/spurs";
+import { isTrail, lairSpurs, TRAIL_REACH } from "../src/hub/atlas/close/spurs";
 import {
   CELL_TILES,
   influenceFrom,
@@ -397,8 +397,9 @@ describe("Close view art (ADR-0049)", () => {
       const hw = LAIR_FOOT[own!.tier].hw;
       for (const p of s) {
         expect(sample(p.x, p.y, 1).land).toBe(true);
-        // Never up through its own lair's body.
-        if (Math.abs(p.x - own!.x) < hw - 0.1) expect(p.y).toBeGreaterThan(own!.y - 0.1);
+        // Never up through its own lair's body (a trail may pass behind it).
+        if (Math.abs(p.x - own!.x) < hw - 0.1)
+          expect(p.y > own!.y - 0.1 || p.y < own!.y - LAIR_FOOT[own!.tier].up).toBe(true);
       }
     }
   });
@@ -486,6 +487,115 @@ describe("Close view art (ADR-0049)", () => {
     // Hard-edged tones only (outline, belly, shade, body, crown): no dither, no blends.
     expect(colours.size).toBeLessThanOrEqual(5);
   });
+});
+
+describe("den trails (ADR-0066)", () => {
+  // The demo snapshot's den set: 150 held wild dens per biome.
+  const owners: Record<string, (typeof TRIBE_IDS)[number]> = {};
+  for (const b of WORLD_BIOMES)
+    for (let i = 0; i < 150; i++) owners[fakeWildKey(b, i)] = TRIBE_IDS[i % 3]!;
+  const world = { x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT };
+  const dens = new SnapshotDataSource(owners)
+    .getRegion(world, 2)
+    .dens.filter((d) => !d.landmark)
+    .flatMap((d) => {
+      const tier = lairTierOf(d);
+      const at = lairSpot(features, d.x, d.y, tier);
+      return at ? [{ x: at.x, y: at.y, tier }] : [];
+    });
+  const paths = lairSpurs(features, dens, world);
+  const roadPts = features.roads.filter((r) => r.kind !== "ferry").flatMap((r) => closeRoadPts(r));
+  const landings = features.roads
+    .filter((r) => r.kind === "ferry")
+    .flatMap((r) => [r.pts[0]!, r.pts[r.pts.length - 1]!])
+    .map((p) =>
+      LANDMARKS.some((l) => Math.abs(l.x + 0.5 - p.x) < 0.1 && Math.abs(l.y + 0.5 - p.y) < 0.1)
+        ? { x: p.x, y: p.y + 0.6 }
+        : p,
+    );
+  const pathOf = (d: { x: number; y: number }) =>
+    paths.find((p) => Math.abs(p[0]!.x - d.x) < 1e-9 && Math.abs(p[0]!.y - d.y - 0.25) < 1e-9);
+  const nearestRoad = (p: { x: number; y: number }) =>
+    Math.min(...roadPts.map((q) => Math.hypot(q.x - p.x, q.y - p.y)));
+
+  /** Whether any road or ferry landing can be walked to over land within TRAIL_REACH (half-tile flood fill). */
+  function roadReachable(d: { x: number; y: number }): boolean {
+    const goals = [...roadPts, ...landings].filter(
+      (q) => Math.abs(q.x - d.x) < TRAIL_REACH && Math.abs(q.y - d.y) < TRAIL_REACH,
+    );
+    const seen = new Set<string>();
+    const queue: [number, number][] = [[Math.round(d.x * 2), Math.round(d.y * 2 + 1.5)]];
+    while (queue.length > 0) {
+      const [i, j] = queue.pop()!;
+      const k = `${i},${j}`;
+      if (seen.has(k) || Math.hypot(i / 2 - d.x, j / 2 - d.y) > TRAIL_REACH) continue;
+      seen.add(k);
+      if (!sample(i / 2, j / 2, 1).land) continue;
+      if (goals.some((q) => Math.hypot(q.x - i / 2, q.y - j / 2) < 0.5)) return true;
+      queue.push([i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]);
+    }
+    return false;
+  }
+
+  it("connects every den door to a road, unless no road can be walked to from it", () => {
+    let joined = 0;
+    for (const d of dens) {
+      if (pathOf(d)) joined++;
+      else expect(roadReachable(d), `den at ${d.x},${d.y}`).toBe(false);
+    }
+    expect(joined).toBeGreaterThan(dens.length * 0.95);
+    // Remote dens (well over 5 tiles from any road) are among them.
+    expect(dens.some((d) => nearestRoad(d) > 8 && pathOf(d))).toBe(true);
+  }, 60_000);
+
+  it("walks each trail over land, unbroken, out of the door and onto a road or path", () => {
+    const trails = paths.filter(isTrail);
+    expect(trails.length).toBeGreaterThan(20);
+    const ends = [...roadPts, ...landings, ...lairSpurs(features, [], world).flat()];
+    for (const t of trails) {
+      const door = t[0]!;
+      const end = t[t.length - 1]!;
+      expect(Math.min(...ends.map((q) => Math.hypot(q.x - end.x, q.y - end.y)))).toBeLessThan(0.45);
+      for (let k = 1; k < t.length; k++) {
+        expect(sample(t[k]!.x, t[k]!.y, 1).land).toBe(true);
+        expect(Math.hypot(t[k]!.x - t[k - 1]!.x, t[k]!.y - t[k - 1]!.y)).toBeLessThan(0.3);
+        // Never back up through its own lair (the body stands just above the door).
+        if (Math.abs(t[k]!.x - door.x) < 0.8)
+          expect(t[k]!.y > door.y - 0.3 || t[k]!.y < door.y - 2.6).toBe(true);
+      }
+    }
+  });
+
+  it("is the same trail on every chunk and every rebuild of the map", () => {
+    const again = lairSpurs(buildFeatures(), dens, world);
+    expect(again).toEqual(paths);
+    // A den's trail does not depend on which other dens are on the page.
+    const remote = dens.find((d) => nearestRoad(d) > 8 && pathOf(d))!;
+    const box = { x0: remote.x - 2, y0: remote.y - 2, x1: remote.x + 2, y1: remote.y + 2 };
+    const alone = lairSpurs(buildFeatures(), [remote], box).find(
+      (p) => p[0]!.x === remote.x && p[0]!.y === remote.y + 0.25,
+    );
+    expect(alone).toEqual(pathOf(remote));
+  }, 60_000);
+
+  it("paints trails on the Close roads layer, lighter than the roads", () => {
+    const remote = dens.find((d) => nearestRoad(d) > 8 && pathOf(d))!;
+    const t = pathOf(remote)!;
+    const mid = t[Math.floor(t.length / 2)]!;
+    const A = ART_PX[2];
+    const cx = Math.floor((mid.x * A) / CHUNK);
+    const cy = Math.floor((mid.y * A) / CHUNK);
+    const buf = paintRoads(features, 2, cx, cy, [remote]);
+    const bare = paintRoads(features, 2, cx, cy, []);
+    const lum = (b: typeof buf, x: number, y: number) => {
+      const i = ((y - cy * CHUNK) * CHUNK + (x - cx * CHUNK)) * 4;
+      return b.data[i + 3]! > 0 ? b.data[i]! + b.data[i + 1]! + b.data[i + 2]! : -1;
+    };
+    const px = Math.floor(mid.x * A);
+    const py = Math.floor(mid.y * A);
+    expect(lum(buf, px, py)).toBeGreaterThan(0);
+    expect(lum(bare, px, py)).toBe(-1);
+  }, 60_000);
 });
 
 describe("labels", () => {

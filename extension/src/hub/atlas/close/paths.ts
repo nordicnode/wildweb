@@ -182,11 +182,24 @@ export function roadField(
   h: number,
   spurs: readonly (readonly Pt[])[] = [],
   spurHalf = 3,
+  trails: readonly (readonly Pt[])[] = [],
+  trailHalf = 2,
 ): Field & { track: Uint8Array } {
   const fl = newField(ox, oy, w, h);
   const track = new Uint8Array(w * h);
   const m = 1.2;
-  // Lair footpaths first (drawn like tracks), so a road wins where they join.
+  // Den trails (tag 2, ADR-0066), then lair footpaths (drawn like tracks), so a
+  // road wins where they join.
+  for (const pts of trails)
+    stampSegments(
+      fl,
+      pts,
+      A,
+      () => trailHalf,
+      (_k, _r, ang) => ang,
+      track,
+      2,
+    );
   for (const pts of spurs)
     stampSegments(
       fl,
