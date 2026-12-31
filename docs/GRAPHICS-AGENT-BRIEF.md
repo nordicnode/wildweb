@@ -171,7 +171,7 @@ Everything Mikey (the owner) has said about the art, as of **2026-12-30**. Image
 - **Sabre fangs** as **red blobs** or **white blocks**; **whiskers floating** off the face; **barbels unreadable**.
 - **Split bodies**, and a **vertical black bar**: a 1 px empty seam between head and body (or tail and body), outlined on both sides.
 - **Non-animal mixes**: bug or frog legs on a furry body, a **grey socket** where parts meet, a head cut into a **flat cap**. (ADR-0047 added families and stances so every creature reads as one animal.)
-- The **Titanborn crown floats** above the head (ADR-0048 seats it).
+- The **Titanborn crown floats** above the head (ADR-0048 seats it). Later the same day: the Titanborn **gold-brick plating looks bad**, and **stray sparkle dots** sit outside some sprites (ADR-0050, section 12).
 
 **Map**
 - **World and Region views: approved** (`good-map-world.png`, `good-map-region.png`).
