@@ -1,3 +1,9 @@
+import {
+  BATTLE_CONTENT_VERSION,
+  type CombatantV2,
+  simulateBattleV2,
+  toBattleLogV2,
+} from "@wildweb/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { sceneFrames, sceneFromLog, sceneTextLines } from "../src/battle-scene";
 import {
@@ -142,6 +148,44 @@ describe("battle scene from logs", () => {
     expect(frames.some((f) => f.popups.some((p) => p.text === "MISS"))).toBe(true);
     expect(frames.some((f) => f.popups.some((p) => p.tone === "crit" && p.text === "20"))).toBe(
       true,
+    );
+  });
+
+  it("replays a real engine v2 log to its recorded end", () => {
+    const stats = { vigor: 80, stamina: 30, bite: 50, guard: 40, spark: 50, ward: 40, wits: 30 };
+    const c = (id: string, techniques: string[]): CombatantV2 => ({
+      id,
+      speciesId: "bognewt",
+      types: ["mire"],
+      level: 10,
+      stats: { ...stats },
+      techniques,
+    });
+    const attackers = [c("a1", ["sludge-spit", "mudslap"]), c("a2", ["bog-surge"])];
+    const defenders = [c("d1", ["mudslap", "miasma"]), c("d2", ["sludge-spit"])];
+    const input = {
+      version: 2 as const,
+      dataVersion: BATTLE_CONTENT_VERSION,
+      mode: "den" as const,
+      seed: "replay-real",
+      field: { biome: "swamp" as const, weather: "clear" as const, phase: "day" as const },
+      sides: [
+        { creatures: attackers, active: ["a1"], defending: false },
+        { creatures: defenders, active: ["d1"], defending: true },
+      ] as const,
+    };
+    const log = toBattleLogV2(input as never, simulateBattleV2(input as never));
+    const scene = sceneFromLog(log);
+    expect(scene).not.toBeNull();
+    if (!scene) return;
+    const hits = log.events.filter((e) => e[1] === "hit").length;
+    expect(scene.beats.filter((b) => b.kind === "hit")).toHaveLength(hits);
+    const last = sceneFrames(scene).at(-1);
+    // Every creature the engine knocked out is gone in the final frame.
+    for (const e of log.events)
+      if (e[1] === "ko") expect(last?.fighters[e[2] as number]?.visible).toBe(0);
+    expect(sceneTextLines(scene).at(-1)).toMatch(
+      log.winner === "attacker" ? /^Attackers win/ : /^Defenders hold/,
     );
   });
 

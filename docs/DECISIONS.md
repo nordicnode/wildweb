@@ -1425,7 +1425,7 @@ Consequences: a fresh map shows its six continents and the player's spot. Fog pa
 - The den card shows the replay under the battle title with Play/Pause/Replay and Skip in the card's button style and the full text log in a "Battle log" fold. With `prefers-reduced-motion: reduce` it shows the final frame and the log, no controls, no timers.
 - `pnpm shots <dir> battle` captures the card mid-fight and after Skip, signed in against the demo API (a 3v3 v2 swamp/jungle fixture in `shots/demo-api.ts`).
 
-**Consequences.** v2 den logs now show in the den card (text and animation) once the server stores them. The server still returns v1 only (`battleLogFor`); no API, gameplay or `shared/src/battle/**` change. Founder sprites without an aquatic pool (the reef puffer) stand on the ground strip as they do elsewhere.
+**Consequences.** v2 den logs (now returned by `GET /dens/battle`, ADR-0118) animate in the den card; the text log comes from `battleTextLines`. Creatures waiting on the bench stand in the line-up from the start (v2 `enter` is not drawn yet). No API, gameplay or `shared/src/battle/**` change. Founder sprites without an aquatic pool (the reef puffer) stand on the ground strip as they do elsewhere.
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
