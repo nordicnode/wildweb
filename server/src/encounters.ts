@@ -22,6 +22,7 @@ import {
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
+import { noteClan } from "./clans";
 import { errorResponse } from "./errors";
 import { grantXpSafely } from "./progress";
 import { noteQuest } from "./quests";
@@ -177,6 +178,9 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
           shiny: spawn.genome.shiny === true,
           blighted: spawn.blighted === true,
         });
+        if (result.outcome === "caught") {
+          await noteClan(repository, userId, nowMs, "catch");
+        }
         // The partner earns XP for every attempt (ADR-0040); best effort.
         const xpSource = result.outcome === "caught" ? "catchCaught" : "catchEscaped";
         await grantXpSafely(

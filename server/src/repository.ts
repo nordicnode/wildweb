@@ -18,6 +18,7 @@ import type {
   WorldPulse,
 } from "@wildweb/shared";
 import type { BlightRepository } from "./blight";
+import type { ClanRepository } from "./clans";
 import type { QuestRepository } from "./quests";
 import type { TendRepository } from "./tend";
 
@@ -242,7 +243,8 @@ export interface GameRepository
     WorldRepository,
     TendRepository,
     BlightRepository,
-    QuestRepository {
+    QuestRepository,
+    ClanRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;

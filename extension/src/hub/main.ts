@@ -652,6 +652,16 @@ async function renderBlightPanel(message: string | null = null): Promise<void> {
       const mine = document.createElement("p");
       mine.textContent = signedIn ? row.mine : "";
       item.append(title, bar, hp, mine);
+      if (row.landmark) {
+        const named = document.createElement("p");
+        named.textContent = `Named ${row.landmark}.`;
+        item.append(named);
+      }
+      if (row.topClan) {
+        const clanLine = document.createElement("p");
+        clanLine.textContent = row.topClan;
+        item.append(clanLine);
+      }
       if (signedIn && !row.broken) {
         const button = document.createElement("button");
         button.type = "button";

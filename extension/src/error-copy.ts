@@ -20,6 +20,26 @@ const REFILL_MIN = Math.round(ENERGY.regenMs / 60_000);
 /** Copy for known game refusals, by server error code. */
 export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   already_hatched: "Your starter has already hatched.",
+  account_too_new: "Your account needs to be 3 days old to found or join a clan.",
+  already_in_clan: "You're already in a clan.",
+  captain_taken: "That warband already has a captain.",
+  clan_full: "That clan is full.",
+  clan_goal_incomplete: "That clan goal tier isn't reached yet.",
+  clan_not_found: "That clan doesn't exist any more. Reopen the panel.",
+  forbidden: "Only the clan leader can do that.",
+  invalid_clan_tier: "Pick a clan goal reward tier.",
+  invalid_name: "Pick a clan name from the curated words.",
+  invalid_rank: "Pick officer, captain or member.",
+  leader_locked: "The leader's rank can't be changed here.",
+  leave_cooldown: "You can join another clan 24 hours after leaving one.",
+  member_not_found: "That member isn't in your clan any more.",
+  name_taken: "That clan name is already taken in your tribe.",
+  not_in_clan: "You're not in a clan.",
+  not_member: "Join the clan to see its roster.",
+  officer_cap: "All officer places in this clan are filled.",
+  too_new: "Contributions and rewards start 24 hours after joining.",
+  warband_full: "That warband is full (12).",
+  wrong_tribe: "Clans live inside one tribe.",
   breed_cap: "You've bred 2 eggs today. More tomorrow (UTC).",
   breed_cooldown: "Those creatures need rest before breeding again.",
   egg_hatched: "That egg has already hatched.",
@@ -115,6 +135,13 @@ export function friendlyError(error: unknown): FriendlyError {
     if (error.code === "tend_cooldown") {
       return {
         text: `You tended that creature recently. Try again ${waitText(error.retryAfterSeconds)}.`,
+        kind: "game",
+        retry: false,
+      };
+    }
+    if (error.code === "leave_cooldown") {
+      return {
+        text: `You can join another clan ${waitText(error.retryAfterSeconds)}.`,
         kind: "game",
         retry: false,
       };

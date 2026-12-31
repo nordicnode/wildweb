@@ -58,6 +58,8 @@ describe("auth middleware", () => {
       profile: null,
       creatures: [],
       eggs: [],
+      clan: null,
+      clanCooldownUntil: null,
     });
   });
 
@@ -154,6 +156,8 @@ describe("HS256 verifier", () => {
       profile: null,
       creatures: [],
       eggs: [],
+      clan: null,
+      clanCooldownUntil: null,
     });
   });
 });

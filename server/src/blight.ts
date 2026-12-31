@@ -12,6 +12,7 @@ import {
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
+import { noteClan } from "./clans";
 import { errorResponse } from "./errors";
 import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
@@ -51,6 +52,30 @@ export interface HeartRecord {
   defeatedAt: string | null;
 }
 
+export interface BlightClanCredit {
+  clanId: string;
+  clanName: string;
+  damage: number;
+  contributors: number;
+  activeMembers: number;
+  memberCount: number;
+  bracket: string;
+  bracketRank: number;
+  rank: number;
+  rateBp: number;
+}
+
+export interface NamedRegion {
+  name: string;
+  cell: number;
+  biome: BiomeId;
+  clanId: string | null;
+  clanName: string;
+  heartId: number | null;
+  week: number;
+  createdAt?: string;
+}
+
 export type CleanseResult =
   | {
       outcome: "cleansed" | "struck";
@@ -60,6 +85,10 @@ export type CleanseResult =
       damage: number;
       /** Contributors rewarded by this strike (it broke the heart), else 0. */
       rewarded: number;
+      /** Contributing clans ranked per active member in size brackets (ADR-0119). */
+      clanCredit?: BlightClanCredit[];
+      /** Permanent region name when the heart broke, if one exists for its cell. */
+      namedRegion?: NamedRegion | null;
       energy: number;
       energyUpdatedAt: string;
     }
@@ -74,6 +103,10 @@ export interface BlightHeartStatus extends HeartRecord {
   contributors: number;
   myDamage: number;
   rewarded: boolean;
+  /** Clan credit for this heart, ranked per active member in size brackets. */
+  clans?: BlightClanCredit[];
+  /** Permanent region name once a clan has cleansed this heart's cell. */
+  landmark?: NamedRegion | null;
 }
 
 export interface BlightStatusRecord {
@@ -206,6 +239,12 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
           biome: cell !== null ? cellBiome(cell) : (result.heart?.biome ?? null),
           heart: result.outcome === "struck",
         });
+        await noteClan(
+          repository,
+          userId,
+          nowMs,
+          result.outcome === "struck" ? "heart" : "cleanse",
+        );
         const reward =
           result.rewarded > 0 && result.heart
             ? { eggSpeciesId: HEART_REWARD_SPECIES[result.heart.biome], energyRefill: true }
@@ -219,6 +258,8 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
           heart: result.heart,
           damage: result.damage,
           rewarded: result.rewarded,
+          clanCredit: result.clanCredit ?? [],
+          namedRegion: result.namedRegion ?? null,
           reward,
           energy: result.energy,
           energyUpdatedAt: result.energyUpdatedAt,

@@ -3,6 +3,9 @@ import type {
   BattleLogV2,
   BattleSide,
   BiomeId,
+  ClanBracketId,
+  ClanGoalView,
+  ClanRank,
   CreatureGenome,
   CreatureSpeciesId,
   CreatureStatus,
@@ -102,6 +105,160 @@ export interface MeResponse {
   creatures: Creature[];
   /** Unhatched eggs; absent from older servers. */
   eggs?: Egg[];
+  /** The player's clan (ADR-0119); null when none or from older servers. */
+  clan?: ClanSummaryForMe | null;
+  /** When the 24 h leave cooldown ends, if the player recently left a clan. */
+  clanCooldownUntil?: string | null;
+}
+
+export interface ClanSummaryForMe {
+  id: string;
+  tribeId: TribeId;
+  name: string;
+  bannerSeed: string;
+  createdAt: string;
+  memberCount: number;
+  activeMembers: number;
+  bracket: ClanBracketId;
+  rank: ClanRank;
+  warband: number;
+  joinedAt: string;
+  weekPoints: number;
+  totalPoints: number;
+  goal: ClanGoalView;
+}
+
+export interface ClanListEntry {
+  id: string;
+  tribeId: TribeId;
+  name: string;
+  bannerSeed: string;
+  createdAt: string;
+  memberCount: number;
+  activeMembers: number;
+  bracket: ClanBracketId;
+  rank: number;
+  rateBp: number;
+  goal: ClanGoalView;
+}
+
+export interface ClanListResponse {
+  page: number;
+  pageSize: number;
+  total: number;
+  clans: ClanListEntry[];
+}
+
+export interface ClanTopContributor {
+  playerId: string;
+  displayName: string;
+  rank: ClanRank;
+  warband: number;
+  weekPoints: number;
+  isMe: boolean;
+}
+
+export interface ClanNamedRegion {
+  name: string;
+  cell: number;
+  biome: BiomeId;
+  heartId: number | null;
+  week: number;
+  createdAt: string;
+}
+
+export interface ClanSummaryResponse {
+  clan: {
+    id: string;
+    tribeId: TribeId;
+    name: string;
+    bannerSeed: string;
+    createdAt: string;
+    memberCount: number;
+    activeMembers: number;
+    bracket: ClanBracketId;
+    rankInBracket: number;
+    rateBp: number;
+  };
+  goal: ClanGoalView;
+  topContributors: ClanTopContributor[];
+  namedRegions: ClanNamedRegion[];
+  me: { rank: ClanRank; warband: number; joinedAt: string; weekPoints: number } | null;
+}
+
+export interface ClanRosterMember {
+  playerId: string;
+  displayName: string;
+  rank: ClanRank;
+  warband: number;
+  joinedAt: string;
+  weekPoints: number;
+  active: boolean;
+}
+
+export interface ClanRosterResponse {
+  page: number;
+  pageSize: number;
+  total: number;
+  members: ClanRosterMember[];
+}
+
+export interface ClanPlayerResponse {
+  outcome?: string;
+  clan: ClanSummaryForMe | null;
+  cooldownUntil: string | null;
+}
+
+export interface ClanGoalClaimResponse {
+  outcome: "claimed" | "already_claimed";
+  tier: number;
+  reward: { shells: number; eggSpecies: CreatureSpeciesId | null };
+  shells: number;
+  eggSpecies: CreatureSpeciesId | null;
+}
+
+export interface ClanManageResponse {
+  outcome: "updated";
+  playerId: string;
+  rank: ClanRank;
+  warband: number;
+}
+
+export interface BlightClanCredit {
+  clanId: string;
+  clanName: string;
+  damage: number;
+  contributors: number;
+  activeMembers: number;
+  memberCount: number;
+  bracket: string;
+  bracketRank: number;
+  rank: number;
+  rateBp: number;
+}
+
+export interface NamedRegion {
+  name: string;
+  cell: number;
+  biome: BiomeId;
+  clanId: string | null;
+  clanName: string;
+  heartId: number | null;
+  week: number;
+  createdAt?: string;
+}
+
+export interface LandmarkResponse {
+  landmarks: Array<{
+    name: string;
+    cell: number;
+    biome: BiomeId;
+    clanId: string | null;
+    clanName: string;
+    heartId: number | null;
+    week: number;
+    createdAt: string;
+  }>;
 }
 
 export interface DenGuard {
@@ -202,6 +359,8 @@ export interface CleanseResult {
   heart: BlightHeartView | null;
   damage: number;
   rewarded: number;
+  clanCredit?: BlightClanCredit[];
+  namedRegion?: NamedRegion | null;
   reward: { eggSpeciesId: CreatureSpeciesId; energyRefill: boolean } | null;
   energy: number;
   energyUpdatedAt: string;
@@ -213,7 +372,15 @@ export type CleanseTarget = { cell: number; site: string } | { heart: number };
 /** `GET /blight`: this week's hearts with live HP and the player's part. */
 export interface BlightStatusResponse {
   week: number;
-  hearts: Array<BlightHeartView & { contributors: number; myDamage: number; rewarded: boolean }>;
+  hearts: Array<
+    BlightHeartView & {
+      contributors: number;
+      myDamage: number;
+      rewarded: boolean;
+      clans?: BlightClanCredit[];
+      landmark?: NamedRegion | null;
+    }
+  >;
   me: { cleanses: number; cellPoints: number; heartDamage: number; today: number };
   coverage: { cells: number; land: number; pct: number } | null;
   rules: { cost: number; cellClearPoints: number; heartDamage: number; dailyCap: number };
@@ -367,6 +534,25 @@ export interface ApiClient {
   getQuests(): Promise<QuestsResponse>;
   claimQuest(period: QuestPeriod, slot: number): Promise<QuestClaimResult>;
   rerollQuest(slot: number): Promise<QuestsResponse>;
+  /** Clans v0 (ADR-0119). */
+  getClans(q?: string, page?: number): Promise<ClanListResponse>;
+  createClan(name?: string): Promise<ClanPlayerResponse>;
+  joinClan(clanId: string): Promise<ClanPlayerResponse>;
+  leaveClan(): Promise<{
+    outcome: "left";
+    disbanded: boolean;
+    clanId: string;
+    successorId: string | null;
+    cooldownUntil: string;
+  }>;
+  getClan(clanId: string): Promise<ClanSummaryResponse>;
+  getClanRoster(clanId: string, page?: number, q?: string): Promise<ClanRosterResponse>;
+  claimClanGoal(tier: number): Promise<ClanGoalClaimResponse>;
+  manageClanMember(
+    playerId: string,
+    change: { rank?: ClanRank; warband?: number },
+  ): Promise<ClanManageResponse>;
+  getLandmarks(): Promise<LandmarkResponse>;
 }
 
 type TokenSource = Pick<AuthManager, "ensureAccessToken" | "refresh">;
@@ -493,6 +679,38 @@ export function createApiClient(options: {
       }),
     cleanse: (target) => request<CleanseResult>("/cleanse", { method: "POST", body: target }),
     getBlight: () => request<BlightStatusResponse>("/blight"),
+    getClans: (q = "", page = 1) =>
+      request<ClanListResponse>(
+        `/clans?q=${encodeURIComponent(q)}&page=${encodeURIComponent(String(page))}`,
+      ),
+    createClan: (name) =>
+      request<ClanPlayerResponse>("/clans", {
+        method: "POST",
+        body: name === undefined ? {} : { name },
+      }),
+    joinClan: (clanId) =>
+      request<ClanPlayerResponse>("/clans/join", { method: "POST", body: { clanId } }),
+    leaveClan: () =>
+      request<{
+        outcome: "left";
+        disbanded: boolean;
+        clanId: string;
+        successorId: string | null;
+        cooldownUntil: string;
+      }>("/clans/leave", { method: "POST" }),
+    getClan: (clanId) => request<ClanSummaryResponse>(`/clans/${encodeURIComponent(clanId)}`),
+    getClanRoster: (clanId, page = 1, q = "") =>
+      request<ClanRosterResponse>(
+        `/clans/${encodeURIComponent(clanId)}/roster?page=${encodeURIComponent(String(page))}&q=${encodeURIComponent(q)}`,
+      ),
+    claimClanGoal: (tier) =>
+      request<ClanGoalClaimResponse>("/clans/goal/claim", { method: "POST", body: { tier } }),
+    manageClanMember: (playerId, change) =>
+      request<ClanManageResponse>("/clans/members", {
+        method: "POST",
+        body: { playerId, ...change },
+      }),
+    getLandmarks: () => request<LandmarkResponse>("/landmarks"),
     getQuests: () => request<QuestsResponse>("/quests"),
     claimQuest: (period, slot) =>
       request<QuestClaimResult>("/quests/claim", { method: "POST", body: { period, slot } }),

@@ -28,12 +28,17 @@ describe("migrations", () => {
       "blight_contributions",
       "blight_heart_contributions",
       "blight_hearts",
+      "clan_members",
+      "clan_reward_claims",
+      "clan_weeks",
+      "clans",
       "creatures",
       "den_guards",
       "dens",
       "eggs",
       "encounter_attempts",
       "heartbeat",
+      "landmark_names",
       "player_dex",
       "profiles",
       "quest_activity",
@@ -70,7 +75,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(23);
+    expect(rows.rows).toHaveLength(28);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }
