@@ -11,6 +11,7 @@ import {
   BIOMES,
   type BiomeId,
   generateWorld,
+  hashString,
   LANDMARKS,
   type Landmark,
   type PhaseId,
@@ -474,6 +475,22 @@ interface ChunkEntry {
   dens?: DenFoot[] | undefined;
 }
 
+/** Offsets (tiles) an unclaimed place tries, nearest first, when its own spot is taken (ADR-0077). */
+const PLACE_NUDGES: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [2.6, 0.6],
+  [-2.6, 0.6],
+  [0, 2.4],
+  [0, -2.4],
+  [3.4, 2.6],
+  [-3.4, 2.6],
+  [3.4, -2.2],
+  [-3.4, -2.2],
+  [5, 0],
+  [-5, 0],
+  [0, 4.2],
+];
+
 interface Marker {
   id: string;
   sprite: Sprite;
@@ -844,14 +861,24 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     for (const d of source.getRegion(wide, 2).dens) {
       if (d.landmark) continue;
       const tier = lairTierOf(d);
-      const at = lairSpot(features, d.x, d.y, tier);
-      if (!at) continue;
-      const me = { x: at.x, y: at.y, tier };
-      if (blockedSpot(me)) continue;
-      cands.push({ d, ...me, extra: 0 });
+      // A held den stands on its spot or not at all; the player's own unclaimed
+      // place looks a little further for free, dry ground so it always exists (ADR-0077).
+      const tries = d.unclaimed ? PLACE_NUDGES : PLACE_NUDGES.slice(0, 1);
+      for (const [dx, dy] of tries) {
+        const at = lairSpot(features, d.x + dx, d.y + dy, tier);
+        if (!at) continue;
+        const me = { x: at.x, y: at.y, tier };
+        if (blockedSpot(me)) continue;
+        cands.push({ d, ...me, extra: 0 });
+        break;
+      }
     }
+    // A held den always wins the spot over an unclaimed place (ADR-0077).
+    const rank = (c: (typeof cands)[number]): number => (c.d.unclaimed ? 0 : 1);
     const stronger = (a: (typeof cands)[number], b: (typeof cands)[number]) =>
-      a.d.weight > b.d.weight || (a.d.weight === b.d.weight && a.d.key < b.d.key);
+      rank(a) > rank(b) ||
+      (rank(a) === rank(b) &&
+        (a.d.weight > b.d.weight || (a.d.weight === b.d.weight && a.d.key < b.d.key)));
     const shown = cands.filter(
       (c) => !cands.some((e) => e !== c && stronger(e, c) && lairsClash(e, c)),
     );
@@ -1076,20 +1103,26 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   const lairTextures = new Map<string, Promise<{ tex: Texture; r: ImageResult } | null>>();
   /** Lair textures already painted, so a marker made again gets its art in the same frame. */
   const lairReady = new Map<string, { tex: Texture; r: ImageResult }>();
-  const lairId = (key: string, tier: LairTier, tribe: TribeId | null, landmark: boolean) =>
-    `${landmark ? "L" : "D"}:${key}:${tier}:${tribe ?? "-"}`;
+  const lairId = (
+    key: string,
+    tier: LairTier,
+    tribe: TribeId | null,
+    landmark: boolean,
+    unclaimed = false,
+  ) => `${landmark ? "L" : unclaimed ? "U" : "D"}:${key}:${tier}:${tribe ?? "-"}`;
   function lairTexture(
     key: string,
     biome: BiomeId,
     tier: LairTier,
     tribe: TribeId | null,
     landmark: boolean,
+    unclaimed = false,
   ): Promise<{ tex: Texture; r: ImageResult } | null> {
-    const id = lairId(key, tier, tribe, landmark);
+    const id = lairId(key, tier, tribe, landmark, unclaimed);
     let p = lairTextures.get(id);
     if (!p) {
       p = pool
-        .lair(key, biome, tier, tribe, landmark, () => true)
+        .lair(key, biome, tier, tribe, landmark, () => true, unclaimed)
         .then((r) => {
           const tex = r ? resultTexture(r) : null;
           const out = tex && r ? { tex, r } : null;
@@ -1158,6 +1191,8 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     tier: LairTier,
     tribe: TribeId | null,
     landmark: boolean,
+    unclaimed = false,
+    onArt?: (r: ImageResult) => void,
   ): void {
     const set = (t: { tex: Texture; r: ImageResult }) => {
       m.sprite.texture = t.tex;
@@ -1165,13 +1200,14 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       m.anchorX = t.r.anchorX ?? 0;
       m.anchorY = t.r.anchorY ?? 0;
       if (t.r.body) m.body = t.r.body;
+      onArt?.(t.r);
     };
-    const ready = lairReady.get(lairId(key, tier, tribe, landmark));
+    const ready = lairReady.get(lairId(key, tier, tribe, landmark, unclaimed));
     if (ready) {
       set(ready);
       return;
     }
-    void lairTexture(key, biome, tier, tribe, landmark).then((t) => {
+    void lairTexture(key, biome, tier, tribe, landmark, unclaimed).then((t) => {
       if (!t || m.dead) return;
       set(t);
       requestRender();
@@ -1200,6 +1236,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       markerC.addChild(m.sprite);
     };
     const owner = (k: string): TribeId | null => source?.ownerOf(k) ?? null;
+    let hereAt: { x: number; y: number } | null = null;
     // Landmarks: icons in the World and Region views, grand lairs up close.
     for (const l of LANDMARKS) {
       const x = l.x + 0.5;
@@ -1295,6 +1332,22 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         );
       }
     }
+    if (source && lod === 1) {
+      // Region: a small signpost for each visited place nobody holds (ADR-0077).
+      for (const p of source.getRegion(rect, 1).places) {
+        add({
+          id: `vp:${p.key}`,
+          sprite: new Sprite(signTex()),
+          wx: p.x,
+          wy: p.y,
+          anchorX: 3,
+          anchorY: 9,
+          mode: "fixed",
+          select: denSelect(p),
+          label: { text: p.name ?? "", kind: "den", prio: 22 },
+        });
+      }
+    }
     if (lod === 2) {
       // Hamlets are baked into the terrain; they still answer clicks and carry names.
       for (const pl of features.places) {
@@ -1376,11 +1429,22 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
           if (kept) {
             kept.wx = d.x;
             kept.wy = d.y;
-            const name = denName(d.key, d.biome, d.landmark);
-            kept.label = { text: name, kind: "den", prio: 50 + d.weight * 5 };
+            const unclaimed = d.unclaimed === true && !d.tribe;
+            const sel = denSelect(d);
+            kept.select = sel;
+            const label = sel.kind === "den" ? sel.name : "";
+            kept.label = { text: label, kind: "den", prio: (unclaimed ? 46 : 50) + d.weight * 5 };
+            if (unclaimed)
+              applyLair(kept, d.key, d.biome, lairTierOf(d), d.tribe, false, true, (r) => {
+                if (r.door) addSparkle(d, kept, r.door);
+              });
           }
           add(m, rk);
           placed.push({ m, extra: l.extra });
+          // The pin stands at the current site's own lair, wherever it found ground.
+          // Beside it, so the pin and its label never cover the lair.
+          if (here && l.d.key === here.key)
+            hereAt = { x: l.x + LAIR_FOOT[l.tier].hw + 0.3, y: l.y + 0.1 };
         }
         for (const p of placed)
           if (p.extra > 0) {
@@ -1395,20 +1459,24 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     }
     if (here) {
       const rk = `here:${here.key}`;
-      add(
-        take(rk) ?? {
-          id: "here",
-          sprite: new Sprite(pinTex),
-          wx: here.x,
-          wy: here.y,
-          anchorX: 7,
-          anchorY: 19,
-          mode: "fixed",
-          select: { kind: "here", key: here.key, biome: here.biome, x: here.x, y: here.y },
-          label: { text: "You are here", kind: "pin", prio: 200 },
-        },
-        rk,
-      );
+      const hx = hereAt?.x ?? here.x;
+      const hy = hereAt?.y ?? here.y;
+      const pin = take(rk) ?? {
+        id: "here",
+        sprite: new Sprite(pinTex),
+        wx: hx,
+        wy: hy,
+        anchorX: 7,
+        anchorY: 19,
+        mode: "fixed",
+        select: { kind: "here" as const, key: here.key, biome: here.biome, x: hx, y: hy },
+        label: { text: "You are here", kind: "pin" as const, prio: 200 },
+      };
+      // The pin stands beside the current site's own lair, wherever it found ground (ADR-0077).
+      pin.wx = hx;
+      pin.wy = hy;
+      pin.select = { kind: "here", key: here.key, biome: here.biome, x: hx, y: hy };
+      add(pin, rk);
     }
     // What left the view: on a level change it fades out with the old level's
     // terrain (one cross-fade, never both levels at full strength); otherwise it goes.
@@ -1456,9 +1524,27 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     return t;
   }
 
+  function denSelect(d: DenPoint): AtlasSelection {
+    return {
+      kind: "den",
+      key: d.key,
+      biome: d.biome,
+      tribe: d.tribe,
+      name: d.name ?? denName(d.key, d.biome, d.landmark),
+      x: d.x,
+      y: d.y,
+      landmark: d.landmark,
+      weight: d.weight,
+      // The player's own visited site: its domain is known on this device (ADR-0077).
+      ...(d.name ? { domain: d.name } : {}),
+    };
+  }
+
+
   function denMarker(d: DenPoint): Marker {
     const sprite = new Sprite();
-    const name = denName(d.key, d.biome, d.landmark);
+    const select = denSelect(d);
+    const name = select.kind === "den" ? select.name : "";
     const m: Marker = {
       id: `den:${d.key}`,
       sprite,
@@ -1467,21 +1553,114 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       anchorX: 0,
       anchorY: 0,
       mode: "art",
-      select: {
-        kind: "den",
-        key: d.key,
-        biome: d.biome,
-        tribe: d.tribe,
-        name,
-        x: d.x,
-        y: d.y,
-        landmark: d.landmark,
-        weight: d.weight,
-      },
-      label: { text: name, kind: "den", prio: 50 + d.weight * 5 },
+      select,
+      label: { text: name, kind: "den", prio: (d.unclaimed ? 46 : 50) + d.weight * 5 },
     };
-    applyLair(m, d.key, d.biome, lairTierOf(d), d.tribe, false);
+    const unclaimed = d.unclaimed === true && !d.tribe;
+    applyLair(m, d.key, d.biome, lairTierOf(d), d.tribe, false, unclaimed, (r) => {
+      if (unclaimed && r.door) addSparkle(d, m, r.door);
+    });
     return m;
+  }
+
+  // ---- unclaimed places (ADR-0077) ----
+  let signTexture: Texture | null = null;
+  /** Region marker for an unclaimed visited place: a tiny wooden signpost (7 x 10). */
+  function signTex(): Texture {
+    if (signTexture) return signTexture;
+    const rows = [
+      "#######",
+      "#ppppp#",
+      "#pdpdp#",
+      "#ppppp#",
+      "###w###",
+      "..#w#..",
+      "..#w#..",
+      "..#w#..",
+      "..#w#..",
+      "..###..",
+    ];
+    const pal: Record<string, [number, number, number]> = {
+      "#": [36, 22, 16],
+      p: [200, 152, 90],
+      d: [96, 62, 34],
+      w: [122, 82, 46],
+    };
+    const w = 7;
+    const h = rows.length;
+    const data = new Uint8ClampedArray(w * h * 4);
+    rows.forEach((row, y) => {
+      for (let x = 0; x < w; x++) {
+        const c = pal[row[x]!];
+        if (!c) continue;
+        const i = (y * w + x) * 4;
+        data.set([c[0], c[1], c[2], 255], i);
+      }
+    });
+    signTexture = canvasTexture(pixelsCanvas(w, h, data));
+    return signTexture;
+  }
+
+  /** Three twinkle frames of a faint 4-point sparkle (7 x 7). */
+  const sparkleFrames: Texture[] = [0, 1, 2].map((f) => {
+    const w = 7;
+    const data = new Uint8ClampedArray(w * w * 4);
+    const put = (x: number, y: number, c: [number, number, number], a: number): void =>
+      data.set([c[0], c[1], c[2], a], (y * w + x) * 4);
+    const core: [number, number, number] = [255, 248, 214];
+    const arm: [number, number, number] = [240, 200, 96];
+    put(3, 3, core, 230);
+    const reach = f + 1;
+    for (let k = 1; k <= reach; k++) {
+      const a = k === reach ? 150 : 210;
+      put(3 + k, 3, arm, a);
+      put(3 - k, 3, arm, a);
+      put(3, 3 + k, arm, a);
+      put(3, 3 - k, arm, a);
+    }
+    return canvasTexture(pixelsCanvas(w, w, data));
+  });
+  let sparkles: { s: Sprite; phase: number }[] = [];
+  let sparkleTimer = 0;
+  function addSparkle(d: DenPoint, lair: Marker, door: { x: number; y: number }): void {
+    const phase = hashString(`spark:${d.key}`) % 6;
+    const s = new Sprite(sparkleFrames[reducedMotion ? 1 : phase % 3]!);
+    s.alpha = 0.8;
+    const m: Marker = {
+      id: `sp:${d.key}`,
+      sprite: s,
+      wx: lair.wx,
+      wy: lair.wy,
+      anchorX: lair.anchorX - door.x + 3,
+      anchorY: lair.anchorY - door.y + 3,
+      mode: "art",
+      select: null,
+    };
+    markers.push(m);
+    markerC.addChild(s);
+    sparkles.push({ s, phase });
+    ensureSparkleTimer();
+  }
+  /** A slow twinkle (about 3 steps a second) only while sparkles are on screen; none with reduced motion. */
+  function ensureSparkleTimer(): void {
+    if (reducedMotion || sparkleTimer) return;
+    let step = 0;
+    sparkleTimer = window.setInterval(() => {
+      sparkles = sparkles.filter((p) => !p.s.destroyed);
+      if (!sparkles.length) {
+        window.clearInterval(sparkleTimer);
+        sparkleTimer = 0;
+        return;
+      }
+      if (document.hidden || shownLod !== 2) return;
+      step++;
+      for (const p of sparkles) {
+        const f = (step + p.phase) % 6;
+        p.s.texture = sparkleFrames[f < 3 ? f : 5 - f]!;
+        p.s.alpha = f === 0 ? 0.45 : 0.8;
+      }
+      requestRender();
+    }, 320);
   }
 
   function markerScale(m: Marker): number {

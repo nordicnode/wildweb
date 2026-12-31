@@ -8,6 +8,7 @@ import {
   WORLD_WIDTH,
 } from "@wildweb/shared";
 import type { KeyValueStore } from "./session";
+import { rememberVisitedPlace } from "./visited-places";
 import { cachedDenInfo } from "./wild-keys";
 
 // Personal fog of war for the Hub map (ADR-0028). A REAL visit (ADR-0043: loaded
@@ -17,7 +18,8 @@ import { cachedDenInfo } from "./wild-keys";
 // device), else from the on-device site key (public pepper, never sent). The
 // revealed patches are kept ONLY in chrome.storage.local, as a fixed-size bitset of
 // coarse map cells: no domain, URL, time or visit list is stored, and nothing is
-// ever sent to the server.
+// ever sent to the server. (The separate visited-places list, ADR-0077, keeps the
+// player's own sites on the device so the Hub can show them; see visited-places.ts.)
 
 export const FOG_KEY = "wildweb.fog";
 export const FOG_VERSION = 2;
@@ -181,10 +183,17 @@ export async function recordDenVisit(
  * Records a real visit to a classified site: reveals around its cached den key,
  * or around its on-device site key when the den key is not known yet.
  */
-export async function recordVisit(store: KeyValueStore, site: SiteInfo): Promise<boolean> {
+export async function recordVisit(
+  store: KeyValueStore,
+  site: SiteInfo,
+  nowMs: number = Date.now(),
+): Promise<boolean> {
   const cached = site.tier === "wilds" ? await cachedDenInfo(store, site.domain) : null;
   const key = cached?.key ?? (await siteKeyFor(site));
   const biome = cached?.biome ?? site.biome;
+  // The site also becomes a place on the player's own map (ADR-0077): a separate,
+  // capped on-device list, never sent; the fog bitset itself stays site-free.
+  await rememberVisitedPlace(store, site, key, biome, nowMs).catch(() => false);
   return recordDenVisit(store, key, biome);
 }
 
