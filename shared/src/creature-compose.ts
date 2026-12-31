@@ -1937,16 +1937,8 @@ function drawOverlay(g: Grid, overlay: VariantOverlay, box: Box): void {
       }
       return;
     case "facets":
-      for (let i = 0; i < codes.length; i++) {
-        if (!interior(i) || !coat(i)) continue;
-        const x = i % WORK;
-        const y = Math.floor(i / WORK);
-        // A diamond lattice of facets (not diagonal stripes, which read as Striped).
-        const a = (x + y) % 8;
-        const b = (x - y + 1024) % 8;
-        if (a === 0 || b === 0) codes[i] = fx(7);
-        else if (a === 1 || b === 1) codes[i] = fx(5);
-      }
+      // Drawn on the 48 px sprite instead (gildedFacets, ADR-0062): a lattice
+      // drawn here broke into noise when downscaled to a small creature.
       return;
     case "sparks":
     case "moonspots":
@@ -2211,6 +2203,42 @@ function moonspots(codes: Int16Array, slots: Int8Array): void {
   }
 }
 
+/** Lattice pitch of Gilded facets on the 48 px sprite, in pixels (ADR-0062). */
+export const GILDED_PITCH = 6;
+
+/**
+ * Gilded (ADR-0062): a diamond lattice of one-pixel gold lines at a fixed
+ * pitch on the finished sprite, so it reads the same at every size. Lines
+ * keep one pixel clear of the outline and skip the face, and their crossings
+ * are brightest, so the coat reads as cut facets rather than a net.
+ */
+function gildedFacets(codes: Int16Array, slots: Int8Array): void {
+  const coat = new Set([SLOT_INDEX.body, SLOT_INDEX.tail, SLOT_INDEX.wings]);
+  const box = outBox(slots, codes, coat);
+  if (!box) return;
+  const inside = (x: number, y: number) => {
+    if (!inOut(x, y)) return false;
+    const i = oi(x, y);
+    return coat.has(slots[i] as number) && coatCode(codes[i] as number);
+  };
+  const ox = box.x0 + 2;
+  for (let y = box.y0; y <= box.y1; y++) {
+    for (let x = box.x0; x <= box.x1; x++) {
+      if (!inside(x, y)) continue;
+      // One pixel clear of the edge: every 4-neighbour is coat too.
+      if (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)) {
+        continue;
+      }
+      const a = (((x - ox + y) % GILDED_PITCH) + GILDED_PITCH) % GILDED_PITCH;
+      const b = (((x - ox - y) % GILDED_PITCH) + GILDED_PITCH) % GILDED_PITCH;
+      if (a === 0 && b === 0) codes[oi(x, y)] = code(FX_CHANNEL, 7);
+      else if (a === 0 || b === 0) codes[oi(x, y)] = code(FX_CHANNEL, 6);
+      // The facet below each crossing sits in shadow, so the cut reads.
+      else if (a === 1 && b === GILDED_PITCH - 1) codes[oi(x, y)] = code(FX_CHANNEL, 2);
+    }
+  }
+}
+
 /** Spectral (ADR-0042): a glowing inner rim one pixel inside the (glowing) outline. */
 function ghostRim(codes: Int16Array): void {
   const rim: number[] = [];
@@ -2343,6 +2371,7 @@ export function finishSprite(codes: Int16Array, slots: Int8Array, recipe: Render
   for (const look of recipe.looks) {
     if (look.overlay === "sparks") chargedBolts(codes, slots);
     if (look.overlay === "moonspots") moonspots(codes, slots);
+    if (look.overlay === "facets") gildedFacets(codes, slots);
     if (look.overlay === "ghost") ghostRim(codes);
     if (look.overlay === "runes") runeGlyphs(marks);
     if (look.overlay === "veins") blightVeins(marks);
