@@ -1528,6 +1528,7 @@ Consequences:
 - The world's six regions now carry daily bustle driven by real public traffic (Tranco top-10k rank weight, Wikimedia attention spikes, optional Radar trending once a token exists), with smoothing, festival/quiet flags and a compact 6-byte + flags payload on `GET /world`; the client looks up its current site's tier locally from one fixed URL or bundled copy and shows a text bustle line without leaking browsing data.
 - The pipeline runs entirely on the existing four cron schedules and Postgres queue storage, with no KV writes, no new dependencies and no secrets added; Radar is ready as a tested optional path for Mikey's token follow-up.
 - Next: S3 site sorting v2 stable dens (after Hark's S1/S2; reserved ADRs 0130–0139 and migration 0040), then MS1 map scale tiles/ranking (ADR-0132, migration 0041; Hark map-scale design on main; MS3 ADR-0133/0042, MS4 ADR-0134), then E1 real-world events first slice, then B5 learnsets/scrolls/part techniques and B6 evolution branches. Hark's bug report that the den snapshot silently drops rows past Supabase's 1,000-row default is queued as the next small PR after L1 (explicit documented cap/paging fix).
+
 ## ADR-0130 — Site category table (site sorting v2, S1)
 
 Status: accepted (2026-12-31). Design: docs/design/site-sorting.md. Not wired into `classifySite` or den keys yet (S3).
