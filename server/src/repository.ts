@@ -61,6 +61,8 @@ export interface CreatureRecord {
   xp?: number;
   tp?: TrainingPoints;
   tpUnspent?: number;
+  /** When the creature last bred (ADR-0103); absent before migration 0019. */
+  bredAt?: string | null;
 }
 
 export type PickTribeResult =
@@ -110,6 +112,40 @@ export type HatchEggResult =
   | { outcome: "hatched"; creature: CreatureRecord }
   | { outcome: "not_ready"; hatchAt: string | null }
   | { outcome: "egg_not_found" | "already_hatched" | "roster_full" | "profile_missing" };
+
+// Breeding (ADR-0103).
+
+export interface BreedEggRecord {
+  id: string;
+  speciesId: CreatureSpeciesId;
+  hatchAt: string;
+}
+
+export interface BreedCreaturesInput {
+  userId: string;
+  parentA: string;
+  parentB: string;
+  requestId: string;
+  genome: CreatureGenome;
+  /** Encoded genes (7 hex digits) and temperament of the child (inheritTraining). */
+  training: { genes: string; temperament: string };
+  now: number;
+  dailyCap: number;
+  cooldownHours: number;
+}
+
+export type BreedCreaturesResult =
+  | { outcome: "bred" | "already_bred"; egg: BreedEggRecord }
+  | { outcome: "parent_cooldown"; retryAt: string }
+  | {
+      outcome:
+        | "profile_missing"
+        | "invalid"
+        | "same_parent"
+        | "creature_not_found"
+        | "parent_ko"
+        | "daily_cap";
+    };
 
 export interface DenGuardRecord {
   denDomain: string;
@@ -208,6 +244,9 @@ export interface GameRepository
   /** Unhatched eggs in the order they were found (ADR-0102). */
   listEggs(userId: string): Promise<EggRecord[]>;
   hatchEgg(input: HatchEggInput): Promise<HatchEggResult>;
+  /** One creature of the player's, or null when missing or not theirs. */
+  getCreature(userId: string, creatureId: string): Promise<CreatureRecord | null>;
+  breedCreatures(input: BreedCreaturesInput): Promise<BreedCreaturesResult>;
   listDenSnapshot(now: number): Promise<DenSnapshotEntry[]>;
   decayDens(now: number): Promise<DecayResult>;
   /**

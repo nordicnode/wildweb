@@ -52,6 +52,15 @@ export interface Creature {
   xp?: number;
   tp?: Partial<Record<Stat7Key, number>>;
   tpUnspent?: number;
+  /** When the creature last bred (ADR-0103); absent from older servers. */
+  bredAt?: string | null;
+}
+
+/** `POST /breed` (ADR-0103): the egg laid by two parents. */
+export interface BreedResult {
+  egg: { id: string; speciesId: CreatureSpeciesId; hatchAt: string; bred: boolean };
+  /** True when this requestId had already produced the egg (idempotent retry). */
+  replayed: boolean;
 }
 
 export interface TendResult {
@@ -293,6 +302,8 @@ export interface ApiClient {
   hatchStarter(): Promise<{ creature: Creature }>;
   /** Hatch one ready egg (free, ADR-0102). */
   hatchEgg(eggId: string): Promise<{ creature: Creature }>;
+  /** Breed two of your creatures into an egg (free, 72 h cooldown, ADR-0103). */
+  breed(parentA: string, parentB: string, requestId: string): Promise<BreedResult>;
   /**
    * `site` is the registrable domain of the site the player is on (ADR-0043): sent
    * only when the player acts, verified and turned into a den key by the server,
@@ -411,6 +422,11 @@ export function createApiClient(options: {
     hatchStarter: () => request<{ creature: Creature }>("/me/hatch", { method: "POST" }),
     hatchEgg: (eggId) =>
       request<{ creature: Creature }>("/eggs/hatch", { method: "POST", body: { eggId } }),
+    breed: (parentA, parentB, requestId) =>
+      request<BreedResult>("/breed", {
+        method: "POST",
+        body: { parentA, parentB, requestId },
+      }),
     scout: (site) => request<ScoutResult>("/scout", { method: "POST", body: { site } }),
     guard: (site, creatureId) =>
       request<GuardResult>("/guard", { method: "POST", body: { site, creatureId } }),

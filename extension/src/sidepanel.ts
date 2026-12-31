@@ -18,6 +18,7 @@ import {
 } from "@wildweb/shared";
 import {
   ApiError,
+  type BreedResult,
   type ChallengeResult,
   type Creature,
   createApiClient,
@@ -45,6 +46,14 @@ import {
   togglePick,
 } from "./battle-replay";
 import { cleanseMessage, siteBlightView } from "./blight";
+import {
+  BREED_PICK_SIZE,
+  breedNotice,
+  breedPickText,
+  breedReady,
+  canBreedCreature,
+  toggleBreedPick,
+} from "./breeding";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "./creature-art";
 import { badgeFor, loadDenSnapshot } from "./dens";
@@ -176,6 +185,8 @@ interface UiState {
   snapshotOwner: TribeId | null;
   /** Open challenge picker; the request id is kept so a retried attempt stays idempotent. */
   picker: { selected: string[]; requestId: string | null } | null;
+  /** Open breeding picker (ADR-0103); the request id is kept the same way. */
+  breedPick: { selected: string[]; requestId: string | null } | null;
   /** Battle being replayed (or finished, showing the outcome). */
   battle: { result: ChallengeResult; replay: Replay; frame: number; done: boolean } | null;
   /** This hour's World Pulse (ADR-0034), or null until fetched. */
@@ -213,6 +224,7 @@ const state: UiState = {
   catchAnim: null,
   snapshotOwner: null,
   picker: null,
+  breedPick: null,
   battle: null,
   pulse: null,
   view: "game",
@@ -248,6 +260,7 @@ function handleError(error: unknown, retry: (() => void) | null = null): void {
     state.nudge = null;
     state.reveal = null;
     state.quests = null;
+    state.breedPick = null;
     state.retry = null;
   }
 }
@@ -460,6 +473,52 @@ function hatchEgg(eggId: string): void {
     const { creature } = await api.hatchEgg(eggId);
     state.notice = `A ${creatureDisplayName(creature)} hatched!`;
     await refreshMe();
+  });
+}
+
+function openBreedPicker(): void {
+  state.breedPick = { selected: [], requestId: null };
+  state.message = null;
+  render();
+}
+
+function closeBreedPicker(): void {
+  state.breedPick = null;
+  render();
+}
+
+function toggleBreedCreature(id: string): void {
+  if (!state.breedPick) {
+    return;
+  }
+  // A changed pick is a new attempt, so it gets a new request id.
+  state.breedPick = { selected: toggleBreedPick(state.breedPick.selected, id), requestId: null };
+  render();
+}
+
+function startBreed(): void {
+  const pick = state.breedPick;
+  if (!pick || !breedReady(pick.selected)) {
+    return;
+  }
+  const [parentA, parentB] = pick.selected as [string, string];
+  const requestId = pick.requestId ?? newRequestId();
+  pick.requestId = requestId;
+  void withBusy(async () => {
+    let result: BreedResult;
+    try {
+      result = await api.breed(parentA, parentB, requestId);
+    } catch (error) {
+      // A definite refusal ends this attempt; a network error keeps the id so a
+      // retry cannot lay a second egg.
+      if (error instanceof ApiError && state.breedPick) {
+        state.breedPick.requestId = null;
+      }
+      throw error;
+    }
+    state.breedPick = null;
+    state.notice = breedNotice(result);
+    await refreshMe().catch(() => undefined);
   });
 }
 
@@ -707,6 +766,7 @@ function signOut(): void {
     state.nudge = null;
     state.reveal = null;
     state.quests = null;
+    state.breedPick = null;
     state.step = "signed-out";
     state.view = "game";
     // Per-account notification bookkeeping goes with the session.
@@ -979,6 +1039,10 @@ function renderHome(section: HTMLElement): void {
   const eggs = renderEggs();
   if (eggs) {
     section.append(eggs);
+  }
+  const breeding = renderBreeding();
+  if (breeding) {
+    section.append(breeding);
   }
   for (const creature of homeCards(creatures, now)) {
     const availability = availabilityOf(creature, now);
@@ -1260,6 +1324,62 @@ function renderEggs(): HTMLElement | null {
     list.append(item);
   }
   card.append(list);
+  return card;
+}
+
+/** Breeding picker as text with a Breed button (ADR-0103). */
+function renderBreeding(): HTMLElement | null {
+  const creatures = state.me?.creatures ?? [];
+  const pick = state.breedPick;
+  if (!pick && creatures.length < 2) {
+    return null;
+  }
+  const card = el("div", { className: "site-card", data: { breeding: "" } });
+  card.append(el("h2", { text: "Breeding" }));
+  if (!pick) {
+    card.append(
+      el("p", {
+        text: "Two healthy creatures can lay an egg (72 h cooldown each, 2 eggs a day).",
+      }),
+    );
+    card.append(actionButton("Breed…", { action: "breed-open" }, openBreedPicker));
+    return card;
+  }
+  const now = Date.now();
+  const names = pick.selected.map((id) => {
+    const found = creatures.find((creature) => creature.id === id);
+    return found ? creatureDisplayName(found) : id;
+  });
+  card.append(el("p", { text: breedPickText(names), data: { breedPick: "" } }));
+  const list = el("ul", { className: "rest-list", data: { breedList: "" } });
+  for (const creature of creatures) {
+    const chosen = pick.selected.includes(creature.id);
+    const availability = availabilityOf(creature, now);
+    const canBreed = canBreedCreature(creature, now);
+    const label = el("label", {
+      className: `pick-row${canBreed ? "" : " is-ko"}${chosen ? " is-picked" : ""}`,
+      data: { breedCreature: creature.id },
+    });
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = chosen;
+    box.disabled = state.busy || !canBreed || (!chosen && pick.selected.length >= BREED_PICK_SIZE);
+    box.addEventListener("change", () => toggleBreedCreature(creature.id));
+    const shownName = creatureDisplayName(creature);
+    const text =
+      !availability.available && availability.reason === "ko"
+        ? `${shownName} · KO ${formatKoRemaining(availability.koRemainingMs)}`
+        : shownName;
+    label.append(box, el("span", { text }));
+    const item = el("li");
+    item.append(label);
+    list.append(item);
+  }
+  card.append(list);
+  card.append(
+    actionButton("Breed", { action: "breed-start" }, startBreed, !breedReady(pick.selected)),
+    actionButton("Cancel", { action: "breed-cancel" }, closeBreedPicker),
+  );
   return card;
 }
 

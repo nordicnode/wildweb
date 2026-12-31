@@ -8,6 +8,8 @@ import { friendlyError, GAME_ERROR_COPY } from "../src/error-copy";
 const SERVER_GAME_CODES = [
   "already_attempted",
   "already_hatched",
+  "breed_cap",
+  "breed_cooldown",
   "catch_cap",
   "cell_cleansing",
   "cleanse_cap",
@@ -38,6 +40,7 @@ const SERVER_GAME_CODES = [
   "quest_not_found",
   "quest_reroll_used",
   "roster_full",
+  "same_parent",
   "site_not_playable",
   "site_unverified",
   "tend_cap",
