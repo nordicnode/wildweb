@@ -3,9 +3,16 @@
 // It shows a site's domain only when the device already knows it (a curated
 // site, or the player's own current tab: "only you see this").
 import { ACTION_COSTS, BIOMES, type BiomeId, TRIBES, type TribeId } from "@wildweb/shared";
-import type { ApiClient, ChallengeResult, Creature, ScoutResult } from "../api";
+import type { ApiClient, ChallengeResult, Creature, DenBattleResult, ScoutResult } from "../api";
 import { BIOME_ART, pixelArt, TRIBE_ART } from "../art";
-import { canChallengeDen, challengeChoices, newRequestId, togglePick } from "../battle-replay";
+import {
+  battleTextLines,
+  canChallengeDen,
+  challengeChoices,
+  isValidBattleLog,
+  newRequestId,
+  togglePick,
+} from "../battle-replay";
 import { friendlyError } from "../error-copy";
 import type { AtlasSelection } from "./atlas-view";
 
@@ -76,6 +83,32 @@ export function cardView(sel: AtlasSelection, hereDomain: string | null): CardVi
   };
 }
 
+export interface LastBattleView {
+  title: string;
+  lines: string[];
+}
+
+/** Text view of a stored battle for the den card (ADR-0105). Pure. */
+export function lastBattleView(result: DenBattleResult): LastBattleView | null {
+  if (!isValidBattleLog(result.log)) {
+    return null;
+  }
+  const attacker = TRIBES[result.attackerTribe]?.name ?? result.attackerTribe;
+  const defender = TRIBES[result.defenderTribe]?.name ?? result.defenderTribe;
+  return {
+    title: result.flipped
+      ? `${attacker} took the den from ${defender}.`
+      : `${defender} held the den against ${attacker}.`,
+    lines: battleTextLines(result.log),
+  };
+}
+
+type BattleState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "shown"; view: LastBattleView }
+  | { status: "error"; text: string };
+
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   cls?: string,
@@ -92,6 +125,7 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
   let scout: ScoutResult | null = null;
   let busy = false;
   let message: string | null = null;
+  let battle: BattleState = { status: "idle" };
   let picker: {
     creatures: Creature[];
     selected: string[];
@@ -101,8 +135,33 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
 
   function close(): void {
     current = null;
+    battle = { status: "idle" };
     root.hidden = true;
     root.replaceChildren();
+  }
+
+  async function loadBattle(): Promise<void> {
+    const api = deps.api();
+    const key = current?.view.key ?? null;
+    if (!key || !api || busy) return;
+    busy = true;
+    battle = { status: "loading" };
+    render();
+    try {
+      const result = await api.getDenBattle(key);
+      if (current?.view.key === key) {
+        const view = lastBattleView(result);
+        battle = view
+          ? { status: "shown", view }
+          : { status: "error", text: "That didn't work. Try again in a moment." };
+      }
+    } catch (error) {
+      if (current?.view.key === key) {
+        battle = { status: "error", text: friendlyError(error).text };
+      }
+    }
+    busy = false;
+    render();
   }
 
   async function doScout(): Promise<void> {
@@ -285,6 +344,39 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
       challenge.addEventListener("click", () => void (picker ? attack() : openPicker()));
       scoutBtn.addEventListener("click", () => void doScout());
     }
+    if (view.key !== null) {
+      const battleRow = el("div", "btns");
+      const lastBattleBtn = el("button");
+      lastBattleBtn.type = "button";
+      lastBattleBtn.dataset.cardAction = "last-battle";
+      lastBattleBtn.textContent = battle.status === "loading" ? "Loading…" : "Last battle";
+      lastBattleBtn.disabled = busy || battle.status === "loading";
+      lastBattleBtn.addEventListener("click", () => void loadBattle());
+      battleRow.append(lastBattleBtn);
+      body.append(battleRow);
+      void deps.signedIn().then((ok) => {
+        const api = deps.api();
+        lastBattleBtn.disabled = !(ok && api !== null) || busy || battle.status === "loading";
+        if (!ok && !body.querySelector("[data-signin-note]")) {
+          const n = el("p", "row note", "Sign in from the side panel to scout and challenge.");
+          n.dataset.signinNote = "";
+          body.append(n);
+        }
+      });
+    }
+    if (battle.status === "shown") {
+      const log = el("div");
+      log.dataset.lastBattle = "shown";
+      log.append(el("p", "row note", battle.view.title));
+      for (const line of battle.view.lines) {
+        log.append(el("p", "row note", line));
+      }
+      body.append(log);
+    } else if (battle.status === "error") {
+      const err = el("p", "row note", battle.text);
+      err.dataset.lastBattle = "error";
+      body.append(err);
+    }
     root.append(hero, body, el("span", "tail"));
   }
 
@@ -294,6 +386,7 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
       scout = null;
       message = null;
       picker = null;
+      battle = { status: "idle" };
       render();
     },
     close,

@@ -119,6 +119,44 @@ describe("Worker API client", () => {
     expect(init.method).toBe("GET");
   });
 
+  it("fetches the latest den battle by den key (ADR-0105)", async () => {
+    const battle = {
+      denKey: "github.com",
+      winner: "defender" as const,
+      flipped: false,
+      attackerTribe: "emberclaw" as const,
+      defenderTribe: "mossborn" as const,
+      createdAt: "2027-01-01T00:00:00.000Z",
+      log: {
+        v: 1,
+        winner: "defender" as const,
+        rounds: 1,
+        fighters: [
+          { id: "c1", side: "attacker" as const, speciesId: "bognewt" as const, maxHp: 20 },
+          { id: "c2", side: "defender" as const, speciesId: "glowmoth" as const, maxHp: 18 },
+        ],
+        hits: [[1, 0, 1, 5, 13] as [number, number, number, number, number]],
+      },
+    };
+    const fetchMock = vi.fn(async () => jsonResponse(battle));
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    await expect(client.getDenBattle("github.com")).resolves.toEqual(battle);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.wildweb.example/dens/battle?denKey=github.com");
+    expect(init.method).toBe("GET");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer access-1");
+
+    const wildKey = `wilds:reef:${"a".repeat(64)}`;
+    await client.getDenBattle(wildKey);
+    const [wildUrl] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(wildUrl).toBe(
+      `https://api.wildweb.example/dens/battle?denKey=${encodeURIComponent(wildKey)}`,
+    );
+  });
+
   it("lists eggs from GET /me and hatches one via POST /eggs/hatch", async () => {
     const egg = {
       id: "egg-1",

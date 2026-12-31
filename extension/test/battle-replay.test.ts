@@ -1,7 +1,8 @@
-import { type BattleInput, simulateBattle, toBattleLog } from "@wildweb/shared";
+import { type BattleInput, type BattleLog, simulateBattle, toBattleLog } from "@wildweb/shared";
 import { describe, expect, it, vi } from "vitest";
 import {
   availabilityOf,
+  battleTextLines,
   buildReplay,
   canChallengeDen,
   challengeChoices,
@@ -61,6 +62,45 @@ function fakeScheduler() {
     },
   };
 }
+
+describe("battle text log (ADR-0105)", () => {
+  it("lists the line-up, every blow by round and the outcome", () => {
+    const lines = battleTextLines(LOG);
+    expect(lines[0]).toBe(
+      "Attackers: Attacker glowmoth, Attacker bognewt vs Defenders: Defender highland ibex.",
+    );
+    expect(lines).toHaveLength(LOG.hits.length + 2);
+    LOG.hits.forEach(([round, , , damage, hpAfter], i) => {
+      expect(lines[i + 1]).toMatch(
+        new RegExp(`^Round ${round}: .+ hits .+ for ${damage} \\(${hpAfter} HP left\\)\\.$`),
+      );
+    });
+    const outcome = LOG.winner === "attacker" ? "Attackers win" : "Defenders hold";
+    expect(lines.at(-1)).toBe(
+      `${outcome} in ${LOG.rounds} ${LOG.rounds === 1 ? "round" : "rounds"}.`,
+    );
+  });
+
+  it("numbers same-species fighters on one side and keeps other names plain", () => {
+    const log: BattleLog = {
+      v: 1,
+      winner: "attacker",
+      rounds: 1,
+      fighters: [
+        { id: "a1", side: "attacker", speciesId: "bognewt", maxHp: 20 },
+        { id: "a2", side: "attacker", speciesId: "bognewt", maxHp: 22 },
+        { id: "d1", side: "defender", speciesId: "glowmoth", maxHp: 18 },
+      ],
+      hits: [[1, 0, 2, 7, 11]],
+    };
+    const lines = battleTextLines(log);
+    expect(lines[0]).toBe(
+      "Attackers: Attacker bognewt 1, Attacker bognewt 2 vs Defenders: Defender glowmoth.",
+    );
+    expect(lines[1]).toBe("Round 1: Attacker bognewt 1 hits Defender glowmoth for 7 (11 HP left).");
+    expect(lines[2]).toBe("Attackers win in 1 round.");
+  });
+});
 
 describe("battle replay frames", () => {
   it("starts from full HP and has one frame per round ending on the battle's final HP", () => {

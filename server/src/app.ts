@@ -26,6 +26,7 @@ import {
   isAllowedExtensionOrigin,
   type ServerEnv,
 } from "./config";
+import { registerDenBattleRoutes } from "./den-battle";
 import { registerEggRoutes } from "./eggs";
 import { registerEncounterRoutes } from "./encounters";
 import { errorResponse } from "./errors";
@@ -685,6 +686,8 @@ export function createApp(deps: AppDeps = {}) {
     logger,
     now,
   });
+
+  registerDenBattleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
 
   deps.extend?.(app);
 

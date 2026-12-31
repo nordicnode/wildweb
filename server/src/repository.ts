@@ -410,6 +410,8 @@ export type ApplyChallengeResult =
 export interface ChallengeRepository {
   prepareChallenge(input: PrepareChallengeInput): Promise<PrepareChallengeResult>;
   applyChallenge(input: ApplyChallengeInput): Promise<ApplyChallengeResult>;
+  /** Latest stored battle for a den key, or null when none is kept (ADR-0105). */
+  latestDenBattle(denKey: string): Promise<BattleRecord | null>;
 }
 
 // World Pulse (L1, ADR-0034).

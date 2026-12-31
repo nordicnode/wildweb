@@ -38,7 +38,7 @@ import { paintRoads, paintTerrain } from "../src/hub/atlas/paint";
 import { hamletLairs } from "../src/hub/atlas/places";
 import { resolveTypedSite, searchNames } from "../src/hub/atlas/search";
 import { sample } from "../src/hub/atlas/terrain";
-import { cardView } from "../src/hub/den-card";
+import { cardView, lastBattleView } from "../src/hub/den-card";
 
 const features = buildFeatures();
 
@@ -516,6 +516,56 @@ describe("den card", () => {
     expect(mine.actionSite).toBe("my-blog.example");
     const hamlet = cardView({ kind: "hamlet", place: features.places[0]!, x: 1, y: 1 }, null);
     expect(hamlet.actionable).toBe(false);
+  });
+
+  it("builds the last-battle text view for the den card (ADR-0105)", () => {
+    const log = {
+      v: 1,
+      winner: "attacker" as const,
+      rounds: 1,
+      fighters: [
+        { id: "c1", side: "attacker" as const, speciesId: "bognewt" as const, maxHp: 20 },
+        { id: "c2", side: "defender" as const, speciesId: "glowmoth" as const, maxHp: 18 },
+      ],
+      hits: [[1, 0, 1, 5, 13] as [number, number, number, number, number]],
+    };
+    const taken = lastBattleView({
+      denKey: "github.com",
+      winner: "attacker",
+      flipped: true,
+      attackerTribe: "mossborn",
+      defenderTribe: "emberclaw",
+      createdAt: "2027-01-01T00:00:00.000Z",
+      log,
+    });
+    expect(taken?.title).toBe("Mossborn took the den from Emberclaw.");
+    expect(taken?.lines[0]).toBe("Attackers: Attacker bognewt vs Defenders: Defender glowmoth.");
+    expect(taken?.lines.at(-1)).toBe("Attackers win in 1 round.");
+
+    const held = lastBattleView({
+      denKey: "github.com",
+      winner: "defender",
+      flipped: false,
+      attackerTribe: "mossborn",
+      defenderTribe: "emberclaw",
+      createdAt: "2027-01-01T00:00:00.000Z",
+      log: { ...log, winner: "defender", hits: [] },
+    });
+    expect(held?.title).toBe("Emberclaw held the den against Mossborn.");
+    expect(held?.lines.at(-1)).toBe("Defenders hold in 1 round.");
+
+    // A malformed log leaves the card in its error state instead of drawing nonsense.
+    expect(
+      lastBattleView({
+        denKey: "github.com",
+        winner: "attacker",
+        flipped: true,
+        attackerTribe: "mossborn",
+        defenderTribe: "emberclaw",
+        createdAt: "2027-01-01T00:00:00.000Z",
+        log: { ...log, hits: [[1, 0, 9, 5, 13] as [number, number, number, number, number]] },
+      }),
+    ).toBeNull();
   });
 });
 

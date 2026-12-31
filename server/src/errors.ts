@@ -28,6 +28,7 @@ export type ErrorCode =
   | "invalid_domain"
   | "invalid_stat"
   | "invalid_tribe"
+  | "no_battle"
   | "no_spawn"
   | "no_training_points"
   | "not_ko"

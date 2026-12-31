@@ -29,6 +29,7 @@ const SERVER_GAME_CODES = [
   "insufficient_energy",
   "invalid_domain",
   "invalid_tribe",
+  "no_battle",
   "no_spawn",
   "not_blighted",
   "not_ko",

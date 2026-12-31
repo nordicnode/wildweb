@@ -1529,6 +1529,19 @@ export class MemoryGameRepository implements GameRepository {
     };
   }
 
+  async latestDenBattle(denKey: string): Promise<BattleRecord | null> {
+    let latest: BattleRecord | null = null;
+    for (const battle of this.battles) {
+      if (battle.denDomain !== denKey) {
+        continue;
+      }
+      if (!latest || Date.parse(battle.createdAt) >= Date.parse(latest.createdAt)) {
+        latest = battle;
+      }
+    }
+    return latest;
+  }
+
   /** Per-player, per-UTC-day counts of verified wild actions (ADR-0043). */
   readonly wildActions = new Map<string, number>();
 
