@@ -31,7 +31,11 @@
   },
   "overrides": [
     {
-      "includes": ["extension/src/hub/atlas/**", "extension/src/hub/atlas-view.ts"],
+      "includes": [
+        "extension/src/hub/atlas/**",
+        "extension/src/hub/atlas-view.ts",
+        "extension/test/atlas.test.ts"
+      ],
       "linter": {
         "rules": {
           "style": {
