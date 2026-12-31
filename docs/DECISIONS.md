@@ -1044,6 +1044,7 @@ The usual repair applies (shape first, then the part swapped for a nearer one). 
 **Decision.** `swampNest` in `lairs/kit.ts` (same base name, same kit version, so other lairs keep their pixels) draws a low lumpy mud mound, a reed heap on it whose strokes lean in to a ragged crown, mud daubed along the seam, two lashing bands in the plant ramp and two to four cattail stalks from the crown (attach-or-drop). Its entrance is its own (`nestTunnel`): a wet-mud lip lit top-left, then four rings that shrink and rise to the right so the tunnel climbs into the mound, from `#4e3f2b` down to an olive-brown `#2a251d` (never black), a trodden floor that catches light and recedes, and a reed fringe on the lintel. Same palette, outline and tree-scale tiers as the rest of the kit. Not done: `DenPoint` carries no Blighted/Cleansed den state (ADR-0108's flags are per creature, and Blight fog cells are not tied to lairs), and the renderer has no calendar season (`SEASON_MS` is the competitive season; snow is per terrain), so those variants wait (`Needs code:` in HANDOFF).
 
 **Consequences.** Tests in `atlas.test.ts`: every biome draws a lair, deterministic per den; the swamp nest shows at least three tunnel tones including the deepest and no black-hole colours. The existing door test still passes.
+
 ## ADR-0068 — Forage material icons
 
 **Status:** Accepted (2026-12-31, Hark graphics). Art only; Task 15 wires forage and inventory.
