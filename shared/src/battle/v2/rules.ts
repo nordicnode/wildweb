@@ -1,7 +1,7 @@
 import { BP } from "../../type-chart";
 import type { PriorityTier } from "./techniques";
 
-// Battle engine v2 rules and constants (ADR-0113, creature-depth 4.7 / 5.1 / 5.2).
+// Battle engine v2 rules and constants (ADR-0113/0115, creature-depth 4.7 / 5.1 / 5.2).
 // Integer maths only: multipliers are basis points (x1 = 10,000) and every
 // step floors, so the Worker, the extension and tests always agree.
 
@@ -36,20 +36,62 @@ export const BATTLE_V2 = {
   minDamage: 1,
   /** Default AI expectations (design 10.2). */
   aiRollBp: 9_500,
-  aiStaminaPenalty: 10,
-  aiStatusValue: 200,
+  aiStaminaPenalty: 8,
+  aiStatusValue: 60,
+  aiStatusTurnValue: 25,
+  aiStageValue: 60,
+  aiFieldValue: 220,
+  aiBuffValue: 120,
+  aiCleanseValue: 150,
+  aiRestoreStaminaPerMille: 2,
+  aiTauntValue: 120,
+  aiBraceValue: 120,
+  aiCoverValue: 100,
+  aiResetValue: 150,
   aiKoBonus: 300,
   aiRestMissingFactor: 300,
   aiHpCostPenalty: 10,
+  snowFrostGuardBp: 12_000,
+  /** Status and field caps (design 7.1-7.7). */
+  maxNegativeStatuses: 2,
+  maxPositiveStatuses: 2,
+  maxVeilsPerSide: 2,
+  maxHazardsPerSide: 1,
+  maxAurasPerSide: 2,
+  crowdControlMaxTurns: 2,
+  /** Facet Wall takes 30% off physical damage for its side; Tailwind is Wits x1.5. */
+  facetWallBp: 7_000,
+  tailwindBp: 15_000,
+  /** Timed buffs on one stat stay within x0.5 to x2.0. */
+  buffCapLowBp: 5_000,
+  buffCapHighBp: 20_000,
 } as const;
+
+/** Stage multipliers in basis points for stages -4..+4 (design 7.1). */
+export const STAGE_BP: readonly number[] = [
+  5_000, 5_700, 6_700, 8_000, 10_000, 12_500, 15_000, 17_500, 20_000,
+];
+export const STAGE_MIN = -4;
+export const STAGE_MAX = 4;
+
+export function clampStage(stage: number): number {
+  return Math.max(STAGE_MIN, Math.min(STAGE_MAX, Math.trunc(stage)));
+}
+
+/** Stage multiplier in basis points (+1 = 12,500, -2 = 6,700). */
+export function stageBp(stage: number): number {
+  return STAGE_BP[clampStage(stage) + 4] as number;
+}
 
 /** Turn-order rank per priority tier: Swift first, Slow last. */
 export const PRIORITY_RANK: Readonly<Record<PriorityTier, number>> = {
   swift: 0,
-  quick: 1,
-  normal: 2,
-  slow: 3,
+  /** Rank 1 is a Lightweight Quick acting as Swift, below real Swift. */
+  quick: 2,
+  normal: 3,
+  slow: 4,
 };
+export const LIGHTWEIGHT_QUICK_RANK = 1;
 
 /** Initiative value within a priority tier: Quick x1.5 Wits, Slow x0.5, else Wits. */
 export function initiativeWits(wits: number, priority: PriorityTier): number {

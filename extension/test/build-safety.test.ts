@@ -80,7 +80,9 @@ describe("built extension output", () => {
     // PixiJS is ~0.5 MB minified and only the Hub page loads it.
     // 1.3 MB since ADR-0049: the Close-view flora and ground painters live in the
     // atlas worker, which only the Hub page loads.
-    expect(total).toBeLessThan(1_300_000);
+    // 1.4 MB since ADR-0115: the full battle v2 content (80 techniques,
+    // statuses and field rules) lives in shared and ships in the side panel.
+    expect(total).toBeLessThan(1_400_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.
     expect(all).toContain("pixi.js/unsafe-eval must be loaded");

@@ -1,11 +1,11 @@
 import techniquesJson from "../../../../data/techniques.json";
 import { type AttackTypeId, TYPE_IDS, type TypeId } from "../../type-chart";
 
-// Battle engine v2 content: techniques (ADR-0113, creature-depth 5.5 / 12.1).
-// The first 40 launch techniques live in data/techniques.json; B2 adds 41-80.
-// Effects are descriptors, not code: the engine has a fixed vocabulary of
-// effect kinds and the data combines them. This module validates the bundled
-// JSON once at load (throwing on the first problem) and exposes typed lookups.
+// Battle engine v2 content: techniques (ADR-0113/0114, creature-depth 5.5 /
+// 12.1). All 80 launch techniques live in data/techniques.json; effects are
+// descriptors, not code: the engine has a fixed vocabulary of effect kinds and
+// the data combines them. This module validates the bundled JSON once at load
+// (throwing on the first problem) and exposes typed lookups.
 
 export type TechniqueClass = "physical" | "special" | "status";
 export type PriorityTier = "swift" | "quick" | "normal" | "slow";
@@ -32,7 +32,7 @@ export const BATTLE_STAT_KEYS: readonly BattleStatKey[] = [
   "wits",
 ];
 
-/** Battle weathers a technique can set (design 7.5). Ambient weather maps to one of these in B2. */
+/** Battle weathers a technique can set (design 7.5). Ambient weather maps to one of these. */
 export const BATTLE_WEATHER_IDS = [
   "drizzle",
   "thunderhead",
@@ -88,18 +88,32 @@ export const STATUS_IDS = [
 ] as const;
 export type StatusId = (typeof STATUS_IDS)[number];
 
+/** Where an effect lands: the technique's target (default), the user, its allies or its foes. */
+export type EffectTarget = "target" | "self" | "allies" | "foes";
+
+/** Conditions for a conditional power boost (Psyche Crush, Avalanche, Pack Hunt). */
+export type PowerCondition =
+  "target-has-negative-status" | "user-hit-this-turn" | "ally-hit-target-this-turn";
+
+export const POWER_CONDITIONS: readonly PowerCondition[] = [
+  "target-has-negative-status",
+  "user-hit-this-turn",
+  "ally-hit-target-this-turn",
+];
+
 export type TechniqueEffect =
   | {
       kind: "status";
       status: StatusId;
       /** Percent chance 1-100; omitted means always. */
       chance?: number;
-      /** Turns override; omitted uses the status default from statuses.json (B2). */
+      /** Turns override; omitted uses the status default from statuses.json. */
       turns?: number;
       /** Only applies when the target already has this status (e.g. Chain Lightning). */
       ifTargetHasStatus?: StatusId;
+      target?: EffectTarget;
     }
-  | { kind: "stage"; stat: BattleStatKey; delta: number }
+  | { kind: "stage"; stat: BattleStatKey; delta: number; target?: EffectTarget }
   | { kind: "terrain"; set: TerrainId; turns: number }
   | { kind: "weather"; set: BattleWeatherId; turns: number }
   | {
@@ -109,6 +123,8 @@ export type TechniqueEffect =
       turns: number;
       type?: TypeId;
       stat?: BattleStatKey;
+      consumeOnUse?: boolean;
+      target?: EffectTarget;
     }
   | { kind: "drain"; pct: number }
   | { kind: "high-crit" }
@@ -116,20 +132,32 @@ export type TechniqueEffect =
   | { kind: "steal-stage" }
   | { kind: "veil"; name: VeilId; turns: number }
   | { kind: "hazard"; name: HazardId }
-  | { kind: "heal"; pct: number }
-  | { kind: "cleanse"; count?: number; all?: boolean };
+  | { kind: "heal"; pct: number; target?: EffectTarget }
+  | { kind: "cleanse"; count?: number; all?: boolean; target?: EffectTarget }
+  | { kind: "multi-hit"; hits: number }
+  | { kind: "conditional-power"; pct: number; if: PowerCondition }
+  | { kind: "break"; removes: readonly ("brace" | "evading")[] }
+  | { kind: "brace" }
+  | { kind: "cover" }
+  | { kind: "taunt"; turns: number }
+  | { kind: "reset-field" }
+  | { kind: "restore-stamina"; pct: number };
 
-/** Synergy bonus when the partner on the field has `partnerType` (design 5.3). */
+/** Synergy bonus when the partner on the field has `partnerType` (design 5.3, applied from B4). */
 export interface TechniqueSynergy {
   partnerType: TypeId;
   /** Replaces the base power when active (e.g. Chain Lightning 55 -> 75). */
   power?: number;
   /** Percent power boost when active (e.g. Forge Strike +20%). */
   powerPct?: number;
+  /** Extra condition for the power bonus (Pack Hunt). */
+  condition?: PowerCondition;
   /** Heal percentage of damage dealt when active (e.g. Leech Mire 50 -> 75). */
   healPct?: number;
   /** Extra effects when active. */
   effects?: readonly TechniqueEffect[];
+  /** Replace the base effects when active (Brine Spray: Chilled instead of Soaked). */
+  replaceEffects?: readonly TechniqueEffect[];
   /** Named engine flags when active (e.g. "ignore-guard-stages"). */
   flags?: readonly string[];
 }
@@ -159,7 +187,11 @@ export class TechniqueDataError extends Error {
 const ID_PATTERN = /^[a-z][a-z0-9-]{1,31}$/;
 const STATUS_SET: ReadonlySet<string> = new Set(STATUS_IDS);
 const TYPE_SET: ReadonlySet<string> = new Set(TYPE_IDS);
-const TECHNIQUE_ID_LIST = [
+const EFFECT_TARGETS: readonly EffectTarget[] = ["target", "self", "allies", "foes"];
+const BREAK_REMOVES = ["brace", "evading"] as const;
+
+/** Launch technique ids in design order (design 5.5; 1-40 in B1, 1-80 from B2). */
+export const LAUNCH_TECHNIQUE_ORDER: readonly string[] = [
   "sludge-spit",
   "mudslap",
   "bog-surge",
@@ -200,6 +232,46 @@ const TECHNIQUE_ID_LIST = [
   "undertow",
   "tsunami",
   "drizzle-call",
+  "tidal-mend",
+  "brine-spray",
+  "mind-prod",
+  "lull",
+  "psyche-crush",
+  "insight",
+  "meditate",
+  "chorus",
+  "vine-lash",
+  "thorn-barrage",
+  "canopy-crash",
+  "overgrowth",
+  "snare-roots",
+  "spore-cloud",
+  "swipe",
+  "pounce",
+  "maul",
+  "howl",
+  "menace",
+  "pack-hunt",
+  "gust",
+  "wing-slice",
+  "cyclone",
+  "tailwind",
+  "updraft",
+  "gale-shear",
+  "frost-nip",
+  "ice-fang",
+  "avalanche",
+  "snowfall",
+  "hoarfrost-armor",
+  "glacier-breath",
+  "tackle",
+  "feint-strike",
+  "brace",
+  "cover",
+  "taunt",
+  "purify",
+  "still-air",
+  "second-wind",
 ];
 
 function fail(message: string): never {
@@ -240,6 +312,16 @@ function nonEmptyString(value: unknown, where: string): string {
   return value;
 }
 
+function parseEffectTarget(raw: unknown, where: string): EffectTarget | undefined {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!oneOf(raw, EFFECT_TARGETS)) {
+    fail(`${where}.target must be one of ${EFFECT_TARGETS.join(", ")}`);
+  }
+  return raw;
+}
+
 function parseEffect(raw: unknown, where: string): TechniqueEffect {
   if (!isRecord(raw)) {
     fail(`${where} must be an object`);
@@ -250,12 +332,15 @@ function parseEffect(raw: unknown, where: string): TechniqueEffect {
       if (!isStatusId(raw.status)) {
         fail(`${where}.status is unknown: ${String(raw.status)}`);
       }
-      const effect: TechniqueEffect = { kind: "status", status: raw.status };
+      const effect: Extract<TechniqueEffect, { kind: "status" }> = {
+        kind: "status",
+        status: raw.status,
+      };
       if (raw.chance !== undefined) {
         effect.chance = integerIn(raw.chance, 1, 100, `${where}.chance`);
       }
       if (raw.turns !== undefined) {
-        effect.turns = integerIn(raw.turns, 1, 10, `${where}.turns`);
+        effect.turns = integerIn(raw.turns, 0, 10, `${where}.turns`);
       }
       if (raw.ifTargetHasStatus !== undefined) {
         if (!isStatusId(raw.ifTargetHasStatus)) {
@@ -263,6 +348,8 @@ function parseEffect(raw: unknown, where: string): TechniqueEffect {
         }
         effect.ifTargetHasStatus = raw.ifTargetHasStatus;
       }
+      const target = parseEffectTarget(raw.target, where);
+      if (target) effect.target = target;
       return effect;
     }
     case "stage": {
@@ -273,7 +360,14 @@ function parseEffect(raw: unknown, where: string): TechniqueEffect {
       if (delta === 0) {
         fail(`${where}.delta must not be 0`);
       }
-      return { kind: "stage", stat: raw.stat, delta };
+      const effect: Extract<TechniqueEffect, { kind: "stage" }> = {
+        kind: "stage",
+        stat: raw.stat,
+        delta,
+      };
+      const target = parseEffectTarget(raw.target, where);
+      if (target) effect.target = target;
+      return effect;
     }
     case "terrain": {
       if (!oneOf(raw.set, TERRAIN_IDS)) {
@@ -297,7 +391,7 @@ function parseEffect(raw: unknown, where: string): TechniqueEffect {
     }
     case "buff": {
       const name = nonEmptyString(raw.name, `${where}.name`);
-      const effect: TechniqueEffect = {
+      const effect: Extract<TechniqueEffect, { kind: "buff" }> = {
         kind: "buff",
         name,
         pct: integerIn(raw.pct, 1, 200, `${where}.pct`),
@@ -315,6 +409,14 @@ function parseEffect(raw: unknown, where: string): TechniqueEffect {
         }
         effect.stat = raw.stat;
       }
+      if (raw.consumeOnUse !== undefined) {
+        if (typeof raw.consumeOnUse !== "boolean") {
+          fail(`${where}.consumeOnUse must be a boolean`);
+        }
+        effect.consumeOnUse = raw.consumeOnUse;
+      }
+      const target = parseEffectTarget(raw.target, where);
+      if (target) effect.target = target;
       return effect;
     }
     case "drain":
@@ -341,8 +443,15 @@ function parseEffect(raw: unknown, where: string): TechniqueEffect {
       }
       return { kind: "hazard", name: raw.name };
     }
-    case "heal":
-      return { kind: "heal", pct: integerIn(raw.pct, 1, 100, `${where}.pct`) };
+    case "heal": {
+      const effect: Extract<TechniqueEffect, { kind: "heal" }> = {
+        kind: "heal",
+        pct: integerIn(raw.pct, 1, 100, `${where}.pct`),
+      };
+      const target = parseEffectTarget(raw.target, where);
+      if (target) effect.target = target;
+      return effect;
+    }
     case "cleanse": {
       const all = raw.all === true;
       const count =
@@ -350,14 +459,53 @@ function parseEffect(raw: unknown, where: string): TechniqueEffect {
       if (!all && count === undefined) {
         fail(`${where} needs count or all`);
       }
-      const effect: TechniqueEffect = { kind: "cleanse" };
+      const effect: Extract<TechniqueEffect, { kind: "cleanse" }> = { kind: "cleanse" };
       if (all) {
         effect.all = true;
       } else if (count !== undefined) {
         effect.count = count;
       }
+      const target = parseEffectTarget(raw.target, where);
+      if (target) effect.target = target;
       return effect;
     }
+    case "multi-hit":
+      return { kind: "multi-hit", hits: integerIn(raw.hits, 2, 5, `${where}.hits`) };
+    case "conditional-power": {
+      if (!oneOf(raw.if, POWER_CONDITIONS)) {
+        fail(`${where}.if must be one of ${POWER_CONDITIONS.join(", ")}`);
+      }
+      return {
+        kind: "conditional-power",
+        pct: integerIn(raw.pct, 1, 200, `${where}.pct`),
+        if: raw.if,
+      };
+    }
+    case "break": {
+      if (!Array.isArray(raw.removes) || raw.removes.length === 0) {
+        fail(`${where}.removes must be a non-empty array`);
+      }
+      const removes: Array<"brace" | "evading"> = [];
+      for (const entry of raw.removes) {
+        if (!oneOf(entry, BREAK_REMOVES)) {
+          fail(`${where}.removes has unknown entry ${String(entry)}`);
+        }
+        if (!removes.includes(entry)) {
+          removes.push(entry);
+        }
+      }
+      return { kind: "break", removes };
+    }
+    case "brace":
+      return { kind: "brace" };
+    case "cover":
+      return { kind: "cover" };
+    case "taunt":
+      return { kind: "taunt", turns: integerIn(raw.turns, 1, 4, `${where}.turns`) };
+    case "reset-field":
+      return { kind: "reset-field" };
+    case "restore-stamina":
+      return { kind: "restore-stamina", pct: integerIn(raw.pct, 1, 100, `${where}.pct`) };
     default:
       fail(`${where}.kind is unknown: ${String(kind)}`);
   }
@@ -385,13 +533,22 @@ function parseSynergy(raw: unknown, where: string): TechniqueSynergy | null {
     synergy.power = integerIn(raw.power, 1, 200, `${where}.power`);
   }
   if (raw.powerPct !== undefined) {
-    synergy.powerPct = integerIn(raw.powerPct, 1, 100, `${where}.powerPct`);
+    synergy.powerPct = integerIn(raw.powerPct, 1, 200, `${where}.powerPct`);
+  }
+  if (raw.condition !== undefined) {
+    if (!oneOf(raw.condition, POWER_CONDITIONS)) {
+      fail(`${where}.condition must be one of ${POWER_CONDITIONS.join(", ")}`);
+    }
+    synergy.condition = raw.condition;
   }
   if (raw.healPct !== undefined) {
     synergy.healPct = integerIn(raw.healPct, 1, 100, `${where}.healPct`);
   }
   if (raw.effects !== undefined) {
     synergy.effects = parseEffects(raw.effects, `${where}.effects`);
+  }
+  if (raw.replaceEffects !== undefined) {
+    synergy.replaceEffects = parseEffects(raw.replaceEffects, `${where}.replaceEffects`);
   }
   if (raw.flags !== undefined) {
     if (!Array.isArray(raw.flags) || raw.flags.some((flag) => typeof flag !== "string")) {
@@ -404,6 +561,7 @@ function parseSynergy(raw: unknown, where: string): TechniqueSynergy | null {
     synergy.powerPct === undefined &&
     synergy.healPct === undefined &&
     (synergy.effects === undefined || synergy.effects.length === 0) &&
+    (synergy.replaceEffects === undefined || synergy.replaceEffects.length === 0) &&
     (synergy.flags === undefined || synergy.flags.length === 0)
   ) {
     fail(`${where} needs at least one bonus`);
@@ -490,11 +648,8 @@ export function parseTechniques(raw: unknown): readonly Technique[] {
 /** The bundled, validated techniques. Throws at import if data/techniques.json is invalid. */
 export const TECHNIQUES: readonly Technique[] = parseTechniques(techniquesJson);
 
-/** Technique ids in design order (the launch set: 1-40 in B1, 1-80 after B2). */
+/** Technique ids in design order (the 80 launch techniques). */
 export const TECHNIQUE_IDS: readonly string[] = TECHNIQUES.map((t) => t.id);
-
-/** Ids that must be present in the launch data, in design order (design 5.5). */
-export const LAUNCH_TECHNIQUE_ORDER: readonly string[] = TECHNIQUE_ID_LIST;
 
 const BY_ID = new Map(TECHNIQUES.map((t) => [t.id, t]));
 
@@ -509,13 +664,5 @@ export function isTechniqueId(value: unknown): boolean {
 /** Content version string recorded with a battle input (design 12.3). */
 export const BATTLE_CONTENT_VERSION = `battle-v2:techniques-${TECHNIQUES.length}`;
 
-/** The content bundle the engine reads: techniques now, statuses/traits/items from B2. */
-export interface BattleContent {
-  techniques: ReadonlyMap<string, Technique>;
-}
-
-export const BATTLE_CONTENT: BattleContent = { techniques: BY_ID };
-
-export function contentWithTechniques(list: readonly Technique[]): BattleContent {
-  return { techniques: new Map(list.map((t) => [t.id, t])) };
-}
+/** The technique map of the bundled content (also used by custom test bundles). */
+export const TECHNIQUE_MAP: ReadonlyMap<string, Technique> = BY_ID;

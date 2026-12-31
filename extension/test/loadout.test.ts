@@ -75,9 +75,10 @@ describe("plain-text loadout editor (ADR-0113)", () => {
 
   it("lists the launch technique catalogue as plain text", () => {
     const lines = techniqueCatalogueLines();
-    expect(lines).toHaveLength(40);
+    expect(lines).toHaveLength(80);
     expect(lines[0]).toBe("Sludge Spit (sludge-spit) · mire special · 6 STA");
     expect(lines[39]).toBe("Drizzle Call (drizzle-call) · tide status · 12 STA");
+    expect(lines[79]).toBe("Second Wind (second-wind) · plain status · 0 STA");
   });
 });
 

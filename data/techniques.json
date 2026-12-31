@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "$comment": "Launch techniques 1-40 (creature-depth 5.5, D3/B1, ADR-0113). Ids in design order; effects are descriptors (design 12.1). Techniques 41-80 are added in B2.",
+  "$comment": "Launch techniques 1-80 (creature-depth 5.5, D3/D4, ADR-0113/0115). Ids in design order; effects are descriptors (design 12.1).",
   "techniques": [
     {
       "id": "sludge-spit",
@@ -193,8 +193,9 @@
           "kind": "buff",
           "name": "charged",
           "pct": 50,
-          "turns": 1,
-          "type": "storm"
+          "turns": 2,
+          "type": "storm",
+          "consumeOnUse": true
         }
       ],
       "synergy": null
@@ -793,6 +794,798 @@
           "kind": "weather",
           "set": "drizzle",
           "turns": 5
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "tidal-mend",
+      "name": "Tidal Mend",
+      "type": "tide",
+      "class": "status",
+      "power": 0,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "ALLY",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "heal",
+          "pct": 35
+        },
+        {
+          "kind": "status",
+          "status": "regenerating",
+          "turns": 2
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "brine-spray",
+      "name": "Brine Spray",
+      "type": "tide",
+      "class": "special",
+      "power": 45,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "2F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "soaked",
+          "chance": 50
+        }
+      ],
+      "synergy": {
+        "partnerType": "frost",
+        "replaceEffects": [
+          {
+            "kind": "status",
+            "status": "chilled",
+            "chance": 50
+          }
+        ]
+      }
+    },
+    {
+      "id": "mind-prod",
+      "name": "Mind Prod",
+      "type": "mind",
+      "class": "special",
+      "power": 40,
+      "stamina": 6,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "lull",
+      "name": "Lull",
+      "type": "mind",
+      "class": "status",
+      "power": 0,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 2,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "asleep",
+          "turns": 2
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "psyche-crush",
+      "name": "Psyche Crush",
+      "type": "mind",
+      "class": "special",
+      "power": 75,
+      "stamina": 18,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "conditional-power",
+          "pct": 30,
+          "if": "target-has-negative-status"
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "insight",
+      "name": "Insight",
+      "type": "mind",
+      "class": "status",
+      "power": 0,
+      "stamina": 6,
+      "priority": "normal",
+      "target": "SELF",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "focused"
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "meditate",
+      "name": "Meditate",
+      "type": "mind",
+      "class": "status",
+      "power": 0,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "SELF",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "stage",
+          "stat": "spark",
+          "delta": 1
+        },
+        {
+          "kind": "stage",
+          "stat": "ward",
+          "delta": 1
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "chorus",
+      "name": "Chorus",
+      "type": "mind",
+      "class": "special",
+      "power": 55,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "2F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": {
+        "partnerType": "tide",
+        "effects": [
+          {
+            "kind": "status",
+            "status": "regenerating",
+            "turns": 2,
+            "target": "allies"
+          }
+        ]
+      }
+    },
+    {
+      "id": "vine-lash",
+      "name": "Vine Lash",
+      "type": "verdant",
+      "class": "physical",
+      "power": 40,
+      "stamina": 6,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "thorn-barrage",
+      "name": "Thorn Barrage",
+      "type": "verdant",
+      "class": "physical",
+      "power": 15,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "multi-hit",
+          "hits": 3
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "canopy-crash",
+      "name": "Canopy Crash",
+      "type": "verdant",
+      "class": "physical",
+      "power": 95,
+      "stamina": 20,
+      "priority": "slow",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "overgrowth",
+      "name": "Overgrowth",
+      "type": "verdant",
+      "class": "status",
+      "power": 0,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "FLD",
+      "cooldown": 3,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "terrain",
+          "set": "overgrowth",
+          "turns": 5
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "snare-roots",
+      "name": "Snare Roots",
+      "type": "verdant",
+      "class": "status",
+      "power": 0,
+      "stamina": 8,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "snared",
+          "turns": 3
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "spore-cloud",
+      "name": "Spore Cloud",
+      "type": "verdant",
+      "class": "status",
+      "power": 0,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "2F",
+      "cooldown": 2,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "stage",
+          "stat": "bite",
+          "delta": -1
+        },
+        {
+          "kind": "stage",
+          "stat": "spark",
+          "delta": -1
+        }
+      ],
+      "synergy": {
+        "partnerType": "mire",
+        "effects": [
+          {
+            "kind": "status",
+            "status": "poisoned",
+            "turns": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "swipe",
+      "name": "Swipe",
+      "type": "feral",
+      "class": "physical",
+      "power": 40,
+      "stamina": 5,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "pounce",
+      "name": "Pounce",
+      "type": "feral",
+      "class": "physical",
+      "power": 40,
+      "stamina": 8,
+      "priority": "quick",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "maul",
+      "name": "Maul",
+      "type": "feral",
+      "class": "physical",
+      "power": 90,
+      "stamina": 22,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "stage",
+          "stat": "guard",
+          "delta": -1,
+          "target": "self"
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "howl",
+      "name": "Howl",
+      "type": "feral",
+      "class": "status",
+      "power": 0,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "SIDE",
+      "cooldown": 2,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "stage",
+          "stat": "bite",
+          "delta": 1,
+          "target": "allies"
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "menace",
+      "name": "Menace",
+      "type": "feral",
+      "class": "status",
+      "power": 0,
+      "stamina": 8,
+      "priority": "normal",
+      "target": "2F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "stage",
+          "stat": "bite",
+          "delta": -1
+        },
+        {
+          "kind": "status",
+          "status": "rattled",
+          "chance": 30
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "pack-hunt",
+      "name": "Pack Hunt",
+      "type": "feral",
+      "class": "physical",
+      "power": 60,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": {
+        "partnerType": "feral",
+        "powerPct": 50,
+        "condition": "ally-hit-target-this-turn"
+      }
+    },
+    {
+      "id": "gust",
+      "name": "Gust",
+      "type": "gale",
+      "class": "special",
+      "power": 35,
+      "stamina": 6,
+      "priority": "quick",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "wing-slice",
+      "name": "Wing Slice",
+      "type": "gale",
+      "class": "physical",
+      "power": 50,
+      "stamina": 9,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "high-crit"
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "cyclone",
+      "name": "Cyclone",
+      "type": "gale",
+      "class": "special",
+      "power": 80,
+      "stamina": 18,
+      "priority": "normal",
+      "target": "2F",
+      "cooldown": 2,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "buffeted",
+          "chance": 30
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "tailwind",
+      "name": "Tailwind",
+      "type": "gale",
+      "class": "status",
+      "power": 0,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "SIDE",
+      "cooldown": 3,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "veil",
+          "name": "tailwind",
+          "turns": 3
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "updraft",
+      "name": "Updraft",
+      "type": "gale",
+      "class": "status",
+      "power": 0,
+      "stamina": 8,
+      "priority": "quick",
+      "target": "SELF",
+      "cooldown": 2,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "evading",
+          "turns": 1
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "gale-shear",
+      "name": "Gale Shear",
+      "type": "gale",
+      "class": "physical",
+      "power": 70,
+      "stamina": 14,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": {
+        "partnerType": "ember",
+        "powerPct": 30,
+        "effects": [
+          {
+            "kind": "status",
+            "status": "scorched",
+            "chance": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": "frost-nip",
+      "name": "Frost Nip",
+      "type": "frost",
+      "class": "special",
+      "power": 40,
+      "stamina": 6,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "chilled",
+          "chance": 30
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "ice-fang",
+      "name": "Ice Fang",
+      "type": "frost",
+      "class": "physical",
+      "power": 50,
+      "stamina": 9,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "chilled",
+          "chance": 20
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "avalanche",
+      "name": "Avalanche",
+      "type": "frost",
+      "class": "physical",
+      "power": 90,
+      "stamina": 20,
+      "priority": "slow",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "conditional-power",
+          "pct": 100,
+          "if": "user-hit-this-turn"
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "snowfall",
+      "name": "Snowfall",
+      "type": "frost",
+      "class": "status",
+      "power": 0,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "FLD",
+      "cooldown": 3,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "weather",
+          "set": "snow",
+          "turns": 5
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "hoarfrost-armor",
+      "name": "Hoarfrost Armor",
+      "type": "frost",
+      "class": "status",
+      "power": 0,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "SELF",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "stage",
+          "stat": "guard",
+          "delta": 2
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "glacier-breath",
+      "name": "Glacier Breath",
+      "type": "frost",
+      "class": "special",
+      "power": 75,
+      "stamina": 16,
+      "priority": "normal",
+      "target": "2F",
+      "cooldown": 2,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": {
+        "partnerType": "gale",
+        "effects": [
+          {
+            "kind": "status",
+            "status": "chilled",
+            "chance": 100
+          }
+        ]
+      }
+    },
+    {
+      "id": "tackle",
+      "name": "Tackle",
+      "type": "plain",
+      "class": "physical",
+      "power": 35,
+      "stamina": 4,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "feint-strike",
+      "name": "Feint Strike",
+      "type": "plain",
+      "class": "physical",
+      "power": 25,
+      "stamina": 6,
+      "priority": "swift",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "break",
+          "removes": ["brace", "evading"]
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "brace",
+      "name": "Brace",
+      "type": "plain",
+      "class": "status",
+      "power": 0,
+      "stamina": 10,
+      "priority": "swift",
+      "target": "SELF",
+      "cooldown": 2,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "brace"
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "cover",
+      "name": "Cover",
+      "type": "plain",
+      "class": "status",
+      "power": 0,
+      "stamina": 8,
+      "priority": "swift",
+      "target": "ALLY",
+      "cooldown": 2,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "cover"
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "taunt",
+      "name": "Taunt",
+      "type": "plain",
+      "class": "status",
+      "power": 0,
+      "stamina": 6,
+      "priority": "quick",
+      "target": "1F",
+      "cooldown": 2,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "taunt",
+          "turns": 2
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "purify",
+      "name": "Purify",
+      "type": "plain",
+      "class": "status",
+      "power": 0,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "ALLY",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "cleanse",
+          "all": true
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "still-air",
+      "name": "Still Air",
+      "type": "plain",
+      "class": "status",
+      "power": 0,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "FLD",
+      "cooldown": 3,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "reset-field"
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "second-wind",
+      "name": "Second Wind",
+      "type": "plain",
+      "class": "status",
+      "power": 0,
+      "stamina": 0,
+      "priority": "normal",
+      "target": "SELF",
+      "cooldown": 4,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "restore-stamina",
+          "pct": 40
         }
       ],
       "synergy": null

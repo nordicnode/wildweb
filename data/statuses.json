@@ -1,0 +1,203 @@
+{
+  "version": 1,
+  "$comment": "Battle statuses (creature-depth 7.7, D4/B2, ADR-0115). Ids match shared STATUS_IDS; the twelve signature statuses match ADR-0035's type chart. Durations are in turns; 0 with untilUsed means the status lasts until it triggers (Focused).",
+  "statuses": [
+    {
+      "id": "poisoned",
+      "name": "Poisoned",
+      "kind": "negative",
+      "duration": 3,
+      "immuneTypes": ["mire"],
+      "tick": { "kind": "damage", "divisor": 10 },
+      "flags": []
+    },
+    {
+      "id": "shocked",
+      "name": "Shocked",
+      "kind": "negative",
+      "duration": 2,
+      "immuneTypes": ["storm"],
+      "statMods": [{ "stat": "wits", "pct": -25 }],
+      "flags": ["actsLast"]
+    },
+    {
+      "id": "tarnished",
+      "name": "Tarnished",
+      "kind": "negative",
+      "duration": 3,
+      "immuneTypes": ["gilt"],
+      "flags": ["disableItem"]
+    },
+    {
+      "id": "scorched",
+      "name": "Scorched",
+      "kind": "negative",
+      "duration": 3,
+      "immuneTypes": ["ember"],
+      "statMods": [{ "stat": "bite", "pct": -30 }],
+      "tick": { "kind": "damage", "divisor": 16 },
+      "curedByWeather": ["drizzle"],
+      "blockedByWeather": ["drizzle"],
+      "extendedByWeather": ["swelter"],
+      "flags": []
+    },
+    {
+      "id": "fractured",
+      "name": "Fractured",
+      "kind": "negative",
+      "duration": 3,
+      "immuneTypes": ["crystal"],
+      "damageTakenMods": [{ "class": "physical", "pct": 15 }],
+      "extendedByWeather": ["shimmer"],
+      "flags": ["blockStatRise"]
+    },
+    {
+      "id": "glitched",
+      "name": "Glitched",
+      "kind": "negative",
+      "duration": 3,
+      "immuneTypes": ["circuit"],
+      "flags": ["staminaCostUp", "disableSynergy"]
+    },
+    {
+      "id": "soaked",
+      "name": "Soaked",
+      "kind": "negative",
+      "duration": 3,
+      "immuneTypes": ["tide"],
+      "damageTakenMods": [{ "type": "storm", "pct": 30 }],
+      "extendedByWeather": ["drizzle"],
+      "cures": ["scorched"],
+      "flags": ["freezeProgress"]
+    },
+    {
+      "id": "asleep",
+      "name": "Asleep",
+      "kind": "negative",
+      "duration": 2,
+      "maxDuration": 2,
+      "immuneTypes": ["mind"],
+      "blockedByStatus": ["alert"],
+      "extendedByWeather": ["haze"],
+      "flags": ["cannotAct", "canRest", "wakesOnDamage"]
+    },
+    {
+      "id": "snared",
+      "name": "Snared",
+      "kind": "negative",
+      "duration": 3,
+      "immuneTypes": ["verdant"],
+      "tickStage": { "stat": "wits", "delta": -1 },
+      "flags": ["forbidWithdraw"]
+    },
+    {
+      "id": "rattled",
+      "name": "Rattled",
+      "kind": "negative",
+      "duration": 2,
+      "immuneTypes": ["feral"],
+      "statMods": [{ "stat": "guard", "pct": -15 }],
+      "flags": ["forbidPriority"]
+    },
+    {
+      "id": "buffeted",
+      "name": "Buffeted",
+      "kind": "negative",
+      "duration": 2,
+      "immuneTypes": ["gale"],
+      "tickStage": { "stat": "wits", "delta": -1 },
+      "flags": ["forbidEvading"]
+    },
+    {
+      "id": "chilled",
+      "name": "Chilled",
+      "kind": "negative",
+      "duration": 3,
+      "immuneTypes": ["frost"],
+      "blockedByWeather": ["swelter"],
+      "curedByWeather": ["swelter"],
+      "flags": ["freezeProgress"]
+    },
+    {
+      "id": "frozen",
+      "name": "Frozen",
+      "kind": "negative",
+      "duration": 2,
+      "maxDuration": 2,
+      "immuneTypes": ["frost"],
+      "blockedByWeather": ["swelter"],
+      "curedByWeather": ["swelter"],
+      "flags": ["cannotAct", "canRest"]
+    },
+    {
+      "id": "winded",
+      "name": "Winded",
+      "kind": "negative",
+      "duration": 1,
+      "maxDuration": 1,
+      "immuneTypes": [],
+      "flags": ["restOnly"]
+    },
+    {
+      "id": "blighted",
+      "name": "Blighted",
+      "kind": "negative",
+      "duration": 3,
+      "immuneTypes": [],
+      "immuneQuirks": ["cleansed"],
+      "flags": ["healingHalved", "randomStageDrop"]
+    },
+    {
+      "id": "regenerating",
+      "name": "Regenerating",
+      "kind": "positive",
+      "duration": 3,
+      "immuneTypes": [],
+      "tick": { "kind": "heal", "divisor": 10 },
+      "flags": []
+    },
+    {
+      "id": "invigorated",
+      "name": "Invigorated",
+      "kind": "positive",
+      "duration": 2,
+      "immuneTypes": [],
+      "flags": ["staminaCostDown"]
+    },
+    {
+      "id": "evading",
+      "name": "Evading",
+      "kind": "positive",
+      "duration": 1,
+      "immuneTypes": [],
+      "blockedByStatus": ["buffeted"],
+      "extendedByWeather": ["gusts"],
+      "flags": ["evadeNext"]
+    },
+    {
+      "id": "warded",
+      "name": "Warded",
+      "kind": "positive",
+      "duration": 3,
+      "immuneTypes": [],
+      "flags": ["blockNegativeStatus"]
+    },
+    {
+      "id": "focused",
+      "name": "Focused",
+      "kind": "positive",
+      "duration": 0,
+      "untilUsed": true,
+      "immuneTypes": [],
+      "flags": ["nextCrit"]
+    },
+    {
+      "id": "alert",
+      "name": "Alert",
+      "kind": "positive",
+      "duration": 1,
+      "immuneTypes": [],
+      "flags": ["blockAsleep"]
+    }
+  ]
+}

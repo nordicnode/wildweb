@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
+import contentSource from "../src/battle/v2/content.ts?raw";
 import engineSource from "../src/battle/v2/engine.ts?raw";
+import fieldSource from "../src/battle/v2/field.ts?raw";
 import loadoutSource from "../src/battle/v2/loadout.ts?raw";
 import rulesSource from "../src/battle/v2/rules.ts?raw";
+import statusesSource from "../src/battle/v2/statuses.ts?raw";
 import techniquesSource from "../src/battle/v2/techniques.ts?raw";
 import {
   applyDamageModifiers,
@@ -118,19 +121,20 @@ function eventsOf(log: BattleLogV2, kind: string) {
 }
 
 describe("battle v2 technique data (ADR-0113)", () => {
-  it("bundles the first 40 launch techniques in design order", () => {
-    expect(TECHNIQUES).toHaveLength(40);
+  it("bundles all 80 launch techniques in design order", () => {
+    expect(TECHNIQUES).toHaveLength(80);
     expect(TECHNIQUE_IDS).toEqual(LAUNCH_TECHNIQUE_ORDER);
     expect(TECHNIQUE_IDS[0]).toBe("sludge-spit");
     expect(TECHNIQUE_IDS[39]).toBe("drizzle-call");
-    expect(new Set(TECHNIQUE_IDS).size).toBe(40);
+    expect(TECHNIQUE_IDS[79]).toBe("second-wind");
+    expect(new Set(TECHNIQUE_IDS).size).toBe(80);
     const damaging = TECHNIQUES.filter((t) => t.class !== "status");
     const status = TECHNIQUES.filter((t) => t.class === "status");
-    expect(damaging).toHaveLength(24);
-    expect(status).toHaveLength(16);
-    expect(TECHNIQUES.filter((t) => t.synergy !== null)).toHaveLength(6);
-    expect(BATTLE_CONTENT.techniques.size).toBe(40);
-    expect(BATTLE_CONTENT_VERSION).toBe("battle-v2:techniques-40");
+    expect(damaging).toHaveLength(45);
+    expect(status).toHaveLength(35);
+    expect(TECHNIQUES.filter((t) => t.synergy !== null)).toHaveLength(12);
+    expect(BATTLE_CONTENT.techniques.size).toBe(80);
+    expect(BATTLE_CONTENT_VERSION).toBe("battle-v2:techniques-80");
   });
 
   it("keeps every technique within the design invariants", () => {
@@ -148,7 +152,12 @@ describe("battle v2 technique data (ADR-0113)", () => {
         expect(t.power, t.id).toBeLessThanOrEqual(30);
       }
       if (t.synergy) {
-        expect(t.synergy.partnerType, t.id).not.toBe(t.type);
+        // Pack Hunt is the one same-type partner (an ally Feral hit the target).
+        if (t.id === "pack-hunt") {
+          expect(t.synergy.partnerType).toBe("feral");
+        } else {
+          expect(t.synergy.partnerType, t.id).not.toBe(t.type);
+        }
       }
     }
     // The design's exact first-40 effect spot checks.
@@ -284,9 +293,10 @@ describe("battle v2 core engine (ADR-0113)", () => {
     >;
     expect(hits.length).toBeGreaterThan(0);
     const firstHit = hits[0] as [number, "hit", number, number, number, number, number, number];
-    // base 8, STAB 1.5 -> 12, x2 vs Verdant -> 24, roll 0.90-1.00 -> 21-24.
-    expect(firstHit[5]).toBeGreaterThanOrEqual(21);
-    expect(firstHit[5]).toBeLessThanOrEqual(24);
+    // base 8, STAB 1.5 -> 12, x2 vs Verdant -> 24, swamp Mirefield homeground
+    // +10% -> 26, roll 0.90-1.00 -> 23-26.
+    expect(firstHit[5]).toBeGreaterThanOrEqual(23);
+    expect(firstHit[5]).toBeLessThanOrEqual(26);
     expect(firstHit[7] & HIT_FLAGS.stab).toBe(HIT_FLAGS.stab);
     expect(firstHit[7] & HIT_FLAGS.superEffective).toBe(HIT_FLAGS.superEffective);
     expect(firstHit[7] & HIT_FLAGS.crit).toBe(0);
@@ -643,7 +653,14 @@ describe("battle v2 core engine (ADR-0113)", () => {
     const content = contentWith(
       tech({ id: "t-mire", type: "mire", power: 40, stamina: 5 }),
       tech({ id: "t-gilt", type: "gilt", power: 40, stamina: 5 }),
-      tech({ id: "t-status", class: "status", power: 0, stamina: 5 }),
+      tech({
+        id: "t-status",
+        class: "status",
+        power: 0,
+        stamina: 5,
+        target: "SELF",
+        effects: [{ kind: "stage", stat: "spark", delta: 1 }],
+      }),
     );
     const attacker = combatant({
       id: "a",
@@ -806,7 +823,15 @@ describe("battle v2 core engine (ADR-0113)", () => {
   });
 
   it("keeps the engine free of clocks, randomness and I/O", () => {
-    for (const source of [engineSource, rulesSource, techniquesSource, loadoutSource]) {
+    for (const source of [
+      engineSource,
+      rulesSource,
+      techniquesSource,
+      loadoutSource,
+      contentSource,
+      fieldSource,
+      statusesSource,
+    ]) {
       expect(source).not.toMatch(
         /\bDate\b|Math\.random|performance\.|fetch\(|setTimeout|setInterval/,
       );
@@ -829,12 +854,7 @@ describe("battle v2 loadouts (ADR-0113)", () => {
 
   it("derives sensible default loadouts for the founders from their types", () => {
     expect(defaultLoadout("bognewt")).toEqual(["mudslap", "bog-surge", "sludge-spit", "miasma"]);
-    expect(defaultLoadout("gilded-magpie")).toEqual([
-      "coin-toss",
-      "golden-ram",
-      "gilded-edge",
-      "haggle",
-    ]);
+    expect(defaultLoadout("gilded-magpie")).toEqual(["coin-toss", "golden-ram", "gust", "cyclone"]);
     expect(defaultLoadout("glowmoth")).toEqual([
       "shard-shot",
       "crystal-lance",
@@ -847,9 +867,13 @@ describe("battle v2 loadouts (ADR-0113)", () => {
       "undertow",
       "drizzle-call",
     ]);
-    // Types with no techniques in the first 40 fall back to cheap damaging moves.
-    expect(defaultLoadout("canopy-howler")).toEqual(["mudslap", "zap", "ping", "sludge-spit"]);
-    expect(defaultLoadout("highland-ibex")).toEqual(["mudslap", "zap", "ping", "sludge-spit"]);
+    expect(defaultLoadout("canopy-howler")).toEqual(["swipe", "maul", "vine-lash", "canopy-crash"]);
+    expect(defaultLoadout("highland-ibex")).toEqual([
+      "frost-nip",
+      "avalanche",
+      "ice-fang",
+      "snowfall",
+    ]);
     for (const speciesId of [
       "bognewt",
       "gilded-magpie",
