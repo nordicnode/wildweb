@@ -1,3 +1,4 @@
+import type { Orders } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createSupabaseRepository } from "../src/supabase-repository";
 import { createSupabaseRpc } from "../src/supabase-rpc";
@@ -664,7 +665,7 @@ describe("Supabase repository: creature progress (ADR-0040)", () => {
 
   it("calls set_creature_orders and maps orders back onto the creature", async () => {
     const requests: Array<{ url: string; body: unknown }> = [];
-    const saved = {
+    const saved: Orders = {
       overexert: "never",
       rules: [{ if: [{ "self.hp.below": 25 }], do: "withdraw" }],
     };
