@@ -248,7 +248,7 @@ describe("variety", () => {
     return { genome: r.genome, render: r.render, hash: spriteHash(r.render) };
   });
 
-  it("has under 2.5% near-duplicates (silhouette and colour) across 2,000 wild creatures", () => {
+  it("has at most 1% near-duplicates (silhouette and colour) across 2,000 wild creatures", () => {
     const dup = new Set<number>();
     for (let i = 0; i < N; i++) {
       for (let j = i + 1; j < N; j++) {
@@ -260,9 +260,10 @@ describe("variety", () => {
         }
       }
     }
-    // ADR-0047: one animal per creature leaves few-option bodies (moths,
-    // turtles, golems, bats) less varied: about 1.9% (0.7% before).
-    expect(dup.size / N).toBeLessThan(0.025);
+    // ADR-0047's one-animal rules left few-option bodies (moths, turtles,
+    // golems, bats) less varied (1.85%); ADR-0048's length/span/curl genes,
+    // kin fit and wider coats bring it to about 0.6%.
+    expect(dup.size / N).toBeLessThanOrEqual(0.01);
   }, 60_000);
 
   it("never looks like a plain recolour of a base unless it keeps most of its own parts", () => {

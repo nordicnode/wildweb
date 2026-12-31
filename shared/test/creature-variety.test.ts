@@ -1,0 +1,210 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { CREATURE_PARTS } from "../src/creature-parts";
+import {
+  type CreatureGenome,
+  type CreatureRender,
+  checkSlot,
+  compatibleParts,
+  creatureFaults,
+  EXTRA_SHAPE_GENES,
+  familyOf,
+  founderGenome,
+  genomeToRecipe,
+  isKin,
+  isNearDuplicate,
+  LIMB_STANCE,
+  loneMarks,
+  MARK_SLOT_INDEX,
+  PART_SLOTS,
+  type RgbaImage,
+  randomGenome,
+  renderCreature,
+  resolveGenome,
+  spriteHash,
+  validateGenome,
+} from "../src/index";
+import { decodePng } from "./helpers/png";
+
+// Variety within families (ADR-0048): length, span and curl genes, kin fit,
+// and variant marks (the Titanborn crown) that stay attached to the creature.
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const atlas: RgbaImage = decodePng(path.join(ROOT, "extension/public", CREATURE_PARTS.atlas.src));
+const render = (g: CreatureGenome) => renderCreature(genomeToRecipe(g), atlas);
+const HEAD = PART_SLOTS.indexOf("head");
+
+const FEW_PART_BODIES = [
+  "echo-bat",
+  "glowmoth",
+  "seal-pup",
+  "mossback-turtle",
+  "geode-tortoise",
+  "pebble-golem",
+  "lagoon-ray",
+  "tide-turtle",
+];
+
+const withShape = (id: string, gene: string, v: number): CreatureGenome => {
+  const g = founderGenome(id);
+  g.morph = {
+    posture: "standard",
+    shape: { neck: 0, tail: 0, legs: 0, girth: 0, crest: 0, [gene]: v },
+    extra: null,
+    extraSize: 0,
+  };
+  return g;
+};
+
+const mask = (r: CreatureRender) => Array.from(r.codes, (c) => (c >= 0 ? 1 : 0)).join("");
+
+describe("shape genes (ADR-0048)", () => {
+  it("are optional: a stored morph without them validates and draws as before", () => {
+    const g = withShape("marsh-otter", "neck", 1);
+    const explicit = withShape("marsh-otter", "neck", 1);
+    explicit.morph = {
+      ...(explicit.morph as NonNullable<CreatureGenome["morph"]>),
+      shape: { neck: 1, tail: 0, legs: 0, girth: 0, crest: 0, length: 0, span: 0, curl: 0 },
+    };
+    expect(validateGenome(g)).toEqual([]);
+    expect(mask(render(g))).toBe(mask(render(explicit)));
+  });
+
+  it("rejects out-of-range new genes", () => {
+    const g = withShape("marsh-otter", "length", 3);
+    expect(validateGenome(g)).toContain("shape length out of range");
+  });
+
+  it("change the silhouette of the few-part bodies, and every step passes the gate", () => {
+    for (const id of FEW_PART_BODIES) {
+      const plain = mask(render(founderGenome(id)));
+      let changed = 0;
+      for (const gene of EXTRA_SHAPE_GENES) {
+        for (const v of [-2, -1, 1, 2]) {
+          const g = withShape(id, gene, v);
+          if (mask(render(g)) !== plain) changed++;
+          const r = resolveGenome(g, atlas);
+          expect(creatureFaults(r.genome, r.render, atlas), `${id} ${gene} ${v}`).toEqual([]);
+        }
+      }
+      expect(changed, id).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it("wild creatures carry all three", () => {
+    for (let i = 0; i < 50; i++) {
+      const g = randomGenome(`variety:${i}`);
+      for (const gene of EXTRA_SHAPE_GENES) {
+        expect(g.morph?.shape[gene], gene).toBeTypeOf("number");
+      }
+    }
+  });
+});
+
+describe("kin fit (ADR-0048)", () => {
+  it("only widens the size ratios for the body's own family and stance", () => {
+    for (const body of CREATURE_PARTS.bases) {
+      for (const slot of ["head", "frontLimbs", "backLimbs", "tail"] as const) {
+        for (const donor of compatibleParts(body.id, slot)) {
+          if (donor === body.id) continue;
+          expect(familyOf(donor), `${donor} ${slot} on ${body.id}`).toBe(familyOf(body.id));
+          if (slot !== "tail" || LIMB_STANCE[body.id] !== undefined) {
+            expect(isKin(body.id, donor), `${donor} ${slot} on ${body.id}`).toBe(true);
+          }
+        }
+      }
+    }
+  });
+
+  it("never donates the hedgehog's head", () => {
+    for (const body of CREATURE_PARTS.bases) {
+      if (body.id === "thistle-hedgehog") continue;
+      expect(checkSlot(body.id, "head", "thistle-hedgehog").ok).toBe(false);
+    }
+  });
+});
+
+describe("few-part bodies stay varied (ADR-0048)", () => {
+  it("has under 2% near-duplicates among 120 wild creatures of each few-part body", () => {
+    for (const id of FEW_PART_BODIES) {
+      const biome = CREATURE_PARTS.bases.find((b) => b.id === id)?.biome;
+      const hashes = Array.from({ length: 120 }, (_, i) =>
+        spriteHash(
+          resolveGenome(
+            randomGenome(`few:${id}:${i}`, {
+              ...(biome ? { biome } : {}),
+              bodyWeight: (b) => (b.id === id ? 1 : 0),
+            }),
+            atlas,
+          ).render,
+        ),
+      );
+      let pairs = 0;
+      let dup = 0;
+      for (let a = 0; a < hashes.length; a++) {
+        for (let b = a + 1; b < hashes.length; b++) {
+          pairs++;
+          if (isNearDuplicate(hashes[a] as never, hashes[b] as never)) dup++;
+        }
+      }
+      // Same body, so far more alike than the whole population.
+      expect(dup / pairs, id).toBeLessThan(0.02);
+    }
+  }, 60_000);
+});
+
+describe("variant marks stay attached (ADR-0048)", () => {
+  const titan = (g: CreatureGenome): CreatureGenome => ({ ...g, variants: ["titanborn"] });
+
+  it("seats the Titanborn crown on the head on every founder that has room for it", () => {
+    let crowns = 0;
+    for (const base of CREATURE_PARTS.bases) {
+      const r = render(titan(founderGenome(base.id)));
+      expect(loneMarks(r), base.id).toBe(0);
+      const crown: number[] = [];
+      for (let i = 0; i < 48 * 48; i++) if (r.slots[i] === MARK_SLOT_INDEX) crown.push(i);
+      if (crown.length === 0) continue;
+      crowns++;
+      // Its band rests on the head: at least three crown pixels sit right on head pixels.
+      const onHead = crown.filter((i) => r.slots[i + 48] === HEAD).length;
+      expect(onHead, base.id).toBeGreaterThanOrEqual(3);
+      // And it is low: rim, two point rows and the two band rows that replace
+      // the head's top rows, so at most five rows above what is left of the head.
+      let headTop = 48;
+      for (let i = 0; i < 48 * 48; i++)
+        if (r.slots[i] === HEAD) headTop = Math.min(headTop, Math.floor(i / 48));
+      const crownTop = Math.min(...crown.map((i) => Math.floor(i / 48)));
+      expect(headTop - crownTop, base.id).toBeLessThanOrEqual(5);
+    }
+    expect(crowns).toBeGreaterThan(30);
+  });
+
+  it("never draws a crown, shard or sprout floating on 400 wild creatures", () => {
+    for (let i = 0; i < 400; i++) {
+      for (const v of ["titanborn", "frost", "verdant"]) {
+        const g = randomGenome(`marks-attached:${i}`);
+        g.variants = [v];
+        const r = resolveGenome(g, atlas);
+        expect(loneMarks(r.render), `${v} ${i}`).toBe(0);
+        expect(creatureFaults(r.genome, r.render, atlas)).toEqual([]);
+      }
+    }
+  }, 120_000);
+
+  it("the gate catches a floating mark", () => {
+    const r = render(titan(founderGenome("marsh-otter")));
+    const codes = Int16Array.from(r.codes);
+    const slots = Int8Array.from(r.slots);
+    // A lone 2x2 gold block in the empty top-left corner.
+    for (const i of [2 * 48 + 2, 2 * 48 + 3, 3 * 48 + 2, 3 * 48 + 3]) {
+      codes[i] = 4 * 8 + 6;
+      slots[i] = MARK_SLOT_INDEX;
+    }
+    const broken = { ...r, codes, slots };
+    expect(loneMarks(broken)).toBe(1);
+    expect(
+      creatureFaults(titan(founderGenome("marsh-otter")), broken).map((f) => f.kind),
+    ).toContain("mark");
+  });
+});
