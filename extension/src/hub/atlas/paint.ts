@@ -59,7 +59,8 @@ const REEFW = pal("#16607e", "#1d7a93", "#2694a6", "#36adb6", "#56c4c2", "#80d8c
 const SWAMPW = pal("#152a2b", "#1c3634", "#24433e", "#2e5148");
 const LAKEW = pal("#1d4a78", "#255d8c", "#2f72a0", "#4a8fb8");
 const FOAM = hex("#cdeef0");
-const FOG = pal("#0b1329", "#111c3a", "#1a2750", "#26386a", "#3a4f86");
+// Cloud banks: shaded underside, two body tones, lit rim, bright crest.
+const FOG = pal("#1a2342", "#2c3a62", "#3c4d7c", "#6f82b4", "#b4c2e6");
 
 const p4 = (...h: [string, string, string, string]): S.Pal4 => [
   hex(h[0]),
@@ -821,7 +822,8 @@ export function paintFog(field: FogField, lod: Lod, cx: number, cy: number): Pix
         const w2 = a2w(f, ax + 0.5, ay - 1.5);
         const n2 = fbm(w.x / (3.2 * cs), w.y / (2 * cs), S_FOG ^ 0x77, 3);
         const n2u = fbm(w2.x / (3.2 * cs), w2.y / (2 * cs), S_FOG ^ 0x77, 3);
-        if (n2 > 0.58) col = n2u <= 0.58 ? FOG[3]! : (ax + ay) % 2 ? FOG[2]! : FOG[1]!;
+        if (n2 > 0.56) col = n2u <= 0.56 ? FOG[4]! : FOG[2]!;
+        else if (n2 > 0.5 && n2u <= 0.5) col = FOG[3]!;
       }
       buf.set(ax, ay, col);
     }

@@ -13,14 +13,14 @@ import {
 import { describe, expect, it } from "vitest";
 import {
   CELL_TILES,
+  influenceFrom,
   MAX_CLOSE_DENS,
   SnapshotDataSource,
   spreadDens,
   territoryAt,
-  influenceFrom,
 } from "../src/hub/atlas/datasource";
 import { buildFeatures, mst, PLACES_PER_BIOME } from "../src/hub/atlas/features";
-import { placeLabels, type LabelReq } from "../src/hub/atlas/labels";
+import { type LabelReq, placeLabels } from "../src/hub/atlas/labels";
 import { composeLair, LAIR_BASES, tierFor } from "../src/hub/atlas/lairs/kit";
 import { composeLandmark } from "../src/hub/atlas/lairs/landmarks";
 import {
@@ -83,7 +83,9 @@ describe("seed features", () => {
     const again = buildFeatures("wildweb-world-v1");
     expect(again).toBe(features);
     const other = buildFeatures("another-seed");
-    expect(JSON.stringify(other.rivers.slice(0, 2))).not.toBe(JSON.stringify(features.rivers.slice(0, 2)));
+    expect(JSON.stringify(other.rivers.slice(0, 2))).not.toBe(
+      JSON.stringify(features.rivers.slice(0, 2)),
+    );
     expect(features.rivers.length).toBeGreaterThan(20);
     expect(features.places.length).toBeGreaterThan(PLACES_PER_BIOME * 5);
     expect(features.places.length).toBeLessThanOrEqual(PLACES_PER_BIOME * 6);
@@ -140,7 +142,9 @@ describe("seed features", () => {
   it("harbours sit on each continent's coast and sea lanes join two continents", () => {
     expect(features.seaLanes.length).toBe(7);
     for (const lane of features.seaLanes) {
-      expect(sample(lane.a.x, lane.a.y, 0).land || sample(lane.a.x, lane.a.y, 0).f < 0.9).toBe(true);
+      expect(sample(lane.a.x, lane.a.y, 0).land || sample(lane.a.x, lane.a.y, 0).f < 0.9).toBe(
+        true,
+      );
       expect(Math.hypot(lane.a.x - lane.b.x, lane.a.y - lane.b.y)).toBeGreaterThan(5);
     }
   });
@@ -191,7 +195,10 @@ describe("levels of detail", () => {
       expect(c.cx).toBeLessThan(cols);
       expect(c.cy).toBeLessThan(rows);
     }
-    expect(list).toHaveLength((Math.floor(160 / per) - Math.floor(100 / per) + 1) * (Math.floor(130 / per) - Math.floor(100 / per) + 1));
+    expect(list).toHaveLength(
+      (Math.floor(160 / per) - Math.floor(100 / per) + 1) *
+        (Math.floor(130 / per) - Math.floor(100 / per) + 1),
+    );
     const first = list[0]!;
     expect(Math.abs((first.cx + 0.5) * per - 130)).toBeLessThan(per);
   });
@@ -228,16 +235,27 @@ describe("labels", () => {
   it("never overlaps and keeps the higher priority label when crowded", () => {
     const reqs: LabelReq[] = [];
     for (let i = 0; i < 80; i++)
-      reqs.push({ id: `l${i}`, text: `Place ${i}`, kind: "village", x: 100 + (i % 10) * 30, y: 100 + Math.floor(i / 10) * 14, prio: i, icon: [96 + (i % 10) * 30, 92 + Math.floor(i / 10) * 14, 8, 8] });
+      reqs.push({
+        id: `l${i}`,
+        text: `Place ${i}`,
+        kind: "village",
+        x: 100 + (i % 10) * 30,
+        y: 100 + Math.floor(i / 10) * 14,
+        prio: i,
+        icon: [96 + (i % 10) * 30, 92 + Math.floor(i / 10) * 14, 8, 8],
+      });
     const placed = placeLabels(reqs, measure, { w: 800, h: 600 });
     for (let i = 0; i < placed.length; i++)
-      for (let j = i + 1; j < placed.length; j++) expect(overlaps(placed[i]!, placed[j]!)).toBe(false);
+      for (let j = i + 1; j < placed.length; j++)
+        expect(overlaps(placed[i]!, placed[j]!)).toBe(false);
     expect(placed.some((p) => p.id === "l79")).toBe(true);
     expect(placed.length).toBeLessThan(80);
   });
 
   it("keeps labels off blocked UI areas and inside the view", () => {
-    const reqs: LabelReq[] = [{ id: "a", text: "Grand Souk", kind: "city", x: 20, y: 20, prio: 1, icon: [16, 10, 8, 10] }];
+    const reqs: LabelReq[] = [
+      { id: "a", text: "Grand Souk", kind: "city", x: 20, y: 20, prio: 1, icon: [16, 10, 8, 10] },
+    ];
     const placed = placeLabels(reqs, measure, { w: 400, h: 300 }, [[0, 0, 200, 60]]);
     expect(placed).toEqual([]);
     const free = placeLabels(reqs, measure, { w: 400, h: 300 });
@@ -247,7 +265,10 @@ describe("labels", () => {
 });
 
 describe("map data source", () => {
-  const owners: Record<string, (typeof TRIBE_IDS)[number]> = { "github.com": "mossborn", "youtube.com": "emberclaw" };
+  const owners: Record<string, (typeof TRIBE_IDS)[number]> = {
+    "github.com": "mossborn",
+    "youtube.com": "emberclaw",
+  };
   for (let i = 0; i < 400; i++) owners[fakeWildKey("jungle", i)] = TRIBE_IDS[i % 3]!;
   const source = new SnapshotDataSource(owners);
 
@@ -277,7 +298,15 @@ describe("map data source", () => {
   });
 
   it("spreads dens that land on the same tile, deterministically", () => {
-    const pts = Array.from({ length: 5 }, (_, i) => ({ key: `k${i}`, biome: "jungle" as const, tribe: null, x: 100.5, y: 100.5, landmark: null, weight: 0 }));
+    const pts = Array.from({ length: 5 }, (_, i) => ({
+      key: `k${i}`,
+      biome: "jungle" as const,
+      tribe: null,
+      x: 100.5,
+      y: 100.5,
+      landmark: null,
+      weight: 0,
+    }));
     const spread = spreadDens(pts);
     const keys = new Set(spread.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`));
     expect(keys.size).toBe(5);
@@ -303,7 +332,9 @@ describe("search", () => {
     expect(searchNames({ places: features.places }, "forkdeep")[0]?.title).toBe("Forkdeep");
     expect(searchNames({ places: features.places }, "github.com")[0]?.denKey).toBe("github.com");
     const place = features.places[3]!;
-    expect(searchNames({ places: features.places }, place.name).some((r) => r.title === place.name)).toBe(true);
+    expect(
+      searchNames({ places: features.places }, place.name).some((r) => r.title === place.name),
+    ).toBe(true);
     expect(searchNames({ places: features.places }, "")).toEqual([]);
   });
 
@@ -386,7 +417,9 @@ describe("lair kit", () => {
 
   it("rarely makes near-duplicates within a biome", () => {
     for (const biome of WORLD_BIOMES) {
-      const arts = Array.from({ length: 40 }, (_, i) => composeLair(fakeWildKey(biome, 100 + i), biome, 1, null));
+      const arts = Array.from({ length: 40 }, (_, i) =>
+        composeLair(fakeWildKey(biome, 100 + i), biome, 1, null),
+      );
       let pairs = 0;
       let near = 0;
       for (let i = 0; i < arts.length; i++)
@@ -430,14 +463,43 @@ function pixel(a: { w: number; h: number; data: Uint8ClampedArray }, x: number, 
 
 describe("den card", () => {
   it("names a curated site, keeps a wild den's site secret, and marks your own site private", () => {
-    const curated = cardView({ kind: "den", key: "github.com", biome: "caverns", tribe: "mossborn", name: "Forkdeep", x: 1, y: 1, landmark: null, weight: 1 }, null);
+    const curated = cardView(
+      {
+        kind: "den",
+        key: "github.com",
+        biome: "caverns",
+        tribe: "mossborn",
+        name: "Forkdeep",
+        x: 1,
+        y: 1,
+        landmark: null,
+        weight: 1,
+      },
+      null,
+    );
     expect(curated.site).toEqual({ text: "github.com", private: false });
     expect(curated.actionable).toBe(true);
     expect(curated.actionSite).toBe("github.com");
-    const wild = cardView({ kind: "den", key: fakeWildKey("reef", 2), biome: "reef", tribe: "emberclaw", name: "Coralkey", x: 1, y: 1, landmark: null, weight: 1 }, null);
+    const wild = cardView(
+      {
+        kind: "den",
+        key: fakeWildKey("reef", 2),
+        biome: "reef",
+        tribe: "emberclaw",
+        name: "Coralkey",
+        x: 1,
+        y: 1,
+        landmark: null,
+        weight: 1,
+      },
+      null,
+    );
     expect(wild.site).toBeNull();
     expect(wild.actionable).toBe(false);
-    const mine = cardView({ kind: "here", key: fakeWildKey("reef", 2), biome: "reef", x: 1, y: 1 }, "my-blog.example");
+    const mine = cardView(
+      { kind: "here", key: fakeWildKey("reef", 2), biome: "reef", x: 1, y: 1 },
+      "my-blog.example",
+    );
     expect(mine.site).toEqual({ text: "my-blog.example", private: true });
     expect(mine.actionSite).toBe("my-blog.example");
     const hamlet = cardView({ kind: "hamlet", place: features.places[0]!, x: 1, y: 1 }, null);

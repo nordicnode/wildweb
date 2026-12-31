@@ -1382,7 +1382,11 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
 
   canvas.addEventListener("pointerdown", (e) => {
     drag = { ...local(e), id: e.pointerId, moved: 0 };
-    canvas.setPointerCapture(e.pointerId);
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic or already-released pointers cannot be captured; dragging still works.
+    }
     anim = null;
   });
   canvas.addEventListener("pointermove", (e) => {
