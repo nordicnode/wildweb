@@ -1933,6 +1933,8 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   let skyWeather: Readonly<Partial<Record<BiomeId, WeatherIcon>>> = {};
   let bustle: Readonly<Partial<Record<BiomeId, number>>> = {};
   let sceneKey = "";
+  /** Bumped when the den data changes, so the lairs in view are gathered again. */
+  let sceneData = 0;
   let sceneLairs: AmbientLair[] = [];
   let scenePaths: { x: number; y: number }[][] = [];
   let ambientDrawn = false;
@@ -1948,7 +1950,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       x1: Math.ceil(rect.x1 / g) * g + g,
       y1: Math.ceil(rect.y1 / g) * g + g,
     };
-    const key = `${shownLod}:${near.x0}:${near.y0}:${near.x1}:${near.y1}:${markerKey}`;
+    const key = `${shownLod}:${near.x0}:${near.y0}:${near.x1}:${near.y1}:${sceneData}`;
     if (key === sceneKey) return;
     sceneKey = key;
     sceneLairs = [];
@@ -1992,7 +1994,9 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       ambientCanvas.width = w;
       ambientCanvas.height = h;
     }
-    if (!ambientOn()) {
+    // While chunks paint, the workers need the CPU more than the rain does:
+    // the layer steps aside until the view has loaded.
+    if (!ambientOn() || host.dataset.chunksPending !== "0") {
       if (ambientDrawn) ctx.clearRect(0, 0, w, h);
       ambientDrawn = false;
       host.dataset.ambientDots = "0";
@@ -2143,6 +2147,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     },
     setData(next) {
       source = next;
+      sceneData++;
       markerKey = "";
       const cells = next.getRegion({ x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT }, 0).cells;
       territoryVersion++;
