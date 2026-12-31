@@ -281,7 +281,8 @@ describe("Close view art (ADR-0049)", () => {
         // A river crossing is one straight span from bank to bank (ADR-0072).
         const mx = ((pts[k]!.x + pts[k - 1]!.x) / 2) * ART_PX[2];
         const my = ((pts[k]!.y + pts[k - 1]!.y) / 2) * ART_PX[2];
-        const overRiver = riverField(features, ART_PX[2], Math.floor(mx), Math.floor(my), 1, 1).d[0]! < 0;
+        const overRiver =
+          riverField(features, ART_PX[2], Math.floor(mx), Math.floor(my), 1, 1).d[0]! < 0;
         expect(step).toBeLessThan(overRiver ? 2 : 1.3);
       }
     }
@@ -511,7 +512,9 @@ describe("den trails (ADR-0066)", () => {
       return at ? [{ x: at.x, y: at.y, tier }] : [];
     });
   const paths = lairSpurs(features, dens, world);
-  const roadPts = features.roads.filter((r) => r.kind !== "ferry").flatMap((r) => closeRoadPts(r, features));
+  const roadPts = features.roads
+    .filter((r) => r.kind !== "ferry")
+    .flatMap((r) => closeRoadPts(r, features));
   const landings = features.roads
     .filter((r) => r.kind === "ferry")
     .flatMap((r) => [r.pts[0]!, r.pts[r.pts.length - 1]!])
@@ -699,11 +702,8 @@ describe("shore clearance (ADR-0072)", () => {
     const land = new Uint8Array(LW * LW);
     for (let y = 0; y < LW; y++)
       for (let x = 0; x < LW; x++)
-        land[y * LW + x] = sample(
-          (cx * CHUNK - M + x + 0.5) / A,
-          (cy * CHUNK - M + y + 0.5) / A,
-          1,
-        ).land
+        land[y * LW + x] = sample((cx * CHUNK - M + x + 0.5) / A, (cy * CHUNK - M + y + 0.5) / A, 1)
+          .land
           ? 1
           : 0;
     const bad: string[] = [];

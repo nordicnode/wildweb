@@ -70,7 +70,8 @@ function nearestRiver(p: Pt, f: RiverWorld): RiverNear | null {
         const dx = sg.bx - sg.ax;
         const dy = sg.by - sg.ay;
         const L = dx * dx + dy * dy;
-        const t = L > 0 ? Math.max(0, Math.min(1, ((p.x - sg.ax) * dx + (p.y - sg.ay) * dy) / L)) : 0;
+        const t =
+          L > 0 ? Math.max(0, Math.min(1, ((p.x - sg.ax) * dx + (p.y - sg.ay) * dy) / L)) : 0;
         const qx = sg.ax + dx * t;
         const qy = sg.ay + dy * t;
         const d = Math.hypot(p.x - qx, p.y - qy);
