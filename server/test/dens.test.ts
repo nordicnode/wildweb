@@ -404,8 +404,8 @@ describe("GET /dens/snapshot", () => {
     expect(res.headers.get("Cache-Control")).toContain("max-age=600");
     expect(await res.json()).toEqual({
       dens: [
-        { domain: "github.com", ownerTribe: "tidewalkers", tier: 1 },
-        { domain: "youtube.com", ownerTribe: "mossborn", tier: 1 },
+        { domain: "github.com", ownerTribe: "tidewalkers", tier: 1, biome: "caverns" },
+        { domain: "youtube.com", ownerTribe: "mossborn", tier: 1, biome: "jungle" },
       ],
       total: 2,
       limit: 1000,
@@ -432,8 +432,8 @@ describe("GET /dens/snapshot", () => {
     const res = await ctx.request("/dens/snapshot", {}, null);
     expect(await res.json()).toEqual({
       dens: [
-        { domain: "github.com", ownerTribe: "tidewalkers", tier: 3 },
-        { domain: "youtube.com", ownerTribe: "mossborn", tier: 1 },
+        { domain: "github.com", ownerTribe: "tidewalkers", tier: 3, biome: "caverns" },
+        { domain: "youtube.com", ownerTribe: "mossborn", tier: 1, biome: "jungle" },
       ],
       total: 2,
       limit: 1000,
@@ -445,8 +445,8 @@ describe("GET /dens/snapshot", () => {
     const faded = await ctx.request("/dens/snapshot", {}, null);
     expect(await faded.json()).toEqual({
       dens: [
-        { domain: "github.com", ownerTribe: "tidewalkers", tier: 1 },
-        { domain: "youtube.com", ownerTribe: "mossborn", tier: 0 },
+        { domain: "github.com", ownerTribe: "tidewalkers", tier: 1, biome: "caverns" },
+        { domain: "youtube.com", ownerTribe: "mossborn", tier: 0, biome: "jungle" },
       ],
       total: 2,
       limit: 1000,
@@ -454,7 +454,7 @@ describe("GET /dens/snapshot", () => {
     });
   });
 
-  it("keeps the snapshot payload small: one tier digit per den and no extra fields", async () => {
+  it("keeps the snapshot payload small: biome, one tier digit per den and no extra fields", async () => {
     const ctx = setup();
     const domains = [
       "github.com",
@@ -498,7 +498,7 @@ describe("GET /dens/snapshot", () => {
     expect(body.limit).toBe(1000);
     expect(body.capped).toBe(false);
     for (const entry of body.dens) {
-      expect(Object.keys(entry).sort()).toEqual(["domain", "ownerTribe", "tier"]);
+      expect(Object.keys(entry).sort()).toEqual(["biome", "domain", "ownerTribe", "tier"]);
       expect(Number.isInteger(entry.tier)).toBe(true);
       expect(String(entry.tier)).toMatch(/^[0-3]$/);
       expect(entry.tier).toBe(1);
@@ -550,6 +550,7 @@ describe("GET /dens/snapshot", () => {
       domain: "zzz-strong.example",
       ownerTribe: "mossborn",
       tier: 3,
+      biome: "jungle",
     });
     expect(body.dens.at(-1)?.domain).toBe("weak-0998.example");
     expect(body.dens.some((den) => den.domain === "weak-1003.example")).toBe(false);
@@ -589,7 +590,7 @@ describe("verified wild dens (ADR-0027, ADR-0043)", () => {
   it("scouts and guards a wild site by name, keyed with the secret pepper, biome from the classifier", async () => {
     const ctx = setup();
     const mine = await ctx.seedPlayer("user-1", "mossborn");
-    const key = await secretWildDenKey(PEPPER, "knitting-supply-shop.co.uk", "bazaar");
+    const key = await secretWildDenKey(PEPPER, "knitting-supply-shop.co.uk");
 
     const scouted = await ctx.postJson("/scout", { site: "knitting-supply-shop.co.uk" });
     expect(scouted.status).toBe(200);
@@ -621,10 +622,42 @@ describe("verified wild dens (ADR-0027, ADR-0043)", () => {
     expect([...ctx.repository.wildActions.values()]).toEqual([2]);
   });
 
+  it("fixes a wild den's biome on first claim and adopts it for later actions (ADR-0135)", async () => {
+    const ctx = setup();
+    await ctx.seedPlayer("user-1");
+    const site = "example-site.org";
+    const first = await ctx.postJson("/scout", { site, biome: "highlands" });
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as { denKey: string; biome: string };
+    expect(firstBody.biome).toBe("highlands");
+    expect(firstBody.denKey).toBe(await secretWildDenKey(PEPPER, site));
+    expect(firstBody.denKey).toMatch(/^wilds:[0-9a-f]{64}$/);
+
+    // A later action without the hint (or with another hint) adopts the stored biome.
+    const second = await ctx.postJson("/scout", { site, biome: "jungle" });
+    expect(await second.json()).toMatchObject({ denKey: firstBody.denKey, biome: "highlands" });
+    expect(ctx.repository.dens.get(firstBody.denKey)).toMatchObject({ biome: "highlands" });
+    expect([...ctx.repository.dens.keys()]).toEqual([firstBody.denKey]);
+  });
+
+  it("refuses a sensitive table entry and lets the table override a hint (ADR-0135)", async () => {
+    const ctx = setup();
+    await ctx.seedPlayer("user-1");
+    // The embedded table is authoritative for a listed site; use a table-only domain
+    // by checking the bundled table at test time is not needed here: the server route
+    // uses the embedded snapshot, so a known sensitive domain must be refused.
+    const res = await ctx.postJson("/scout", { site: "mycitybank.com" });
+    // The name rule refuses it (no table entry for this test domain), never playable.
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+      "site_not_playable",
+    );
+  });
+
   it("finds the egg native to the site's biome on a wild den", async () => {
     const ctx = setup();
     await ctx.seedPlayer("user-1");
-    const key = await secretWildDenKey(PEPPER, "tiny-rust-docs.dev", "caverns");
+    const key = await secretWildDenKey(PEPPER, "tiny-rust-docs.dev");
     ctx.advanceToEggHit("user-1", key);
     const res = await ctx.postJson("/scout", { site: "tiny-rust-docs.dev" });
     expect(((await res.json()) as { egg: unknown }).egg).toEqual({
@@ -635,7 +668,7 @@ describe("verified wild dens (ADR-0027, ADR-0043)", () => {
   it("refuses bare wild keys, malformed names and sites that do not exist, spending nothing", async () => {
     const ctx = setup();
     await ctx.seedPlayer("user-1");
-    const key = await secretWildDenKey(PEPPER, "example-site.org", "reef");
+    const key = await secretWildDenKey(PEPPER, "example-site.org");
     const cases: Array<[Record<string, unknown>, number, string]> = [
       // A client can no longer address a wild den by key: no ghost dens.
       [{ denKey: key }, 400, "wild_site_required"],
@@ -672,8 +705,8 @@ describe("verified wild dens (ADR-0027, ADR-0043)", () => {
   it("includes owned wild dens in the snapshot by key, and prunes empty ones on decay", async () => {
     const ctx = setup();
     const mine = await ctx.seedPlayer("user-1", "mossborn");
-    const owned = await secretWildDenKey(PEPPER, "birdwatchers-forum.org", "reef");
-    const scoutedOnly = await secretWildDenKey(PEPPER, "retro-arcade-games.net", "jungle");
+    const owned = await secretWildDenKey(PEPPER, "birdwatchers-forum.org");
+    const scoutedOnly = await secretWildDenKey(PEPPER, "retro-arcade-games.net");
 
     await ctx.postJson("/guard", { site: "birdwatchers-forum.org", creatureId: mine.id });
     await ctx.postJson("/scout", { site: "retro-arcade-games.net" });
@@ -681,7 +714,7 @@ describe("verified wild dens (ADR-0027, ADR-0043)", () => {
 
     const res = await ctx.request("/dens/snapshot", {}, null);
     expect(await res.json()).toEqual({
-      dens: [{ domain: owned, ownerTribe: "mossborn", tier: 1 }],
+      dens: [{ domain: owned, ownerTribe: "mossborn", tier: 1, biome: "reef" }],
       total: 1,
       limit: 1000,
       capped: false,

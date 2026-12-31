@@ -297,6 +297,8 @@ export interface GuardResult {
 export interface ChallengeResult {
   battleId: string;
   denKey: string;
+  /** The den's fixed biome (ADR-0135); absent from older servers/replays. */
+  biome?: BiomeId | null;
   winner: BattleSide;
   flipped: boolean;
   attackerTribe: TribeId;
@@ -315,8 +317,8 @@ export interface ChallengeResult {
 }
 
 export interface DenSnapshotResponse {
-  /** `tier` (0-3) is absent from older servers (ADR-0104). */
-  dens: Array<{ domain: string; ownerTribe: TribeId; tier?: DenTier }>;
+  /** `tier` (0-3) is absent from older servers (ADR-0104); `biome` since ADR-0135. */
+  dens: Array<{ domain: string; ownerTribe: TribeId; tier?: DenTier; biome?: BiomeId }>;
   /** Explicit cap metadata (ADR-0121); absent from older servers. */
   total?: number;
   limit?: number;
@@ -373,7 +375,7 @@ export interface CleanseResult {
 }
 
 /** `POST /cleanse` target: a cell with the site the player is on (ADR-0043), or a heart id. */
-export type CleanseTarget = { cell: number; site: string } | { heart: number };
+export type CleanseTarget = { cell: number; site: string; biome?: BiomeId } | { heart: number };
 
 /** `GET /blight`: this week's hearts with live HP and the player's part. */
 export interface BlightStatusResponse {
@@ -398,6 +400,8 @@ export interface CatchResult {
   outcome: "caught" | "escaped";
   /** The den key the server derived from the verified site (ADR-0043). */
   denKey?: string;
+  /** The den's fixed biome (ADR-0135); absent from older servers. */
+  biome?: BiomeId;
   speciesId: CreatureSpeciesId;
   rarity: CatchRarity;
   /** The spawn was the Blighted variant (lower catch odds; ADR-0037). */
@@ -507,20 +511,21 @@ export interface ApiClient {
    * only when the player acts, verified and turned into a den key by the server,
    * which neither logs nor stores it.
    */
-  scout(site: string): Promise<ScoutResult>;
-  guard(site: string, creatureId: string): Promise<GuardResult>;
+  scout(site: string, biome?: BiomeId): Promise<ScoutResult>;
+  guard(site: string, creatureId: string, biome?: BiomeId): Promise<GuardResult>;
   /** `requestId` makes a resubmit safe: the server replays the first result (ADR-0031). */
   challenge(
     site: string,
     creatureIds: string[],
     requestId: string,
     active?: string[],
+    biome?: BiomeId,
   ): Promise<ChallengeResult>;
   getDenSnapshot(): Promise<DenSnapshotResponse>;
   /** Latest stored battle for a den key (signed in, ADR-0105). */
   getDenBattle(denKey: string): Promise<DenBattleResult>;
-  /** Sends only the site and the slot the spawn was seen in (ADR-0030, ADR-0043). */
-  catchEncounter(site: string, slot: number): Promise<CatchResult>;
+  /** Sends only the site, the slot and an optional biome hint (ADR-0030, ADR-0043, ADR-0135). */
+  catchEncounter(site: string, slot: number, biome?: BiomeId): Promise<CatchResult>;
   getDex(): Promise<DexResponse>;
   /** Public; carries no URL, no token and nothing about the player. */
   getWorld(): Promise<WorldResponse>;
@@ -661,11 +666,21 @@ export function createApiClient(options: {
         method: "POST",
         body: { parentA, parentB, requestId },
       }),
-    scout: (site) => request<ScoutResult>("/scout", { method: "POST", body: { site } }),
-    guard: (site, creatureId) =>
-      request<GuardResult>("/guard", { method: "POST", body: { site, creatureId } }),
-    catchEncounter: (site, slot) =>
-      request<CatchResult>("/encounter/catch", { method: "POST", body: { site, slot } }),
+    scout: (site, biome) =>
+      request<ScoutResult>("/scout", {
+        method: "POST",
+        body: biome ? { site, biome } : { site },
+      }),
+    guard: (site, creatureId, biome) =>
+      request<GuardResult>("/guard", {
+        method: "POST",
+        body: biome ? { site, creatureId, biome } : { site, creatureId },
+      }),
+    catchEncounter: (site, slot, biome) =>
+      request<CatchResult>("/encounter/catch", {
+        method: "POST",
+        body: biome ? { site, slot, biome } : { site, slot },
+      }),
     getDex: () => request<DexResponse>("/me/dex"),
     tend: (creatureId) => request<TendResult>("/tend", { method: "POST", body: { creatureId } }),
     train: (creatureId, stat, points = 1) =>
@@ -727,10 +742,16 @@ export function createApiClient(options: {
       request<QuestClaimResult>("/quests/claim", { method: "POST", body: { period, slot } }),
     rerollQuest: (slot) =>
       request<QuestsResponse>("/quests/reroll", { method: "POST", body: { slot } }),
-    challenge: (site, creatureIds, requestId, active) =>
+    challenge: (site, creatureIds, requestId, active, biome) =>
       request<ChallengeResult>("/challenge", {
         method: "POST",
-        body: active ? { site, creatureIds, requestId, active } : { site, creatureIds, requestId },
+        body: {
+          site,
+          creatureIds,
+          requestId,
+          ...(active ? { active } : {}),
+          ...(biome ? { biome } : {}),
+        },
       }),
     getDenBattle: (denKey) =>
       request<DenBattleResult>(`/dens/battle?denKey=${encodeURIComponent(denKey)}`),

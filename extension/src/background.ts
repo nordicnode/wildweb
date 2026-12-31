@@ -1,9 +1,9 @@
-import { classifySite } from "@wildweb/shared";
 import { createApiClient } from "./api";
 import { readExtensionConfig } from "./config";
 import { loadDenSnapshot, siteBadge } from "./dens";
 import { createVisitRecorder } from "./fog";
 import { checkDenFlips, checkRecoveries, KO_RECOVERY_ALARM, type NotifyEvent } from "./notify";
+import { titleOnlySignals } from "./page-signals";
 import {
   enablePanelOnActionClick,
   panelLabel,
@@ -11,6 +11,12 @@ import {
   resolvePanelHost,
 } from "./platform";
 import { createChromeKeyValueStore } from "./session";
+import {
+  classifySiteOnDevice,
+  loadSortingAssets,
+  readFullPageSignals,
+  recordVisitVote,
+} from "./site-sorting";
 import { createDwellTracker, creditVisit, type TabSnapshot } from "./visits";
 
 const HEARTBEAT_ALARM = "wildweb-heartbeat";
@@ -78,13 +84,41 @@ const recordVisit = createVisitRecorder(snapshotStore);
 const sessionArea: chrome.storage.StorageArea | undefined = chrome.storage.session;
 const stayStore = sessionArea ? createChromeKeyValueStore(sessionArea) : null;
 
+async function tabForUrl(
+  url: string,
+): Promise<{ tabId: number; title: string | undefined } | null> {
+  try {
+    const tabs = await chrome.tabs.query({});
+    const tab = tabs.find((t) => t.active && t.url === url) ?? tabs.find((t) => t.url === url);
+    return tab && typeof tab.id === "number" ? { tabId: tab.id, title: tab.title } : null;
+  } catch {
+    return null;
+  }
+}
+
 const dwell = createDwellTracker({
   now: () => Date.now(),
   onCredit: async (url) => {
     await persistStay();
-    const site = classifySite(url);
+    const tab = await tabForUrl(url);
+    // Full page metadata only when the player opted in to Sharper sorting; it is
+    // scored on the device, voted on and discarded (ADR-0135).
+    const full = tab ? await readFullPageSignals(tab.tabId, snapshotStore) : null;
+    const signals = full ?? (tab?.title !== undefined ? titleOnlySignals(tab.title) : null);
+    let site = await classifySiteOnDevice(url, {
+      store: snapshotStore,
+      signals,
+      useVotes: false,
+    });
     if (!site) {
       return;
+    }
+    if (site.tier === "wilds" && signals) {
+      const { model } = await loadSortingAssets();
+      await recordVisitVote(snapshotStore, url, site.domain, signals, model, Date.now()).catch(
+        () => undefined,
+      );
+      site = (await classifySiteOnDevice(url, { store: snapshotStore, signals })) ?? site;
     }
     await creditVisit(snapshotStore, site, Date.now());
     await recordVisit(site);
@@ -162,8 +196,12 @@ chrome.windows.onFocusChanged.addListener((windowId) => {
 // Sets a tab's badge from its URL, classified on the device (ADR-0024). A wild
 // site's den key is looked up in the device's own cache (ADR-0043). Only the
 // public den snapshot is ever fetched; the URL itself never leaves the browser.
-async function updateTabBadge(tabId: number, url: string | undefined): Promise<void> {
-  const site = url ? classifySite(url) : null;
+async function updateTabBadge(
+  tabId: number,
+  url: string | undefined,
+  title?: string | undefined,
+): Promise<void> {
+  const site = url ? await classifySiteOnDevice(url, { store: snapshotStore, title }) : null;
   const snapshot =
     site && config.apiUrl
       ? await loadDenSnapshot({
@@ -193,7 +231,7 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
         return;
       }
       await observeTab(tab);
-      await updateTabBadge(tabId, tab.url);
+      await updateTabBadge(tabId, tab.url, tab.title);
     })
     .catch(() => undefined);
 });
@@ -210,10 +248,14 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   ) {
     void observeTab(tab).catch(() => undefined);
   }
-  if (changeInfo.url === undefined && changeInfo.status !== "complete") {
+  if (
+    changeInfo.url === undefined &&
+    changeInfo.status !== "complete" &&
+    changeInfo.title === undefined
+  ) {
     return;
   }
-  void updateTabBadge(tabId, tab.url).catch(() => undefined);
+  void updateTabBadge(tabId, tab.url, tab.title).catch(() => undefined);
 });
 
 function ensureDenSnapshotAlarm(): Promise<void> {

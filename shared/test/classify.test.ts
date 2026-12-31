@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   BIOMES,
+  biomeForDenKey,
   classifySite,
   DOMAIN_BIOMES,
+  decodeSiteTable,
+  denPosition,
+  encodeSiteTable,
   isSensitiveDomain,
   registrableDomain,
+  type SiteCategory,
+  siteTableHash,
 } from "../src/index";
 
 describe("registrableDomain", () => {
@@ -81,5 +87,99 @@ describe("classifySite", () => {
     ]) {
       expect(classifySite(input), input).toBeNull();
     }
+  });
+});
+
+function tableFor(entries: Array<[string, SiteCategory]>) {
+  return decodeSiteTable(
+    encodeSiteTable(
+      entries.map(([domain, category]) => ({
+        hash: siteTableHash(domain),
+        value:
+          category === "sensitive"
+            ? 7
+            : (["swamp", "bazaar", "caverns", "reef", "jungle", "highlands"].indexOf(category) +
+                1) |
+              8,
+      })),
+      { buildDate: 20261231, sources: 1 },
+    ),
+  );
+}
+
+describe("classifySite v2 lookup order (ADR-0135)", () => {
+  it("uses the category table before name rules, including sensitive entries", () => {
+    const table = tableFor([
+      ["bank-themed-shop.com", "sensitive"],
+      ["quiet-heron-birding-forum.org", "caverns"],
+      ["knitting-supply-shop.co.uk", "reef"],
+    ]);
+    expect(classifySite("https://www.bank-themed-shop.com/x", DOMAIN_BIOMES, { table })).toBeNull();
+    expect(classifySite("quiet-heron-birding-forum.org", DOMAIN_BIOMES, { table })).toEqual({
+      domain: "quiet-heron-birding-forum.org",
+      biome: "caverns",
+      tier: "wilds",
+    });
+    expect(classifySite("knitting-supply-shop.co.uk", DOMAIN_BIOMES, { table })?.biome).toBe(
+      "reef",
+    );
+  });
+
+  it("keeps curated sites above the table and stable biome above both", () => {
+    const table = tableFor([["github.com", "swamp"]]);
+    expect(classifySite("gist.github.com", DOMAIN_BIOMES, { table })?.tier).toBe("curated");
+    expect(classifySite("github.com", DOMAIN_BIOMES, { table, stableBiome: "reef" })?.tier).toBe(
+      "curated",
+    );
+    expect(
+      classifySite("bank-themed-shop.com", DOMAIN_BIOMES, {
+        table: tableFor([["bank-themed-shop.com", "sensitive"]]),
+        stableBiome: "jungle",
+      }),
+    ).toEqual({ domain: "bank-themed-shop.com", biome: "jungle", tier: "wilds" });
+  });
+
+  it("uses page signals when the table has no entry, and abstains back to name rules", () => {
+    const page = { title: "Documentation", schemaTypes: ["APIReference"] };
+    expect(
+      classifySite("quiet-heron-birding-forum.org", DOMAIN_BIOMES, { pageSignals: page })?.biome,
+    ).toBe("caverns");
+    // An empty page abstains, so the name rule still picks reef.
+    expect(
+      classifySite("quiet-heron-birding-forum.org", DOMAIN_BIOMES, {
+        pageSignals: { title: "" },
+      })?.biome,
+    ).toBe("reef");
+    // A sensitive page verdict is never playable.
+    expect(
+      classifySite("quiet-heron-birding-forum.org", DOMAIN_BIOMES, {
+        pageSignals: { title: "", schemaTypes: ["BankOrCreditUnion"] },
+      }),
+    ).toBeNull();
+  });
+
+  it("honours an explicit page verdict (locked vote) and stable biome above it", () => {
+    expect(
+      classifySite("quiet-heron-birding-forum.org", DOMAIN_BIOMES, { pageBiome: "highlands" })
+        ?.biome,
+    ).toBe("highlands");
+    expect(
+      classifySite("quiet-heron-birding-forum.org", DOMAIN_BIOMES, { pageBiome: "sensitive" }),
+    ).toBeNull();
+    expect(
+      classifySite("quiet-heron-birding-forum.org", DOMAIN_BIOMES, {
+        pageBiome: "highlands",
+        stableBiome: "jungle",
+      })?.biome,
+    ).toBe("jungle");
+  });
+
+  it("places stable wild den keys with an explicit biome", () => {
+    const key = `wilds:${"ab".repeat(32)}`;
+    expect(biomeForDenKey(key, "reef")).toBe("reef");
+    expect(biomeForDenKey(key)).toBeNull();
+    const point = denPosition(key, "reef");
+    expect(point).not.toBeNull();
+    expect(denPosition(key)).toBeNull();
   });
 });

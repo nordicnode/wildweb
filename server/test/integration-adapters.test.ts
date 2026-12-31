@@ -161,7 +161,7 @@ describe("Supabase repository", () => {
           total: 1,
           limit: 1000,
           capped: false,
-          dens: [{ domain: "youtube.com", owner_tribe: "mossborn", tier: 2 }],
+          dens: [{ domain: "youtube.com", owner_tribe: "mossborn", tier: 2, biome: "jungle" }],
         };
       } else if (String(url).endsWith("/rpc/decay_dens")) {
         payload = { expired_guards: 1, dens_updated: 3, dens_cleared: 1, dens_pruned: 2 };
@@ -211,7 +211,7 @@ describe("Supabase repository", () => {
     expect(guarded.outcome).toBe("guarded");
 
     expect(await repo.listDenSnapshot(now)).toEqual({
-      dens: [{ domain: "youtube.com", ownerTribe: "mossborn", tier: 2 }],
+      dens: [{ domain: "youtube.com", ownerTribe: "mossborn", tier: 2, biome: "jungle" }],
       total: 1,
       limit: 1000,
       capped: false,
@@ -229,6 +229,26 @@ describe("Supabase repository", () => {
       "decay_dens",
     ]);
     expect(requests[0]?.body).toMatchObject({ p_egg_species_id: "canopy-howler", p_cost: 1 });
+  });
+
+  it("reads a den's stored biome through den_biome (ADR-0135)", async () => {
+    const key = `wilds:${"ab".repeat(32)}`;
+    const requests: Array<{ url: string; body: Record<string, unknown> }> = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const body = (init?.body ? JSON.parse(String(init.body)) : {}) as Record<string, unknown>;
+      requests.push({ url: String(url), body });
+      const payload =
+        String(url).endsWith("/rpc/den_biome") && body.p_domain === key ? "reef" : null;
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    expect(await repo.denBiome(key)).toBe("reef");
+    expect(await repo.denBiome("missing.example")).toBeNull();
+    expect(requests.map((r) => r.url.split("/rpc/")[1])).toEqual(["den_biome", "den_biome"]);
+    expect(requests[0]?.body).toEqual({ p_domain: key });
   });
 
   it("maps a guard_den enemy_den refusal with the holding tribe (ADR-0036)", async () => {

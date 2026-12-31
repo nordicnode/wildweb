@@ -14,7 +14,7 @@ interface CapResult {
   total: number;
   limit: number;
   capped: boolean;
-  dens: Array<{ domain: string; owner_tribe: string; tier: number }>;
+  dens: Array<{ domain: string; owner_tribe: string; tier: number; biome: string }>;
 }
 
 describe("0030 den snapshot cap", () => {
@@ -75,6 +75,7 @@ describe("0030 den snapshot cap", () => {
       domain: "zzz-strong.example",
       owner_tribe: "mossborn",
       tier: 3,
+      biome: "jungle",
     });
     expect(full.dens.at(-1)?.domain).toBe("weak-0998.example");
     expect(full.dens.some((den) => den.domain === "weak-0999.example")).toBe(false);
@@ -121,8 +122,8 @@ describe("0030 den snapshot cap", () => {
       limit: 1000,
       capped: false,
       dens: [
-        { domain: "github.com", owner_tribe: "mossborn", tier: 1 },
-        { domain: "youtube.com", owner_tribe: "mossborn", tier: 1 },
+        { domain: "github.com", owner_tribe: "mossborn", tier: 1, biome: "jungle" },
+        { domain: "youtube.com", owner_tribe: "mossborn", tier: 1, biome: "jungle" },
       ],
     });
     const old = await db.query<{ domain: string }>(

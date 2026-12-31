@@ -20,6 +20,7 @@ export * from "./creature-types";
 export * from "./creature-variants";
 export * from "./den";
 export * from "./den-key";
+export * from "./den-position";
 export * from "./domains";
 export * from "./encounter";
 export * from "./energy";

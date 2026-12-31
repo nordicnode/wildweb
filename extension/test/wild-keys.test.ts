@@ -1,6 +1,7 @@
 import type { SiteInfo } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import {
+  cachedDenInfo,
   cachedDenKey,
   clearWildKeys,
   rememberDenKey,
@@ -12,6 +13,7 @@ import { MemoryKeyValueStore } from "./fakes";
 const WILD: SiteInfo = { domain: "tiny-blog.example", biome: "reef", tier: "wilds" };
 const CURATED: SiteInfo = { domain: "github.com", biome: "caverns", tier: "curated" };
 const KEY = `wilds:reef:${"ab".repeat(32)}`;
+const STABLE = `wilds:${"cd".repeat(32)}`;
 
 describe("wild den key cache (on-device only, ADR-0043)", () => {
   it("knows curated keys, and wild keys only after the server returned one", async () => {
@@ -62,6 +64,36 @@ describe("wild den key cache (on-device only, ADR-0043)", () => {
     expect(Object.keys(stored.entries)).toHaveLength(WILD_KEYS_MAX);
     expect(stored.entries["site-0.example"]).toBeUndefined();
     expect(stored.entries[`site-${WILD_KEYS_MAX + 4}.example`]).toBeDefined();
+  });
+
+  it("caches stable wild keys with their fixed biome and adopts it (ADR-0135)", async () => {
+    const store = new MemoryKeyValueStore();
+    expect(await rememberDenKey(store, WILD, STABLE, 1000, "highlands")).toBe(true);
+    expect(await cachedDenInfo(store, WILD.domain)).toEqual({ key: STABLE, biome: "highlands" });
+    expect(await cachedDenKey(store, WILD)).toBe(STABLE);
+    // Even if the classifier currently says another biome, the cached stable key is kept.
+    expect(await cachedDenKey(store, { ...WILD, biome: "jungle" })).toBe(STABLE);
+    expect(store.data.get(WILD_KEYS_KEY)).toEqual({
+      v: 1,
+      entries: { [WILD.domain]: [STABLE, 1000, "highlands"] },
+    });
+    // A stable key without a biome falls back to the site's classification.
+    await store.remove(WILD_KEYS_KEY);
+    expect(await rememberDenKey(store, WILD, STABLE, 1000)).toBe(true);
+    expect(await cachedDenInfo(store, WILD.domain)).toEqual({ key: STABLE, biome: "reef" });
+  });
+
+  it("ignores a stable cache entry with no biome and malformed entries", async () => {
+    const store = new MemoryKeyValueStore();
+    await store.set(WILD_KEYS_KEY, {
+      v: 1,
+      entries: {
+        [WILD.domain]: [STABLE, 1],
+        "other.example": [KEY, 1, "desert"],
+      },
+    });
+    expect(await cachedDenKey(store, WILD)).toBeNull();
+    expect(await cachedDenInfo(store, "other.example")).toBeNull();
   });
 
   it("is cleared on sign-out", async () => {

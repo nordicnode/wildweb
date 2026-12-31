@@ -1,13 +1,25 @@
-import { BIOMES } from "./constants";
+import { BIOMES, isBiomeId } from "./constants";
 import { DOMAIN_BIOMES, type DomainBiomeMap, findListedDomain, normalizeHostname } from "./domains";
+import {
+  classifyPage,
+  PAGE_CLASSIFY_ENABLED,
+  type PageClass,
+  type PageNbModel,
+  type PageSignals,
+} from "./page-classify";
 import { publicSuffix, registrableDomainOf } from "./public-suffix";
 import { createRng } from "./rng";
+import { lookupSite, type SiteTable } from "./site-table";
 import type { BiomeId } from "./types";
 
-// On-device classifier for any website (ADR-0023, ADR-0024). Runs locally from the
-// hostname only: no page content, no network. Curated sites keep their hand-tuned
-// biome; every other site lands in the "wilds" tier with a biome from keyword
-// rules, or a stable hash when nothing matches. Sensitive sites are never playable.
+// On-device classifier for any website (ADR-0023, ADR-0024, ADR-0135). Runs locally
+// with no network. Lookup order (docs/design/site-sorting.md):
+//   1. curated hand list;
+//   2. a biome already fixed for this den (stable dens);
+//   3. the weekly category table (a biome or sensitive);
+//   4. on-device page signals (title, meta, schema.org, markers + Naive Bayes);
+//   5. today's name rules, then a stable hash.
+// Sensitive sites are never playable.
 
 export type SiteTier = "curated" | "wilds";
 
@@ -282,6 +294,19 @@ function hashedBiome(domain: string): BiomeId {
   return BIOME_IDS[rng.nextInt(0, BIOME_IDS.length)] as BiomeId;
 }
 
+export interface ClassifySiteOptions {
+  /** Category table to consult (step 3); null/undefined skips it. */
+  table?: SiteTable | null;
+  /** Biome already fixed for this den (step 2); wins over table, page and name rules. */
+  stableBiome?: BiomeId | null;
+  /** On-device page signals (step 4), e.g. title-only or full read. */
+  pageSignals?: PageSignals | null;
+  /** Parsed page Naive Bayes model for the page signals; null runs rules only. */
+  pageModel?: PageNbModel | null;
+  /** Explicit page verdict (for example a locked vote); overrides pageSignals. */
+  pageBiome?: PageClass | null;
+}
+
 /**
  * Classifies any URL or hostname, locally. Returns null for non-web URLs, IPs,
  * localhost and sensitive sites; otherwise the den domain, biome and tier.
@@ -289,8 +314,9 @@ function hashedBiome(domain: string): BiomeId {
 export function classifySite(
   urlOrHostname: string,
   curated: DomainBiomeMap = DOMAIN_BIOMES,
+  options: ClassifySiteOptions = {},
 ): SiteInfo | null {
-  // Curated sites were hand-checked (M2-1), so they win over the keyword filters below.
+  // 1. Curated sites were hand-checked (M2-1), so they win over every other source.
   const listed = findListedDomain(urlOrHostname, curated);
   if (listed) {
     return { domain: listed.domain, biome: listed.biome, tier: "curated" };
@@ -303,7 +329,35 @@ export function classifySite(
   if (domain === null) {
     return null;
   }
-  // Check the full hostname, so login.example.com or bank.example.co.uk stay out too.
+  // 2. A den's biome is fixed when it is first claimed (ADR-0135).
+  if (isBiomeId(options.stableBiome)) {
+    return { domain, biome: options.stableBiome, tier: "wilds" };
+  }
+  // 3. Weekly category table.
+  if (options.table) {
+    const entry = lookupSite(domain, options.table);
+    if (entry.biome === "sensitive") {
+      return null;
+    }
+    if (entry.biome) {
+      return { domain, biome: entry.biome, tier: "wilds" };
+    }
+  }
+  // 4. Page signals, or an explicit verdict such as a locked on-device vote.
+  const pageBiome: PageClass | null =
+    options.pageBiome !== undefined
+      ? options.pageBiome
+      : PAGE_CLASSIFY_ENABLED && options.pageSignals
+        ? classifyPage(options.pageSignals, options.pageModel ?? null).biome
+        : null;
+  if (pageBiome === "sensitive") {
+    return null;
+  }
+  if (pageBiome) {
+    return { domain, biome: pageBiome, tier: "wilds" };
+  }
+  // 5. Today's name rules, then a stable hash. Check the full hostname, so
+  // login.example.com or bank.example.co.uk stay out too.
   if (isSensitiveDomain(hostname)) {
     return null;
   }

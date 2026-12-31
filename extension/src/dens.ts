@@ -1,4 +1,12 @@
-import { type DenTier, isDenTier, type SiteInfo, TRIBES, type TribeId } from "@wildweb/shared";
+import {
+  type BiomeId,
+  type DenTier,
+  isBiomeId,
+  isDenTier,
+  type SiteInfo,
+  TRIBES,
+  type TribeId,
+} from "@wildweb/shared";
 import type { KeyValueStore } from "./session";
 import { cachedDenKey } from "./wild-keys";
 
@@ -17,6 +25,8 @@ export interface DenSnapshotEntry {
   ownerTribe: TribeId;
   /** Strength tier 0-3 (ADR-0104); absent from older servers. */
   tier?: DenTier;
+  /** Fixed biome (ADR-0135); absent from older servers. */
+  biome?: BiomeId;
 }
 
 export interface StoredDenSnapshot {
@@ -24,6 +34,8 @@ export interface StoredDenSnapshot {
   owners: Record<string, TribeId>;
   /** Strength tier per den key (ADR-0104); absent in snapshots cached before it. */
   tiers?: Record<string, DenTier>;
+  /** Fixed biome per den key (ADR-0135); absent in snapshots cached before it. */
+  biomes?: Record<string, BiomeId>;
 }
 
 export interface Badge {
@@ -42,6 +54,7 @@ export function toStoredSnapshot(
 ): StoredDenSnapshot {
   const owners: Record<string, TribeId> = {};
   const tiers: Record<string, DenTier> = {};
+  const biomes: Record<string, BiomeId> = {};
   for (const den of dens) {
     if (
       typeof den?.domain === "string" &&
@@ -52,9 +65,12 @@ export function toStoredSnapshot(
       if (isDenTier(den.tier)) {
         tiers[den.domain] = den.tier;
       }
+      if (isBiomeId(den.biome)) {
+        biomes[den.domain] = den.biome;
+      }
     }
   }
-  return { fetchedAt, owners, tiers };
+  return { fetchedAt, owners, tiers, biomes };
 }
 
 export function isSnapshotFresh(snapshot: StoredDenSnapshot | null, now: number): boolean {
@@ -76,7 +92,9 @@ function isStoredSnapshot(value: unknown): value is StoredDenSnapshot {
     candidate.owners !== null &&
     // Snapshots cached before ADR-0104 have no tiers and still read.
     (candidate.tiers === undefined ||
-      (typeof candidate.tiers === "object" && candidate.tiers !== null))
+      (typeof candidate.tiers === "object" && candidate.tiers !== null)) &&
+    (candidate.biomes === undefined ||
+      (typeof candidate.biomes === "object" && candidate.biomes !== null))
   );
 }
 

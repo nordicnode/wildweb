@@ -36,6 +36,8 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
     expect(manifest.manifest_version).toBe(3);
     expect([...(manifest.permissions ?? [])].sort()).toEqual([...ALLOWED_PERMISSIONS].sort());
     expect(manifest.host_permissions ?? []).toEqual([]);
+    expect(manifest.optional_permissions).toEqual(["scripting"]);
+    expect(manifest.optional_host_permissions).toEqual(["<all_urls>"]);
     expect(manifest.content_scripts ?? []).toEqual([]);
     expect(manifest.side_panel?.default_path).toBe("sidepanel.html");
     const background = manifest.background as { service_worker?: string } | undefined;
@@ -147,6 +149,14 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
     await expect(page.locator("[data-disclaimer]")).toContainText("not affiliated");
     await expect(page.locator("[data-traffic-credits]")).toContainText("Tranco");
     await expect(page.locator("[data-traffic-credits]")).toContainText("Wikimedia");
+    await expect(page.locator("[data-page-metadata]")).toHaveText(
+      "Page metadata is read on the device and discarded.",
+    );
+    await expect(page.locator("[data-site-credits]")).toContainText("Cloudflare Radar");
+    await expect(page.locator("[data-site-credits]")).toContainText("UT1 blacklists");
+    await expect(page.locator("[data-site-credits]")).toContainText("Wikidata");
+    await expect(page.locator("[data-site-credits]")).toContainText("CC BY-SA 4.0");
+    await expect(page.locator("[data-setting='sharperSorting']")).toBeVisible();
     await expect(page.locator("[data-version]")).toContainText(manifest.version);
     await page.locator("[data-setting='reduceMotion'] input").check();
     await expect
@@ -155,7 +165,7 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
           async () => (await chrome.storage.local.get("wildweb.settings"))["wildweb.settings"],
         ),
       )
-      .toEqual({ notifications: true, reduceMotion: true });
+      .toEqual({ notifications: true, reduceMotion: true, sharperSorting: false });
     await expect(page.locator("html")).toHaveClass(/reduce-motion/);
     await page.locator("[data-action='settings']").click();
     await expect(page.locator("[data-state='signed-out']")).toBeVisible();

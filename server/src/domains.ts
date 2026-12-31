@@ -1,12 +1,13 @@
 import { type BiomeId, DOMAIN_BIOMES, lookupBiome, parseWildDenKey } from "@wildweb/shared";
 
-// Dens are keyed by den key (ADR-0027). A curated site (data/domains.json, M2-1,
-// ADR-0018) is keyed by its plain registrable domain; the client sends the domain it
-// resolved locally, so the server accepts exact listed keys only. Every other site is
-// keyed by `wilds:<biome>:<hmac hex>`, computed by the Worker with a secret pepper
-// from a verified domain (ADR-0043, wild-sites.ts). Routes take their den through
-// `resolveDenTarget`, which refuses a bare wild key from a client; `resolveDenKey`
-// below only parses the key format.
+// Dens are keyed by den key (ADR-0027, ADR-0135). A curated site (data/domains.json,
+// M2-1, ADR-0018) is keyed by its plain registrable domain; the client sends the
+// domain it resolved locally, so the server accepts exact listed keys only. Every
+// other site is keyed by `wilds:<hmac hex>` (stable den key, ADR-0135), computed by
+// the Worker with a secret pepper from a verified domain (ADR-0043, wild-sites.ts);
+// old `wilds:<biome>:<hmac hex>` keys still parse during the rollout. Routes take
+// their den through `resolveDenTarget`, which refuses a bare wild key from a client;
+// `resolveDenKey` below only parses the key format.
 
 export function normalizeDomain(domain: string): string {
   return domain.trim().toLowerCase().replace(/\.$/, "");
@@ -23,7 +24,8 @@ export function biomeForDomain(domain: string): BiomeId | null {
 export interface ResolvedDen {
   /** The key the den is stored and snapshotted under. */
   key: string;
-  biome: BiomeId;
+  /** Null only for a stable wild key, whose biome lives on the den row (ADR-0135). */
+  biome: BiomeId | null;
   tier: "curated" | "wilds";
 }
 

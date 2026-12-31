@@ -544,7 +544,7 @@ describe("POST /encounter/catch", () => {
     expect(["caught", "escaped"]).toContain(body.outcome);
     expect(body.speciesId).toBe(spawn?.speciesId);
     // The response carries the secret-peppered den key for the device to cache.
-    expect(body.denKey).toBe(await secretWildDenKey(PEPPER, site, "jungle"));
+    expect(body.denKey).toBe(await secretWildDenKey(PEPPER, site));
     const stored = ctx.repository.encounterAttempts[0]?.denKey ?? "";
     expect(stored).toMatch(/^wilds:jungle:[0-9a-f]{4}$/);
     expect(stored).not.toContain("retro");

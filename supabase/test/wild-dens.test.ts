@@ -56,9 +56,9 @@ describe("wild dens (0005)", () => {
     expect(snapshot.rows).toEqual([{ domain: WILD_REEF, owner_tribe: "mossborn", tier: 0 }]);
   });
 
-  it("rejects malformed keys and a biome that disagrees with the key", async () => {
+  it("accepts stable keys, rejects malformed keys and a legacy biome mismatch (ADR-0135)", async () => {
     for (const bad of [
-      `wilds:${HASH}`,
+      `wilds:${HASH.slice(1)}`,
       `wilds:desert:${HASH}`,
       `wilds:reef:${HASH.toUpperCase()}`,
       `wilds:reef:${HASH.slice(2)}`,
@@ -76,6 +76,9 @@ describe("wild dens (0005)", () => {
       db.query("insert into public.dens (domain, biome) values ($1, 'swamp')", [WILD_REEF]),
     ).rejects.toThrow(/dens_wild_biome_matches_key|check constraint/i);
     await db.query("insert into public.dens (domain, biome) values ($1, 'reef')", [WILD_REEF]);
+    await db.query("insert into public.dens (domain, biome) values ($1, 'reef')", [
+      `wilds:${HASH}`,
+    ]);
     await db.query("insert into public.dens (domain, biome) values ('xn--bcher-kva.de', 'bazaar')");
   });
 

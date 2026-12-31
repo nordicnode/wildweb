@@ -12,6 +12,7 @@ import {
   curatedBiome,
   DOMAIN_BIOMES,
   denKeyPosition,
+  denPosition,
   LANDMARKS,
   type SiteInfo,
 } from "@wildweb/shared";
@@ -124,13 +125,14 @@ export async function resolveTypedSite(
   query: string,
   explored: (x: number, y: number) => boolean,
   keyFor: (site: SiteInfo) => Promise<string>,
+  classify: (query: string) => Promise<SiteInfo | null> = async (q) => classifySite(q),
 ): Promise<SearchResult | null> {
   const q = norm(query);
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(q)) return null;
-  const site = classifySite(q);
+  const site = await classify(q);
   if (!site || site.tier === "curated") return null;
   const key = await keyFor(site);
-  const p = denKeyPosition(key);
+  const p = denPosition(key, site.biome);
   if (!p) return null;
   if (!explored(p.x, p.y))
     return {

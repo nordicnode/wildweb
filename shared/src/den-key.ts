@@ -2,15 +2,18 @@ import type { SiteInfo } from "./classify";
 import { BIOMES } from "./constants";
 import type { BiomeId } from "./types";
 
-// Two kinds of key name a site (ADR-0027, revised by ADR-0043):
+// Two kinds of key name a site (ADR-0027, revised by ADR-0043 and ADR-0135):
 //
 // - The DEN key: how the server stores a den. Curated sites (data/domains.json) use
 //   their plain registrable domain, e.g. "github.com". Every other ("wilds") site is
-//   `wilds:<biome>:<hex>`, where hex = HMAC-SHA256(WILDS_SECRET_PEPPER, domain) and
-//   the secret pepper lives only in the Worker. Since ADR-0043 the device can NOT
-//   compute a wild den key: the Worker computes it when a player action sends the
-//   site's registrable domain (verified real by DNS), returns it, and the device
-//   caches domain -> key on the device only. The domain is never logged or stored.
+//   `wilds:<hex>` (stable den key, ADR-0135), where hex = HMAC-SHA256(
+//   WILDS_SECRET_PEPPER, domain) and the secret pepper lives only in the Worker.
+//   The den's biome is fixed when it is first claimed and stored on the den row, so
+//   the key no longer names a biome. During the rollout old `wilds:<biome>:<hex>`
+//   keys still parse. Since ADR-0043 the device can NOT compute a wild den key: the
+//   Worker computes it when a player action sends the site's registrable domain
+//   (verified real by DNS), returns it, and the device caches domain -> key on the
+//   device only. The domain is never logged or stored.
 //
 // - The SITE key: `wilds:<biome>:<sha256 hex of WILDS_PEPPER + domain>` with the
 //   PUBLIC pepper below. The device computes it locally and never sends it. It seeds
@@ -19,8 +22,9 @@ import type { BiomeId } from "./types";
 //   key is known. The Worker recomputes it from the verified domain to check a
 //   catch, then discards it. It is never stored on the server.
 //
-// Both share the strict `wilds:<biome>:<64 hex>` shape, so the map, the encounter
-// tier and the parser treat them alike.
+// A site key keeps the strict `wilds:<biome>:<64 hex>` shape; a stable den key is
+// `wilds:<64 hex>`. Both parse as wild keys, so the map, the encounter tier and the
+// parser treat them alike.
 
 /**
  * Public, versioned pepper for SITE keys. It is NOT a secret: it ships in the
@@ -32,10 +36,11 @@ export const WILDS_PEPPER = "wildweb:wilds-den-pepper:v1:";
 export const WILDS_KEY_PREFIX = "wilds:";
 
 const BIOME_IDS = Object.keys(BIOMES) as BiomeId[];
-const WILD_DEN_KEY_RE = new RegExp(`^wilds:(${BIOME_IDS.join("|")}):([0-9a-f]{64})$`);
+const WILD_DEN_KEY_RE = new RegExp(`^wilds:(?:(${BIOME_IDS.join("|")}):)?([0-9a-f]{64})$`);
 
 export interface WildDenKey {
-  biome: BiomeId;
+  /** Biome named by a legacy den key or a site key; null for a stable den key (ADR-0135). */
+  biome: BiomeId | null;
   /** Lowercase hex: a secret-peppered HMAC for den keys, a public-pepper SHA-256 for site keys. */
   hash: string;
 }
@@ -75,7 +80,7 @@ export function parseWildDenKey(key: unknown): WildDenKey | null {
   if (!match) {
     return null;
   }
-  return { biome: match[1] as BiomeId, hash: match[2] as string };
+  return { biome: (match[1] as BiomeId | undefined) ?? null, hash: match[2] as string };
 }
 
 export function isWildDenKey(key: unknown): key is string {

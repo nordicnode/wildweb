@@ -32,6 +32,7 @@ describe("den snapshot cache", () => {
         "reddit.com": "tidewalkers",
       },
       tiers: { "github.com": 2 },
+      biomes: {},
     });
   });
 
@@ -76,8 +77,35 @@ describe("den snapshot cache", () => {
       fetchedAt: now,
       owners: { "github.com": "tidewalkers" },
       tiers: { "github.com": 3 },
+      biomes: {},
     });
     expect(await store.get(DEN_SNAPSHOT_KEY)).toEqual(snap);
+  });
+
+  it("stores the fixed biome per den and reads older snapshots without it (ADR-0135)", async () => {
+    const store = new MemoryKeyValueStore();
+    const stable = `wilds:${"ab".repeat(32)}`;
+    const snap = await loadDenSnapshot({
+      store,
+      fetchSnapshot: async () => [
+        { domain: stable, ownerTribe: "mossborn", tier: 2, biome: "reef" },
+        { domain: "github.com", ownerTribe: "emberclaw", biome: "caverns" },
+        { domain: "bad.example", ownerTribe: "mossborn", biome: "desert" as never },
+      ],
+      now: () => 1000,
+    });
+    expect(snap?.biomes).toEqual({ [stable]: "reef", "github.com": "caverns" });
+    expect(snap?.owners["bad.example"]).toBe("mossborn");
+    await store.set(DEN_SNAPSHOT_KEY, { fetchedAt: 1000, owners: {}, tiers: {}, biomes: "junk" });
+    expect(
+      await loadDenSnapshot({
+        store,
+        fetchSnapshot: async () => {
+          throw new Error("offline");
+        },
+        now: () => 1000,
+      }),
+    ).toBeNull();
   });
 
   it("falls back to the cached snapshot when the refresh fails", async () => {

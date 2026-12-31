@@ -4,10 +4,10 @@ import {
   BIOMES,
   BLIGHT,
   battleFieldFromWorld,
-  classifySite,
   ENCOUNTER,
   encounterSlot,
   formatKoRemaining,
+  isBiomeId,
   phaseAt,
   resolveFormation,
   type SiteInfo,
@@ -57,6 +57,7 @@ import {
   type Replay,
   togglePick,
 } from "./battle-replay";
+import { BIOME_VOTES_KEY } from "./biome-votes";
 import { cleanseMessage, siteBlightView } from "./blight";
 import {
   BREED_PICK_SIZE,
@@ -135,6 +136,7 @@ import {
   presetOrdersForCreature,
   suggestedOrdersForCreature,
 } from "./orders";
+import { titleOnlySignals } from "./page-signals";
 import {
   allKnockedOut,
   awayNotice,
@@ -165,6 +167,13 @@ import { type QuestRow, questClaimNotice, questSectionModel } from "./quests";
 import { writeRoster } from "./roster";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
 import { DEFAULT_SETTINGS, loadSettings, type Settings, updateSettings } from "./settings";
+import {
+  classifySiteOnDevice,
+  hasSharperSortingPermission,
+  readFullPageSignals,
+  removeSharperSortingPermission,
+  requestSharperSortingPermission,
+} from "./site-sorting";
 import { sparAgainstGuards } from "./spar";
 import { renderStatPanel, statPanelModel } from "./stat-panel";
 import { obtainTurnstileToken } from "./turnstile";
@@ -195,24 +204,27 @@ const localStore = createChromeKeyValueStore(chrome.storage.local);
 interface ActiveTab {
   tabId: number | null;
   hostname: string | null;
+  url: string | null;
+  title: string | undefined;
 }
 
-// Reads only the active tab's hostname, which activeTab grants after the player
-// opens the panel. Nothing is sent anywhere until the player clicks an action.
+// Reads only the active tab's hostname, URL and title, which activeTab/tabs grant
+// after the player opens the panel. Nothing is sent anywhere until the player
+// clicks an action.
 export async function readActiveTab(): Promise<ActiveTab> {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const tabId = typeof tab?.id === "number" ? tab.id : null;
   if (!tab?.url) {
-    return { tabId, hostname: null };
+    return { tabId, hostname: null, url: null, title: tab?.title };
   }
   try {
     const url = new URL(tab.url);
     if (url.protocol !== "http:" && url.protocol !== "https:") {
-      return { tabId, hostname: null };
+      return { tabId, hostname: null, url: null, title: tab.title };
     }
-    return { tabId, hostname: url.hostname || null };
+    return { tabId, hostname: url.hostname || null, url: tab.url, title: tab.title };
   } catch {
-    return { tabId, hostname: null };
+    return { tabId, hostname: null, url: null, title: tab.title };
   }
 }
 
@@ -648,8 +660,8 @@ function catchSpawn(slot: number): void {
   state.catchAnim = "throw";
   void withBusy(async () => {
     try {
-      const result = await api.catchEncounter(site.domain, slot);
-      await learnDenKey(site, result.denKey);
+      const result = await api.catchEncounter(site.domain, slot, wildHint(site));
+      await learnDenKey(site, result.denKey, result.biome);
       state.attempts.set(key, result.outcome);
       applyEnergy(result.energy, result.energyUpdatedAt);
       state.dex = applyCatchToDex(state.dex, result);
@@ -857,21 +869,39 @@ function applyEnergy(energy: number, energyUpdatedAt: string): void {
   }
 }
 
+/** The biome hint a wild site sends on its first action (ADR-0135); curated sites send none. */
+function wildHint(site: SiteInfo): SiteInfo["biome"] | undefined {
+  return site.tier === "wilds" ? site.biome : undefined;
+}
+
 /**
- * Keeps the den key the server returned for this site (ADR-0043): cached on this
- * device only (wild sites), shown on the map, and used for the badge from now on.
+ * Keeps the den key the server returned for this site (ADR-0043, ADR-0135):
+ * cached on this device only with its fixed biome, shown on the map, and used
+ * for the badge from now on. Adopts the server's biome when it differs.
  */
-async function learnDenKey(site: SiteInfo, denKey: string | undefined): Promise<void> {
+async function learnDenKey(
+  site: SiteInfo,
+  denKey: string | undefined,
+  biome?: SiteInfo["biome"] | null,
+): Promise<void> {
   if (typeof denKey !== "string" || state.site !== site) {
     return;
   }
+  let current = site;
+  if (site.tier === "wilds" && isBiomeId(biome) && biome !== site.biome) {
+    current = { ...site, biome };
+    state.site = current;
+    state.siteKey = await siteKeyFor(current);
+  }
   const known = state.denKey;
   state.denKey = denKey;
-  if (site.tier === "wilds") {
-    await rememberDenKey(localStore, site, denKey, Date.now()).catch(() => false);
+  if (current.tier === "wilds") {
+    await rememberDenKey(localStore, current, denKey, Date.now(), biome ?? current.biome).catch(
+      () => false,
+    );
   }
-  if (known !== denKey) {
-    await recordDenVisit(localStore, denKey).catch(() => false);
+  if (known !== denKey || current !== site) {
+    await recordDenVisit(localStore, denKey, current.biome).catch(() => false);
     await updateBadge().catch(() => undefined);
   }
 }
@@ -882,8 +912,8 @@ function scoutSite(): void {
     return;
   }
   void withBusy(async () => {
-    const result = await api.scout(site.domain);
-    await learnDenKey(site, result.denKey ?? result.domain);
+    const result = await api.scout(site.domain, wildHint(site));
+    await learnDenKey(site, result.denKey ?? result.domain, result.biome);
     state.scout = result;
     state.spar = null;
     applyEnergy(result.energy, result.energyUpdatedAt);
@@ -900,9 +930,9 @@ function guardSite(creature: Creature): void {
     return;
   }
   void withBusy(async () => {
-    const result = await api.guard(site.domain, creature.id);
+    const result = await api.guard(site.domain, creature.id, wildHint(site));
     const denKey = result.denKey ?? result.domain;
-    await learnDenKey(site, denKey);
+    await learnDenKey(site, denKey, result.biome);
     applyEnergy(result.energy, result.energyUpdatedAt);
     state.notice = result.refreshed
       ? `${creatureDisplayName(creature)}'s post here is refreshed.`
@@ -983,7 +1013,7 @@ function startChallenge(): void {
   void withBusy(async () => {
     let result: ChallengeResult;
     try {
-      result = await api.challenge(site.domain, creatureIds, requestId, active);
+      result = await api.challenge(site.domain, creatureIds, requestId, active, wildHint(site));
     } catch (error) {
       // A definite refusal ends this attempt; a network error keeps the id so a
       // retry cannot fight twice.
@@ -993,7 +1023,7 @@ function startChallenge(): void {
       throw error;
     }
     state.picker = null;
-    await learnDenKey(site, result.denKey);
+    await learnDenKey(site, result.denKey, result.biome);
     if (result.energy !== null && result.energyUpdatedAt !== null) {
       applyEnergy(result.energy, result.energyUpdatedAt);
     }
@@ -2431,6 +2461,7 @@ function renderBlight(energy: number): HTMLElement | null {
     pulse: state.pulse,
     // The spot the device places this site at, the same one its spawns use.
     denKey: state.siteKey,
+    biome: state.site?.biome ?? null,
     energy,
     nowMs: Date.now(),
     busy: state.busy,
@@ -2464,8 +2495,13 @@ function cleanseSite(cell: number, heartId: number | null): void {
     return;
   }
   void withBusy(async () => {
+    const hint = wildHint(site);
     const result = await api.cleanse(
-      heartId === null ? { cell, site: site.domain } : { heart: heartId },
+      heartId === null
+        ? hint
+          ? { cell, site: site.domain, biome: hint }
+          : { cell, site: site.domain }
+        : { heart: heartId },
     );
     applyEnergy(result.energy, result.energyUpdatedAt);
     state.notice = cleanseMessage(result);
@@ -2757,16 +2793,46 @@ function renderOnboarding(root: HTMLElement): void {
   root.append(overlay);
 }
 
-function toggleRow(label: string, key: keyof Settings, hint: string): HTMLElement {
+function toggleRow(
+  label: string,
+  key: keyof Settings,
+  hint: string,
+  onChange?: (checked: boolean) => void,
+): HTMLElement {
   const row = el("label", { className: "toggle-row", data: { setting: key } });
   const input = document.createElement("input");
   input.type = "checkbox";
   input.checked = state.settings[key];
-  input.addEventListener("change", () => changeSetting({ [key]: input.checked }));
+  input.addEventListener("change", () => {
+    if (onChange) {
+      onChange(input.checked);
+    } else {
+      changeSetting({ [key]: input.checked });
+    }
+  });
   const text = el("span", { className: "toggle-text" });
   text.append(el("strong", { text: label }), el("small", { text: hint }));
   row.append(input, text);
   return row;
+}
+
+function setSharperSorting(checked: boolean): void {
+  void (async () => {
+    if (checked) {
+      const granted = await requestSharperSortingPermission();
+      if (!granted) {
+        state.notice = "Sharper sorting needs permission to read pages on this device.";
+        applySettings(await updateSettings(localStore, { sharperSorting: false }));
+        render();
+        return;
+      }
+    } else {
+      await removeSharperSortingPermission();
+    }
+    state.notice = null;
+    applySettings(await updateSettings(localStore, { sharperSorting: checked }));
+    render();
+  })().catch(() => undefined);
 }
 
 function renderSettings(root: HTMLElement): void {
@@ -2779,7 +2845,16 @@ function renderSettings(root: HTMLElement): void {
       "Tell me when a den I guarded is taken, or a creature has rested. A few a day at most.",
     ),
     toggleRow("Reduce motion", "reduceMotion", "Turn off the panel's little animations."),
+    toggleRow(
+      "Sharper sorting",
+      "sharperSorting",
+      "Read page metadata on this device to sort long-tail sites better. Page metadata is read on the device and discarded.",
+      setSharperSorting,
+    ),
   );
+  if (state.notice) {
+    section.append(el("p", { text: state.notice, className: "notice", data: { notice: "" } }));
+  }
   section.append(
     actionButton("Show the tutorial again", { action: "replay-tutorial" }, () => {
       void resetOnboarding(localStore).catch(() => undefined);
@@ -2805,6 +2880,18 @@ function renderSettings(root: HTMLElement): void {
     el("p", {
       text: "Region bustle uses public traffic data: Tranco (CC BY-SA 4.0), Wikimedia pageviews (CC0), and optionally Cloudflare Radar (CC BY-NC 4.0). Your own browsing is never part of it.",
       data: { trafficCredits: "" },
+    }),
+  );
+  section.append(
+    el("p", {
+      text: "Page metadata is read on the device and discarded.",
+      data: { pageMetadata: "" },
+    }),
+  );
+  section.append(
+    el("p", {
+      text: "Site categories: Cloudflare Radar (CC BY-NC 4.0), UT1 blacklists by Université Toulouse Capitole (CC BY-SA 4.0), Wikidata (CC0), ranks from the Tranco list. The site table is shared under CC BY-SA 4.0.",
+      data: { siteCredits: "" },
     }),
   );
   if (PRIVACY_POLICY_URL) {
@@ -2904,26 +2991,48 @@ function render(): void {
   state.tended = null;
 }
 
+async function refreshSite(tab: ActiveTab): Promise<void> {
+  if (!tab.hostname || !tab.url) {
+    state.site = null;
+    state.siteKey = null;
+    state.denKey = null;
+    return;
+  }
+  const full = tab.tabId !== null ? await readFullPageSignals(tab.tabId, localStore) : null;
+  const signals = full ?? (tab.title !== undefined ? titleOnlySignals(tab.title) : null);
+  state.site = await classifySiteOnDevice(tab.url, { store: localStore, signals });
+  state.siteKey = state.site ? await siteKeyFor(state.site) : null;
+  state.denKey = await cachedDenKey(localStore, state.site);
+}
+
 async function init(): Promise<void> {
   // Settings and the first-run intro are local and load before anything else.
-  applySettings(await loadSettings(localStore));
+  const settings = await loadSettings(localStore);
+  if (settings.sharperSorting && !(await hasSharperSortingPermission())) {
+    applySettings(await updateSettings(localStore, { sharperSorting: false }));
+  } else {
+    applySettings(settings);
+  }
   if (await shouldShowOnboarding(localStore)) {
     state.onboarding = startOnboarding();
   }
   const tab = await readActiveTab();
   state.tabId = tab.tabId;
   state.hostname = tab.hostname;
-  state.site = tab.hostname ? classifySite(tab.hostname) : null;
-  state.siteKey = state.site ? await siteKeyFor(state.site) : null;
-  state.denKey = await cachedDenKey(localStore, state.site);
+  await refreshSite(tab);
   await refreshVisit();
   render();
-  // The service worker credits a real visit after ~20 s on the page (ADR-0043).
+  // The service worker credits a real visit after ~20 s on the page (ADR-0043);
+  // a page vote may lock a biome (ADR-0135), so reclassify on either change.
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && Object.hasOwn(changes, VISITS_KEY)) {
+    if (
+      area === "local" &&
+      (Object.hasOwn(changes, VISITS_KEY) || Object.hasOwn(changes, BIOME_VOTES_KEY))
+    ) {
       void refreshVisit()
-        .then(() => {
+        .then(async () => {
           if (!state.busy) {
+            await refreshSite(tab);
             render();
           }
         })

@@ -1154,8 +1154,8 @@ export class MemoryGameRepository implements GameRepository {
         this.addEgg(
           input.userId,
           input.eggSpeciesId,
-          // Mirrors the 0016 eggs_strip_wild_key trigger: a wild egg keeps its biome only.
-          input.domain.startsWith("wilds:") ? `wilds:${input.domain.split(":")[1]}` : input.domain,
+          // Mirrors the 0040 eggs_strip_wild_key trigger: a wild egg keeps its biome only.
+          input.domain.startsWith("wilds:") ? `wilds:${den.biome}` : input.domain,
           input.now,
         );
         egg = { speciesId: input.eggSpeciesId };
@@ -1781,6 +1781,7 @@ export class MemoryGameRepository implements GameRepository {
       domain: den.domain,
       ownerTribe: den.ownerTribe as NonNullable<DenRecord["ownerTribe"]>,
       tier: denTierAt(strength),
+      biome: den.biome,
     }));
     return {
       dens,
@@ -1788,6 +1789,10 @@ export class MemoryGameRepository implements GameRepository {
       limit: DEN_SNAPSHOT_LIMIT,
       capped: active.length > dens.length,
     };
+  }
+
+  async denBiome(domain: string): Promise<BiomeId | null> {
+    return this.dens.get(domain)?.biome ?? null;
   }
 
   // Mirrors 0007 challenge_check / challenge_prepare / challenge_apply.
@@ -2068,7 +2073,8 @@ export class MemoryGameRepository implements GameRepository {
     const shift = blightGuardShiftMs(3_600_000);
     let aged = 0;
     for (const guard of this.denGuards) {
-      if (isDenBlighted(pulse, guard.denDomain)) {
+      const biome = this.dens.get(guard.denDomain)?.biome ?? null;
+      if (isDenBlighted(pulse, guard.denDomain, biome)) {
         guard.postedAt = new Date(Date.parse(guard.postedAt) - shift).toISOString();
         aged += 1;
       }
