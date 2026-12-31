@@ -240,7 +240,7 @@ describe("Titanborn gold and shiny glints (ADR-0050)", () => {
     for (let n = 0; n < 200; n++) {
       const g = { ...randomGenome(`shiny-attached:${n}`), shiny: true };
       const r = render(g);
-      if (r.puddle > 0) continue;
+      if ((r.puddle ?? 0) > 0) continue;
       glints += r.frame;
       for (let i = 0; i < 48 * 48; i++) {
         if ((r.pixels[i * 4 + 3] as number) === 0) continue;
