@@ -1071,7 +1071,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
             },
           });
         }
-        const wl = wildlifeAt(pl);
+        const wl = wildlifeAt(pl, features);
         if (wl) {
           const s = new Sprite();
           const m: Marker = {
@@ -1105,7 +1105,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         const taken: { x: number; y: number }[] = [
           ...hamlets,
           ...features.places.flatMap((p) => {
-            const w = wildlifeAt(p);
+            const w = wildlifeAt(p, features);
             return w ? [{ x: w.x, y: w.y }] : [];
           }),
           ...LANDMARKS.map((l) => ({ x: l.x + 0.5, y: l.y + 0.5 })),
@@ -1386,7 +1386,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
           const hh = [54, 68, 84][h.tier]! * s;
           obstacles.push([p.x - hw, p.y - hh, hw * 2, hh + 6 * s]);
         }
-        const wl = wildlifeAt(pl);
+        const wl = wildlifeAt(pl, features);
         if (wl) {
           const p = screenOf(wl.x, wl.y);
           obstacles.push([p.x - 22 * s, p.y - 44 * s, 44 * s, 46 * s]);

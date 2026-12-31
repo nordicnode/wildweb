@@ -3,8 +3,8 @@
 // Pure and seed-derived, shared by the painter (which bakes the lairs) and the
 // page (which hit-tests and labels them).
 import { type BiomeId, LANDMARKS, WORLD_BIOMES } from "@wildweb/shared";
-import { closeRiverPts } from "./close/paths";
-import type { Place, River } from "./features";
+import { closeRiverPts, closeRoadPts } from "./close/paths";
+import type { Place, River, Road } from "./features";
 import type { LairTier } from "./lairs/kit";
 import { hashString, mulberry } from "./noise";
 import { sample } from "./terrain";
@@ -75,6 +75,7 @@ export function lairClearing(l: { x: number; y: number; tier: LairTier }): {
 export interface LairWorld {
   places: readonly Place[];
   rivers: readonly River[];
+  roads?: readonly Road[];
 }
 
 export function hamletLairs(place: Place, world?: LairWorld): HamletLair[] {
@@ -103,6 +104,7 @@ export function lairWet(world: LairWorld, x: number, y: number, tier: LairTier):
   }
   for (const rv of world.rivers) {
     const pts = closeRiverPts(rv);
+    if (!nearBox(pts, x, y, hw + 1)) continue;
     const n = pts.length;
     for (let i = 0; i < n; i += 2) {
       const pt = pts[i] as { x: number; y: number };
@@ -111,7 +113,37 @@ export function lairWet(world: LairWorld, x: number, y: number, tier: LairTier):
       if (Math.abs(pt.x - x) < hw + r && pt.y > y - 1.1 - r && pt.y < y + 0.45 + r) return true;
     }
   }
+  // Nor on a road (a lair's front sits on its ground line).
+  for (const rd of world.roads ?? []) {
+    if (rd.kind === "ferry") continue;
+    const pts = closeRoadPts(rd);
+    if (!nearBox(pts, x, y, hw + 1)) continue;
+    for (const pt of pts)
+      if (Math.abs(pt.x - x) < hw + 0.2 && pt.y > y - 0.9 && pt.y < y + 0.5) return true;
+  }
   return false;
+}
+
+const boxes = new WeakMap<readonly { x: number; y: number }[], [number, number, number, number]>();
+/** Whether a polyline's bounding box comes within m tiles of (x, y). */
+function nearBox(
+  pts: readonly { x: number; y: number }[],
+  x: number,
+  y: number,
+  m: number,
+): boolean {
+  let b = boxes.get(pts);
+  if (!b) {
+    b = [1e9, 1e9, -1e9, -1e9];
+    for (const p of pts) {
+      if (p.x < b[0]) b[0] = p.x;
+      if (p.y < b[1]) b[1] = p.y;
+      if (p.x > b[2]) b[2] = p.x;
+      if (p.y > b[3]) b[3] = p.y;
+    }
+    boxes.set(pts, b);
+  }
+  return x > b[0] - m && x < b[2] + m && y > b[1] - m && y < b[3] + m;
 }
 
 /**
@@ -265,13 +297,13 @@ export interface Wildlife {
 }
 
 /** A wild creature near some places (about a third), on dry land in a clearing. */
-export function wildlifeAt(place: Place): Wildlife | null {
+export function wildlifeAt(place: Place, world?: LairWorld): Wildlife | null {
   const r = mulberry(hashString(`wildlife:${place.id}`));
   if (r() > 0.38) return null;
   const a = r() * Math.PI * 2;
   const flip = r() < 0.5;
   // Out past the hamlet's lairs (a creature never stands on one).
-  const lairs = hamletLairs(place);
+  const lairs = hamletLairs(place, world);
   for (const reach of [1, 1.35, 1.7]) {
     const x = place.x + Math.cos(a) * 4.4 * reach;
     const y = place.y + Math.sin(a) * 2.6 * reach + 0.8;

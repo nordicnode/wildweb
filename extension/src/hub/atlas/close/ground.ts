@@ -166,11 +166,12 @@ export interface DenFoot {
  */
 function clearings(features: AtlasFeatures, dens: readonly DenFoot[]) {
   const out: { x: number; y: number; rx: number; up: number; down: number }[] = [];
-  for (const l of LANDMARKS) out.push({ x: l.x + 0.5, y: l.y + 0.5, rx: 4.2, up: 6.8, down: 2.2 });
+  // A grand landmark is about 6.5 tiles wide and 5 tall (ADR-0049).
+  for (const l of LANDMARKS) out.push({ x: l.x + 0.5, y: l.y + 0.5, rx: 3.6, up: 5.2, down: 2.2 });
   for (const d of dens) out.push(lairClearing(d));
   for (const p of features.places) {
     for (const h of hamletLairs(p, features)) out.push(lairClearing(h));
-    const w = wildlifeAt(p);
+    const w = wildlifeAt(p, features);
     if (w) out.push({ x: w.x, y: w.y, rx: 1.1, up: 1.5, down: 1.5 });
   }
   return out;
@@ -244,7 +245,7 @@ export function paintCloseTerrain(
       const wpx = (fbm(wx / 1.6, wy / 1.6, S_WARP, 2) - 0.5) * 0.9;
       const wpy = (fbm(wx / 1.6 + 7.3, wy / 1.6 - 3.1, S_WARP, 2) - 0.5) * 0.9;
       const pn = fbm((wx + wpx) / 1.9, (wy + wpy) / 1.15, S_PATCH, 3) + wob * 0.008;
-      const dirtT = biome === "bazaar" ? 0.71 : biome === "swamp" ? 0.72 : 0.745;
+      const dirtT = biome === "bazaar" ? 0.745 : biome === "swamp" ? 0.72 : 0.745;
       if (pn > dirtT) {
         cls[i] = DIRT;
         continue;

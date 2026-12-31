@@ -1205,3 +1205,389 @@ export function grandTree(seed: string): SprArt & { door: { x: number; w: number
   const art = s.finish(ax, ay, 40);
   return Object.assign(art, { door: { x: art.ax, w: 16, h: 38 } });
 }
+
+// ---------- grand landmarks (ADR-0049) ----------
+// The other five biomes' landmarks, drawn like the jungle's ancient tree: at
+// the creature sprites' density, four tones, light from the top left, real
+// structure instead of a den lair blown up.
+
+type Door = { door: { x: number; w: number; h: number } };
+
+/** The swamp's landmark: a drowned mangrove on arching stilt roots, moss curtains, a hollow in its foot. */
+export function grandMangrove(seed: string): SprArt & Door {
+  const rng = mulberry(hashString(`grand-mangrove:v1:${seed}`));
+  const w = 300;
+  const h = 270;
+  const s = new Spr(w, h);
+  const ax = 150;
+  const ay = h - 6;
+  const bark = BARK.grey;
+  const cy = ay - 140;
+  const tw = 40;
+  trunk(s, bark, ax, ay - 26, Math.round(cy + 8), tw, 10, 0);
+  // Stilt roots: arches from the trunk down to the mud, back ones first.
+  const roots: [number, number, number][] = [
+    [-1, 84, 46],
+    [1, 88, 50],
+    [-1, 58, 30],
+    [1, 62, 34],
+    [-1, 34, 18],
+    [1, 36, 20],
+  ];
+  for (const [dir, reach, lift] of roots) {
+    const x0 = ax + dir * 12;
+    const y0 = ay - 26 - lift * 0.6;
+    const x1 = ax + dir * reach;
+    const y1 = ay - 1;
+    const mx = ax + dir * reach * 0.62;
+    const my = y0 - lift * 0.45;
+    const curve = (t: number): [number, number] => [
+      (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * mx + t * t * x1,
+      (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * my + t * t * y1,
+    ];
+    const pts: [number, number][] = [];
+    for (let k = 0; k <= 16; k++) pts.push(curve(k / 16));
+    const thick = 5 - (reach / 88) * 1.2;
+    s.part_(
+      bark,
+      Math.min(x0, x1) - 6,
+      Math.min(y0, my) - 6,
+      Math.max(x0, x1) + 6,
+      ay,
+      (x, y) => {
+        const px = x + 0.5;
+        const py = y + 0.5;
+        let best = 1e9;
+        let bt = 0;
+        for (let k = 0; k < pts.length - 1; k++) {
+          const d = segDist(px, py, pts[k]![0], pts[k]![1], pts[k + 1]![0], pts[k + 1]![1]);
+          if (d < best) {
+            best = d;
+            bt = k / (pts.length - 1);
+          }
+        }
+        return y <= ay && best <= thick - bt * 1.2;
+      },
+      (x, y) => {
+        // Lit on the upper side of the arch, shadowed beneath.
+        const above = !s.has(x, y - 2) || s.partAt(x, y - 2) !== s.partAt(x, y);
+        return above ? (dir < 0 ? 0 : 1) : (x + y) % 6 === 0 ? 3 : 2;
+      },
+    );
+  }
+  // A broad, low crown in two layers of swamp foliage.
+  canopy(s, rng, LEAF.swamp, ax - 4, cy - 4, 118, 56, 12);
+  const cl = canopy(
+    s,
+    rng,
+    R("#bcc47a", "#8a9c56", "#5e7444", "#3a4c34"),
+    ax + 6,
+    cy - 22,
+    84,
+    36,
+    8,
+  );
+  // Moss curtains hanging from the crown's underside.
+  const mossR = R("#c4caa0", "#9aa47a", "#707a5a", "#4a503e");
+  for (let x = ax - 104; x <= ax + 104; x += 3 + Math.floor(rng() * 5)) {
+    if (Math.abs(x - ax) < tw * 0.6 || rng() < 0.3) continue;
+    let y = Math.round(cy);
+    while (y < ay - 40 && s.has(x, y + 1)) y++;
+    if (!s.has(x, y)) continue;
+    const len = Math.round(10 + rng() * 34 * (1 - Math.abs(x - ax) / 130));
+    const x0 = x;
+    s.part_(
+      mossR,
+      x0 - 1,
+      y - 2,
+      x0 + 2,
+      y + len,
+      (xx, yy) =>
+        yy >= y - 2 &&
+        yy <= y + len &&
+        (xx === x0 || (xx === x0 + 1 && yy % 4 !== 0 && yy < y + len - 3)),
+      (xx, yy) => (yy > y + len - 3 ? 2 : xx === x0 ? 1 : 0),
+    );
+  }
+  // Pale lichen on the lit tops of the crown clusters.
+  for (const c of cl)
+    for (let i = 0; i < 3; i++) {
+      const x = Math.round(c.x - c.r * 0.6 + rng() * c.r * 0.6);
+      const y = Math.round(c.y - c.r * 0.4 + rng() * c.r * 0.4);
+      s.mark(x, y, hex("#e6e4b8"));
+      s.mark(x + 1, y, hex("#c8c890"));
+    }
+  // Moss collar where the trunk meets the roots.
+  for (let x = ax - 30; x <= ax + 30; x++) {
+    const y = ay - 27;
+    if (s.has(x, y) && (x * 5) % 7 < 4) s.put(x, y, MOSS[x < ax ? 0 : 1]);
+  }
+  const art = s.finish(ax, ay, 60);
+  return Object.assign(art, { door: { x: art.ax, w: 16, h: 30 } });
+}
+
+/** The reef's landmark: a giant conch with whorled ridges and spikes, mouth to the front. */
+export function grandConch(seed: string): SprArt & Door {
+  const rng = mulberry(hashString(`grand-conch:v1:${seed}`));
+  const w = 300;
+  const h = 210;
+  const s = new Spr(w, h);
+  const ax = 140;
+  const ay = h - 6;
+  const shell = R("#fff0dc", "#f6c4a6", "#dc8e7c", "#a65a62");
+  const lip = R("#ffe0e4", "#f6a0b2", "#d0688a", "#8a3a5c");
+  // Body: a big rounded mass; spire: a cone rising to the upper right.
+  const bx = ax - 6;
+  const by = ay - 62;
+  const brx = 92;
+  const bry = 58;
+  const tip: [number, number] = [ax + 132, ay - 150];
+  const base1: [number, number] = [ax + 28, ay - 112];
+  const base2: [number, number] = [ax + 80, ay - 40];
+  const inBody = (x: number, y: number) =>
+    ((x - bx) / brx) ** 2 + ((y - by) / bry) ** 2 <= 1 && y <= ay;
+  const inSpire = (x: number, y: number) => inPoly(x, y, [base1, tip, base2]);
+  // Axis of the spire for the whorl bands.
+  const axDx = tip[0] - (base1[0] + base2[0]) / 2;
+  const axDy = tip[1] - (base1[1] + base2[1]) / 2;
+  const axLen = Math.hypot(axDx, axDy);
+  const along = (x: number, y: number) =>
+    ((x - (base1[0] + base2[0]) / 2) * axDx + (y - (base1[1] + base2[1]) / 2) * axDy) / axLen;
+  s.part_(
+    shell,
+    bx - brx - 2,
+    tip[1] - 2,
+    tip[0] + 2,
+    ay,
+    (x, y) => inBody(x + 0.5, y + 0.5) || inSpire(x + 0.5, y + 0.5),
+    (x, y) => {
+      const px = x + 0.5;
+      const py = y + 0.5;
+      if (!inBody(px, py) || along(px, py) > 6) {
+        // Spire: whorl bands across its axis, a lit upper edge.
+        const a = along(px, py);
+        // Whorls get tighter toward the tip.
+        const per = 16 - Math.max(0, a) * 0.07;
+        const band = ((a % per) + per) % per;
+        const mx0 = (base1[0] + base2[0]) / 2;
+        const my0 = (base1[1] + base2[1]) / 2;
+        const perp = ((px - mx0) * -axDy + (py - my0) * axDx) / axLen;
+        const upper = perp < 0;
+        if (band < 1.5) return 3;
+        if (band < 2.6) return upper ? 0 : 1;
+        return upper ? (band > per - 4 ? 2 : 1) : band > per - 4 ? 3 : 2;
+      }
+      // Body: round light from the top left, ridges sweeping around it.
+      const u = (px - bx) / brx;
+      const v = (py - by) / bry;
+      const l = -u * 0.55 - v * 0.8 + (1 - u * u - v * v) * 0.6;
+      // Growth ridges spiral round the body toward the spire.
+      const r = Math.hypot(u, v);
+      const ridge = ((Math.atan2(v, u) * 180) / Math.PI + r * 70 + 720) % 34 < 1.6 && r > 0.35;
+      const t = l > 0.75 ? 0 : l > 0.2 ? 1 : l > -0.35 ? 2 : 3;
+      return ridge ? Math.min(3, t + 1) : t;
+    },
+  );
+  // Spikes along the shoulder: small lit-left cones.
+  for (let k = 0; k < 7; k++) {
+    const t = 0.12 + k * 0.12;
+    const ang = Math.PI * (1.08 + t * 0.62);
+    const sx = bx + Math.cos(ang) * brx * 0.98;
+    const sy = by + Math.sin(ang) * bry * 0.98;
+    const len = 9 + rng() * 4;
+    const nx = Math.cos(ang);
+    const ny = Math.sin(ang);
+    const px = sx + nx * len;
+    const py = sy + ny * len - 2;
+    const poly: [number, number][] = [
+      [sx - ny * 4, sy + nx * 4],
+      [px, py],
+      [sx + ny * 4, sy - nx * 4],
+    ];
+    s.part_(
+      shell,
+      Math.min(sx, px) - 6,
+      Math.min(sy, py) - 6,
+      Math.max(sx, px) + 6,
+      Math.max(sy, py) + 6,
+      (x, y) => inPoly(x + 0.5, y + 0.5, poly),
+      (x) => (x < (sx + px) / 2 ? 0 : 2),
+    );
+  }
+  // The flared lip around the mouth (the den's door sits inside it).
+  const mx = ax - 22;
+  const my = ay - 34;
+  s.part_(
+    lip,
+    mx - 34,
+    my - 34,
+    mx + 34,
+    ay,
+    (x, y) => {
+      const d = ((x + 0.5 - mx) / 32) ** 2 + ((y + 0.5 - my) / 34) ** 2;
+      return d <= 1 && y <= ay;
+    },
+    (x, y) => {
+      const d = Math.hypot((x + 0.5 - mx) / 32, (y + 0.5 - my) / 34);
+      // A thick lit rolled lip, then the glossy pink throat.
+      return d > 0.8 ? (x < mx - 6 ? 0 : 1) : d > 0.7 ? 3 : y < my ? 1 : 2;
+    },
+  );
+  // Sheen: a few bright glints on the body's lit shoulder.
+  for (const [gx, gy] of [
+    [bx - 50, by - 30],
+    [bx - 36, by - 40],
+    [bx - 58, by - 16],
+  ] as const) {
+    s.mark(gx, gy, hex("#ffffff"));
+    s.mark(gx + 1, gy, hex("#fff6ea"));
+  }
+  const art = s.finish(ax, ay, 80);
+  return Object.assign(art, { door: { x: art.ax + (mx - ax), w: 22, h: 34 } });
+}
+
+/** A carved stone gate (the highlands' hall door): pillars of fitted blocks, a lintel with runes, steps. */
+export function grandGate(seed: string, stone: Ramp): SprArt & Door {
+  const rng = mulberry(hashString(`grand-gate:v1:${seed}`));
+  const w = 120;
+  const h = 110;
+  const s = new Spr(w, h);
+  const ax = 60;
+  const ay = h - 4;
+  const pw = 14;
+  const gap = 30;
+  const top = ay - 58;
+  // Steps.
+  for (let k = 0; k < 3; k++) {
+    const y0 = ay - (k + 1) * 4;
+    const half = 38 - k * 6;
+    s.part_(
+      stone,
+      ax - half,
+      y0,
+      ax + half,
+      y0 + 4,
+      (x, y) => y > y0 && y <= y0 + 4 && Math.abs(x + 0.5 - ax) <= half,
+      (x, y) => (y === y0 + 1 ? 0 : y === y0 + 4 ? 3 : x < ax - half + 3 ? 1 : 2),
+    );
+  }
+  // Pillars of fitted blocks.
+  for (const dir of [-1, 1]) {
+    const cx = ax + dir * (gap / 2 + pw / 2);
+    s.part_(
+      stone,
+      cx - pw / 2,
+      top,
+      cx + pw / 2,
+      ay - 12,
+      (x, y) => y >= top && y <= ay - 12 && Math.abs(x + 0.5 - cx) <= pw / 2,
+      (x, y) => {
+        const course = Math.floor((y - top) / 8);
+        const seam = (y - top) % 8 === 0 || (x - (cx - pw / 2) + (course % 2) * 5) % 10 === 0;
+        if (seam) return 3;
+        const u = (x + 0.5 - cx) / (pw / 2);
+        return u < -0.4 ? 0 : u < 0.4 ? 1 : 2;
+      },
+    );
+  }
+  // Lintel slab with a pediment.
+  const lt = top - 12;
+  s.part_(
+    stone,
+    ax - gap / 2 - pw - 6,
+    lt - 14,
+    ax + gap / 2 + pw + 6,
+    top,
+    (x, y) => {
+      const half = gap / 2 + pw + 5;
+      if (y >= lt && y <= top) return Math.abs(x + 0.5 - ax) <= half;
+      // Pediment: a low triangle on top.
+      return (
+        y < lt && y >= lt - 13 && Math.abs(x + 0.5 - ax) <= (half - 6) * ((y - (lt - 13)) / 13)
+      );
+    },
+    (x, y) => {
+      if (y === top || y === lt) return 3;
+      if (y === lt + 1) return 0;
+      if (y < lt) return x < ax ? 0 : 2;
+      return x < ax - 10 ? 1 : 2;
+    },
+  );
+  // Runes cut into the lintel.
+  const glyphs = [
+    [0, 0, 0, 1, 0, 2, 1, 1],
+    [0, 0, 1, 1, 2, 2, 0, 2],
+    [1, 0, 0, 1, 1, 1, 2, 1, 1, 2],
+  ];
+  for (let k = -2; k <= 2; k++) {
+    const g = glyphs[Math.floor(rng() * glyphs.length)]!;
+    const gx = ax + k * 8 - 1;
+    const gy = lt + 3;
+    for (let i = 0; i < g.length; i += 2) s.mark(gx + g[i]!, gy + g[i + 1]!, hex("#8ad8e6"));
+  }
+  // Moss on the lintel's top and the steps' corners.
+  for (let x = ax - gap / 2 - pw - 5; x <= ax + gap / 2 + pw + 5; x++)
+    if ((x * 7) % 9 < 4) {
+      let y = 0;
+      while (y < h && !s.has(x, y)) y++;
+      if (y < lt + 2) s.mark(x, y, MOSS[x < ax ? 0 : 1]);
+    }
+  const art = s.finish(ax, ay, 40);
+  return Object.assign(art, { door: { x: art.ax, w: gap - 4, h: 44 } });
+}
+
+/**
+ * Carved windows with striped awnings for the bazaar's mesa warren, as
+ * pixels around (0, 0) at the mesa's foot (the caller paints them on rock).
+ */
+export function warrenFacade(seed: string): [number, number, RGB][] {
+  const rng = mulberry(hashString(`warren:v1:${seed}`));
+  const out: [number, number, RGB][] = [];
+  const hole = [hex("#3a2230"), hex("#2a1824"), hex("#1e1018")] as const;
+  const cloths = [
+    R("#f06a4a", "#c8482a", "#963222", "#62201a"),
+    R("#5aa8d8", "#3a7fb0", "#285c84", "#1a3c58"),
+    R("#f0c050", "#d09a2c", "#a07020", "#684818"),
+  ];
+  const stripe = R("#fff4d8", "#efe1b8", "#cdbb90", "#9a8a66");
+  const wins: [number, number][] = [
+    [-52, -52],
+    [-18, -64],
+    [22, -58],
+    [52, -46],
+    [-36, -30],
+    [40, -24],
+  ];
+  for (const [k, [wx, wy]] of wins.entries()) {
+    const ww = 4 + Math.floor(rng() * 2);
+    const wh = 9 + Math.floor(rng() * 3);
+    // The arched opening: a dark lintel shadow inside, lit sill below.
+    for (let y = wy - wh; y <= wy; y++)
+      for (let x = wx - ww; x <= wx + ww; x++) {
+        const dx = x + 0.5 - wx;
+        const r = ww;
+        const inArch =
+          y >= wy - wh + r ? Math.abs(dx) <= ww : dx * dx + (y + 0.5 - (wy - wh + r)) ** 2 <= r * r;
+        if (!inArch) continue;
+        out.push([x, y, hole[y < wy - wh + 3 ? 2 : x > wx ? 1 : 0]]);
+      }
+    for (let x = wx - ww - 1; x <= wx + ww + 1; x++) out.push([x, wy + 1, stripe[2]]);
+    if (k % 2 === 0) {
+      out.push([wx - 1, wy - 3, hex("#ffcf6a")]);
+      out.push([wx, wy - 3, hex("#f0a040")]);
+    }
+    // Awning over the arch: stripes, a scalloped hem, lit on top.
+    const cl = cloths[k % cloths.length]!;
+    const aw = ww + 3;
+    const at = wy - wh - 2;
+    for (let x = wx - aw; x <= wx + aw; x++) {
+      const st = Math.floor((x - wx + aw) / 2) % 2 === 1;
+      const ramp = st ? stripe : cl;
+      const hem = (x - wx + aw) % 3 === 1 ? 1 : 0;
+      for (let y = at - 3; y <= at + 1 + hem; y++)
+        out.push([x, y, ramp[y === at - 3 ? 0 : y > at ? 2 : 1]!]);
+      out.push([x, at + 2 + hem, cl[3]!]);
+    }
+  }
+  return out;
+}
