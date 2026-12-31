@@ -150,9 +150,9 @@ export class Sketch {
     const H = Math.max(1, m.y1 - m.y0);
     const size = Math.max(m.x1 - m.x0, m.y1 - m.y0);
     // Clustered tone breaks on big parts: painted clumps, not dithering.
-    const tex = opts.texture ?? (size > 14 ? Math.min(0.16, 0.06 + size / 320) : 0);
+    const tex = opts.texture ?? (size > 14 ? Math.min(0.11, 0.05 + size / 500) : 0);
     const salt = (this.nextPart * 7919 + m.x0 * 31 + m.y0) | 0;
-    const clump = Math.max(2.5, Math.min(7, size / 6));
+    const clump = Math.max(2.5, Math.min(4.5, size / 8));
     const run = (x: number, y: number, dx: number, dy: number): number => {
       let n = 0;
       let cx = x;
@@ -192,6 +192,39 @@ export class Sketch {
     return true;
   }
 
+  /**
+   * Stamps a finished, already outlined sprite (close/flora.ts art) as one
+   * part. Its own outline pixels are kept as outline, so outline() does not
+   * draw a second ring around it.
+   */
+  stamp(
+    name: string,
+    art: { w: number; h: number; data: Uint8ClampedArray; ax: number; ay: number },
+    x: number,
+    y: number,
+    base: RGB,
+  ): void {
+    const { id, base: b } = this.newPart(name, base);
+    const x0 = Math.round(x - art.ax);
+    const y0 = Math.round(y - art.ay);
+    const opaque = (i: number, j: number): boolean =>
+      i >= 0 && j >= 0 && i < art.w && j < art.h && art.data[(j * art.w + i) * 4 + 3]! > 127;
+    for (let j = 0; j < art.h; j++)
+      for (let i = 0; i < art.w; i++) {
+        if (!opaque(i, j)) continue;
+        const k = (j * art.w + i) * 4;
+        const edge =
+          !opaque(i + 1, j) || !opaque(i - 1, j) || !opaque(i, j + 1) || !opaque(i, j - 1);
+        this.put(
+          x0 + i,
+          y0 + j,
+          [art.data[k]!, art.data[k + 1]!, art.data[k + 2]!],
+          edge ? OUTLINE : id,
+          b,
+        );
+      }
+  }
+
   /** Paints single pixels into an existing part (texture marks, details). */
   dot(x: number, y: number, c: RGB, onlyOver = true): void {
     if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
@@ -226,7 +259,7 @@ export class Sketch {
             const ny = y + dy;
             if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
             const q = this.part[ny * w + nx]!;
-            if (q >= 0 && q < SKIRT) {
+            if (q >= 0 && q < SKIRT && q !== OUTLINE) {
               add.push([i, outlineOf(this.bases[this.baseIdx[ny * w + nx]!]!)]);
               break;
             }
@@ -261,7 +294,7 @@ export class Sketch {
           const ny = y + dy;
           if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
           const q = this.part[ny * w + nx]!;
-          if (q >= 0 && q < SKIRT) {
+          if (q >= 0 && q < SKIRT && q !== OUTLINE) {
             add.push([i, outlineOf(this.bases[this.baseIdx[ny * w + nx]!]!)]);
             break;
           }

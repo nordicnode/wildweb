@@ -2,6 +2,7 @@
 // request queue. Requests carry a `wanted` check so work for chunks that
 // scrolled away is skipped before it reaches a worker.
 import type { BiomeId, TribeId } from "@wildweb/shared";
+import type { DenFoot } from "./close/ground";
 import type { InfluenceGrid } from "./datasource";
 import type { AtlasFeatures } from "./features";
 import type { LairTier } from "./lairs/kit";
@@ -107,8 +108,9 @@ export class AtlasPool {
     cy: number,
     wanted: () => boolean,
     blob = false,
+    dens?: DenFoot[] | undefined,
   ): Promise<ImageResult | null> {
-    return this.enqueue({ type: "paint", id: 0, layer, lod, cx, cy, blob }, wanted);
+    return this.enqueue({ type: "paint", id: 0, layer, lod, cx, cy, blob, dens }, wanted);
   }
 
   lair(

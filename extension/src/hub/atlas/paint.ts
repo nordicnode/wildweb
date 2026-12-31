@@ -12,13 +12,14 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from "@wildweb/shared";
+import { paintCloseFog } from "./close/fog";
+import { type DenFoot, paintCloseTerrain } from "./close/ground";
+import { paintCloseRoads } from "./close/roads";
 import { type InfluenceGrid, territoryAt } from "./datasource";
 import type { AtlasFeatures, Pt, Road } from "./features";
-import { composeLair } from "./lairs/kit";
 import { ART_PX, CHUNK, type Lod } from "./lod";
 import { clamp, fbm, hash2, hashString, sstep } from "./noise";
 import { bayer, hex, mix, PixBuf, pal, type RGB, ramp, shade } from "./pix";
-import { hamletLairs, wildlifeAt } from "./places";
 import * as S from "./sprites";
 import { BEACH_EDGE, LAND_EDGE, type Sample, sample } from "./terrain";
 
@@ -91,7 +92,7 @@ const ROOF: Record<BiomeId, RGB> = {
 export type Layer = "terrain" | "roads" | "territory" | "fog";
 
 /** Bump when the painters change so cached chunks are repainted. */
-export const PAINT_VERSION = 1;
+export const PAINT_VERSION = 3;
 
 interface Frame {
   lod: Lod;
@@ -111,23 +112,17 @@ const a2w = (f: Frame, ax: number, ay: number): Pt => ({ x: ax / f.A, y: ay / f.
 /** Settlement footprints (in world tiles) that scenery keeps clear of. */
 function clearings(
   features: AtlasFeatures,
-  lod: Lod,
+  lod: FarLod,
 ): { x: number; y: number; rx: number; up: number; down: number }[] {
   const out: { x: number; y: number; rx: number; up: number; down: number }[] = [];
   for (const l of LANDMARKS) {
     const x = l.x + 0.5;
     const y = l.y + 0.5;
-    if (lod === 2) out.push({ x, y, rx: 3.6, up: 6.4, down: 0.9 });
-    else if (lod === 1) out.push({ x, y, rx: 2.4, up: 3.2, down: 0.6 });
+    if (lod === 1) out.push({ x, y, rx: 2.4, up: 3.2, down: 0.6 });
     else out.push({ x, y, rx: 2.2, up: 3.4, down: 0.6 });
   }
   for (const p of features.places) {
     if (lod === 1) out.push({ x: p.x, y: p.y, rx: 0.9, up: 1.2, down: 0.3 });
-    if (lod === 2) {
-      for (const h of hamletLairs(p)) out.push({ x: h.x, y: h.y, rx: 1.0, up: 2.0, down: 0.3 });
-      const w = wildlifeAt(p);
-      if (w) out.push({ x: w.x, y: w.y, rx: 0.8, up: 1.3, down: 0.25 });
-    }
   }
   return out;
 }
@@ -142,18 +137,24 @@ function near(pts: readonly Pt[], x0: number, y0: number, x1: number, y1: number
   return !!last && last.x >= x0 && last.y >= y0 && last.x <= x1 && last.y <= y1;
 }
 
-const lairCache = new Map<string, ReturnType<typeof composeLair>>();
-function hamletLairArt(key: string, biome: BiomeId, tier: 0 | 1 | 2) {
-  let art = lairCache.get(key);
-  if (!art) {
-    art = composeLair(key, biome, tier, null);
-    if (lairCache.size > 400) lairCache.clear();
-    lairCache.set(key, art);
-  }
-  return art;
+export function paintTerrain(
+  features: AtlasFeatures,
+  lod: Lod,
+  cx: number,
+  cy: number,
+  dens: readonly DenFoot[] = [],
+): PixBuf {
+  // The Close view has its own painter at the creature sprites' density (ADR-0049),
+  // which clears the ground under the page's den lairs.
+  return lod === 2
+    ? paintCloseTerrain(features, cx, cy, dens)
+    : paintFarTerrain(features, lod as FarLod, cx, cy);
 }
 
-export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: number): PixBuf {
+/** World and Region levels only; the Close view has its own painters (ADR-0049). */
+type FarLod = 0 | 1;
+
+function paintFarTerrain(features: AtlasFeatures, lod: FarLod, cx: number, cy: number): PixBuf {
   const f = frame(lod, cx, cy);
   const { A, tpp } = f;
   const buf = new PixBuf(CHUNK, CHUNK, f.ox, f.oy);
@@ -200,7 +201,6 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
         const sl = (Hh[gi(x - 1, y - 1)]! - Hh[gi(x + 1, y + 1)]!) / (2.83 * tpp);
         let val =
           0.5 + clamp(sl * K, -0.4, 0.4) + (Hh[i]! - 0.35) * 0.35 + (Mi[i]! - 0.5) * microAmp;
-        if (lod === 2) val += (hash2(x >> 1, y >> 1, 7) - 0.5) * 0.18;
         const alt = M[i]! + (bayer(x, y) - 0.5) * 0.1 > 0.6;
         let p = P[biome][alt ? 1 : 0]!;
         const fv = F[i]!;
@@ -256,13 +256,12 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
         if (k === 0 && band(0.07)) c = mix(c, FOAM, 0.35);
         if (k === 0 && band(0.2) && (x + y) % 2 === 0) c = mix(c, FOAM, 0.18);
         if (touching) c = mix(c, FOAM, k === 2 && biome === "swamp" ? 0.35 : 0.85);
-        if (lod === 2 && k === 2 && hash2(x >> 2, y >> 2, 31) < 0.04) c = hex("#4f7a3a");
         buf.set(x, y, c);
       }
     }
 
   // Occupancy mask (chunk + margin) so scenery keeps off rivers, roads and settlements.
-  const MARGIN = lod === 2 ? 56 : lod === 1 ? 20 : 10;
+  const MARGIN = lod === 1 ? 20 : 10;
   const OW = CHUNK + MARGIN * 2;
   const occ = new Uint8Array(OW * OW);
   const ox0 = f.ox - MARGIN;
@@ -293,7 +292,6 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
       const n = rv.pts.length;
       const body = rv.biome === "swamp" ? hex("#4f8a78") : hex(lod === 0 ? "#5fb0e0" : "#3f8fc0");
       const bank = hex("#16303c");
-      const hi = hex("#8fd0e8");
       const widthAt = (t: number): number =>
         lod === 0 ? 0.6 + t * 0.6 : lod === 1 ? 0.8 + t * 1.6 : 2.5 + t * 5;
       for (let k = 0; k < n - 1; k++) {
@@ -312,8 +310,7 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
           } else if (pass === 1) {
             if (lod === 0) buf.set(px, py, body);
             else buf.disc(px, py, wv, body);
-          } else if (lod >= 2 && wv > 1.5 && (Math.round(px) + Math.round(py) * 3) % 7 === 0)
-            buf.set(px - wv * 0.3, py - wv * 0.3, hi);
+          }
         }
       }
     }
@@ -331,7 +328,7 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
         mark(
           a.x + ((b.x - a.x) * s) / steps,
           a.y + ((b.y - a.y) * s) / steps,
-          lod === 2 ? 9 : r.kind === "track" ? 1 : 2,
+          r.kind === "track" ? 1 : 2,
         );
     }
   }
@@ -403,7 +400,6 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
       const roll = hash2(gx, gy, 13);
       const roll2 = hash2(gx, gy, 14);
       if (
-        !(lod === 2 && biome === "jungle") &&
         mt > (biome === "highlands" ? 0.28 : 0.42) &&
         (biome === "highlands" ||
           biome === "caverns" ||
@@ -466,12 +462,8 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
             sprites.push({
               y: ay,
               x: ax,
-              draw: () => S.palm(buf, ax, ay, lod === 1 ? 8 : 24, roll2 < 0.5, tp),
+              draw: () => S.palm(buf, ax, ay, 8, roll2 < 0.5, tp),
             });
-          else if (lod === 2 && roll < dens + 0.3)
-            sprites.push({ y: ay, x: ax, draw: () => fern(buf, ax, ay) });
-          else if (lod === 2 && roll < dens + 0.5)
-            sprites.push({ y: ay, x: ax, draw: () => tuft(buf, ax, ay, roll2) });
           break;
         }
         case "swamp":
@@ -484,8 +476,6 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
                   ? S.deadTree(buf, ax, ay, sz * 2.2)
                   : S.willow(buf, ax, ay, sz * (0.8 + roll2 * 0.4), tp),
             });
-          else if (lod === 2 && roll < 0.7)
-            sprites.push({ y: ay, x: ax, draw: () => tuft(buf, ax, ay, roll2) });
           break;
         case "highlands":
           if (moist > 0.5 && roll < 0.7)
@@ -501,8 +491,6 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
               x: ax,
               draw: () => S.rock(buf, ax, ay, sz * 0.5, hex("#8d9096")),
             });
-          else if (lod === 2 && roll < 0.3)
-            sprites.push({ y: ay, x: ax, draw: () => tuft(buf, ax, ay, roll2) });
           break;
         case "reef":
           if (roll < 0.35)
@@ -519,8 +507,6 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
                   tp,
                 ),
             });
-          else if (lod === 2 && roll < 0.5)
-            sprites.push({ y: ay, x: ax, draw: () => tuft(buf, ax, ay, roll2) });
           break;
         case "bazaar":
           if (moist > 0.66 && roll < 0.6)
@@ -559,25 +545,11 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
   // Named places: tiny hamlets in the Region view, unclaimed lairs up close.
   for (const pl of features.places) {
     const a = w2a(f, pl.x, pl.y);
-    if (!inChunkRange(a.x, a.y, lod === 2 ? 140 : 24)) continue;
+    if (!inChunkRange(a.x, a.y, 24)) continue;
     if (lod === 1) {
       const ax = Math.round(a.x);
       const ay = Math.round(a.y);
       sprites.push({ y: ay, x: ax, draw: () => hamletIcon(buf, ax, ay, pl.biome) });
-    } else if (lod === 2) {
-      for (const h of hamletLairs(pl)) {
-        const ha = w2a(f, h.x, h.y);
-        const ax = Math.round(ha.x);
-        const ay = Math.round(ha.y);
-        sprites.push({
-          y: ay,
-          x: ax,
-          draw: () => {
-            const art = hamletLairArt(h.key, pl.biome, h.tier);
-            buf.blit(art, ax - art.anchorX, ay - art.anchorY);
-          },
-        });
-      }
     }
   }
   sprites.sort((p, q) => p.y - q.y || p.x - q.x);
@@ -607,42 +579,20 @@ function hamletIcon(b: PixBuf, x: number, y: number, biome: BiomeId): void {
   }
 }
 
-function tuft(b: PixBuf, x: number, y: number, r: number): void {
-  const d = hex("#3f8a34");
-  const l = hex("#8cc25a");
-  b.set(x, y, d);
-  b.set(x - 1, y - 1, l);
-  b.set(x + 1, y - 1, d);
-  b.set(x, y - 2, l);
-  b.set(x + 2, y, d);
-  b.set(x - 2, y, d);
-  if (r < 0.3) {
-    b.set(x + 3, y - 2, hex("#f2d06b"));
-    b.set(x + 4, y - 3, hex("#fff3c0"));
-  } else if (r < 0.45) b.set(x - 3, y - 2, hex("#e07a9a"));
-}
-
-function fern(b: PixBuf, x: number, y: number): void {
-  const c = hex("#2f7a34");
-  const l = hex("#5aa846");
-  for (const [dx, dy] of [
-    [-3, -2],
-    [-2, -3],
-    [-1, -4],
-    [0, -4],
-    [1, -3],
-    [2, -2],
-    [3, -1],
-    [-4, -1],
-  ] as const)
-    b.set(x + dx, y + dy, (dx + dy) % 2 ? c : l);
-  b.set(x, y - 1, c);
-  b.set(x - 1, y - 2, l);
-  b.set(x + 1, y - 2, l);
-}
-
 /** Roads, tracks, ferries and sea lanes on a transparent layer (toggled by the Roads chip). */
-export function paintRoads(features: AtlasFeatures, lod: Lod, cx: number, cy: number): PixBuf {
+export function paintRoads(
+  features: AtlasFeatures,
+  lod: Lod,
+  cx: number,
+  cy: number,
+  dens?: readonly DenFoot[],
+): PixBuf {
+  return lod === 2
+    ? paintCloseRoads(features, cx, cy, dens)
+    : paintFarRoads(features, lod as FarLod, cx, cy);
+}
+
+function paintFarRoads(features: AtlasFeatures, lod: FarLod, cx: number, cy: number): PixBuf {
   const f = frame(lod, cx, cy);
   const buf = new PixBuf(CHUNK, CHUNK, f.ox, f.oy);
   const m = 12;
@@ -676,51 +626,39 @@ export function paintRoads(features: AtlasFeatures, lod: Lod, cx: number, cy: nu
           }
           if (lod === 0) {
             if (pass === 1 && Math.floor(dist) % 3 !== 2) buf.set(px, py, tan);
-          } else if (lod === 1) {
-            if (minor) {
-              if (pass === 1 && Math.floor(dist / 2) % 2 === 0) buf.set(px, py, tanD);
-            } else if (pass === 0) buf.disc(px, py, 1.4, edge);
-            else buf.disc(px, py, 0.7, Math.floor(dist / 3) % 2 ? tan : tanD);
-          } else {
-            const wide = minor ? 3.5 : 5.5;
-            if (pass === 0) buf.disc(px, py, wide + 1.5, hex("#5a4226"));
-            else {
-              buf.disc(px, py, wide, hex("#9a7a4a"));
-              if (hash2(Math.round(px), Math.round(py), 5) < 0.05) buf.set(px, py, hex("#c9ad7a"));
-              if (hash2(Math.round(px), Math.round(py), 6) < 0.03)
-                buf.set(px + 1, py, hex("#6e5434"));
-            }
-          }
+          } else if (minor) {
+            if (pass === 1 && Math.floor(dist / 2) % 2 === 0) buf.set(px, py, tanD);
+          } else if (pass === 0) buf.disc(px, py, 1.4, edge);
+          else buf.disc(px, py, 0.7, Math.floor(dist / 3) % 2 ? tan : tanD);
         }
       }
     }
   };
   for (const r of features.roads) drawRoad(r);
-  if (lod < 2)
-    for (const l of features.seaLanes) {
-      const a = w2a(f, l.a.x, l.a.y);
-      const b = w2a(f, l.b.x, l.b.y);
-      const c = w2a(f, l.c.x, l.c.y);
-      const L = Math.hypot(b.x - a.x, b.y - a.y);
-      for (let s = 0; s <= L * 2; s++) {
-        const t = s / (L * 2);
-        const px = (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * c.x + t * t * b.x;
-        const py = (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * c.y + t * t * b.y;
-        if (Math.floor(s / (lod === 0 ? 4 : 6)) % 2 === 0) buf.set(px, py, hex("#c9dcf0"), 0.75);
-      }
-      const sx = Math.round(0.25 * a.x + 0.5 * c.x + 0.25 * b.x);
-      const sy = Math.round(0.25 * a.y + 0.5 * c.y + 0.25 * b.y);
-      if (!inRange(sx, sy)) continue;
-      // A small sailing boat at the lane's midpoint.
-      const hull = hex("#6a4224");
-      buf.rect(sx - 3, sy, 7, 1, hex("#1e140c"));
-      buf.rect(sx - 2, sy + 1, 5, 1, hull);
-      buf.rect(sx - 1, sy + 2, 3, 1, hex("#3a2412"));
-      buf.rect(sx, sy - 4, 1, 4, hex("#3a2412"));
-      buf.rect(sx + 1, sy - 4, 2, 3, hex("#f4ecd8"));
-      buf.set(sx + 1, sy - 1, hex("#c9bba0"));
-      buf.set(sx - 1, sy - 3, hex("#e9dcc0"));
+  for (const l of features.seaLanes) {
+    const a = w2a(f, l.a.x, l.a.y);
+    const b = w2a(f, l.b.x, l.b.y);
+    const c = w2a(f, l.c.x, l.c.y);
+    const L = Math.hypot(b.x - a.x, b.y - a.y);
+    for (let s = 0; s <= L * 2; s++) {
+      const t = s / (L * 2);
+      const px = (1 - t) * (1 - t) * a.x + 2 * (1 - t) * t * c.x + t * t * b.x;
+      const py = (1 - t) * (1 - t) * a.y + 2 * (1 - t) * t * c.y + t * t * b.y;
+      if (Math.floor(s / (lod === 0 ? 4 : 6)) % 2 === 0) buf.set(px, py, hex("#c9dcf0"), 0.75);
     }
+    const sx = Math.round(0.25 * a.x + 0.5 * c.x + 0.25 * b.x);
+    const sy = Math.round(0.25 * a.y + 0.5 * c.y + 0.25 * b.y);
+    if (!inRange(sx, sy)) continue;
+    // A small sailing boat at the lane's midpoint.
+    const hull = hex("#6a4224");
+    buf.rect(sx - 3, sy, 7, 1, hex("#1e140c"));
+    buf.rect(sx - 2, sy + 1, 5, 1, hull);
+    buf.rect(sx - 1, sy + 2, 3, 1, hex("#3a2412"));
+    buf.rect(sx, sy - 4, 1, 4, hex("#3a2412"));
+    buf.rect(sx + 1, sy - 4, 2, 3, hex("#f4ecd8"));
+    buf.set(sx + 1, sy - 1, hex("#c9bba0"));
+    buf.set(sx - 1, sy - 3, hex("#e9dcc0"));
+  }
   return buf;
 }
 
@@ -770,6 +708,8 @@ const S_FOG = hashString("atlas:fog");
 
 /** Fog of war as painted cloud banks over unexplored land (on-device data only). */
 export function paintFog(field: FogField, lod: Lod, cx: number, cy: number): PixBuf {
+  // Close view: billowing outlined cloud banks at the creatures' density (ADR-0049).
+  if (lod === 2) return paintCloseFog(field, cx, cy);
   const f = frame(lod, cx, cy);
   const buf = new PixBuf(CHUNK, CHUNK, f.ox, f.oy);
   const PAD = 5;
@@ -793,7 +733,7 @@ export function paintFog(field: FogField, lod: Lod, cx: number, cy: number): Pix
       at(c0 + 1, r0 + 1) * fx * fy
     );
   };
-  const cs = lod === 2 ? 0.35 : 1;
+  const cs = 1;
   for (let y = 0; y < W; y++)
     for (let x = 0; x < W; x++) {
       const w = a2w(f, f.ox + x - PAD + 0.5, f.oy + y - PAD + 0.5);

@@ -78,7 +78,9 @@ describe("built extension output", () => {
     const jsFiles = byExtension(listFiles(distDir), ".js");
     const total = jsFiles.reduce((sum, file) => sum + statSync(file).size, 0);
     // PixiJS is ~0.5 MB minified and only the Hub page loads it.
-    expect(total).toBeLessThan(1_200_000);
+    // 1.3 MB since ADR-0049: the Close-view flora and ground painters live in the
+    // atlas worker, which only the Hub page loads.
+    expect(total).toBeLessThan(1_300_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.
     expect(all).toContain("pixi.js/unsafe-eval must be loaded");

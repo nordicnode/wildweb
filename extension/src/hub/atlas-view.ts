@@ -34,6 +34,7 @@ import {
 import { type FogCell, fogAlpha, type HeartMarker } from "../blight";
 import { FOG_CELL_TILES, type FogState, isRevealed } from "../fog";
 import { AtlasCache } from "./atlas/cache";
+import type { DenFoot } from "./atlas/close/ground";
 import { type DenPoint, influenceFrom, type MapDataSource } from "./atlas/datasource";
 import { type AtlasFeatures, FEATURES_VERSION, type Place, placeName } from "./atlas/features";
 import { type Box, type LabelKind, type LabelReq, placeLabels } from "./atlas/labels";
@@ -55,7 +56,15 @@ import {
   type TileRect,
 } from "./atlas/lod";
 import { fogField, type Layer, PAINT_VERSION } from "./atlas/paint";
-import { hamletLairs, wildlifeAt } from "./atlas/places";
+import {
+  type HamletLair,
+  hamletLairs,
+  LAIR_FOOT,
+  lairSpot,
+  lairsClash,
+  nearLandmark,
+  wildlifeAt,
+} from "./atlas/places";
 import { AtlasPool, type ImageResult } from "./atlas/pool";
 import {
   type Camera,
@@ -152,6 +161,8 @@ export interface AtlasOptions {
 
 const WORLD: WorldSize = { width: WORLD_WIDTH, height: WORLD_HEIGHT, maxScale: MAX_ZOOM };
 const LABEL_SCALE = 2;
+/** Most den names shown at once in the Close view (the nearest the middle win). */
+const CLOSE_DEN_LABELS = 8;
 /** Most chunk textures kept on the GPU before the least recently used go. */
 const CHUNK_CAP = 220;
 const FADE_MS = 220;
@@ -175,6 +186,8 @@ const SEAS: readonly [string, number, number][] = [
 
 interface LabelStyle {
   font: string;
+  /** A subtle translucent backing plate (Close-view names, ADR-0049). */
+  wash?: string;
   fill: string;
   outline?: string;
   plate?: string;
@@ -200,9 +213,21 @@ const STY: Record<LabelKind | "sub", LabelStyle> = {
     upper: true,
   },
   sea: { font: "8px Silkscreen", fill: "#8fb3e0", spacing: 2, upper: true },
-  city: { font: "8px Silkscreen", fill: "#fff3d6", outline: "#140e06", spacing: 0 },
-  village: { font: "8px Silkscreen", fill: "#efe4c8", outline: "#141008", spacing: 0 },
-  den: { font: "8px Silkscreen", fill: "#efe4c8", outline: "#141008", spacing: 0 },
+  city: {
+    font: "8px Silkscreen",
+    wash: "#10121e",
+    fill: "#fff3d6",
+    outline: "#140e06",
+    spacing: 0,
+  },
+  village: {
+    font: "8px Silkscreen",
+    wash: "#10121e",
+    fill: "#efe4c8",
+    outline: "#141008",
+    spacing: 0,
+  },
+  den: { font: "8px Silkscreen", wash: "#10121e", fill: "#efe4c8", outline: "#141008", spacing: 0 },
   wild: { font: "8px Silkscreen", fill: "#f6e0a8", outline: "#141008", spacing: 0 },
   pin: {
     font: "8px Silkscreen",
@@ -280,7 +305,7 @@ function renderLabel(text: string, kind: LabelKind, sub?: string): Raster {
   const st = STY[kind];
   const main = rasterText(st.upper ? text.toUpperCase() : text, st);
   const second = sub ? rasterText(sub, STY.sub) : null;
-  const pad = st.plate ? 3 : 2;
+  const pad = st.plate || st.wash ? 3 : 2;
   const w = Math.max(main.w, second ? second.w : 0) + pad * 2;
   const h = main.h + pad * 2 + (second ? second.h + 2 : 0) + (st.shadow ? 1 : 0);
   const canvas = document.createElement("canvas");
@@ -298,6 +323,20 @@ function renderLabel(text: string, kind: LabelKind, sub?: string): Raster {
     img.data[i + 2] = b;
     img.data[i + 3] = 255;
   };
+  if (st.wash) {
+    // Rounded translucent plate behind the text; the outline stays crisp on top.
+    const [r, gg, b] = hexRgb(st.wash);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const corner = (y === 0 || y === h - 1) && (x === 0 || x === w - 1);
+        if (corner) continue;
+        const i = (y * w + x) * 4;
+        img.data[i] = r;
+        img.data[i + 1] = gg;
+        img.data[i + 2] = b;
+        img.data[i + 3] = 120;
+      }
+  }
   if (st.plate && st.plateEdge)
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
@@ -417,6 +456,8 @@ interface ChunkEntry {
   state: "loading" | "ready" | "empty";
   version: number;
   used: number;
+  /** Close terrain: the den lairs whose ground this chunk clears (ADR-0049). */
+  dens?: DenFoot[] | undefined;
 }
 
 interface Marker {
@@ -428,6 +469,8 @@ interface Marker {
   anchorY: number;
   /** "art": scales with the map at Close; "fixed": a constant 2x icon. */
   mode: "art" | "fixed";
+  /** Extra size factor on an "art" marker (wild creatures stand at half size). */
+  artScale?: number;
   select: AtlasSelection | null;
   /** Cluster markers zoom in instead of selecting. */
   cluster?: boolean;
@@ -656,6 +699,95 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     return layer === "fog" ? fogVersion : layer === "territory" ? territoryVersion : 0;
   }
 
+  /** The dens drawn as lairs whose clearing reaches Close chunk (cx, cy), in a stable order. */
+  function closeDens(cx: number, cy: number): DenFoot[] {
+    const t = CHUNK / ART_PX[2];
+    const m = 6; // a lair's clearing or footpath reaches at most about this far (tiles)
+    const rect = { x0: cx * t - m, y0: cy * t - m, x1: (cx + 1) * t + m, y1: (cy + 1) * t + m };
+    return denLayout(rect)
+      .map((l) => ({
+        x: Math.round(l.x * 100) / 100,
+        y: Math.round(l.y * 100) / 100,
+        tier: l.tier,
+      }))
+      .sort((a, b) => a.y - b.y || a.x - b.x);
+  }
+
+  /** What every Close lair keeps clear of: hamlet lairs, wild creatures, landmarks (world-wide, once). */
+  let fixedSpots: {
+    hamlets: { x: number; y: number; tier: LairTier }[];
+    wild: { x: number; y: number }[];
+  } | null = null;
+  function blockedSpot(me: { x: number; y: number; tier: LairTier }): boolean {
+    if (!fixedSpots)
+      fixedSpots = {
+        hamlets: features.places.flatMap((p) => hamletLairs(p, features)),
+        wild: features.places.flatMap((p) => {
+          const w = wildlifeAt(p, features);
+          return w ? [{ x: w.x, y: w.y }] : [];
+        }),
+      };
+    const f = LAIR_FOOT[me.tier];
+    return (
+      nearLandmark(me.x, me.y, f.hw, f.up) ||
+      fixedSpots.hamlets.some(
+        (h) => Math.abs(h.x - me.x) < 6 && Math.abs(h.y - me.y) < 6 && lairsClash(h, me),
+      ) ||
+      fixedSpots.wild.some((w) => Math.abs(w.x - me.x) < 0.9 + f.hw && Math.abs(w.y - me.y) < 1.4)
+    );
+  }
+
+  /**
+   * The den lairs drawn up close (ADR-0049), the same whatever part of the map
+   * is on screen: each den stands on its dry spot unless a stronger den's lair
+   * (higher weight, then key) would overlap it, in which case it folds into
+   * that lair's "+n". The terrain clears ground under exactly these lairs.
+   */
+  function denLayout(rect: { x0: number; y0: number; x1: number; y1: number }): {
+    d: DenPoint;
+    x: number;
+    y: number;
+    tier: LairTier;
+    extra: number;
+  }[] {
+    if (!source) return [];
+    const m = 6;
+    const wide = { x0: rect.x0 - m, y0: rect.y0 - m, x1: rect.x1 + m, y1: rect.y1 + m };
+    const cands: { d: DenPoint; x: number; y: number; tier: LairTier; extra: number }[] = [];
+    for (const d of source.getRegion(wide, 2).dens) {
+      if (d.landmark) continue;
+      const tier = tierFor(d.weight, true);
+      const at = lairSpot(features, d.x, d.y, tier);
+      if (!at) continue;
+      const me = { x: at.x, y: at.y, tier };
+      if (blockedSpot(me)) continue;
+      cands.push({ d, ...me, extra: 0 });
+    }
+    const stronger = (a: (typeof cands)[number], b: (typeof cands)[number]) =>
+      a.d.weight > b.d.weight || (a.d.weight === b.d.weight && a.d.key < b.d.key);
+    const shown = cands.filter(
+      (c) => !cands.some((e) => e !== c && stronger(e, c) && lairsClash(e, c)),
+    );
+    for (const c of cands) {
+      if (shown.includes(c)) continue;
+      const host = shown.find((s) => lairsClash(s, c));
+      if (host) host.extra++;
+    }
+    return shown.filter(
+      (c) => c.x >= rect.x0 && c.x <= rect.x1 && c.y >= rect.y0 && c.y <= rect.y1,
+    );
+  }
+  function densSig(dens: readonly DenFoot[]): string {
+    let h = 2166136261;
+    for (const d of dens) {
+      for (const v of [d.x * 100, d.y * 100, d.tier]) {
+        h ^= Math.round(v) & 0xffffffff;
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+    }
+    return h.toString(36);
+  }
+
   function updateChunks(): void {
     const next = new Set<string>();
     const lods: Lod[] = fadeFrom !== null ? [shownLod, fadeFrom] : [shownLod];
@@ -678,7 +810,11 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     }
     for (const [lod, { cx, cy }, layer] of order) {
       if (!layerOn(layer, lod)) continue;
-      const key = chunkKey(layer, lod, cx, cy);
+      // Close terrain clears the ground under the den lairs drawn on it, so its
+      // key carries those dens: a chunk repaints (and caches) per den layout.
+      const dens =
+        (layer === "terrain" || layer === "roads") && lod === 2 ? closeDens(cx, cy) : undefined;
+      const key = chunkKey(layer, lod, cx, cy) + (dens?.length ? `:d${densSig(dens)}` : "");
       next.add(key);
       let e = chunks.get(key);
       const ver = versionOf(layer);
@@ -693,6 +829,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
           state: "loading",
           version: ver,
           used: ++useTick,
+          dens,
         };
         chunks.set(key, e);
         request(e);
@@ -725,7 +862,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         if (bitmap) return { bitmap, pixels: null, w: CHUNK, h: CHUNK, ms: 0 };
       }
     }
-    const r = await pool.paint(e.layer, e.lod, e.cx, e.cy, wanted, cacheable(e.layer));
+    const r = await pool.paint(e.layer, e.lod, e.cx, e.cy, wanted, cacheable(e.layer), e.dens);
     if (r && cacheable(e.layer)) {
       if (r.blob) void cache.put(e.key, r.blob);
       else if (!r.bitmap && !r.pixels) void cache.put(e.key, new Blob([]));
@@ -972,20 +1109,34 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       // Hamlets are baked into the terrain; they still answer clicks and carry names.
       for (const pl of features.places) {
         if (pl.x < rect.x0 || pl.x > rect.x1 || pl.y < rect.y0 || pl.y > rect.y1) continue;
-        const ghost = new Sprite(Texture.EMPTY);
-        add({
-          id: `pl:${pl.id}`,
-          sprite: ghost,
-          wx: pl.x,
-          wy: pl.y,
-          anchorX: 0,
-          anchorY: 0,
-          mode: "art",
-          select: { kind: "hamlet", place: pl, x: pl.x, y: pl.y },
-          label: { text: pl.name, kind: "village", prio: 55 + pl.rank * 5 },
-          body: { x0: -26, y0: -44, x1: 26, y1: 4 },
-        });
-        const wl = wildlifeAt(pl);
+        // The name sits on the hamlet's biggest lair; a place whose lairs found
+        // no dry, free ground has nothing to name up close.
+        const head = hamletLairs(pl, features).reduce<HamletLair | null>(
+          (a, h) => (!a || h.tier > a.tier ? h : a),
+          null,
+        );
+        if (head) {
+          const f = LAIR_FOOT[head.tier];
+          const A = ART_PX[2];
+          add({
+            id: `pl:${pl.id}`,
+            sprite: new Sprite(Texture.EMPTY),
+            wx: head.x,
+            wy: head.y,
+            anchorX: 0,
+            anchorY: 0,
+            mode: "art",
+            select: { kind: "hamlet", place: pl, x: head.x, y: head.y },
+            label: { text: pl.name, kind: "village", prio: 55 + pl.rank * 5 },
+            body: {
+              x0: Math.round(-f.hw * A * 0.8),
+              y0: Math.round(-f.up * A * 0.6),
+              x1: Math.round(f.hw * A * 0.8),
+              y1: 6,
+            },
+          });
+        }
+        const wl = wildlifeAt(pl, features);
         if (wl) {
           const s = new Sprite();
           const m: Marker = {
@@ -996,8 +1147,10 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
             anchorX: 24,
             anchorY: 46,
             mode: "art",
+            // Creature sprites are 48 px; at half size they stand below the
+            // trees' crowns, as a wild animal should (Mikey 2026-12-30).
+            artScale: 0.5,
             select: null,
-            label: { text: `Wild ${wl.name}`, kind: "wild", prio: 45 },
           };
           if (wl.flip) s.scale.x = -1;
           add(m);
@@ -1010,30 +1163,11 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       }
       if (source) {
         // Individual dens, spaced so lairs never overlap; crowded ones fold into a badge.
-        const region = source.getRegion(rect, 2);
-        const taken: { x: number; y: number }[] = [
-          ...features.places
-            .flatMap((p) => hamletLairs(p))
-            .filter(
-              (h) =>
-                h.x > rect.x0 - 2 && h.x < rect.x1 + 2 && h.y > rect.y0 - 2 && h.y < rect.y1 + 2,
-            ),
-          ...LANDMARKS.map((l) => ({ x: l.x + 0.5, y: l.y + 0.5 })),
-        ];
         const placed: { m: Marker; extra: number }[] = [];
-        for (const d of region.dens) {
-          if (d.landmark) continue;
-          const clash = (p: { x: number; y: number }, big: boolean) =>
-            Math.abs(p.x - d.x) < (big ? 3.4 : 1.4) && Math.abs(p.y - d.y) < (big ? 2.4 : 1.0);
-          const near = placed.find((p) => clash({ x: p.m.wx, y: p.m.wy }, false));
-          if (near) {
-            near.extra++;
-            continue;
-          }
-          if (taken.some((t, i) => clash(t, i >= taken.length - LANDMARKS.length))) continue;
-          const m = denMarker(d, gen);
+        for (const l of denLayout(rect)) {
+          const m = denMarker({ ...l.d, x: l.x, y: l.y }, gen);
           add(m);
-          placed.push({ m, extra: 0 });
+          placed.push({ m, extra: l.extra });
         }
         for (const p of placed)
           if (p.extra > 0) {
@@ -1127,7 +1261,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
 
   function markerScale(m: Marker): number {
     if (m.mode === "fixed") return 2;
-    return cam.scale / ART_PX[2];
+    return (cam.scale / ART_PX[2]) * (m.artScale ?? 1);
   }
 
   // ---- labels ----
@@ -1213,6 +1347,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
             y: p.y + 4,
             prio: m.label.prio,
             icon: [p.x - iconW / 2, p.y - iconH, iconW, iconH],
+            below: true,
           });
         else
           reqs.push({
@@ -1270,16 +1405,41 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         });
       }
     }
+    const obstacles: Box[] = [...(options.blocked?.() ?? [])];
+    if (lod === 2) {
+      // Close view: labels keep off every lair and creature, not only their own,
+      // and only the dens nearest the middle of the screen get a name (ADR-0049).
+      const s = cam.scale / ART_PX[2];
+      for (const pl of features.places) {
+        for (const h of hamletLairs(pl, features)) {
+          const p = screenOf(h.x, h.y);
+          if (p.x < -200 || p.y < -200 || p.x > v.width + 200 || p.y > v.height + 200) continue;
+          const hw = [24, 30, 36][h.tier]! * s;
+          const hh = [36, 44, 54][h.tier]! * s;
+          obstacles.push([p.x - hw, p.y - hh, hw * 2, hh + 6 * s]);
+        }
+        const wl = wildlifeAt(pl, features);
+        if (wl) {
+          const p = screenOf(wl.x, wl.y);
+          obstacles.push([p.x - 11 * s, p.y - 22 * s, 22 * s, 23 * s]);
+        }
+      }
+      const dens = reqs
+        .filter((r) => r.kind === "den")
+        .sort(
+          (a, b) =>
+            Math.hypot(a.x - v.width / 2, a.y - v.height / 2) -
+            Math.hypot(b.x - v.width / 2, b.y - v.height / 2),
+        );
+      const keep = new Set(dens.slice(0, CLOSE_DEN_LABELS).map((r) => r.id));
+      for (let i = reqs.length - 1; i >= 0; i--)
+        if (reqs[i]!.kind === "den" && !keep.has(reqs[i]!.id)) reqs.splice(i, 1);
+    }
     const measure = (r: LabelReq) => {
       const t = labelTex(r.text, r.kind, r.sub);
       return { w: t.w * LABEL_SCALE, h: t.h * LABEL_SCALE };
     };
-    const placed = placeLabels(
-      reqs,
-      measure,
-      { w: v.width, h: v.height },
-      options.blocked?.() ?? [],
-    );
+    const placed = placeLabels(reqs, measure, { w: v.width, h: v.height }, obstacles);
     labelC.removeChildren();
     const byId = new Map(reqs.map((r) => [r.id, r]));
     for (const p of placed) {
