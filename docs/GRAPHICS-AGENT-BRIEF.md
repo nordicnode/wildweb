@@ -233,3 +233,12 @@ Everything Mikey (the owner) has said about the art, as of **2026-12-30**. Image
 - Open: `feat/sidepanel-dark` (ADR-0053), side-panel dark theme + signed-in shots (`pnpm shots /tmp/out home,breed`). Waiting on Mikey's look.
 - Next graphics: ADR-0054 quest card art (Shells icon, progress bars), ADR-0055 egg sprite + hatch animation, ADR-0056 breeding screen with parent/child preview, ADR-0057 Blighted/Cleansed creature visuals (done, feat/blight-art); each its own branch off main, screenshots from `pnpm shots home,breed`.
 - Known: Pixelify's 5/B/C read as S/G/O at panel sizes; the Hub body text falls back to DejaVu (Chrome's extension default font beats `:root`). Candidate follow-up, shown to Mikey first.
+
+## Quality standard: real-browser playtest and performance (Mikey, 2026-12-31)
+Every change that touches anything a player sees (map at any zoom, Hub tabs, side panel, cards, creatures, animations) must be checked **in the real built extension in Chromium**, not only by unit tests or static screenshots:
+- Load `extension/dist` as an unpacked extension (Playwright persistent context), with a **fresh profile** and a **veteran profile**.
+- Play it like a player: zoom World → Region → Close → max and back (wheel, +/- buttons, double-click, keyboard, minimap), pan to the world edges, toggle every map chip at every level, search, use "you are here", open the den card, visit every Hub tab and the side panel, at 1920x1080, 1366x768 and 800x600, DPR 1 and 2.
+- Look at every screenshot at full size. No half-painted chunks, popping LOD, overlapping or cut-off labels, hidden pins, off-screen UI, console errors.
+- **Performance is part of the game:** report p50/p95 frame time while panning and zooming, chunk settle time per level, and heap growth over three zoom cycles, against `main`. No regressions. Never trade away game features for speed; find the faster way.
+- Once `pnpm playtest` exists on main (ADR-0075), run `pnpm playtest --quick` before every visual merge and paste its numbers in the PR body. Full `pnpm playtest` before releases.
+- Post finished screenshots to Mikey as FYI.
