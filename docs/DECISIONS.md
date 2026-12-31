@@ -1112,3 +1112,27 @@ Decision:
 Consequences:
 - Tests: `server/test/wild-sites.test.ts` (one lookup per TTL, no failure caching, size and TTL caps).
 - A site that stops resolving stays playable for up to 10 minutes.
+
+## ADR-0112 — Battle engine v2: design spike (types, abilities, positions, replay events)
+
+Status: Proposed. Design only; no code, no migration, no rule change.
+
+Context: `simulateBattle` (BATTLE_VERSION 1, ADR-0005/0022) is a flat auto-battle: every combatant hits once per round with Bite, mitigated by half the target's Guard, plus a 10% home-biome bonus and a faded-post factor for defenders. It is fair and deterministic but gives a creature's species, features and Blight state no tactical identity, and the replay (ADR-0105) is a list of damage lines that cannot drive an animated den-card replay (open Needs graphics line).
+
+Options considered:
+1. Keep v1 and only add a richer replay log (cheap, no balance risk, no new depth).
+2. v2 with typed hits and one ability per creature (below).
+3. Full turn-based tactics with a grid (too large for the extension and for the privacy and energy budget).
+
+Proposed direction (option 2, to be confirmed before any code):
+- Types: reuse biome affinity. A hit gets x1.25 when the attacker's species biome beats the target's (a fixed five-biome cycle), x0.8 when beaten. Replaces nothing in v1 until `BATTLE_VERSION` 2 is enabled.
+- Abilities: derived deterministically from the creature's strongest feature (creature-features.ts), one of Guard-break, Heal-self, Double-strike, Taunt; one use per battle, triggered by a seeded roll in round 2 or later.
+- Positions: front and back slot only; back slot cannot be targeted until the front is KO. Roster order decides the slot.
+- Blight: Blighted creatures lose their ability; Cleansed gain +5% Guard (links ADR-0108/0110).
+- Replay events: `BattleResult` gains an ordered `events[]` (hit, ability, ko, round start) with creature ids and HP after, enough for an animated replay. v1 `hits[]` stays derivable from events.
+- Versioning: results carry `version`; stored v1 battles replay with the v1 code path forever. Server picks the version; a rule flag decides rollout.
+
+Open questions: balance targets (expected attacker win rate near 45% per den tier), whether abilities need new art budgets, whether the five-biome cycle fits the existing biome set, a migration for stored events (size budget on the den card payload).
+
+Consequences:
+- Nothing changes now. Accepting this ADR opens a follow-up code ADR (0113+) with parity tests and a graphics ADR for the animated replay.
