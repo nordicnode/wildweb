@@ -248,7 +248,7 @@ describe("variety", () => {
     return { genome: r.genome, render: r.render, hash: spriteHash(r.render) };
   });
 
-  it("has under 2.5% near-duplicates (silhouette and colour) across 2,000 wild creatures", () => {
+  it("has at most 1% near-duplicates (silhouette and colour) across 2,000 wild creatures", () => {
     const dup = new Set<number>();
     for (let i = 0; i < N; i++) {
       for (let j = i + 1; j < N; j++) {
@@ -260,9 +260,10 @@ describe("variety", () => {
         }
       }
     }
-    // ADR-0047: one animal per creature leaves few-option bodies (moths,
-    // turtles, golems, bats) less varied: about 1.9% (0.7% before).
-    expect(dup.size / N).toBeLessThan(0.025);
+    // ADR-0047's one-animal rules left few-option bodies (moths, turtles,
+    // golems, bats) less varied (1.85%); ADR-0048's length/span/curl genes,
+    // kin fit and wider coats bring it to about 0.6%.
+    expect(dup.size / N).toBeLessThanOrEqual(0.01);
   }, 60_000);
 
   it("never looks like a plain recolour of a base unless it keeps most of its own parts", () => {
@@ -310,7 +311,10 @@ describe("variants pass the same gate", () => {
   it("only recolours: overlays never add or remove silhouette pixels (size variants aside)", () => {
     for (const v of CREATURE_VARIANTS) {
       if (v.show.scale !== undefined || v.show.chimera) continue;
-      for (const m of models.slice(0, 20)) {
+      for (const model of models.slice(0, 20)) {
+        // Compare against the model without its own variants: a wild model
+        // may carry Verdant or Frost, whose added pixels the next variant drops.
+        const { variants: _own, ...m } = model;
         const plain = resolveGenome(m, atlas);
         const g: CreatureGenome =
           v.id === "shiny"
@@ -338,7 +342,9 @@ describe("variants pass the same gate", () => {
     const area = (r: CreatureRender) => Array.from(r.codes).filter((c) => c >= 0).length;
     const height = (r: CreatureRender) => r.bounds[3] - r.bounds[1] + 1;
     const ratios = { giant: [] as number[], tiny: [] as number[] };
-    for (const m of models) {
+    for (const model of models) {
+      // A wild model may itself be a Giant or Titanborn: compare plain sizes.
+      const { variants: _own, ...m } = model;
       const plain = resolveGenome(m, atlas);
       const giant = render({ ...plain.genome, variants: ["giant"] });
       const tiny = render({ ...plain.genome, variants: ["tiny"] });

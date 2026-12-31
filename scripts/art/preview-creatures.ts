@@ -8,6 +8,9 @@
 // <out-dir>/procedural-new-parts.png one row per feature kind (ADR-0045) on five creatures, labelled
 // <out-dir>/procedural-review.png   aquatic creatures in water, dark coats, Chimeras, on #0b1329 (ADR-0045)
 // <out-dir>/procedural-debug.png     layout debug sheet (debug-creatures.ts) for 16 wild creatures
+// <out-dir>/procedural-shape-genes.png length, span and curl from -2 to +2 on the few-part bodies (ADR-0048)
+// <out-dir>/procedural-titanborn.png  a wild creature and the founder of every body, Titanborn (ADR-0048)
+// <out-dir>/procedural-body-<id>.png 40 wild creatures of each few-part body (ADR-0048)
 // Every sprite goes through the quality gate (resolveGenome), as in the game.
 // Requires ImageMagick 7 (`magick`).
 
@@ -18,6 +21,7 @@ import {
   addChimeraPart,
   breedClutch,
   CREATURE_BASE_IDS,
+  CREATURE_BASES,
   CREATURE_VARIANTS,
   type CreatureGenome,
   composeCreature,
@@ -62,6 +66,7 @@ function sheet(
   cells: Cell[],
   labels?: string[],
   allFeatures = false,
+  raw = false,
 ): void {
   const rows = Math.ceil(cells.length / cols);
   const w = cols * CELL;
@@ -90,7 +95,9 @@ function sheet(
     // Switched-off feature kinds (ADR-0046) are drawn only on the review sheet.
     const px = allFeatures
       ? renderCreature(genomeToRecipe(genome, { features: "all" }), atlas).pixels
-      : composeCreature(genome, atlas);
+      : raw
+        ? renderCreature(genomeToRecipe(genome), atlas).pixels
+        : composeCreature(genome, atlas);
     const ox = (n % cols) * CELL;
     const oy = Math.floor(n / cols) * CELL;
     for (let y = 0; y < CELL; y++) {
@@ -112,7 +119,7 @@ function sheet(
         "-gravity",
         "west",
         "-splice",
-        "260x0",
+        `${Math.max(260, 20 + 17 * Math.max(...labels.map((l) => l.length)))}x0`,
         "-gravity",
         "northwest",
         "-fill",
@@ -281,6 +288,72 @@ sheet(
     ["Aquatic", "Melanistic", "Nocturnal", "Chimera"],
   );
   BG = [26, 34, 56];
+}
+
+// Shape genes (ADR-0048): length, span and curl from -2 to +2 on the founders
+// of the bodies with the fewest compatible parts, drawn as composed (before
+// the gate), so a gene that draws badly shows here.
+const FEW_PART_BODIES = [
+  "echo-bat",
+  "glowmoth",
+  "seal-pup",
+  "mossback-turtle",
+  "geode-tortoise",
+  "tide-turtle",
+  "pebble-golem",
+  "lagoon-ray",
+] as const;
+{
+  const cells: Cell[] = [];
+  const labels: string[] = [];
+  for (const gene of ["length", "span", "curl"] as const) {
+    for (const id of FEW_PART_BODIES) {
+      for (const v of [-2, -1, 0, 1, 2]) {
+        const g = founderGenome(id);
+        g.morph = {
+          posture: "standard",
+          shape: { neck: 0, tail: 0, legs: 0, girth: 0, crest: 0, [gene]: v },
+          extra: null,
+          extraSize: 0,
+        };
+        cells.push(g);
+      }
+      labels.push(`${gene} ${id}`);
+    }
+  }
+  sheet(path.join(outDir, "procedural-shape-genes.png"), 5, cells, labels, false, true);
+}
+// Titanborn on every body (ADR-0048): the crown must sit on the head and the
+// plating hug the back. A wild creature of each body, then its founder.
+{
+  const cells: Cell[] = [];
+  for (const id of CREATURE_BASE_IDS) {
+    const biome = CREATURE_BASES.get(id)?.biome;
+    const g = randomGenome(`${seed}:titan:${id}`, {
+      ...(biome ? { biome } : {}),
+      bodyWeight: (b) => (b.id === id ? 1 : 0),
+    });
+    g.variants = normalizeVariants(["titanborn"]);
+    const f = founderGenome(id);
+    f.variants = ["titanborn"];
+    cells.push(g, f);
+  }
+  sheet(path.join(outDir, "procedural-titanborn.png"), 10, cells);
+}
+
+// One sheet per few-part body: 40 wild creatures of that body, through the gate.
+for (const id of FEW_PART_BODIES) {
+  const biome = CREATURE_BASES.get(id)?.biome;
+  sheet(
+    path.join(outDir, `procedural-body-${id}.png`),
+    10,
+    Array.from({ length: 40 }, (_, i) =>
+      randomGenome(`${seed}:body:${id}:${i}`, {
+        ...(biome ? { biome } : {}),
+        bodyWeight: (b) => (b.id === id ? 1 : 0),
+      }),
+    ),
+  );
 }
 
 debugSheet(path.join(outDir, "procedural-debug.png"), wild.slice(0, 16), atlas);

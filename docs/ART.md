@@ -190,11 +190,12 @@ the table above is the fallback for a body that lacks a slot.
 - **Quality gate.** `resolveGenome` (`shared/src/creature-quality.ts`) repairs any
   genome that renders with a fault (island, detached, feet, overlap, margin, shape,
   head, shell-head, crescent, crest, neck, tail-low, and since ADR-0047 seam,
-  family, split, head-size, tail-size, small, missing) before it is shown.
+  family, split, head-size, tail-size, small, missing, and since ADR-0048 mark)
+  before it is shown.
 - **QA.** `node --import ./scripts/art/ts-hooks.mjs scripts/art/qa-creatures.ts [10000] [2000]`
   must report 0 faults after the gate and 0 creatures off the ground line; watch the
-  repair rate (about 7% since ADR-0047), founder fallbacks and near-duplicates
-  (about 1.9% of 2,000). Needs ImageMagick 7.
+  repair rate (about 8% since ADR-0048), founder fallbacks and near-duplicates
+  (about 0.6% of 2,000, 1.1% of 4,000). Needs ImageMagick 7.
 - **Previews.** `preview-creatures.ts` also writes `procedural-variants.png` (a plain
   reference row, then each of the 20 variants, labelled) and `procedural-debug.png`
   (part boxes, anchors and ground line for 16 creatures). Look at the preview,
@@ -271,6 +272,26 @@ spawns, breeding, repair, mutations, the Chimera):
 - **Review**: `procedural-300.png` (300 wild creatures). Look at every one:
   no gaps, splits, stray bits or legs from another kind of animal.
 
+### Variety within families (ADR-0048)
+
+Bodies with few compatible parts (moths, turtles, the golem, the bat, the
+seal, the ray) get their variety from shape and colour, not foreign parts:
+
+- **Shape genes** `length`, `span`, `curl` (-2..+2, optional on a stored
+  morph, absent = 0). `length` repeats or drops the trunk's quietest column
+  between the tail and head sockets (never on bodies that are mostly wings or
+  tail); `span` grows wings, fins and humps through their middle, away from
+  the seam; `curl` bends a lying tail's far end, one pixel per column at
+  most, the tip moving rigidly (hair-thin whips one step, the ray's whip up
+  one step at most, upright plumes and the seahorse never).
+- **Kin fit**: a donor of the body's own family and stance gets 1.5x room on
+  the up-front size ratios; the fit table and gate still judge the sprite.
+  The hedgehog's head is never donated.
+- **Colour**: 12 more biome swatches (two per biome); Spotted marks under
+  half the cells and Rosettes half, so coats read calm.
+- **Review**: `procedural-shape-genes.png` (every step of each gene on the
+  few-part bodies) and `procedural-body-<id>.png` (40 wild creatures each).
+
 ### Features and variant marks (ADR-0045)
 
 **Switched off (ADR-0046).** Every feature kind below is off: wild creatures and
@@ -312,12 +333,16 @@ Style rules every feature follows, so it matches the cut parts:
 
 Variant **signature marks** are drawn on the 48 px sprite (`creature-marks.ts`):
 Runed rune glyphs, Blighted dark patches and veins, Titanborn golden plating
-and a crown (and 1.2x size), Frost frosted tips and ice shards, Ember embers
+(following the back's outline) and a crown seated on the head's flat top, none
+where the head has no such spot (and 1.2x size), Frost frosted tips and ice shards, Ember embers
 and smoke-dark tips, Abyssal a glowing back edge and lateral line, Verdant
 leaf sprouts. Aquatic bodies rest in a small **pool of water** drawn into the
 pixels only (the ground line and bounds are unchanged), and **dark coats**
 (primary mid-shades below OKLab L 0.42) get a lifted outline and a light top-left
-rim so they read on the `#0b1329` panel. Look at `procedural-new-parts.png` and
+rim so they read on the `#0b1329` panel. Every mark that adds pixels
+(crown, shards, sprouts) rests on the creature along at least two pixel edges;
+the gate's `mark` fault catches one that floats. `procedural-titanborn.png`
+shows the crown and plating on every body. Look at `procedural-new-parts.png` and
 `procedural-review.png` after any change here.
 
 ### Atlas encoding and palettes

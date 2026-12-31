@@ -1,5 +1,5 @@
 import fitJson from "../../data/creature-fit.json";
-import { familyCheck, limbStanceMatch } from "./creature-families";
+import { familyCheck, familyOf, LIMB_STANCE, limbStanceMatch } from "./creature-families";
 import {
   type CreatureFeatures,
   EARED_HEADS,
@@ -103,9 +103,19 @@ export type Appendage = (typeof APPENDAGES)[number];
 export const SHAPE_GENES = ["neck", "tail", "legs", "girth", "crest"] as const;
 export type ShapeGene = (typeof SHAPE_GENES)[number];
 
+/**
+ * Shape genes added in ADR-0048, each a step from -2 to +2 like the others:
+ * `length` stretches or shortens the trunk, `span` widens or narrows wings and
+ * fins, `curl` bends the tail's far end up or down. Optional on a stored morph
+ * (absent = 0), so every older genome stays valid and draws as before.
+ */
+export const EXTRA_SHAPE_GENES = ["length", "span", "curl"] as const;
+export type ExtraShapeGene = (typeof EXTRA_SHAPE_GENES)[number];
+export type AnyShapeGene = ShapeGene | ExtraShapeGene;
+
 export type Morph = {
   posture: Posture;
-  shape: Record<ShapeGene, number>;
+  shape: Record<ShapeGene, number> & Partial<Record<ExtraShapeGene, number>>;
   extra: Appendage | null;
   /** 0 small, 1 medium, 2 large. */
   extraSize: number;
@@ -399,17 +409,21 @@ export function checkSlot(
   const family = familyCheck(bodyId, slot, partBaseId, part.kind, chimera, undefined, body.type);
   if (!family.ok) return family;
   const own = body.parts[slot];
-  if (own?.seam && part.seam && !withinRatio(own.seam, part.seam, SEAM_FIT_RATIO)) {
+  // Kin (ADR-0048): a donor of the body's own family and stance passed the
+  // one-animal rule, so its fit is judged on the drawn sprite (the fit table
+  // and the gate) more than by these up-front size ratios.
+  const slack = isKin(bodyId, partBaseId) ? KIN_RATIO_SLACK : 1;
+  if (own?.seam && part.seam && !withinRatio(own.seam, part.seam, SEAM_FIT_RATIO * slack)) {
     return { ok: false, reason: `${slot} seam does not fit` };
   }
   if (slot === "head") {
     const bodyHead = body.parts.head;
-    if (!withinRatio(bodyHead.px, part.px, HEAD_AREA_RATIO)) {
+    if (!withinRatio(bodyHead.px, part.px, HEAD_AREA_RATIO * slack)) {
       return { ok: false, reason: "head is out of scale with the body" };
     }
     if (
-      !withinRatio(bodyHead.w, part.w, HEAD_BOX_RATIO) ||
-      !withinRatio(bodyHead.h, part.h, HEAD_BOX_RATIO)
+      !withinRatio(bodyHead.w, part.w, HEAD_BOX_RATIO * slack) ||
+      !withinRatio(bodyHead.h, part.h, HEAD_BOX_RATIO * slack)
     ) {
       return { ok: false, reason: "head shape does not fit the neck" };
     }
@@ -428,11 +442,19 @@ export function checkSlot(
     return { ok: false, reason: `${slot} is out of scale with the body` };
   }
   if ((slot === "frontLimbs" || slot === "backLimbs") && own) {
-    if (!withinRatio(own.h, part.h, LIMB_HEIGHT_RATIO)) {
+    if (!withinRatio(own.h, part.h, LIMB_HEIGHT_RATIO * slack)) {
       return { ok: false, reason: `${slot} are out of scale with the body` };
     }
   }
   return { ok: true };
+}
+
+/** How much the up-front size ratios widen for a kin donor (ADR-0048). */
+export const KIN_RATIO_SLACK = 1.5;
+
+/** Same family and the same stance (or both legless): the same kind of animal. */
+export function isKin(bodyId: string, donorId: string): boolean {
+  return familyOf(bodyId) === familyOf(donorId) && LIMB_STANCE[bodyId] === LIMB_STANCE[donorId];
 }
 
 /** Taller than wide and legless (same rule as the composer's isUprightBody). */
@@ -663,6 +685,11 @@ export function validateGenome(genome: CreatureGenome, options: ValidateOptions 
       if (!Number.isInteger(v) || (v as number) < -2 || (v as number) > 2) {
         problems.push(`shape ${gene} out of range`);
       }
+    }
+    for (const gene of EXTRA_SHAPE_GENES) {
+      const v = m.shape?.[gene];
+      if (v === undefined) continue;
+      if (!Number.isInteger(v) || v < -2 || v > 2) problems.push(`shape ${gene} out of range`);
     }
     if (m.extra !== null) {
       if (!APPENDAGES.includes(m.extra)) problems.push("unknown appendage");
@@ -910,7 +937,10 @@ function randomMorph(rng: Rng, genome: CreatureGenome): Morph {
   ]);
   const shape = Object.fromEntries(
     SHAPE_GENES.map((gene) => [gene, weightedPick(rng, SHAPE_STEPS)]),
-  ) as Record<ShapeGene, number>;
+  ) as Morph["shape"];
+  // ADR-0048: trunk length, wing span and tail curl. Bodies with few
+  // compatible parts (a bat, a moth, a seal, a ray) get their variety here.
+  for (const gene of EXTRA_SHAPE_GENES) shape[gene] = weightedPick(rng, SHAPE_STEPS);
   const allowed = APPENDAGES.filter((a) => appendageAllowed(genome, a));
   // An upright body (a seahorse) keeps its own head, crest and tail, so its
   // appendage (a dorsal fin, back spines, a tail tuft) is most of its shape
@@ -1166,9 +1196,12 @@ export function randomGenome(
     addForeignParts(genome, rng, MIN_FOREIGN_SLOTS, biome);
   }
   genome.eyes = pick(rng, EYE_STYLES);
+  // Few-part bodies show their markings more often (ADR-0048): a plain coat
+  // leaves colour as their only difference.
+  const plainWeight = foreignSlots(genome) < 2 ? 1 : 3;
   genome.pattern = weightedPick(
     rng,
-    PATTERNS.map((p) => [p, p === "none" ? 3 : 1] as const),
+    PATTERNS.map((p) => [p, p === "none" ? plainWeight : 1] as const),
   );
   genome.size = pick(rng, SIZES);
   // Natural or local colours make every few-part creature of a body a twin of
@@ -1696,7 +1729,12 @@ function breedMorph(a: CreatureGenome, b: CreatureGenome, child: CreatureGenome,
       if (rng.nextFloat() < 0.15) v += rng.nextInt(0, 2) === 0 ? -1 : 1;
       return [gene, Math.max(-2, Math.min(2, v))];
     }),
-  ) as Record<ShapeGene, number>;
+  ) as Morph["shape"];
+  for (const gene of EXTRA_SHAPE_GENES) {
+    let v = (rng.nextInt(0, 2) === 0 ? ma : mb).shape[gene] ?? 0;
+    if (rng.nextFloat() < 0.15) v += rng.nextInt(0, 2) === 0 ? -1 : 1;
+    shape[gene] = Math.max(-2, Math.min(2, v));
+  }
   const from = rng.nextInt(0, 2) === 0 ? ma : mb;
   const extra = from.extra && appendageAllowed(child, from.extra) ? from.extra : null;
   return {
@@ -1816,7 +1854,10 @@ export function genomeSpace(): GenomeSpace {
   }
   const swatches = ALL_SWATCHES.length + CREATURE_PARTS.bases.length * NATURAL_KEYS.length;
   const paletteTriples = swatches ** 3;
-  const shapes = POSTURES.length * 5 ** SHAPE_GENES.length * (1 + APPENDAGES.length * 3);
+  const shapes =
+    POSTURES.length *
+    5 ** (SHAPE_GENES.length + EXTRA_SHAPE_GENES.length) *
+    (1 + APPENDAGES.length * 3);
   const features = FEATURE_SLOTS.reduce(
     (product, slot) =>
       product * (1 + featureKindsFor(slot).filter(featureEnabled).length * FEATURE_SIZES.length),

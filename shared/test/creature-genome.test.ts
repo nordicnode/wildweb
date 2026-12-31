@@ -255,8 +255,8 @@ describe("names and the combinatorial space", () => {
     // drawings, and one animal per creature (ADR-0047: heads, legs and tails
     // from the body's family and stance) many more: about 8,500 part
     // combinations (5.4M before); colours, shapes and sizes still multiply it
-    // past 1e18.
-    expect(space.partCombinations).toBeGreaterThan(5e3);
+    // past 1e18. Kin fit (ADR-0048) brings it back to about 13,800.
+    expect(space.partCombinations).toBeGreaterThan(12_000);
     expect(space.shapes).toBeGreaterThan(1e4);
     expect(space.total).toBeGreaterThan(1e18);
   });

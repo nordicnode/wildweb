@@ -151,29 +151,9 @@ function addShape(
     });
   });
   if (add.size === 0) return 0;
-  // It must touch the creature (never float).
-  const touches = [...add.keys()].some((i) => {
-    const x = i % N;
-    const y = Math.floor(i / N);
-    return [
-      [x - 1, y],
-      [x + 1, y],
-      [x, y - 1],
-      [x, y + 1],
-    ].some(
-      ([nx, ny]) =>
-        inside(cv, nx as number, ny as number) &&
-        !add.has((ny as number) * N + (nx as number)) &&
-        cv.codes[(ny as number) * N + (nx as number)] !== cv.empty,
-    );
-  });
-  if (!touches) return 0;
-  for (const [i, c] of add) {
-    cv.codes[i] = c;
-    cv.slots[i] = cv.markIndex;
-  }
-  // Rim: empty 4-neighbours of added pixels become outline where room allows.
-  for (const i of [...add.keys()]) {
+  // Rim: empty 4-neighbours (sides and top) of added pixels become outline where room allows.
+  const rim = new Set<number>();
+  for (const i of add.keys()) {
     const x = i % N;
     const y = Math.floor(i / N);
     for (const [nx, ny] of [
@@ -181,11 +161,35 @@ function addShape(
       [x + 1, y],
       [x, y - 1],
     ] as const) {
-      if (free(nx, ny)) {
-        cv.codes[ny * N + nx] = cv.outline;
-        cv.slots[ny * N + nx] = cv.markIndex;
-      }
+      if (free(nx, ny) && !add.has(ny * N + nx)) rim.add(ny * N + nx);
     }
+  }
+  // Shape and rim together must rest on the creature along at least two
+  // pixel edges (never float, never balance on one pixel; ADR-0048), the
+  // same rule the gate's loneMarks check applies.
+  let contacts = 0;
+  for (const i of [...add.keys(), ...rim]) {
+    const x = i % N;
+    const y = Math.floor(i / N);
+    for (const [nx, ny] of [
+      [x - 1, y],
+      [x + 1, y],
+      [x, y - 1],
+      [x, y + 1],
+    ] as const) {
+      const j = ny * N + nx;
+      if (!inside(cv, nx, ny) || add.has(j) || rim.has(j)) continue;
+      if (cv.codes[j] !== cv.empty) contacts++;
+    }
+  }
+  if (contacts < 2) return 0;
+  for (const [i, c] of add) {
+    cv.codes[i] = c;
+    cv.slots[i] = cv.markIndex;
+  }
+  for (const i of rim) {
+    cv.codes[i] = cv.outline;
+    cv.slots[i] = cv.markIndex;
   }
   return add.size;
 }
@@ -220,7 +224,24 @@ export function runeGlyphs(cv: MarkCanvas): number {
   for (let k = 0; k < count; k++) {
     const glyph = RUNES[(seed >>> (k * 3)) % RUNES.length] as readonly string[];
     const cx = b.x0 + Math.round((w * (k + 1)) / (count + 1)) - 1;
-    n += paintGlyph(cv, glyph, cx, cy + (k % 2), cv.fx(7), cv.fx(0), coat);
+    // On a slim or coiled trunk the middle row can miss the coat: slide the
+    // glyph up or down to where most of it lands on the coat (ADR-0048).
+    let best = cy + (k % 2);
+    let bestHits = -1;
+    for (const dy of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]) {
+      const oy = cy + (k % 2) + dy;
+      let hits = 0;
+      glyph.forEach((row, gy) => {
+        [...row].forEach((ch, gx) => {
+          if (ch !== "." && coatAt(cv, cx + gx, oy + gy, coat)) hits++;
+        });
+      });
+      if (hits > bestHits) {
+        bestHits = hits;
+        best = oy;
+      }
+    }
+    n += paintGlyph(cv, glyph, cx, best, cv.fx(7), cv.fx(0), coat);
   }
   return n;
 }
@@ -271,11 +292,15 @@ export function blightVeins(cv: MarkCanvas): number {
   return n;
 }
 
-const CROWN: readonly string[] = ["#..#..#", "##.#.##", "#######", "+++++++"];
+/** Crown points, widest first: `#` gold, `.` gap. The band row is drawn below them. */
+const CROWNS: readonly (readonly string[])[] = [
+  ["#.#.#", "#####"],
+  ["#.#", "###"],
+];
 
 /**
  * Titanborn: golden armour plates across the upper back (dark seams, a
- * bright top edge on each plate) and a crown on the head when there is room.
+ * bright top edge on each plate) and a crown seated on the head (ADR-0048).
  */
 export function titanPlating(cv: MarkCanvas): number {
   const N = cv.size;
@@ -286,29 +311,125 @@ export function titanPlating(cv: MarkCanvas): number {
     const depth = Math.max(3, Math.round((b.y1 - b.y0) * 0.3));
     const w = b.x1 - b.x0;
     for (let x = b.x0 + Math.round(w * 0.15); x <= b.x1 - Math.round(w * 0.12); x++) {
-      const top = topCoat(cv, x, back);
+      // Plates follow the back's own contour, starting on the first coat
+      // pixel under its outline, so they hug the body (never stack above it).
+      const top = topAny(cv, x, back);
       if (top < 0) continue;
-      for (let d = 0; d < depth; d++) {
+      for (let d = 0; d < depth + 1; d++) {
         const y = top + d;
         if (!coatAt(cv, x, y, back)) continue;
-        const px = (x - b.x0 + (Math.floor(d / 3) % 2) * 2) % 5;
-        const seam = d % 3 === 2 || px === 0;
-        cv.codes[y * N + x] = seam ? cv.outline : d % 3 === 0 ? cv.fx(6) : cv.fx(3);
+        const dd = d - 1;
+        const px = (x - b.x0 + (Math.floor(Math.max(0, dd) / 3) % 2) * 2) % 5;
+        const seam = dd % 3 === 2 || px === 0;
+        cv.codes[y * N + x] = seam ? cv.outline : dd % 3 === 0 ? cv.fx(6) : cv.fx(3);
         n++;
       }
     }
   }
-  const head = boxOf(cv, new Set([cv.head]));
-  if (head) {
-    const cx = Math.round((head.x0 + head.x1) / 2) - 3;
-    let top = cv.size;
-    for (let x = cx; x < cx + 7; x++) {
-      const t = topAny(cv, x, new Set([cv.head]));
-      if (t >= 0) top = Math.min(top, t);
-    }
-    if (top < cv.size) n += addShape(cv, CROWN, cx, top - 4, cv.fx(6), cv.fx(4));
-  }
+  n += seatCrown(cv);
   return n;
+}
+
+/** Topmost non-empty pixel of any slot in column x, or -1. */
+function topAnySlot(cv: MarkCanvas, x: number): number {
+  for (let y = 0; y < cv.size; y++) if (cv.codes[y * cv.size + x] !== cv.empty) return y;
+  return -1;
+}
+
+/**
+ * A crown seated on the head (ADR-0048). It is placed only where the head's
+ * own top contour is the creature's top (no ear, horn or crest above it) and
+ * nearly flat (within one row across the crown's width). Its band replaces
+ * the head's top outline row and the row under it, so the whole width rests
+ * on the head; the points rise two rows above with an outline rim. No such
+ * place on the head: no crown (it never floats).
+ */
+export function seatCrown(cv: MarkCanvas): number {
+  const N = cv.size;
+  const headSet = new Set([cv.head]);
+  const head = boxOf(cv, headSet);
+  if (!head) return 0;
+  const cx = (head.x0 + head.x1) / 2;
+  for (const points of CROWNS) {
+    const w = (points[0] as string).length;
+    const candidates: Array<{ x0: number; band: number; cost: number }> = [];
+    for (let x0 = head.x0; x0 + w - 1 <= head.x1; x0++) {
+      let lo = N;
+      let hi = -1;
+      let ok = true;
+      for (let x = x0; x < x0 + w && ok; x++) {
+        const t = topAnySlot(cv, x);
+        if (t < 0 || cv.slots[t * N + x] !== cv.head) ok = false;
+        else {
+          lo = Math.min(lo, t);
+          hi = Math.max(hi, t);
+        }
+      }
+      if (!ok || hi - lo > 1) continue;
+      // The band sits on the lower top row, in the head's upper part (never
+      // on a snout that juts out below a mane); both band rows must be head.
+      const band = hi;
+      if (band > head.y0 + (head.y1 - head.y0) * 0.4) ok = false;
+      for (let x = x0; x < x0 + w && ok; x++) {
+        for (const y of [band, band + 1]) {
+          if (cv.slots[y * N + x] !== cv.head || cv.codes[y * N + x] === cv.empty) ok = false;
+        }
+      }
+      // Room for the points and their rim, inside the frame and the fit box.
+      const top = band - points.length - 1;
+      if (top < cv.margin || x0 - 1 < cv.margin || x0 + w > Math.min(N - 1 - cv.margin, cv.maxX))
+        ok = false;
+      if (!ok) continue;
+      candidates.push({ x0, band, cost: Math.abs(x0 + (w - 1) / 2 - cx) });
+    }
+    if (candidates.length === 0) continue;
+    candidates.sort((a, c) => a.cost - c.cost);
+    const { x0, band } = candidates[0] as { x0: number; band: number };
+    let n = 0;
+    const set = (x: number, y: number, c: number) => {
+      cv.codes[y * N + x] = c;
+      cv.slots[y * N + x] = cv.markIndex;
+      n++;
+    };
+    // Band: two rows over the head's top, bright then shaded.
+    for (let x = x0; x < x0 + w; x++) {
+      set(x, band, cv.fx(6));
+      set(x, band + 1, cv.fx(3));
+    }
+    // Points above the band, then an outline rim on their empty sides.
+    const added: number[] = [];
+    points.forEach((row, r) => {
+      const y = band - points.length + r;
+      [...row].forEach((ch, k) => {
+        const x = x0 + k;
+        if (ch !== "#") return;
+        set(x, y, r === points.length - 1 ? cv.fx(5) : cv.fx(7));
+        added.push(y * N + x);
+      });
+    });
+    for (const i of added) {
+      const x = i % N;
+      const y = Math.floor(i / N);
+      for (const [nx, ny] of [
+        [x - 1, y],
+        [x + 1, y],
+        [x, y - 1],
+      ] as const) {
+        if (!inside(cv, nx, ny) || cv.codes[ny * N + nx] !== cv.empty) continue;
+        if (nx > cv.maxX) continue;
+        set(nx, ny, cv.outline);
+      }
+    }
+    // The band's ends get an outline where they meet empty space.
+    for (const x of [x0 - 1, x0 + w]) {
+      for (const y of [band, band + 1]) {
+        if (inside(cv, x, y) && cv.codes[y * N + x] === cv.empty && x <= cv.maxX)
+          set(x, y, cv.outline);
+      }
+    }
+    return n;
+  }
+  return 0;
 }
 
 /** The tail's far end and the tops of ears, horns and crests: where tips get frost or soot. */
@@ -355,11 +476,16 @@ export function frostCrystals(cv: MarkCanvas): number {
   const back = new Set([cv.body]);
   const b = boxOf(cv, back);
   if (!b) return n;
-  for (const f of [0.35, 0.68]) {
+  // Two shards; where one cannot rest on the back (ADR-0048), try further along.
+  let placed = 0;
+  for (const f of [0.35, 0.68, 0.52, 0.22, 0.82]) {
+    if (placed >= 2) break;
     const x = b.x0 + Math.round((b.x1 - b.x0) * f);
     const t = topAny(cv, x, back);
     if (t < 0) continue;
-    n += addShape(cv, FROST_SHARD, x - 1, t - FROST_SHARD.length, cv.fx(7), cv.fx(5));
+    const added = addShape(cv, FROST_SHARD, x - 1, t - FROST_SHARD.length, cv.fx(7), cv.fx(5));
+    if (added > 0) placed++;
+    n += added;
   }
   return n;
 }
