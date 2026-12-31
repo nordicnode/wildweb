@@ -82,7 +82,9 @@ describe("built extension output", () => {
     // atlas worker, which only the Hub page loads.
     // 1.4 MB since ADR-0115: the full battle v2 content (80 techniques,
     // statuses and field rules) lives in shared and ships in the side panel.
-    expect(total).toBeLessThan(1_400_000);
+    // 1.5 MB since ADR-0117: the orders catalogue/evaluator and the local
+    // sparring helpers join that bundle in the side panel.
+    expect(total).toBeLessThan(1_500_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.
     expect(all).toContain("pixi.js/unsafe-eval must be loaded");

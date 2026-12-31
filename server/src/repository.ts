@@ -6,6 +6,7 @@ import type {
   CreatureSpeciesId,
   CreatureStatus,
   DenTier,
+  Orders,
   ProgressAward,
   ProgressUpdate,
   StatBlock,
@@ -72,6 +73,8 @@ export interface CreatureRecord {
   loadout?: string[];
   /** Held item id from data/items.json (ADR-0116, migration 0025); null or absent means none. */
   heldItem?: string | null;
+  /** Saved orders (ADR-0117, migration 0026); empty rules falls back to suggested orders. */
+  orders?: Orders;
 }
 
 export type PickTribeResult =
@@ -479,6 +482,17 @@ export type SetItemResult =
   | { outcome: "updated"; creature: CreatureRecord }
   | { outcome: "creature_not_found" | "invalid_item" };
 
+export interface SetOrdersInput {
+  userId: string;
+  creatureId: string;
+  /** Validated orders document (conditions, targets, techniques and slots checked by the Worker). */
+  orders: Orders;
+}
+
+export type SetOrdersResult =
+  | { outcome: "updated"; creature: CreatureRecord }
+  | { outcome: "creature_not_found" | "invalid_orders" };
+
 export interface ProgressRepository {
   /**
    * Applies XP/TP awards (built with shared `progressAward`) for play the Worker
@@ -492,4 +506,6 @@ export interface ProgressRepository {
   setCreatureLoadout(input: SetLoadoutInput): Promise<SetLoadoutResult>;
   /** Equip or clear a creature's held item (ADR-0116); allowed in any state, like training. */
   setCreatureItem(input: SetItemInput): Promise<SetItemResult>;
+  /** Replace a creature's orders (ADR-0117); allowed in any state, like training. */
+  setCreatureOrders(input: SetOrdersInput): Promise<SetOrdersResult>;
 }

@@ -6,6 +6,7 @@ import type {
   CreatureSpeciesId,
   CreatureStatus,
   DenTier,
+  Orders,
   Quest,
   QuestPeriod,
   Stat7Key,
@@ -63,6 +64,8 @@ export interface Creature {
   loadout?: string[];
   /** Held item id (ADR-0116); null or absent means none / older servers. */
   heldItem?: string | null;
+  /** Effective orders (ADR-0117); absent from older servers. */
+  orders?: Orders;
 }
 
 /** `POST /breed` (ADR-0103): the egg laid by two parents. */
@@ -352,6 +355,8 @@ export interface ApiClient {
   /** Equip 1-4 technique ids on a creature (ADR-0113). */
   setLoadout(creatureId: string, loadout: string[]): Promise<{ creature: Creature }>;
   setItem(creatureId: string, item: string | null): Promise<{ creature: Creature }>;
+  /** Save or clear a creature's orders (ADR-0117). */
+  setOrders(creatureId: string, orders: Orders): Promise<{ creature: Creature }>;
   /** Daily and weekly quests with progress, Shells and streak (ADR-0100). */
   getQuests(): Promise<QuestsResponse>;
   claimQuest(period: QuestPeriod, slot: number): Promise<QuestClaimResult>;
@@ -474,6 +479,11 @@ export function createApiClient(options: {
       request<{ creature: Creature }>("/creatures/item", {
         method: "POST",
         body: { creatureId, item },
+      }),
+    setOrders: (creatureId, orders) =>
+      request<{ creature: Creature }>("/creatures/orders", {
+        method: "POST",
+        body: { creatureId, orders },
       }),
     cleanse: (target) => request<CleanseResult>("/cleanse", { method: "POST", body: target }),
     getBlight: () => request<BlightStatusResponse>("/blight"),

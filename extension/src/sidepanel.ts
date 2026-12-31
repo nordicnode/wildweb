@@ -3,10 +3,12 @@ import {
   ACTION_COSTS,
   BIOMES,
   BLIGHT,
+  battleFieldFromWorld,
   classifySite,
   ENCOUNTER,
   encounterSlot,
   formatKoRemaining,
+  phaseAt,
   type SiteInfo,
   type Stat7Key,
   siteKeyFor,
@@ -98,6 +100,17 @@ import {
   startOnboarding,
 } from "./onboarding";
 import {
+  creatureOrderSlots,
+  creatureOrders,
+  formatOrdersInput,
+  formatOrdersText,
+  orderPresets,
+  ordersCatalogueLines,
+  parseOrdersText,
+  presetOrdersForCreature,
+  suggestedOrdersForCreature,
+} from "./orders";
+import {
   allKnockedOut,
   awayNotice,
   blightTraitText,
@@ -127,6 +140,7 @@ import { type QuestRow, questClaimNotice, questSectionModel } from "./quests";
 import { writeRoster } from "./roster";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
 import { DEFAULT_SETTINGS, loadSettings, type Settings, updateSettings } from "./settings";
+import { sparAgainstGuards } from "./spar";
 import { renderStatPanel, statPanelModel } from "./stat-panel";
 import { obtainTurnstileToken } from "./turnstile";
 import { creatureTypeChips, renderTypeChips } from "./type-chips";
@@ -230,6 +244,10 @@ interface UiState {
   loadoutEdit: string | null;
   /** Creature whose plain-text held item editor is open (ADR-0116). */
   itemEdit: string | null;
+  /** Creature whose text orders editor is open (ADR-0117). */
+  ordersEdit: string | null;
+  /** Local sparring result for the current site (ADR-0117); never sent to the server. */
+  spar: { siteKey: string | null; text: string } | null;
 }
 
 const state: UiState = {
@@ -264,6 +282,8 @@ const state: UiState = {
   tended: null,
   loadoutEdit: null,
   itemEdit: null,
+  ordersEdit: null,
+  spar: null,
 };
 
 /** Privacy policy URL, set before the public listing (docs/privacy-policy-draft.md). */
@@ -638,6 +658,7 @@ function scoutSite(): void {
     const result = await api.scout(site.domain);
     await learnDenKey(site, result.denKey ?? result.domain);
     state.scout = result;
+    state.spar = null;
     applyEnergy(result.energy, result.energyUpdatedAt);
     if (result.egg) {
       state.notice = `You found a ${speciesName(result.egg.speciesId)} egg!`;
@@ -803,6 +824,8 @@ function signOut(): void {
     state.breedPick = null;
     state.loadoutEdit = null;
     state.itemEdit = null;
+    state.ordersEdit = null;
+    state.spar = null;
     state.step = "signed-out";
     state.view = "game";
     // Per-account notification bookkeeping goes with the session.
@@ -904,6 +927,52 @@ function saveItem(creature: Creature, text: string): void {
     state.notice = `Held item saved for ${creatureDisplayName(creature)}.`;
     void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
   });
+}
+
+function saveOrders(creature: Creature, text: string): void {
+  const parsed = parseOrdersText(text, creatureOrderSlots(creature));
+  if (!parsed.ok) {
+    state.message = parsed.error;
+    render();
+    return;
+  }
+  void withBusy(async () => {
+    const { creature: updated } = await api.setOrders(creature.id, parsed.orders);
+    if (state.me) {
+      state.me = {
+        ...state.me,
+        creatures: state.me.creatures.map((c) =>
+          c.id === updated.id ? { ...c, ...updated, orders: updated.orders ?? parsed.orders } : c,
+        ),
+      };
+    }
+    state.ordersEdit = null;
+    state.notice = `Orders saved for ${creatureDisplayName(creature)}.`;
+    void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
+  });
+}
+
+function sparDen(scout: ScoutResult): void {
+  const site = state.site;
+  if (!site) {
+    return;
+  }
+  const now = Date.now();
+  const attackers = (state.me?.creatures ?? [])
+    .filter((creature) => availabilityOf(creature, now).available)
+    .slice(0, 3);
+  const field = state.pulse
+    ? battleFieldFromWorld(state.pulse, site.biome, now)
+    : {
+        biome: site.biome,
+        weather: "clear",
+        phase: phaseAt(site.biome, now).phase,
+        homeground: site.biome,
+      };
+  const seed = `spar:v2:${state.siteKey ?? site.domain}:${attackers.map((c) => c.id).join(",")}:${scout.guards.map((g) => g.creatureId).join(",")}`;
+  const result = sparAgainstGuards(attackers, scout.guards, { seed, field });
+  state.spar = { siteKey: state.siteKey, text: result.text };
+  render();
 }
 
 function applySettings(settings: Settings): void {
@@ -1285,6 +1354,66 @@ function renderHome(section: HTMLElement): void {
       );
     }
     card.append(itemRow);
+    // Plain-text orders editor (ADR-0117): JSON rules, presets and "Suggest orders".
+    const orders = creatureOrders(creature);
+    const ordersRow = el("div", { className: "pick-row", data: { orders: creature.id } });
+    ordersRow.append(
+      el("p", { text: `Orders: ${formatOrdersText(orders)}`, className: "tend-note" }),
+    );
+    if (state.ordersEdit === creature.id) {
+      const input = document.createElement("textarea");
+      input.value = formatOrdersInput(orders);
+      input.rows = 8;
+      input.setAttribute("aria-label", "Orders JSON");
+      input.dataset.ordersInput = creature.id;
+      input.disabled = state.busy;
+      ordersRow.append(input);
+      const presetRow = el("div", { className: "pick-row" });
+      for (const preset of orderPresets()) {
+        presetRow.append(
+          actionButton(
+            preset.name,
+            { action: "orders-preset", preset: preset.id, creature: creature.id },
+            () => {
+              input.value = formatOrdersInput(presetOrdersForCreature(creature, preset.id));
+            },
+          ),
+        );
+      }
+      presetRow.append(
+        actionButton("Suggest orders", { action: "orders-suggest", creature: creature.id }, () => {
+          input.value = formatOrdersInput(suggestedOrdersForCreature(creature));
+        }),
+      );
+      ordersRow.append(presetRow);
+      ordersRow.append(
+        actionButton("Save orders", { action: "orders-save", creature: creature.id }, () =>
+          saveOrders(creature, input.value),
+        ),
+        actionButton("Cancel", { action: "orders-cancel" }, () => {
+          state.ordersEdit = null;
+          render();
+        }),
+      );
+      const catalogue = document.createElement("details");
+      catalogue.className = "dex";
+      const lines = ordersCatalogueLines();
+      catalogue.append(el("summary", { text: `Order conditions and targets (${lines.length})` }));
+      const list = el("ul", { className: "rest-list" });
+      for (const line of lines) {
+        list.append(el("li", { text: line }));
+      }
+      catalogue.append(list);
+      ordersRow.append(catalogue);
+    } else {
+      ordersRow.append(
+        actionButton("Edit orders", { action: "orders-edit", creature: creature.id }, () => {
+          state.ordersEdit = creature.id;
+          render();
+        }),
+      );
+    }
+    card.append(ordersRow);
     if (restingRow) {
       card.append(tendControl(creature, restingRow.tend, now));
     }
@@ -1729,6 +1858,20 @@ function renderSiteCard(energy: number): HTMLElement {
       denLine.prepend(pixelArt(TRIBE_ART[scout.ownerTribe], "tribe"));
     }
     card.append(denLine);
+    if (scout.guards.length > 0) {
+      card.append(
+        actionButton("Spar scouted den (free, local)", { action: "spar" }, () => sparDen(scout)),
+      );
+      if (state.spar && state.spar.siteKey === state.siteKey) {
+        card.append(
+          el("p", {
+            text: state.spar.text,
+            className: "tend-note",
+            data: { spar: "result" },
+          }),
+        );
+      }
+    }
   }
   card.append(
     actionButton(

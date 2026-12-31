@@ -10,6 +10,8 @@ export const BATTLE_V2 = {
   version: 2,
   /** At most 12 turns; if both sides stand after turn 12 the defender holds (design 10.1). */
   maxTurns: 12,
+  /** From turn 9 Dusk falls (design 10.1; damage x1.25 lands in B4). */
+  duskStartTurn: 9,
   /** Active slots per side (B4 doubles; B1 tests use one). */
   maxActive: 2,
   /** Same-type attack bonus x1.5. */

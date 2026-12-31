@@ -12,6 +12,7 @@ import {
   levelForXp,
   normaliseTraining,
   type ProgressAward,
+  parseOrders,
   parsePulse,
   type QuestPeriod,
   type QuestStreak,
@@ -92,6 +93,7 @@ interface DbCreature {
   blight_care_days?: number | null;
   loadout?: unknown;
   held_item?: string | null;
+  orders?: unknown;
 }
 
 interface DbEgg {
@@ -324,6 +326,7 @@ function mapCounters(value: unknown): Record<string, number> {
 }
 
 function mapCreature(row: DbCreature): CreatureRecord {
+  const parsedOrders = row.orders !== undefined ? parseOrders(row.orders) : null;
   return {
     id: row.id,
     ownerId: row.owner_id,
@@ -360,6 +363,7 @@ function mapCreature(row: DbCreature): CreatureRecord {
       ? { loadout: effectiveLoadout(row.loadout, row.species_id) }
       : {}),
     ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
+    ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
   };
 }
 
@@ -941,6 +945,21 @@ export function createSupabaseRepository(
       }
       if (result.outcome === "invalid_item") {
         return { outcome: "invalid_item" };
+      }
+      return { outcome: "creature_not_found" };
+    },
+
+    async setCreatureOrders(input) {
+      const result = await rpc<{ outcome: string; creature?: DbCreature }>("set_creature_orders", {
+        p_user_id: input.userId,
+        p_creature_id: input.creatureId,
+        p_orders: input.orders,
+      });
+      if (result.outcome === "updated" && result.creature) {
+        return { outcome: "updated", creature: mapCreature(result.creature) };
+      }
+      if (result.outcome === "invalid_orders") {
+        return { outcome: "invalid_orders" };
       }
       return { outcome: "creature_not_found" };
     },

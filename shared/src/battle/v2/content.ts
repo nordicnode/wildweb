@@ -1,3 +1,4 @@
+import { ORDERS_DATA, type OrdersData } from "./orders";
 import {
   ITEM_MAP,
   type ItemDefinition,
@@ -10,7 +11,7 @@ import { STATUS_MAP, type StatusDefinition } from "./statuses";
 import { TECHNIQUE_MAP, type Technique } from "./techniques";
 
 // The battle v2 content bundle (design 12.3): techniques, statuses, traits,
-// quirks and items. The engine takes a bundle so tests can pass focused
+// quirks, items and the orders catalogue. The engine takes a bundle so tests can pass focused
 // content and a stored battle records the bundle version.
 
 export interface BattleContent {
@@ -19,6 +20,7 @@ export interface BattleContent {
   traits: ReadonlyMap<string, TraitDefinition>;
   quirks: ReadonlyMap<string, QuirkDefinition>;
   items: ReadonlyMap<string, ItemDefinition>;
+  orders: OrdersData;
 }
 
 export interface PassiveBundle {
@@ -33,6 +35,7 @@ export const BATTLE_CONTENT: BattleContent = {
   traits: TRAIT_MAP,
   quirks: QUIRK_MAP,
   items: ITEM_MAP,
+  orders: ORDERS_DATA,
 };
 
 /** Test/helper bundle: the given techniques plus the bundled content unless overridden. */
@@ -51,6 +54,7 @@ export function contentWithTechniques(
       ? new Map(passives.quirks.map((quirk) => [quirk.id, quirk]))
       : QUIRK_MAP,
     items: passives?.items ? new Map(passives.items.map((item) => [item.id, item])) : ITEM_MAP,
+    orders: ORDERS_DATA,
   };
 }
 
@@ -62,5 +66,6 @@ export function contentWithStatuses(list: readonly StatusDefinition[]): BattleCo
     traits: TRAIT_MAP,
     quirks: QUIRK_MAP,
     items: ITEM_MAP,
+    orders: ORDERS_DATA,
   };
 }

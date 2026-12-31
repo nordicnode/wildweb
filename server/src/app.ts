@@ -4,11 +4,15 @@ import {
   CREATURE_STATS,
   createRng,
   effectiveLoadout,
+  effectiveOrders,
   GAME_VERSION,
   isItemId,
   isWildDenKey,
   koStateAt,
+  levelForXp,
+  maxOrderSlots,
   parseLoadout,
+  parseOrders,
   rollStarter,
   SCOUT_EGG,
   SMALLEST_TRIBE_BONUS,
@@ -323,12 +327,17 @@ export function createApp(deps: AppDeps = {}) {
     return c.json({
       userId,
       profile,
-      creatures: creatures.map((creature) => ({
-        ...creature,
-        ...koStateAt(creature.status, creature.koUntil, nowMs),
-        loadout: effectiveLoadout(creature.loadout, creature.speciesId),
-        heldItem: creature.heldItem ?? null,
-      })),
+      creatures: creatures.map((creature) => {
+        const loadout = effectiveLoadout(creature.loadout, creature.speciesId);
+        const maxRules = maxOrderSlots({ level: levelForXp(creature.xp ?? 0), bond: 0 });
+        return {
+          ...creature,
+          ...koStateAt(creature.status, creature.koUntil, nowMs),
+          loadout,
+          heldItem: creature.heldItem ?? null,
+          orders: effectiveOrders(creature.orders, loadout, { maxRules }),
+        };
+      }),
       eggs,
     });
   });
@@ -719,6 +728,61 @@ export function createApp(deps: AppDeps = {}) {
         return errorResponse(c, 404, "creature_not_found", "Creature not found");
       default:
         return errorResponse(c, 400, "invalid_item", "item must be a held item id or null");
+    }
+  });
+
+  // Save or clear a creature's orders (battle engine v2 B3, ADR-0117). Free
+  // and allowed in any state, like training, loadouts and items; the Worker
+  // validates the document against data/orders.json and the creature's level
+  // slots, Postgres checks the shape, rule ceiling and 1 KB cap. A null orders
+  // value clears back to automatic suggested orders.
+  app.post("/creatures/orders", requireAuth, enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const body = await readJsonObject(c);
+    const creatureId = body?.creatureId;
+    if (typeof creatureId !== "string" || !UUID_RE.test(creatureId)) {
+      return errorResponse(c, 400, "bad_request", "creatureId must be a creature id");
+    }
+    const repository = resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const normalizedId = creatureId.toLowerCase();
+    const existing = await repository.getCreature(userId, normalizedId);
+    if (!existing) {
+      return errorResponse(c, 404, "creature_not_found", "Creature not found");
+    }
+    const maxRules = maxOrderSlots({ level: levelForXp(existing.xp ?? 0), bond: 0 });
+    const rawOrders = body?.orders === null ? { rules: [] } : body?.orders;
+    const parsed = parseOrders(rawOrders, { maxRules });
+    if (!parsed.ok) {
+      return errorResponse(c, 400, "invalid_orders", parsed.error);
+    }
+    const result = await repository.setCreatureOrders({
+      userId,
+      creatureId: normalizedId,
+      orders: parsed.orders,
+    });
+    switch (result.outcome) {
+      case "updated": {
+        const loadout = effectiveLoadout(result.creature.loadout, result.creature.speciesId);
+        const slots = maxOrderSlots({
+          level: levelForXp(result.creature.xp ?? 0),
+          bond: 0,
+        });
+        return c.json({
+          creature: {
+            ...result.creature,
+            loadout,
+            heldItem: result.creature.heldItem ?? null,
+            orders: effectiveOrders(result.creature.orders, loadout, { maxRules: slots }),
+          },
+        });
+      }
+      case "creature_not_found":
+        return errorResponse(c, 404, "creature_not_found", "Creature not found");
+      default:
+        return errorResponse(c, 400, "invalid_orders", "Orders must be valid for this creature");
     }
   });
 
