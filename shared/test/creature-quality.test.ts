@@ -21,6 +21,7 @@ import {
   isNearDuplicate,
   isPurebred,
   isUprightBody,
+  MARK_SLOT_INDEX,
   MAX_BASE_SIMILARITY,
   PART_SLOTS,
   QUALITY_THRESHOLDS,
@@ -309,6 +310,17 @@ describe("variants pass the same gate", () => {
             : { ...plain.genome, variants: [v.id] };
         const shown = render(g);
         const mask = (r: CreatureRender) => Array.from(r.codes, (c) => (c >= 0 ? 1 : 0)).join("");
+        if (v.show.overlay === "snowcap" || v.show.overlay === "moss") {
+          // Frost crystals and Verdant sprouts (ADR-0045) add a few marked
+          // pixels above the back; every plain pixel stays.
+          for (let i = 0; i < 48 * 48; i++) {
+            const was = (plain.render.codes[i] as number) >= 0;
+            const now = (shown.codes[i] as number) >= 0;
+            if (was) expect(now, `${v.id} on ${m.body}`).toBe(true);
+            else if (now) expect(shown.slots[i], `${v.id} on ${m.body}`).toBe(MARK_SLOT_INDEX);
+          }
+          continue;
+        }
         expect(mask(shown), `${v.id} on ${m.body}`).toBe(mask(plain.render));
       }
     }

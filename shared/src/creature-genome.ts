@@ -1,5 +1,19 @@
 import fitJson from "../../data/creature-fit.json";
 import {
+  type CreatureFeatures,
+  EARED_HEADS,
+  FEATURE_KINDS,
+  FEATURE_RULES,
+  FEATURE_SIZES,
+  FEATURE_SLOTS,
+  type Feature,
+  type FeatureKind,
+  type FeatureSlot,
+  featureKindsFor,
+  isFeatureKind,
+  LOW_HEADS,
+} from "./creature-features";
+import {
   ACCENT_SWATCHES,
   ALL_SWATCHES,
   BIOME_SWATCHES,
@@ -133,6 +147,8 @@ export type CreatureGenome = {
   variants?: string[];
   /** Hidden single copies of recessive variants. */
   carriers?: string[];
+  /** Code-drawn body parts on fixed anchors (ADR-0045). Absent on older genomes: none. */
+  features?: CreatureFeatures;
 };
 
 export const MUTATION_RATE = 0.02;
@@ -592,6 +608,7 @@ export function validateGenome(genome: CreatureGenome, options: ValidateOptions 
       problems.push("appendage size out of range");
     }
   }
+  if (genome.features !== undefined) problems.push(...featureProblems(genome));
   for (const list of [genome.variants, genome.carriers]) {
     if (list !== undefined && (!Array.isArray(list) || !list.every(isStoredVariant))) {
       problems.push("unknown variant");
@@ -775,6 +792,7 @@ const SHAPE_STEPS: ReadonlyArray<readonly [number, number]> = [
 
 /** Appendages a genome can carry: head ones need a bare head, back ones a bare back. */
 export function appendageAllowed(genome: CreatureGenome, extra: Appendage): boolean {
+  if (appendageClashes(genome, extra)) return false;
   const type = getBase(genome.body).type;
   switch (extra) {
     case "horns":
@@ -788,6 +806,23 @@ export function appendageAllowed(genome: CreatureGenome, extra: Appendage): bool
       return genome.wings === null && (type === "aquatic" || type === "serpent");
     case "tuft":
       return genome.tail !== null || genome.crest === null;
+  }
+}
+
+/** A legacy appendage and a feature (ADR-0045) never fight over one anchor. */
+function appendageClashes(genome: CreatureGenome, extra: Appendage): boolean {
+  const f = genome.features;
+  if (!f) return false;
+  switch (extra) {
+    case "horns":
+    case "antlers":
+    case "frill":
+      return f.top !== undefined;
+    case "spikes":
+    case "fin":
+      return f.back !== undefined;
+    case "tuft":
+      return genome.tail !== null ? f.tip !== undefined : f.top !== undefined;
   }
 }
 
@@ -816,6 +851,191 @@ function randomMorph(rng: Rng, genome: CreatureGenome): Morph {
     uprightBody(getBase(genome.body)) || bare ? UPRIGHT_APPENDAGE_CHANCE : APPENDAGE_CHANCE;
   const extra = allowed.length > 0 && rng.nextFloat() < chance ? pick(rng, allowed) : null;
   return { posture, shape, extra, extraSize: extra ? rng.nextInt(0, 3) : 0 };
+}
+
+// --- features (ADR-0045) -----------------------------------------------------------
+
+/**
+ * Whether a genome can wear a feature: it must suit the head, body or tail
+ * kind, and its anchor must be free (top features need a bare head, back
+ * features a bare back, tip features a tail, a code-drawn tail no tail part),
+ * with no legacy appendage on the same anchor. Upright bodies (seahorses)
+ * keep their own back, tail curl and outline (ADR-0042), so they take only
+ * face and neck features.
+ */
+export function featureAllowed(genome: CreatureGenome, kind: FeatureKind): boolean {
+  const rule = FEATURE_RULES[kind] as {
+    slot: FeatureSlot;
+    heads?: readonly string[];
+    bodies?: readonly string[];
+    tails?: readonly string[];
+  };
+  if (!CREATURE_BASES.has(genome.body) || !CREATURE_BASES.has(genome.head)) return false;
+  const body = getBase(genome.body);
+  const head = getBase(genome.head);
+  const headKind = head.parts.head.kind ?? "beast";
+  if (rule.heads && !rule.heads.includes(headKind)) return false;
+  if (rule.bodies && !rule.bodies.includes(body.type)) return false;
+  const extra = genome.morph?.extra ?? null;
+  const upright = uprightBody(body);
+  switch (rule.slot) {
+    case "top":
+      if (genome.crest !== null || LOW_HEADS.has(genome.head)) return false;
+      if (kind.startsWith("ears") && EARED_HEADS.has(genome.head)) return false;
+      if (extra === "horns" || extra === "antlers" || extra === "frill") return false;
+      return !(extra === "tuft" && genome.tail === null);
+    case "face":
+      return !LOW_HEADS.has(genome.head) || kind === "whiskers-barbel";
+    case "neck": {
+      if (LOW_HEADS.has(genome.head)) return false;
+      const crestKind = genome.crest ? getBase(genome.crest).parts.crest?.kind : undefined;
+      return crestKind !== "frill" && crestKind !== "gills";
+    }
+    case "back":
+      return genome.wings === null && !upright && extra !== "spikes" && extra !== "fin";
+    case "side":
+      return !upright;
+    case "tip": {
+      if (genome.tail === null || upright || extra === "tuft") return false;
+      const tailKind = getBase(genome.tail).parts.tail?.kind ?? "tail";
+      return rule.tails === undefined || rule.tails.includes(tailKind);
+    }
+    case "tail":
+      return genome.tail === null && !upright && genome.frontLimbs !== null;
+  }
+}
+
+/** Problems with a genome's features, empty when valid. */
+export function featureProblems(genome: CreatureGenome): string[] {
+  const f = genome.features as unknown;
+  if (typeof f !== "object" || f === null || Array.isArray(f)) return ["unknown features"];
+  const problems: string[] = [];
+  for (const [slot, feature] of Object.entries(f as Record<string, unknown>)) {
+    if (!(FEATURE_SLOTS as readonly string[]).includes(slot)) {
+      problems.push(`unknown feature slot ${slot}`);
+      continue;
+    }
+    const { kind, size } = (feature ?? {}) as Partial<Feature>;
+    if (!isFeatureKind(kind)) {
+      problems.push("unknown feature");
+      continue;
+    }
+    if (FEATURE_RULES[kind].slot !== slot) problems.push(`${kind} is not a ${slot} feature`);
+    else if (!featureAllowed(genome, kind)) problems.push(`no room for ${kind}`);
+    if (!Number.isInteger(size) || (size as number) < 0 || (size as number) > 2) {
+      problems.push("feature size out of range");
+    }
+  }
+  return problems;
+}
+
+/** Drops features the genome can no longer wear (after a part changed). */
+export function pruneFeatures(genome: CreatureGenome): void {
+  const f = genome.features;
+  if (!f) return;
+  const kept: CreatureFeatures = {};
+  for (const slot of FEATURE_SLOTS) {
+    const feature = f[slot];
+    if (
+      feature &&
+      FEATURE_RULES[feature.kind]?.slot === slot &&
+      featureAllowed(genome, feature.kind)
+    ) {
+      kept[slot] = feature;
+    }
+  }
+  if (Object.keys(kept).length > 0) genome.features = kept;
+  else delete genome.features;
+}
+
+/** Sets or clears one feature, keeping `features` absent when empty. */
+export function setFeature(
+  genome: CreatureGenome,
+  slot: FeatureSlot,
+  feature: Feature | null,
+): void {
+  const next: CreatureFeatures = { ...(genome.features ?? {}) };
+  if (feature) next[slot] = feature;
+  else delete next[slot];
+  if (Object.keys(next).length > 0) genome.features = next;
+  else delete genome.features;
+}
+
+/** Chance a wild creature grows a feature on each anchor, when it can. */
+export const FEATURE_CHANCE: Readonly<Record<FeatureSlot, number>> = {
+  tail: 0.55,
+  back: 0.3,
+  neck: 0.16,
+  top: 0.42,
+  side: 0.35,
+  tip: 0.25,
+  face: 0.28,
+};
+/** At most this many features on a wild creature, so it still reads at 48 px. */
+export const MAX_WILD_FEATURES = 2;
+
+/** Grows up to MAX_WILD_FEATURES features on a wild genome, anchors in a shuffled order. */
+export function randomFeatures(genome: CreatureGenome, rng: Rng): void {
+  const order = FEATURE_SLOTS.map((slot) => [slot, rng.nextFloat()] as const).sort(
+    (x, y) => x[1] - y[1],
+  );
+  let n = Object.keys(genome.features ?? {}).length;
+  for (const [slot] of order) {
+    const roll = rng.nextFloat();
+    const kind = rng.nextFloat();
+    const size = rng.nextInt(0, FEATURE_SIZES.length);
+    if (n >= MAX_WILD_FEATURES || genome.features?.[slot]) continue;
+    const kinds = featureKindsFor(slot).filter((k) => featureAllowed(genome, k));
+    if (kinds.length === 0 || roll >= FEATURE_CHANCE[slot]) continue;
+    setFeature(genome, slot, {
+      kind: kinds[Math.floor(kind * kinds.length)] as FeatureKind,
+      size,
+    });
+    n++;
+  }
+}
+
+/** Chance a parent's feature passes to the child when only that parent has one there. */
+export const FEATURE_INHERIT = 0.6;
+/** Chance a child grows a brand-new feature (a feature mutation). */
+export const FEATURE_MUTATION_RATE = 0.04;
+
+/**
+ * Features in breeding (ADR-0045): on each anchor where both parents have
+ * one, the child takes either; where only one has one, it passes on 60% of
+ * the time. Sizes sometimes drift a step. A feature the child's parts cannot
+ * wear (its head has a crest, its back has wings) is dropped, and now and
+ * then a new feature appears.
+ */
+function breedFeatures(
+  a: CreatureGenome,
+  b: CreatureGenome,
+  child: CreatureGenome,
+  rng: Rng,
+): void {
+  delete child.features;
+  for (const slot of FEATURE_SLOTS) {
+    const fa = a.features?.[slot];
+    const fb = b.features?.[slot];
+    const which = rng.nextInt(0, 2);
+    const pass = rng.nextFloat();
+    const drift = rng.nextFloat();
+    const step = rng.nextInt(0, 2) === 0 ? -1 : 1;
+    const from = fa && fb ? (which === 0 ? fa : fb) : (fa ?? fb);
+    if (!from || (!(fa && fb) && pass >= FEATURE_INHERIT)) continue;
+    if (!featureAllowed(child, from.kind)) continue;
+    const size = drift < 0.15 ? Math.max(0, Math.min(2, from.size + step)) : from.size;
+    setFeature(child, slot, { kind: from.kind, size });
+  }
+  if (rng.nextFloat() < FEATURE_MUTATION_RATE) {
+    const free = FEATURE_KINDS.filter(
+      (k) => !child.features?.[FEATURE_RULES[k].slot] && featureAllowed(child, k),
+    );
+    if (free.length > 0) {
+      const kind = pick(rng, free);
+      setFeature(child, FEATURE_RULES[kind].slot, { kind, size: rng.nextInt(0, 3) });
+    }
+  }
 }
 
 /** A wild creature, deterministic for `seed`. */
@@ -890,6 +1110,11 @@ export function randomGenome(
     ];
   }
   genome.morph = randomMorph(rng, genome);
+  // Features (ADR-0045) replace the legacy appendages on wild creatures, except
+  // the back fin and spines of upright bodies, drawn along their back edge.
+  if (genome.morph.extra && !uprightBody(getBase(genome.body))) {
+    genome.morph = { ...genome.morph, extra: null, extraSize: 0 };
+  }
   if (rng.nextFloat() < (options.mutationRate ?? MUTATION_RATE)) {
     mutate(genome, rng);
   }
@@ -905,6 +1130,8 @@ export function randomGenome(
   }
   if (genes.variants.length > 0) genome.variants = genes.variants;
   if (genes.carriers.length > 0) genome.carriers = genes.carriers;
+  // Own stream, so adding features left every other gene of a seed as it was.
+  if (!purebred) randomFeatures(genome, creatureRng(`features:${seed}`));
   return genome;
 }
 
@@ -914,9 +1141,27 @@ const CHIMERA_SLOT_WEIGHT: Readonly<Record<GenomeSlot, number>> = {
   crest: 3,
   wings: 4,
   tail: 4,
-  frontLimbs: 1,
-  backLimbs: 1,
+  // Never the legs: a Chimera keeps its own legs so it still reads as an
+  // animal standing up (ADR-0045; a dragonfly abdomen on an otter read as a slug).
+  frontLimbs: 0,
+  backLimbs: 0,
 };
+
+/**
+ * A Chimera donor must stay a feature of the animal, not swallow it: at most
+ * CHIMERA_MAX_PART_SHARE of the body's own pixels, and no insect abdomen on a
+ * legged body (it lies along the ground over the legs). ADR-0045.
+ */
+export const CHIMERA_MAX_PART_SHARE = 0.6;
+
+function chimeraDonorOk(genome: CreatureGenome, slot: GenomeSlot, id: string): boolean {
+  const part = getBase(id).parts[slot];
+  if (!part) return false;
+  const body = getBase(genome.body);
+  if (slot !== "crest" && part.px > body.parts.body.px * CHIMERA_MAX_PART_SHARE) return false;
+  if (slot === "tail" && part.kind === "abdomen" && body.parts.frontLimbs) return false;
+  return true;
+}
 
 /**
  * The Chimera variant: one extra part of a kind the body would never take,
@@ -930,6 +1175,7 @@ export function addChimeraPart(genome: CreatureGenome, rng: Rng): boolean {
     compatibleParts(genome.body, slot, true, genome.head).filter(
       (id) =>
         !checkSlot(genome.body, slot, id, false, genome.head).ok &&
+        chimeraDonorOk(genome, slot, id) &&
         (slot !== "backLimbs" || checkLimbPair(genome.frontLimbs, id).ok) &&
         (slot !== "frontLimbs" || checkLimbPair(id, genome.backLimbs).ok),
     );
@@ -1022,6 +1268,7 @@ export function repairGenome(genome: CreatureGenome): void {
   if (genome.morph?.extra && !appendageAllowed(genome, genome.morph.extra)) {
     genome.morph = { ...genome.morph, extra: null, extraSize: 0 };
   }
+  pruneFeatures(genome);
   if (!checkLimbPair(genome.frontLimbs, genome.backLimbs).ok) {
     const body = getBase(genome.body);
     genome.frontLimbs = body.parts.frontLimbs ? body.id : null;
@@ -1029,6 +1276,7 @@ export function repairGenome(genome: CreatureGenome): void {
     genome.mutations = genome.mutations.filter(
       (m) => m !== "chimera-frontLimbs" && m !== "chimera-backLimbs",
     );
+    pruneFeatures(genome);
   }
 }
 
@@ -1240,10 +1488,108 @@ export function breed(a: CreatureGenome, b: CreatureGenome, seed: number | strin
       extraSize: extra === om.extra ? om.extraSize : child.morph.extraSize,
     };
   }
+  breedFeatures(a, b, child, creatureRng(`breed-features:${seed}`));
   const genes = inheritVariants(a, b, rng);
   if (genes.variants.length > 0) child.variants = genes.variants;
   if (genes.carriers.length > 0) child.carriers = genes.carriers;
   return { child, mutated, crossBiome };
+}
+
+// --- clutches (ADR-0045) -------------------------------------------------------------
+
+/**
+ * How different two siblings look, roughly in "visible changes": one per
+ * part slot from a different base, per feature anchor that differs, for the
+ * pattern, and for the hue; two for the main colour, one for the marking
+ * colour and a half for the accent.
+ */
+export function siblingDistance(x: CreatureGenome, y: CreatureGenome): number {
+  let d = x.body === y.body ? 0 : 2;
+  for (const slot of GENOME_SLOTS) if (x[slot] !== y[slot]) d++;
+  for (const slot of FEATURE_SLOTS) {
+    const fx = x.features?.[slot];
+    const fy = y.features?.[slot];
+    if (fx?.kind !== fy?.kind) d++;
+  }
+  if (x.palette[0] !== y.palette[0]) d += 2;
+  if (x.palette[1] !== y.palette[1]) d += 1;
+  if (x.palette[2] !== y.palette[2]) d += 0.5;
+  if (x.pattern !== y.pattern) d++;
+  if (x.hue !== y.hue) d++;
+  return d;
+}
+
+/** Siblings in one clutch should differ by at least this much (siblingDistance). */
+export const CLUTCH_MIN_DISTANCE = 3;
+/** Eggs re-rolled at most this many times to make a sibling stand apart. */
+export const CLUTCH_TRIES = 8;
+
+/**
+ * A clutch of eggs from one pair (ADR-0045). Each egg is `breed` with its
+ * own seed, but an egg that would look like an earlier sibling (closer than
+ * CLUTCH_MIN_DISTANCE) is re-rolled with a derived seed, so which parent
+ * donates each slot varies across the clutch; the most different roll wins.
+ * An egg still close to a sibling then takes its parents' other colours,
+ * patterns or hue, one change at a time, while each sets it further apart.
+ */
+export function breedClutch(
+  a: CreatureGenome,
+  b: CreatureGenome,
+  seed: number | string,
+  count: number,
+): BreedResult[] {
+  const clutch: BreedResult[] = [];
+  for (let k = 0; k < count; k++) {
+    let best: BreedResult | null = null;
+    let bestScore = -1;
+    for (let t = 0; t < CLUTCH_TRIES; t++) {
+      const r = breed(a, b, t === 0 ? `${seed}:${k}` : `${seed}:${k}:r${t}`);
+      const score = clutch.reduce(
+        (m, s) => Math.min(m, siblingDistance(r.child, s.child)),
+        Number.POSITIVE_INFINITY,
+      );
+      if (score > bestScore) {
+        best = r;
+        bestScore = score;
+      }
+      if (score >= CLUTCH_MIN_DISTANCE) break;
+    }
+    const chosen = best as BreedResult;
+    const child = chosen.child;
+    const nearest = () =>
+      clutch.reduce(
+        (m, sib) => Math.min(m, siblingDistance(child, sib.child)),
+        Number.POSITIVE_INFINITY,
+      );
+    // Still close to a sibling: take the parents' other colours and markings,
+    // one at a time, keeping each change only if it sets this egg further apart.
+    const tweaks: Array<() => void> = [];
+    const used = new Set(clutch.map((sib) => sib.child.palette[1]));
+    for (const c of [...a.palette, ...b.palette]) {
+      if (c !== child.palette[0] && !used.has(c)) tweaks.push(() => (child.palette[1] = c));
+    }
+    for (const pat of [a.pattern, b.pattern]) tweaks.push(() => (child.pattern = pat));
+    for (const c of [a.palette[2], b.palette[2]]) tweaks.push(() => (child.palette[2] = c));
+    for (const h of [a.hue, b.hue, (child.hue + 1) % HUE_STEPS]) tweaks.push(() => (child.hue = h));
+    for (const tweak of tweaks) {
+      if (child.shiny || nearest() >= CLUTCH_MIN_DISTANCE) break;
+      const before = {
+        palette: [...child.palette] as [string, string, string],
+        pattern: child.pattern,
+        hue: child.hue,
+      };
+      const was = nearest();
+      tweak();
+      harmonizePalette(child);
+      if (nearest() <= was) {
+        child.palette = before.palette;
+        child.pattern = before.pattern;
+        child.hue = before.hue;
+      }
+    }
+    clutch.push(chosen);
+  }
+  return clutch;
 }
 
 const NEUTRAL_MORPH: Morph = {
@@ -1355,6 +1701,8 @@ export type GenomeSpace = {
   partCombinations: number;
   /** Postures x shape genes x appendages (ADR-0039). */
   shapes: number;
+  /** Feature combinations: per anchor none or any kind at three sizes (ADR-0045). */
+  features: number;
   eyes: number;
   patterns: number;
   sizes: number;
@@ -1387,9 +1735,14 @@ export function genomeSpace(): GenomeSpace {
   const swatches = ALL_SWATCHES.length + CREATURE_PARTS.bases.length * NATURAL_KEYS.length;
   const paletteTriples = swatches ** 3;
   const shapes = POSTURES.length * 5 ** SHAPE_GENES.length * (1 + APPENDAGES.length * 3);
+  const features = FEATURE_SLOTS.reduce(
+    (product, slot) => product * (1 + featureKindsFor(slot).length * FEATURE_SIZES.length),
+    1,
+  );
   const total =
     partCombinations *
     shapes *
+    features *
     EYE_STYLES.length *
     PATTERNS.length *
     SIZES.length *
@@ -1399,6 +1752,7 @@ export function genomeSpace(): GenomeSpace {
     bodies: CREATURE_PARTS.bases.length,
     partCombinations,
     shapes,
+    features,
     eyes: EYE_STYLES.length,
     patterns: PATTERNS.length,
     sizes: SIZES.length,

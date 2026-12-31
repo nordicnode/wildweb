@@ -11,6 +11,7 @@ import {
   makeRamp,
   PART_SLOTS,
   randomGenome,
+  resolveGenome,
   rgbToOklab,
   SHADES,
 } from "@wildweb/shared";
@@ -84,11 +85,14 @@ describe("composer", () => {
       expect([...order].sort((p, q) => p - q)).toEqual(order);
       const px = composeCreature(genome, atlas);
       expect(px.length).toBe(48 * 48 * 4);
+      // The silhouette (codes); water under an aquatic creature (ADR-0045) is pixels only.
+      const { codes } = resolveGenome(genome, atlas).render;
       let top = 48;
       let bottom = -1;
       let opaque = 0;
       for (let p = 0; p < 48 * 48; p++) {
-        if ((px[p * 4 + 3] as number) > 0) {
+        if ((codes[p] as number) >= 0) {
+          expect(px[p * 4 + 3] as number).toBeGreaterThan(0);
           opaque++;
           top = Math.min(top, Math.floor(p / 48));
           bottom = Math.max(bottom, Math.floor(p / 48));
@@ -101,13 +105,15 @@ describe("composer", () => {
       let left = 48;
       let right = -1;
       for (let p = 0; p < 48 * 48; p++) {
-        if ((px[p * 4 + 3] as number) > 0) {
+        if ((codes[p] as number) >= 0) {
           left = Math.min(left, p % 48);
           right = Math.max(right, p % 48);
         }
       }
       // Centred across by its real bounds, give or take one column.
-      expect(Math.abs(left - (47 - right))).toBeLessThanOrEqual(1);
+      // Whiskers (ADR-0045) are drawn after the fit, so they may push it off by their reach.
+      const whiskers = genome.features?.face?.kind.startsWith("whiskers") ? 4 : 0;
+      expect(Math.abs(left - (47 - right)), genomeKey(genome)).toBeLessThanOrEqual(1 + whiskers);
     }
   });
 

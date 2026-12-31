@@ -4,6 +4,7 @@ import {
   crestOffHead,
   EXTRA_SLOT_INDEX,
   effectiveShape,
+  featureSlotOf,
   genomeToRecipe,
   headOnTop,
   islands,
@@ -13,6 +14,7 @@ import {
   SHELL_BODIES,
   SHELL_HEAD_MAX_ON_TOP,
 } from "./creature-compose";
+import { FEATURE_SLOTS, type FeatureSlot } from "./creature-features";
 import {
   type CreatureGenome,
   checkLimbPair,
@@ -26,6 +28,7 @@ import {
   paletteHarmony,
   repairGenome,
   type ShapeGene,
+  setFeature,
   slotRequired,
 } from "./creature-genome";
 import { CREATURE_PARTS, getBase } from "./creature-parts";
@@ -51,7 +54,9 @@ export type FaultKind =
   | "neck" // a head joined to its body by a hair-thin neck
   | "tail-low"; // a foreign tail hanging to the ground among the legs, read as a leg
 
-export type Fault = { kind: FaultKind; slot: PartSlot | "extra" | null };
+/** A feature anchor's fault slot (ADR-0045), e.g. `feature:top`. */
+export type FeatureFaultSlot = `feature:${FeatureSlot}`;
+export type Fault = { kind: FaultKind; slot: PartSlot | "extra" | FeatureFaultSlot | null };
 
 /** Thresholds the QA suite enforces (shared/test/creature-quality.test.ts). */
 export const QUALITY_THRESHOLDS = {
@@ -65,8 +70,12 @@ export const QUALITY_THRESHOLDS = {
   total: 0.7,
 } as const;
 
-const slotName = (index: number): PartSlot | "extra" | null =>
-  index === EXTRA_SLOT_INDEX ? "extra" : ((PART_SLOTS[index] as PartSlot | undefined) ?? null);
+const slotName = (index: number): Fault["slot"] => {
+  if (index === EXTRA_SLOT_INDEX) return "extra";
+  const feature = featureSlotOf(index);
+  if (feature) return `feature:${feature}`;
+  return (PART_SLOTS[index] as PartSlot | undefined) ?? null;
+};
 
 export type QualityScore = {
   coherence: number;
@@ -326,6 +335,7 @@ function structuredCloneGenome(g: CreatureGenome): CreatureGenome {
     palette: [...g.palette] as [string, string, string],
     mutations: [...g.mutations],
     ...(g.morph ? { morph: { ...g.morph, shape: { ...g.morph.shape } } } : {}),
+    ...(g.features ? { features: { ...g.features } } : {}),
   };
 }
 
@@ -368,8 +378,14 @@ function repairFault(
   fault: Fault,
   tried: Map<GenomeSlot, Set<string | null>>,
 ): string {
+  if (fault.slot?.startsWith("feature:")) {
+    const slot = fault.slot.slice("feature:".length) as FeatureSlot;
+    const kind = genome.features?.[slot]?.kind;
+    setFeature(genome, slot, null);
+    return `removed ${kind ?? slot}`;
+  }
   if (fault.slot !== "extra") {
-    const softened = softenMorph(genome, fault);
+    const softened = softenMorph(genome, fault as Fault & { slot: PartSlot | null });
     if (softened) return softened;
   }
   if (fault.slot === "extra" || (fault.slot === null && genome.morph?.extra)) {
@@ -389,6 +405,13 @@ function repairFault(
       };
       return "reset shape";
     }
+    // A feature may be what spoils the silhouette: drop the newest one first.
+    const featureSlot = [...FEATURE_SLOTS].reverse().find((f) => genome.features?.[f]);
+    if (featureSlot) {
+      const kind = genome.features?.[featureSlot]?.kind;
+      setFeature(genome, featureSlot, null);
+      return `removed ${kind}`;
+    }
     // Swap the most foreign optional part.
     const slot = (["crest", "wings", "tail", "head"] as const).find(
       (s) => genome[s] !== null && genome[s] !== genome.body,
@@ -396,7 +419,7 @@ function repairFault(
     if (!slot) return "no repair";
     return swapPart(genome, slot, tried);
   }
-  const swapped = swapPart(genome, fault.slot, tried);
+  const swapped = swapPart(genome, fault.slot as GenomeSlot, tried);
   if (!swapped.startsWith("no part")) return swapped;
   // Nothing else fits that slot (a required limb only its own base has): swap
   // the most foreign other part instead, the usual partner of the fault.
