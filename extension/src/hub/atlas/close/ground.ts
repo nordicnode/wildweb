@@ -74,7 +74,7 @@ export const GROUND: Record<BiomeId, GroundPal> = {
     lush: R("#8eb04e", "#749846", "#5c7e3c", "#445e32"),
     dirt: R("#b29a78", "#927c5e", "#74624a", "#524636"),
     sand: R("#d8ccaa", "#bcae8a", "#9c8e6c", "#766a50"),
-    rock: R("#b4b6bc", "#8e9098", "#6a6c78", "#4a4c58"),
+    rock: R("#9a9ca4", "#7a7c86", "#5e606c", "#42444f"),
     bank: R("#a49272", "#827258", "#625644", "#443c32"),
     flowers: [hex("#d8a0ff"), hex("#ffffff"), hex("#ffd870")],
     tufts: [0.45, 0.65],
@@ -211,7 +211,7 @@ export function paintCloseTerrain(features: AtlasFeatures, cx: number, cy: numbe
         continue;
       }
       if (biome === "highlands" && s.h > 0.6) {
-        cls[i] = s.h > 0.82 ? SNOW : ROCK;
+        cls[i] = s.h > 0.88 ? SNOW : ROCK;
         continue;
       }
       if (biome === "caverns" && s.mtn > 0.55) {
@@ -476,7 +476,7 @@ export function paintCloseTerrain(features: AtlasFeatures, cx: number, cy: numbe
             if (k > 0 && k < 3) buf.set(x + k, y - 1, ramp[0]);
           }
       } else if (c === ROCK) {
-        if (roll > 0.12 || !inner(x, y) || !inner(x + 2, y + 1)) continue;
+        if (roll > 0.4 || !inner(x, y) || !inner(x + 2, y + 1)) continue;
         const ramp = GROUND[biome].rock;
         buf.set(x, y, ramp[3]);
         buf.set(x + 1, y, ramp[3]);
@@ -626,25 +626,25 @@ export function paintCloseTerrain(features: AtlasFeatures, cx: number, cy: numbe
         }
         return list[list.length - 1]![0];
       };
-      // Crags on ridges (highlands, bazaar mesas, cavern spires).
-      if (
-        (biome === "highlands" && s.mtn > 0.3) ||
-        (biome === "bazaar" && s.mtn > 0.44) ||
-        (biome === "caverns" && s.mtn > 0.42 && c !== ROCK)
-      ) {
-        if ((gx + gy) % 2 === 0 && roll < 0.55)
-          kind = biome === "caverns" && pick < 0.6 ? "spire" : "crag";
-        else if (roll < 0.25) kind = biome === "highlands" ? "pine" : "boulder";
-      } else if (c === ROCK || c === SNOW) {
+      if (c === ROCK || c === SNOW) {
         // A mountain range: crowded crags, snow-capped on the heights.
-        if (roll < 0.62)
+        if (roll < 0.72)
           kind =
             biome === "caverns" && pick < 0.5
               ? "spire"
-              : c === SNOW || pick < 0.5
+              : c === SNOW || s.h > 0.72 || pick < 0.3
                 ? "cragSnow"
                 : "crag";
-        else if (roll < 0.75) kind = "boulder";
+        else if (roll < 0.86) kind = "boulder";
+      } else if (
+        // Crags on ridges (highlands, bazaar mesas, cavern spires).
+        (biome === "highlands" && s.mtn > 0.3) ||
+        (biome === "bazaar" && s.mtn > 0.44) ||
+        (biome === "caverns" && s.mtn > 0.42)
+      ) {
+        if ((gx + gy) % 2 === 0 && roll < 0.5)
+          kind = biome === "caverns" && pick < 0.6 ? "spire" : "crag";
+        else if (roll < 0.25) kind = biome === "highlands" ? "pine" : "boulder";
       } else if (forest) {
         if (roll < (edge ? 0.55 : 0.9)) {
           if (edge && pick < 0.45)

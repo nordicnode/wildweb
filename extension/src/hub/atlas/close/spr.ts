@@ -89,6 +89,41 @@ export class Spr {
    */
   finish(ax: number, ay: number, foot: number): SprArt {
     const { w, h } = this;
+    // Attach-or-drop (as the lair kit and creatures): pixels not joined to the
+    // part standing on the ground are dropped, so no crumbs float.
+    const seen = new Uint8Array(w * h);
+    const stack: number[] = [];
+    for (let y = Math.max(0, ay - 3); y < h; y++)
+      for (let x = 0; x < w; x++)
+        if (this.part[y * w + x]! >= 0) {
+          seen[y * w + x] = 1;
+          stack.push(y * w + x);
+        }
+    while (stack.length) {
+      const i = stack.pop()!;
+      const x = i % w;
+      const y = (i / w) | 0;
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const j = ny * w + nx;
+        if (!seen[j] && this.part[j]! >= 0) {
+          seen[j] = 1;
+          stack.push(j);
+        }
+      }
+    }
+    for (let i = 0; i < w * h; i++)
+      if (this.part[i]! >= 0 && !seen[i]) {
+        this.part[i] = -1;
+        this.col[i * 4 + 3] = 0;
+      }
     const inner: [number, number, RGB][] = [];
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {

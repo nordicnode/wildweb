@@ -177,6 +177,8 @@ const SEAS: readonly [string, number, number][] = [
 
 interface LabelStyle {
   font: string;
+  /** A subtle translucent backing plate (Close-view names, ADR-0049). */
+  wash?: string;
   fill: string;
   outline?: string;
   plate?: string;
@@ -202,9 +204,21 @@ const STY: Record<LabelKind | "sub", LabelStyle> = {
     upper: true,
   },
   sea: { font: "8px Silkscreen", fill: "#8fb3e0", spacing: 2, upper: true },
-  city: { font: "8px Silkscreen", fill: "#fff3d6", outline: "#140e06", spacing: 0 },
-  village: { font: "8px Silkscreen", fill: "#efe4c8", outline: "#141008", spacing: 0 },
-  den: { font: "8px Silkscreen", fill: "#efe4c8", outline: "#141008", spacing: 0 },
+  city: {
+    font: "8px Silkscreen",
+    wash: "#10121e",
+    fill: "#fff3d6",
+    outline: "#140e06",
+    spacing: 0,
+  },
+  village: {
+    font: "8px Silkscreen",
+    wash: "#10121e",
+    fill: "#efe4c8",
+    outline: "#141008",
+    spacing: 0,
+  },
+  den: { font: "8px Silkscreen", wash: "#10121e", fill: "#efe4c8", outline: "#141008", spacing: 0 },
   wild: { font: "8px Silkscreen", fill: "#f6e0a8", outline: "#141008", spacing: 0 },
   pin: {
     font: "8px Silkscreen",
@@ -282,7 +296,7 @@ function renderLabel(text: string, kind: LabelKind, sub?: string): Raster {
   const st = STY[kind];
   const main = rasterText(st.upper ? text.toUpperCase() : text, st);
   const second = sub ? rasterText(sub, STY.sub) : null;
-  const pad = st.plate ? 3 : 2;
+  const pad = st.plate || st.wash ? 3 : 2;
   const w = Math.max(main.w, second ? second.w : 0) + pad * 2;
   const h = main.h + pad * 2 + (second ? second.h + 2 : 0) + (st.shadow ? 1 : 0);
   const canvas = document.createElement("canvas");
@@ -300,6 +314,20 @@ function renderLabel(text: string, kind: LabelKind, sub?: string): Raster {
     img.data[i + 2] = b;
     img.data[i + 3] = 255;
   };
+  if (st.wash) {
+    // Rounded translucent plate behind the text; the outline stays crisp on top.
+    const [r, gg, b] = hexRgb(st.wash);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const corner = (y === 0 || y === h - 1) && (x === 0 || x === w - 1);
+        if (corner) continue;
+        const i = (y * w + x) * 4;
+        img.data[i] = r;
+        img.data[i + 1] = gg;
+        img.data[i + 2] = b;
+        img.data[i + 3] = 120;
+      }
+  }
   if (st.plate && st.plateEdge)
     for (let y = 0; y < h; y++)
       for (let x = 0; x < w; x++) {
