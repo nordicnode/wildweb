@@ -1,4 +1,9 @@
 import { describe, expect, it } from "vitest";
+import battleV2EngineSource from "../src/battle/v2/engine.ts?raw";
+import battleV2IndexSource from "../src/battle/v2/index.ts?raw";
+import battleV2LoadoutSource from "../src/battle/v2/loadout.ts?raw";
+import battleV2RulesSource from "../src/battle/v2/rules.ts?raw";
+import battleV2TechniquesSource from "../src/battle/v2/techniques.ts?raw";
 import battleSource from "../src/battle.ts?raw";
 import challengeSource from "../src/challenge.ts?raw";
 import constantsSource from "../src/constants.ts?raw";
@@ -36,6 +41,11 @@ import worldmapSource from "../src/worldmap.ts?raw";
 
 const sources: Record<string, string> = {
   "battle.ts": battleSource,
+  "battle/v2/engine.ts": battleV2EngineSource,
+  "battle/v2/index.ts": battleV2IndexSource,
+  "battle/v2/loadout.ts": battleV2LoadoutSource,
+  "battle/v2/rules.ts": battleV2RulesSource,
+  "battle/v2/techniques.ts": battleV2TechniquesSource,
   "challenge.ts": challengeSource,
   "constants.ts": constantsSource,
   "creature-compose.ts": composeSource,
@@ -99,6 +109,7 @@ describe("shared/ stays portable", () => {
 
   it("re-exports the full shared surface from index", () => {
     for (const moduleName of [
+      "./battle/v2",
       "./constants",
       "./creature-compose",
       "./creature-genome",

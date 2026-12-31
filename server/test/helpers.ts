@@ -23,6 +23,7 @@ import {
   normaliseTraining,
   type ProgressAward,
   type ProgressUpdate,
+  parseLoadout,
   placeHearts,
   type QuestStreak,
   SCOUT_EGG,
@@ -81,6 +82,8 @@ import type {
   ProfileRecord,
   ScoutDenInput,
   ScoutDenResult,
+  SetLoadoutInput,
+  SetLoadoutResult,
   TrainCreatureInput,
   TrainCreatureResult,
   TribeCounts,
@@ -995,6 +998,21 @@ export class MemoryGameRepository implements GameRepository {
     return { outcome: "trained", creature: { ...creature, tp: { ...tp } } };
   }
 
+  async setCreatureLoadout(input: SetLoadoutInput): Promise<SetLoadoutResult> {
+    const parsed = parseLoadout(input.loadout);
+    if (!parsed.ok) {
+      return { outcome: "invalid_loadout" };
+    }
+    const creature = this.creatures.find(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (!creature) {
+      return { outcome: "creature_not_found" };
+    }
+    creature.loadout = [...parsed.loadout];
+    return { outcome: "updated", creature: { ...creature, loadout: [...parsed.loadout] } };
+  }
+
   /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */
   async attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult> {
     const profile = this.profiles.get(input.userId);
@@ -1553,6 +1571,7 @@ export class MemoryGameRepository implements GameRepository {
       input: input.input,
       knockedOut: [...input.knockedOut],
       createdAt: nowIso,
+      version: 1,
     };
     this.battles.push(battle);
     return {

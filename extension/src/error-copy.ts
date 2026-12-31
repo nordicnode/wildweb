@@ -65,6 +65,7 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   training_stat_cap: "That stat is fully trained (40 points).",
   training_total_cap: "All 120 training points are assigned.",
   invalid_stat: "That isn't a stat that can be trained.",
+  invalid_loadout: "Pick 1 to 4 different techniques that exist.",
   site_unverified: "This site couldn't be found on the web, so it isn't part of the wilds.",
   site_not_playable: "This site isn't part of the game.",
   wild_site_required: "Wildweb needs an update to act on this site. Reload the extension.",

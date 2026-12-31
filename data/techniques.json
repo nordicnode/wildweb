@@ -1,0 +1,801 @@
+{
+  "version": 1,
+  "$comment": "Launch techniques 1-40 (creature-depth 5.5, D3/B1, ADR-0113). Ids in design order; effects are descriptors (design 12.1). Techniques 41-80 are added in B2.",
+  "techniques": [
+    {
+      "id": "sludge-spit",
+      "name": "Sludge Spit",
+      "type": "mire",
+      "class": "special",
+      "power": 40,
+      "stamina": 6,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "poisoned",
+          "chance": 20
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "mudslap",
+      "name": "Mudslap",
+      "type": "mire",
+      "class": "physical",
+      "power": 35,
+      "stamina": 5,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "stage",
+          "stat": "wits",
+          "delta": -1
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "bog-surge",
+      "name": "Bog Surge",
+      "type": "mire",
+      "class": "special",
+      "power": 80,
+      "stamina": 18,
+      "priority": "normal",
+      "target": "2F",
+      "cooldown": 2,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "poisoned",
+          "chance": 30
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "miasma",
+      "name": "Miasma",
+      "type": "mire",
+      "class": "status",
+      "power": 0,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "2F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "poisoned",
+          "turns": 3
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "mirefield",
+      "name": "Mirefield",
+      "type": "mire",
+      "class": "status",
+      "power": 0,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "FLD",
+      "cooldown": 3,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "terrain",
+          "set": "mirefield",
+          "turns": 5
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "leech-mire",
+      "name": "Leech Mire",
+      "type": "mire",
+      "class": "special",
+      "power": 60,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "drain",
+          "pct": 50
+        }
+      ],
+      "synergy": {
+        "partnerType": "verdant",
+        "healPct": 75
+      }
+    },
+    {
+      "id": "zap",
+      "name": "Zap",
+      "type": "storm",
+      "class": "special",
+      "power": 30,
+      "stamina": 5,
+      "priority": "quick",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "static-claw",
+      "name": "Static Claw",
+      "type": "storm",
+      "class": "physical",
+      "power": 45,
+      "stamina": 8,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "shocked",
+          "chance": 20
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "thunderclap",
+      "name": "Thunderclap",
+      "type": "storm",
+      "class": "special",
+      "power": 100,
+      "stamina": 22,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 2,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "charge-up",
+      "name": "Charge Up",
+      "type": "storm",
+      "class": "status",
+      "power": 0,
+      "stamina": 8,
+      "priority": "normal",
+      "target": "SELF",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "stage",
+          "stat": "spark",
+          "delta": 1
+        },
+        {
+          "kind": "buff",
+          "name": "charged",
+          "pct": 50,
+          "turns": 1,
+          "type": "storm"
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "chain-lightning",
+      "name": "Chain Lightning",
+      "type": "storm",
+      "class": "special",
+      "power": 55,
+      "stamina": 14,
+      "priority": "normal",
+      "target": "2F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "shocked",
+          "ifTargetHasStatus": "soaked"
+        }
+      ],
+      "synergy": {
+        "partnerType": "tide",
+        "power": 75
+      }
+    },
+    {
+      "id": "storm-call",
+      "name": "Storm Call",
+      "type": "storm",
+      "class": "status",
+      "power": 0,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "FLD",
+      "cooldown": 3,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "weather",
+          "set": "thunderhead",
+          "turns": 5
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "coin-toss",
+      "name": "Coin Toss",
+      "type": "gilt",
+      "class": "physical",
+      "power": 40,
+      "stamina": 6,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "tarnished",
+          "chance": 30
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "gilded-edge",
+      "name": "Gilded Edge",
+      "type": "gilt",
+      "class": "physical",
+      "power": 50,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "high-crit"
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "golden-ram",
+      "name": "Golden Ram",
+      "type": "gilt",
+      "class": "physical",
+      "power": 95,
+      "stamina": 20,
+      "priority": "slow",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "recoil",
+          "divisor": 8
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "haggle",
+      "name": "Haggle",
+      "type": "gilt",
+      "class": "status",
+      "power": 0,
+      "stamina": 8,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "steal-stage"
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "gilded-guard",
+      "name": "Gilded Guard",
+      "type": "gilt",
+      "class": "status",
+      "power": 0,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "SELF",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "stage",
+          "stat": "guard",
+          "delta": 1
+        },
+        {
+          "kind": "stage",
+          "stat": "ward",
+          "delta": 1
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "ransom",
+      "name": "Ransom",
+      "type": "gilt",
+      "class": "status",
+      "power": 0,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "tarnished",
+          "turns": 3
+        }
+      ],
+      "synergy": {
+        "partnerType": "circuit",
+        "effects": [
+          {
+            "kind": "status",
+            "status": "glitched",
+            "turns": 2
+          }
+        ]
+      }
+    },
+    {
+      "id": "ember-flick",
+      "name": "Ember Flick",
+      "type": "ember",
+      "class": "special",
+      "power": 40,
+      "stamina": 6,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "scorched",
+          "chance": 20
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "flame-rush",
+      "name": "Flame Rush",
+      "type": "ember",
+      "class": "physical",
+      "power": 40,
+      "stamina": 8,
+      "priority": "quick",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "blaze-wave",
+      "name": "Blaze Wave",
+      "type": "ember",
+      "class": "special",
+      "power": 80,
+      "stamina": 18,
+      "priority": "normal",
+      "target": "2F",
+      "cooldown": 2,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "scorched",
+          "chance": 20
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "kindle",
+      "name": "Kindle",
+      "type": "ember",
+      "class": "status",
+      "power": 0,
+      "stamina": 8,
+      "priority": "normal",
+      "target": "SELF",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "stage",
+          "stat": "spark",
+          "delta": 2
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "heatwave",
+      "name": "Heatwave",
+      "type": "ember",
+      "class": "status",
+      "power": 0,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "FLD",
+      "cooldown": 3,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "weather",
+          "set": "swelter",
+          "turns": 5
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "forge-strike",
+      "name": "Forge Strike",
+      "type": "ember",
+      "class": "physical",
+      "power": 65,
+      "stamina": 14,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": {
+        "partnerType": "gilt",
+        "powerPct": 20,
+        "flags": ["ignore-guard-stages"]
+      }
+    },
+    {
+      "id": "shard-shot",
+      "name": "Shard Shot",
+      "type": "crystal",
+      "class": "physical",
+      "power": 40,
+      "stamina": 6,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "prism-beam",
+      "name": "Prism Beam",
+      "type": "crystal",
+      "class": "special",
+      "power": 55,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "fractured",
+          "chance": 20
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "crystal-lance",
+      "name": "Crystal Lance",
+      "type": "crystal",
+      "class": "physical",
+      "power": 110,
+      "stamina": 22,
+      "priority": "slow",
+      "target": "1F",
+      "cooldown": 2,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "facet-wall",
+      "name": "Facet Wall",
+      "type": "crystal",
+      "class": "status",
+      "power": 0,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "SIDE",
+      "cooldown": 3,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "veil",
+          "name": "facet-wall",
+          "turns": 4
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "shardfield",
+      "name": "Shardfield",
+      "type": "crystal",
+      "class": "status",
+      "power": 0,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "FSIDE",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "hazard",
+          "name": "shardfield"
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "resonance",
+      "name": "Resonance",
+      "type": "crystal",
+      "class": "special",
+      "power": 55,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "2F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": {
+        "partnerType": "storm",
+        "power": 75,
+        "effects": [
+          {
+            "kind": "status",
+            "status": "shocked",
+            "chance": 30
+          }
+        ]
+      }
+    },
+    {
+      "id": "ping",
+      "name": "Ping",
+      "type": "circuit",
+      "class": "special",
+      "power": 25,
+      "stamina": 5,
+      "priority": "swift",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "overclock",
+      "name": "Overclock",
+      "type": "circuit",
+      "class": "status",
+      "power": 0,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "SELF",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "stage",
+          "stat": "wits",
+          "delta": 2
+        },
+        {
+          "kind": "stage",
+          "stat": "spark",
+          "delta": 1
+        },
+        {
+          "kind": "status",
+          "status": "glitched",
+          "turns": 1
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "data-burst",
+      "name": "Data Burst",
+      "type": "circuit",
+      "class": "special",
+      "power": 80,
+      "stamina": 18,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "firewall",
+      "name": "Firewall",
+      "type": "circuit",
+      "class": "status",
+      "power": 0,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "SIDE",
+      "cooldown": 3,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "veil",
+          "name": "firewall",
+          "turns": 3
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "bug-out",
+      "name": "Bug Out",
+      "type": "circuit",
+      "class": "status",
+      "power": 0,
+      "stamina": 8,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "glitched",
+          "turns": 3
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "patch",
+      "name": "Patch",
+      "type": "circuit",
+      "class": "status",
+      "power": 0,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "ALLY",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "heal",
+          "pct": 30
+        },
+        {
+          "kind": "cleanse",
+          "count": 1
+        }
+      ],
+      "synergy": {
+        "partnerType": "mind",
+        "effects": [
+          {
+            "kind": "cleanse",
+            "all": true
+          }
+        ]
+      }
+    },
+    {
+      "id": "splash-jet",
+      "name": "Splash Jet",
+      "type": "tide",
+      "class": "special",
+      "power": 40,
+      "stamina": 6,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "status",
+          "status": "soaked",
+          "chance": 30
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "undertow",
+      "name": "Undertow",
+      "type": "tide",
+      "class": "physical",
+      "power": 50,
+      "stamina": 10,
+      "priority": "normal",
+      "target": "1F",
+      "cooldown": 0,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "stage",
+          "stat": "wits",
+          "delta": -1
+        }
+      ],
+      "synergy": null
+    },
+    {
+      "id": "tsunami",
+      "name": "Tsunami",
+      "type": "tide",
+      "class": "special",
+      "power": 90,
+      "stamina": 20,
+      "priority": "normal",
+      "target": "2F",
+      "cooldown": 2,
+      "accuracy": 100,
+      "effects": [],
+      "synergy": null
+    },
+    {
+      "id": "drizzle-call",
+      "name": "Drizzle Call",
+      "type": "tide",
+      "class": "status",
+      "power": 0,
+      "stamina": 12,
+      "priority": "normal",
+      "target": "FLD",
+      "cooldown": 3,
+      "accuracy": 100,
+      "effects": [
+        {
+          "kind": "weather",
+          "set": "drizzle",
+          "turns": 5
+        }
+      ],
+      "synergy": null
+    }
+  ]
+}

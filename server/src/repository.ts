@@ -68,6 +68,8 @@ export interface CreatureRecord {
   blighted?: boolean;
   cleansed?: boolean;
   blightCareDays?: number;
+  /** Equipped technique ids (ADR-0113, migration 0024); effective loadout on read. */
+  loadout?: string[];
 }
 
 export type PickTribeResult =
@@ -351,6 +353,8 @@ export interface BattleRecord {
   input: StoredBattleInput;
   knockedOut: string[];
   createdAt: string;
+  /** Engine that fought the battle (ADR-0113, migration 0024): 1 = v1, 2 = v2. */
+  version?: number;
 }
 
 export type ChallengeRefusal =
@@ -451,6 +455,17 @@ export type TrainCreatureResult =
   | { outcome: "trained"; creature: CreatureRecord }
   | { outcome: "creature_not_found" | TrainRefusal };
 
+export interface SetLoadoutInput {
+  userId: string;
+  creatureId: string;
+  /** 1-4 different technique ids, already checked against data/techniques.json. */
+  loadout: string[];
+}
+
+export type SetLoadoutResult =
+  | { outcome: "updated"; creature: CreatureRecord }
+  | { outcome: "creature_not_found" | "invalid_loadout" };
+
 export interface ProgressRepository {
   /**
    * Applies XP/TP awards (built with shared `progressAward`) for play the Worker
@@ -460,4 +475,6 @@ export interface ProgressRepository {
    */
   awardProgress(userId: string, awards: readonly ProgressAward[]): Promise<ProgressUpdate[]>;
   trainCreature(input: TrainCreatureInput): Promise<TrainCreatureResult>;
+  /** Equip a creature's loadout (ADR-0113); allowed in any state, like training. */
+  setCreatureLoadout(input: SetLoadoutInput): Promise<SetLoadoutResult>;
 }

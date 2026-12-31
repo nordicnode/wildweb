@@ -3,9 +3,11 @@ import {
   BIOMES,
   CREATURE_STATS,
   createRng,
+  effectiveLoadout,
   GAME_VERSION,
   isWildDenKey,
   koStateAt,
+  parseLoadout,
   rollStarter,
   SCOUT_EGG,
   SMALLEST_TRIBE_BONUS,
@@ -323,6 +325,7 @@ export function createApp(deps: AppDeps = {}) {
       creatures: creatures.map((creature) => ({
         ...creature,
         ...koStateAt(creature.status, creature.koUntil, nowMs),
+        loadout: effectiveLoadout(creature.loadout, creature.speciesId),
       })),
       eggs,
     });
@@ -626,6 +629,54 @@ export function createApp(deps: AppDeps = {}) {
         return errorResponse(c, 409, "training_total_cap", "All 120 training points are assigned");
       default:
         return errorResponse(c, 400, "bad_request", "Invalid training request");
+    }
+  });
+
+  // Equip a loadout of 1-4 different techniques on a creature (battle engine
+  // v2 core, ADR-0113). Free and allowed in any state, like training; the
+  // Worker checks the ids against data/techniques.json, Postgres checks shape.
+  app.post("/creatures/loadout", requireAuth, enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const body = await readJsonObject(c);
+    const creatureId = body?.creatureId;
+    if (typeof creatureId !== "string" || !UUID_RE.test(creatureId)) {
+      return errorResponse(c, 400, "bad_request", "creatureId must be a creature id");
+    }
+    const parsed = parseLoadout(body?.loadout);
+    if (!parsed.ok) {
+      return errorResponse(
+        c,
+        400,
+        "invalid_loadout",
+        "loadout must list 1 to 4 different technique ids",
+      );
+    }
+    const repository = resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const result = await repository.setCreatureLoadout({
+      userId,
+      creatureId: creatureId.toLowerCase(),
+      loadout: parsed.loadout,
+    });
+    switch (result.outcome) {
+      case "updated":
+        return c.json({
+          creature: {
+            ...result.creature,
+            loadout: effectiveLoadout(result.creature.loadout, result.creature.speciesId),
+          },
+        });
+      case "creature_not_found":
+        return errorResponse(c, 404, "creature_not_found", "Creature not found");
+      default:
+        return errorResponse(
+          c,
+          400,
+          "invalid_loadout",
+          "loadout must list 1 to 4 different technique ids",
+        );
     }
   });
 
