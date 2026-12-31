@@ -24,6 +24,15 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "@playwright/test";
 import { randomGenome } from "../../shared/src/creature-genome.ts";
+import {
+  BLIGHT_CELL_TILES,
+  BLIGHT_COLS,
+  blightedCount,
+  encodeBlightGrid,
+  initialBlight,
+  placeHearts,
+} from "../../shared/src/world/blight.ts";
+import { worldHour } from "../../shared/src/world/clock.ts";
 import { DEMO_API_URL, DEMO_SUPABASE_URL, demoResponse } from "./demo-api.ts";
 
 type MapApi = {
@@ -48,6 +57,7 @@ const ALL_VIEWS = [
   "trader",
   "tabs",
   "dex",
+  "blight",
 ] as const;
 // Close (Den-level) view centred on one spot per biome, no den card open.
 const CLOSE_SPOTS: Record<string, [number, number]> = {
@@ -60,7 +70,8 @@ const CLOSE_SPOTS: Record<string, [number, number]> = {
 };
 type View = (typeof ALL_VIEWS)[number];
 
-const extensionPath = fileURLToPath(new URL("../dist", import.meta.url));
+// SHOTS_DIST points at another build (e.g. main's, for before/after shots).
+const extensionPath = process.env.SHOTS_DIST ?? fileURLToPath(new URL("../dist", import.meta.url));
 const demoPath = fileURLToPath(new URL("../dist-demo", import.meta.url));
 // A relative <out-dir> is taken from where `pnpm shots` was run (INIT_CWD), not extension/.
 const out = path.resolve(
@@ -135,6 +146,51 @@ const roster = Array.from({ length: 12 }, (_, i) => {
   };
 });
 
+// Demo Blight for the `blight` view (ADR-0079): this hour's pulse with the
+// seeded first grid and its hearts, one whole, one half broken, one cleansed.
+function demoPulse(): { pulse: unknown; attemptedAt: number } {
+  const hex = (n: number) => createHash("md5").update(`shots-blight-${n}`).digest("hex");
+  let seed = hex(0);
+  let grid = initialBlight(seed);
+  let cells = placeHearts(grid, seed);
+  for (let n = 1; n < 40 && cells.length < 3; n++) {
+    seed = hex(n);
+    grid = initialBlight(seed);
+    cells = placeHearts(grid, seed);
+  }
+  const hp = [400, 180, 0];
+  const hour = worldHour(Date.now());
+  return {
+    attemptedAt: Date.now(),
+    pulse: {
+      hour,
+      seed,
+      state: {
+        v: 1,
+        weather: { block: 0, seed, prev: seed },
+        day: { index: 0, seed },
+        activity: { attempts: 0, catches: 0 },
+        blight: {
+          grid: encodeBlightGrid(grid),
+          cells: blightedCount(grid),
+          week: Math.floor(hour / 168),
+          hearts: cells.map((cell, i) => ({ id: i + 1, cell, hp: hp[i % 3] ?? 0, maxHp: 400 })),
+        },
+      },
+    },
+  };
+}
+const blightPulse = demoPulse();
+const heartTiles = (
+  blightPulse.pulse as { state: { blight: { hearts: { cell: number }[] } } }
+).state.blight.hearts.map(
+  (h) =>
+    [
+      (h.cell % BLIGHT_COLS) * BLIGHT_CELL_TILES + BLIGHT_CELL_TILES / 2,
+      Math.floor(h.cell / BLIGHT_COLS) * BLIGHT_CELL_TILES + BLIGHT_CELL_TILES / 2,
+    ] as const,
+);
+
 async function launch(
   seed: Record<string, unknown>,
   deviceScaleFactor = 1,
@@ -206,6 +262,7 @@ async function hubShots(want: View[]): Promise<void> {
     "wildweb.fog": fog,
     "wildweb.onboarding": { seen: true },
     "wildweb.roster": roster,
+    ...(want.includes("blight") ? { "wildweb.worldPulse": blightPulse } : {}),
   });
   // A web tab so "you are here" has a site (served locally, no network).
   await ctx.route("https://www.twitch.tv/**", (r) =>
@@ -226,7 +283,7 @@ async function hubShots(want: View[]): Promise<void> {
         document.querySelector<HTMLElement>("[data-map-host]")?.dataset.chunksPending === "0" &&
         (window as unknown as ShotWindow).wildwebMap.stats().queue === 0,
       null,
-      { timeout: 90_000, polling: 250 },
+      { timeout: 180_000, polling: 250 },
     );
     await page.waitForTimeout(500);
   };
@@ -281,6 +338,29 @@ async function hubShots(want: View[]): Promise<void> {
       console.log("wrote", file);
     }
   }
+  if (want.includes("blight")) {
+    // Blight Hearts at World, Region and Close (ADR-0079); Close once per heart.
+    const at: [string, number, number, number][] = [
+      ["world", 0, 0, 0],
+      ["region", heartTiles[0]?.[0] ?? 0, heartTiles[0]?.[1] ?? 0, 16],
+      ...heartTiles.map(
+        ([x, y], i) => [`close-${i + 1}`, x, y - 0.4, 80] as [string, number, number, number],
+      ),
+    ];
+    for (const [name, x, y, z] of at) {
+      await page.evaluate(
+        ([x, y, z]) =>
+          z
+            ? (window as unknown as ShotWindow).wildwebMap.flyTo(x, y, z)
+            : (window as unknown as ShotWindow).wildwebMap.reset(),
+        [x, y, z] as const,
+      );
+      await settle();
+      const file = path.join(out, `hub-blight-${name}.png`);
+      await page.screenshot({ path: file });
+      console.log("wrote", file);
+    }
+  }
   if (want.includes("team")) {
     await page.click("[data-tab='team']");
     await page.waitForSelector("[data-roster] .roster-card");
@@ -331,7 +411,7 @@ async function panelShots(want: View[]): Promise<void> {
   await ctx.close();
 }
 
-if (views.some((v) => ["world", "region", "den", "close", "team", "dex-empty"].includes(v))) {
+if (views.some((v) => ["world", "region", "den", "close", "team", "dex-empty", "blight"].includes(v))) {
   await hubShots(views);
 }
 if (views.includes("intro") || views.includes("panel")) {
