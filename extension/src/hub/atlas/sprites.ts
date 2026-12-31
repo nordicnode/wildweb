@@ -152,7 +152,7 @@ export function crystal(b: PixBuf, x: number, y: number, h: number) {
 }
 
 export function spire(b: PixBuf, x: number, y: number, h: number) {
-  const dk = hex("#1d1a26"),
+  const _dk = hex("#1d1a26"),
     md = hex("#3a3448"),
     lt = hex("#5b5370");
   for (let yy = 0; yy < h; yy++) {

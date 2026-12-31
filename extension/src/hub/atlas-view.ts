@@ -11,8 +11,8 @@ import {
   BIOMES,
   type BiomeId,
   generateWorld,
-  type Landmark,
   LANDMARKS,
+  type Landmark,
   type PhaseId,
   TRIBES,
   type TribeId,
@@ -33,19 +33,20 @@ import {
 } from "pixi.js";
 import { type FogCell, fogAlpha, type HeartMarker } from "../blight";
 import { FOG_CELL_TILES, type FogState, isRevealed } from "../fog";
+import { AtlasCache } from "./atlas/cache";
 import { type DenPoint, influenceFrom, type MapDataSource } from "./atlas/datasource";
-import { type AtlasFeatures, type Place, placeName } from "./atlas/features";
-import { landmarkIcon } from "./atlas/lairs/icons";
-import { type LairTier, tierFor } from "./atlas/lairs/kit";
+import { type AtlasFeatures, FEATURES_VERSION, type Place, placeName } from "./atlas/features";
 import { type Box, type LabelKind, type LabelReq, placeLabels } from "./atlas/labels";
+import { landmarkIcon } from "./atlas/lairs/icons";
+import { LAIR_KIT_VERSION, type LairTier, tierFor } from "./atlas/lairs/kit";
 import {
   ART_PX,
   CHUNK,
   chunkKey,
   chunksFor,
   LEVEL_ZOOM,
-  type Lod,
   LOD_NAMES,
+  type Lod,
   type LodName,
   lodForZoom,
   MAX_ZOOM,
@@ -53,10 +54,17 @@ import {
   snapZoom,
   type TileRect,
 } from "./atlas/lod";
-import { fogField, type Layer } from "./atlas/paint";
+import { fogField, type Layer, PAINT_VERSION } from "./atlas/paint";
 import { hamletLairs, wildlifeAt } from "./atlas/places";
 import { AtlasPool, type ImageResult } from "./atlas/pool";
-import { type Camera, clampCamera, fitCamera, screenToWorld, type Viewport, type WorldSize } from "./camera";
+import {
+  type Camera,
+  clampCamera,
+  fitCamera,
+  screenToWorld,
+  type Viewport,
+  type WorldSize,
+} from "./camera";
 import { skyPixels } from "./model";
 
 export interface MapHover {
@@ -75,7 +83,19 @@ export interface SkyGlyph {
 }
 
 export type AtlasSelection =
-  | { kind: "den"; key: string; biome: BiomeId; tribe: TribeId | null; name: string; x: number; y: number; landmark: Landmark | null; weight: number }
+  | {
+      kind: "den";
+      key: string;
+      biome: BiomeId;
+      tribe: TribeId | null;
+      name: string;
+      x: number;
+      y: number;
+      landmark: Landmark | null;
+      weight: number;
+      /** The site's domain when this device knows it (search of the player's own site). */
+      domain?: string;
+    }
   | { kind: "hamlet"; place: Place; x: number; y: number }
   | { kind: "here"; key: string; biome: BiomeId; x: number; y: number };
 
@@ -113,6 +133,8 @@ export interface AtlasView {
   camera(): { zoom: number; x0: number; y0: number; width: number; height: number };
   project(x: number, y: number): { x: number; y: number };
   stats(): Record<string, number>;
+  /** Selectable markers on screen (for tests and screenshots). */
+  markersOnScreen(): { id: string; x: number; y: number }[];
   destroy(): void;
 }
 
@@ -162,15 +184,41 @@ interface LabelStyle {
   shadow?: string;
 }
 const STY: Record<LabelKind | "sub", LabelStyle> = {
-  biome: { font: "16px Silkscreen", fill: "#f6ecd2", outline: "#1b1208", spacing: 3, upper: true, shadow: "#1b1208" },
-  biomeSub: { font: "8px Silkscreen", fill: "#f0c461", outline: "#1b1208", spacing: 1, upper: true },
+  biome: {
+    font: "16px Silkscreen",
+    fill: "#f6ecd2",
+    outline: "#1b1208",
+    spacing: 3,
+    upper: true,
+    shadow: "#1b1208",
+  },
+  biomeSub: {
+    font: "8px Silkscreen",
+    fill: "#f0c461",
+    outline: "#1b1208",
+    spacing: 1,
+    upper: true,
+  },
   sea: { font: "8px Silkscreen", fill: "#8fb3e0", spacing: 2, upper: true },
   city: { font: "8px Silkscreen", fill: "#fff3d6", outline: "#140e06", spacing: 0 },
   village: { font: "8px Silkscreen", fill: "#efe4c8", outline: "#141008", spacing: 0 },
   den: { font: "8px Silkscreen", fill: "#efe4c8", outline: "#141008", spacing: 0 },
   wild: { font: "8px Silkscreen", fill: "#f6e0a8", outline: "#141008", spacing: 0 },
-  pin: { font: "8px Silkscreen", fill: "#1b1208", plate: "#e9b552", plateEdge: "#1b1208", spacing: 1, upper: true },
-  count: { font: "8px Silkscreen", fill: "#fff3d6", plate: "#1b1f33", plateEdge: "#e9b552", spacing: 0 },
+  pin: {
+    font: "8px Silkscreen",
+    fill: "#1b1208",
+    plate: "#e9b552",
+    plateEdge: "#1b1208",
+    spacing: 1,
+    upper: true,
+  },
+  count: {
+    font: "8px Silkscreen",
+    fill: "#fff3d6",
+    plate: "#1b1f33",
+    plateEdge: "#e9b552",
+    spacing: 0,
+  },
   sub: { font: "8px Silkscreen", fill: "#bcd8ff", outline: "#140e06", spacing: 0 },
 };
 
@@ -215,12 +263,17 @@ function rasterText(text: string, st: LabelStyle): { mask: Uint8Array; w: number
   const tw = x1 - x0 + 1;
   const th = y1 - y0 + 1;
   const mask = new Uint8Array(tw * th);
-  for (let y = 0; y < th; y++) for (let x = 0; x < tw; x++) mask[y * tw + x] = full[(y + y0) * w + x + x0] ?? 0;
+  for (let y = 0; y < th; y++)
+    for (let x = 0; x < tw; x++) mask[y * tw + x] = full[(y + y0) * w + x + x0] ?? 0;
   return { mask, w: tw, h: th };
 }
 
 function hexRgb(h: string): [number, number, number] {
-  return [Number.parseInt(h.slice(1, 3), 16), Number.parseInt(h.slice(3, 5), 16), Number.parseInt(h.slice(5, 7), 16)];
+  return [
+    Number.parseInt(h.slice(1, 3), 16),
+    Number.parseInt(h.slice(3, 5), 16),
+    Number.parseInt(h.slice(5, 7), 16),
+  ];
 }
 
 function renderLabel(text: string, kind: LabelKind, sub?: string): Raster {
@@ -252,15 +305,25 @@ function renderLabel(text: string, kind: LabelKind, sub?: string): Raster {
         const corner = (y === 0 || y === h - 1) && (x === 0 || x === w - 1);
         if (!corner) put(x, y, edge ? st.plateEdge : st.plate);
       }
-  const draw = (r: { mask: Uint8Array; w: number; h: number }, s: LabelStyle, ox: number, oy: number): void => {
+  const draw = (
+    r: { mask: Uint8Array; w: number; h: number },
+    s: LabelStyle,
+    ox: number,
+    oy: number,
+  ): void => {
     if (s.shadow)
-      for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (r.mask[y * r.w + x]) put(ox + x + 1, oy + y + 2, s.shadow);
+      for (let y = 0; y < r.h; y++)
+        for (let x = 0; x < r.w; x++)
+          if (r.mask[y * r.w + x]) put(ox + x + 1, oy + y + 2, s.shadow);
     if (s.outline)
       for (let y = 0; y < r.h; y++)
         for (let x = 0; x < r.w; x++)
           if (r.mask[y * r.w + x])
-            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) put(ox + x + dx, oy + y + dy, s.outline);
-    for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (r.mask[y * r.w + x]) put(ox + x, oy + y, s.fill);
+            for (let dy = -1; dy <= 1; dy++)
+              for (let dx = -1; dx <= 1; dx++)
+                if (dx || dy) put(ox + x + dx, oy + y + dy, s.outline);
+    for (let y = 0; y < r.h; y++)
+      for (let x = 0; x < r.w; x++) if (r.mask[y * r.w + x]) put(ox + x, oy + y, s.fill);
   };
   draw(main, st, Math.round((w - main.w) / 2), pad);
   if (second) draw(second, STY.sub, Math.round((w - second.w) / 2), pad + main.h + 2);
@@ -271,7 +334,12 @@ function renderLabel(text: string, kind: LabelKind, sub?: string): Raster {
 // ---------- textures ----------
 
 function canvasTexture(canvas: HTMLCanvasElement | OffscreenCanvas, linear = false): Texture {
-  return new Texture({ source: new CanvasSource({ resource: canvas as HTMLCanvasElement, scaleMode: linear ? "linear" : "nearest" }) });
+  return new Texture({
+    source: new CanvasSource({
+      resource: canvas as HTMLCanvasElement,
+      scaleMode: linear ? "linear" : "nearest",
+    }),
+  });
 }
 
 function pixelsCanvas(w: number, h: number, data: Uint8ClampedArray): HTMLCanvasElement {
@@ -287,7 +355,8 @@ function pixelsCanvas(w: number, h: number, data: Uint8ClampedArray): HTMLCanvas
 }
 
 function resultTexture(r: ImageResult): Texture | null {
-  if (r.bitmap) return new Texture({ source: new ImageSource({ resource: r.bitmap, scaleMode: "nearest" }) });
+  if (r.bitmap)
+    return new Texture({ source: new ImageSource({ resource: r.bitmap, scaleMode: "nearest" }) });
   if (r.pixels) return canvasTexture(pixelsCanvas(r.w, r.h, r.pixels));
   return null;
 }
@@ -298,7 +367,8 @@ function imageTexture(src: string): Promise<Texture> {
   if (!t) {
     t = new Promise<Texture>((resolve, reject) => {
       const img = new Image();
-      img.onload = () => resolve(new Texture({ source: new ImageSource({ resource: img, scaleMode: "nearest" }) }));
+      img.onload = () =>
+        resolve(new Texture({ source: new ImageSource({ resource: img, scaleMode: "nearest" }) }));
       img.onerror = () => reject(new Error(`image ${src} failed to load`));
       img.src = src;
     });
@@ -323,12 +393,15 @@ function pinPixels(): { w: number; h: number; data: Uint8ClampedArray } {
   const cx = 7;
   for (let y = 0; y < 18; y++) {
     const half = y < 10 ? Math.sqrt(Math.max(0, 36 - (y - 6) * (y - 6))) : (1 - (y - 10) / 8) * 5;
-    for (let x = Math.round(cx - half - 1); x <= Math.round(cx + half + 1); x++) set(x, y + 1, "#2a1a0c");
+    for (let x = Math.round(cx - half - 1); x <= Math.round(cx + half + 1); x++)
+      set(x, y + 1, "#2a1a0c");
     for (let x = Math.round(cx - half); x <= Math.round(cx + half); x++)
       set(x, y + 1, x < cx - half * 0.3 ? "#ffe19a" : x < cx + half * 0.4 ? "#e9b552" : "#b27a22");
   }
-  for (let y = 5; y <= 9; y++) for (let x = 5; x <= 9; x++) if ((x - 7) ** 2 + (y - 7) ** 2 <= 5) set(x, y, "#2a1a0c");
-  for (let y = 6; y <= 8; y++) for (let x = 6; x <= 8; x++) if ((x - 7) ** 2 + (y - 7) ** 2 <= 1.5) set(x, y, "#fff6dc");
+  for (let y = 5; y <= 9; y++)
+    for (let x = 5; x <= 9; x++) if ((x - 7) ** 2 + (y - 7) ** 2 <= 5) set(x, y, "#2a1a0c");
+  for (let y = 6; y <= 8; y++)
+    for (let x = 6; x <= 8; x++) if ((x - 7) ** 2 + (y - 7) ** 2 <= 1.5) set(x, y, "#fff6dc");
   return { w, h, data };
 }
 
@@ -366,12 +439,24 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   TextureStyle.defaultOptions.scaleMode = "nearest";
   const host = options.host;
   const t0 = performance.now();
-  const size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
+  const size = Math.max(2, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
   const pool = new AtlasPool(options.createWorker, size);
   const fontsReady = document.fonts
-    ? Promise.all([document.fonts.load("8px Silkscreen"), document.fonts.load("16px Silkscreen")]).catch(() => undefined)
+    ? Promise.all([
+        document.fonts.load("8px Silkscreen"),
+        document.fonts.load("16px Silkscreen"),
+      ]).catch(() => undefined)
     : Promise.resolve();
-  const [{ features, ms: featuresMs }] = await Promise.all([pool.init(WORLD_SEED), fontsReady]);
+  // Seed-only data is cached on the device; a returning player skips the painting.
+  const cache = new AtlasCache(
+    `${WORLD_SEED}:f${FEATURES_VERSION}:p${PAINT_VERSION}:l${LAIR_KIT_VERSION}`,
+  );
+  const cachedFeatures = await cache.get<AtlasFeatures>("features");
+  const [{ features, ms: featuresMs }] = await Promise.all([
+    pool.init(WORLD_SEED, cachedFeatures),
+    fontsReady,
+  ]);
+  if (!cachedFeatures) void cache.put("features", features).then(() => cache.prune());
 
   const app = new Application();
   await app.init({
@@ -417,7 +502,13 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   let fadeFrom: Lod | null = null;
   let fadeStart = 0;
   lodRoot[shownLod]!.visible = true;
-  const layers: LayerToggles = { territory: true, roads: true, fog: true, blight: true, weather: true };
+  const layers: LayerToggles = {
+    territory: true,
+    roads: true,
+    fog: true,
+    blight: true,
+    weather: true,
+  };
   const chunks = new Map<string, ChunkEntry>();
   let needed = new Set<string>();
   let useTick = 0;
@@ -433,7 +524,14 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   let hearts: readonly HeartMarker[] = [];
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   const world = generateWorld(WORLD_SEED);
-  const perf = { firstFrameMs: 0, featuresMs, frames: 0, frameMsMax: 0, frameMsTotal: 0 };
+  const perf = {
+    firstFrameMs: 0,
+    featuresMs,
+    frames: 0,
+    frameMsMax: 0,
+    frameMsTotal: 0,
+    cacheHits: 0,
+  };
 
   // ---- rendering on demand ----
   let frameQueued = false;
@@ -447,7 +545,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     frameQueued = false;
     const s = performance.now();
     let again = false;
-    if (anim && anim(now)) again = true;
+    if (anim?.(now)) again = true;
     else anim = null;
     if (fadeFrom !== null) {
       const t = Math.min(1, (now - fadeStart) / FADE_MS);
@@ -561,40 +659,83 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   function updateChunks(): void {
     const next = new Set<string>();
     const lods: Lod[] = fadeFrom !== null ? [shownLod, fadeFrom] : [shownLod];
+    const order: [Lod, { cx: number; cy: number }, Layer][] = [];
     for (const lod of lods) {
-      const list = chunksFor(lod, tileRect(), lod === shownLod ? 1 : 0);
-      for (const { cx, cy } of list)
-        for (const layer of LAYERS) {
-          if (!layerOn(layer, lod)) continue;
-          const key = chunkKey(layer, lod, cx, cy);
-          next.add(key);
-          let e = chunks.get(key);
-          const ver = versionOf(layer);
-          if (!e) {
-            e = { key, layer, lod, cx, cy, sprite: null, state: "loading", version: ver, used: ++useTick };
-            chunks.set(key, e);
-            request(e);
-          } else {
-            e.used = ++useTick;
-            if (e.version !== ver && e.state !== "loading") {
-              e.version = ver;
-              e.state = "loading";
-              request(e);
-            }
-          }
+      const inner = chunksFor(lod, tileRect(), 0);
+      const outer =
+        lod === shownLod
+          ? chunksFor(lod, tileRect(), 1).filter(
+              (c) => !inner.some((i) => i.cx === c.cx && i.cy === c.cy),
+            )
+          : [];
+      // Visible terrain first, then roads, then the live overlays, then the ring around the view.
+      for (const group of [
+        ["terrain", "roads"],
+        ["territory", "fog"],
+      ] as Layer[][])
+        for (const c of inner) for (const layer of group) order.push([lod, c, layer]);
+      for (const c of outer) for (const layer of LAYERS) order.push([lod, c, layer]);
+    }
+    for (const [lod, { cx, cy }, layer] of order) {
+      if (!layerOn(layer, lod)) continue;
+      const key = chunkKey(layer, lod, cx, cy);
+      next.add(key);
+      let e = chunks.get(key);
+      const ver = versionOf(layer);
+      if (!e) {
+        e = {
+          key,
+          layer,
+          lod,
+          cx,
+          cy,
+          sprite: null,
+          state: "loading",
+          version: ver,
+          used: ++useTick,
+        };
+        chunks.set(key, e);
+        request(e);
+      } else {
+        e.used = ++useTick;
+        if (e.version !== ver && e.state !== "loading") {
+          e.version = ver;
+          e.state = "loading";
+          request(e);
         }
+      }
     }
     needed = next;
     pool.prune();
-    for (const layer of LAYERS) for (let l = 0; l < 3; l++) layerC[l]![layer].visible = layerOn(layer, l as Lod);
+    for (const layer of LAYERS)
+      for (let l = 0; l < 3; l++) layerC[l]![layer].visible = layerOn(layer, l as Lod);
     evict();
     reportPending();
   }
 
+  const cacheable = (layer: Layer): boolean => layer === "terrain" || layer === "roads";
+  async function fetchChunk(e: ChunkEntry): Promise<ImageResult | null> {
+    const wanted = () => needed.has(e.key) || chunks.get(e.key) === e;
+    if (cacheable(e.layer)) {
+      const blob = await cache.get<Blob>(e.key);
+      if (blob) {
+        perf.cacheHits++;
+        if (blob.size === 0) return { bitmap: null, pixels: null, w: CHUNK, h: CHUNK, ms: 0 };
+        const bitmap = await createImageBitmap(blob).catch(() => null);
+        if (bitmap) return { bitmap, pixels: null, w: CHUNK, h: CHUNK, ms: 0 };
+      }
+    }
+    const r = await pool.paint(e.layer, e.lod, e.cx, e.cy, wanted, cacheable(e.layer));
+    if (r && cacheable(e.layer)) {
+      if (r.blob) void cache.put(e.key, r.blob);
+      else if (!r.bitmap && !r.pixels) void cache.put(e.key, new Blob([]));
+    }
+    return r;
+  }
+
   function request(e: ChunkEntry): void {
     const want = e.version;
-    void pool
-      .paint(e.layer, e.lod, e.cx, e.cy, () => needed.has(e.key) || chunks.get(e.key) === e)
+    void fetchChunk(e)
       .then((r) => {
         if (chunks.get(e.key) !== e) {
           r?.bitmap?.close();
@@ -636,7 +777,9 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
 
   function evict(): void {
     if (chunks.size <= CHUNK_CAP) return;
-    const old = [...chunks.values()].filter((e) => !needed.has(e.key) && e.state !== "loading").sort((a, b) => a.used - b.used);
+    const old = [...chunks.values()]
+      .filter((e) => !needed.has(e.key) && e.state !== "loading")
+      .sort((a, b) => a.used - b.used);
     for (const e of old.slice(0, chunks.size - CHUNK_CAP)) {
       e.sprite?.destroy({ texture: true, textureSource: true });
       chunks.delete(e.key);
@@ -646,10 +789,15 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   let firstReady = false;
   function reportPending(): void {
     let pending = 0;
-    for (const key of needed) if (chunks.get(key)?.state === "loading") pending++;
+    let terrainPending = 0;
+    for (const key of needed)
+      if (chunks.get(key)?.state === "loading") {
+        pending++;
+        if (key.startsWith("terrain:")) terrainPending++;
+      }
     host.dataset.chunksPending = String(pending);
     host.dataset.chunks = String(chunks.size);
-    if (pending === 0 && !firstReady) {
+    if (terrainPending === 0 && needed.size > 0 && !firstReady) {
       firstReady = true;
       perf.firstFrameMs = performance.now() - t0;
       host.dataset.atlasReady = "1";
@@ -675,26 +823,42 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
 
   // ---- markers ----
   const lairTextures = new Map<string, Promise<{ tex: Texture; r: ImageResult } | null>>();
-  function lairTexture(key: string, biome: BiomeId, tier: LairTier, tribe: TribeId | null, landmark: boolean): Promise<{ tex: Texture; r: ImageResult } | null> {
+  function lairTexture(
+    key: string,
+    biome: BiomeId,
+    tier: LairTier,
+    tribe: TribeId | null,
+    landmark: boolean,
+  ): Promise<{ tex: Texture; r: ImageResult } | null> {
     const id = `${landmark ? "L" : "D"}:${key}:${tier}:${tribe ?? "-"}`;
     let p = lairTextures.get(id);
     if (!p) {
-      p = pool.lair(key, biome, tier, tribe, landmark, () => true).then((r) => {
-        const tex = r ? resultTexture(r) : null;
-        return tex && r ? { tex, r } : null;
-      });
+      p = pool
+        .lair(key, biome, tier, tribe, landmark, () => true)
+        .then((r) => {
+          const tex = r ? resultTexture(r) : null;
+          return tex && r ? { tex, r } : null;
+        });
       if (lairTextures.size > 600) lairTextures.clear();
       lairTextures.set(id, p);
     }
     return p;
   }
   const iconTex = new Map<string, { tex: Texture; ax: number; ay: number }>();
-  function landmarkIconTex(biome: BiomeId, tribe: TribeId | null, size: 0 | 1): { tex: Texture; ax: number; ay: number } {
+  function landmarkIconTex(
+    biome: BiomeId,
+    tribe: TribeId | null,
+    size: 0 | 1,
+  ): { tex: Texture; ax: number; ay: number } {
     const id = `${biome}:${tribe ?? "-"}:${size}`;
     let t = iconTex.get(id);
     if (!t) {
       const art = landmarkIcon(biome, tribe, size);
-      t = { tex: canvasTexture(pixelsCanvas(art.w, art.h, art.data)), ax: art.anchorX, ay: art.anchorY };
+      t = {
+        tex: canvasTexture(pixelsCanvas(art.w, art.h, art.data)),
+        ax: art.anchorX,
+        ay: art.anchorY,
+      };
       iconTex.set(id, t);
     }
     return t;
@@ -732,13 +896,43 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       const y = l.y + 0.5;
       if (x < rect.x0 - 6 || x > rect.x1 + 6 || y < rect.y0 - 6 || y > rect.y1 + 8) continue;
       const tribe = owner(l.domain);
-      const select: AtlasSelection = { kind: "den", key: l.domain, biome: l.biome, tribe, name: l.name, x, y, landmark: l, weight: 1 };
+      const select: AtlasSelection = {
+        kind: "den",
+        key: l.domain,
+        biome: l.biome,
+        tribe,
+        name: l.name,
+        x,
+        y,
+        landmark: l,
+        weight: 1,
+      };
       if (lod < 2) {
         const t = landmarkIconTex(l.biome, tribe, lod === 0 ? 0 : 1);
-        add({ id: `lm:${l.domain}`, sprite: new Sprite(t.tex), wx: x, wy: y, anchorX: t.ax, anchorY: t.ay, mode: "fixed", select, label: { text: l.name, kind: "city", ...(lod === 1 ? { sub: l.domain } : {}), prio: 80 } });
+        add({
+          id: `lm:${l.domain}`,
+          sprite: new Sprite(t.tex),
+          wx: x,
+          wy: y,
+          anchorX: t.ax,
+          anchorY: t.ay,
+          mode: "fixed",
+          select,
+          label: { text: l.name, kind: "city", ...(lod === 1 ? { sub: l.domain } : {}), prio: 80 },
+        });
       } else {
         const sprite = new Sprite();
-        const m: Marker = { id: `lm:${l.domain}`, sprite, wx: x, wy: y, anchorX: 0, anchorY: 0, mode: "art", select, label: { text: l.name, kind: "city", sub: l.domain, prio: 120 } };
+        const m: Marker = {
+          id: `lm:${l.domain}`,
+          sprite,
+          wx: x,
+          wy: y,
+          anchorX: 0,
+          anchorY: 0,
+          mode: "art",
+          select,
+          label: { text: l.name, kind: "city", sub: l.domain, prio: 120 },
+        };
         add(m);
         void lairTexture(l.domain, l.biome, 2, tribe, true).then((t) => {
           if (!t || gen !== markerGen) return;
@@ -768,7 +962,9 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
           mode: "fixed",
           select: null,
           cluster: true,
-          ...(cell.total > 1 ? { label: { text: String(cell.total), kind: "count" as const, prio: 30 } } : {}),
+          ...(cell.total >= 4
+            ? { label: { text: String(cell.total), kind: "count" as const, prio: 30 } }
+            : {}),
         });
       }
     }
@@ -777,11 +973,32 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       for (const pl of features.places) {
         if (pl.x < rect.x0 || pl.x > rect.x1 || pl.y < rect.y0 || pl.y > rect.y1) continue;
         const ghost = new Sprite(Texture.EMPTY);
-        add({ id: `pl:${pl.id}`, sprite: ghost, wx: pl.x, wy: pl.y, anchorX: 0, anchorY: 0, mode: "art", select: { kind: "hamlet", place: pl, x: pl.x, y: pl.y }, label: { text: pl.name, kind: "village", prio: 55 + pl.rank * 5 }, body: { x0: -26, y0: -44, x1: 26, y1: 4 } });
+        add({
+          id: `pl:${pl.id}`,
+          sprite: ghost,
+          wx: pl.x,
+          wy: pl.y,
+          anchorX: 0,
+          anchorY: 0,
+          mode: "art",
+          select: { kind: "hamlet", place: pl, x: pl.x, y: pl.y },
+          label: { text: pl.name, kind: "village", prio: 55 + pl.rank * 5 },
+          body: { x0: -26, y0: -44, x1: 26, y1: 4 },
+        });
         const wl = wildlifeAt(pl);
         if (wl) {
           const s = new Sprite();
-          const m: Marker = { id: `wl:${pl.id}`, sprite: s, wx: wl.x, wy: wl.y, anchorX: 24, anchorY: 46, mode: "art", select: null, label: { text: `Wild ${wl.name}`, kind: "wild", prio: 45 } };
+          const m: Marker = {
+            id: `wl:${pl.id}`,
+            sprite: s,
+            wx: wl.x,
+            wy: wl.y,
+            anchorX: 24,
+            anchorY: 46,
+            mode: "art",
+            select: null,
+            label: { text: `Wild ${wl.name}`, kind: "wild", prio: 45 },
+          };
           if (wl.flip) s.scale.x = -1;
           add(m);
           void imageTexture(options.art(`art/creatures/${wl.species}.png`)).then((t) => {
@@ -795,13 +1012,19 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         // Individual dens, spaced so lairs never overlap; crowded ones fold into a badge.
         const region = source.getRegion(rect, 2);
         const taken: { x: number; y: number }[] = [
-          ...features.places.flatMap((p) => hamletLairs(p)).filter((h) => h.x > rect.x0 - 2 && h.x < rect.x1 + 2 && h.y > rect.y0 - 2 && h.y < rect.y1 + 2),
+          ...features.places
+            .flatMap((p) => hamletLairs(p))
+            .filter(
+              (h) =>
+                h.x > rect.x0 - 2 && h.x < rect.x1 + 2 && h.y > rect.y0 - 2 && h.y < rect.y1 + 2,
+            ),
           ...LANDMARKS.map((l) => ({ x: l.x + 0.5, y: l.y + 0.5 })),
         ];
         const placed: { m: Marker; extra: number }[] = [];
         for (const d of region.dens) {
           if (d.landmark) continue;
-          const clash = (p: { x: number; y: number }, big: boolean) => Math.abs(p.x - d.x) < (big ? 3.4 : 1.4) && Math.abs(p.y - d.y) < (big ? 2.4 : 1.0);
+          const clash = (p: { x: number; y: number }, big: boolean) =>
+            Math.abs(p.x - d.x) < (big ? 3.4 : 1.4) && Math.abs(p.y - d.y) < (big ? 2.4 : 1.0);
           const near = placed.find((p) => clash({ x: p.m.wx, y: p.m.wy }, false));
           if (near) {
             near.extra++;
@@ -814,14 +1037,28 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         }
         for (const p of placed)
           if (p.extra > 0) {
-            p.m.label = { text: `${p.m.label?.text ?? ""} +${p.extra}`, kind: "den", prio: p.m.label?.prio ?? 50 };
+            p.m.label = {
+              text: `${p.m.label?.text ?? ""} +${p.extra}`,
+              kind: "den",
+              prio: p.m.label?.prio ?? 50,
+            };
           }
         host.dataset.denMarkers = String(placed.length);
       }
     }
     if (here) {
       const s = new Sprite(pinTex);
-      add({ id: "here", sprite: s, wx: here.x, wy: here.y, anchorX: 7, anchorY: 19, mode: "fixed", select: { kind: "here", key: here.key, biome: here.biome, x: here.x, y: here.y }, label: { text: "You are here", kind: "pin", prio: 200 } });
+      add({
+        id: "here",
+        sprite: s,
+        wx: here.x,
+        wy: here.y,
+        anchorX: 7,
+        anchorY: 19,
+        mode: "fixed",
+        select: { kind: "here", key: here.key, biome: here.biome, x: here.x, y: here.y },
+        label: { text: "You are here", kind: "pin", prio: 200 },
+      });
     }
     host.dataset.markers = String(markers.length);
   }
@@ -864,7 +1101,17 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       anchorX: 0,
       anchorY: 0,
       mode: "art",
-      select: { kind: "den", key: d.key, biome: d.biome, tribe: d.tribe, name, x: d.x, y: d.y, landmark: d.landmark, weight: d.weight },
+      select: {
+        kind: "den",
+        key: d.key,
+        biome: d.biome,
+        tribe: d.tribe,
+        name,
+        x: d.x,
+        y: d.y,
+        landmark: d.landmark,
+        weight: d.weight,
+      },
       label: { text: name, kind: "den", prio: 50 + d.weight * 5 },
     };
     void lairTexture(d.key, d.biome, tierFor(d.weight, true), d.tribe, false).then((t) => {
@@ -885,7 +1132,11 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
 
   // ---- labels ----
   const labelCache = new Map<string, { tex: Texture; w: number; h: number }>();
-  function labelTex(text: string, kind: LabelKind, sub?: string): { tex: Texture; w: number; h: number } {
+  function labelTex(
+    text: string,
+    kind: LabelKind,
+    sub?: string,
+  ): { tex: Texture; w: number; h: number } {
     const id = `${kind}|${text}|${sub ?? ""}`;
     let t = labelCache.get(id);
     if (!t) {
@@ -923,25 +1174,81 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       const s = markerScale(m);
       m.sprite.scale.set(m.sprite.scale.x < 0 ? -s : s, s);
       const ax = m.sprite.scale.x < 0 ? -m.anchorX : m.anchorX;
-      m.sprite.position.set(Math.round(p.x - (m.sprite.scale.x < 0 ? -1 : 1) * ax * s), Math.round(p.y - m.anchorY * s));
+      m.sprite.position.set(
+        Math.round(p.x - (m.sprite.scale.x < 0 ? -1 : 1) * ax * s),
+        Math.round(p.y - m.anchorY * s),
+      );
       if (m.sprite.scale.x < 0) m.sprite.position.x = Math.round(p.x + m.anchorX * s);
       m.sprite.visible = p.x > -400 && p.y > -400 && p.x < v.width + 400 && p.y < v.height + 400;
       if (m.label && m.sprite.visible) {
-        const iconW = m.mode === "fixed" ? (m.sprite.texture.width || 10) * s : ((m.body ? m.body.x1 - m.body.x0 : 40) * s);
-        const iconH = m.mode === "fixed" ? (m.sprite.texture.height || 10) * s : ((m.body ? m.body.y1 - m.body.y0 : 30) * s);
-        const icon: Box = m.label.kind === "count" ? [p.x - 2, p.y - 18, 4, 4] : [p.x - iconW / 2, p.y - iconH, iconW, iconH + 2];
-        if (m.label.kind === "pin") reqs.push({ id: m.id, text: m.label.text, kind: "pin", x: p.x, y: p.y - 19 * 2 - 14, prio: 200, fixed: true });
+        const iconW =
+          m.mode === "fixed"
+            ? (m.sprite.texture.width || 10) * s
+            : (m.body ? m.body.x1 - m.body.x0 : 40) * s;
+        const iconH =
+          m.mode === "fixed"
+            ? (m.sprite.texture.height || 10) * s
+            : (m.body ? m.body.y1 - m.body.y0 : 30) * s;
+        const icon: Box =
+          m.label.kind === "count"
+            ? [p.x - 2, p.y - 18, 4, 4]
+            : [p.x - iconW / 2, p.y - iconH, iconW, iconH + 2];
+        if (m.label.kind === "pin")
+          reqs.push({
+            id: m.id,
+            text: m.label.text,
+            kind: "pin",
+            x: p.x,
+            y: p.y - 19 * 2 - 14,
+            prio: 200,
+            fixed: true,
+          });
         else if (lod === 2 && m.label.kind !== "count")
-          reqs.push({ id: m.id, text: m.label.text, ...(m.label.sub ? { sub: m.label.sub } : {}), kind: m.label.kind, x: p.x, y: p.y + 4, prio: m.label.prio, icon: [p.x - iconW / 2, p.y - iconH, iconW, iconH] });
-        else reqs.push({ id: m.id, text: m.label.text, ...(m.label.sub ? { sub: m.label.sub } : {}), kind: m.label.kind, x: p.x, y: p.y - iconH / 2, prio: m.label.prio, icon });
+          reqs.push({
+            id: m.id,
+            text: m.label.text,
+            ...(m.label.sub ? { sub: m.label.sub } : {}),
+            kind: m.label.kind,
+            x: p.x,
+            y: p.y + 4,
+            prio: m.label.prio,
+            icon: [p.x - iconW / 2, p.y - iconH, iconW, iconH],
+          });
+        else
+          reqs.push({
+            id: m.id,
+            text: m.label.text,
+            ...(m.label.sub ? { sub: m.label.sub } : {}),
+            kind: m.label.kind,
+            x: p.x,
+            y: p.y - iconH / 2,
+            prio: m.label.prio,
+            icon,
+          });
       }
     }
     if (lod === 0) {
       for (const b of WORLD_BIOMES) {
         const [title, sub, x, y] = BIOME_TITLE[b];
         const p = screenOf(x, y);
-        reqs.push({ id: `bt:${b}`, text: title, kind: "biome", x: p.x, y: p.y, prio: 100, fixed: true });
-        reqs.push({ id: `bs:${b}`, text: sub, kind: "biomeSub", x: p.x, y: p.y + 24, prio: 99, fixed: true });
+        reqs.push({
+          id: `bt:${b}`,
+          text: title,
+          kind: "biome",
+          x: p.x,
+          y: p.y,
+          prio: 100,
+          fixed: true,
+        });
+        reqs.push({
+          id: `bs:${b}`,
+          text: sub,
+          kind: "biomeSub",
+          x: p.x,
+          y: p.y + 24,
+          prio: 99,
+          fixed: true,
+        });
       }
       for (const [t, x, y] of SEAS) {
         const p = screenOf(x, y);
@@ -952,14 +1259,27 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       for (const pl of features.places) {
         const p = screenOf(pl.x, pl.y);
         if (p.x < -50 || p.y < -50 || p.x > v.width + 50 || p.y > v.height + 50) continue;
-        reqs.push({ id: `pl:${pl.id}`, text: pl.name, kind: "village", x: p.x, y: p.y - 4, prio: 40 + pl.rank * 10, icon: [p.x - 10, p.y - 10, 20, 12] });
+        reqs.push({
+          id: `pl:${pl.id}`,
+          text: pl.name,
+          kind: "village",
+          x: p.x,
+          y: p.y - 4,
+          prio: 40 + pl.rank * 10,
+          icon: [p.x - 10, p.y - 10, 20, 12],
+        });
       }
     }
     const measure = (r: LabelReq) => {
       const t = labelTex(r.text, r.kind, r.sub);
       return { w: t.w * LABEL_SCALE, h: t.h * LABEL_SCALE };
     };
-    const placed = placeLabels(reqs, measure, { w: v.width, h: v.height }, options.blocked?.() ?? []);
+    const placed = placeLabels(
+      reqs,
+      measure,
+      { w: v.width, h: v.height },
+      options.blocked?.() ?? [],
+    );
     labelC.removeChildren();
     const byId = new Map(reqs.map((r) => [r.id, r]));
     for (const p of placed) {
@@ -975,7 +1295,9 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     glyphC.visible = layers.weather && lod === 0;
     for (const { glyph, sprites } of skyGlyphs) {
       const p = screenOf(glyph.x + 0.5, glyph.y + 0.5);
-      sprites.forEach((sprite, i) => sprite.position.set(Math.round(p.x + i * 34 - 32), Math.round(p.y - 16)));
+      sprites.forEach((sprite, i) => {
+        sprite.position.set(Math.round(p.x + i * 34 - 32), Math.round(p.y - 16));
+      });
     }
     blightG.visible = layers.blight;
     heartG.visible = layers.blight;
@@ -996,7 +1318,16 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       if (!m.select && !m.cluster) continue;
       const p = screenOf(m.wx, m.wy);
       const s = markerScale(m);
-      const b = m.body ?? (m.mode === "fixed" ? { x0: -m.anchorX - 2, y0: -m.anchorY - 2, x1: (m.sprite.texture.width || 8) - m.anchorX + 2, y1: (m.sprite.texture.height || 8) - m.anchorY + 2 } : null);
+      const b =
+        m.body ??
+        (m.mode === "fixed"
+          ? {
+              x0: -m.anchorX - 2,
+              y0: -m.anchorY - 2,
+              x1: (m.sprite.texture.width || 8) - m.anchorX + 2,
+              y1: (m.sprite.texture.height || 8) - m.anchorY + 2,
+            }
+          : null);
       if (!b) continue;
       const bx0 = m.body ? p.x + (b.x0 - m.anchorX) * s : p.x + b.x0 * s;
       const by0 = m.body ? p.y + (b.y0 - m.anchorY) * s : p.y + b.y0 * s;
@@ -1004,10 +1335,24 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       const by1 = m.body ? p.y + (b.y1 - m.anchorY) * s : p.y + b.y1 * s;
       if (m.id.startsWith("pl:")) {
         // Hamlet bodies are given relative to the place point.
-        if (x >= p.x + b.x0 * s && x <= p.x + b.x1 * s && y >= p.y + b.y0 * s && y <= p.y + b.y1 * s && (!best || m.wy > best.wy)) best = m;
+        if (
+          x >= p.x + b.x0 * s &&
+          x <= p.x + b.x1 * s &&
+          y >= p.y + b.y0 * s &&
+          y <= p.y + b.y1 * s &&
+          (!best || m.wy > best.wy)
+        )
+          best = m;
         continue;
       }
-      if (x >= bx0 && x <= bx1 && y >= by0 && y <= by1 && (!best || m.wy > best.wy || best.id.startsWith("pl:"))) best = m;
+      if (
+        x >= bx0 &&
+        x <= bx1 &&
+        y >= by0 &&
+        y <= by1 &&
+        (!best || m.wy > best.wy || best.id.startsWith("pl:"))
+      )
+        best = m;
     }
     return best;
   }
@@ -1028,7 +1373,9 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       tileY,
       biome: biomeId ? BIOMES[biomeId].name : null,
       biomeId,
-      explored: fog ? isRevealed(fog, Math.floor(tileX / FOG_CELL_TILES), Math.floor(tileY / FOG_CELL_TILES)) : false,
+      explored: fog
+        ? isRevealed(fog, Math.floor(tileX / FOG_CELL_TILES), Math.floor(tileY / FOG_CELL_TILES))
+        : false,
       landmark: near ? `${near.name} (${near.domain})` : null,
     };
   }
@@ -1086,7 +1433,12 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   });
   canvas.addEventListener("keydown", (e) => {
     const step = 64;
-    const moves: Record<string, [number, number]> = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+    const moves: Record<string, [number, number]> = {
+      ArrowLeft: [step, 0],
+      ArrowRight: [-step, 0],
+      ArrowUp: [0, step],
+      ArrowDown: [0, -step],
+    };
     const mv = moves[e.key];
     if (mv) setCamera({ ...cam, offsetX: cam.offsetX + mv[0], offsetY: cam.offsetY + mv[1] });
     else if (e.key === "+" || e.key === "=") api.zoomStep(1);
@@ -1101,7 +1453,9 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   function drawBlight(): void {
     blightG.clear();
     for (const cell of blightCells)
-      blightG.rect(cell.x, cell.y, FOG_CELL_TILES, FOG_CELL_TILES).fill({ color: cell.depth >= 3 ? 0x4a145f : 0x7a2a9e, alpha: fogAlpha(cell, 0, true) });
+      blightG
+        .rect(cell.x, cell.y, FOG_CELL_TILES, FOG_CELL_TILES)
+        .fill({ color: cell.depth >= 3 ? 0x4a145f : 0x7a2a9e, alpha: fogAlpha(cell, 0, true) });
     heartG.clear();
     for (const h of hearts) {
       const r = 1.4;
@@ -1110,7 +1464,8 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         .fill({ color: h.broken ? 0x6d6a73 : 0xc23bff, alpha: 0.95 })
         .stroke({ color: 0x1a0624, width: 0.25 });
       heartG.rect(h.x - 2, h.y - 2.6, 4, 0.6).fill({ color: 0x1a0624 });
-      if (h.hpShare > 0) heartG.rect(h.x - 2, h.y - 2.6, 4 * h.hpShare, 0.6).fill({ color: 0xe04060 });
+      if (h.hpShare > 0)
+        heartG.rect(h.x - 2, h.y - 2.6, 4 * h.hpShare, 0.6).fill({ color: 0xe04060 });
     }
     window.clearInterval(pulseTimer);
     if (!reducedMotion && (blightCells.length || hearts.length))
@@ -1138,11 +1493,18 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     setFog(next) {
       fog = next;
       fogVersion++;
-      pool.setFog(fogField(next.cols, next.rows, FOG_CELL_TILES, (c, r) => isRevealed(next, c, r)), fogVersion);
+      pool.setFog(
+        fogField(next.cols, next.rows, FOG_CELL_TILES, (c, r) => isRevealed(next, c, r)),
+        fogVersion,
+      );
       scheduleChunks();
     },
     setSky(phases, glyphs) {
-      const tex = canvasTexture(pixelsCanvas(world.width, world.height, skyPixels(world, phases)), true);
+      // Tint only land and beaches: open water keeps its own colour.
+      const px = skyPixels(world, phases);
+      for (let i = 0; i < world.width * world.height; i++)
+        px[i * 4 + 3] = (world.terrain[i] ?? 0) < 3 ? 0 : Math.round((px[i * 4 + 3] ?? 0) * 0.45);
+      const tex = canvasTexture(pixelsCanvas(world.width, world.height, px), true);
       const prev = skySprite.texture;
       skySprite.texture = tex;
       if (prev && prev !== Texture.EMPTY) prev.destroy(true);
@@ -1218,7 +1580,13 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     camera() {
       const v = view();
       const a = screenToWorld(cam, 0, 0);
-      return { zoom: cam.scale, x0: a.x, y0: a.y, width: v.width / cam.scale, height: v.height / cam.scale };
+      return {
+        zoom: cam.scale,
+        x0: a.x,
+        y0: a.y,
+        width: v.width / cam.scale,
+        height: v.height / cam.scale,
+      };
     },
     project: screenOf,
     stats() {
@@ -1226,14 +1594,29 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         firstFrameMs: Math.round(perf.firstFrameMs),
         featuresMs: Math.round(perf.featuresMs),
         chunksPainted: pool.stats.painted,
-        chunkPaintAvgMs: pool.stats.painted ? Math.round(pool.stats.totalMs / pool.stats.painted) : 0,
+        chunkCacheHits: perf.cacheHits,
+        chunkPaintAvgMs: pool.stats.painted
+          ? Math.round(pool.stats.totalMs / pool.stats.painted)
+          : 0,
         chunkPaintMaxMs: Math.round(pool.stats.maxMs),
         frames: perf.frames,
         frameAvgMs: perf.frames ? Math.round((perf.frameMsTotal / perf.frames) * 100) / 100 : 0,
         frameMaxMs: Math.round(perf.frameMsMax * 100) / 100,
         workers: size,
         chunksCached: chunks.size,
+        chunksLoading: [...chunks.values()].filter((e) => e.state === "loading").length,
+        neededLoading: [...needed].filter((k) => chunks.get(k)?.state === "loading").length,
+        neededMissing: [...needed].filter((k) => !chunks.has(k)).length,
+        needed: needed.size,
+        queue: pool.queued(),
       };
+    },
+    markersOnScreen() {
+      const v = view();
+      return markers
+        .filter((m) => m.select)
+        .map((m) => ({ id: m.id, ...screenOf(m.wx, m.wy) }))
+        .filter((p) => p.x > 0 && p.y > 0 && p.x < v.width && p.y < v.height);
     },
     destroy() {
       window.clearInterval(pulseTimer);

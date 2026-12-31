@@ -10,8 +10,16 @@ export type ToWorker =
   | { type: "init"; seed: string; features: AtlasFeatures | null }
   | { type: "territory"; grid: InfluenceGrid; version: number }
   | { type: "fog"; field: FogField; version: number }
-  | { type: "paint"; id: number; layer: Layer; lod: Lod; cx: number; cy: number }
-  | { type: "lair"; id: number; key: string; biome: BiomeId; tier: LairTier; tribe: TribeId | null; landmark: boolean };
+  | { type: "paint"; id: number; layer: Layer; lod: Lod; cx: number; cy: number; blob: boolean }
+  | {
+      type: "lair";
+      id: number;
+      key: string;
+      biome: BiomeId;
+      tier: LairTier;
+      tribe: TribeId | null;
+      landmark: boolean;
+    };
 
 export type FromWorker =
   | { type: "features"; features: AtlasFeatures; ms: number }
@@ -21,6 +29,8 @@ export type FromWorker =
       /** Null when the layer is empty there (nothing to upload). */
       bitmap: ImageBitmap | null;
       pixels: Uint8ClampedArray | null;
+      /** PNG of the chunk, for the on-device cache (seed-only layers). */
+      blob?: Blob | null;
       w: number;
       h: number;
       ms: number;

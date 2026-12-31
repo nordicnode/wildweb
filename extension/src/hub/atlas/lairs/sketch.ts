@@ -90,16 +90,19 @@ export class Sketch {
 
   /** Topmost drawn pixel in a column at or above the ground line (or -1). */
   topAt(x: number): number {
-    for (let y = 0; y < this.h; y++) if (this.filled(x, y) && this.part[y * this.w + x]! < SKIRT) return y;
+    for (let y = 0; y < this.h; y++)
+      if (this.filled(x, y) && this.part[y * this.w + x]! < SKIRT) return y;
     return -1;
   }
 
   /** Outermost drawn pixel on a row: side = -1 left edge, +1 right edge (or -1). */
   sideAt(y: number, side: -1 | 1): number {
     if (side < 0) {
-      for (let x = 0; x < this.w; x++) if (this.filled(x, y) && this.part[y * this.w + x]! < SKIRT) return x;
+      for (let x = 0; x < this.w; x++)
+        if (this.filled(x, y) && this.part[y * this.w + x]! < SKIRT) return x;
     } else {
-      for (let x = this.w - 1; x >= 0; x--) if (this.filled(x, y) && this.part[y * this.w + x]! < SKIRT) return x;
+      for (let x = this.w - 1; x >= 0; x--)
+        if (this.filled(x, y) && this.part[y * this.w + x]! < SKIRT) return x;
     }
     return -1;
   }
@@ -130,7 +133,13 @@ export class Sketch {
     name: string,
     m: Mask,
     r: Ramp,
-    opts: { attach?: boolean; flat?: number; light?: number; partId?: number; texture?: number } = {},
+    opts: {
+      attach?: boolean;
+      flat?: number;
+      light?: number;
+      partId?: number;
+      texture?: number;
+    } = {},
   ): boolean {
     if (m.count === 0) return false;
     if (opts.attach && !this.attaches(m)) {

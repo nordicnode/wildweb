@@ -55,7 +55,9 @@ body {
 
 .hub-logo {
   margin: 0;
-  font: bold 22px Silkscreen, monospace;
+  font:
+    bold 22px Silkscreen,
+    monospace;
   letter-spacing: 3px;
   text-transform: uppercase;
   color: var(--accent);
@@ -71,7 +73,9 @@ body {
 .map-controls button,
 .map-chips button,
 .den-card button {
-  font: 15px Silkscreen, monospace;
+  font:
+    15px Silkscreen,
+    monospace;
   color: var(--ink);
   background: #1c2544;
   border: 2px solid var(--edge);
@@ -159,7 +163,9 @@ body {
   border: 0;
   outline: 0;
   color: var(--ink);
-  font: 18px Pixelify, sans-serif;
+  font:
+    18px Pixelify,
+    sans-serif;
 }
 
 .map-search input::placeholder {
@@ -192,7 +198,9 @@ body {
 }
 
 .map-search kbd {
-  font: 12px Silkscreen, monospace;
+  font:
+    12px Silkscreen,
+    monospace;
   color: var(--muted);
   border: 2px solid var(--edge);
   padding: 1px 6px;
@@ -232,12 +240,16 @@ body {
 }
 
 .search-results .t {
-  font: 14px Silkscreen, monospace;
+  font:
+    14px Silkscreen,
+    monospace;
   color: #fff3d6;
 }
 
 .search-results .d {
-  font: 13px Pixelify, sans-serif;
+  font:
+    13px Pixelify,
+    sans-serif;
   color: var(--muted);
 }
 
@@ -252,7 +264,9 @@ body {
   display: flex;
   gap: 8px;
   padding: 4px 10px;
-  font: 13px Silkscreen, monospace;
+  font:
+    13px Silkscreen,
+    monospace;
   color: #9aa6c8;
   background: rgba(11, 19, 41, 0.86);
   border: 2px solid var(--edge);
@@ -269,6 +283,10 @@ body {
 }
 
 .map-chips {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
   position: absolute;
   left: 460px;
   top: 22px;
@@ -288,7 +306,9 @@ body {
 .map-chips button[aria-pressed="true"] {
   color: var(--ink);
   border-color: #4a5a8f;
-  box-shadow: var(--shadow), inset 0 -3px 0 var(--accent);
+  box-shadow:
+    var(--shadow),
+    inset 0 -3px 0 var(--accent);
 }
 
 .map-controls {
@@ -354,7 +374,9 @@ body {
 
 .zoom-rail button[aria-current="true"] i {
   background: var(--accent);
-  box-shadow: 0 0 0 2px #1b1208, 0 0 0 4px var(--accent);
+  box-shadow:
+    0 0 0 2px #1b1208,
+    0 0 0 4px var(--accent);
 }
 
 .map-legend {
@@ -365,7 +387,9 @@ body {
   padding: 8px 12px 6px;
   background: var(--panel2);
   border: 2px solid var(--edge);
-  font: 13px Silkscreen, monospace;
+  font:
+    13px Silkscreen,
+    monospace;
   z-index: 2;
 }
 
@@ -412,7 +436,9 @@ body {
 }
 
 .map-legend .explored {
-  font: 13px Pixelify, sans-serif;
+  font:
+    13px Pixelify,
+    sans-serif;
   color: #d8d0bc;
 }
 
@@ -456,7 +482,9 @@ body {
 
 .map-status,
 .map-hover {
-  font: 13px Pixelify, sans-serif;
+  font:
+    13px Pixelify,
+    sans-serif;
   color: #c9c2ae;
 }
 
@@ -476,7 +504,9 @@ body {
 
 .mm-title {
   margin: 0 0 4px 2px;
-  font: 10px Silkscreen, monospace;
+  font:
+    10px Silkscreen,
+    monospace;
   letter-spacing: 2px;
   color: var(--muted);
   text-transform: uppercase;
@@ -510,7 +540,9 @@ body {
   background: #0f1830;
   border: 2px solid var(--accent);
   z-index: 4;
-  font: 13px Silkscreen, monospace;
+  font:
+    13px Silkscreen,
+    monospace;
 }
 
 .den-card .hero {
@@ -560,20 +592,26 @@ body {
 
 .den-card h2 {
   margin: 0;
-  font: bold 20px Silkscreen, monospace;
+  font:
+    bold 20px Silkscreen,
+    monospace;
   color: #fff3d6;
   letter-spacing: 1px;
 }
 
 .den-card .site {
-  font: 15px Pixelify, sans-serif;
+  font:
+    15px Pixelify,
+    sans-serif;
   color: #9cc3f0;
 }
 
 .den-card .lock {
   margin-left: 6px;
   padding: 1px 4px;
-  font: 10px Silkscreen, monospace;
+  font:
+    10px Silkscreen,
+    monospace;
   color: #7d88aa;
   border: 1px solid #3a4670;
 }
@@ -592,7 +630,9 @@ body {
 }
 
 .den-card .note {
-  font: 14px Pixelify, sans-serif;
+  font:
+    14px Pixelify,
+    sans-serif;
   color: #d8d0bc;
 }
 
@@ -654,7 +694,9 @@ body {
   gap: 8px;
   align-items: center;
   padding: 3px 0;
-  font: 14px Pixelify, sans-serif;
+  font:
+    14px Pixelify,
+    sans-serif;
 }
 
 .den-card .tail {

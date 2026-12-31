@@ -19,7 +19,15 @@ const scope = self as unknown as {
   onmessage: ((event: MessageEvent<ToWorker>) => void) | null;
 };
 
-function send(id: number, w: number, h: number, data: Uint8ClampedArray, ms: number, extra: Partial<FromWorker & { type: "image" }> = {}): void {
+async function send(
+  id: number,
+  w: number,
+  h: number,
+  data: Uint8ClampedArray,
+  ms: number,
+  extra: Partial<FromWorker & { type: "image" }> = {},
+  wantBlob = false,
+): Promise<void> {
   let empty = true;
   for (let i = 3; i < data.length; i += 4)
     if (data[i]) {
@@ -35,13 +43,20 @@ function send(id: number, w: number, h: number, data: Uint8ClampedArray, ms: num
     const ctx = canvas.getContext("2d");
     if (ctx) {
       ctx.putImageData(new ImageData(new Uint8ClampedArray(data), w, h), 0, 0);
+      const blob = wantBlob
+        ? await canvas.convertToBlob({ type: "image/png" }).catch(() => null)
+        : null;
       const bitmap = canvas.transferToImageBitmap();
-      scope.postMessage({ type: "image", id, bitmap, pixels: null, w, h, ms, ...extra }, [bitmap]);
+      scope.postMessage({ type: "image", id, bitmap, pixels: null, blob, w, h, ms, ...extra }, [
+        bitmap,
+      ]);
       return;
     }
   }
   const copy = new Uint8ClampedArray(data);
-  scope.postMessage({ type: "image", id, bitmap: null, pixels: copy, w, h, ms, ...extra }, [copy.buffer]);
+  scope.postMessage({ type: "image", id, bitmap: null, pixels: copy, w, h, ms, ...extra }, [
+    copy.buffer,
+  ]);
 }
 
 scope.onmessage = (event) => {
@@ -50,7 +65,8 @@ scope.onmessage = (event) => {
     if (msg.type === "init") {
       const t0 = performance.now();
       features = msg.features ?? buildFeatures(msg.seed);
-      if (!msg.features) scope.postMessage({ type: "features", features, ms: performance.now() - t0 });
+      if (!msg.features)
+        scope.postMessage({ type: "features", features, ms: performance.now() - t0 });
       return;
     }
     if (msg.type === "territory") {
@@ -63,8 +79,14 @@ scope.onmessage = (event) => {
     }
     if (msg.type === "lair") {
       const t0 = performance.now();
-      const art = msg.landmark ? composeLandmark(msg.key, msg.biome, msg.tribe) : composeLair(msg.key, msg.biome, msg.tier, msg.tribe);
-      send(msg.id, art.w, art.h, art.data, performance.now() - t0, { anchorX: art.anchorX, anchorY: art.anchorY, body: art.body });
+      const art = msg.landmark
+        ? composeLandmark(msg.key, msg.biome, msg.tribe)
+        : composeLair(msg.key, msg.biome, msg.tier, msg.tribe);
+      void send(msg.id, art.w, art.h, art.data, performance.now() - t0, {
+        anchorX: art.anchorX,
+        anchorY: art.anchorY,
+        body: art.body,
+      });
       return;
     }
     if (msg.type === "paint") {
@@ -80,10 +102,14 @@ scope.onmessage = (event) => {
         if (!fog) throw new Error("no fog yet");
         buf = paintFog(fog, msg.lod, msg.cx, msg.cy);
       }
-      send(msg.id, buf.w, buf.h, buf.data, performance.now() - t0);
+      void send(msg.id, buf.w, buf.h, buf.data, performance.now() - t0, {}, msg.blob);
     }
   } catch (error) {
     const id = "id" in msg ? msg.id : -1;
-    scope.postMessage({ type: "error", id, message: error instanceof Error ? error.message : String(error) });
+    scope.postMessage({
+      type: "error",
+      id,
+      message: error instanceof Error ? error.message : String(error),
+    });
   }
 };

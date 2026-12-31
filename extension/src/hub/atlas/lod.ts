@@ -77,7 +77,8 @@ export function chunksFor(lod: Lod, view: TileRect, margin = 0): { cx: number; c
   const my = (view.y0 + view.y1) / 2 / tilesPerChunk;
   // Centre first, so the middle of the screen fills in before the edges.
   return out.sort(
-    (a, b) => Math.hypot(a.cx + 0.5 - mx, a.cy + 0.5 - my) - Math.hypot(b.cx + 0.5 - mx, b.cy + 0.5 - my),
+    (a, b) =>
+      Math.hypot(a.cx + 0.5 - mx, a.cy + 0.5 - my) - Math.hypot(b.cx + 0.5 - mx, b.cy + 0.5 - my),
   );
 }
 

@@ -7,8 +7,8 @@
 import {
   BEACH_EDGE,
   type BiomeId,
-  CONTINENTS,
   COAST_WARP,
+  CONTINENTS,
   LAND_EDGE,
   WORLD_BIOMES,
   WORLD_SEED,
@@ -94,6 +94,7 @@ export function sample(px: number, py: number, fineAmp = 1, seed: string = WORLD
   }
   if (
     land &&
+    f < BEACH_EDGE &&
     ((biome === "swamp" && detail > 0.66 - fine * 0.5) ||
       (biome === "highlands" && detail > 0.72 - fine * 0.5))
   ) {

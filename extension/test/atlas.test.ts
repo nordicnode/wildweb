@@ -1,0 +1,458 @@
+import {
+  CONTINENTS,
+  hashString,
+  LANDMARKS,
+  placeDen,
+  sampleWorldTile,
+  TERRAIN,
+  TRIBE_IDS,
+  WORLD_BIOMES,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from "@wildweb/shared";
+import { describe, expect, it } from "vitest";
+import {
+  CELL_TILES,
+  MAX_CLOSE_DENS,
+  SnapshotDataSource,
+  spreadDens,
+  territoryAt,
+  influenceFrom,
+} from "../src/hub/atlas/datasource";
+import { buildFeatures, mst, PLACES_PER_BIOME } from "../src/hub/atlas/features";
+import { placeLabels, type LabelReq } from "../src/hub/atlas/labels";
+import { composeLair, LAIR_BASES, tierFor } from "../src/hub/atlas/lairs/kit";
+import { composeLandmark } from "../src/hub/atlas/lairs/landmarks";
+import {
+  ART_PX,
+  CHUNK,
+  CLOSE_FROM,
+  chunkGrid,
+  chunksFor,
+  lodForZoom,
+  nextZoomStop,
+  REGION_FROM,
+  snapZoom,
+} from "../src/hub/atlas/lod";
+import { paintRoads, paintTerrain } from "../src/hub/atlas/paint";
+import { hamletLairs } from "../src/hub/atlas/places";
+import { resolveTypedSite, searchNames } from "../src/hub/atlas/search";
+import { sample } from "../src/hub/atlas/terrain";
+import { cardView } from "../src/hub/den-card";
+
+const features = buildFeatures();
+
+function fakeWildKey(biome: string, i: number): string {
+  let hex = "";
+  for (let k = 0; k < 8; k++) hex += hashString(`${biome}:${i}:${k}`).toString(16).padStart(8, "0");
+  return `wilds:${biome}:${hex}`;
+}
+
+describe("atlas terrain matches the world generator", () => {
+  it("agrees with sampleWorldTile on every tile centre (land, water, continent)", () => {
+    let mismatches = 0;
+    for (let y = 0; y < WORLD_HEIGHT; y++)
+      for (let x = 0; x < WORLD_WIDTH; x++) {
+        const tile = sampleWorldTile(x, y);
+        const s = sample(x + 0.5, y + 0.5, 0);
+        const dry = tile.terrain === TERRAIN.land || tile.terrain === TERRAIN.beach;
+        if (dry !== s.land) mismatches++;
+        else if (dry && tile.biome !== WORLD_BIOMES[s.bi]) mismatches++;
+      }
+    expect(mismatches).toBe(0);
+  });
+
+  it("puts placed dens on painted land in their own continent", () => {
+    let wet = 0;
+    let total = 0;
+    for (const biome of WORLD_BIOMES)
+      for (let i = 0; i < 300; i++) {
+        const p = placeDen(fakeWildKey(biome, i), biome);
+        const s = sample(p.x, p.y, 1);
+        total++;
+        if (!s.land) wet++;
+        expect(WORLD_BIOMES[s.bi]).toBe(biome);
+      }
+    // The fine coastline octave can nibble a den's tile edge; it must stay rare.
+    expect(wet / total).toBeLessThan(0.01);
+  });
+});
+
+describe("seed features", () => {
+  it("are deterministic per seed and differ between seeds", () => {
+    const again = buildFeatures("wildweb-world-v1");
+    expect(again).toBe(features);
+    const other = buildFeatures("another-seed");
+    expect(JSON.stringify(other.rivers.slice(0, 2))).not.toBe(JSON.stringify(features.rivers.slice(0, 2)));
+    expect(features.rivers.length).toBeGreaterThan(20);
+    expect(features.places.length).toBeGreaterThan(PLACES_PER_BIOME * 5);
+    expect(features.places.length).toBeLessThanOrEqual(PLACES_PER_BIOME * 6);
+  });
+
+  it("rivers run over land and end in water or another river", () => {
+    for (const river of features.rivers) {
+      const pts = river.pts;
+      expect(pts.length).toBeGreaterThan(14);
+      let dry = 0;
+      for (const p of pts.slice(0, -4)) if (sample(p.x, p.y, 0.6).land) dry++;
+      expect(dry / (pts.length - 4)).toBeGreaterThan(0.9);
+      for (let i = 1; i < pts.length; i++) {
+        const d = Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
+        expect(d).toBeLessThan(0.8);
+      }
+    }
+  });
+
+  it("roads stay on land, are continuous and join every landmark", () => {
+    const highways = features.roads.filter((r) => r.kind === "highway");
+    for (const road of highways) {
+      for (let i = 1; i < road.pts.length; i++) {
+        const a = road.pts[i - 1]!;
+        const b = road.pts[i]!;
+        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(1.5);
+      }
+      for (const p of road.pts) {
+        const t = sampleWorldTile(Math.floor(p.x), Math.floor(p.y));
+        expect([TERRAIN.land, TERRAIN.beach, TERRAIN.lake, TERRAIN.shallow]).toContain(t.terrain);
+      }
+    }
+    // Every landmark is an endpoint of a highway or a ferry.
+    const ends = features.roads.flatMap((r) => [r.pts[0]!, r.pts[r.pts.length - 1]!]);
+    for (const l of LANDMARKS) {
+      const near = ends.some((p) => Math.hypot(p.x - (l.x + 0.5), p.y - (l.y + 0.5)) < 1.01);
+      expect(near, l.name).toBe(true);
+    }
+  });
+
+  it("builds a spanning tree over points", () => {
+    const pts = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 1, y: 1 },
+      { x: 11, y: 1 },
+    ];
+    const edges = mst(pts);
+    expect(edges).toHaveLength(3);
+    const linked = new Set(edges.flat());
+    expect(linked.size).toBe(4);
+  });
+
+  it("harbours sit on each continent's coast and sea lanes join two continents", () => {
+    expect(features.seaLanes.length).toBe(7);
+    for (const lane of features.seaLanes) {
+      expect(sample(lane.a.x, lane.a.y, 0).land || sample(lane.a.x, lane.a.y, 0).f < 0.9).toBe(true);
+      expect(Math.hypot(lane.a.x - lane.b.x, lane.a.y - lane.b.y)).toBeGreaterThan(5);
+    }
+  });
+
+  it("names places from biome syllables, unique, never a domain", () => {
+    const names = features.places.map((p) => p.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const n of names) expect(n).not.toMatch(/\.[a-z]{2,}$/);
+    for (const p of features.places) expect(hamletLairs(p).length).toBeGreaterThan(0);
+  });
+});
+
+describe("levels of detail", () => {
+  it("selects World, Region and Close by zoom", () => {
+    expect(lodForZoom(4)).toBe(0);
+    expect(lodForZoom(REGION_FROM - 0.1)).toBe(0);
+    expect(lodForZoom(REGION_FROM)).toBe(1);
+    expect(lodForZoom(CLOSE_FROM - 0.1)).toBe(1);
+    expect(lodForZoom(CLOSE_FROM)).toBe(2);
+  });
+
+  it("snaps a resting zoom to whole art pixels at its level", () => {
+    for (const z of [7, 13, 17.3, 23, 61, 95, 130]) {
+      const s = snapZoom(z, 4);
+      expect(lodForZoom(s)).toBe(lodForZoom(z));
+      expect((s / ART_PX[lodForZoom(s)]) % 1).toBe(0);
+    }
+  });
+
+  it("steps through zoom stops and reaches the Close view", () => {
+    let z = 4.2;
+    const seen = new Set<number>();
+    for (let i = 0; i < 10; i++) {
+      z = nextZoomStop(z, 1, 4.2);
+      seen.add(lodForZoom(z));
+    }
+    expect([...seen].sort()).toEqual([0, 1, 2]);
+    expect(nextZoomStop(80, -1, 4.2)).toBeLessThan(80);
+    expect(nextZoomStop(6, -1, 4.2)).toBeCloseTo(4.2);
+  });
+
+  it("lists the chunks covering a view, centre first, inside the grid", () => {
+    const list = chunksFor(1, { x0: 100, y0: 100, x1: 160, y1: 130 });
+    const { cols, rows } = chunkGrid(1);
+    const per = CHUNK / ART_PX[1];
+    for (const c of list) {
+      expect(c.cx).toBeGreaterThanOrEqual(0);
+      expect(c.cx).toBeLessThan(cols);
+      expect(c.cy).toBeLessThan(rows);
+    }
+    expect(list).toHaveLength((Math.floor(160 / per) - Math.floor(100 / per) + 1) * (Math.floor(130 / per) - Math.floor(100 / per) + 1));
+    const first = list[0]!;
+    expect(Math.abs((first.cx + 0.5) * per - 130)).toBeLessThan(per);
+  });
+});
+
+describe("chunk painting", () => {
+  it("is deterministic and paints land and sea where the generator says", () => {
+    const a = paintTerrain(features, 0, 1, 0);
+    const b = paintTerrain(features, 0, 1, 0);
+    expect(Buffer.from(a.data).equals(Buffer.from(b.data))).toBe(true);
+    // Bazaar centre (128, 44) is land, the gap at (87, 80) is sea: land is brighter.
+    const px = (x: number, y: number) => {
+      const i = ((Math.floor(y * 3) - a.oy) * a.w + Math.floor(x * 3) - a.ox) * 4;
+      return a.data[i]! + a.data[i + 1]! + a.data[i + 2]!;
+    };
+    expect(px(128, 44)).toBeGreaterThan(px(100, 75));
+    expect(a.data[3]).toBe(255);
+  });
+
+  it("draws roads on a transparent layer", () => {
+    const roads = paintRoads(features, 0, 1, 0);
+    let opaque = 0;
+    for (let i = 3; i < roads.data.length; i += 4) if (roads.data[i]) opaque++;
+    expect(opaque).toBeGreaterThan(50);
+    expect(opaque).toBeLessThan(roads.data.length / 4 / 4);
+  });
+});
+
+describe("labels", () => {
+  const measure = (r: LabelReq) => ({ w: r.text.length * 8, h: 12 });
+  const overlaps = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+  it("never overlaps and keeps the higher priority label when crowded", () => {
+    const reqs: LabelReq[] = [];
+    for (let i = 0; i < 80; i++)
+      reqs.push({ id: `l${i}`, text: `Place ${i}`, kind: "village", x: 100 + (i % 10) * 30, y: 100 + Math.floor(i / 10) * 14, prio: i, icon: [96 + (i % 10) * 30, 92 + Math.floor(i / 10) * 14, 8, 8] });
+    const placed = placeLabels(reqs, measure, { w: 800, h: 600 });
+    for (let i = 0; i < placed.length; i++)
+      for (let j = i + 1; j < placed.length; j++) expect(overlaps(placed[i]!, placed[j]!)).toBe(false);
+    expect(placed.some((p) => p.id === "l79")).toBe(true);
+    expect(placed.length).toBeLessThan(80);
+  });
+
+  it("keeps labels off blocked UI areas and inside the view", () => {
+    const reqs: LabelReq[] = [{ id: "a", text: "Grand Souk", kind: "city", x: 20, y: 20, prio: 1, icon: [16, 10, 8, 10] }];
+    const placed = placeLabels(reqs, measure, { w: 400, h: 300 }, [[0, 0, 200, 60]]);
+    expect(placed).toEqual([]);
+    const free = placeLabels(reqs, measure, { w: 400, h: 300 });
+    expect(free).toHaveLength(1);
+    expect(free[0]!.x).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("map data source", () => {
+  const owners: Record<string, (typeof TRIBE_IDS)[number]> = { "github.com": "mossborn", "youtube.com": "emberclaw" };
+  for (let i = 0; i < 400; i++) owners[fakeWildKey("jungle", i)] = TRIBE_IDS[i % 3]!;
+  const source = new SnapshotDataSource(owners);
+
+  it("aggregates tribe counts per cell at World and Region, individual dens only at Close", () => {
+    const world = source.getRegion({ x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT }, 0);
+    expect(world.dens).toEqual([]);
+    const total = world.cells.reduce((s, c) => s + c.total, 0);
+    expect(total).toBe(402);
+    for (const c of world.cells) expect(c.counts[0] + c.counts[1] + c.counts[2]).toBe(c.total);
+    const close = source.getRegion({ x0: 120, y0: 105, x1: 140, y1: 125 }, 2);
+    expect(close.cells).toEqual([]);
+    expect(close.dens.length).toBeGreaterThan(0);
+    for (const d of close.dens) {
+      expect(d.x).toBeGreaterThanOrEqual(120);
+      expect(d.x).toBeLessThanOrEqual(140);
+    }
+    expect(source.tribeShares().reduce((a, b) => a + b, 0)).toBe(100);
+    expect(source.ownerOf("youtube.com")).toBe("emberclaw");
+    expect(source.ownerOf("nope.example")).toBeNull();
+  });
+
+  it("caps Close-view dens per request, landmarks first", () => {
+    const close = source.getRegion({ x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT }, 2);
+    expect(close.dens.length).toBe(MAX_CLOSE_DENS);
+    expect(close.truncated).toBe(true);
+    expect(close.dens[0]!.landmark).not.toBeNull();
+  });
+
+  it("spreads dens that land on the same tile, deterministically", () => {
+    const pts = Array.from({ length: 5 }, (_, i) => ({ key: `k${i}`, biome: "jungle" as const, tribe: null, x: 100.5, y: 100.5, landmark: null, weight: 0 }));
+    const spread = spreadDens(pts);
+    const keys = new Set(spread.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`));
+    expect(keys.size).toBe(5);
+    for (const p of spread) {
+      expect(Math.floor(p.x)).toBe(100);
+      expect(Math.floor(p.y)).toBe(100);
+    }
+    expect(spreadDens([...pts].reverse())).toEqual(expect.arrayContaining(spread));
+  });
+
+  it("derives territory from cell influence", () => {
+    const cells = source.getRegion({ x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT }, 0).cells;
+    const grid = influenceFrom(cells);
+    const busiest = [...cells].sort((a, b) => b.total - a.total)[0]!;
+    const t = territoryAt(grid, (busiest.col + 0.5) * CELL_TILES, (busiest.row + 0.5) * CELL_TILES);
+    expect(t.tribe).toBeGreaterThanOrEqual(0);
+    expect(territoryAt(grid, 2, 2).tribe).toBe(-1);
+  });
+});
+
+describe("search", () => {
+  it("finds landmarks by name or domain, curated sites and places", () => {
+    expect(searchNames({ places: features.places }, "forkdeep")[0]?.title).toBe("Forkdeep");
+    expect(searchNames({ places: features.places }, "github.com")[0]?.denKey).toBe("github.com");
+    const place = features.places[3]!;
+    expect(searchNames({ places: features.places }, place.name).some((r) => r.title === place.name)).toBe(true);
+    expect(searchNames({ places: features.places }, "")).toEqual([]);
+  });
+
+  it("shows a typed long-tail site only where the player has explored, on the device", async () => {
+    const keyFor = async () => fakeWildKey("reef", 1);
+    const hidden = await resolveTypedSite("my-tiny-blog.example", () => false, keyFor);
+    expect(hidden?.kind).toBe("unexplored");
+    expect(Number.isNaN(hidden?.x)).toBe(true);
+    const shown = await resolveTypedSite("my-tiny-blog.example", () => true, keyFor);
+    expect(shown?.kind).toBe("visited");
+    expect(Number.isFinite(shown?.x)).toBe(true);
+    expect(await resolveTypedSite("not a domain", () => true, keyFor)).toBeNull();
+  });
+});
+
+/** Every opaque pixel must connect (8-neighbour) to the ground rows: no floating parts. */
+function floating(art: { w: number; h: number; data: Uint8ClampedArray; anchorY: number }): number {
+  const { w, h, data } = art;
+  const seen = new Uint8Array(w * h);
+  const stack: number[] = [];
+  for (let y = Math.max(0, art.anchorY - 2); y < h; y++)
+    for (let x = 0; x < w; x++)
+      if (data[(y * w + x) * 4 + 3]) {
+        seen[y * w + x] = 1;
+        stack.push(y * w + x);
+      }
+  while (stack.length) {
+    const i = stack.pop()!;
+    const x = i % w;
+    const y = (i / w) | 0;
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const j = ny * w + nx;
+        if (!seen[j] && data[j * 4 + 3]) {
+          seen[j] = 1;
+          stack.push(j);
+        }
+      }
+  }
+  let lost = 0;
+  for (let i = 0; i < w * h; i++) if (data[i * 4 + 3] && !seen[i]) lost++;
+  return lost;
+}
+
+describe("lair kit", () => {
+  const tribes = [null, "mossborn", "emberclaw", "tidewalkers"] as const;
+
+  it("is deterministic per den key", () => {
+    const a = composeLair(fakeWildKey("swamp", 7), "swamp", 1, "mossborn");
+    const b = composeLair(fakeWildKey("swamp", 7), "swamp", 1, "mossborn");
+    expect(Buffer.from(a.data).equals(Buffer.from(b.data))).toBe(true);
+    expect(a.parts).toEqual(b.parts);
+  });
+
+  it("has no floating pieces in any biome, tier or tribe (attach-or-drop)", () => {
+    for (const biome of WORLD_BIOMES)
+      for (let i = 0; i < 24; i++) {
+        const art = composeLair(fakeWildKey(biome, i), biome, (i % 3) as 0 | 1 | 2, tribes[i % 4]!);
+        expect(floating(art), `${biome} #${i} ${art.parts.join(",")}`).toBe(0);
+        expect(LAIR_BASES[biome]).toContain(art.parts[0]);
+      }
+  });
+
+  it("plants a banner only on held dens and grows with the tier", () => {
+    const key = fakeWildKey("highlands", 3);
+    const held = composeLair(key, "highlands", 1, "emberclaw");
+    const wild = composeLair(key, "highlands", 1, null);
+    expect(held.parts).toContain("banner-cloth");
+    expect(wild.parts).not.toContain("banner-cloth");
+    const small = composeLair(key, "highlands", 0, null);
+    const big = composeLair(key, "highlands", 2, null);
+    expect(big.body.x1 - big.body.x0).toBeGreaterThan(small.body.x1 - small.body.x0);
+    expect(tierFor(10)).toBe(0);
+    expect(tierFor(50)).toBe(1);
+    expect(tierFor(90)).toBe(2);
+  });
+
+  it("rarely makes near-duplicates within a biome", () => {
+    for (const biome of WORLD_BIOMES) {
+      const arts = Array.from({ length: 40 }, (_, i) => composeLair(fakeWildKey(biome, 100 + i), biome, 1, null));
+      let pairs = 0;
+      let near = 0;
+      for (let i = 0; i < arts.length; i++)
+        for (let j = i + 1; j < arts.length; j++) {
+          const a = arts[i]!;
+          const b = arts[j]!;
+          pairs++;
+          // Align on the anchor and count differing pixels over the union box.
+          let diff = 0;
+          let area = 0;
+          for (let y = -60; y < 8; y++)
+            for (let x = -50; x < 50; x++) {
+              const pa = pixel(a, a.anchorX + x, a.anchorY + y);
+              const pb = pixel(b, b.anchorX + x, b.anchorY + y);
+              if (!pa && !pb) continue;
+              area++;
+              if (pa !== pb) diff++;
+            }
+          if (diff / area < 0.08) near++;
+        }
+      expect(near / pairs, biome).toBeLessThan(0.02);
+    }
+  });
+
+  it("composes a grand landmark per biome with no floating pieces", () => {
+    for (const l of LANDMARKS.filter((_, i) => i % 4 === 0)) {
+      const art = composeLandmark(l.domain, l.biome, "tidewalkers");
+      expect(floating(art), l.name).toBe(0);
+      expect(art.w).toBeGreaterThan(90);
+      expect(art.parts).toContain("banner-cloth");
+    }
+  });
+});
+
+function pixel(a: { w: number; h: number; data: Uint8ClampedArray }, x: number, y: number): number {
+  if (x < 0 || y < 0 || x >= a.w || y >= a.h) return 0;
+  const i = (y * a.w + x) * 4;
+  if (!a.data[i + 3]) return 0;
+  return (a.data[i]! << 16) | (a.data[i + 1]! << 8) | a.data[i + 2]!;
+}
+
+describe("den card", () => {
+  it("names a curated site, keeps a wild den's site secret, and marks your own site private", () => {
+    const curated = cardView({ kind: "den", key: "github.com", biome: "caverns", tribe: "mossborn", name: "Forkdeep", x: 1, y: 1, landmark: null, weight: 1 }, null);
+    expect(curated.site).toEqual({ text: "github.com", private: false });
+    expect(curated.actionable).toBe(true);
+    expect(curated.actionSite).toBe("github.com");
+    const wild = cardView({ kind: "den", key: fakeWildKey("reef", 2), biome: "reef", tribe: "emberclaw", name: "Coralkey", x: 1, y: 1, landmark: null, weight: 1 }, null);
+    expect(wild.site).toBeNull();
+    expect(wild.actionable).toBe(false);
+    const mine = cardView({ kind: "here", key: fakeWildKey("reef", 2), biome: "reef", x: 1, y: 1 }, "my-blog.example");
+    expect(mine.site).toEqual({ text: "my-blog.example", private: true });
+    expect(mine.actionSite).toBe("my-blog.example");
+    const hamlet = cardView({ kind: "hamlet", place: features.places[0]!, x: 1, y: 1 }, null);
+    expect(hamlet.actionable).toBe(false);
+  });
+});
+
+describe("continents", () => {
+  it("each biome has places inside its continent's box", () => {
+    for (const biome of WORLD_BIOMES) {
+      const c = CONTINENTS[biome];
+      for (const p of features.places.filter((q) => q.biome === biome)) {
+        expect(Math.abs(p.x - c.cx)).toBeLessThan(c.rx * 1.4);
+        expect(Math.abs(p.y - c.cy)).toBeLessThan(c.ry * 1.4);
+      }
+    }
+  });
+});

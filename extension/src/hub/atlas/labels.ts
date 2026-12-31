@@ -4,7 +4,8 @@
 // is unit tested; the page rasterises the text with the bundled pixel font.
 
 export type Box = readonly [number, number, number, number]; // x, y, w, h
-export type LabelKind = "biome" | "biomeSub" | "sea" | "city" | "village" | "den" | "wild" | "pin" | "count";
+export type LabelKind =
+  "biome" | "biomeSub" | "sea" | "city" | "village" | "den" | "wild" | "pin" | "count";
 
 export interface LabelReq {
   id: string;
@@ -30,7 +31,8 @@ export interface Placement {
   h: number;
 }
 
-const overlaps = (a: Box, b: Box): boolean => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+const overlaps = (a: Box, b: Box): boolean =>
+  a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
 
 /**
  * Places labels without overlaps. `measure` gives each label's box size.

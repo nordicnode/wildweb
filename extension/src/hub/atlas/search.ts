@@ -1,17 +1,19 @@
 // Map search (ADR-0044). Everything is looked up on the device: the landmark
 // cities, the bundled curated site list, the seed's named places, and any
 // site the player types, classified and hashed locally the same way the
-// service worker does. A typed long-tail site is shown only when the player
-// has explored its spot (they have visited it); nothing is sent anywhere.
+// fog of war does (ADR-0043: the den key cached on the device after an
+// action, else the on-device site key). A typed long-tail site is shown only
+// when the player has explored its spot (they have visited it); nothing is
+// sent anywhere.
 import {
   BIOMES,
   type BiomeId,
   classifySite,
   curatedBiome,
   DOMAIN_BIOMES,
-  denKeyFor,
   denKeyPosition,
   LANDMARKS,
+  type SiteInfo,
 } from "@wildweb/shared";
 import type { Place } from "./features";
 
@@ -31,7 +33,11 @@ export interface SearchResult {
 }
 
 function norm(text: string): string {
-  return text.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").trim();
+  return text
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .trim();
 }
 
 function scoreOf(hay: string, q: string): number {
@@ -80,12 +86,30 @@ export function searchNames(index: SearchIndex, query: string, limit = 8): Searc
       const p = denKeyPosition(domain);
       const biome = curatedBiome(domain);
       if (!p || !biome) continue;
-      out.push({ kind: "site", title: domain, detail: BIOMES[biome].name, biome, x: p.x, y: p.y, denKey: domain, score: s });
+      out.push({
+        kind: "site",
+        title: domain,
+        detail: BIOMES[biome].name,
+        biome,
+        x: p.x,
+        y: p.y,
+        denKey: domain,
+        score: s,
+      });
     }
     for (const pl of index.places) {
       const s = scoreOf(pl.name, q);
       if (s > 0)
-        out.push({ kind: "place", title: pl.name, detail: `Wild hamlet · ${BIOMES[pl.biome].name}`, biome: pl.biome, x: pl.x, y: pl.y, denKey: null, score: s - 5 });
+        out.push({
+          kind: "place",
+          title: pl.name,
+          detail: `Wild hamlet · ${BIOMES[pl.biome].name}`,
+          biome: pl.biome,
+          x: pl.x,
+          y: pl.y,
+          denKey: null,
+          score: s - 5,
+        });
     }
   }
   return out.sort((a, b) => b.score - a.score || (a.title < b.title ? -1 : 1)).slice(0, limit);
@@ -99,12 +123,13 @@ export function searchNames(index: SearchIndex, query: string, limit = 8): Searc
 export async function resolveTypedSite(
   query: string,
   explored: (x: number, y: number) => boolean,
+  keyFor: (site: SiteInfo) => Promise<string>,
 ): Promise<SearchResult | null> {
   const q = norm(query);
   if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(q)) return null;
   const site = classifySite(q);
   if (!site || site.tier === "curated") return null;
-  const key = await denKeyFor(site);
+  const key = await keyFor(site);
   const p = denKeyPosition(key);
   if (!p) return null;
   if (!explored(p.x, p.y))

@@ -3,7 +3,15 @@
 // world-anchored coordinates so neighbouring chunks meet seamlessly. Terrain
 // and roads depend only on the seed and are cached forever; territory and fog
 // are repainted only when their data changes. Nothing is painted per frame.
-import { type BiomeId, LANDMARKS, TRIBE_IDS, TRIBES, WORLD_BIOMES, WORLD_HEIGHT, WORLD_WIDTH } from "@wildweb/shared";
+import {
+  type BiomeId,
+  LANDMARKS,
+  TRIBE_IDS,
+  TRIBES,
+  WORLD_BIOMES,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from "@wildweb/shared";
 import { type InfluenceGrid, territoryAt } from "./datasource";
 import type { AtlasFeatures, Pt, Road } from "./features";
 import { composeLair } from "./lairs/kit";
@@ -15,12 +23,30 @@ import * as S from "./sprites";
 import { BEACH_EDGE, LAND_EDGE, type Sample, sample } from "./terrain";
 
 const P: Record<BiomeId, RGB[][]> = {
-  jungle: [pal("#123a22", "#1b5229", "#256b30", "#36853a", "#4f9e3f", "#78b84c"), pal("#2a5a22", "#3b7429", "#548d32", "#6fa63d", "#93bf52", "#b4d36a")],
-  swamp: [pal("#1a2924", "#22382d", "#2d4834", "#3a5a3c", "#4e6d48", "#668358"), pal("#29291f", "#383626", "#4a4730", "#5e5c3c", "#76724d", "#8f8a5f")],
-  bazaar: [pal("#7a4a26", "#9a6232", "#b97d3f", "#d39b52", "#e5b86c", "#f2d48e"), pal("#6b3a24", "#88492b", "#a35c34", "#bf7442", "#d28e55", "#e2a96c")],
-  caverns: [pal("#1a1824", "#24212e", "#312d3d", "#413c4f", "#554f64", "#6e677d"), pal("#152123", "#1c2d2f", "#253b3c", "#304e4b", "#3e645e", "#517b72")],
-  reef: [pal("#2f5f2a", "#3f7a2e", "#559638", "#72b045", "#96c95a", "#bddf78"), pal("#3f6b2a", "#4f8a30", "#64a13a", "#82b847", "#a3cc5c", "#c4df7a")],
-  highlands: [pal("#3b5a2a", "#4c7232", "#5e893a", "#759f45", "#8fb556", "#aac86c"), pal("#4a3f4a", "#5d5058", "#706268", "#887a76", "#a09288", "#b8ad9c")],
+  jungle: [
+    pal("#123a22", "#1b5229", "#256b30", "#36853a", "#4f9e3f", "#78b84c"),
+    pal("#2a5a22", "#3b7429", "#548d32", "#6fa63d", "#93bf52", "#b4d36a"),
+  ],
+  swamp: [
+    pal("#1a2924", "#22382d", "#2d4834", "#3a5a3c", "#4e6d48", "#668358"),
+    pal("#29291f", "#383626", "#4a4730", "#5e5c3c", "#76724d", "#8f8a5f"),
+  ],
+  bazaar: [
+    pal("#7a4a26", "#9a6232", "#b97d3f", "#d39b52", "#e5b86c", "#f2d48e"),
+    pal("#6b3a24", "#88492b", "#a35c34", "#bf7442", "#d28e55", "#e2a96c"),
+  ],
+  caverns: [
+    pal("#1a1824", "#24212e", "#312d3d", "#413c4f", "#554f64", "#6e677d"),
+    pal("#152123", "#1c2d2f", "#253b3c", "#304e4b", "#3e645e", "#517b72"),
+  ],
+  reef: [
+    pal("#2f5f2a", "#3f7a2e", "#559638", "#72b045", "#96c95a", "#bddf78"),
+    pal("#3f6b2a", "#4f8a30", "#64a13a", "#82b847", "#a3cc5c", "#c4df7a"),
+  ],
+  highlands: [
+    pal("#3b5a2a", "#4c7232", "#5e893a", "#759f45", "#8fb556", "#aac86c"),
+    pal("#4a3f4a", "#5d5058", "#706268", "#887a76", "#a09288", "#b8ad9c"),
+  ],
 };
 const ROCK = pal("#3a3b44", "#4e5059", "#64676f", "#7d8188", "#979ba0", "#b3b6b9");
 const SNOW = pal("#8796ae", "#a7b4c8", "#c7d1df", "#e1e8f0", "#f3f6fa", "#ffffff");
@@ -35,7 +61,12 @@ const LAKEW = pal("#1d4a78", "#255d8c", "#2f72a0", "#4a8fb8");
 const FOAM = hex("#cdeef0");
 const FOG = pal("#0b1329", "#111c3a", "#1a2750", "#26386a", "#3a4f86");
 
-const p4 = (...h: [string, string, string, string]): S.Pal4 => [hex(h[0]), hex(h[1]), hex(h[2]), hex(h[3])];
+const p4 = (...h: [string, string, string, string]): S.Pal4 => [
+  hex(h[0]),
+  hex(h[1]),
+  hex(h[2]),
+  hex(h[3]),
+];
 const TREE_P: Record<BiomeId, S.Pal4> = {
   jungle: p4("#123d22", "#1f6430", "#3f913b", "#8fcb5c"),
   swamp: p4("#1b2b22", "#2c4433", "#4a6646", "#7a9468"),
@@ -58,6 +89,9 @@ const ROOF: Record<BiomeId, RGB> = {
 
 export type Layer = "terrain" | "roads" | "territory" | "fog";
 
+/** Bump when the painters change so cached chunks are repainted. */
+export const PAINT_VERSION = 1;
+
 interface Frame {
   lod: Lod;
   A: number;
@@ -74,7 +108,10 @@ const w2a = (f: Frame, x: number, y: number): Pt => ({ x: x * f.A, y: y * f.A })
 const a2w = (f: Frame, ax: number, ay: number): Pt => ({ x: ax / f.A, y: ay / f.A });
 
 /** Settlement footprints (in world tiles) that scenery keeps clear of. */
-function clearings(features: AtlasFeatures, lod: Lod): { x: number; y: number; rx: number; up: number; down: number }[] {
+function clearings(
+  features: AtlasFeatures,
+  lod: Lod,
+): { x: number; y: number; rx: number; up: number; down: number }[] {
   const out: { x: number; y: number; rx: number; up: number; down: number }[] = [];
   for (const l of LANDMARKS) {
     const x = l.x + 0.5;
@@ -160,7 +197,8 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
       const k = kind[i]!;
       if (k === 1) {
         const sl = (Hh[gi(x - 1, y - 1)]! - Hh[gi(x + 1, y + 1)]!) / (2.83 * tpp);
-        let val = 0.5 + clamp(sl * K, -0.4, 0.4) + (Hh[i]! - 0.35) * 0.35 + (Mi[i]! - 0.5) * microAmp;
+        let val =
+          0.5 + clamp(sl * K, -0.4, 0.4) + (Hh[i]! - 0.35) * 0.35 + (Mi[i]! - 0.5) * microAmp;
         if (lod === 2) val += (hash2(x >> 1, y >> 1, 7) - 0.5) * 0.18;
         const alt = M[i]! + (bayer(x, y) - 0.5) * 0.1 > 0.6;
         let p = P[biome][alt ? 1 : 0]!;
@@ -171,16 +209,23 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
         }
         if (biome === "caverns" && Mt[i]! > 0.5) p = ROCK.map((c) => mix(c, hex("#2a2340"), 0.45));
         let c: RGB;
-        if (fv > BEACH_EDGE - 0.012 && biome !== "swamp" && biome !== "caverns") c = ramp(SAND, val + 0.1, x, y);
+        if (fv > BEACH_EDGE - 0.012 && biome !== "swamp" && biome !== "caverns")
+          c = ramp(SAND, val + 0.1, x, y);
         else if (fv > BEACH_EDGE - 0.01 && biome === "swamp") c = ramp(MUD, val, x, y);
         else if (fv > BEACH_EDGE - 0.01 && biome === "caverns") c = ramp(DARKSHORE, val, x, y);
         else c = ramp(p, val, x, y);
         const coastN =
-          kind[gi(x + 1, y)] !== 1 || kind[gi(x - 1, y)] !== 1 || kind[gi(x, y + 1)] !== 1 || kind[gi(x, y - 1)] !== 1;
+          kind[gi(x + 1, y)] !== 1 ||
+          kind[gi(x - 1, y)] !== 1 ||
+          kind[gi(x, y + 1)] !== 1 ||
+          kind[gi(x, y - 1)] !== 1;
         if (
           lod > 0 &&
           !coastN &&
-          (kind[gi(x + 2, y)] === 2 || kind[gi(x - 2, y)] === 2 || kind[gi(x, y + 2)] === 2 || kind[gi(x, y - 2)] === 2)
+          (kind[gi(x + 2, y)] === 2 ||
+            kind[gi(x - 2, y)] === 2 ||
+            kind[gi(x, y + 2)] === 2 ||
+            kind[gi(x, y - 2)] === 2)
         )
           c = mix(c, SAND[2]!, biome === "swamp" ? 0.15 : 0.5);
         if (kind[gi(x, y + 1)] !== 1 && lod >= 1) c = shade(c, 0.72);
@@ -191,9 +236,16 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
         const d = F[i]! - LAND_EDGE;
         let c: RGB;
         if (k === 2) c = ramp(biome === "swamp" ? SWAMPW : LAKEW, 0.5 + (Mi[i]! - 0.5) * 0.6, x, y);
-        else if (k === 3 || (biome === "reef" && d < 0.25)) c = ramp(REEFW, 1 - clamp(d * 3.2) * 0.8 + (Mi[i]! - 0.5) * 0.25, x, y);
+        else if (k === 3 || (biome === "reef" && d < 0.25))
+          c = ramp(REEFW, 1 - clamp(d * 3.2) * 0.8 + (Mi[i]! - 0.5) * 0.25, x, y);
         else if (d < 0.14) c = ramp(SHALLOW, 1 - d / 0.14 + (Mi[i]! - 0.5) * 0.3, x, y);
-        else c = ramp(SEA, 1 - clamp((d - 0.14) / 0.9) + (fbm((x * tpp) / 3, (y * tpp) / 3, 99) - 0.5) * 0.5, x, y);
+        else
+          c = ramp(
+            SEA,
+            1 - clamp((d - 0.14) / 0.9) + (fbm((x * tpp) / 3, (y * tpp) / 3, 99) - 0.5) * 0.5,
+            x,
+            y,
+          );
         const band = (lvl: number): boolean => {
           const a = F[i]! - LAND_EDGE;
           const r = F[gi(x + 1, y)]! - LAND_EDGE;
@@ -241,7 +293,8 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
       const body = rv.biome === "swamp" ? hex("#4f8a78") : hex(lod === 0 ? "#5fb0e0" : "#3f8fc0");
       const bank = hex("#16303c");
       const hi = hex("#8fd0e8");
-      const widthAt = (t: number): number => (lod === 0 ? 0.6 + t * 0.6 : lod === 1 ? 0.8 + t * 1.6 : 2.5 + t * 5);
+      const widthAt = (t: number): number =>
+        lod === 0 ? 0.6 + t * 0.6 : lod === 1 ? 0.8 + t * 1.6 : 2.5 + t * 5;
       for (let k = 0; k < n - 1; k++) {
         const a = w2a(f, rv.pts[k]!.x, rv.pts[k]!.y);
         const b = w2a(f, rv.pts[k + 1]!.x, rv.pts[k + 1]!.y);
@@ -258,7 +311,8 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
           } else if (pass === 1) {
             if (lod === 0) buf.set(px, py, body);
             else buf.disc(px, py, wv, body);
-          } else if (lod >= 2 && wv > 1.5 && (Math.round(px) + Math.round(py) * 3) % 7 === 0) buf.set(px - wv * 0.3, py - wv * 0.3, hi);
+          } else if (lod >= 2 && wv > 1.5 && (Math.round(px) + Math.round(py) * 3) % 7 === 0)
+            buf.set(px - wv * 0.3, py - wv * 0.3, hi);
         }
       }
     }
@@ -273,7 +327,11 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
       const L = Math.hypot(b.x - a.x, b.y - a.y);
       const steps = Math.max(1, Math.ceil(L));
       for (let s = 0; s <= steps; s++)
-        mark(a.x + ((b.x - a.x) * s) / steps, a.y + ((b.y - a.y) * s) / steps, lod === 2 ? 9 : r.kind === "track" ? 1 : 2);
+        mark(
+          a.x + ((b.x - a.x) * s) / steps,
+          a.y + ((b.y - a.y) * s) / steps,
+          lod === 2 ? 9 : r.kind === "track" ? 1 : 2,
+        );
     }
   }
   for (const c of clearings(features, lod)) {
@@ -346,20 +404,39 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
       if (
         !(lod === 2 && biome === "jungle") &&
         mt > (biome === "highlands" ? 0.28 : 0.42) &&
-        (biome === "highlands" || biome === "caverns" || biome === "jungle" || biome === "bazaar") &&
+        (biome === "highlands" ||
+          biome === "caverns" ||
+          biome === "jungle" ||
+          biome === "bazaar") &&
         ((gx % 2 === 0 && gy % 2 === 0) || mt > 0.7)
       ) {
         const w = (lod === 0 ? 7 : lod === 1 ? 15 : 60) * (0.75 + mt * 0.6) * (0.85 + roll * 0.3);
         const hgt = w * (biome === "bazaar" ? 0.45 : 0.62 + roll2 * 0.15);
         const pm =
           biome === "highlands"
-            ? { lit: hex("#a3a7ae"), mid: hex("#7a7f88"), dark: hex("#4f5560"), snow: hex("#f4f7fa"), snowLine: 0.28 + mt * 0.15 }
+            ? {
+                lit: hex("#a3a7ae"),
+                mid: hex("#7a7f88"),
+                dark: hex("#4f5560"),
+                snow: hex("#f4f7fa"),
+                snowLine: 0.28 + mt * 0.15,
+              }
             : biome === "caverns"
-              ? { lit: hex("#5d5570"), mid: hex("#423b54"), dark: hex("#2a2438"), ...(mt > 0.7 ? { snow: hex("#7fe8ea") } : {}), snowLine: 0.12 }
+              ? {
+                  lit: hex("#5d5570"),
+                  mid: hex("#423b54"),
+                  dark: hex("#2a2438"),
+                  ...(mt > 0.7 ? { snow: hex("#7fe8ea") } : {}),
+                  snowLine: 0.12,
+                }
               : biome === "bazaar"
                 ? { lit: hex("#d27a45"), mid: hex("#a85a32"), dark: hex("#7a3c22"), flat: true }
                 : { lit: hex("#4f9a42"), mid: hex("#2f7034"), dark: hex("#1c4a26") };
-        sprites.push({ y: ay, x: ax, draw: () => S.mountain(buf, ax, ay, Math.round(w), Math.round(hgt), pm) });
+        sprites.push({
+          y: ay,
+          x: ax,
+          draw: () => S.mountain(buf, ax, ay, Math.round(w), Math.round(hgt), pm),
+        });
         continue;
       }
       if (mt > 0.35 && biome !== "swamp") continue;
@@ -371,33 +448,109 @@ export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: 
           const dens = 0.08 + 0.92 * sstep(0.36, 0.52, clear);
           const tone = fbm(wx / 6, wy / 6, 4343, 2) + (roll2 - 0.5) * 0.25;
           const tpj = tone < 0.42 ? JUNGLE_DARK : tone > 0.6 ? JUNGLE_LIME : tp;
-          if (roll < dens) sprites.push({ y: ay, x: ax, draw: () => S.roundTree(buf, ax, ay, sz * (0.75 + roll2 * 0.6), roll2 > 0.965 ? JUNGLE_BLOOM : tpj) });
-          else if (lod >= 1 && roll < dens + 0.05) sprites.push({ y: ay, x: ax, draw: () => S.palm(buf, ax, ay, lod === 1 ? 8 : 24, roll2 < 0.5, tp) });
-          else if (lod === 2 && roll < dens + 0.3) sprites.push({ y: ay, x: ax, draw: () => fern(buf, ax, ay) });
-          else if (lod === 2 && roll < dens + 0.5) sprites.push({ y: ay, x: ax, draw: () => tuft(buf, ax, ay, roll2) });
+          if (roll < dens)
+            sprites.push({
+              y: ay,
+              x: ax,
+              draw: () =>
+                S.roundTree(
+                  buf,
+                  ax,
+                  ay,
+                  sz * (0.75 + roll2 * 0.6),
+                  roll2 > 0.965 ? JUNGLE_BLOOM : tpj,
+                ),
+            });
+          else if (lod >= 1 && roll < dens + 0.05)
+            sprites.push({
+              y: ay,
+              x: ax,
+              draw: () => S.palm(buf, ax, ay, lod === 1 ? 8 : 24, roll2 < 0.5, tp),
+            });
+          else if (lod === 2 && roll < dens + 0.3)
+            sprites.push({ y: ay, x: ax, draw: () => fern(buf, ax, ay) });
+          else if (lod === 2 && roll < dens + 0.5)
+            sprites.push({ y: ay, x: ax, draw: () => tuft(buf, ax, ay, roll2) });
           break;
         }
         case "swamp":
-          if (roll < 0.5) sprites.push({ y: ay, x: ax, draw: () => (roll2 < 0.25 && lod > 0 ? S.deadTree(buf, ax, ay, sz * 2.2) : S.willow(buf, ax, ay, sz * (0.8 + roll2 * 0.4), tp)) });
-          else if (lod === 2 && roll < 0.7) sprites.push({ y: ay, x: ax, draw: () => tuft(buf, ax, ay, roll2) });
+          if (roll < 0.5)
+            sprites.push({
+              y: ay,
+              x: ax,
+              draw: () =>
+                roll2 < 0.25 && lod > 0
+                  ? S.deadTree(buf, ax, ay, sz * 2.2)
+                  : S.willow(buf, ax, ay, sz * (0.8 + roll2 * 0.4), tp),
+            });
+          else if (lod === 2 && roll < 0.7)
+            sprites.push({ y: ay, x: ax, draw: () => tuft(buf, ax, ay, roll2) });
           break;
         case "highlands":
-          if (moist > 0.5 && roll < 0.7) sprites.push({ y: ay, x: ax, draw: () => S.pine(buf, ax, ay, (lod === 0 ? 3 : lod === 1 ? 9 : 26) * (0.8 + roll2 * 0.5), tp) });
-          else if (roll < 0.06 && lod > 0) sprites.push({ y: ay, x: ax, draw: () => S.rock(buf, ax, ay, sz * 0.5, hex("#8d9096")) });
-          else if (lod === 2 && roll < 0.3) sprites.push({ y: ay, x: ax, draw: () => tuft(buf, ax, ay, roll2) });
+          if (moist > 0.5 && roll < 0.7)
+            sprites.push({
+              y: ay,
+              x: ax,
+              draw: () =>
+                S.pine(buf, ax, ay, (lod === 0 ? 3 : lod === 1 ? 9 : 26) * (0.8 + roll2 * 0.5), tp),
+            });
+          else if (roll < 0.06 && lod > 0)
+            sprites.push({
+              y: ay,
+              x: ax,
+              draw: () => S.rock(buf, ax, ay, sz * 0.5, hex("#8d9096")),
+            });
+          else if (lod === 2 && roll < 0.3)
+            sprites.push({ y: ay, x: ax, draw: () => tuft(buf, ax, ay, roll2) });
           break;
         case "reef":
-          if (roll < 0.35) sprites.push({ y: ay, x: ax, draw: () => S.palm(buf, ax, ay, (lod === 0 ? 4 : lod === 1 ? 9 : 26) * (0.8 + roll2 * 0.4), roll2 < 0.5, tp) });
-          else if (lod === 2 && roll < 0.5) sprites.push({ y: ay, x: ax, draw: () => tuft(buf, ax, ay, roll2) });
+          if (roll < 0.35)
+            sprites.push({
+              y: ay,
+              x: ax,
+              draw: () =>
+                S.palm(
+                  buf,
+                  ax,
+                  ay,
+                  (lod === 0 ? 4 : lod === 1 ? 9 : 26) * (0.8 + roll2 * 0.4),
+                  roll2 < 0.5,
+                  tp,
+                ),
+            });
+          else if (lod === 2 && roll < 0.5)
+            sprites.push({ y: ay, x: ax, draw: () => tuft(buf, ax, ay, roll2) });
           break;
         case "bazaar":
-          if (moist > 0.66 && roll < 0.6) sprites.push({ y: ay, x: ax, draw: () => S.palm(buf, ax, ay, lod === 0 ? 4 : lod === 1 ? 8 : 24, roll2 < 0.5, tp) });
-          else if (roll < 0.05 && lod > 0) sprites.push({ y: ay, x: ax, draw: () => S.cactus(buf, ax, ay, lod === 1 ? 6 : 16) });
-          else if (roll < 0.09 && lod > 0) sprites.push({ y: ay, x: ax, draw: () => S.rock(buf, ax, ay, sz * 0.5, hex("#b5774a")) });
+          if (moist > 0.66 && roll < 0.6)
+            sprites.push({
+              y: ay,
+              x: ax,
+              draw: () => S.palm(buf, ax, ay, lod === 0 ? 4 : lod === 1 ? 8 : 24, roll2 < 0.5, tp),
+            });
+          else if (roll < 0.05 && lod > 0)
+            sprites.push({ y: ay, x: ax, draw: () => S.cactus(buf, ax, ay, lod === 1 ? 6 : 16) });
+          else if (roll < 0.09 && lod > 0)
+            sprites.push({
+              y: ay,
+              x: ax,
+              draw: () => S.rock(buf, ax, ay, sz * 0.5, hex("#b5774a")),
+            });
           break;
         case "caverns":
-          if (roll < 0.1) sprites.push({ y: ay, x: ax, draw: () => S.crystal(buf, ax, ay, lod === 0 ? 3 : lod === 1 ? 7 : 20) });
-          else if (roll < 0.32) sprites.push({ y: ay, x: ax, draw: () => S.spire(buf, ax, ay, (lod === 0 ? 4 : lod === 1 ? 9 : 28) * (0.7 + roll2 * 0.6)) });
+          if (roll < 0.1)
+            sprites.push({
+              y: ay,
+              x: ax,
+              draw: () => S.crystal(buf, ax, ay, lod === 0 ? 3 : lod === 1 ? 7 : 20),
+            });
+          else if (roll < 0.32)
+            sprites.push({
+              y: ay,
+              x: ax,
+              draw: () =>
+                S.spire(buf, ax, ay, (lod === 0 ? 4 : lod === 1 ? 9 : 28) * (0.7 + roll2 * 0.6)),
+            });
           break;
       }
     }
@@ -492,7 +645,8 @@ export function paintRoads(features: AtlasFeatures, lod: Lod, cx: number, cy: nu
   const f = frame(lod, cx, cy);
   const buf = new PixBuf(CHUNK, CHUNK, f.ox, f.oy);
   const m = 12;
-  const inRange = (x: number, y: number): boolean => x >= f.ox - m && y >= f.oy - m && x <= f.ox + CHUNK + m && y <= f.oy + CHUNK + m;
+  const inRange = (x: number, y: number): boolean =>
+    x >= f.ox - m && y >= f.oy - m && x <= f.ox + CHUNK + m && y <= f.oy + CHUNK + m;
   const drawRoad = (r: Road): void => {
     const minor = r.kind === "track";
     if (minor && lod === 0) return;
@@ -532,7 +686,8 @@ export function paintRoads(features: AtlasFeatures, lod: Lod, cx: number, cy: nu
             else {
               buf.disc(px, py, wide, hex("#9a7a4a"));
               if (hash2(Math.round(px), Math.round(py), 5) < 0.05) buf.set(px, py, hex("#c9ad7a"));
-              if (hash2(Math.round(px), Math.round(py), 6) < 0.03) buf.set(px + 1, py, hex("#6e5434"));
+              if (hash2(Math.round(px), Math.round(py), 6) < 0.03)
+                buf.set(px + 1, py, hex("#6e5434"));
             }
           }
         }
@@ -595,7 +750,8 @@ export function paintTerritory(grid: InfluenceGrid, lod: Lod, cx: number, cy: nu
       const ay = f.oy + y - 1;
       const edge = [i + 1, i - 1, i + W, i - W].some((j) => land[j] === 1 && tr[j] !== t);
       if (edge) {
-        if (Math.floor((ax + ay) / (lod === 0 ? 2 : 3)) % 2 === 0) buf.set(ax, ay, mix(tc, [255, 245, 225], 0.35));
+        if (Math.floor((ax + ay) / (lod === 0 ? 2 : 3)) % 2 === 0)
+          buf.set(ax, ay, mix(tc, [255, 245, 225], 0.35));
       } else buf.set(ax, ay, tc, lod === 0 ? 0.2 : 0.13);
     }
   return buf;
@@ -626,9 +782,14 @@ export function paintFog(field: FogField, lod: Lod, cx: number, cy: number): Pix
     const fx = gx - c0;
     const fy = gy - r0;
     const at = (c: number, r: number): number =>
-      c < 0 || r < 0 || c >= field.cols || r >= field.rows ? 0 : field.explored[r * field.cols + c]!;
+      c < 0 || r < 0 || c >= field.cols || r >= field.rows
+        ? 0
+        : field.explored[r * field.cols + c]!;
     return (
-      at(c0, r0) * (1 - fx) * (1 - fy) + at(c0 + 1, r0) * fx * (1 - fy) + at(c0, r0 + 1) * (1 - fx) * fy + at(c0 + 1, r0 + 1) * fx * fy
+      at(c0, r0) * (1 - fx) * (1 - fy) +
+      at(c0 + 1, r0) * fx * (1 - fy) +
+      at(c0, r0 + 1) * (1 - fx) * fy +
+      at(c0 + 1, r0 + 1) * fx * fy
     );
   };
   const cs = lod === 2 ? 0.35 : 1;
@@ -636,10 +797,11 @@ export function paintFog(field: FogField, lod: Lod, cx: number, cy: number): Pix
     for (let x = 0; x < W; x++) {
       const w = a2w(f, f.ox + x - PAD + 0.5, f.oy + y - PAD + 0.5);
       const edge = Math.min(w.x, w.y, WORLD_WIDTH - w.x, WORLD_HEIGHT - w.y);
-      const fogv = Math.max(1 - sstep(2, 26, edge), 1 - sstep(0.18, 0.62, exploredAt(w.x, w.y)));
-      C[y * W + x] = fogv + (fbm(w.x / (7 * cs), w.y / (5 * cs), S_FOG, 3) - 0.5) * 0.55;
+      const fogv = Math.max(1 - sstep(2, 26, edge), 1 - sstep(0.1, 0.75, exploredAt(w.x, w.y)));
+      C[y * W + x] = fogv + (fbm(w.x / (7 * cs), w.y / (5 * cs), S_FOG, 3) - 0.5) * 0.8;
     }
-  const cAt = (x: number, y: number): number => C[Math.max(0, Math.min(W - 1, y + PAD)) * W + Math.max(0, Math.min(W - 1, x + PAD))]!;
+  const cAt = (x: number, y: number): number =>
+    C[Math.max(0, Math.min(W - 1, y + PAD)) * W + Math.max(0, Math.min(W - 1, x + PAD))]!;
   for (let y = 0; y < CHUNK; y++)
     for (let x = 0; x < CHUNK; x++) {
       const c = cAt(x, y);
@@ -667,23 +829,37 @@ export function paintFog(field: FogField, lod: Lod, cx: number, cy: number): Pix
 }
 
 /** Blurs the fog bitset into an explored field (1 = explored). */
-export function fogField(cols: number, rows: number, cellTiles: number, revealed: (c: number, r: number) => boolean): FogField {
+export function fogField(
+  cols: number,
+  rows: number,
+  cellTiles: number,
+  revealed: (c: number, r: number) => boolean,
+): FogField {
   const raw = new Float32Array(cols * rows);
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) raw[r * cols + c] = revealed(c, r) ? 1 : 0;
-  const out = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) raw[r * cols + c] = revealed(c, r) ? 1 : 0;
   const K = [0.25, 0.5, 0.25];
-  const tmp = new Float32Array(cols * rows);
-  for (let r = 0; r < rows; r++)
-    for (let c = 0; c < cols; c++) {
-      let s = 0;
-      for (let k = -1; k <= 1; k++) s += (raw[r * cols + Math.max(0, Math.min(cols - 1, c + k))] ?? 0) * K[k + 1]!;
-      tmp[r * cols + c] = s;
-    }
-  for (let r = 0; r < rows; r++)
-    for (let c = 0; c < cols; c++) {
-      let s = 0;
-      for (let k = -1; k <= 1; k++) s += (tmp[Math.max(0, Math.min(rows - 1, r + k)) * cols + c] ?? 0) * K[k + 1]!;
-      out[r * cols + c] = Math.max(s, raw[r * cols + c]! * 0.85);
-    }
+  let cur = raw;
+  for (let pass = 0; pass < 3; pass++) {
+    const tmp = new Float32Array(cols * rows);
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        let s = 0;
+        for (let k = -1; k <= 1; k++)
+          s += (cur[r * cols + Math.max(0, Math.min(cols - 1, c + k))] ?? 0) * K[k + 1]!;
+        tmp[r * cols + c] = s;
+      }
+    const nxt = new Float32Array(cols * rows);
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) {
+        let s = 0;
+        for (let k = -1; k <= 1; k++)
+          s += (tmp[Math.max(0, Math.min(rows - 1, r + k)) * cols + c] ?? 0) * K[k + 1]!;
+        nxt[r * cols + c] = s;
+      }
+    cur = nxt;
+  }
+  const out = new Float32Array(cols * rows);
+  for (let i = 0; i < cols * rows; i++) out[i] = Math.max(cur[i]!, raw[i]! * 0.7);
   return { cols, rows, cellTiles, explored: out };
 }

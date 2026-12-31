@@ -90,7 +90,8 @@ export class PixBuf {
     const x0 = Math.round(cx);
     const y0 = Math.round(cy);
     for (let j = -R; j <= R; j++)
-      for (let i = -R; i <= R; i++) if (i * i + j * j <= r * r + 0.3) this.set(x0 + i, y0 + j, c, a);
+      for (let i = -R; i <= R; i++)
+        if (i * i + j * j <= r * r + 0.3) this.set(x0 + i, y0 + j, c, a);
   }
 
   ellipse(cx: number, cy: number, rx: number, ry: number, c: RGB, a = 1): void {
@@ -130,7 +131,12 @@ export class PixBuf {
   }
 
   /** Copies another buffer's opaque pixels at (x, y) in this buffer's coordinates. */
-  blit(src: { w: number; h: number; data: Uint8ClampedArray }, x: number, y: number, flip = false): void {
+  blit(
+    src: { w: number; h: number; data: Uint8ClampedArray },
+    x: number,
+    y: number,
+    flip = false,
+  ): void {
     for (let j = 0; j < src.h; j++)
       for (let i = 0; i < src.w; i++) {
         const k = (j * src.w + (flip ? src.w - 1 - i : i)) * 4;

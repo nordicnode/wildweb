@@ -23,8 +23,14 @@ export interface CardView {
   /** The site line and whether it is private to this device. */
   site: { text: string; private: boolean } | null;
   owner: TribeId | null;
-  /** True for a den the API can scout or challenge. */
+  /** True for a den the API can scout or challenge from here. */
   actionable: boolean;
+  /**
+   * What an action names (ADR-0043): the site's domain, known on this device
+   * only for curated sites and the player's own sites. Wild dens of other
+   * players' sites can be acted on only by visiting them.
+   */
+  actionSite: string | null;
   note: string | null;
 }
 
@@ -38,6 +44,7 @@ export function cardView(sel: AtlasSelection, hereDomain: string | null): CardVi
       site: null,
       owner: null,
       actionable: false,
+      actionSite: null,
       note: "A hamlet of wild lairs nobody holds. Dens on sites you visit in this biome appear around here.",
     };
   if (sel.kind === "here")
@@ -47,22 +54,33 @@ export function cardView(sel: AtlasSelection, hereDomain: string | null): CardVi
       title: "You are here",
       site: hereDomain ? { text: hereDomain, private: sel.key.startsWith("wilds:") } : null,
       owner: null,
-      actionable: true,
+      actionable: hereDomain !== null,
+      actionSite: hereDomain,
       note: null,
     };
   const curated = !sel.key.startsWith("wilds:");
+  const own = sel.domain ?? null;
+  const actionSite = curated ? sel.key : own;
   return {
     key: sel.key,
     biome: sel.biome,
     title: sel.name,
-    site: curated ? { text: sel.key, private: false } : null,
+    site: curated ? { text: sel.key, private: false } : own ? { text: own, private: true } : null,
     owner: sel.tribe,
-    actionable: true,
-    note: curated ? null : "A wild den. Its site stays secret: only someone who visits it knows which one it is.",
+    actionable: actionSite !== null,
+    actionSite,
+    note:
+      actionSite !== null
+        ? null
+        : "A wild den. Its site stays secret: only players who visit it know which one it is. Visit the site to scout or challenge it.",
   };
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  cls?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
   if (text !== undefined) node.textContent = text;
@@ -74,7 +92,12 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
   let scout: ScoutResult | null = null;
   let busy = false;
   let message: string | null = null;
-  let picker: { creatures: Creature[]; selected: string[]; requestId: string | null; myTribe: TribeId | null } | null = null;
+  let picker: {
+    creatures: Creature[];
+    selected: string[];
+    requestId: string | null;
+    myTribe: TribeId | null;
+  } | null = null;
 
   function close(): void {
     current = null;
@@ -84,12 +107,12 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
 
   async function doScout(): Promise<void> {
     const api = deps.api();
-    if (!current?.view.key || !api || busy) return;
+    if (!current?.view.actionSite || !api || busy) return;
     busy = true;
     message = null;
     render();
     try {
-      scout = await api.scout(current.view.key);
+      scout = await api.scout(current.view.actionSite);
       if (scout.egg) message = "You found an egg while scouting!";
     } catch (error) {
       message = friendlyError(error).text;
@@ -100,7 +123,7 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
 
   async function openPicker(): Promise<void> {
     const api = deps.api();
-    if (!current?.view.key || !api || busy) return;
+    if (!current?.view.actionSite || !api || busy) return;
     busy = true;
     render();
     try {
@@ -108,9 +131,18 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
       const myTribe = me.profile?.tribeId ?? null;
       const owner = scout?.ownerTribe ?? current.view.owner;
       if (!canChallengeDen(myTribe, owner)) {
-        message = owner === null ? "Nobody holds this den yet. Visit the site and guard it from the side panel." : "Your tribe holds this den.";
+        message =
+          owner === null
+            ? "Nobody holds this den yet. Visit the site and guard it from the side panel."
+            : "Your tribe holds this den.";
         picker = null;
-      } else picker = { creatures: challengeChoices(me.creatures, Date.now()), selected: [], requestId: null, myTribe };
+      } else
+        picker = {
+          creatures: challengeChoices(me.creatures, Date.now()),
+          selected: [],
+          requestId: null,
+          myTribe,
+        };
     } catch (error) {
       message = friendlyError(error).text;
     }
@@ -120,12 +152,17 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
 
   async function attack(): Promise<void> {
     const api = deps.api();
-    if (!current?.view.key || !api || !picker || picker.selected.length === 0 || busy) return;
+    if (!current?.view.actionSite || !api || !picker || picker.selected.length === 0 || busy)
+      return;
     busy = true;
     picker.requestId ??= newRequestId();
     render();
     try {
-      const result: ChallengeResult = await api.challenge(current.view.key, [...picker.selected], picker.requestId);
+      const result: ChallengeResult = await api.challenge(
+        current.view.actionSite,
+        [...picker.selected],
+        picker.requestId,
+      );
       const won = result.winner === "attacker";
       message = won
         ? result.flipped
@@ -198,7 +235,8 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
     if (view.actionable) {
       if (picker) {
         const list = el("ul", "picker");
-        if (picker.creatures.length === 0) list.append(el("li", "note", "No creatures can fight right now."));
+        if (picker.creatures.length === 0)
+          list.append(el("li", "note", "No creatures can fight right now."));
         for (const c of picker.creatures) {
           const li = el("li");
           const label = el("label");
@@ -211,7 +249,10 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
             picker.requestId = null;
             render();
           });
-          label.append(box, `${c.speciesId.replaceAll("-", " ")} · bite ${c.stats.bite} · vigor ${c.stats.vigor}`);
+          label.append(
+            box,
+            `${c.speciesId.replaceAll("-", " ")} · bite ${c.stats.bite} · vigor ${c.stats.vigor}`,
+          );
           li.append(label);
           list.append(li);
         }

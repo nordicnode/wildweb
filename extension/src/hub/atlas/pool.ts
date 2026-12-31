@@ -12,6 +12,7 @@ import type { FromWorker, ToWorker } from "./protocol";
 export interface ImageResult {
   bitmap: ImageBitmap | null;
   pixels: Uint8ClampedArray | null;
+  blob?: Blob | null;
   w: number;
   h: number;
   ms: number;
@@ -47,18 +48,34 @@ export class AtlasPool {
   ) {}
 
   /** Starts the workers; the first builds the seed's features, the rest receive them. */
-  async init(seed: string): Promise<{ features: AtlasFeatures; ms: number }> {
+  async init(
+    seed: string,
+    cached: AtlasFeatures | null = null,
+  ): Promise<{ features: AtlasFeatures; ms: number }> {
+    if (cached) {
+      for (let i = 0; i < this.size; i++) {
+        const w = this.create();
+        const index = this.workers.length;
+        w.onmessage = (e: MessageEvent<FromWorker>) => this.onMessage(index, e.data);
+        w.postMessage({ type: "init", seed, features: cached } satisfies ToWorker);
+        this.workers.push(w);
+        this.busy.push(null);
+      }
+      return { features: cached, ms: 0 };
+    }
     const first = this.create();
     this.workers.push(first);
     this.busy.push(null);
-    const features = await new Promise<{ features: AtlasFeatures; ms: number }>((resolve, reject) => {
-      first.onmessage = (e: MessageEvent<FromWorker>) => {
-        if (e.data.type === "features") resolve({ features: e.data.features, ms: e.data.ms });
-        else if (e.data.type === "error") reject(new Error(e.data.message));
-      };
-      first.onerror = (e) => reject(new Error(e.message || "atlas worker failed"));
-      first.postMessage({ type: "init", seed, features: null } satisfies ToWorker);
-    });
+    const features = await new Promise<{ features: AtlasFeatures; ms: number }>(
+      (resolve, reject) => {
+        first.onmessage = (e: MessageEvent<FromWorker>) => {
+          if (e.data.type === "features") resolve({ features: e.data.features, ms: e.data.ms });
+          else if (e.data.type === "error") reject(new Error(e.data.message));
+        };
+        first.onerror = (e) => reject(new Error(e.message || "atlas worker failed"));
+        first.postMessage({ type: "init", seed, features: null } satisfies ToWorker);
+      },
+    );
     first.onmessage = (e: MessageEvent<FromWorker>) => this.onMessage(0, e.data);
     for (let i = 1; i < this.size; i++) {
       const w = this.create();
@@ -83,12 +100,30 @@ export class AtlasPool {
     this.broadcast({ type: "fog", field, version });
   }
 
-  paint(layer: Layer, lod: Lod, cx: number, cy: number, wanted: () => boolean): Promise<ImageResult | null> {
-    return this.enqueue({ type: "paint", id: 0, layer, lod, cx, cy }, wanted);
+  paint(
+    layer: Layer,
+    lod: Lod,
+    cx: number,
+    cy: number,
+    wanted: () => boolean,
+    blob = false,
+  ): Promise<ImageResult | null> {
+    return this.enqueue({ type: "paint", id: 0, layer, lod, cx, cy, blob }, wanted);
   }
 
-  lair(key: string, biome: BiomeId, tier: LairTier, tribe: TribeId | null, landmark: boolean, wanted: () => boolean): Promise<ImageResult | null> {
+  lair(
+    key: string,
+    biome: BiomeId,
+    tier: LairTier,
+    tribe: TribeId | null,
+    landmark: boolean,
+    wanted: () => boolean,
+  ): Promise<ImageResult | null> {
     return this.enqueue({ type: "lair", id: 0, key, biome, tier, tribe, landmark }, wanted, true);
+  }
+
+  queued(): number {
+    return this.queue.length + this.busy.filter(Boolean).length;
   }
 
   /** Drops queued jobs nobody wants any more. */
@@ -101,7 +136,11 @@ export class AtlasPool {
     this.queue = keep;
   }
 
-  private enqueue(msg: ToWorker & { id: number }, wanted: () => boolean, urgent = false): Promise<ImageResult | null> {
+  private enqueue(
+    msg: ToWorker & { id: number },
+    wanted: () => boolean,
+    urgent = false,
+  ): Promise<ImageResult | null> {
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
       const job: Job = { id, msg: { ...msg, id }, wanted, resolve, reject };

@@ -218,13 +218,27 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
         ),
       )
       .toBe(true);
-    await expect(hub.locator("[data-map-host]")).toHaveAttribute("data-map-detail", "world");
-    for (let i = 0; i < 3; i++) {
-      await hub.locator("[data-zoom='in']").click();
-    }
-    await expect(hub.locator("[data-map-host]")).toHaveAttribute("data-map-detail", "close");
+    // The painted atlas (ADR-0044): World, Region and Close levels, chunks painted
+    // by bundled workers, labels placed, search and the den card, all on device.
+    const mapHost = hub.locator("[data-map-host]");
+    await expect(mapHost).toHaveAttribute("data-map-detail", "world");
+    await expect(mapHost).toHaveAttribute("data-atlas-ready", "1", { timeout: 30_000 });
+    await expect
+      .poll(async () => Number(await mapHost.getAttribute("data-labels")))
+      .toBeGreaterThan(10);
+    await hub.locator("[data-zoom-level='region']").click();
+    await expect(mapHost).toHaveAttribute("data-map-detail", "region");
+    await hub.locator("[data-zoom='in']").click();
+    await hub.locator("[data-zoom-level='close']").click();
+    await expect(mapHost).toHaveAttribute("data-map-detail", "close");
+    await hub.locator("[data-search-input]").fill("forkdeep");
+    await expect(hub.locator("[data-search-results] li").first()).toContainText("Forkdeep");
+    await hub.locator("[data-search-input]").press("Enter");
+    await expect(hub.locator("[data-den-card]")).toBeVisible();
+    await expect(hub.locator("[data-den-card]")).toContainText("github.com");
+    await expect(mapHost).toHaveAttribute("data-chunks-pending", "0", { timeout: 60_000 });
     await hub.locator("[data-zoom='reset']").click();
-    await expect(hub.locator("[data-map-host]")).toHaveAttribute("data-map-detail", "world");
+    await expect(mapHost).toHaveAttribute("data-map-detail", "world");
     await hub.locator("[data-tab='dex']").click();
     await expect(hub.locator("[data-panel='dex']")).toBeVisible();
     await expect(hub.locator("[data-panel='map']")).toBeHidden();

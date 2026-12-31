@@ -4,9 +4,9 @@
 // page (which hit-tests and labels them).
 import type { BiomeId } from "@wildweb/shared";
 import type { Place } from "./features";
+import type { LairTier } from "./lairs/kit";
 import { hashString, mulberry } from "./noise";
 import { sample } from "./terrain";
-import type { LairTier } from "./lairs/kit";
 
 export interface HamletLair {
   key: string;

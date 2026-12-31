@@ -1,10 +1,4 @@
-import {
-  type BiomeId,
-  NO_BIOME,
-  type PhaseId,
-  WORLD_BIOMES,
-  type WorldMap,
-} from "@wildweb/shared";
+import { type BiomeId, NO_BIOME, type PhaseId, WORLD_BIOMES, type WorldMap } from "@wildweb/shared";
 import { type FogState, revealedCount } from "../fog";
 
 // Pure view helpers for the Hub map (ADR-0028, ADR-0044): exploration share

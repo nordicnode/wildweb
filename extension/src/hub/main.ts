@@ -5,11 +5,12 @@ import {
   BLIGHT,
   cellBiome,
   classifySite,
-  denKeyFor,
   denKeyPosition,
   LANDMARKS,
   phasesAt,
   pulseBlightGrid,
+  type SiteInfo,
+  siteKeyFor,
   TRIBE_IDS,
   TRIBES,
   type WorldPulse,
@@ -35,6 +36,7 @@ import { ROSTER_KEY, readRoster } from "../roster";
 import { createAuthStore, createChromeKeyValueStore } from "../session";
 import { renderStatPanel, statPanelModel } from "../stat-panel";
 import { creatureTypeChips, renderTypeChips } from "../type-chips";
+import { cachedDenKey } from "../wild-keys";
 import {
   continentSkies,
   currentPulse,
@@ -43,11 +45,11 @@ import {
   skyLegendLine,
   WORLD_PULSE_KEY,
 } from "../world";
-import type { AtlasSelection, AtlasView, HerePin, LayerToggles, MapHover } from "./atlas-view";
 import { SnapshotDataSource } from "./atlas/datasource";
 import type { Box } from "./atlas/labels";
 import { LEVEL_ZOOM, type LodName } from "./atlas/lod";
 import { resolveTypedSite, type SearchResult, searchNames } from "./atlas/search";
+import type { AtlasSelection, AtlasView, HerePin, LayerToggles, MapHover } from "./atlas-view";
 import { createDenCard } from "./den-card";
 import { exploredPercent } from "./model";
 
@@ -178,7 +180,12 @@ async function loadSnapshot() {
   });
 }
 
-/** The player's current site: the most recently used web tab, classified and hashed on the device. */
+/** A site's map key as the fog uses it (ADR-0043): the cached den key, else the on-device site key. */
+async function mapKeyFor(site: SiteInfo): Promise<string> {
+  return (await cachedDenKey(store, site)) ?? (await siteKeyFor(site));
+}
+
+/** The player's current site: the most recently used web tab, classified and keyed on the device. */
 async function currentSite(): Promise<HerePin | null> {
   const tabs = await chrome.tabs.query({});
   let best: chrome.tabs.Tab | null = null;
@@ -189,7 +196,7 @@ async function currentSite(): Promise<HerePin | null> {
   if (!best?.url) return null;
   const site = classifySite(best.url);
   if (!site) return null;
-  const key = await denKeyFor(site);
+  const key = await mapKeyFor(site);
   const point = denKeyPosition(key);
   return point ? { x: point.x, y: point.y, key, biome: site.biome, domain: site.domain } : null;
 }
@@ -228,14 +235,24 @@ async function startMap(): Promise<void> {
     signedIn: async () => (config.apiUrl ? auth.hasSession().catch(() => false) : false),
     onChanged: () => void refreshDens(true),
   });
-  let map: AtlasView;
+  let map!: AtlasView;
+  let started = false;
 
   const blocked = (): Box[] =>
-    [".map-search", ".map-crumbs", ".map-chips", ".map-controls", ".map-legend", ".map-minimap", ".den-card"]
+    [
+      ".map-search",
+      ".map-crumbs",
+      ".map-chips",
+      ".map-controls",
+      ".map-legend",
+      ".map-minimap",
+      ".den-card",
+    ]
       .map((sel) => relBox(panel.querySelector(sel), host))
       .filter((b): b is Box => b !== null);
 
   function onCamera(): void {
+    if (!started) return;
     const cam = map.camera();
     const v = { width: host.clientWidth, height: host.clientHeight };
     // Minimap viewport.
@@ -264,7 +281,9 @@ async function startMap(): Promise<void> {
         }
       }
       if (biome) parts.push(`The ${BIOMES[biome].name}`);
-      const nearest = LANDMARKS.filter((l) => Math.hypot(l.x - cx, l.y - cy) < 12).sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy))[0];
+      const nearest = LANDMARKS.filter((l) => Math.hypot(l.x - cx, l.y - cy) < 12).sort(
+        (a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy),
+      )[0];
       if (detail === "close" && nearest) parts.push(nearest.name);
     }
     crumbs.replaceChildren(
@@ -297,7 +316,8 @@ async function startMap(): Promise<void> {
     const { createAtlasView } = await import("./atlas-view");
     map = await createAtlasView({
       host,
-      createWorker: () => new Worker(new URL("./atlas/worker.ts", import.meta.url), { type: "module" }),
+      createWorker: () =>
+        new Worker(new URL("./atlas/worker.ts", import.meta.url), { type: "module" }),
       art: (path) => path,
       blocked,
       onHover: (hover: MapHover | null) => {
@@ -321,6 +341,7 @@ async function startMap(): Promise<void> {
     status.dataset.mapError = error instanceof Error ? error.message : String(error);
     return;
   }
+  started = true;
   const mm = host.querySelector("[data-minimap]");
   if (mm) mmFrame.prepend(mm);
   mmFrame.addEventListener("click", (e) => {
@@ -341,7 +362,10 @@ async function startMap(): Promise<void> {
     map.setData(source);
     renderLegend(source.tribeShares());
     const held = Object.keys(snapshot?.owners ?? {}).length;
-    status.textContent = held === 0 ? "No dens claimed yet. Zoom in to explore." : `${held} dens held. Zoom in to see each den.`;
+    status.textContent =
+      held === 0
+        ? "No dens claimed yet. Zoom in to explore."
+        : `${held} dens held. Zoom in to see each den.`;
   }
   const refreshHere = async () => {
     here = await currentSite().catch(() => null);
@@ -356,16 +380,28 @@ async function startMap(): Promise<void> {
     const skies = renderWorldClock(pulse);
     map.setSky(
       phasesAt(Date.now()),
-      skies.map((sky) => ({ x: sky.glyphX, y: sky.glyphY, icons: sky.weather ? [sky.phaseIcon, sky.weather.icon] : [sky.phaseIcon] })),
+      skies.map((sky) => ({
+        x: sky.glyphX,
+        y: sky.glyphY,
+        icons: sky.weather ? [sky.phaseIcon, sky.weather.icon] : [sky.phaseIcon],
+      })),
     );
     skyHour = pulse ? pulse.hour : -1;
-    map.setBlight(blightFogCells(pulseBlightGrid(pulse)), heartMarkers(pulse?.state.blight?.hearts ?? []));
+    map.setBlight(
+      blightFogCells(pulseBlightGrid(pulse)),
+      heartMarkers(pulse?.state.blight?.hearts ?? []),
+    );
     lastPulse = pulse;
     if (activeTab === "blight") void renderBlightPanel();
     host.dataset.skyPhases = Object.values(phasesAt(Date.now())).join(",");
   };
 
-  await Promise.all([refreshFog(), refreshDens(true).catch(() => refreshDens(false)), refreshSky(true), refreshHere()]);
+  await Promise.all([
+    refreshFog(),
+    refreshDens(true).catch(() => refreshDens(false)),
+    refreshSky(true),
+    refreshHere(),
+  ]);
   host.dataset.mapState = "ready";
   onDetail(map.detail());
   onCamera();
@@ -407,14 +443,24 @@ async function startMap(): Promise<void> {
       b.setAttribute("aria-pressed", String(on));
       map.setLayers({ [b.dataset.layer as keyof LayerToggles]: on });
     });
-  setupSearch(map, () => fog, (sel) => {
-    card.open(sel, null);
-    onCamera();
-  }, source);
+  setupSearch(
+    map,
+    () => fog,
+    (sel) => {
+      card.open(sel, null);
+      onCamera();
+    },
+    source,
+  );
   (window as unknown as { wildwebMap?: AtlasView }).wildwebMap = map;
 }
 
-function setupSearch(map: AtlasView, fogNow: () => FogState | null, open: (sel: AtlasSelection) => void, source: SnapshotDataSource): void {
+function setupSearch(
+  map: AtlasView,
+  fogNow: () => FogState | null,
+  open: (sel: AtlasSelection) => void,
+  source: SnapshotDataSource,
+): void {
   const input = query<HTMLInputElement>("[data-search-input]");
   const list = query<HTMLUListElement>("[data-search-results]");
   let results: SearchResult[] = [];
@@ -422,14 +468,15 @@ function setupSearch(map: AtlasView, fogNow: () => FogState | null, open: (sel: 
   let seq = 0;
   const explored = (x: number, y: number): boolean => {
     const fog = fogNow();
-    return fog ? isRevealed(fog, Math.floor(x / FOG_CELL_TILES), Math.floor(y / FOG_CELL_TILES)) : false;
+    return fog
+      ? isRevealed(fog, Math.floor(x / FOG_CELL_TILES), Math.floor(y / FOG_CELL_TILES))
+      : false;
   };
   function show(): void {
     list.hidden = results.length === 0;
     list.replaceChildren(
       ...results.map((r, i) => {
         const li = document.createElement("li");
-        li.setAttribute("role", "option");
         li.setAttribute("aria-selected", String(i === active));
         li.dataset.kind = r.kind;
         const t = document.createElement("span");
@@ -451,7 +498,11 @@ function setupSearch(map: AtlasView, fogNow: () => FogState | null, open: (sel: 
     if (Number.isNaN(r.x)) return;
     list.hidden = true;
     input.blur();
-    map.flyTo(r.x, r.y, r.kind === "landmark" || r.kind === "place" ? LEVEL_ZOOM.close : LEVEL_ZOOM.close);
+    map.flyTo(
+      r.x,
+      r.y,
+      r.kind === "landmark" || r.kind === "place" ? LEVEL_ZOOM.close : LEVEL_ZOOM.close,
+    );
     if (r.denKey && r.biome) {
       const landmark = LANDMARKS.find((l) => l.domain === r.denKey) ?? null;
       window.setTimeout(
@@ -466,6 +517,7 @@ function setupSearch(map: AtlasView, fogNow: () => FogState | null, open: (sel: 
             y: r.y,
             landmark,
             weight: 0.5,
+            ...(r.kind === "visited" ? { domain: r.title } : {}),
           }),
         560,
       );
@@ -477,7 +529,7 @@ function setupSearch(map: AtlasView, fogNow: () => FogState | null, open: (sel: 
     results = searchNames({ places: map.features.places }, q);
     active = 0;
     show();
-    void resolveTypedSite(q, explored).then((typed) => {
+    void resolveTypedSite(q, explored, mapKeyFor).then((typed) => {
       if (mine !== seq || !typed) return;
       results = [typed, ...results.filter((r) => r.title !== typed.title)].slice(0, 8);
       show();

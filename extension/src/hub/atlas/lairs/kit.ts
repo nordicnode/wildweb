@@ -44,13 +44,46 @@ interface Materials {
   dark: RGB;
 }
 
-const BIOME_BASE: Record<BiomeId, { main: string; alt: string; accent: string; ground: string; plant: string }> = {
-  swamp: { main: "#6e5c3c", alt: "#a89a58", accent: "#5c7a3e", ground: "#4f4a30", plant: "#5d7f3c" },
-  bazaar: { main: "#d4985a", alt: "#b9643a", accent: "#c8482a", ground: "#e2c08a", plant: "#6e9a3c" },
-  caverns: { main: "#5c5672", alt: "#46415a", accent: "#45d0dc", ground: "#3e3a4c", plant: "#4f8a78" },
+const BIOME_BASE: Record<
+  BiomeId,
+  { main: string; alt: string; accent: string; ground: string; plant: string }
+> = {
+  swamp: {
+    main: "#6e5c3c",
+    alt: "#a89a58",
+    accent: "#5c7a3e",
+    ground: "#4f4a30",
+    plant: "#5d7f3c",
+  },
+  bazaar: {
+    main: "#d4985a",
+    alt: "#b9643a",
+    accent: "#c8482a",
+    ground: "#e2c08a",
+    plant: "#6e9a3c",
+  },
+  caverns: {
+    main: "#5c5672",
+    alt: "#46415a",
+    accent: "#45d0dc",
+    ground: "#3e3a4c",
+    plant: "#4f8a78",
+  },
   reef: { main: "#f0c4a4", alt: "#e86a5a", accent: "#b45ad0", ground: "#e8d6a6", plant: "#4a9a5e" },
-  jungle: { main: "#6c4a2e", alt: "#8a6038", accent: "#e86a9a", ground: "#6a5434", plant: "#3f9a40" },
-  highlands: { main: "#8a8c92", alt: "#77706a", accent: "#9a6aa8", ground: "#76884e", plant: "#6f9a48" },
+  jungle: {
+    main: "#6c4a2e",
+    alt: "#8a6038",
+    accent: "#e86a9a",
+    ground: "#6a5434",
+    plant: "#3f9a40",
+  },
+  highlands: {
+    main: "#8a8c92",
+    alt: "#77706a",
+    accent: "#9a6aa8",
+    ground: "#76884e",
+    plant: "#6f9a48",
+  },
 };
 
 export function materials(biome: BiomeId, rng: () => number): Materials {
@@ -85,7 +118,8 @@ export interface Ctx {
   entrance: "round" | "arch" | "slit" | "own";
 }
 
-const pick = <T>(rng: () => number, list: readonly T[]): T => list[Math.floor(rng() * list.length)]!;
+const pick = <T>(rng: () => number, list: readonly T[]): T =>
+  list[Math.floor(rng() * list.length)]!;
 
 /** Lumpy dome rising from the ground line. */
 export function lumpyDome(c: Ctx, rx: number, ry: number, lump: number, seed: number) {
@@ -100,11 +134,11 @@ export function lumpyDome(c: Ctx, rx: number, ry: number, lump: number, seed: nu
   });
 }
 
-function roundedBlock(c: Ctx, x0: number, x1: number, top: number, rad: number) {
+function _roundedBlock(c: Ctx, x0: number, x1: number, top: number, rad: number) {
   return c.sk.mask(x0, top, x1, GROUND - 1, (x, y) => {
     if (y < top || y >= GROUND || x < x0 || x > x1) return false;
-    const cx = x < x0 + rad ? x0 + rad : x > x1 - rad ? x1 - rad : x;
-    const cy = y < top + rad ? top + rad : y;
+    const cx = x < x0 + rad ? x0 + rad : Math.min(x, x1 - rad);
+    const cy = Math.max(y, top + rad);
     return (x - cx) ** 2 + (y - cy) ** 2 <= rad * rad + 0.5;
   });
 }
@@ -191,8 +225,12 @@ const swampMud: Base = (c) => {
   speckle(c, mask, c.m.main, 0.025, Math.floor(c.rng() * 1e9));
   setExtents(c, mask);
   // Reed thatch cap over the top third.
-  const cap = c.sk.mask(CX - rx, GROUND - ry - 3, CX + rx, GROUND - ry * 0.45, (x, y) =>
-    mask.has(x, y + 2) && y < GROUND - ry * 0.5 + Math.sin(x * 0.9) * 1.5,
+  const cap = c.sk.mask(
+    CX - rx,
+    GROUND - ry - 3,
+    CX + rx,
+    GROUND - ry * 0.45,
+    (x, y) => mask.has(x, y + 2) && y < GROUND - ry * 0.5 + Math.sin(x * 0.9) * 1.5,
   );
   if (c.sk.fill("reed-thatch", cap, c.m.alt, { attach: true })) strokes(c, cap, c.m.alt, 3, true);
   c.btop = Math.min(c.btop, cap.y0);
@@ -221,7 +259,13 @@ const swampNest: Base = (c) => {
       if (band === 1 && (x + y) % 3 === 0) c.sk.dot(x, y, c.m.alt[0]!);
     }
   // Dark hollow at the rim (the nest's bowl).
-  const bowl = c.sk.mask(CX - rx * 0.75, mask.y0, CX + rx * 0.75, mask.y0 + 3 * c.S, ellipseFn(CX, mask.y0 + 1.5, rx * 0.72, 2.2 * c.S));
+  const bowl = c.sk.mask(
+    CX - rx * 0.75,
+    mask.y0,
+    CX + rx * 0.75,
+    mask.y0 + 3 * c.S,
+    ellipseFn(CX, mask.y0 + 1.5, rx * 0.72, 2.2 * c.S),
+  );
   c.sk.fill("nest-bowl", bowl, ramp4(c.m.main[3]), { flat: 2 });
   setExtents(c, mask);
   c.ex = CX + (c.rng() - 0.5) * rx * 0.6;
@@ -260,7 +304,10 @@ const bazaarMesa: Base = (c) => {
     const half = hw * (0.78 + 0.22 * t) + Math.sin(y * 0.7 + k) * 0.8;
     const dx = Math.abs(x + 0.5 - CX);
     // Wind-worn top: a soft hump with one shoulder.
-    const crown = top - 3.5 * c.S * Math.max(0, 1 - (dx / half) ** 2) - (x > CX ? 1.5 * c.S : 0) * Math.max(0, 1 - Math.abs(x - CX - hw * 0.45) / (hw * 0.35));
+    const crown =
+      top -
+      3.5 * c.S * Math.max(0, 1 - (dx / half) ** 2) -
+      (x > CX ? 1.5 * c.S : 0) * Math.max(0, 1 - Math.abs(x - CX - hw * 0.45) / (hw * 0.35));
     return y >= crown && dx <= half;
   });
   c.sk.fill("sandstone-mesa", mask, c.m.main);
@@ -322,7 +369,11 @@ function awning(c: Ctx): void {
       c.sk.put(x, y, stripe[tone]!, id.id, id.base);
     }
   // Scalloped hem.
-  for (let x = cloth.x0; x <= cloth.x1; x += 3) c.sk.dot(x, cloth.y1 + 1, stripeA[2]!, false);
+  for (let x = cloth.x0; x <= cloth.x1; x += 3) {
+    let y = cloth.y1;
+    while (y > cloth.y0 && !cloth.has(x, y)) y--;
+    if (cloth.has(x, y)) c.sk.dot(x, y + 1, stripeA[2]!, false);
+  }
 }
 
 const bazaarJar: Base = (c) => {
@@ -338,7 +389,8 @@ const bazaarJar: Base = (c) => {
   // Painted band.
   for (let x = mask.x0; x <= mask.x1; x++)
     for (const y of [Math.round(cy - ry * 0.35), Math.round(cy - ry * 0.35) + 1])
-      if (mask.has(x, y) && x > CX - rx * 0.6) c.sk.dot(x, y, (x >> 1) % 2 ? c.m.accent[1]! : c.m.alt[0]!);
+      if (mask.has(x, y) && x > CX - rx * 0.6)
+        c.sk.dot(x, y, (x >> 1) % 2 ? c.m.accent[1]! : c.m.alt[0]!);
   setExtents(c, mask);
   c.ex = CX - rx - 3;
   c.ey = Math.round(cy + ry * 0.35);
@@ -360,8 +412,12 @@ const cavernBoulders: Base = (c) => {
   let x1 = 0;
   let top = 999;
   stones.forEach(([sx, sy, rx, ry], i) => {
-    const m = c.sk.mask(sx - rx, sy - ry, sx + rx, Math.min(GROUND - 1, sy + ry), (x, y) =>
-      y < GROUND && ellipseFn(sx, sy, rx, ry)(x, y),
+    const m = c.sk.mask(
+      sx - rx,
+      sy - ry,
+      sx + rx,
+      Math.min(GROUND - 1, sy + ry),
+      (x, y) => y < GROUND && ellipseFn(sx, sy, rx, ry)(x, y),
     );
     c.sk.fill(`boulder-${i}`, m, i % 2 ? c.m.alt : c.m.main, { attach: i > 0 });
     speckle(c, m, i % 2 ? c.m.alt : c.m.main, 0.03, i * 77 + Math.floor(c.rng() * 1e6));
@@ -399,17 +455,33 @@ const cavernCrystalRock: Base = (c) => {
 const cavernGeode: Base = (c) => {
   const rx = 16 * c.S;
   const ry = 13 * c.S;
-  const mask = c.sk.mask(CX - rx, GROUND - ry * 2, CX + rx, GROUND - 1, (x, y) =>
-    y < GROUND && ellipseFn(CX, GROUND - ry + 2, rx, ry)(x, y),
+  const mask = c.sk.mask(
+    CX - rx,
+    GROUND - ry * 2,
+    CX + rx,
+    GROUND - 1,
+    (x, y) => y < GROUND && ellipseFn(CX, GROUND - ry + 2, rx, ry)(x, y),
   );
   c.sk.fill("geode-shell", mask, c.m.alt);
-  const inner = c.sk.mask(CX - rx * 0.62, GROUND - ry * 1.5, CX + rx * 0.62, GROUND - 2, ellipseFn(CX, GROUND - ry + 3, rx * 0.6, ry * 0.62));
+  const inner = c.sk.mask(
+    CX - rx * 0.62,
+    GROUND - ry * 1.5,
+    CX + rx * 0.62,
+    GROUND - 2,
+    ellipseFn(CX, GROUND - ry + 3, rx * 0.6, ry * 0.62),
+  );
   c.sk.fill("geode-crystals", inner, c.m.accent, { light: 0.15 });
   // Crystal facets inside.
   for (let y = inner.y0; y <= inner.y1; y++)
     for (let x = inner.x0; x <= inner.x1; x++)
       if (inner.has(x, y) && (x * 3 + y * 5) % 7 === 0) c.sk.dot(x, y, c.m.accent[0]!);
-  const hole = c.sk.mask(CX - rx * 0.3, GROUND - ry * 0.9, CX + rx * 0.3, GROUND - 2, ellipseFn(CX, GROUND - 2, rx * 0.28, ry * 0.55));
+  const hole = c.sk.mask(
+    CX - rx * 0.3,
+    GROUND - ry * 0.9,
+    CX + rx * 0.3,
+    GROUND - 2,
+    ellipseFn(CX, GROUND - 2, rx * 0.28, ry * 0.55),
+  );
   c.sk.fill("geode-hollow", hole, ramp4(hex("#1a1426")), { flat: 1 });
   setExtents(c, mask);
   c.ex = CX;
@@ -426,7 +498,10 @@ const reefConch: Base = (c) => {
   const cy = GROUND - ry;
   const mask = c.sk.mask(CX - rx, cy - ry - 2, CX + rx + 6 * S, GROUND - 1, (x, y) => {
     const body = ellipseFn(CX, cy, rx, ry)(x, y);
-    const tip = x > CX + rx * 0.5 && x <= CX + rx + 6 * S && Math.abs(y + 0.5 - (cy - 2)) <= (CX + rx + 6 * S - x) * 0.5;
+    const tip =
+      x > CX + rx * 0.5 &&
+      x <= CX + rx + 6 * S &&
+      Math.abs(y + 0.5 - (cy - 2)) <= (CX + rx + 6 * S - x) * 0.5;
     return y < GROUND && (body || tip);
   });
   c.sk.fill("conch-shell", mask, c.m.main);
@@ -438,7 +513,13 @@ const reefConch: Base = (c) => {
         if (mask.has(x, y) && Math.abs(y - cy) < ry * (1 - i * 0.18)) c.sk.dot(x, y, c.m.main[2]!);
   }
   // Pink inner lip and opening.
-  const lip = c.sk.mask(CX - rx, cy - ry * 0.8, CX - rx * 0.2, GROUND - 1, ellipseFn(CX - rx * 0.55, cy + 1, rx * 0.42, ry * 0.85));
+  const lip = c.sk.mask(
+    CX - rx,
+    cy - ry * 0.8,
+    CX - rx * 0.2,
+    GROUND - 1,
+    ellipseFn(CX - rx * 0.55, cy + 1, rx * 0.42, ry * 0.85),
+  );
   c.sk.fill("conch-lip", lip, ramp4(hex("#f28c8c")), { light: 0.1 });
   setExtents(c, mask);
   c.ex = CX - rx * 0.55;
@@ -465,8 +546,12 @@ const reefClam: Base = (c) => {
   const S = c.S;
   const rx = 18 * S;
   const ry = 8 * S;
-  const lower = c.sk.mask(CX - rx, GROUND - ry, CX + rx, GROUND - 1, (x, y) =>
-    y < GROUND && ellipseFn(CX, GROUND - ry * 0.4, rx, ry)(x, y),
+  const lower = c.sk.mask(
+    CX - rx,
+    GROUND - ry,
+    CX + rx,
+    GROUND - 1,
+    (x, y) => y < GROUND && ellipseFn(CX, GROUND - ry * 0.4, rx, ry)(x, y),
   );
   c.sk.fill("clam-lower", lower, c.m.main);
   const upper = c.sk.mask(CX - rx, GROUND - ry * 3.2, CX + rx, GROUND - ry * 0.9, (x, y) => {
@@ -477,8 +562,12 @@ const reefClam: Base = (c) => {
   c.sk.fill("clam-upper", upper, c.m.main, { attach: true });
   for (let x = upper.x0; x <= upper.x1; x += Math.max(3, Math.round(4 * S)))
     for (let y = upper.y0; y <= upper.y1; y++) if (upper.has(x, y)) c.sk.dot(x, y, c.m.main[2]!);
-  const gap = c.sk.mask(CX - rx * 0.8, GROUND - ry * 1.3, CX + rx * 0.8, GROUND - ry * 0.4, (x, y) =>
-    !upper.has(x, y) && ellipseFn(CX, GROUND - ry * 0.85, rx * 0.8, ry * 0.45)(x, y),
+  const gap = c.sk.mask(
+    CX - rx * 0.8,
+    GROUND - ry * 1.3,
+    CX + rx * 0.8,
+    GROUND - ry * 0.4,
+    (x, y) => !upper.has(x, y) && ellipseFn(CX, GROUND - ry * 0.85, rx * 0.8, ry * 0.45)(x, y),
   );
   c.sk.fill("clam-mouth", gap, ramp4(hex("#2a1830")), { flat: 1 });
   // A pearl glinting inside.
@@ -498,13 +587,26 @@ const jungleLog: Base = (c) => {
   const r = 8 * S;
   const cy = GROUND - r;
   const bark = c.m.main;
-  const mask = c.sk.mask(CX - hw - r, cy - r, CX + hw, GROUND - 1, (x, y) =>
-    y < GROUND && ((x >= CX - hw && x <= CX + hw - r * 0.3 && Math.abs(y + 0.5 - cy) <= r) || ellipseFn(CX + hw - r * 0.3, cy, r * 0.55, r)(x, y)),
+  const mask = c.sk.mask(
+    CX - hw - r,
+    cy - r,
+    CX + hw,
+    GROUND - 1,
+    (x, y) =>
+      y < GROUND &&
+      ((x >= CX - hw && x <= CX + hw - r * 0.3 && Math.abs(y + 0.5 - cy) <= r) ||
+        ellipseFn(CX + hw - r * 0.3, cy, r * 0.55, r)(x, y)),
   );
   c.sk.fill("hollow-log", mask, bark);
   strokes(c, mask, bark, 5, false);
   // Open end: ring of light wood with a dark hollow.
-  const ring = c.sk.mask(CX - hw - r * 0.6, cy - r, CX - hw + r * 0.6, GROUND - 1, ellipseFn(CX - hw, cy, r * 0.6, r));
+  const ring = c.sk.mask(
+    CX - hw - r * 0.6,
+    cy - r,
+    CX - hw + r * 0.6,
+    GROUND - 1,
+    ellipseFn(CX - hw, cy, r * 0.6, r),
+  );
   c.sk.fill("log-end", ring, c.m.alt, { light: 0.2 });
   setExtents(c, mask);
   c.bx0 = Math.min(c.bx0, ring.x0);
@@ -522,7 +624,9 @@ const jungleRoots: Base = (c) => {
     const t = (y - top) / (GROUND - top);
     const flare = t > 0.55 ? ((t - 0.55) / 0.45) ** 1.6 * 14 * S : 0;
     const root = t > 0.75 && Math.abs(Math.sin((x - CX) * 0.35)) > 0.25 ? 2 * S : 0;
-    return y >= top + Math.abs(Math.sin(x * 0.8)) * 2 && Math.abs(x + 0.5 - CX) <= hw + flare + root;
+    return (
+      y >= top + Math.abs(Math.sin(x * 0.8)) * 2 && Math.abs(x + 0.5 - CX) <= hw + flare + root
+    );
   });
   c.sk.fill("root-trunk", mask, c.m.main);
   strokes(c, mask, c.m.main, 5, true);
@@ -548,8 +652,12 @@ const jungleLeafMound: Base = (c) => {
   for (let row = 0; row < rows; row++) {
     const y = Math.round(mask.y0 + 2 + row * ry * 0.33);
     for (let lx = mask.x0 + 3 + (row % 2) * 4; lx < mask.x1 - 2; lx += Math.round(8 * c.S)) {
-      const leaf = c.sk.mask(lx - 5 * c.S, y - 2, lx + 5 * c.S, y + 4 * c.S, (x, yy) =>
-        mask.has(x, yy) && ellipseFn(lx, y + 1.5 * c.S, 5 * c.S, 3 * c.S)(x, yy),
+      const leaf = c.sk.mask(
+        lx - 5 * c.S,
+        y - 2,
+        lx + 5 * c.S,
+        y + 4 * c.S,
+        (x, yy) => mask.has(x, yy) && ellipseFn(lx, y + 1.5 * c.S, 5 * c.S, 3 * c.S)(x, yy),
       );
       c.sk.fill(`leaf-${row}-${lx}`, leaf, c.m.plant, { attach: true });
     }
@@ -575,8 +683,12 @@ const highCairn: Base = (c) => {
       const sx = CX - halfW + ((i + 0.5) * (halfW * 2)) / n + (c.rng() - 0.5) * 2;
       const rx = (halfW / n) * 1.05 + 0.5;
       const ry = 3.6 * S;
-      const m = c.sk.mask(sx - rx, y - ry, sx + rx, Math.min(GROUND - 1, y + ry), (x, yy) =>
-        yy < GROUND && ellipseFn(sx, y, rx, ry)(x, yy),
+      const m = c.sk.mask(
+        sx - rx,
+        y - ry,
+        sx + rx,
+        Math.min(GROUND - 1, y + ry),
+        (x, yy) => yy < GROUND && ellipseFn(sx, y, rx, ry)(x, yy),
       );
       const r = (i + row) % 3 === 0 ? c.m.alt : c.m.main;
       if (c.sk.fill(`cairn-stone-${row}-${i}`, m, r, { attach: row > 0 })) {
@@ -602,8 +714,12 @@ const highTurf: Base = (c) => {
   const mask = lumpyDome(c, rx, ry, 0.05, Math.floor(c.rng() * 1e9));
   c.sk.fill("turf-earth", mask, ramp4(hex("#7a6448")));
   setExtents(c, mask);
-  const grass = c.sk.mask(mask.x0, mask.y0 - 1, mask.x1, mask.y0 + ry * 0.55, (x, y) =>
-    mask.has(x, y) && y < mask.y0 + ry * 0.45 + Math.sin(x * 1.1) * 1.5,
+  const grass = c.sk.mask(
+    mask.x0,
+    mask.y0 - 1,
+    mask.x1,
+    mask.y0 + ry * 0.55,
+    (x, y) => mask.has(x, y) && y < mask.y0 + ry * 0.45 + Math.sin(x * 1.1) * 1.5,
   );
   c.sk.fill("turf-grass", grass, c.m.plant, { attach: true });
   // Stone door frame.
@@ -645,7 +761,13 @@ const highCrag: Base = (c) => {
       }
   setExtents(c, mask);
   // Heather and turf along the top edge.
-  const turf = c.sk.mask(mask.x0, mask.y0 - 1, mask.x1, mask.y1, (x, y) => mask.has(x, y) && !mask.has(x, y - 2));
+  const turf = c.sk.mask(
+    mask.x0,
+    mask.y0 - 1,
+    mask.x1,
+    mask.y1,
+    (x, y) => mask.has(x, y) && !mask.has(x, y - 2),
+  );
   c.sk.fill("crag-turf", turf, c.m.plant, { attach: true });
   c.ex = CX - lean * hw * 0.3;
   c.ey = GROUND - 1;
@@ -710,8 +832,10 @@ export function entrance(c: Ctx): void {
   const bottom = GROUND - 1;
   const m = c.sk.mask(ex - ew, bottom - eh, ex + ew, bottom, (x, y) => {
     const dx = (x + 0.5 - ex) / ew;
-    if (c.entrance === "slit") return Math.abs(dx) <= 0.45 + ((y - (bottom - eh)) / eh) * 0.4 && y > bottom - eh;
-    if (c.entrance === "round") return ellipseFn(ex, bottom - eh * 0.45, ew, eh * 0.62)(x, y) && y <= bottom;
+    if (c.entrance === "slit")
+      return Math.abs(dx) <= 0.45 + ((y - (bottom - eh)) / eh) * 0.4 && y > bottom - eh;
+    if (c.entrance === "round")
+      return ellipseFn(ex, bottom - eh * 0.45, ew, eh * 0.62)(x, y) && y <= bottom;
     const cy = bottom - eh + ew;
     return (y >= cy && Math.abs(dx) <= 1) || ellipseFn(ex, cy, ew, ew)(x, y);
   });
@@ -734,7 +858,12 @@ function eyes(c: Ctx, tribe: TribeId | null): void {
   if (c.rng() > (tribe ? 0.5 : 0.25)) return;
   const x = Math.round(c.ex);
   const y = Math.round(GROUND - Math.max(4, c.eh * 0.5));
-  const glow = tribe === "emberclaw" ? hex("#ffb04a") : tribe === "tidewalkers" ? hex("#9ae8ff") : hex("#f6e27a");
+  const glow =
+    tribe === "emberclaw"
+      ? hex("#ffb04a")
+      : tribe === "tidewalkers"
+        ? hex("#9ae8ff")
+        : hex("#f6e27a");
   for (const dx of [-2, 1]) {
     const i = (y * W + x + dx) * 4;
     if (i >= 0 && c.sk.part[y * W + x + dx]! >= 0 && c.sk.col[i]! < 80) c.sk.dot(x + dx, y, glow);
@@ -758,7 +887,13 @@ const reedTuft: Prop = (c, x, y) => {
 
 const tuft: Prop = (c, x, y) => {
   const r = c.m.plant;
-  const m = c.sk.mask(x - 3, y - 4, x + 3, y, (xx, yy) => yy >= y - 4 + Math.abs(xx - x) * 0.9 - ((xx + yy) % 2));
+  const m = c.sk.mask(
+    x - 3,
+    y - 4,
+    x + 3,
+    y,
+    (xx, yy) => yy >= y - 4 + Math.abs(xx - x) * 0.9 - ((xx + yy) % 2),
+  );
   c.sk.fill("grass-tuft", m, r, { attach: true });
 };
 
@@ -766,7 +901,13 @@ const mushroom: Prop = (c, x, y) => {
   const cap = ramp4(c.biome === "caverns" ? hex("#58c8b8") : hex("#d0583a"));
   const stem = c.sk.mask(x, y - 4, x + 1, y, () => true);
   if (!c.sk.fill("mushroom-stem", stem, ramp4(hex("#e8dcc0")), { attach: true })) return;
-  const top = c.sk.mask(x - 3, y - 7, x + 4, y - 4, (xx, yy) => ellipseFn(x + 1, y - 4, 3.6, 3)(xx, yy) && yy <= y - 4);
+  const top = c.sk.mask(
+    x - 3,
+    y - 7,
+    x + 4,
+    y - 4,
+    (xx, yy) => ellipseFn(x + 1, y - 4, 3.6, 3)(xx, yy) && yy <= y - 4,
+  );
   c.sk.fill("mushroom-cap", top, cap, { attach: true });
   c.sk.dot(x - 1, y - 6, hex("#fff2dc"));
 };
@@ -779,8 +920,12 @@ const crystal: Prop = (c, x, y) => {
     [-3, h * 0.6, 1.5],
     [3, h * 0.7, 1.5],
   ] as const) {
-    const m = c.sk.mask(x + dx - w, y - hh, x + dx + w, y, (xx, yy) =>
-      Math.abs(xx + 0.5 - (x + dx)) <= w * Math.min(1, (yy - (y - hh)) / 2.5),
+    const m = c.sk.mask(
+      x + dx - w,
+      y - hh,
+      x + dx + w,
+      y,
+      (xx, yy) => Math.abs(xx + 0.5 - (x + dx)) <= w * Math.min(1, (yy - (y - hh)) / 2.5),
     );
     c.sk.fill(`crystal-${dx}`, m, r, { attach: true, light: 0.15 });
   }
@@ -806,7 +951,13 @@ const coralBranch: Prop = (c, x, y) => {
 
 const shell: Prop = (c, x, y) => {
   const r = ramp4(pick(c.rng, [hex("#f4d6b8"), hex("#f2a0a0"), hex("#e8c070")]));
-  const m = c.sk.mask(x - 3, y - 4, x + 3, y, (xx, yy) => ellipseFn(x, y - 1, 3, 3)(xx, yy) && yy <= y);
+  const m = c.sk.mask(
+    x - 3,
+    y - 4,
+    x + 3,
+    y,
+    (xx, yy) => ellipseFn(x, y - 1, 3, 3)(xx, yy) && yy <= y,
+  );
   if (c.sk.fill("shell", m, r, { attach: true })) {
     for (let i = -2; i <= 2; i += 2) c.sk.dot(x + i, y - 2, r[2]!);
   }
@@ -829,22 +980,41 @@ const fern: Prop = (c, x, y, side) => {
 const rock: Prop = (c, x, y) => {
   const r = c.biome === "bazaar" ? ramp4(hex("#c0804a")) : ramp4(hex("#8c8a90"));
   const rx = (3 + c.rng() * 2) * c.S;
-  const m = c.sk.mask(x - rx, y - rx, x + rx, y, (xx, yy) => ellipseFn(x, y - rx * 0.4, rx, rx * 0.75)(xx, yy) && yy <= y);
+  const m = c.sk.mask(
+    x - rx,
+    y - rx,
+    x + rx,
+    y,
+    (xx, yy) => ellipseFn(x, y - rx * 0.4, rx, rx * 0.75)(xx, yy) && yy <= y,
+  );
   c.sk.fill("rock", m, r, { attach: true });
 };
 
 const pot: Prop = (c, x, y) => {
   const r = c.m.alt;
-  const m = c.sk.mask(x - 4, y - 8, x + 4, y, (xx, yy) =>
-    (ellipseFn(x, y - 3.5, 3.8, 3.6)(xx, yy) || (Math.abs(xx + 0.5 - x) <= 1.6 && yy >= y - 8 && yy < y - 5)) && yy <= y,
+  const m = c.sk.mask(
+    x - 4,
+    y - 8,
+    x + 4,
+    y,
+    (xx, yy) =>
+      (ellipseFn(x, y - 3.5, 3.8, 3.6)(xx, yy) ||
+        (Math.abs(xx + 0.5 - x) <= 1.6 && yy >= y - 8 && yy < y - 5)) &&
+      yy <= y,
   );
   if (c.sk.fill("clay-pot", m, r, { attach: true })) c.sk.dot(x - 1, y - 7, r[3]!);
 };
 
 const bones: Prop = (c, x, y) => {
   const r = ramp4(hex("#e8e0c8"));
-  const m = c.sk.mask(x - 4, y - 3, x + 4, y, (xx, yy) =>
-    (yy === y - 1 && Math.abs(xx - x) <= 3) || ((Math.abs(xx - x) === 4 || Math.abs(xx - x) === 3) && yy >= y - 2 && yy <= y),
+  const m = c.sk.mask(
+    x - 4,
+    y - 3,
+    x + 4,
+    y,
+    (xx, yy) =>
+      (yy === y - 1 && Math.abs(xx - x) <= 3) ||
+      ((Math.abs(xx - x) === 4 || Math.abs(xx - x) === 3) && yy >= y - 2 && yy <= y),
   );
   c.sk.fill("bones", m, r, { attach: true });
 };
@@ -853,14 +1023,26 @@ const flower: Prop = (c, x, y) => {
   const stem = c.sk.mask(x, y - 5, x, y, () => true);
   if (!c.sk.fill("flower-stem", stem, c.m.plant, { attach: true })) return;
   const petal = c.biome === "highlands" ? c.m.accent : ramp4(hex("#e86a9a"));
-  const m = c.sk.mask(x - 2, y - 8, x + 2, y - 4, (xx, yy) => Math.abs(xx - x) + Math.abs(yy - (y - 6)) <= 2);
+  const m = c.sk.mask(
+    x - 2,
+    y - 8,
+    x + 2,
+    y - 4,
+    (xx, yy) => Math.abs(xx - x) + Math.abs(yy - (y - 6)) <= 2,
+  );
   c.sk.fill("flower", m, petal, { attach: true });
   c.sk.dot(x, y - 6, hex("#f6e07a"));
 };
 
 const stalagmite: Prop = (c, x, y) => {
   const h = Math.round((8 + c.rng() * 6) * c.S);
-  const m = c.sk.mask(x - 3, y - h, x + 3, y, (xx, yy) => Math.abs(xx + 0.5 - x) <= 3 * ((yy - (y - h)) / h) + 0.4);
+  const m = c.sk.mask(
+    x - 3,
+    y - h,
+    x + 3,
+    y,
+    (xx, yy) => Math.abs(xx + 0.5 - x) <= 3 * ((yy - (y - h)) / h) + 0.4,
+  );
   c.sk.fill("stalagmite", m, c.m.alt, { attach: true });
 };
 
@@ -898,7 +1080,8 @@ export function mossTrim(c: Ctx): void {
     const top = c.sk.topAt(x);
     if (top < 0 || (x * 5) % 7 > 3) continue;
     const len = 1 + ((x * 13) % 3);
-    for (let k = 0; k <= len; k++) c.sk.dot(x, top + k, k === 0 ? moss[0]! : moss[k === len ? 2 : 1]!);
+    for (let k = 0; k <= len; k++)
+      c.sk.dot(x, top + k, k === 0 ? moss[0]! : moss[k === len ? 2 : 1]!);
   }
   // A leaf garland over the entrance.
   if (c.ew > 0)
@@ -915,7 +1098,9 @@ export function emberTrim(c: Ctx): void {
   const side = c.ex < CX ? 1 : -1;
   const x = Math.round(c.ex + side * (c.ew + 6 * c.S));
   const stone = ramp4(hex("#6a5c58"));
-  const m = c.sk.mask(x - 3, GROUND - 4, x + 3, GROUND - 1, (xx, yy) => ellipseFn(x, GROUND - 2, 3.5, 2.4)(xx, yy));
+  const m = c.sk.mask(x - 3, GROUND - 4, x + 3, GROUND - 1, (xx, yy) =>
+    ellipseFn(x, GROUND - 2, 3.5, 2.4)(xx, yy),
+  );
   if (!c.sk.fill("ember-brazier", m, stone, { attach: true })) return;
   const fire = [hex("#fff0a0"), hex("#ffb040"), hex("#e0552b"), hex("#8a2a1a")];
   const flame: [number, number, number][] = [
@@ -943,7 +1128,7 @@ export function tideTrim(c: Ctx): void {
   if (c.ew > 0)
     for (let i = -3; i <= 3; i++) {
       const sx = Math.round(c.ex + i * c.ew * 0.35);
-      const sy = Math.round(GROUND - 1 - c.eh - 1 + (i * i) * 0.12);
+      const sy = Math.round(GROUND - 1 - c.eh - 1 + i * i * 0.12);
       c.sk.dot(sx, sy, shellC[i % 2 === 0 ? 0 : 1]!);
     }
   const side = c.ex < CX ? 1 : -1;
@@ -952,7 +1137,8 @@ export function tideTrim(c: Ctx): void {
   const water = ramp4(hex("#2f8fd8"));
   const id = c.sk.newPart("tide-pool", water[1], SKIRT + 1);
   for (let y = pool.y0; y <= pool.y1; y++)
-    for (let x = pool.x0; x <= pool.x1; x++) if (pool.has(x, y)) c.sk.put(x, y, water[pool.has(x, y - 1) ? 1 : 0]!, id.id, id.base);
+    for (let x = pool.x0; x <= pool.x1; x++)
+      if (pool.has(x, y)) c.sk.put(x, y, water[pool.has(x, y - 1) ? 1 : 0]!, id.id, id.base);
 }
 
 const EMBLEM: Record<TribeId, readonly string[]> = {
@@ -1087,7 +1273,8 @@ export function finish(sk: Sketch, parts: string[], c: Ctx): LairArt {
   const w = x1 - x0 + 1;
   const h = y1 - y0 + 1;
   const data = new Uint8ClampedArray(w * h * 4);
-  for (let y = 0; y < h; y++) data.set(sk.col.subarray(((y + y0) * W + x0) * 4, ((y + y0) * W + x0 + w) * 4), y * w * 4);
+  for (let y = 0; y < h; y++)
+    data.set(sk.col.subarray(((y + y0) * W + x0) * 4, ((y + y0) * W + x0 + w) * 4), y * w * 4);
   return {
     w,
     h,

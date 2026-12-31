@@ -91,15 +91,69 @@ export const PLACES_PER_BIOME = 44;
 
 const SYL: Record<BiomeId, readonly [readonly string[], readonly string[]]> = {
   jungle: [
-    ["Vine", "Fern", "Liana", "Thorn", "Drum", "Orchid", "Jade", "Monkey", "Root", "Leaf", "Tangle", "Howl", "Mango", "Ember", "Glow"],
-    ["hollow", "glade", "reach", "nest", "fall", "wick", "drop", "crown", "den", "ford", "brake", "rest"],
+    [
+      "Vine",
+      "Fern",
+      "Liana",
+      "Thorn",
+      "Drum",
+      "Orchid",
+      "Jade",
+      "Monkey",
+      "Root",
+      "Leaf",
+      "Tangle",
+      "Howl",
+      "Mango",
+      "Ember",
+      "Glow",
+    ],
+    [
+      "hollow",
+      "glade",
+      "reach",
+      "nest",
+      "fall",
+      "wick",
+      "drop",
+      "crown",
+      "den",
+      "ford",
+      "brake",
+      "rest",
+    ],
   ],
   swamp: [
-    ["Bog", "Mire", "Reed", "Murk", "Fen", "Newt", "Peat", "Silt", "Toad", "Rush", "Willow", "Heron"],
+    [
+      "Bog",
+      "Mire",
+      "Reed",
+      "Murk",
+      "Fen",
+      "Newt",
+      "Peat",
+      "Silt",
+      "Toad",
+      "Rush",
+      "Willow",
+      "Heron",
+    ],
     ["mere", "wallow", "moor", "hollow", "pool", "end", "stead", "marsh", "wick", "sink", "fen"],
   ],
   bazaar: [
-    ["Spice", "Copper", "Saffron", "Lantern", "Silk", "Dune", "Brass", "Amber", "Coin", "Date", "Jackal"],
+    [
+      "Spice",
+      "Copper",
+      "Saffron",
+      "Lantern",
+      "Silk",
+      "Dune",
+      "Brass",
+      "Amber",
+      "Coin",
+      "Date",
+      "Jackal",
+    ],
     ["row", "market", "gate", "well", "stall", "cross", "yard", "court", "post", "warren"],
   ],
   caverns: [
@@ -201,7 +255,8 @@ function traceRivers(seed: string, g: Grids, riverMask: Int32Array): River[] {
         // Never double back next to our own earlier course: no knotted oxbows.
         if (cells.length > 3) {
           const [ox, oy] = cells[cells.length - 4]!;
-          for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) seen.add((oy + j) * GW + ox + i);
+          for (let j = -2; j <= 2; j++)
+            for (let i = -2; i <= 2; i++) seen.add((oy + j) * GW + ox + i);
         }
         seen.add(y * GW + x);
         const i = y * GW + x;

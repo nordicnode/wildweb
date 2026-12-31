@@ -37,11 +37,17 @@ function canopy(c: Ctx, cx: number, cy: number, rx: number, ry: number, n: numbe
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + c.rng() * 0.4;
     const rr = 0.35 + c.rng() * 0.6;
-    blobs.push([cx + Math.cos(a) * rx * rr, cy + Math.sin(a) * ry * rr * 0.8, (0.2 + c.rng() * 0.12) * Math.min(rx, ry * 1.6)]);
+    blobs.push([
+      cx + Math.cos(a) * rx * rr,
+      cy + Math.sin(a) * ry * rr * 0.8,
+      (0.2 + c.rng() * 0.12) * Math.min(rx, ry * 1.6),
+    ]);
   }
   blobs.push([cx, cy + ry * 0.2, ry * 0.6]);
   // Grow outward from the trunk top so every blob has something to rest on.
-  blobs.sort((p, q) => Math.hypot(p[0] - cx, p[1] - (cy + ry)) - Math.hypot(q[0] - cx, q[1] - (cy + ry)));
+  blobs.sort(
+    (p, q) => Math.hypot(p[0] - cx, p[1] - (cy + ry)) - Math.hypot(q[0] - cx, q[1] - (cy + ry)),
+  );
   blobs.forEach(([bx, by, r], i) => {
     const m = c.sk.mask(bx - r, by - r, bx + r, by + r, ellipseFn(bx, by, r, r * 0.86));
     c.sk.fill(`canopy-${i}`, m, i % 3 === 0 ? deep : leaf, { attach: true, texture: 0.3 });
@@ -103,7 +109,15 @@ const GRAND: Record<BiomeId, (c: Ctx, cx: number, g: number) => void> = {
     ownHole(c, cx - 30 * K, g - 12, 4, 5);
     ownHole(c, cx + 26 * K, g - 9, 3.5, 4);
     const trunk = ramp4(hex("#4e4232"));
-    const t = c.sk.mask(cx + 30 * K, g - 70, cx + 40 * K, g - 1, (x, y) => Math.abs(x + 0.5 - (cx + 35 * K - (g - y) * 0.08)) <= 3 + (y > g - 12 ? (y - (g - 12)) * 0.5 : 0));
+    const t = c.sk.mask(
+      cx + 30 * K,
+      g - 70,
+      cx + 40 * K,
+      g - 1,
+      (x, y) =>
+        Math.abs(x + 0.5 - (cx + 35 * K - (g - y) * 0.08)) <=
+        3 + (y > g - 12 ? (y - (g - 12)) * 0.5 : 0),
+    );
     c.sk.fill("willow-trunk", t, trunk, { attach: true });
     const willow = ramp4(hex("#5f7d3c"));
     for (let i = 0; i < 7; i++) {
@@ -139,7 +153,12 @@ const GRAND: Record<BiomeId, (c: Ctx, cx: number, g: number) => void> = {
       const stripe = ramp4(hex("#efe1b8"));
       for (let x = cx + dx - 9; x <= cx + dx + 9; x++)
         for (let y = g - dy - 10; y <= g - dy - 7; y++)
-          if (c.sk.filled(x, y)) c.sk.dot(x, y, (Math.floor((x - cx - dx + 9) / 3) % 2 ? stripe : cloth)[y === g - dy - 10 ? 0 : 1]);
+          if (c.sk.filled(x, y))
+            c.sk.dot(
+              x,
+              y,
+              (Math.floor((x - cx - dx + 9) / 3) % 2 ? stripe : cloth)[y === g - dy - 10 ? 0 : 1],
+            );
     }
     withS(c, 1.6, () => {
       SIDES.bazaar[0]!(c, cx - 58 * K, g - 1, -1);
@@ -149,7 +168,13 @@ const GRAND: Record<BiomeId, (c: Ctx, cx: number, g: number) => void> = {
     // A lone palm beside the warren.
     const palmX = cx + 60 * K;
     const trunk = ramp4(hex("#8a6a3e"));
-    const t = c.sk.mask(palmX - 8, g - 60, palmX + 2, g - 1, (x, y) => Math.abs(x + 0.5 - (palmX - ((g - y) / 60) ** 2 * 8)) <= 1.6);
+    const t = c.sk.mask(
+      palmX - 8,
+      g - 60,
+      palmX + 2,
+      g - 1,
+      (x, y) => Math.abs(x + 0.5 - (palmX - ((g - y) / 60) ** 2 * 8)) <= 1.6,
+    );
     if (c.sk.fill("palm-trunk", t, trunk, { attach: true })) {
       const frond = ramp4(hex("#5e9a3a"));
       for (const a of [-2.7, -2.1, -1.4, -0.7, -0.1, 0.5]) {
@@ -181,7 +206,8 @@ const GRAND: Record<BiomeId, (c: Ctx, cx: number, g: number) => void> = {
     // Glow spilling from the cave mouth.
     for (let y = g - 4; y < g + 3; y++)
       for (let x = Math.round(c.ex - 10); x <= c.ex + 10; x++)
-        if (c.sk.filled(x, y) && (x + y) % 2 === 0 && Math.abs(x - c.ex) < 10 - (g - y)) c.sk.dot(x, y, hex("#5fe6e8"));
+        if (c.sk.filled(x, y) && (x + y) % 2 === 0 && Math.abs(x - c.ex) < 10 - (g - y))
+          c.sk.dot(x, y, hex("#5fe6e8"));
   },
   reef: (c, cx, g) => {
     skirt(c, 58);
@@ -201,10 +227,22 @@ const GRAND: Record<BiomeId, (c: Ctx, cx: number, g: number) => void> = {
     baseOf("highlands", "cairn-burrow")(c);
     entrance(c);
     // A capstone and standing stones.
-    const cap = c.sk.mask(cx - 14 * K, c.btop - 10, cx + 14 * K, c.btop + 2, ellipseFn(cx, c.btop - 3, 14, 6));
+    const cap = c.sk.mask(
+      cx - 14 * K,
+      c.btop - 10,
+      cx + 14 * K,
+      c.btop + 2,
+      ellipseFn(cx, c.btop - 3, 14, 6),
+    );
     c.sk.fill("capstone", cap, ramp4(hex("#9a9aa2")), { attach: true });
     for (const dx of [-54, 50]) {
-      const m = c.sk.mask(cx + dx - 5, g - 26, cx + dx + 5, g - 1, (x, y) => Math.abs(x + 0.5 - (cx + dx)) <= 4.5 - Math.max(0, (g - 20 - y) * 0.4));
+      const m = c.sk.mask(
+        cx + dx - 5,
+        g - 26,
+        cx + dx + 5,
+        g - 1,
+        (x, y) => Math.abs(x + 0.5 - (cx + dx)) <= 4.5 - Math.max(0, (g - 20 - y) * 0.4),
+      );
       c.sk.fill(`standing-${dx}`, m, ramp4(hex("#86868e")), { attach: true });
     }
     withS(c, 1.6, () => {

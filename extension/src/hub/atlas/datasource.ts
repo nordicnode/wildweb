@@ -90,7 +90,11 @@ export function spreadDens(points: readonly DenPoint[]): DenPoint[] {
       const ty = Math.floor(p.y) + 0.5;
       const angle = k * 2.39996323 + hash01(p.key) * 0.3;
       const radius = Math.min(0.46, 0.16 * Math.sqrt(k + 1));
-      moved.set(p.key, { ...p, x: tx + Math.cos(angle) * radius, y: ty + Math.sin(angle) * radius * 0.8 });
+      moved.set(p.key, {
+        ...p,
+        x: tx + Math.cos(angle) * radius,
+        y: ty + Math.sin(angle) * radius * 0.8,
+      });
     });
   }
   return points.map((p) => moved.get(p.key) ?? p);
@@ -115,7 +119,15 @@ export class SnapshotDataSource implements MapDataSource {
       const biome = biomeOfDenKey(key);
       if (!biome || !TRIBE_IDS.includes(tribe)) continue;
       const p = mapPositionFor(key, biome);
-      points.push({ key, biome, tribe, x: p.x, y: p.y, landmark: landmarkFor(key), weight: hash01(`w:${key}`) });
+      points.push({
+        key,
+        biome,
+        tribe,
+        x: p.x,
+        y: p.y,
+        landmark: landmarkFor(key),
+        weight: hash01(`w:${key}`),
+      });
     }
     const spread = spreadDens(points);
     this.buckets = Array.from({ length: CELL_COLS * CELL_ROWS }, () => []);
@@ -226,7 +238,11 @@ export function influenceFrom(cells: readonly TribeCell[]): InfluenceGrid {
 }
 
 /** Leading tribe at a continuous tile position (bilinear influence), or -1 when nobody holds it. */
-export function territoryAt(grid: InfluenceGrid, x: number, y: number): { tribe: number; margin: number } {
+export function territoryAt(
+  grid: InfluenceGrid,
+  x: number,
+  y: number,
+): { tribe: number; margin: number } {
   const gx = x / CELL_TILES - 0.5;
   const gy = y / CELL_TILES - 0.5;
   const c0 = Math.floor(gx);
