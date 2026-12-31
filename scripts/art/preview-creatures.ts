@@ -1,6 +1,7 @@
 // Writes preview sheets of procedurally composed creatures (ADR-0033, ADR-0039):
 //   node --import ./scripts/art/ts-hooks.mjs scripts/art/preview-creatures.ts <out-dir> [seed]
 // <out-dir>/procedural-preview.png   10x10 random wild creatures (4x, on the panel navy)
+// <out-dir>/procedural-300.png       300 wild creatures, 20 a row (ADR-0047 review sheet)
 // <out-dir>/procedural-breeding.png  three parent pairs, each A + B -> 4 children
 // <out-dir>/procedural-founders.png  every base as a founder genome
 // <out-dir>/procedural-variants.png  a plain row, then every variant on the same five creatures, labelled
@@ -148,6 +149,12 @@ function sheet(
 
 const wild = Array.from({ length: 100 }, (_, i) => randomGenome(`${seed}:${i}`));
 sheet(path.join(outDir, "procedural-preview.png"), 10, wild);
+// 300 wild creatures (the first 100 are the preview's), for reviewing one-animal coherence (ADR-0047).
+sheet(
+  path.join(outDir, "procedural-300.png"),
+  20,
+  Array.from({ length: 300 }, (_, i) => randomGenome(`${seed}:${i}`)),
+);
 sheet(path.join(outDir, "procedural-founders.png"), 10, CREATURE_BASE_IDS.map(founderGenome));
 
 // Breeding strip: three pairs, each a parent pair and four eggs.

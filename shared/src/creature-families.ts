@@ -189,7 +189,12 @@ export function familyCheck(
     return no(`${donorId}'s crest is most of its head`);
   }
   if (chimera) return { ok: true };
-  if (slot === "crest" && parentHeadKind && parentHeadKind !== "beast" && parentHeadKind !== "bug") {
+  if (
+    slot === "crest" &&
+    parentHeadKind &&
+    parentHeadKind !== "beast" &&
+    parentHeadKind !== "bug"
+  ) {
     // A seal's or a fish's head wears no foreign horns, antlers or ears.
     if (kind === "horns" || kind === "antlers" || kind === "ears") {
       return no(`${kind} on a ${parentHeadKind} head`);

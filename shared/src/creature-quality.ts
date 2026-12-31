@@ -4,10 +4,10 @@ import {
   crestOffHead,
   EXTRA_SLOT_INDEX,
   effectiveShape,
+  FEATURE_SLOT_INDEX,
   featureSlotOf,
   genomeToRecipe,
   headOnTop,
-  FEATURE_SLOT_INDEX,
   islands,
   isUprightBody,
   type RgbaImage,
@@ -244,7 +244,8 @@ export function creatureFaults(
   const family = familyFault(genome);
   if (family) faults.push({ kind: "family", slot: family });
   for (const slot of ["tail", "crest", "wings"] as const) {
-    if (genome[slot] === null && slotRequired(genome.body, slot)) faults.push({ kind: "missing", slot });
+    if (genome[slot] === null && slotRequired(genome.body, slot))
+      faults.push({ kind: "missing", slot });
   }
   // A foreign head or tail cut off from the body by a slit (ADR-0047).
   const shape = effectiveShape(genomeMorph(genome));
@@ -266,7 +267,10 @@ export function creatureFaults(
     if (headPart && headPart.base !== bodyPart.base) {
       const r = (shares.head ?? 0) / body;
       const own = founder.head;
-      if (r > Math.max(SIZE_LIMITS.headMax, own * SIZE_LIMITS.overFounder) || r < SIZE_LIMITS.headMin) {
+      if (
+        r > Math.max(SIZE_LIMITS.headMax, own * SIZE_LIMITS.overFounder) ||
+        r < SIZE_LIMITS.headMin
+      ) {
         faults.push({ kind: "head-size", slot: "head" });
       }
     }
@@ -442,7 +446,8 @@ export function splitSlot(render: CreatureRender): number | null {
   const pc = new Int32Array(N * N).fill(-1);
   for (let i = 0; i < N * N; i++) {
     if (!solid[i]) continue;
-    for (const p of [i, i + 1, i + N, i + N + 1]) if ((pc[p] as number) < 0) pc[p] = comp[i] as number;
+    for (const p of [i, i + 1, i + N, i + N + 1])
+      if ((pc[p] as number) < 0) pc[p] = comp[i] as number;
   }
   const parent = Array.from({ length: count }, (_, i) => i);
   const find = (a: number): number => {
@@ -731,7 +736,10 @@ function repairFault(
   );
   if (other) return swapPart(genome, other, tried);
   // Nothing to swap: the body's own build is the last thing to try before founder parts.
-  if (genome.morph && (genome.morph.posture !== "standard" || Object.values(genome.morph.shape).some((v) => v !== 0))) {
+  if (
+    genome.morph &&
+    (genome.morph.posture !== "standard" || Object.values(genome.morph.shape).some((v) => v !== 0))
+  ) {
     genome.morph = {
       ...genome.morph,
       posture: "standard",

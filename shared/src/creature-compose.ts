@@ -1935,7 +1935,11 @@ export function foreignSeamSlots(recipe: RenderRecipe): number[] {
  * down a column), the outline pixel on the part's side takes the part's fill,
  * leaving one outline line as on a drawn creature. The silhouette is unchanged.
  */
-export function mergeDoubleSeams(codes: Int16Array, slots: Int8Array, parts: readonly number[]): void {
+export function mergeDoubleSeams(
+  codes: Int16Array,
+  slots: Int8Array,
+  parts: readonly number[],
+): void {
   if (parts.length === 0) return;
   const body = SLOT_INDEX.body;
   const fill = (i: number) => (codes[i] as number) > 0 && (codes[i] as number) < EYE_WHITE;
@@ -1953,7 +1957,8 @@ export function mergeDoubleSeams(codes: Int16Array, slots: Int8Array, parts: rea
       const sa = slots[a] as number;
       const sb = slots[b] as number;
       if (parts.includes(sa) && sb === body) changes.push([i + step, codes[a] as number, sa]);
-      else if (parts.includes(sb) && sa === body) changes.push([i + 2 * step, codes[b] as number, sb]);
+      else if (parts.includes(sb) && sa === body)
+        changes.push([i + 2 * step, codes[b] as number, sb]);
     }
   }
   // Never open the silhouette: a pixel next to empty space stays outline.

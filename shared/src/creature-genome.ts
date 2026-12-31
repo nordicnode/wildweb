@@ -1,4 +1,5 @@
 import fitJson from "../../data/creature-fit.json";
+import { familyCheck, limbStanceMatch } from "./creature-families";
 import {
   type CreatureFeatures,
   EARED_HEADS,
@@ -26,13 +27,11 @@ import {
   shiftRamp,
   swatchRamp,
 } from "./creature-palette";
-import { familyCheck, limbStanceMatch } from "./creature-families";
 import { CREATURE_BASES, CREATURE_PARTS, type CreatureBase, getBase } from "./creature-parts";
 import {
   COMPATIBILITY,
-  CREST_BY_HEAD,
   CREST_AREA_RATIO,
-  PART_AREA_RATIO,
+  CREST_BY_HEAD,
   CREST_WIDTH_RATIO,
   type CrestKind,
   HEAD_AREA_RATIO,
@@ -40,6 +39,7 @@ import {
   type HeadKind,
   LIMB_HEIGHT_RATIO,
   LIMB_PAIR_RATIO,
+  PART_AREA_RATIO,
   type PartKind,
   type PartSlot,
   SEAM_FIT_RATIO,
@@ -420,7 +420,11 @@ export function checkSlot(
   // A foreign tail or wings in scale with the ones the body was drawn with
   // (ADR-0047): a lagoon ray that swaps its long tail and wide fins for a
   // puffer's stubs shrinks to a speck, a long tail on a small body drags.
-  if ((slot === "tail" || slot === "wings") && own && !withinRatio(own.px, part.px, PART_AREA_RATIO)) {
+  if (
+    (slot === "tail" || slot === "wings") &&
+    own &&
+    !withinRatio(own.px, part.px, PART_AREA_RATIO)
+  ) {
     return { ok: false, reason: `${slot} is out of scale with the body` };
   }
   if ((slot === "frontLimbs" || slot === "backLimbs") && own) {
