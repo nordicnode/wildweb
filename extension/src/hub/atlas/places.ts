@@ -2,7 +2,7 @@
 // unclaimed lairs in the Close view, and sometimes a wild creature nearby.
 // Pure and seed-derived, shared by the painter (which bakes the lairs) and the
 // page (which hit-tests and labels them).
-import { type BiomeId, LANDMARKS } from "@wildweb/shared";
+import { type BiomeId, LANDMARKS, WORLD_BIOMES } from "@wildweb/shared";
 import type { Place, River } from "./features";
 import type { LairTier } from "./lairs/kit";
 import { hashString, mulberry } from "./noise";
@@ -92,8 +92,14 @@ export function hamletLairs(place: Place, world?: LairWorld): HamletLair[] {
  */
 export function lairWet(world: LairWorld, x: number, y: number, tier: LairTier): boolean {
   const hw = LAIR_FOOT[tier].hw + 0.15;
-  if (!sample(x, y, 1).land || !sample(x - hw, y, 1).land || !sample(x + hw, y, 1).land)
-    return true;
+  for (const dx of [-hw, 0, hw]) {
+    const s = sample(x + dx, y, 1);
+    if (!s.land) return true;
+    // Mountain rock (highland crags, cavern spires) is no ground to build on:
+    // the Close painter fills it with crags a lair would sit on.
+    const b = WORLD_BIOMES[s.bi];
+    if ((b === "highlands" && s.h > 0.56) || (b === "caverns" && s.mtn > 0.5)) return true;
+  }
   for (const rv of world.rivers) {
     const pts = rv.pts;
     const n = pts.length;
