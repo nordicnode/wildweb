@@ -1,7 +1,10 @@
 import {
   defaultLoadout,
   effectiveLoadout,
+  getItem,
   getTechnique,
+  ITEMS,
+  isItemId,
   isTechniqueId,
   TECHNIQUES,
 } from "@wildweb/shared";
@@ -87,4 +90,60 @@ export function techniqueCatalogueLines(): string[] {
   return TECHNIQUES.map(
     (tech) => `${tech.name} (${tech.id}) · ${tech.type} ${tech.class} · ${tech.stamina} STA`,
   );
+}
+
+// Held item picker helpers (ADR-0116): one item id or name, or blank/None.
+export type ItemTextParse = { ok: true; item: string | null } | { ok: false; error: string };
+
+function resolveItem(token: string): string | null {
+  const lower = token.trim().toLowerCase();
+  if (lower.length === 0) {
+    return null;
+  }
+  if (isItemId(lower)) {
+    return lower;
+  }
+  const spaced = lower.replaceAll("-", " ");
+  const match = ITEMS.find(
+    (item) => item.name.toLowerCase() === lower || item.name.toLowerCase() === spaced,
+  );
+  return match ? match.id : null;
+}
+
+/** Parses the item editor: an item id or name; blank or "None" clears the slot. */
+export function parseItemText(text: string): ItemTextParse {
+  const trimmed = text.trim();
+  if (trimmed.length === 0 || /^(none|no item|null)$/i.test(trimmed)) {
+    return { ok: true, item: null };
+  }
+  const resolved = resolveItem(trimmed);
+  if (resolved === null) {
+    return { ok: false, error: `Unknown item: ${trimmed}.` };
+  }
+  return { ok: true, item: resolved };
+}
+
+/** Display name of a held item for the card line ("Storm Totem" or "None"). */
+export function formatItemText(item: string | null | undefined): string {
+  if (!item) {
+    return "None";
+  }
+  return getItem(item)?.name ?? item;
+}
+
+/** Id for the text input ("" when no item is held). */
+export function formatItemInput(item: string | null | undefined): string {
+  return item ?? "";
+}
+
+/** The held item id on a creature, or null when none (or an older server). */
+export function creatureItem(creature: Pick<Creature, "heldItem">): string | null {
+  return typeof creature.heldItem === "string" && creature.heldItem.length > 0
+    ? creature.heldItem
+    : null;
+}
+
+/** Catalogue lines for the item picker: "Storm Totem (storm-totem) · ...". */
+export function itemCatalogueLines(): string[] {
+  return ITEMS.map((item) => `${item.name} (${item.id}) · ${item.description}`);
 }

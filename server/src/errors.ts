@@ -26,6 +26,7 @@ export type ErrorCode =
   | "insufficient_energy"
   | "internal_error"
   | "invalid_domain"
+  | "invalid_item"
   | "invalid_loadout"
   | "invalid_stat"
   | "invalid_tribe"

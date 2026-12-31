@@ -74,9 +74,14 @@ import { friendlyError } from "./error-copy";
 import { applyHatch, guardChoices, type PanelStep, resolveStep } from "./flow";
 import { recordDenVisit } from "./fog";
 import {
+  creatureItem,
   creatureLoadout,
+  formatItemInput,
+  formatItemText,
   formatLoadoutInput,
   formatLoadoutText,
+  itemCatalogueLines,
+  parseItemText,
   parseLoadoutText,
   techniqueCatalogueLines,
 } from "./loadout";
@@ -223,6 +228,8 @@ interface UiState {
   tended: string | null;
   /** Creature whose plain-text loadout editor is open (ADR-0113). */
   loadoutEdit: string | null;
+  /** Creature whose plain-text held item editor is open (ADR-0116). */
+  itemEdit: string | null;
 }
 
 const state: UiState = {
@@ -256,6 +263,7 @@ const state: UiState = {
   shownEnergy: null,
   tended: null,
   loadoutEdit: null,
+  itemEdit: null,
 };
 
 /** Privacy policy URL, set before the public listing (docs/privacy-policy-draft.md). */
@@ -794,6 +802,7 @@ function signOut(): void {
     state.quests = null;
     state.breedPick = null;
     state.loadoutEdit = null;
+    state.itemEdit = null;
     state.step = "signed-out";
     state.view = "game";
     // Per-account notification bookkeeping goes with the session.
@@ -864,6 +873,35 @@ function saveLoadout(creature: Creature, text: string): void {
     }
     state.loadoutEdit = null;
     state.notice = `Loadout saved for ${creatureDisplayName(creature)}.`;
+    void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
+  });
+}
+
+function saveItem(creature: Creature, text: string): void {
+  const parsed = parseItemText(text);
+  if (!parsed.ok) {
+    state.message = parsed.error;
+    render();
+    return;
+  }
+  void withBusy(async () => {
+    const { creature: updated } = await api.setItem(creature.id, parsed.item);
+    if (state.me) {
+      state.me = {
+        ...state.me,
+        creatures: state.me.creatures.map((c) =>
+          c.id === updated.id
+            ? {
+                ...c,
+                ...updated,
+                heldItem: updated.heldItem !== undefined ? updated.heldItem : parsed.item,
+              }
+            : c,
+        ),
+      };
+    }
+    state.itemEdit = null;
+    state.notice = `Held item saved for ${creatureDisplayName(creature)}.`;
     void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
   });
 }
@@ -1204,6 +1242,49 @@ function renderHome(section: HTMLElement): void {
       );
     }
     card.append(loadoutRow);
+    // Plain-text held item picker (ADR-0116): one item from data/items.json, blank clears.
+    const heldItem = creatureItem(creature);
+    const itemRow = el("div", { className: "pick-row", data: { item: creature.id } });
+    itemRow.append(
+      el("p", { text: `Held item: ${formatItemText(heldItem)}`, className: "tend-note" }),
+    );
+    if (state.itemEdit === creature.id) {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.value = formatItemInput(heldItem);
+      input.placeholder = "storm-totem (blank for none)";
+      input.setAttribute("aria-label", "Held item (id or name, blank for none)");
+      input.dataset.itemInput = creature.id;
+      input.disabled = state.busy;
+      itemRow.append(
+        input,
+        actionButton("Save item", { action: "item-save", creature: creature.id }, () =>
+          saveItem(creature, input.value),
+        ),
+        actionButton("Cancel", { action: "item-cancel" }, () => {
+          state.itemEdit = null;
+          render();
+        }),
+      );
+      const catalogue = document.createElement("details");
+      catalogue.className = "dex";
+      const lines = itemCatalogueLines();
+      catalogue.append(el("summary", { text: `Items (${lines.length})` }));
+      const list = el("ul", { className: "rest-list" });
+      for (const line of lines) {
+        list.append(el("li", { text: line }));
+      }
+      catalogue.append(list);
+      itemRow.append(catalogue);
+    } else {
+      itemRow.append(
+        actionButton("Edit item", { action: "item-edit", creature: creature.id }, () => {
+          state.itemEdit = creature.id;
+          render();
+        }),
+      );
+    }
+    card.append(itemRow);
     if (restingRow) {
       card.append(tendControl(creature, restingRow.tend, now));
     }

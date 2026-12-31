@@ -2,7 +2,7 @@ import type { BattleSide } from "../../battle";
 import { createRng, type Rng } from "../../rng";
 import { STAT7_KEYS, type Stats7 } from "../../species-stats-rules";
 import { type AttackTypeId, BP, effectivenessBp, TYPE_IDS, type TypeId } from "../../type-chart";
-import { PHASE_IDS } from "../../world/clock";
+import { PHASE_IDS, type PhaseId } from "../../world/clock";
 import { BATTLE_CONTENT, type BattleContent } from "./content";
 import {
   type AmbientWeather,
@@ -13,6 +13,7 @@ import {
   terrainDamageBp,
   weatherDamageBp,
 } from "./field";
+import type { PassiveEffect } from "./passives";
 import {
   applyDamageModifiers,
   BATTLE_V2,
@@ -20,7 +21,6 @@ import {
   clampStage,
   HIT_FLAGS,
   initiativeWits,
-  LIGHTWEIGHT_QUICK_RANK,
   overexertHpPerPoint,
   PRIORITY_RANK,
   restAmount,
@@ -157,6 +157,15 @@ export type BattleEventV2 =
   | [turn: number, kind: "cover", actor: number, target: number, tech: number]
   | [turn: number, kind: "recoil", actor: number, damage: number, hpAfter: number]
   | [turn: number, kind: "reset"]
+  | [turn: number, kind: "trait" | "quirk" | "item", actor: number, id: string, hpAfter: number]
+  | [
+      turn: number,
+      kind: "passive-hit",
+      actor: number,
+      source: number,
+      damage: number,
+      hpAfter: number,
+    ]
   | [turn: number, kind: "ko", actor: number]
   | [turn: number, kind: "enter", actor: number, hpAfter: number, staAfter: number]
   | [turn: number, kind: "end", winner: BattleSide];
@@ -180,6 +189,7 @@ export interface BattleLogCombatantV2 {
   maxStamina: number;
   techniques: string[];
   trait?: string;
+  quirk?: string;
   item?: string;
 }
 
@@ -239,6 +249,8 @@ interface FighterState {
   trait?: string;
   quirk?: string;
   item?: string;
+  /** Once-per-battle passive triggers (Sturdy Frame, Second Skin, ...). */
+  triggered: Set<string>;
 }
 
 interface VeilState {
@@ -254,6 +266,7 @@ interface HazardState {
 interface SideState {
   veils: VeilState[];
   hazards: HazardState[];
+  defending: boolean;
 }
 
 interface WeatherState {
@@ -274,11 +287,14 @@ interface FieldState {
   terrain: TerrainState | null;
   ambient: AmbientWeather;
   homeTerrain: TerrainId;
+  phase: PhaseId;
 }
 
 interface BattleState {
   field: FieldState;
   sides: [SideState, SideState];
+  /** All fighters, attacker side then defender side, for auras and partner triggers. */
+  fighters: FighterState[];
 }
 
 type Action =
@@ -403,10 +419,26 @@ function parseCombatant(
     ko: false,
     tie: 0,
     hitThisTurn: false,
+    triggered: new Set(),
   };
-  if (typeof raw.trait === "string") fighter.trait = raw.trait;
-  if (typeof raw.quirk === "string") fighter.quirk = raw.quirk;
-  if (typeof raw.item === "string") fighter.item = raw.item;
+  if (raw.trait !== undefined && raw.trait !== null) {
+    if (typeof raw.trait !== "string" || !content.traits.has(raw.trait)) {
+      fail(`${where}.trait is unknown: ${String(raw.trait)}`);
+    }
+    fighter.trait = raw.trait;
+  }
+  if (raw.quirk !== undefined && raw.quirk !== null) {
+    if (typeof raw.quirk !== "string" || !content.quirks.has(raw.quirk)) {
+      fail(`${where}.quirk is unknown: ${String(raw.quirk)}`);
+    }
+    fighter.quirk = raw.quirk;
+  }
+  if (raw.item !== undefined && raw.item !== null) {
+    if (typeof raw.item !== "string" || !content.items.has(raw.item)) {
+      fail(`${where}.item is unknown: ${String(raw.item)}`);
+    }
+    fighter.item = raw.item;
+  }
   return fighter;
 }
 
@@ -493,6 +525,205 @@ function parseInput(
   return { fighters, slotCounts };
 }
 
+// --------------------------------------------------------------- passives
+
+type PassiveSource = "trait" | "quirk" | "item";
+
+interface SourcedEffect {
+  source: PassiveSource;
+  id: string;
+  effect: PassiveEffect;
+}
+
+function traitEffects(fighter: FighterState, content: BattleContent): PassiveEffect[] {
+  if (!fighter.trait) {
+    return [];
+  }
+  return [...(content.traits.get(fighter.trait)?.effects ?? [])];
+}
+
+function quirkEffects(fighter: FighterState, content: BattleContent): PassiveEffect[] {
+  if (!fighter.quirk) {
+    return [];
+  }
+  return [...(content.quirks.get(fighter.quirk)?.effects ?? [])];
+}
+
+/** Held item effects, disabled while the holder has a disableItem status (Tarnished). */
+function itemEffects(fighter: FighterState, content: BattleContent): PassiveEffect[] {
+  if (!fighter.item || hasStatusFlag(fighter, "disableItem", content)) {
+    return [];
+  }
+  return [...(content.items.get(fighter.item)?.effects ?? [])];
+}
+
+function sourcedPassives(fighter: FighterState, content: BattleContent): SourcedEffect[] {
+  const out: SourcedEffect[] = [];
+  if (fighter.trait) {
+    for (const effect of traitEffects(fighter, content)) {
+      out.push({ source: "trait", id: fighter.trait, effect });
+    }
+  }
+  if (fighter.quirk) {
+    for (const effect of quirkEffects(fighter, content)) {
+      out.push({ source: "quirk", id: fighter.quirk, effect });
+    }
+  }
+  if (fighter.item) {
+    for (const effect of itemEffects(fighter, content)) {
+      out.push({ source: "item", id: fighter.item, effect });
+    }
+  }
+  return out;
+}
+
+function passivesOfKind<K extends PassiveEffect["kind"]>(
+  fighter: FighterState,
+  content: BattleContent,
+  kind: K,
+): Extract<PassiveEffect, { kind: K }>[] {
+  const out: Extract<PassiveEffect, { kind: K }>[] = [];
+  for (const { effect } of sourcedPassives(fighter, content)) {
+    if (effect.kind === kind) {
+      out.push(effect as Extract<PassiveEffect, { kind: K }>);
+    }
+  }
+  return out;
+}
+
+function hasPassiveEffect(
+  fighter: FighterState,
+  content: BattleContent,
+  kind: PassiveEffect["kind"],
+): boolean {
+  return sourcedPassives(fighter, content).some(({ effect }) => effect.kind === kind);
+}
+
+function hasPassiveStatusImmunity(
+  fighter: FighterState,
+  statusId: StatusId,
+  content: BattleContent,
+): boolean {
+  return passivesOfKind(fighter, content, "status-immunity").some((effect) =>
+    effect.statuses.includes(statusId),
+  );
+}
+
+function logPassive(
+  source: PassiveSource,
+  fighter: FighterState,
+  id: string,
+  turn: number,
+  events: BattleEventV2[],
+): void {
+  events.push([turn, source, fighter.idx, id, fighter.hp]);
+}
+
+/** Hoarder's held-item boost: x1.5 (15,000 bp) on item numeric effects, otherwise 10,000. */
+function itemScaleBp(fighter: FighterState, content: BattleContent): number {
+  let bp = BP;
+  for (const effect of [...traitEffects(fighter, content), ...quirkEffects(fighter, content)]) {
+    if (effect.kind === "item-boost") {
+      bp = Math.floor((bp * (BP + effect.pct * 100)) / BP);
+    }
+  }
+  return bp;
+}
+
+/** Converts an item percent (15 = +15%) to basis points, applying Hoarder. */
+function itemPctBp(fighter: FighterState, pct: number, content: BattleContent): number {
+  return Math.floor((pct * 100 * itemScaleBp(fighter, content)) / BP);
+}
+
+/** Converts an item turn count, applying Hoarder. */
+function itemTurns(fighter: FighterState, turns: number, content: BattleContent): number {
+  return Math.floor((turns * itemScaleBp(fighter, content)) / BP);
+}
+
+/** A 1/divisor item heal fraction in basis points (1/8 = 1250), applying Hoarder. */
+function itemFractionBp(fighter: FighterState, divisor: number, content: BattleContent): number {
+  return Math.floor((Math.floor(BP / divisor) * itemScaleBp(fighter, content)) / BP);
+}
+
+interface AuraBoost {
+  name: string;
+  source: PassiveSource;
+  id: string;
+  effect: Extract<PassiveEffect, { kind: "aura" }>;
+  pctBp: number;
+}
+
+/**
+ * Active auras affecting one fighter (design 7.3): auras radiate from living
+ * active allies on its side, one per name with the strongest copy winning, at
+ * most two aura sources per side; a partner aura skips its own source. Auras
+ * end as soon as the source is KO'd or withdrawn (not active).
+ */
+function activeAurasFor(
+  fighter: FighterState,
+  state: BattleState,
+  content: BattleContent,
+): AuraBoost[] {
+  const side = fighter.side;
+  const sources = state.fighters
+    .filter(
+      (f) =>
+        f.side === side &&
+        f.active &&
+        !f.ko &&
+        sourcedPassives(f, content).some(({ effect }) => effect.kind === "aura"),
+    )
+    .sort((a, b) => a.idx - b.idx)
+    .slice(0, BATTLE_V2.maxAurasPerSide);
+  const byName = new Map<string, AuraBoost>();
+  for (const src of sources) {
+    for (const { source, id, effect } of sourcedPassives(src, content)) {
+      if (effect.kind !== "aura") {
+        continue;
+      }
+      if (effect.scope === "partner" && src.idx === fighter.idx) {
+        continue;
+      }
+      const pctBp = source === "item" ? itemPctBp(src, effect.pct, content) : effect.pct * 100;
+      const existing = byName.get(effect.name);
+      if (!existing || pctBp > existing.pctBp) {
+        byName.set(effect.name, { name: effect.name, source, id, effect, pctBp });
+      }
+    }
+  }
+  return [...byName.values()];
+}
+
+function auraTypeBp(
+  fighter: FighterState,
+  type: AttackTypeId,
+  state: BattleState,
+  content: BattleContent,
+): number {
+  let best = 0;
+  for (const aura of activeAurasFor(fighter, state, content)) {
+    if (aura.effect.type === type) {
+      best = Math.max(best, aura.pctBp);
+    }
+  }
+  return BP + best;
+}
+
+function auraStatBp(
+  fighter: FighterState,
+  stat: BattleStatKey,
+  state: BattleState,
+  content: BattleContent,
+): number {
+  let best = 0;
+  for (const aura of activeAurasFor(fighter, state, content)) {
+    if (aura.effect.stat === stat) {
+      best = Math.max(best, aura.pctBp);
+    }
+  }
+  return BP + best;
+}
+
 // --------------------------------------------------------------- statuses
 
 function statusDef(fighter: FighterState, content: BattleContent): StatusDefinition[] {
@@ -530,6 +761,12 @@ function statusBlockedReason(
   content: BattleContent,
 ): boolean {
   if (def.immuneTypes.some((type) => target.types.includes(type))) {
+    return true;
+  }
+  if (target.quirk && (def.immuneQuirks ?? []).includes(target.quirk)) {
+    return true;
+  }
+  if (hasPassiveStatusImmunity(target, def.id, content)) {
     return true;
   }
   if (def.kind === "negative") {
@@ -624,6 +861,8 @@ function statusTurnsFor(
   def: StatusDefinition,
   requestedTurns: number | undefined,
   state: BattleState,
+  target: FighterState,
+  content: BattleContent,
 ): number {
   if (def.untilUsed) {
     return 0;
@@ -632,6 +871,22 @@ function statusTurnsFor(
   const weatherId = state.field.weather?.id;
   if (weatherId !== undefined && (def.extendedByWeather ?? []).includes(weatherId)) {
     turns += 1;
+  }
+  for (const { effect } of sourcedPassives(target, content)) {
+    if (effect.kind !== "status-duration") {
+      continue;
+    }
+    if (effect.status !== undefined && effect.status !== def.id) {
+      continue;
+    }
+    if (effect.statusKind !== undefined && effect.statusKind !== def.kind) {
+      continue;
+    }
+    if (effect.set !== undefined) {
+      turns = effect.set;
+    } else if (effect.delta !== undefined) {
+      turns = Math.max(effect.min ?? 1, turns + effect.delta);
+    }
   }
   if (def.maxDuration !== undefined) {
     turns = Math.min(turns, def.maxDuration);
@@ -673,6 +928,25 @@ function applyStatus(
   if (!canApplyStatus(target, statusId, state, content)) {
     return false;
   }
+  if (def.kind === "negative") {
+    const sourced = sourcedPassives(target, content);
+    const ignore = sourced.find(({ effect }) => effect.kind === "ignore-first-negative");
+    if (ignore && !target.triggered.has("second-skin")) {
+      target.triggered.add("second-skin");
+      logPassive(ignore.source, target, ignore.id, turn, events);
+      return false;
+    }
+    const charm = sourced.find(
+      ({ source, effect }) =>
+        effect.kind === "cleanse-first-negative" &&
+        !target.triggered.has(`cleanse-first-negative:${source}`),
+    );
+    if (charm) {
+      target.triggered.add(`cleanse-first-negative:${charm.source}`);
+      logPassive(charm.source, target, charm.id, turn, events);
+      return false;
+    }
+  }
   for (const cured of def.cures ?? []) {
     if (hasStatus(target, cured)) {
       removeStatus(target, cured, turn, events);
@@ -689,7 +963,7 @@ function applyStatus(
       removeStatus(target, oldest.id, turn, events);
     }
   }
-  const resolvedTurns = statusTurnsFor(def, turns, state);
+  const resolvedTurns = statusTurnsFor(def, turns, state, target, content);
   target.statuses.push({
     id: statusId,
     turns: resolvedTurns,
@@ -748,6 +1022,7 @@ function applyStage(
   turn: number,
   content: BattleContent,
   events: BattleEventV2[],
+  source?: FighterState,
 ): number {
   if (delta === 0 || target.ko) {
     return 0;
@@ -763,6 +1038,30 @@ function applyStage(
   const after = clampStage(before + delta);
   if (after === before) {
     return 0;
+  }
+  if (delta < 0) {
+    const sourced = sourcedPassives(target, content);
+    const stubborn = sourced.find(({ effect }) => effect.kind === "ignore-first-stage-drop");
+    if (stubborn && !target.triggered.has("ignore-first-stage-drop")) {
+      target.triggered.add("ignore-first-stage-drop");
+      logPassive(stubborn.source, target, stubborn.id, turn, events);
+      return 0;
+    }
+    if (source && source.idx !== target.idx && source.side !== target.side) {
+      const mirror = sourced.find(
+        ({ source: kind, effect }) =>
+          effect.kind === "reflect-first-stage-drop" &&
+          !target.triggered.has(`reflect-first-stage-drop:${kind}`),
+      );
+      if (mirror) {
+        target.triggered.add(`reflect-first-stage-drop:${mirror.source}`);
+        logPassive(mirror.source, target, mirror.id, turn, events);
+        if (!source.ko) {
+          applyStage(source, stat, delta, turn, content, events);
+        }
+        return 0;
+      }
+    }
   }
   target.stages[stat] = after;
   events.push([turn, "stage", target.idx, stat, after - before, after, target.hp]);
@@ -816,13 +1115,28 @@ function effectiveStat(
       }
     }
   }
+  for (const { source, effect } of sourcedPassives(fighter, content)) {
+    if (effect.kind === "stat-mod" && effect.stat === stat) {
+      const bp = source === "item" ? itemPctBp(fighter, effect.pct, content) : effect.pct * 100;
+      value = Math.floor((value * (BP + bp)) / BP);
+    }
+  }
+  value = Math.floor((value * auraStatBp(fighter, stat, state, content)) / BP);
   if (stat === "guard" && state.field.weather?.id === "snow" && fighter.types.includes("frost")) {
     value = Math.floor((value * BATTLE_V2.snowFrostGuardBp) / BP);
   }
   return Math.max(0, value);
 }
 
-function techniqueCost(fighter: FighterState, tech: Technique, content: BattleContent): number {
+function techniqueCostWithoutThrifty(
+  fighter: FighterState,
+  tech: Technique,
+  content: BattleContent,
+): number {
+  const sourced = sourcedPassives(fighter, content);
+  if (sourced.some(({ effect }) => effect.kind === "cost-zero-max" && tech.stamina <= effect.max)) {
+    return 0;
+  }
   let cost = tech.stamina;
   const up = hasStatusFlag(fighter, "staminaCostUp", content);
   const down = hasStatusFlag(fighter, "staminaCostDown", content);
@@ -830,6 +1144,20 @@ function techniqueCost(fighter: FighterState, tech: Technique, content: BattleCo
     cost = Math.ceil((cost * 3) / 2);
   } else if (down && !up) {
     cost = Math.floor(cost / 2);
+  }
+  return cost;
+}
+
+function techniqueCost(fighter: FighterState, tech: Technique, content: BattleContent): number {
+  const cost = techniqueCostWithoutThrifty(fighter, tech, content);
+  if (
+    cost > 0 &&
+    sourcedPassives(fighter, content).some(
+      ({ effect }) => effect.kind === "first-technique-free",
+    ) &&
+    !fighter.triggered.has("first-technique-free")
+  ) {
+    return 0;
   }
   return cost;
 }
@@ -943,6 +1271,67 @@ function statusDamageTakenBp(
   return bp;
 }
 
+/** Trait and quirk damage multiplier (actor's offensive passives, then target's defensive ones). */
+function traitDamageBp(
+  actor: FighterState,
+  target: FighterState,
+  tech: Technique,
+  content: BattleContent,
+): number {
+  let bp = BP;
+  for (const { source, effect } of sourcedPassives(actor, content)) {
+    if (source === "item") {
+      continue;
+    }
+    if (effect.kind === "type-boost" && effect.type === tech.type) {
+      bp = Math.floor((bp * (BP + effect.pct * 100)) / BP);
+    } else if (
+      effect.kind === "damage-dealt" &&
+      effect.condition === "target-has-negative-status" &&
+      target.statuses.some((status) => isNegativeStatus(status.id, content))
+    ) {
+      bp = Math.floor((bp * (BP + effect.pct * 100)) / BP);
+    }
+  }
+  for (const { source, effect } of sourcedPassives(target, content)) {
+    if (source === "item" || effect.kind !== "damage-taken") {
+      continue;
+    }
+    const matches =
+      effect.class !== undefined ? effect.class === tech.class : effect.type === tech.type;
+    if (matches) {
+      bp = Math.floor((bp * (BP + effect.pct * 100)) / BP);
+    }
+  }
+  return bp;
+}
+
+/** Held-item damage multiplier (actor's type totems, then target's Iron Bark/Silk Veil). */
+function itemDamageBp(
+  actor: FighterState,
+  target: FighterState,
+  tech: Technique,
+  content: BattleContent,
+): number {
+  let bp = BP;
+  for (const effect of itemEffects(actor, content)) {
+    if (effect.kind === "type-boost" && effect.type === tech.type) {
+      bp = Math.floor((bp * (BP + itemPctBp(actor, effect.pct, content))) / BP);
+    }
+  }
+  for (const effect of itemEffects(target, content)) {
+    if (effect.kind !== "damage-taken") {
+      continue;
+    }
+    const matches =
+      effect.class !== undefined ? effect.class === tech.class : effect.type === tech.type;
+    if (matches) {
+      bp = Math.floor((bp * (BP + itemPctBp(target, effect.pct, content))) / BP);
+    }
+  }
+  return bp;
+}
+
 interface DamageOptions {
   crit: boolean;
   rollBp: number;
@@ -996,9 +1385,12 @@ function computeDamage(
     : BP;
   const terrain = state.field.terrain;
   const terrainBp = terrain ? terrainDamageBp(terrain.id, tech.type, terrain.homeground) : BP;
+  const auraBp = auraTypeBp(actor, tech.type, state, content);
   const veilBp =
     physical && hasVeil(state.sides[target.side], "facet-wall") ? BATTLE_V2.facetWallBp : BP;
   const statusBp = statusDamageTakenBp(target, tech, content);
+  const traitBp = traitDamageBp(actor, target, tech, content);
+  const itemBp = itemDamageBp(actor, target, tech, content);
   const timedBuffBp = buffProductBp(actor, { type: tech.type });
   const damage = applyDamageModifiers(base, [
     stab ? BATTLE_V2.stabBp : BP,
@@ -1007,10 +1399,11 @@ function computeDamage(
     options.crit ? BATTLE_V2.critDamageBp : BP,
     weatherBp,
     terrainBp,
+    auraBp,
     statusBp,
     veilBp,
-    BP, // traits and quirks (B2b)
-    BP, // items (B2b)
+    traitBp,
+    itemBp,
     timedBuffBp,
     options.rollBp,
   ]);
@@ -1037,8 +1430,15 @@ function accuracyBpFor(actor: FighterState, tech: Technique, state: BattleState)
   return Math.min(BP, Math.max(0, bp));
 }
 
-function critChanceBpFor(tech: Technique): number {
-  return hasEffectKind(tech, "high-crit") ? BATTLE_V2.highCritBp : BATTLE_V2.critBp;
+function critChanceBpFor(actor: FighterState, tech: Technique, content: BattleContent): number {
+  if (hasEffectKind(tech, "high-crit")) {
+    return BATTLE_V2.highCritBp;
+  }
+  let bp: number = BATTLE_V2.critBp;
+  for (const effect of passivesOfKind(actor, content, "crit-chance")) {
+    bp = Math.max(bp, Math.floor(BP / effect.oneIn));
+  }
+  return bp;
 }
 
 // ------------------------------------------------------- targets/effects
@@ -1152,11 +1552,19 @@ function healFighter(
   events: BattleEventV2[],
   eventKind: "heal" | "tick",
   statusId?: StatusId,
+  healer?: FighterState,
 ): number {
   if (target.ko || amount <= 0) {
     return 0;
   }
   let value = amount;
+  if (healer) {
+    for (const { effect } of sourcedPassives(healer, content)) {
+      if (effect.kind === "healing-done") {
+        value = Math.floor((value * (100 + effect.pct)) / 100);
+      }
+    }
+  }
   if (hasStatusFlag(target, "healingHalved", content)) {
     value = Math.max(1, Math.floor(value / 2));
   }
@@ -1173,11 +1581,348 @@ function healFighter(
   return healed;
 }
 
+/**
+ * Applies raw damage after survival passives (Sturdy Frame, Last Leaf): from
+ * full HP a knock-out hit leaves the target at 1 HP once per battle. Returns
+ * the HP actually lost so callers log real damage; KO marking stays with the
+ * caller so each damage event keeps its own log shape.
+ */
+function applyDamageTo(
+  target: FighterState,
+  amount: number,
+  turn: number,
+  content: BattleContent,
+  events: BattleEventV2[],
+): { damage: number; hpAfter: number } {
+  if (target.ko) {
+    return { damage: 0, hpAfter: target.hp };
+  }
+  let damage = Math.max(0, Math.floor(amount));
+  if (damage <= 0) {
+    return { damage: 0, hpAfter: target.hp };
+  }
+  const before = target.hp;
+  if (damage >= before && before === target.maxHp) {
+    for (const { source, id, effect } of sourcedPassives(target, content)) {
+      if (effect.kind !== "survive-ko" || !effect.fromFullHp) {
+        continue;
+      }
+      const key = `survive-ko:${source}:${id}`;
+      if (target.triggered.has(key)) {
+        continue;
+      }
+      target.triggered.add(key);
+      damage = before - 1;
+      target.hp = 1;
+      logPassive(source, target, id, turn, events);
+      return { damage, hpAfter: 1 };
+    }
+  }
+  target.hp = Math.max(0, before - damage);
+  return { damage, hpAfter: target.hp };
+}
+
+/** Berry Pouch: once per battle, when strictly below its threshold, heal a share of max HP. */
+function triggerAfterDamage(
+  target: FighterState,
+  turn: number,
+  content: BattleContent,
+  events: BattleEventV2[],
+): void {
+  if (target.ko) {
+    return;
+  }
+  for (const { source, id, effect } of sourcedPassives(target, content)) {
+    if (effect.kind !== "berry-pouch") {
+      continue;
+    }
+    const key = `berry-pouch:${source}:${id}`;
+    if (target.triggered.has(key)) {
+      continue;
+    }
+    if (target.hp * 100 >= target.maxHp * effect.thresholdPct) {
+      continue;
+    }
+    target.triggered.add(key);
+    const healBp =
+      source === "item" ? itemPctBp(target, effect.healPct, content) : effect.healPct * 100;
+    const amount = Math.max(1, Math.floor((target.maxHp * healBp) / BP));
+    logPassive(source, target, id, turn, events);
+    healFighter(target, amount, turn, content, events, "heal");
+  }
+}
+
+/** Hot Blooded: +1 stage when hit by a technique of the listed type. */
+function triggerHitByTypeStage(
+  target: FighterState,
+  tech: Technique,
+  turn: number,
+  content: BattleContent,
+  events: BattleEventV2[],
+): void {
+  if (target.ko) {
+    return;
+  }
+  for (const { source, id, effect } of sourcedPassives(target, content)) {
+    if (effect.kind !== "hit-by-type-stage" || effect.type !== tech.type) {
+      continue;
+    }
+    const applied = applyStage(target, effect.stat, effect.delta, turn, content, events);
+    if (applied !== 0) {
+      logPassive(source, target, id, turn, events);
+    }
+  }
+}
+
+/** Adaptive: once per battle, before the first new-type hit, take that type as secondary. */
+function triggerAdaptive(
+  target: FighterState,
+  tech: Technique,
+  turn: number,
+  content: BattleContent,
+  events: BattleEventV2[],
+): void {
+  if (target.ko || !TYPE_SET.has(tech.type) || target.types.includes(tech.type as TypeId)) {
+    return;
+  }
+  const adaptive = sourcedPassives(target, content).find(
+    ({ effect }) => effect.kind === "adaptive-type",
+  );
+  if (!adaptive || target.triggered.has("adaptive")) {
+    return;
+  }
+  const incoming = tech.type as TypeId;
+  if (target.types.length === 1) {
+    target.types.push(incoming);
+  } else {
+    target.types[1] = incoming;
+  }
+  target.triggered.add("adaptive");
+  logPassive(adaptive.source, target, adaptive.id, turn, events);
+}
+
+/** Benefactor: living active partner heals the hit partner for 6% of max HP. */
+function triggerPartnerHitHeal(
+  target: FighterState,
+  fighters: readonly FighterState[],
+  turn: number,
+  content: BattleContent,
+  events: BattleEventV2[],
+): void {
+  if (target.ko) {
+    return;
+  }
+  for (const ally of fighters) {
+    if (ally.side !== target.side || ally.idx === target.idx || ally.ko || !ally.active) {
+      continue;
+    }
+    for (const { source, id, effect } of sourcedPassives(ally, content)) {
+      if (effect.kind !== "partner-hit-heal") {
+        continue;
+      }
+      const amount = Math.max(1, Math.floor((target.maxHp * effect.pct) / 100));
+      const healed = healFighter(target, amount, turn, content, events, "heal", undefined, ally);
+      if (healed > 0) {
+        logPassive(source, ally, id, turn, events);
+      }
+    }
+  }
+}
+
+/** Spiked Hide and Static Coat: once per physical action against the holder. */
+function applyThorns(
+  target: FighterState,
+  actor: FighterState,
+  state: BattleState,
+  content: BattleContent,
+  rng: Rng,
+  turn: number,
+  events: BattleEventV2[],
+  knockedOut: string[],
+): void {
+  for (const { source, id, effect } of sourcedPassives(target, content)) {
+    if (actor.ko) {
+      break;
+    }
+    if (effect.kind === "thorns" && effect.trigger === "physical") {
+      const amount = Math.max(1, Math.floor(actor.maxHp / effect.divisor));
+      const result = applyDamageTo(actor, amount, turn, content, events);
+      logPassive(source, target, id, turn, events);
+      events.push([turn, "passive-hit", actor.idx, target.idx, result.damage, result.hpAfter]);
+      if (result.hpAfter === 0) {
+        markKnockedOut(actor, turn, knockedOut, events, content, state);
+      } else {
+        triggerAfterDamage(actor, turn, content, events);
+      }
+    } else if (effect.kind === "thorns-status" && effect.trigger === "physical") {
+      if (effect.chance < 100 && rng.nextInt(0, 100) >= effect.chance) {
+        continue;
+      }
+      logPassive(source, target, id, turn, events);
+      applyStatus(actor, effect.status, undefined, turn, state, content, events);
+    }
+  }
+}
+
+/** Start-of-battle passives for one creature (active at turn 0, or entering from reserve). */
+function applyStartPassives(
+  fighter: FighterState,
+  state: BattleState,
+  content: BattleContent,
+  turn: number,
+  events: BattleEventV2[],
+): void {
+  if (fighter.ko) {
+    return;
+  }
+  const defending = state.sides[fighter.side].defending;
+  const matchesWhen = (when: "defending" | "attacking"): boolean =>
+    (when === "defending") === defending;
+  const sourced = sourcedPassives(fighter, content);
+
+  const groups = new Map<string, SourcedEffect[]>();
+  for (const entry of sourced) {
+    const effect = entry.effect;
+    if (effect.kind !== "start-stages" || !matchesWhen(effect.when)) {
+      continue;
+    }
+    if (effect.group) {
+      const list = groups.get(effect.group) ?? [];
+      list.push(entry);
+      groups.set(effect.group, list);
+      continue;
+    }
+    let applied = false;
+    for (const stage of effect.stages) {
+      if (applyStage(fighter, stage.stat, stage.delta, turn, content, events) !== 0) {
+        applied = true;
+      }
+    }
+    if (applied) {
+      logPassive(entry.source, fighter, entry.id, turn, events);
+    }
+  }
+  for (const [group, list] of groups) {
+    const key = `start-group:${group}`;
+    if (fighter.triggered.has(key)) {
+      continue;
+    }
+    let best = list[0] as SourcedEffect;
+    let bestScore = -1;
+    for (const entry of list) {
+      const effect = entry.effect as Extract<PassiveEffect, { kind: "start-stages" }>;
+      const score = effect.stages.reduce((sum, stage) => sum + Math.abs(stage.delta), 0);
+      if (score > bestScore) {
+        best = entry;
+        bestScore = score;
+      }
+    }
+    const bestEffect = best.effect as Extract<PassiveEffect, { kind: "start-stages" }>;
+    let applied = false;
+    for (const stage of bestEffect.stages) {
+      if (applyStage(fighter, stage.stat, stage.delta, turn, content, events) !== 0) {
+        applied = true;
+      }
+    }
+    fighter.triggered.add(key);
+    if (applied) {
+      logPassive(best.source, fighter, best.id, turn, events);
+    }
+  }
+
+  for (const { source, id, effect } of sourced) {
+    if (effect.kind !== "start-stage-higher" || !matchesWhen(effect.when)) {
+      continue;
+    }
+    const key = `start-higher:${source}:${id}`;
+    if (fighter.triggered.has(key)) {
+      continue;
+    }
+    let bestStat = effect.stats[0] as BattleStatKey;
+    let bestValue = -1;
+    for (const stat of effect.stats) {
+      const value = fighter.stats[stat];
+      if (value > bestValue) {
+        bestStat = stat;
+        bestValue = value;
+      }
+    }
+    const applied = applyStage(fighter, bestStat, effect.delta, turn, content, events);
+    fighter.triggered.add(key);
+    if (applied !== 0) {
+      logPassive(source, fighter, id, turn, events);
+    }
+  }
+
+  for (const { source, id, effect } of sourced) {
+    if (effect.kind !== "phase-stage" || state.field.phase !== effect.phase) {
+      continue;
+    }
+    const key = `phase-stage:${effect.phase}:${effect.stat}`;
+    if (fighter.triggered.has(key)) {
+      continue;
+    }
+    const applied = applyStage(fighter, effect.stat, effect.delta, turn, content, events);
+    fighter.triggered.add(key);
+    if (applied !== 0) {
+      logPassive(source, fighter, id, turn, events);
+    }
+  }
+
+  applyWeatherStagePassives(fighter, state, content, turn, events);
+
+  for (const { source, id, effect } of sourced) {
+    if (effect.kind !== "start-status") {
+      continue;
+    }
+    const key = `start-status:${effect.status}:${source}:${id}`;
+    if (fighter.triggered.has(key)) {
+      continue;
+    }
+    fighter.triggered.add(key);
+    if (applyStatus(fighter, effect.status, effect.turns, turn, state, content, events)) {
+      logPassive(source, fighter, id, turn, events);
+    }
+  }
+}
+
+function applyWeatherStagePassives(
+  fighter: FighterState,
+  state: BattleState,
+  content: BattleContent,
+  turn: number,
+  events: BattleEventV2[],
+): void {
+  if (fighter.ko) {
+    return;
+  }
+  const weather = state.field.weather?.id;
+  if (!weather) {
+    return;
+  }
+  for (const { source, id, effect } of sourcedPassives(fighter, content)) {
+    if (effect.kind !== "weather-stage" || effect.weather !== weather) {
+      continue;
+    }
+    const key = `weather-stage:${effect.weather}:${effect.stat}`;
+    if (fighter.triggered.has(key)) {
+      continue;
+    }
+    const applied = applyStage(fighter, effect.stat, effect.delta, turn, content, events);
+    fighter.triggered.add(key);
+    if (applied !== 0) {
+      logPassive(source, fighter, id, turn, events);
+    }
+  }
+}
+
 function markKnockedOut(
   target: FighterState,
   turn: number,
   knockedOut: string[],
   events: BattleEventV2[],
+  content: BattleContent,
+  state: BattleState,
 ): void {
   if (target.ko) {
     return;
@@ -1188,6 +1933,45 @@ function markKnockedOut(
   target.cover = false;
   knockedOut.push(target.id);
   events.push([turn, "ko", target.idx]);
+  for (const ally of state.fighters) {
+    if (ally.side !== target.side || ally.idx === target.idx || ally.ko || !ally.active) {
+      continue;
+    }
+    for (const { source, id, effect } of sourcedPassives(ally, content)) {
+      if (effect.kind !== "partner-ko-stages") {
+        continue;
+      }
+      const key = `partner-ko:${target.idx}:${source}:${id}`;
+      if (ally.triggered.has(key)) {
+        continue;
+      }
+      ally.triggered.add(key);
+      let applied = false;
+      for (const stage of effect.stages) {
+        if (applyStage(ally, stage.stat, stage.delta, turn, content, events) !== 0) {
+          applied = true;
+        }
+      }
+      if (applied) {
+        logPassive(source, ally, id, turn, events);
+      }
+    }
+  }
+  for (const foe of state.fighters) {
+    if (foe.side === target.side || foe.ko || !foe.active) {
+      continue;
+    }
+    for (const { source, id, effect } of sourcedPassives(foe, content)) {
+      if (effect.kind !== "foe-ko-heal") {
+        continue;
+      }
+      const amount = Math.max(1, Math.floor(foe.maxHp / effect.divisor));
+      const healed = healFighter(foe, amount, turn, content, events, "heal", undefined, foe);
+      if (healed > 0) {
+        logPassive(source, foe, id, turn, events);
+      }
+    }
+  }
 }
 
 function wakeFromSleep(
@@ -1686,6 +2470,11 @@ function setWeather(
     for (const fighter of fighters) {
       cureStatusesByWeather(fighter, weatherId, turn, content, events);
     }
+    for (const fighter of fighters) {
+      if (fighter.active && !fighter.ko) {
+        applyWeatherStagePassives(fighter, state, content, turn, events);
+      }
+    }
   }
 }
 
@@ -1902,26 +2691,31 @@ function applyEffects(
       case "stage": {
         const targets = effectTargets(effect.target, actor, techniqueTargets, fighters);
         for (const target of targets) {
-          applyStage(target, effect.stat, effect.delta, turn, content, events);
+          applyStage(target, effect.stat, effect.delta, turn, content, events, actor);
         }
         break;
       }
       case "terrain":
         setTerrain(effect.set, effect.turns, false, turn, state, events);
         break;
-      case "weather":
-        setWeather(
-          effect.set,
-          effect.turns,
-          false,
-          undefined,
-          turn,
-          state,
-          fighters,
-          content,
-          events,
-        );
+      case "weather": {
+        let turns = effect.turns;
+        let stoneHolder: string | null = null;
+        for (const itemEffect of itemEffects(actor, content)) {
+          if (itemEffect.kind === "weather-turns" && itemEffect.weather === effect.set) {
+            const boosted = itemTurns(actor, itemEffect.turns, content);
+            if (boosted > turns) {
+              turns = boosted;
+              stoneHolder = actor.item ?? null;
+            }
+          }
+        }
+        setWeather(effect.set, turns, false, undefined, turn, state, fighters, content, events);
+        if (stoneHolder) {
+          logPassive("item", actor, stoneHolder, turn, events);
+        }
         break;
+      }
       case "buff": {
         const targets = effectTargets(effect.target, actor, techniqueTargets, fighters);
         for (const target of targets) {
@@ -1946,7 +2740,7 @@ function applyEffects(
         const targets = effectTargets(effect.target, actor, techniqueTargets, fighters);
         for (const target of targets) {
           const amount = Math.max(1, Math.floor((target.maxHp * effect.pct) / 100));
-          healFighter(target, amount, turn, content, events, "heal");
+          healFighter(target, amount, turn, content, events, "heal", undefined, actor);
         }
         break;
       }
@@ -1975,8 +2769,10 @@ function applyEffects(
             }
           }
           if (bestStat !== null && bestStage > 0) {
-            applyStage(target, bestStat, -1, turn, content, events);
-            applyStage(actor, bestStat, 1, turn, content, events);
+            const dropped = applyStage(target, bestStat, -1, turn, content, events, actor);
+            if (dropped < 0) {
+              applyStage(actor, bestStat, 1, turn, content, events);
+            }
           }
         }
         break;
@@ -2013,17 +2809,19 @@ function applyEffects(
       case "drain": {
         if (totalDamage > 0) {
           const amount = Math.max(1, Math.floor((totalDamage * effect.pct) / 100));
-          healFighter(actor, amount, turn, content, events, "heal");
+          healFighter(actor, amount, turn, content, events, "heal", undefined, actor);
         }
         break;
       }
       case "recoil": {
         if (totalDamage > 0 && !actor.ko) {
           const amount = Math.max(1, Math.floor(totalDamage / effect.divisor));
-          actor.hp = Math.max(0, actor.hp - amount);
-          events.push([turn, "recoil", actor.idx, amount, actor.hp]);
-          if (actor.hp === 0) {
-            markKnockedOut(actor, turn, knockedOut, events);
+          const result = applyDamageTo(actor, amount, turn, content, events);
+          events.push([turn, "recoil", actor.idx, result.damage, result.hpAfter]);
+          if (result.hpAfter === 0) {
+            markKnockedOut(actor, turn, knockedOut, events, content, state);
+          } else {
+            triggerAfterDamage(actor, turn, content, events);
           }
         }
         break;
@@ -2050,6 +2848,9 @@ function resolveTechnique(
 ): void {
   const actor = fighters[action.actor] as FighterState;
   const tech = actor.techs[action.techIdx] as Technique;
+  const thrifty = sourcedPassives(actor, content).find(
+    ({ effect }) => effect.kind === "first-technique-free",
+  );
   const cost = techniqueCost(actor, tech, content);
   const affordable = actor.stamina >= cost;
   let overexert = false;
@@ -2075,6 +2876,14 @@ function resolveTechnique(
     return;
   }
   events.push([turn, "tech", actor.idx, action.techIdx, targets[0]?.idx ?? -1]);
+  if (
+    thrifty &&
+    !actor.triggered.has("first-technique-free") &&
+    techniqueCostWithoutThrifty(actor, tech, content) > 0
+  ) {
+    actor.triggered.add("first-technique-free");
+    logPassive(thrifty.source, actor, thrifty.id, turn, events);
+  }
   if (overexert) {
     actor.stamina = 0;
     actor.hp -= hpCost;
@@ -2118,7 +2927,7 @@ function resolveTechnique(
     return;
   }
   const critRoll = rng.nextInt(0, BP);
-  const crit = forcedCrit || critRoll < critChanceBpFor(tech);
+  const crit = forcedCrit || critRoll < critChanceBpFor(actor, tech, content);
   const rollBp =
     BATTLE_V2.rollMinBp + rng.nextInt(0, BATTLE_V2.rollMaxBp - BATTLE_V2.rollMinBp + 1);
   const chances = rollEffectChances(tech.effects, tech, state, rng);
@@ -2147,6 +2956,7 @@ function resolveTechnique(
       events.push([turn, "block", actor.idx, target.idx, action.techIdx, "evading"]);
       continue;
     }
+    triggerAdaptive(target, tech, turn, content, events);
     let targetDamage = 0;
     for (let hitIndex = 0; hitIndex < multiHit; hitIndex++) {
       const { damage, flags, typeBp } = computeDamage(
@@ -2158,10 +2968,19 @@ function resolveTechnique(
         content,
         turnHits,
       );
-      target.hp = Math.max(0, target.hp - damage);
-      targetDamage += damage;
-      totalDamage += damage;
-      events.push([turn, "hit", actor.idx, target.idx, action.techIdx, damage, target.hp, flags]);
+      const applied = applyDamageTo(target, damage, turn, content, events);
+      targetDamage += applied.damage;
+      totalDamage += applied.damage;
+      events.push([
+        turn,
+        "hit",
+        actor.idx,
+        target.idx,
+        action.techIdx,
+        applied.damage,
+        applied.hpAfter,
+        flags,
+      ]);
       if (typeBp >= BATTLE_V2.chemistryMinBp) {
         const before = actor.stamina;
         actor.stamina = Math.min(actor.maxStamina, actor.stamina + BATTLE_V2.chemistryRefund);
@@ -2173,8 +2992,8 @@ function resolveTechnique(
       const hitters = turnHits.get(target.idx) ?? new Set<number>();
       hitters.add(actor.idx);
       turnHits.set(target.idx, hitters);
-      if (target.hp === 0) {
-        markKnockedOut(target, turn, knockedOut, events);
+      if (applied.hpAfter === 0) {
+        markKnockedOut(target, turn, knockedOut, events, content, state);
         break;
       }
       wakeFromSleep(target, turn, state, content, events);
@@ -2197,6 +3016,15 @@ function resolveTechnique(
         knockedOut,
         targetDamage,
       );
+      triggerHitByTypeStage(target, tech, turn, content, events);
+      triggerPartnerHitHeal(target, fighters, turn, content, events);
+      triggerAfterDamage(target, turn, content, events);
+    }
+    if (tech.class === "physical" && targetDamage > 0 && !actor.ko) {
+      applyThorns(target, actor, state, content, rng, turn, events, knockedOut);
+      if (actor.ko) {
+        break;
+      }
     }
   }
   const actionEffects = tech.effects.filter(
@@ -2217,6 +3045,17 @@ function resolveTechnique(
       knockedOut,
       totalDamage,
     );
+  }
+  if (totalDamage > 0 && !actor.ko && actor.item) {
+    for (const effect of itemEffects(actor, content)) {
+      if (effect.kind !== "heal-from-damage") {
+        continue;
+      }
+      const fractionBp = itemFractionBp(actor, effect.divisor, content);
+      const amount = Math.max(1, Math.floor((totalDamage * fractionBp) / BP));
+      logPassive("item", actor, actor.item, turn, events);
+      healFighter(actor, amount, turn, content, events, "heal", undefined, actor);
+    }
   }
   if (forcedCrit) {
     removeStatus(actor, "focused", turn, events);
@@ -2249,14 +3088,20 @@ function endOfTurn(
       }
       if (turn > instance.appliedTurn) {
         if (def.tick) {
-          const amount = Math.max(1, Math.floor(fighter.maxHp / def.tick.divisor));
+          let amount = Math.max(1, Math.floor(fighter.maxHp / def.tick.divisor));
           if (def.tick.kind === "damage") {
-            fighter.hp = Math.max(0, fighter.hp - amount);
-            events.push([turn, "tick", fighter.idx, instance.id, -amount, fighter.hp]);
-            if (fighter.hp === 0) {
-              markKnockedOut(fighter, turn, knockedOut, events);
+            for (const { effect } of sourcedPassives(fighter, content)) {
+              if (effect.kind === "status-tick-mod" && effect.status === instance.id) {
+                amount = Math.max(1, Math.floor((amount * (100 + effect.pct)) / 100));
+              }
+            }
+            const result = applyDamageTo(fighter, amount, turn, content, events);
+            events.push([turn, "tick", fighter.idx, instance.id, -result.damage, result.hpAfter]);
+            if (result.hpAfter === 0) {
+              markKnockedOut(fighter, turn, knockedOut, events, content, state);
               break;
             }
+            triggerAfterDamage(fighter, turn, content, events);
           } else {
             healFighter(fighter, amount, turn, content, events, "tick", instance.id);
           }
@@ -2363,15 +3208,17 @@ function enterField(
 ): void {
   fighter.active = true;
   events.push([turn, "enter", fighter.idx, fighter.hp, fighter.stamina]);
+  applyStartPassives(fighter, state, content, turn, events);
   const hazards = state.sides[fighter.side].hazards;
   if (hazards.some((hazard) => hazard.name === "shardfield") && !fighter.ko) {
     const damage = Math.max(1, Math.floor(fighter.maxHp / 8));
-    fighter.hp = Math.max(0, fighter.hp - damage);
-    events.push([turn, "hazard-hit", fighter.idx, "shardfield", damage, fighter.hp]);
-    if (fighter.hp === 0) {
-      markKnockedOut(fighter, turn, knockedOut, events);
+    const result = applyDamageTo(fighter, damage, turn, content, events);
+    events.push([turn, "hazard-hit", fighter.idx, "shardfield", result.damage, result.hpAfter]);
+    if (result.hpAfter === 0) {
+      markKnockedOut(fighter, turn, knockedOut, events, content, state);
       return;
     }
+    triggerAfterDamage(fighter, turn, content, events);
   }
   applyMirefieldEntry(fighter, turn, state, content, events);
 }
@@ -2401,11 +3248,13 @@ export function simulateBattleV2(
       terrain: { id: homeTerrain, turns: 0, homeground: true },
       ambient,
       homeTerrain,
+      phase: input.field.phase,
     },
     sides: [
-      { veils: [], hazards: [] },
-      { veils: [], hazards: [] },
+      { veils: [], hazards: [], defending: input.sides[0].defending === true },
+      { veils: [], hazards: [], defending: input.sides[1].defending === true },
     ],
+    fighters,
   };
   const finish = (winner: BattleSide, turns: number): BattleResultV2 => {
     events.push([turns, "end", winner]);
@@ -2422,6 +3271,22 @@ export function simulateBattleV2(
     events.push([0, "weather", state.field.weather.id, 0]);
   }
   events.push([0, "terrain", homeTerrain, 0]);
+  for (const fighter of fighters) {
+    for (const { source, id, effect } of sourcedPassives(fighter, content)) {
+      if (effect.kind !== "max-stamina") {
+        continue;
+      }
+      const bp = source === "item" ? itemPctBp(fighter, effect.pct, content) : effect.pct * 100;
+      fighter.maxStamina = Math.max(1, Math.floor((fighter.maxStamina * (BP + bp)) / BP));
+      fighter.stamina = fighter.maxStamina;
+      logPassive(source, fighter, id, 0, events);
+    }
+  }
+  for (const fighter of fighters) {
+    if (fighter.active && !fighter.ko) {
+      applyStartPassives(fighter, state, content, 0, events);
+    }
+  }
   for (const fighter of fighters) {
     if (fighter.active && !fighter.ko) {
       applyMirefieldEntry(fighter, 0, state, content, events);
@@ -2451,8 +3316,10 @@ export function simulateBattleV2(
       const actor = fighters[action.actor] as FighterState;
       const priority = action.priority;
       let rank = priorityRankOf(priority);
-      if (priority === "quick" && actor.trait === "lightweight") {
-        rank = LIGHTWEIGHT_QUICK_RANK;
+      for (const { effect } of sourcedPassives(actor, content)) {
+        if (effect.kind === "priority-override" && effect.from === priority) {
+          rank = effect.rank;
+        }
       }
       const shocked = hasStatus(actor, "shocked");
       return {
@@ -2514,11 +3381,34 @@ export function simulateBattleV2(
 }
 
 /** Replay log metadata + events for a simulated v2 battle (mirrors v1 `toBattleLog`). */
-export function toBattleLogV2(input: BattleInputV2, result: BattleResultV2): BattleLogV2 {
+export function toBattleLogV2(
+  input: BattleInputV2,
+  result: BattleResultV2,
+  content: BattleContent = BATTLE_CONTENT,
+): BattleLogV2 {
   const combatants: BattleLogCombatantV2[] = [];
   for (const side of [0, 1] as const) {
     const sideKey: BattleSide = side === 0 ? "attacker" : "defender";
     for (const creature of input.sides[side].creatures) {
+      let maxStamina = Math.max(1, creature.stats.stamina);
+      if (creature.item) {
+        let scale = BP;
+        const passiveEffects = [
+          ...(creature.trait ? (content.traits.get(creature.trait)?.effects ?? []) : []),
+          ...(creature.quirk ? (content.quirks.get(creature.quirk)?.effects ?? []) : []),
+        ];
+        for (const effect of passiveEffects) {
+          if (effect.kind === "item-boost") {
+            scale = Math.floor((scale * (BP + effect.pct * 100)) / BP);
+          }
+        }
+        for (const effect of content.items.get(creature.item)?.effects ?? []) {
+          if (effect.kind === "max-stamina") {
+            const pctBp = Math.floor((effect.pct * 100 * scale) / BP);
+            maxStamina = Math.max(1, Math.floor((maxStamina * (BP + pctBp)) / BP));
+          }
+        }
+      }
       const combatant: BattleLogCombatantV2 = {
         id: creature.id,
         side: sideKey,
@@ -2526,11 +3416,14 @@ export function toBattleLogV2(input: BattleInputV2, result: BattleResultV2): Bat
         level: creature.level,
         types: [...creature.types],
         maxHp: Math.max(1, creature.stats.vigor),
-        maxStamina: Math.max(1, creature.stats.stamina),
+        maxStamina,
         techniques: [...creature.techniques],
       };
       if (creature.trait !== undefined) {
         combatant.trait = creature.trait;
+      }
+      if (creature.quirk !== undefined) {
+        combatant.quirk = creature.quirk;
       }
       if (creature.item !== undefined) {
         combatant.item = creature.item;

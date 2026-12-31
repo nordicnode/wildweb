@@ -1,0 +1,391 @@
+{
+  "version": 1,
+  "$comment": "Held items (creature-depth 8 / 12.1, D4/B2b, ADR-0116). 31 items: 12 type totems, battle items and progression items. Effects are descriptors; progression effects (XP/TP/bond/evolution) are carried in data now and wired by later tasks.",
+  "items": [
+    {
+      "id": "mire-totem",
+      "name": "Mire Totem",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "mire",
+          "pct": 15
+        }
+      ],
+      "description": "Mire techniques deal 15% more damage."
+    },
+    {
+      "id": "storm-totem",
+      "name": "Storm Totem",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "storm",
+          "pct": 15
+        }
+      ],
+      "description": "Storm techniques deal 15% more damage."
+    },
+    {
+      "id": "gilt-totem",
+      "name": "Gilt Totem",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "gilt",
+          "pct": 15
+        }
+      ],
+      "description": "Gilt techniques deal 15% more damage."
+    },
+    {
+      "id": "ember-totem",
+      "name": "Ember Totem",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "ember",
+          "pct": 15
+        }
+      ],
+      "description": "Ember techniques deal 15% more damage."
+    },
+    {
+      "id": "crystal-totem",
+      "name": "Crystal Totem",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "crystal",
+          "pct": 15
+        }
+      ],
+      "description": "Crystal techniques deal 15% more damage."
+    },
+    {
+      "id": "circuit-totem",
+      "name": "Circuit Totem",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "circuit",
+          "pct": 15
+        }
+      ],
+      "description": "Circuit techniques deal 15% more damage."
+    },
+    {
+      "id": "tide-totem",
+      "name": "Tide Totem",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "tide",
+          "pct": 15
+        }
+      ],
+      "description": "Tide techniques deal 15% more damage."
+    },
+    {
+      "id": "mind-totem",
+      "name": "Mind Totem",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "mind",
+          "pct": 15
+        }
+      ],
+      "description": "Mind techniques deal 15% more damage."
+    },
+    {
+      "id": "verdant-totem",
+      "name": "Verdant Totem",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "verdant",
+          "pct": 15
+        }
+      ],
+      "description": "Verdant techniques deal 15% more damage."
+    },
+    {
+      "id": "feral-totem",
+      "name": "Feral Totem",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "feral",
+          "pct": 15
+        }
+      ],
+      "description": "Feral techniques deal 15% more damage."
+    },
+    {
+      "id": "gale-totem",
+      "name": "Gale Totem",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "gale",
+          "pct": 15
+        }
+      ],
+      "description": "Gale techniques deal 15% more damage."
+    },
+    {
+      "id": "frost-totem",
+      "name": "Frost Totem",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "frost",
+          "pct": 15
+        }
+      ],
+      "description": "Frost techniques deal 15% more damage."
+    },
+    {
+      "id": "stamina-gourd",
+      "name": "Stamina Gourd",
+      "effects": [
+        {
+          "kind": "max-stamina",
+          "pct": 20
+        }
+      ],
+      "description": "Max stamina +20%."
+    },
+    {
+      "id": "swift-feather",
+      "name": "Swift Feather",
+      "effects": [
+        {
+          "kind": "stat-mod",
+          "stat": "wits",
+          "pct": 10
+        }
+      ],
+      "description": "Wits +10%."
+    },
+    {
+      "id": "iron-bark",
+      "name": "Iron Bark",
+      "effects": [
+        {
+          "kind": "damage-taken",
+          "class": "physical",
+          "pct": -15
+        }
+      ],
+      "description": "Physical damage taken is reduced by 15%."
+    },
+    {
+      "id": "silk-veil",
+      "name": "Silk Veil",
+      "effects": [
+        {
+          "kind": "damage-taken",
+          "class": "special",
+          "pct": -15
+        }
+      ],
+      "description": "Special damage taken is reduced by 15%."
+    },
+    {
+      "id": "cleansing-charm",
+      "name": "Cleansing Charm",
+      "effects": [
+        {
+          "kind": "cleanse-first-negative"
+        }
+      ],
+      "description": "Cures the first negative status received each battle, once."
+    },
+    {
+      "id": "last-leaf",
+      "name": "Last Leaf",
+      "effects": [
+        {
+          "kind": "survive-ko",
+          "fromFullHp": true
+        }
+      ],
+      "description": "From full HP, survives one knock-out hit at 1 HP once per battle."
+    },
+    {
+      "id": "shell-bell",
+      "name": "Shell Bell",
+      "effects": [
+        {
+          "kind": "heal-from-damage",
+          "divisor": 8
+        }
+      ],
+      "description": "Heals 1/8 of the damage dealt by its techniques."
+    },
+    {
+      "id": "storm-stone",
+      "name": "Storm Stone",
+      "effects": [
+        {
+          "kind": "weather-turns",
+          "weather": "thunderhead",
+          "turns": 8
+        }
+      ],
+      "description": "Thunderhead set by the holder lasts 8 turns."
+    },
+    {
+      "id": "heat-stone",
+      "name": "Heat Stone",
+      "effects": [
+        {
+          "kind": "weather-turns",
+          "weather": "swelter",
+          "turns": 8
+        }
+      ],
+      "description": "Swelter set by the holder lasts 8 turns."
+    },
+    {
+      "id": "rain-stone",
+      "name": "Rain Stone",
+      "effects": [
+        {
+          "kind": "weather-turns",
+          "weather": "drizzle",
+          "turns": 8
+        }
+      ],
+      "description": "Drizzle set by the holder lasts 8 turns."
+    },
+    {
+      "id": "snow-stone",
+      "name": "Snow Stone",
+      "effects": [
+        {
+          "kind": "weather-turns",
+          "weather": "snow",
+          "turns": 8
+        }
+      ],
+      "description": "Snow set by the holder lasts 8 turns."
+    },
+    {
+      "id": "mirror-shard",
+      "name": "Mirror Shard",
+      "effects": [
+        {
+          "kind": "reflect-first-stage-drop"
+        }
+      ],
+      "description": "Reflects the first stat drop an opponent inflicts back to its source, once."
+    },
+    {
+      "id": "wardens-banner",
+      "name": "Warden's Banner",
+      "effects": [
+        {
+          "kind": "start-stages",
+          "when": "defending",
+          "group": "warden",
+          "stages": [
+            {
+              "stat": "guard",
+              "delta": 1
+            },
+            {
+              "stat": "ward",
+              "delta": 1
+            }
+          ]
+        }
+      ],
+      "description": "Den defence only: Guard +1 and Ward +1 at battle start. Does not stack with Warden."
+    },
+    {
+      "id": "siege-horn",
+      "name": "Siege Horn",
+      "effects": [
+        {
+          "kind": "start-stages",
+          "when": "attacking",
+          "stages": [
+            {
+              "stat": "bite",
+              "delta": 1
+            },
+            {
+              "stat": "spark",
+              "delta": 1
+            }
+          ]
+        }
+      ],
+      "description": "Den attack only: Bite +1 and Spark +1 at battle start."
+    },
+    {
+      "id": "berry-pouch",
+      "name": "Berry Pouch",
+      "effects": [
+        {
+          "kind": "berry-pouch",
+          "thresholdPct": 50,
+          "healPct": 25
+        }
+      ],
+      "description": "At below half HP, heals 25% of max HP once per battle."
+    },
+    {
+      "id": "training-weights",
+      "name": "Training Weights",
+      "effects": [
+        {
+          "kind": "stat-mod",
+          "stat": "wits",
+          "pct": -10
+        },
+        {
+          "kind": "progression",
+          "tpPct": 100
+        }
+      ],
+      "description": "TP gain \u00d72; Wits \u221210% in battle."
+    },
+    {
+      "id": "lucky-clover",
+      "name": "Lucky Clover",
+      "effects": [
+        {
+          "kind": "progression",
+          "xpPct": 25
+        }
+      ],
+      "description": "XP +25% (progression effect wired in a later task)."
+    },
+    {
+      "id": "stillstone",
+      "name": "Stillstone",
+      "effects": [
+        {
+          "kind": "progression",
+          "blocksEvolution": true
+        }
+      ],
+      "description": "Prevents evolution while held (wired with evolution in B6)."
+    },
+    {
+      "id": "bond-ribbon",
+      "name": "Bond Ribbon",
+      "effects": [
+        {
+          "kind": "progression",
+          "bondPct": 50
+        }
+      ],
+      "description": "Bond gain +50% (wired with bond in a later task)."
+    }
+  ]
+}

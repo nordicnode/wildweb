@@ -1,0 +1,632 @@
+{
+  "version": 1,
+  "$comment": "Battle traits and quirks (creature-depth 6 / 12.1, D4/B2b, ADR-0116). 24 named traits + 12 type Adepts, plus 10 genetic quirks, as effect descriptors the engine interprets. Ids are validated by shared/src/battle/v2/passives.ts.",
+  "traits": [
+    {
+      "id": "warden",
+      "name": "Warden",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "start-stages",
+          "when": "defending",
+          "group": "warden",
+          "stages": [
+            {
+              "stat": "guard",
+              "delta": 1
+            },
+            {
+              "stat": "ward",
+              "delta": 1
+            }
+          ]
+        }
+      ],
+      "description": "When defending a den: Guard +1 and Ward +1 at battle start."
+    },
+    {
+      "id": "raider",
+      "name": "Raider",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "start-stage-higher",
+          "when": "attacking",
+          "stats": ["bite", "spark"],
+          "delta": 1
+        }
+      ],
+      "description": "When attacking a den: Bite +1 or Spark +1 (whichever is higher) at battle start."
+    },
+    {
+      "id": "pack-leader",
+      "name": "Pack Leader",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "aura",
+          "name": "pack-leader",
+          "scope": "partner",
+          "type": "feral",
+          "pct": 10
+        }
+      ],
+      "description": "Aura: partner's Feral techniques deal 10% more damage."
+    },
+    {
+      "id": "spiked-hide",
+      "name": "Spiked Hide",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "thorns",
+          "trigger": "physical",
+          "divisor": 16
+        }
+      ],
+      "description": "Physical attackers take 1/16 of their max HP after hitting this creature."
+    },
+    {
+      "id": "thick-shell",
+      "name": "Thick Shell",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "damage-taken",
+          "class": "physical",
+          "pct": -20
+        }
+      ],
+      "description": "Physical damage taken is reduced by 20%."
+    },
+    {
+      "id": "arcane-bark",
+      "name": "Arcane Bark",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "damage-taken",
+          "class": "special",
+          "pct": -20
+        }
+      ],
+      "description": "Special damage taken is reduced by 20%."
+    },
+    {
+      "id": "static-coat",
+      "name": "Static Coat",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "thorns-status",
+          "trigger": "physical",
+          "status": "shocked",
+          "chance": 30
+        }
+      ],
+      "description": "Physical attackers have a 30% chance to become Shocked."
+    },
+    {
+      "id": "gills",
+      "name": "Gills",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "status-immunity",
+          "statuses": ["soaked"]
+        },
+        {
+          "kind": "weather-stage",
+          "weather": "drizzle",
+          "stat": "wits",
+          "delta": 1
+        }
+      ],
+      "description": "Immune to Soaked; gains Wits +1 in Drizzle."
+    },
+    {
+      "id": "hot-blooded",
+      "name": "Hot Blooded",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "status-immunity",
+          "statuses": ["chilled", "frozen"]
+        },
+        {
+          "kind": "hit-by-type-stage",
+          "type": "ember",
+          "stat": "bite",
+          "delta": 1
+        }
+      ],
+      "description": "Immune to Chilled and Frozen; gains Bite +1 when hit by an Ember technique."
+    },
+    {
+      "id": "antifreeze",
+      "name": "Antifreeze",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "status-immunity",
+          "statuses": ["chilled", "frozen"]
+        },
+        {
+          "kind": "damage-taken",
+          "type": "frost",
+          "pct": -25
+        }
+      ],
+      "description": "Immune to Chilled and Frozen; Frost damage taken is reduced by 25%."
+    },
+    {
+      "id": "lightweight",
+      "name": "Lightweight",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "priority-override",
+          "from": "quick",
+          "rank": 1
+        }
+      ],
+      "description": "Quick techniques act as Swift, still ordered below real Swift techniques."
+    },
+    {
+      "id": "opportunist",
+      "name": "Opportunist",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "damage-dealt",
+          "condition": "target-has-negative-status",
+          "pct": 25
+        }
+      ],
+      "description": "Deals 25% more damage to targets with a negative status."
+    },
+    {
+      "id": "avenger",
+      "name": "Avenger",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "partner-ko-stages",
+          "stages": [
+            {
+              "stat": "bite",
+              "delta": 1
+            },
+            {
+              "stat": "spark",
+              "delta": 1
+            },
+            {
+              "stat": "wits",
+              "delta": 1
+            }
+          ]
+        }
+      ],
+      "description": "When its partner is knocked out: Bite +1, Spark +1 and Wits +1."
+    },
+    {
+      "id": "benefactor",
+      "name": "Benefactor",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "partner-hit-heal",
+          "pct": 6
+        }
+      ],
+      "description": "When its partner is hit by a technique, heals the partner for 6% of its max HP."
+    },
+    {
+      "id": "resilient",
+      "name": "Resilient",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "status-duration",
+          "statusKind": "negative",
+          "delta": -1,
+          "min": 1
+        }
+      ],
+      "description": "Negative status durations are reduced by 1 turn (minimum 1)."
+    },
+    {
+      "id": "receptive",
+      "name": "Receptive",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "status-duration",
+          "statusKind": "positive",
+          "delta": 1
+        }
+      ],
+      "description": "Positive status durations are increased by 1 turn."
+    },
+    {
+      "id": "adaptive",
+      "name": "Adaptive",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "adaptive-type"
+        }
+      ],
+      "description": "Once per battle, before a hit, gains the incoming technique's type as its secondary type."
+    },
+    {
+      "id": "scavenger",
+      "name": "Scavenger",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "foe-ko-heal",
+          "divisor": 8
+        }
+      ],
+      "description": "Heals 1/8 of max HP whenever any foe is knocked out."
+    },
+    {
+      "id": "second-skin",
+      "name": "Second Skin",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "ignore-first-negative"
+        }
+      ],
+      "description": "The first negative status each battle is ignored."
+    },
+    {
+      "id": "conserver",
+      "name": "Conserver",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "cost-zero-max",
+          "max": 6
+        }
+      ],
+      "description": "Techniques costing 6 stamina or less cost 0."
+    },
+    {
+      "id": "sturdy-frame",
+      "name": "Sturdy Frame",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "survive-ko",
+          "fromFullHp": true
+        }
+      ],
+      "description": "From full HP, survives a knock-out hit at 1 HP once per battle."
+    },
+    {
+      "id": "tactician",
+      "name": "Tactician",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "order-slots",
+          "bonus": 1
+        }
+      ],
+      "description": "Its orders may use 1 extra rule slot (orders arrive in B3)."
+    },
+    {
+      "id": "hoarder",
+      "name": "Hoarder",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "item-boost",
+          "pct": 50
+        },
+        {
+          "kind": "status-immunity",
+          "statuses": ["tarnished"]
+        }
+      ],
+      "description": "Held item effects are 50% stronger; cannot be Tarnished."
+    },
+    {
+      "id": "glowing-core",
+      "name": "Glowing Core",
+      "group": "named",
+      "effects": [
+        {
+          "kind": "start-status",
+          "status": "evading",
+          "turns": 1
+        }
+      ],
+      "description": "At battle start, gains Evading for 1 turn (once per battle)."
+    },
+    {
+      "id": "mire-adept",
+      "name": "Mire Adept",
+      "group": "adept",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "mire",
+          "pct": 15
+        }
+      ],
+      "description": "Mire techniques deal 15% more damage."
+    },
+    {
+      "id": "storm-adept",
+      "name": "Storm Adept",
+      "group": "adept",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "storm",
+          "pct": 15
+        }
+      ],
+      "description": "Storm techniques deal 15% more damage."
+    },
+    {
+      "id": "gilt-adept",
+      "name": "Gilt Adept",
+      "group": "adept",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "gilt",
+          "pct": 15
+        }
+      ],
+      "description": "Gilt techniques deal 15% more damage."
+    },
+    {
+      "id": "ember-adept",
+      "name": "Ember Adept",
+      "group": "adept",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "ember",
+          "pct": 15
+        }
+      ],
+      "description": "Ember techniques deal 15% more damage."
+    },
+    {
+      "id": "crystal-adept",
+      "name": "Crystal Adept",
+      "group": "adept",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "crystal",
+          "pct": 15
+        }
+      ],
+      "description": "Crystal techniques deal 15% more damage."
+    },
+    {
+      "id": "circuit-adept",
+      "name": "Circuit Adept",
+      "group": "adept",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "circuit",
+          "pct": 15
+        }
+      ],
+      "description": "Circuit techniques deal 15% more damage."
+    },
+    {
+      "id": "tide-adept",
+      "name": "Tide Adept",
+      "group": "adept",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "tide",
+          "pct": 15
+        }
+      ],
+      "description": "Tide techniques deal 15% more damage."
+    },
+    {
+      "id": "mind-adept",
+      "name": "Mind Adept",
+      "group": "adept",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "mind",
+          "pct": 15
+        }
+      ],
+      "description": "Mind techniques deal 15% more damage."
+    },
+    {
+      "id": "verdant-adept",
+      "name": "Verdant Adept",
+      "group": "adept",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "verdant",
+          "pct": 15
+        }
+      ],
+      "description": "Verdant techniques deal 15% more damage."
+    },
+    {
+      "id": "feral-adept",
+      "name": "Feral Adept",
+      "group": "adept",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "feral",
+          "pct": 15
+        }
+      ],
+      "description": "Feral techniques deal 15% more damage."
+    },
+    {
+      "id": "gale-adept",
+      "name": "Gale Adept",
+      "group": "adept",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "gale",
+          "pct": 15
+        }
+      ],
+      "description": "Gale techniques deal 15% more damage."
+    },
+    {
+      "id": "frost-adept",
+      "name": "Frost Adept",
+      "group": "adept",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "frost",
+          "pct": 15
+        }
+      ],
+      "description": "Frost techniques deal 15% more damage."
+    }
+  ],
+  "quirks": [
+    {
+      "id": "nocturnal",
+      "name": "Nocturnal",
+      "effects": [
+        {
+          "kind": "phase-stage",
+          "phase": "night",
+          "stat": "wits",
+          "delta": 1
+        }
+      ],
+      "description": "Wits +1 stage in the night phase."
+    },
+    {
+      "id": "diurnal",
+      "name": "Diurnal",
+      "effects": [
+        {
+          "kind": "phase-stage",
+          "phase": "day",
+          "stat": "wits",
+          "delta": 1
+        }
+      ],
+      "description": "Wits +1 stage in the day phase."
+    },
+    {
+      "id": "stormborn",
+      "name": "Stormborn",
+      "effects": [
+        {
+          "kind": "type-boost",
+          "type": "storm",
+          "pct": 5
+        },
+        {
+          "kind": "weather-stage",
+          "weather": "thunderhead",
+          "stat": "wits",
+          "delta": 1
+        }
+      ],
+      "description": "Storm techniques deal 5% more damage; gains Wits +1 in Thunderhead."
+    },
+    {
+      "id": "stubborn",
+      "name": "Stubborn",
+      "effects": [
+        {
+          "kind": "ignore-first-stage-drop"
+        }
+      ],
+      "description": "The first stat drop each battle is ignored."
+    },
+    {
+      "id": "gentle",
+      "name": "Gentle",
+      "effects": [
+        {
+          "kind": "healing-done",
+          "pct": 10
+        }
+      ],
+      "description": "Healing this creature does is 10% stronger."
+    },
+    {
+      "id": "hardy-gut",
+      "name": "Hardy Gut",
+      "effects": [
+        {
+          "kind": "status-tick-mod",
+          "status": "poisoned",
+          "pct": -50
+        }
+      ],
+      "description": "Poisoned deals half damage."
+    },
+    {
+      "id": "keen-eye",
+      "name": "Keen Eye",
+      "effects": [
+        {
+          "kind": "crit-chance",
+          "oneIn": 12
+        }
+      ],
+      "description": "Critical hit chance is 1/12."
+    },
+    {
+      "id": "light-sleeper",
+      "name": "Light Sleeper",
+      "effects": [
+        {
+          "kind": "status-duration",
+          "status": "asleep",
+          "set": 1
+        }
+      ],
+      "description": "Asleep lasts 1 turn."
+    },
+    {
+      "id": "thrifty",
+      "name": "Thrifty",
+      "effects": [
+        {
+          "kind": "first-technique-free"
+        }
+      ],
+      "description": "The first technique each battle costs 0 stamina."
+    },
+    {
+      "id": "cleansed",
+      "name": "Cleansed",
+      "effects": [
+        {
+          "kind": "status-immunity",
+          "statuses": ["blighted"]
+        }
+      ],
+      "description": "Immune to Blighted; a story mark of purification."
+    }
+  ]
+}

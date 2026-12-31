@@ -70,6 +70,8 @@ export interface CreatureRecord {
   blightCareDays?: number;
   /** Equipped technique ids (ADR-0113, migration 0024); effective loadout on read. */
   loadout?: string[];
+  /** Held item id from data/items.json (ADR-0116, migration 0025); null or absent means none. */
+  heldItem?: string | null;
 }
 
 export type PickTribeResult =
@@ -466,6 +468,17 @@ export type SetLoadoutResult =
   | { outcome: "updated"; creature: CreatureRecord }
   | { outcome: "creature_not_found" | "invalid_loadout" };
 
+export interface SetItemInput {
+  userId: string;
+  creatureId: string;
+  /** Held item id from data/items.json, or null to clear; already checked by the Worker. */
+  item: string | null;
+}
+
+export type SetItemResult =
+  | { outcome: "updated"; creature: CreatureRecord }
+  | { outcome: "creature_not_found" | "invalid_item" };
+
 export interface ProgressRepository {
   /**
    * Applies XP/TP awards (built with shared `progressAward`) for play the Worker
@@ -477,4 +490,6 @@ export interface ProgressRepository {
   trainCreature(input: TrainCreatureInput): Promise<TrainCreatureResult>;
   /** Equip a creature's loadout (ADR-0113); allowed in any state, like training. */
   setCreatureLoadout(input: SetLoadoutInput): Promise<SetLoadoutResult>;
+  /** Equip or clear a creature's held item (ADR-0116); allowed in any state, like training. */
+  setCreatureItem(input: SetItemInput): Promise<SetItemResult>;
 }

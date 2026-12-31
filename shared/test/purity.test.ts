@@ -4,6 +4,7 @@ import battleV2EngineSource from "../src/battle/v2/engine.ts?raw";
 import battleV2FieldSource from "../src/battle/v2/field.ts?raw";
 import battleV2IndexSource from "../src/battle/v2/index.ts?raw";
 import battleV2LoadoutSource from "../src/battle/v2/loadout.ts?raw";
+import battleV2PassivesSource from "../src/battle/v2/passives.ts?raw";
 import battleV2RulesSource from "../src/battle/v2/rules.ts?raw";
 import battleV2StatusesSource from "../src/battle/v2/statuses.ts?raw";
 import battleV2TechniquesSource from "../src/battle/v2/techniques.ts?raw";
@@ -49,6 +50,7 @@ const sources: Record<string, string> = {
   "battle/v2/field.ts": battleV2FieldSource,
   "battle/v2/index.ts": battleV2IndexSource,
   "battle/v2/loadout.ts": battleV2LoadoutSource,
+  "battle/v2/passives.ts": battleV2PassivesSource,
   "battle/v2/rules.ts": battleV2RulesSource,
   "battle/v2/statuses.ts": battleV2StatusesSource,
   "battle/v2/techniques.ts": battleV2TechniquesSource,

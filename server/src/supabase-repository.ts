@@ -91,6 +91,7 @@ interface DbCreature {
   cleansed_at?: string | null;
   blight_care_days?: number | null;
   loadout?: unknown;
+  held_item?: string | null;
 }
 
 interface DbEgg {
@@ -358,6 +359,7 @@ function mapCreature(row: DbCreature): CreatureRecord {
     ...(Array.isArray(row.loadout)
       ? { loadout: effectiveLoadout(row.loadout, row.species_id) }
       : {}),
+    ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
   };
 }
 
@@ -924,6 +926,21 @@ export function createSupabaseRepository(
       }
       if (result.outcome === "invalid_loadout") {
         return { outcome: "invalid_loadout" };
+      }
+      return { outcome: "creature_not_found" };
+    },
+
+    async setCreatureItem(input) {
+      const result = await rpc<{ outcome: string; creature?: DbCreature }>("set_creature_item", {
+        p_user_id: input.userId,
+        p_creature_id: input.creatureId,
+        p_held_item: input.item,
+      });
+      if (result.outcome === "updated" && result.creature) {
+        return { outcome: "updated", creature: mapCreature(result.creature) };
+      }
+      if (result.outcome === "invalid_item") {
+        return { outcome: "invalid_item" };
       }
       return { outcome: "creature_not_found" };
     },
