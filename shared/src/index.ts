@@ -5,6 +5,7 @@ export * from "./challenge";
 export * from "./classify";
 export * from "./constants";
 export * from "./creature-compose";
+export * from "./creature-families";
 export * from "./creature-features";
 export * from "./creature-genome";
 export * from "./creature-palette";

@@ -1915,6 +1915,53 @@ function ghostRim(codes: Int16Array): void {
   for (const i of rim) codes[i] = code(FX_CHANNEL, 4);
 }
 
+/** Head and tail slots drawn from a base other than the body's (ADR-0047). */
+export function foreignSeamSlots(recipe: RenderRecipe): number[] {
+  const body = recipe.layers.find((l) => l.slot === "body")?.base;
+  return recipe.layers
+    .filter((l) => (l.slot === "head" || l.slot === "tail") && l.base !== body)
+    .map((l) => SLOT_INDEX[l.slot]);
+}
+
+/**
+ * A foreign head or tail whose own outline lies against the body's outline
+ * shows a two-pixel dark bar down the joint (ADR-0047). Where a fill pixel of
+ * the part, two outline pixels and a body fill pixel line up (across a row or
+ * down a column), the outline pixel on the part's side takes the part's fill,
+ * leaving one outline line as on a drawn creature. The silhouette is unchanged.
+ */
+export function mergeDoubleSeams(codes: Int16Array, slots: Int8Array, parts: readonly number[]): void {
+  if (parts.length === 0) return;
+  const body = SLOT_INDEX.body;
+  const fill = (i: number) => (codes[i] as number) > 0 && (codes[i] as number) < EYE_WHITE;
+  const changes: Array<[number, number, number]> = [];
+  for (const [step, inRange] of [
+    [1, (i: number) => i % OUT <= OUT - 4],
+    [OUT, (i: number) => i < OUT * (OUT - 3)],
+  ] as const) {
+    for (let i = 0; i < OUT * OUT; i++) {
+      if (!inRange(i)) continue;
+      const a = i;
+      const b = i + 3 * step;
+      if (!fill(a) || !fill(b)) continue;
+      if (codes[i + step] !== OUTLINE || codes[i + 2 * step] !== OUTLINE) continue;
+      const sa = slots[a] as number;
+      const sb = slots[b] as number;
+      if (parts.includes(sa) && sb === body) changes.push([i + step, codes[a] as number, sa]);
+      else if (parts.includes(sb) && sa === body) changes.push([i + 2 * step, codes[b] as number, sb]);
+    }
+  }
+  // Never open the silhouette: a pixel next to empty space stays outline.
+  const enclosed = (i: number) =>
+    [i - 1, i + 1, i - OUT, i + OUT].every(
+      (j) => j >= 0 && j < OUT * OUT && Math.abs((j % OUT) - (i % OUT)) <= 1 && codes[j] !== EMPTY,
+    );
+  for (const [i, c, s] of changes.filter(([i]) => enclosed(i))) {
+    codes[i] = c;
+    slots[i] = s;
+  }
+}
+
 /**
  * Finishing on the 48 px sprite, after scaling (ADR-0042): stalks are
  * thickened, then variant marks that must keep a fixed pixel weight are
@@ -1927,6 +1974,7 @@ export function finishSprite(codes: Int16Array, slots: Int8Array, recipe: Render
   for (let i = 0; i < OUT * OUT; i++) if (codes[i] !== EMPTY) minX = Math.min(minX, i % OUT);
   const fitW = Math.min(OUT - 2 * FRAME_MARGIN, recipe.fit?.[0] ?? OUT);
   const maxX = minX + fitW - 1;
+  mergeDoubleSeams(codes, slots, foreignSeamSlots(recipe));
   thickenStalks(codes, slots, maxX);
   if (recipe.chimeraSlots && recipe.chimeraSlots.length > 0) {
     chimeraSplit(codes, slots, recipe.chimeraSlots);

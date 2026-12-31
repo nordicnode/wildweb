@@ -49,6 +49,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0044 — Map rebuild: a painted atlas with World/Region/Close levels, seed features (rivers, roads, harbours, sea lanes, place names), a procedural lair kit, labels, search and a den card
 - ADR-0045 — More creature parts: horns, ears, fins, frills, antlers, tusks, whiskers, plates, tail tips and code tails on fixed anchors; bolder variant marks, water under aquatic creatures, lifted rims on dark coats, readable Chimeras and varied clutches
 - ADR-0046 — Code-drawn features switched off: no wild, starter or bred creature grows or shows an ADR-0045 feature until each kind is redrawn to base-part quality
+- ADR-0047 — Creature coherence: one animal per creature (families and stances), seam and split gate faults, head/tail/crest size limits, shape-carrying parts kept
 
 New ADRs take the next free number and are added by the PRs that own them.
 
@@ -712,3 +713,10 @@ Consequences:
 - The legacy appendages (ADR-0039) stay off on wild creatures, as ADR-0045 decided, except an upright body's back fin and spines.
 - `procedural-new-parts.png` still draws every kind, labelled "(off)", for review.
 - Tests (`shared/test/creature-features.test.ts`): wild creatures grow none and pass the gate; a stored switched-off feature renders pixel-identical to none while its art still draws behind the flag; breeding and clutches pass none on; the genome space counts only switched-on kinds; the art tests draw with `features: "all"`.
+
+## ADR-0047 — Creature coherence: one animal per creature (families and stances), seam and split gate faults, head/tail/crest size limits, shape-carrying parts kept
+
+Status: Proposed (work in progress on `feat/creature-coherence`).
+
+> **Status (WIP, 2026-12-30):** done: animal families and stances (`shared/src/creature-families.ts`) enforced in `checkSlot`/`checkCrest`/`checkLimbPair` and as a `family` gate fault; `seam`, `split`, `head-size`, `tail-size`, `small`, `missing` gate faults; double-outline seams merged on the sprite; crest area limit; shape-carrying tails/wings kept; fit table rebuilt. Remaining: near-duplicates (3.6% of 2,000 vs 0.70% on main), full QA, tests, docs/ART.md, preview sheets, review of every creature. Known doubts: few-option bodies (glowmoth, turtles, golem) repeat.
+
