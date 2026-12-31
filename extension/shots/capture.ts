@@ -73,11 +73,16 @@ mkdirSync(out, { recursive: true });
 const biomes = ["swamp", "bazaar", "caverns", "reef", "jungle", "highlands"];
 const tribes = ["mossborn", "emberclaw", "tidewalkers"];
 const owners: Record<string, string> = {};
+// Real strength tiers (ADR-0104), so lairs show their sizes (ADR-0058):
+// mostly fresh and established dens, a few fortresses.
+const tiers: Record<string, number> = {};
 for (const [b, biome] of biomes.entries()) {
   for (let i = 0; i < 150; i++) {
     const h = createHash("sha256").update(`demo:${biome}:${i}`).digest("hex");
     const band = (Number.parseInt(h.slice(0, 2), 16) + i * 3) % 7;
     owners[`wilds:${biome}:${h}`] = tribes[(b + (band < 4 ? 0 : band < 6 ? 1 : 2)) % 3] ?? "";
+    const t = Number.parseInt(h.slice(2, 4), 16) % 10;
+    tiers[`wilds:${biome}:${h}`] = t < 3 ? 0 : t < 6 ? 1 : t < 9 ? 2 : 3;
   }
 }
 Object.assign(owners, {
@@ -161,7 +166,7 @@ function watch(page: Page): void {
 
 async function hubShots(want: View[]): Promise<void> {
   const { ctx, id } = await launch({
-    "wildweb.denSnapshot": { fetchedAt: Date.now(), owners },
+    "wildweb.denSnapshot": { fetchedAt: Date.now(), owners, tiers },
     "wildweb.fog": fog,
     "wildweb.onboarding": { seen: true },
     "wildweb.roster": roster,
@@ -211,7 +216,10 @@ async function hubShots(want: View[]): Promise<void> {
       const target = await page.evaluate(() => {
         const ms = (window as unknown as ShotWindow).wildwebMap
           .markersOnScreen()
-          .filter((m) => m.id.startsWith("den:"));
+          .filter((m) => m.id.startsWith("den:"))
+          // Well inside the map: a marker at the edge would put the click on
+          // the tab bar or a panel (it once opened the Clan tab).
+          .filter((m) => m.x > 160 && m.x < 1440 && m.y > 140 && m.y < 860);
         ms.sort((a, b) => Math.hypot(a.x - 760, a.y - 470) - Math.hypot(b.x - 760, b.y - 470));
         return ms[0] ?? null;
       });

@@ -39,7 +39,7 @@ import { type DenPoint, influenceFrom, type MapDataSource } from "./atlas/dataso
 import { type AtlasFeatures, FEATURES_VERSION, type Place, placeName } from "./atlas/features";
 import { type Box, type LabelKind, type LabelReq, placeLabels } from "./atlas/labels";
 import { landmarkIcon } from "./atlas/lairs/icons";
-import { LAIR_KIT_VERSION, type LairTier, tierFor } from "./atlas/lairs/kit";
+import { LAIR_KIT_VERSION, type LairTier, lairTierOf } from "./atlas/lairs/kit";
 import {
   ART_PX,
   CHUNK,
@@ -756,7 +756,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     const cands: { d: DenPoint; x: number; y: number; tier: LairTier; extra: number }[] = [];
     for (const d of source.getRegion(wide, 2).dens) {
       if (d.landmark) continue;
-      const tier = tierFor(d.weight, true);
+      const tier = lairTierOf(d);
       const at = lairSpot(features, d.x, d.y, tier);
       if (!at) continue;
       const me = { x: at.x, y: at.y, tier };
@@ -1248,7 +1248,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       },
       label: { text: name, kind: "den", prio: 50 + d.weight * 5 },
     };
-    void lairTexture(d.key, d.biome, tierFor(d.weight, true), d.tribe, false).then((t) => {
+    void lairTexture(d.key, d.biome, lairTierOf(d), d.tribe, false).then((t) => {
       if (!t || gen !== markerGen) return;
       sprite.texture = t.tex;
       m.anchorX = t.r.anchorX ?? 0;
