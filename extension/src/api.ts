@@ -5,6 +5,7 @@ import type {
   CreatureGenome,
   CreatureSpeciesId,
   CreatureStatus,
+  DenTier,
   Quest,
   QuestPeriod,
   Stat7Key,
@@ -145,7 +146,8 @@ export interface ChallengeResult {
 }
 
 export interface DenSnapshotResponse {
-  dens: Array<{ domain: string; ownerTribe: TribeId }>;
+  /** `tier` (0-3) is absent from older servers (ADR-0104). */
+  dens: Array<{ domain: string; ownerTribe: TribeId; tier?: DenTier }>;
 }
 
 /** `GET /world` (ADR-0034): the current World Pulse, public and cached until the hour ends. */

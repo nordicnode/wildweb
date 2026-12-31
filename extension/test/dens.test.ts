@@ -13,16 +13,36 @@ import { rememberDenKey } from "../src/wild-keys";
 import { MemoryKeyValueStore } from "./fakes";
 
 describe("den snapshot cache", () => {
-  it("keeps only well-formed entries with known tribes", () => {
+  it("keeps only well-formed entries with known tribes, and valid strength tiers (ADR-0104)", () => {
     const stored = toStoredSnapshot(
       [
-        { domain: "github.com", ownerTribe: "mossborn" },
+        { domain: "github.com", ownerTribe: "mossborn", tier: 2 },
         { domain: "bbc.co.uk", ownerTribe: "bogus" as never },
         { domain: 42 as never, ownerTribe: "emberclaw" },
+        { domain: "youtube.com", ownerTribe: "emberclaw", tier: 9 as never },
+        { domain: "reddit.com", ownerTribe: "tidewalkers" },
       ],
       1000,
     );
-    expect(stored).toEqual({ fetchedAt: 1000, owners: { "github.com": "mossborn" } });
+    expect(stored).toEqual({
+      fetchedAt: 1000,
+      owners: {
+        "github.com": "mossborn",
+        "youtube.com": "emberclaw",
+        "reddit.com": "tidewalkers",
+      },
+      tiers: { "github.com": 2 },
+    });
+  });
+
+  it("reads a cached snapshot from before tiers were stored", async () => {
+    const store = new MemoryKeyValueStore();
+    await store.set(DEN_SNAPSHOT_KEY, { fetchedAt: 1_000, owners: { "github.com": "emberclaw" } });
+    const fetchSnapshot = vi.fn(async () => []);
+    const snap = await loadDenSnapshot({ store, fetchSnapshot, now: () => 2_000 });
+    expect(fetchSnapshot).not.toHaveBeenCalled();
+    expect(snap).toEqual({ fetchedAt: 1_000, owners: { "github.com": "emberclaw" } });
+    expect(snap?.tiers).toBeUndefined();
   });
 
   it("treats snapshots older than 10 minutes, or from the future, as stale", () => {
@@ -47,12 +67,16 @@ describe("den snapshot cache", () => {
     const store = new MemoryKeyValueStore();
     await store.set(DEN_SNAPSHOT_KEY, { fetchedAt: 0, owners: { "github.com": "emberclaw" } });
     const fetchSnapshot = vi.fn(async () => [
-      { domain: "github.com", ownerTribe: "tidewalkers" as const },
+      { domain: "github.com", ownerTribe: "tidewalkers" as const, tier: 3 as const },
     ]);
     const now = DEN_SNAPSHOT_MAX_AGE_MS + 5;
     const snap = await loadDenSnapshot({ store, fetchSnapshot, now: () => now });
     expect(fetchSnapshot).toHaveBeenCalledTimes(1);
-    expect(snap).toEqual({ fetchedAt: now, owners: { "github.com": "tidewalkers" } });
+    expect(snap).toEqual({
+      fetchedAt: now,
+      owners: { "github.com": "tidewalkers" },
+      tiers: { "github.com": 3 },
+    });
     expect(await store.get(DEN_SNAPSHOT_KEY)).toEqual(snap);
   });
 

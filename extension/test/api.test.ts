@@ -103,6 +103,22 @@ describe("Worker API client", () => {
     expect(hatchCall[1].body).toBeUndefined();
   });
 
+  it("fetches the public den snapshot with strength tiers (ADR-0104)", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ dens: [{ domain: "github.com", ownerTribe: "mossborn", tier: 2 }] }),
+    );
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    await expect(client.getDenSnapshot()).resolves.toEqual({
+      dens: [{ domain: "github.com", ownerTribe: "mossborn", tier: 2 }],
+    });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.wildweb.example/dens/snapshot");
+    expect(init.method).toBe("GET");
+  });
+
   it("lists eggs from GET /me and hatches one via POST /eggs/hatch", async () => {
     const egg = {
       id: "egg-1",

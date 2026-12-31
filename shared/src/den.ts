@@ -39,3 +39,31 @@ export function denStrengthAt(posts: readonly GuardPost[], now: number): number 
 export function isGuardExpired(postedAt: number, now: number): boolean {
   return now - postedAt >= DEN_DECAY_MS;
 }
+
+/** A den's strength tier for the map snapshot (ADR-0104): 0 weak, 3 strong. */
+export type DenTier = 0 | 1 | 2 | 3;
+
+/**
+ * Effective-strength lower bounds for tiers 1, 2 and 3 (ADR-0104). One fresh
+ * guard (guard stat 4-6) reads as tier 1, two as tier 2, three as tier 3.
+ * Migration 0020's den_snapshot repeats these numbers in SQL; a PGlite parity
+ * test pins the two together.
+ */
+export const DEN_TIER_THRESHOLDS = [4, 9, 15] as const;
+
+export function denTierAt(strength: number): DenTier {
+  if (!Number.isFinite(strength) || strength < DEN_TIER_THRESHOLDS[0]) {
+    return 0;
+  }
+  if (strength < DEN_TIER_THRESHOLDS[1]) {
+    return 1;
+  }
+  if (strength < DEN_TIER_THRESHOLDS[2]) {
+    return 2;
+  }
+  return 3;
+}
+
+export function isDenTier(value: unknown): value is DenTier {
+  return value === 0 || value === 1 || value === 2 || value === 3;
+}

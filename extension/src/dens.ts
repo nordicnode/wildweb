@@ -1,4 +1,4 @@
-import { type SiteInfo, TRIBES, type TribeId } from "@wildweb/shared";
+import { type DenTier, isDenTier, type SiteInfo, TRIBES, type TribeId } from "@wildweb/shared";
 import type { KeyValueStore } from "./session";
 import { cachedDenKey } from "./wild-keys";
 
@@ -15,11 +15,15 @@ export const DEN_SNAPSHOT_MAX_AGE_MS = 10 * 60 * 1000;
 export interface DenSnapshotEntry {
   domain: string;
   ownerTribe: TribeId;
+  /** Strength tier 0-3 (ADR-0104); absent from older servers. */
+  tier?: DenTier;
 }
 
 export interface StoredDenSnapshot {
   fetchedAt: number;
   owners: Record<string, TribeId>;
+  /** Strength tier per den key (ADR-0104); absent in snapshots cached before it. */
+  tiers?: Record<string, DenTier>;
 }
 
 export interface Badge {
@@ -37,6 +41,7 @@ export function toStoredSnapshot(
   fetchedAt: number,
 ): StoredDenSnapshot {
   const owners: Record<string, TribeId> = {};
+  const tiers: Record<string, DenTier> = {};
   for (const den of dens) {
     if (
       typeof den?.domain === "string" &&
@@ -44,9 +49,12 @@ export function toStoredSnapshot(
       TRIBE_SET.has(den.ownerTribe)
     ) {
       owners[den.domain] = den.ownerTribe;
+      if (isDenTier(den.tier)) {
+        tiers[den.domain] = den.tier;
+      }
     }
   }
-  return { fetchedAt, owners };
+  return { fetchedAt, owners, tiers };
 }
 
 export function isSnapshotFresh(snapshot: StoredDenSnapshot | null, now: number): boolean {
@@ -65,7 +73,10 @@ function isStoredSnapshot(value: unknown): value is StoredDenSnapshot {
   return (
     typeof candidate.fetchedAt === "number" &&
     typeof candidate.owners === "object" &&
-    candidate.owners !== null
+    candidate.owners !== null &&
+    // Snapshots cached before ADR-0104 have no tiers and still read.
+    (candidate.tiers === undefined ||
+      (typeof candidate.tiers === "object" && candidate.tiers !== null))
   );
 }
 
