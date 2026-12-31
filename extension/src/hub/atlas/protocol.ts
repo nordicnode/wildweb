@@ -1,5 +1,6 @@
 // Messages between the Hub page and the atlas workers (ADR-0044).
 import type { BiomeId, TribeId } from "@wildweb/shared";
+import type { DenFoot } from "./close/ground";
 import type { InfluenceGrid } from "./datasource";
 import type { AtlasFeatures } from "./features";
 import type { LairTier } from "./lairs/kit";
@@ -10,7 +11,17 @@ export type ToWorker =
   | { type: "init"; seed: string; features: AtlasFeatures | null }
   | { type: "territory"; grid: InfluenceGrid; version: number }
   | { type: "fog"; field: FogField; version: number }
-  | { type: "paint"; id: number; layer: Layer; lod: Lod; cx: number; cy: number; blob: boolean }
+  | {
+      type: "paint";
+      id: number;
+      layer: Layer;
+      lod: Lod;
+      cx: number;
+      cy: number;
+      blob: boolean;
+      /** Close terrain: the den lairs the page draws here, whose ground is cleared. */
+      dens?: DenFoot[] | undefined;
+    }
   | {
       type: "lair";
       id: number;

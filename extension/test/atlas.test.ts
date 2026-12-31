@@ -11,6 +11,9 @@ import {
   WORLD_WIDTH,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
+import { type FloraKind, flora } from "../src/hub/atlas/close/flora";
+import { closeRoadPts } from "../src/hub/atlas/close/paths";
+import { lairSpurs } from "../src/hub/atlas/close/spurs";
 import {
   CELL_TILES,
   influenceFrom,
@@ -34,8 +37,15 @@ import {
   REGION_FROM,
   snapZoom,
 } from "../src/hub/atlas/lod";
-import { paintRoads, paintTerrain } from "../src/hub/atlas/paint";
-import { hamletLairs } from "../src/hub/atlas/places";
+import { paintFog, paintRoads, paintTerrain } from "../src/hub/atlas/paint";
+import {
+  hamletLairs,
+  LAIR_FOOT,
+  lairSpot,
+  lairsClash,
+  lairWet,
+  wildlifeAt,
+} from "../src/hub/atlas/places";
 import { resolveTypedSite, searchNames } from "../src/hub/atlas/search";
 import { sample } from "../src/hub/atlas/terrain";
 import { cardView, lastBattleView } from "../src/hub/den-card";
@@ -153,7 +163,11 @@ describe("seed features", () => {
     const names = features.places.map((p) => p.name);
     expect(new Set(names).size).toBe(names.length);
     for (const n of names) expect(n).not.toMatch(/\.[a-z]{2,}$/);
-    for (const p of features.places) expect(hamletLairs(p).length).toBeGreaterThan(0);
+    // Close view (ADR-0049): hamlets settle against each other, rivers, rock,
+    // roads and the landmarks; about three places in four keep a lair (the
+    // rest stay names on the Region view only, never a crowded or wet lair).
+    const named = features.places.filter((p) => hamletLairs(p, features).length > 0);
+    expect(named.length).toBeGreaterThan(features.places.length * 0.72);
   });
 });
 
@@ -227,6 +241,240 @@ describe("chunk painting", () => {
   });
 });
 
+describe("Close view art (ADR-0049)", () => {
+  // The jungle landmark's chunk: forest, river, roads, hamlets.
+  const lm = LANDMARKS.find((l) => l.biome === "jungle")!;
+  const cx = Math.floor(((lm.x + 0.5) * ART_PX[2]) / CHUNK);
+  const cy = Math.floor(((lm.y + 0.5) * ART_PX[2]) / CHUNK);
+
+  it("paints the Close terrain and roads deterministically, chunks meeting without seams", () => {
+    const a = paintTerrain(features, 2, cx, cy);
+    const b = paintTerrain(features, 2, cx, cy);
+    expect(Buffer.from(a.data).equals(Buffer.from(b.data))).toBe(true);
+    for (let i = 3; i < a.data.length; i += 4) expect(a.data[i]).toBe(255);
+    const r1 = paintRoads(features, 2, cx, cy + 1);
+    const r2 = paintRoads(features, 2, cx, cy + 1);
+    expect(Buffer.from(r1.data).equals(Buffer.from(r2.data))).toBe(true);
+    // The column on either side of a chunk edge comes from one continuous field:
+    // painting the neighbour gives the same colours along the shared border rows.
+    const right = paintTerrain(features, 2, cx + 1, cy);
+    let same = 0;
+    for (let y = 0; y < CHUNK; y++) {
+      const i = (y * CHUNK + CHUNK - 1) * 4;
+      const j = (y * CHUNK + 0) * 4;
+      if (Math.abs(a.data[i]! - right.data[j]!) < 40) same++;
+    }
+    // Tree outlines and canopy edges that cross the border differ from their
+    // neighbour column by design; plain ground matches.
+    expect(same).toBeGreaterThan(CHUNK * 0.6);
+  });
+
+  it("meanders roads but keeps their endpoints, so roads still meet landmarks", () => {
+    for (const r of features.roads.slice(0, 20)) {
+      if (r.kind === "ferry") continue;
+      const pts = closeRoadPts(r);
+      expect(pts[0]).toEqual(r.pts[0]);
+      expect(pts[pts.length - 1]).toEqual(r.pts[r.pts.length - 1]);
+      for (let k = 1; k < pts.length; k++)
+        expect(Math.hypot(pts[k]!.x - pts[k - 1]!.x, pts[k]!.y - pts[k - 1]!.y)).toBeLessThan(1.3);
+    }
+  });
+
+  it("draws every scenery sprite in one piece, outlined, at creature density", () => {
+    const kinds: FloraKind[] = [
+      "tree",
+      "treeAlt",
+      "bloomTree",
+      "palm",
+      "pine",
+      "willow",
+      "dead",
+      "bush",
+      "bloomBush",
+      "rock",
+      "boulder",
+      "crag",
+      "cragSnow",
+      "spire",
+      "crystal",
+      "cactus",
+      "mushroom",
+      "reeds",
+      "fern",
+    ];
+    for (const biome of WORLD_BIOMES)
+      for (const kind of kinds)
+        for (const roll of [0.05, 0.5, 0.95]) {
+          const art = flora(biome, kind, roll);
+          expect(floating({ ...art, anchorY: art.ay }), `${biome} ${kind}`).toBe(0);
+          // No sprite is drawn at a different pixel scale: sizes stay within
+          // what sits next to a 48 px creature (bushes to big trees and crags).
+          expect(art.h, `${biome} ${kind}`).toBeLessThan(140);
+          expect(art.w, `${biome} ${kind}`).toBeLessThan(150);
+          // Its outline is dark (the creature rule): the topmost opaque pixel of
+          // the middle column is darker than mid grey.
+          const mx = art.ax;
+          for (let y = 0; y < art.h; y++) {
+            const i = (y * art.w + mx) * 4;
+            if (art.data[i + 3]! > 127) {
+              expect(art.data[i]! + art.data[i + 1]! + art.data[i + 2]!).toBeLessThan(300);
+              break;
+            }
+          }
+        }
+  });
+
+  it("sizes lairs about tree height (32-90 px wide by tier), landmarks larger", () => {
+    for (const biome of WORLD_BIOMES)
+      for (let i = 0; i < 6; i++) {
+        const tier = (i % 3) as 0 | 1 | 2;
+        const art = composeLair(fakeWildKey(biome, 300 + i), biome, tier, null);
+        const bw = art.body.x1 - art.body.x0;
+        expect(bw, `${biome} tier ${tier}`).toBeGreaterThan(30);
+        expect(bw, `${biome} tier ${tier}`).toBeLessThan(92);
+      }
+    const lmArt = composeLandmark("youtube.com", "jungle", null);
+    expect(lmArt.w).toBeGreaterThan(120);
+    expect(lmArt.w).toBeLessThan(300);
+  });
+
+  it("keeps every hamlet lair clear of the others, of water, rock and roads", () => {
+    const all = features.places.flatMap((p) => hamletLairs(p, features));
+    expect(all.length).toBeGreaterThan(features.places.length * 0.9);
+    for (let i = 0; i < all.length; i++) {
+      const a = all[i]!;
+      expect(lairWet(features, a.x, a.y, a.tier, true), a.key).toBe(false);
+      for (let j = i + 1; j < all.length; j++) {
+        const b = all[j]!;
+        if (Math.abs(a.x - b.x) > 8 || Math.abs(a.y - b.y) > 8) continue;
+        expect(lairsClash(a, b), `${a.key} / ${b.key}`).toBe(false);
+      }
+    }
+  });
+
+  it("puts sea creatures in the water and land creatures on dry ground", () => {
+    let swimmers = 0;
+    let walkers = 0;
+    for (const p of features.places) {
+      const w = wildlifeAt(p, features);
+      if (!w) continue;
+      if (w.species === "reef-puffer") {
+        swimmers++;
+        for (const [dx, dy] of [
+          [0, 0],
+          [-0.6, 0],
+          [0.6, 0],
+          [0, -0.8],
+        ] as const)
+          expect(sample(w.x + dx, w.y + dy, 1).land, p.name).toBe(false);
+      } else {
+        walkers++;
+        for (const [dx, dy] of [
+          [0, 0],
+          [-0.6, 0],
+          [0.6, 0],
+          [0, -0.8],
+        ] as const)
+          expect(sample(w.x + dx, w.y + dy, 1).land, p.name).toBe(true);
+        expect(lairWet(features, w.x, w.y, 0), p.name).toBe(false);
+      }
+    }
+    expect(swimmers).toBeGreaterThan(0);
+    expect(walkers).toBeGreaterThan(0);
+  });
+
+  it("runs a footpath from lair doors to the roads, never through a lair or water", () => {
+    const box = { x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT };
+    const spurs = lairSpurs(features, [], box);
+    expect(spurs.length).toBeGreaterThan(features.places.length * 0.5);
+    const lairs = features.places.flatMap((p) => hamletLairs(p, features));
+    for (const s of spurs) {
+      const door = s[0]!;
+      const own = lairs.find(
+        (l) => Math.abs(l.x - door.x) < 1e-6 && Math.abs(l.y + 0.25 - door.y) < 1e-6,
+      );
+      expect(own).toBeTruthy();
+      const hw = LAIR_FOOT[own!.tier].hw;
+      for (const p of s) {
+        expect(sample(p.x, p.y, 1).land).toBe(true);
+        // Never up through its own lair's body.
+        if (Math.abs(p.x - own!.x) < hw - 0.1) expect(p.y).toBeGreaterThan(own!.y - 0.1);
+      }
+    }
+  });
+
+  it("closes every lair doorway with a door, not a black hole", () => {
+    for (const biome of WORLD_BIOMES)
+      for (let i = 0; i < 4; i++) {
+        const art = composeLair(fakeWildKey(biome, 500 + i), biome, (i % 3) as 0 | 1 | 2, null);
+        // The old hole's deep tones (#120c12, #2a1c26) never appear: the
+        // opening is closed by a lit door or curtain.
+        let hole = 0;
+        for (let k = 0; k < art.data.length; k += 4) {
+          if (!art.data[k + 3]) continue;
+          const rgb = (art.data[k]! << 16) | (art.data[k + 1]! << 8) | art.data[k + 2]!;
+          if (rgb === 0x120c12 || rgb === 0x2a1c26) hole++;
+        }
+        expect(hole, `${biome} ${i}`).toBe(0);
+      }
+  });
+
+  it("moves a den's lair off water onto dry ground, or leaves it out", () => {
+    let moved = 0;
+    for (let i = 0; i < 300; i++) {
+      const x = 20 + ((i * 37) % 240);
+      const y = 20 + ((i * 53) % 160);
+      const at = lairSpot(features, x, y, 1);
+      if (!at) continue;
+      expect(lairWet(features, at.x, at.y, 1)).toBe(false);
+      if (at.x !== x || at.y !== y) moved++;
+    }
+    expect(moved).toBeGreaterThan(0);
+  });
+
+  it("clears trees and rocks from under a den's lair in the Close terrain", () => {
+    // Trees stand in the forest east of the jungle landmark; a den there clears them.
+    const tx = cx + 1;
+    const ty = cy + 1;
+    const plain = paintTerrain(features, 2, tx, ty);
+    const den = {
+      x: ((tx + 0.5) * CHUNK) / ART_PX[2],
+      y: ((ty + 0.6) * CHUNK) / ART_PX[2],
+      tier: 1 as const,
+    };
+    const cleared = paintTerrain(features, 2, tx, ty, [den]);
+    let diff = 0;
+    for (let i = 0; i < plain.data.length; i += 4) if (plain.data[i] !== cleared.data[i]) diff++;
+    // Same seed, same chunk: only the cleared footprint may change.
+    const again = paintTerrain(features, 2, tx, ty, [den]);
+    expect(Buffer.from(again.data).equals(Buffer.from(cleared.data))).toBe(true);
+    expect(diff).toBeLessThan(CHUNK * CHUNK * 0.5);
+  });
+
+  it("draws Close fog as outlined cloud banks, nothing where the map is explored", () => {
+    const cols = Math.ceil(WORLD_WIDTH / 4);
+    const rows = Math.ceil(WORLD_HEIGHT / 4);
+    const explored = new Float32Array(cols * rows).fill(1);
+    const field = { cols, rows, cellTiles: 4, explored };
+    const clear = paintFog(field, 2, cx, cy);
+    let any = 0;
+    for (let i = 3; i < clear.data.length; i += 4) if (clear.data[i]) any++;
+    expect(any).toBe(0);
+    explored.fill(0);
+    const fogged = paintFog(field, 2, cx, cy);
+    const colours = new Set<number>();
+    let solid = 0;
+    for (let i = 0; i < fogged.data.length; i += 4) {
+      if (fogged.data[i + 3] !== 255) continue;
+      solid++;
+      colours.add((fogged.data[i]! << 16) | (fogged.data[i + 1]! << 8) | fogged.data[i + 2]!);
+    }
+    expect(solid).toBeGreaterThan(CHUNK * CHUNK * 0.95);
+    // Hard-edged tones only (outline, belly, shade, body, crown): no dither, no blends.
+    expect(colours.size).toBeLessThanOrEqual(5);
+  });
+});
+
 describe("labels", () => {
   const measure = (r: LabelReq) => ({ w: r.text.length * 8, h: 12 });
   const overlaps = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
@@ -250,6 +498,42 @@ describe("labels", () => {
         expect(overlaps(placed[i]!, placed[j]!)).toBe(false);
     expect(placed.some((p) => p.id === "l79")).toBe(true);
     expect(placed.length).toBeLessThan(80);
+  });
+
+  it("puts Close-view names under their lair and never on another sprite", () => {
+    const lairs: [number, number, number, number][] = [
+      [100, 100, 80, 60],
+      [100, 166, 80, 60],
+    ];
+    const reqs: LabelReq[] = [
+      {
+        id: "a",
+        text: "Howlfall +1",
+        kind: "den",
+        x: 140,
+        y: 164,
+        prio: 5,
+        icon: lairs[0]!,
+        below: true,
+      },
+      {
+        id: "b",
+        text: "Glowglade",
+        kind: "den",
+        x: 300,
+        y: 164,
+        prio: 4,
+        icon: [260, 100, 80, 60],
+        below: true,
+      },
+    ];
+    const placed = placeLabels(reqs, measure, { w: 600, h: 400 }, [lairs[1]!]);
+    const b = placed.find((p) => p.id === "b")!;
+    expect(b.y).toBeGreaterThanOrEqual(160);
+    expect(Math.abs(b.x + b.w / 2 - 300)).toBeLessThanOrEqual(1);
+    for (const p of placed)
+      for (const l of lairs)
+        expect(overlaps(p, { x: l[0], y: l[1], w: l[2], h: l[3] }), p.id).toBe(false);
   });
 
   it("keeps labels off blocked UI areas and inside the view", () => {
@@ -439,11 +723,12 @@ describe("lair kit", () => {
           const a = arts[i]!;
           const b = arts[j]!;
           pairs++;
-          // Align on the anchor and count differing pixels over the union box.
+          // Align on the anchor and count differing pixels over the union box
+          // (lairs are 64-112 px wide next to 48 px creatures, ADR-0049).
           let diff = 0;
           let area = 0;
-          for (let y = -60; y < 8; y++)
-            for (let x = -50; x < 50; x++) {
+          for (let y = -130; y < 14; y++)
+            for (let x = -100; x < 100; x++) {
               const pa = pixel(a, a.anchorX + x, a.anchorY + y);
               const pb = pixel(b, b.anchorX + x, b.anchorY + y);
               if (!pa && !pb) continue;
