@@ -33,6 +33,15 @@ import {
 } from "pixi.js";
 import { type FogCell, fogAlpha, type HeartMarker } from "../blight";
 import { FOG_CELL_TILES, type FogState, isRevealed } from "../fog";
+import {
+  HEART_BAR,
+  type HeartArt,
+  type HeartLook,
+  heartArt,
+  heartGlow,
+  heartHoverText,
+  heartTop,
+} from "./atlas/blight-heart";
 import { AtlasCache } from "./atlas/cache";
 import type { DenFoot } from "./atlas/close/ground";
 import { SPUR_REACH } from "./atlas/close/spurs";
@@ -84,6 +93,8 @@ export interface MapHover {
   biomeId: BiomeId | null;
   explored: boolean;
   landmark: string | null;
+  /** A Blight Heart under the pointer: "Blight Heart · 180 / 400 HP" (ADR-0079). */
+  heart?: string | null;
 }
 
 export interface SkyGlyph {
@@ -461,6 +472,15 @@ interface ChunkEntry {
   dens?: DenFoot[] | undefined;
 }
 
+interface HeartView {
+  h: HeartMarker;
+  body: Sprite;
+  glow: Sprite | null;
+  bar: Graphics;
+  /** Screen box of the sprite while it is on screen. */
+  box: Box | null;
+}
+
 interface Marker {
   id: string;
   sprite: Sprite;
@@ -532,12 +552,13 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   const worldC = new Container(); // tile units
   const skySprite = new Sprite();
   const blightG = new Graphics();
-  const heartG = new Graphics();
-  worldC.addChild(skySprite, blightG, heartG);
+  worldC.addChild(skySprite, blightG);
+  // Blight Hearts (ADR-0079): baked sprites in screen space, HP bars a constant size.
+  const heartC = new Container();
   const markerC = new Container(); // screen space
   const glyphC = new Container();
   const labelC = new Container();
-  app.stage.addChild(...lodRoot, worldC, markerC, glyphC, labelC);
+  app.stage.addChild(...lodRoot, worldC, markerC, heartC, glyphC, labelC);
 
   // ---- state ----
   const view = (): Viewport => ({ width: app.screen.width, height: app.screen.height });
@@ -566,6 +587,8 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   let skyGlyphs: { glyph: SkyGlyph; sprites: Sprite[] }[] = [];
   let blightCells: readonly FogCell[] = [];
   let hearts: readonly HeartMarker[] = [];
+  let heartViews: HeartView[] = [];
+  let heartLook: HeartLook | null = null;
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   const world = generateWorld(WORLD_SEED);
   const perf = {
@@ -1302,6 +1325,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     worldC.scale.set(cam.scale);
     worldC.position.set(Math.round(cam.offsetX), Math.round(cam.offsetY));
     rebuildMarkers();
+    placeHearts(lod);
     const v = view();
     const reqs: LabelReq[] = [];
     for (const m of markers) {
@@ -1406,7 +1430,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         });
       }
     }
-    const obstacles: Box[] = [...(options.blocked?.() ?? [])];
+    const obstacles: Box[] = [...(options.blocked?.() ?? []), ...heartBoxes()];
     if (lod === 2) {
       // Close view: labels keep off every lair and creature, not only their own,
       // and only the dens nearest the middle of the screen get a name (ADR-0049).
@@ -1478,7 +1502,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       });
     });
     blightG.visible = layers.blight;
-    heartG.visible = layers.blight;
+    heartC.visible = layers.blight;
   }
 
   // ---- input ----
@@ -1546,6 +1570,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     const dry = terrain >= 3;
     const biomeId = dry && code !== 255 ? (WORLD_BIOMES[code] ?? null) : null;
     const near = LANDMARKS.find((l) => Math.abs(l.x - tileX) <= 1 && Math.abs(l.y - tileY) <= 1);
+    const heart = heartAt(x, y);
     return {
       tileX,
       tileY,
@@ -1555,6 +1580,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         ? isRevealed(fog, Math.floor(tileX / FOG_CELL_TILES), Math.floor(tileY / FOG_CELL_TILES))
         : false,
       landmark: near ? `${near.name} (${near.domain})` : null,
+      heart: heart ? heartHoverText(heart) : null,
     };
   }
 
@@ -1638,26 +1664,105 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       blightG
         .rect(cell.x, cell.y, FOG_CELL_TILES, FOG_CELL_TILES)
         .fill({ color: cell.depth >= 3 ? 0x4a145f : 0x7a2a9e, alpha: fogAlpha(cell, 0, true) });
-    heartG.clear();
-    for (const h of hearts) {
-      const r = 1.4;
-      heartG
-        .poly([h.x, h.y - r, h.x + r, h.y, h.x, h.y + r, h.x - r, h.y])
-        .fill({ color: h.broken ? 0x6d6a73 : 0xc23bff, alpha: 0.95 })
-        .stroke({ color: 0x1a0624, width: 0.25 });
-      heartG.rect(h.x - 2, h.y - 2.6, 4, 0.6).fill({ color: 0x1a0624 });
-      if (h.hpShare > 0)
-        heartG.rect(h.x - 2, h.y - 2.6, 4 * h.hpShare, 0.6).fill({ color: 0xe04060 });
-    }
+    buildHearts();
     window.clearInterval(pulseTimer);
-    if (!reducedMotion && (blightCells.length || hearts.length))
+    if (!reducedMotion && (blightCells.length || hearts.some((h) => !h.broken)))
       pulseTimer = window.setInterval(() => {
         if (!layers.blight || document.hidden) return;
         const t = performance.now();
         blightG.alpha = 0.8 + 0.2 * Math.sin((t / 1600) * Math.PI * 2);
-        heartG.scale.set(1);
+        // The hearts' cores glow a little brighter and dimmer, a slow heartbeat.
+        const glow = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin((t / 1100) * Math.PI * 2));
+        for (const v of heartViews) if (v.glow) v.glow.alpha = glow;
         requestRender();
       }, 120);
+  }
+
+  // ---- Blight Hearts (ADR-0079) ----
+  type HeartTex = { tex: Texture; art: HeartArt; top: number };
+  const heartTex = new Map<string, HeartTex>();
+  function heartTexture(key: string, make: () => HeartArt): HeartTex {
+    let t = heartTex.get(key);
+    if (!t) {
+      const art = make();
+      t = { tex: canvasTexture(pixelsCanvas(art.w, art.h, art.data)), art, top: heartTop(art) };
+      heartTex.set(key, t);
+    }
+    return t;
+  }
+  function buildHearts(): void {
+    for (const v of heartViews) {
+      v.body.destroy();
+      v.glow?.destroy();
+      v.bar.destroy();
+    }
+    heartC.removeChildren();
+    heartViews = hearts.map((h) => {
+      const body = new Sprite(Texture.EMPTY);
+      const glow = h.broken ? null : new Sprite(Texture.EMPTY);
+      const bar = new Graphics();
+      bar.rect(0, 0, HEART_BAR.w, HEART_BAR.h).fill({ color: 0x1a0624 });
+      bar
+        .rect(1, 1, Math.max(0, Math.round((HEART_BAR.w - 2) * h.hpShare)), HEART_BAR.h - 2)
+        .fill({ color: 0xe04060 });
+      heartC.addChild(body, ...(glow ? [glow] : []), bar);
+      return { h, body, glow, bar, box: null };
+    });
+    heartLook = null;
+  }
+  function placeHearts(lod: Lod): void {
+    if (!heartViews.length) return;
+    const look: HeartLook = lod === 2 ? "close" : lod === 1 ? "region" : "world";
+    if (look !== heartLook) {
+      heartLook = look;
+      for (const v of heartViews) {
+        v.body.texture = heartTexture(`${look}:${v.h.broken ? 1 : 0}`, () =>
+          heartArt(look, v.h.broken),
+        ).tex;
+        if (v.glow)
+          v.glow.texture =
+            look === "world"
+              ? Texture.EMPTY
+              : heartTexture(`${look}:glow`, () => heartGlow(look)).tex;
+      }
+    }
+    // Close: map scale (tree scale). Region and World: a constant 2x icon.
+    const k = look === "close" ? cam.scale / ART_PX[2] : 2;
+    const v0 = view();
+    for (const v of heartViews) {
+      const { art, top } = heartTexture(`${look}:${v.h.broken ? 1 : 0}`, () =>
+        heartArt(look, v.h.broken),
+      );
+      const p = screenOf(v.h.x, v.h.y);
+      const x = Math.round(p.x - art.anchorX * k);
+      const y = Math.round(p.y - art.anchorY * k);
+      const on = p.x > -200 && p.y > -200 && p.x < v0.width + 200 && p.y < v0.height + 200;
+      for (const s of v.glow ? [v.body, v.glow] : [v.body]) {
+        s.scale.set(k);
+        s.position.set(x, y);
+        s.visible = on;
+      }
+      const y0 = y + top * k;
+      v.box = on ? [x, y0, art.w * k, (art.h - top) * k] : null;
+      // HP bar: Region and Close only, a few pixels above the sprite, never for a broken heart.
+      v.bar.visible = on && look !== "world" && !v.h.broken;
+      v.bar.position.set(Math.round(p.x - HEART_BAR.w / 2), Math.round(y0) - HEART_BAR.h - 3);
+    }
+  }
+  function heartBoxes(): Box[] {
+    const out: Box[] = [];
+    if (!layers.blight) return out;
+    for (const v of heartViews)
+      if (v.box) out.push([v.box[0], v.box[1] - 8, v.box[2], v.box[3] + 8]);
+    return out;
+  }
+  function heartAt(x: number, y: number): HeartMarker | null {
+    if (!layers.blight) return null;
+    for (const v of heartViews) {
+      const b = v.box;
+      if (b && x >= b[0] && x <= b[0] + b[2] && y >= b[1] - 8 && y <= b[1] + b[3]) return v.h;
+    }
+    return null;
   }
 
   function centreOnWorld(): void {
