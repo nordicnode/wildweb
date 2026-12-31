@@ -295,18 +295,17 @@ function lightDots(s: AmbientScene, grid: AmbientGrid, out: Dot[]): void {
         const on = rng() < lit * (0.35 + 0.65 * bustle);
         const side = k === 0 ? -1 : 1;
         const wx = l.x + side * f.hw * (0.16 + rng() * 0.04);
-        const wy = l.y - f.up * (0.5 + rng() * 0.05);
+        // Panes sit at different heights so a pair never reads as eyes.
+        const wy = l.y - f.up * (k === 0 ? 0.3 : 0.4) - rng() * 0.02 * f.up;
         if (!on || !inRect(s.rect, wx, wy)) continue;
         // A slow candle flicker: one frame in a few dims.
         const dim = frac(sec * 0.9 + rng() * 3) < 0.12;
-        out.push({
-          x: Math.round(wx * px) / px,
-          y: Math.round(wy * px) / px,
-          w: 2,
-          h: 2,
-          c: WINDOW[k % 3]!,
-          a: dim ? 0.65 : 0.95,
-        });
+        const gx = Math.round(wx * px);
+        const gy = Math.round(wy * px);
+        // A dark tinted frame round a 2×3 warm pane, a lit sill pixel below.
+        out.push({ x: (gx - 1) / px, y: (gy - 1) / px, w: 4, h: 5, c: "#2b1d16", a: 0.9 });
+        out.push({ x: gx / px, y: gy / px, w: 2, h: 3, c: WINDOW[k % 3]!, a: dim ? 0.7 : 1 });
+        out.push({ x: gx / px, y: gy / px, w: 1, h: 1, c: "#fff0c0", a: dim ? 0.5 : 0.9 });
       }
       // Chimney smoke from the top of the lair.
       if (rng() < smokeShare(phase) * (0.3 + 0.7 * bustle)) {
