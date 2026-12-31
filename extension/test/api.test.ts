@@ -167,7 +167,7 @@ describe("Worker API client", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("sends scout and guard intents with only the den key", async () => {
+  it("sends scout and guard intents with only the site name (ADR-0043)", async () => {
     const calls: Array<[string, RequestInit]> = [];
     const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
       calls.push([url, init]);
@@ -183,15 +183,15 @@ describe("Worker API client", () => {
 
     expect(calls[0]?.[0]).toBe("https://api.wildweb.example/scout");
     expect(calls[0]?.[1].method).toBe("POST");
-    expect(JSON.parse(String(calls[0]?.[1].body))).toEqual({ denKey: "github.com" });
+    expect(JSON.parse(String(calls[0]?.[1].body))).toEqual({ site: "github.com" });
     expect(calls[1]?.[0]).toBe("https://api.wildweb.example/guard");
     expect(JSON.parse(String(calls[1]?.[1].body))).toEqual({
-      denKey: "github.com",
+      site: "github.com",
       creatureId: "11111111-1111-4111-8111-111111111111",
     });
   });
 
-  it("sends a challenge intent with the den key, creature ids and request id only", async () => {
+  it("sends a challenge intent with the site, creature ids and request id only", async () => {
     const calls: Array<[string, RequestInit]> = [];
     const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
       calls.push([url, init]);
@@ -207,7 +207,7 @@ describe("Worker API client", () => {
     expect(calls[0]?.[1].method).toBe("POST");
     expect(new Headers(calls[0]?.[1].headers).get("Authorization")).toBe("Bearer access-1");
     expect(JSON.parse(String(calls[0]?.[1].body))).toEqual({
-      denKey: "github.com",
+      site: "github.com",
       creatureIds: ["c1", "c2"],
       requestId: "req-00000001",
     });

@@ -3,8 +3,10 @@ import { type BiomeId, DOMAIN_BIOMES, lookupBiome, parseWildDenKey } from "@wild
 // Dens are keyed by den key (ADR-0027). A curated site (data/domains.json, M2-1,
 // ADR-0018) is keyed by its plain registrable domain; the client sends the domain it
 // resolved locally, so the server accepts exact listed keys only. Every other site is
-// keyed by `wilds:<biome>:<sha256 hex>`, hashed on the device: the server never sees
-// the long-tail domain and takes the biome from the key itself.
+// keyed by `wilds:<biome>:<hmac hex>`, computed by the Worker with a secret pepper
+// from a verified domain (ADR-0043, wild-sites.ts). Routes take their den through
+// `resolveDenTarget`, which refuses a bare wild key from a client; `resolveDenKey`
+// below only parses the key format.
 
 export function normalizeDomain(domain: string): string {
   return domain.trim().toLowerCase().replace(/\.$/, "");

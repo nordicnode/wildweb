@@ -570,7 +570,10 @@ export class MemoryGameRepository implements GameRepository {
         this.eggs.push({
           ownerId: input.userId,
           speciesId: input.eggSpeciesId,
-          domain: input.domain,
+          // Mirrors the 0016 eggs_strip_wild_key trigger: a wild egg keeps its biome only.
+          domain: input.domain.startsWith("wilds:")
+            ? `wilds:${input.domain.split(":")[1]}`
+            : input.domain,
           foundAt: input.now,
         });
         egg = { speciesId: input.eggSpeciesId };
@@ -1139,6 +1142,16 @@ export class MemoryGameRepository implements GameRepository {
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,
     };
+  }
+
+  /** Per-player, per-UTC-day counts of verified wild actions (ADR-0043). */
+  readonly wildActions = new Map<string, number>();
+
+  async countWildAction(userId: string, day: string): Promise<number> {
+    const key = `${userId}#${day}`;
+    const next = (this.wildActions.get(key) ?? 0) + 1;
+    this.wildActions.set(key, next);
+    return next;
   }
 
   async decayDens(now: number): Promise<DecayResult> {

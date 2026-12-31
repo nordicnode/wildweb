@@ -178,6 +178,12 @@ export interface GameRepository
   guardDen(input: GuardDenInput): Promise<GuardDenResult>;
   listDenSnapshot(now: number): Promise<DenSnapshotEntry[]>;
   decayDens(now: number): Promise<DecayResult>;
+  /**
+   * Counts one verified wild-site action for a player on a UTC day (YYYY-MM-DD)
+   * and returns the day's count including it (ADR-0043). Only a number is kept:
+   * no site, den key or time.
+   */
+  countWildAction(userId: string, day: string): Promise<number>;
 }
 
 // Wild encounters (M3-3, ADR-0030).

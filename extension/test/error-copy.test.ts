@@ -31,12 +31,16 @@ const SERVER_GAME_CODES = [
   "post_cap",
   "profile_required",
   "roster_full",
+  "site_not_playable",
+  "site_unverified",
   "tend_cap",
   "tend_cooldown",
   "tribe_locked",
   "tribe_required",
   "turnstile_failed",
   "turnstile_unavailable",
+  "wild_site_required",
+  "wilds_unavailable",
   "world_unavailable",
   "wrong_biome",
 ];
@@ -49,6 +53,12 @@ describe("error copy (ADR-0036)", () => {
       expect(text, code).not.toContain("raw");
       expect(Object.hasOwn(GAME_ERROR_COPY, code), code).toBe(true);
     }
+  });
+
+  it("offers a retry when the site check could not run (ADR-0043)", () => {
+    const failed = friendlyError(new ApiError(503, "site_check_unavailable", "raw"));
+    expect(failed).toMatchObject({ kind: "server", retry: true });
+    expect(failed.text).not.toContain("site_check");
   });
 
   it("never shows a raw code or server message for unknown errors", () => {

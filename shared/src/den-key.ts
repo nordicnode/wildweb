@@ -2,25 +2,30 @@ import type { SiteInfo } from "./classify";
 import { BIOMES } from "./constants";
 import type { BiomeId } from "./types";
 
-// Den keys (ADR-0027). A den is identified on the server by its key:
-// - curated sites (data/domains.json): the plain registrable domain, e.g. "github.com";
-// - every other ("wilds") site: "wilds:<biome>:<sha256 hex>", computed on the device,
-//   where the hash is SHA-256(WILDS_PEPPER + registrableDomain).
-// The raw long-tail domain never leaves the browser (rule 3, ADR-0023).
+// Two kinds of key name a site (ADR-0027, revised by ADR-0043):
 //
-// The biome sits in the key in the clear because the server cannot recover it from a
-// hash. It is part of the den's identity: a client that claims a different biome for a
-// site does not change that site's den, it only addresses a different key that no
-// honest client ever computes (a "ghost" den, no stronger than inventing a random
-// hash, which the server can never rule out). Honest clients run the same bundled
-// classifier, so every honest player lands on the same key for the same site.
+// - The DEN key: how the server stores a den. Curated sites (data/domains.json) use
+//   their plain registrable domain, e.g. "github.com". Every other ("wilds") site is
+//   `wilds:<biome>:<hex>`, where hex = HMAC-SHA256(WILDS_SECRET_PEPPER, domain) and
+//   the secret pepper lives only in the Worker. Since ADR-0043 the device can NOT
+//   compute a wild den key: the Worker computes it when a player action sends the
+//   site's registrable domain (verified real by DNS), returns it, and the device
+//   caches domain -> key on the device only. The domain is never logged or stored.
+//
+// - The SITE key: `wilds:<biome>:<sha256 hex of WILDS_PEPPER + domain>` with the
+//   PUBLIC pepper below. The device computes it locally and never sends it. It seeds
+//   the per-player spawn roll (so a spawn can be shown on a wild site before any
+//   action) and places a site on the map for the local fog of war until its den
+//   key is known. The Worker recomputes it from the verified domain to check a
+//   catch, then discards it. It is never stored on the server.
+//
+// Both share the strict `wilds:<biome>:<64 hex>` shape, so the map, the encounter
+// tier and the parser treat them alike.
 
 /**
- * Public, versioned pepper. It is NOT a secret: it ships in the extension bundle.
- * It only means a precomputed SHA-256 table of domain names does not apply directly;
- * anyone with the bundle can still hash a list of candidate domains and match keys.
- * Changing it re-keys every wild den, so bump the version (and the key prefix) only
- * with a migration plan; dens decay in 72h, so old keys simply fade out.
+ * Public, versioned pepper for SITE keys. It is NOT a secret: it ships in the
+ * extension bundle. It only feeds on-device spawn seeds and local map placement;
+ * changing it changes every wild spawn, so bump the version with care.
  */
 export const WILDS_PEPPER_VERSION = 1;
 export const WILDS_PEPPER = "wildweb:wilds-den-pepper:v1:";
@@ -31,7 +36,7 @@ const WILD_DEN_KEY_RE = new RegExp(`^wilds:(${BIOME_IDS.join("|")}):([0-9a-f]{64
 
 export interface WildDenKey {
   biome: BiomeId;
-  /** Lowercase hex SHA-256 of WILDS_PEPPER + registrable domain. */
+  /** Lowercase hex: a secret-peppered HMAC for den keys, a public-pepper SHA-256 for site keys. */
   hash: string;
 }
 
@@ -40,24 +45,28 @@ async function sha256Hex(text: string): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Peppered SHA-256 of a registrable domain, lowercase hex. */
-export function wildDenHash(registrableDomain: string): Promise<string> {
+/** Public-pepper SHA-256 of a registrable domain, lowercase hex (on-device only). */
+export function wildSiteHash(registrableDomain: string): Promise<string> {
   return sha256Hex(`${WILDS_PEPPER}${registrableDomain}`);
 }
 
-/** The den key for a wilds site: `wilds:<biome>:<hash>`. */
-export async function wildDenKey(registrableDomain: string, biome: BiomeId): Promise<string> {
-  return `${WILDS_KEY_PREFIX}${biome}:${await wildDenHash(registrableDomain)}`;
+/** The on-device site key of a wilds site: `wilds:<biome>:<public hash>`. Never sent. */
+export async function wildSiteKey(registrableDomain: string, biome: BiomeId): Promise<string> {
+  return `${WILDS_KEY_PREFIX}${biome}:${await wildSiteHash(registrableDomain)}`;
 }
 
-/** The key the server knows this site's den by. Curated sites keep their plain domain. */
-export function denKeyFor(site: SiteInfo): Promise<string> {
+/**
+ * The site key that seeds this site's spawns: a curated site's plain domain, or
+ * the public-pepper key of a wilds site. Computed on the device (and by the
+ * Worker from a verified domain); never sent, never stored by the server.
+ */
+export function siteKeyFor(site: SiteInfo): Promise<string> {
   return site.tier === "curated"
     ? Promise.resolve(site.domain)
-    : wildDenKey(site.domain, site.biome);
+    : wildSiteKey(site.domain, site.biome);
 }
 
-/** Strictly parses a wild den key; null for anything else (no trimming, no case folding). */
+/** Strictly parses a wild key; null for anything else (no trimming, no case folding). */
 export function parseWildDenKey(key: unknown): WildDenKey | null {
   if (typeof key !== "string") {
     return null;

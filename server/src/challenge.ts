@@ -19,7 +19,6 @@ import {
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
-import { resolveDenKey } from "./domains";
 import { errorResponse } from "./errors";
 import type { Logger } from "./logging";
 import { awardSafely } from "./progress";
@@ -31,6 +30,7 @@ import type {
   DenRecord,
   GameRepository,
 } from "./repository";
+import { type DenTargets, denTargetError } from "./wild-sites";
 
 // Challenges (M4-1, ADR-0031). The battle runs here with a server seed; Postgres
 // validates and applies the result in one transaction (challenge_prepare /
@@ -40,6 +40,7 @@ export interface ChallengeRouteContext {
   requireAuth: MiddlewareHandler<AppEnv>;
   enforceRateLimit: MiddlewareHandler<AppEnv>;
   resolveRepository: (env: AppEnv["Bindings"]) => GameRepository | null;
+  denTargets: DenTargets;
   /** Battle seed source; defaults to 128 random bits. Tests inject a fixed one. */
   battleSeed?: (() => string) | undefined;
   logger: Logger;
@@ -181,15 +182,6 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
   app.post("/challenge", ctx.requireAuth, ctx.enforceRateLimit, async (c) => {
     const userId = c.get("userId") as string;
     const body = await readBody(c);
-    // Same den keys as scout/guard (ADR-0027); `domain` stays an alias for old clients.
-    const rawKey = body?.denKey ?? body?.domain;
-    if (typeof rawKey !== "string" || rawKey.trim().length === 0) {
-      return errorResponse(c, 400, "invalid_domain", "denKey is required");
-    }
-    const den = resolveDenKey(rawKey);
-    if (!den) {
-      return errorResponse(c, 400, "invalid_domain", "Unknown den key");
-    }
     const rawIds = body?.creatureIds;
     if (
       !Array.isArray(rawIds) ||
@@ -207,7 +199,12 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
     if (!isValidRequestId(requestId)) {
       return errorResponse(c, 400, "bad_request", "requestId must be 8-64 letters, digits, - or _");
     }
-    const { key: domain, biome } = den;
+    // Same den targets as scout/guard (ADR-0043): `site`, or a curated `denKey`.
+    const target = await ctx.denTargets.resolve(c.env, body);
+    if (!target.ok) {
+      return denTargetError(c, target);
+    }
+    const { key: domain, biome } = target.den;
 
     const repository = ctx.resolveRepository(c.env);
     if (!repository) {
@@ -215,6 +212,7 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
     }
 
     const nowMs = ctx.now();
+    await ctx.denTargets.rewardFactor(repository, userId, target.den, nowMs);
     const base = { userId, domain, creatureIds, requestId, now: nowMs, rules: CHALLENGE_RULES };
     // One retry when the den changed between reading it and applying the result.
     for (let attempt = 0; attempt < 2; attempt++) {

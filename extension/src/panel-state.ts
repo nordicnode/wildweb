@@ -151,6 +151,16 @@ export function awayNotice(names: readonly string[]): string | null {
 }
 
 /** Shown while this hour's World Pulse (ADR-0034) has not arrived yet, so no spawn can show. */
+/** Shown on a site the player has not really visited yet (ADR-0043: ~20 s on a loaded page). */
+export function settlingText(): string {
+  return "Look around this page for a moment. Wild creatures show themselves once you've spent a little time here.";
+}
+
+/** Shown when the soft daily cap hid this hour's spawn on a new wild site (ADR-0043). */
+export function quietWildsText(now: number): string {
+  return `The wilds are quiet here. You've explored a lot of new sites today, so creatures are shyer until tomorrow (UTC). ${noSpawnText(now)}`;
+}
+
 export function pulseWaitingText(): string {
   return "The world is waking up for this hour. Wild creatures appear as soon as the World Pulse arrives, usually within a minute.";
 }

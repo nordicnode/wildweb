@@ -1,5 +1,6 @@
-import { denKeyFor, type SiteInfo, TRIBES, type TribeId } from "@wildweb/shared";
+import { type SiteInfo, TRIBES, type TribeId } from "@wildweb/shared";
 import type { KeyValueStore } from "./session";
+import { cachedDenKey } from "./wild-keys";
 
 // Den-owner snapshot for the toolbar badge (ADR-0021). The snapshot is a public
 // list of {domain, ownerTribe} fetched on a timer, where `domain` is the den key:
@@ -97,15 +98,20 @@ export async function loadDenSnapshot(options: {
  * Badge for a classified site given its den key and the snapshot: the owning
  * tribe's initial for an owned den (curated or wild), a grey dot for an unowned
  * curated den, "~" for an unclaimed deep-wilds site, empty for sites outside the
- * game (non-web, sensitive). `denKey` must come from `denKeyFor(site)`.
+ * game (non-web, sensitive). `denKey` is the site's den key as far as the device
+ * knows it (`cachedDenKey`): null for a wild site never acted on (ADR-0043).
  */
 export function badgeFor(
   site: SiteInfo | null,
   denKey: string | null,
   snapshot: StoredDenSnapshot | null,
 ): Badge {
-  if (!site || denKey === null) {
+  if (!site) {
     return UNTAMED_BADGE;
+  }
+  if (denKey === null) {
+    // A wild site the player has not acted on yet: its den key is unknown here.
+    return site.tier === "wilds" ? WILDS_BADGE : UNOWNED_BADGE;
   }
   const owner = Object.hasOwn(snapshot?.owners ?? {}, denKey)
     ? snapshot?.owners[denKey]
@@ -117,10 +123,11 @@ export function badgeFor(
   return { text: tribe.name.charAt(0).toUpperCase(), color: tribe.colour };
 }
 
-/** Computes the site's den key on the device (hashing wild domains) and its badge. */
+/** Looks up the site's den key on the device (cached for wild sites) and its badge. */
 export async function siteBadge(
+  store: KeyValueStore,
   site: SiteInfo | null,
   snapshot: StoredDenSnapshot | null,
 ): Promise<Badge> {
-  return badgeFor(site, site ? await denKeyFor(site) : null, snapshot);
+  return badgeFor(site, await cachedDenKey(store, site), snapshot);
 }

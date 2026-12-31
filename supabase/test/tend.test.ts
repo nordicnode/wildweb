@@ -152,7 +152,7 @@ describe("tending KO'd creatures (0010)", () => {
     const caught = await db.query<{
       result: { outcome: string; creature: { id: string; status: string } };
     }>(
-      `select public.attempt_catch($1, 'github.com', $2::timestamptz, 'glowmoth', 'common', true,
+      `select public.attempt_catch($1, 'wilds:caverns:1234', $2::timestamptz, 'glowmoth', 'common', true,
               $3::jsonb, 1, $4::timestamptz, 20, 200) as result`,
       [USER_A, at(0), STATS, at(60_000)],
     );

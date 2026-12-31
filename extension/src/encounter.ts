@@ -11,6 +11,7 @@ import {
   rollWorldSpawn,
   type SiteInfo,
   speciesName,
+  taperKeepsSpawn,
   type WildSpawn,
   type WorldPulse,
 } from "@wildweb/shared";
@@ -20,9 +21,10 @@ import { creatureTypeChips, speciesTypeChips, type TypeChipView } from "./type-c
 import { currentPulse } from "./world";
 
 // Wild encounters in the side panel (ADR-0030). The spawn for the current tab is
-// computed here, on the device, from the player's id, the site's den key, the
-// UTC hour and that hour's World Pulse (ADR-0034). Nothing is sent until the player presses Catch, and then only the den
-// key and the slot. This module is DOM-free so the panel's logic is testable.
+// computed here, on the device, from the player's id, the site's on-device site
+// key (ADR-0043), the UTC hour and that hour's World Pulse (ADR-0034). Nothing is
+// sent until the player presses Catch, and then only the site and the slot. This
+// module is DOM-free so the panel's logic is testable.
 
 export const RARITY_LABEL: Readonly<Record<RarityTier, string>> = {
   common: "Common",
@@ -46,6 +48,49 @@ export function currentSpawn(
     return null;
   }
   return rollWorldSpawn({ playerId, denKey, biome: site.biome, pulse: live });
+}
+
+/** What the encounter card shows for the current tab (ADR-0043 real visits and soft cap). */
+export type EncounterState =
+  | { kind: "none" }
+  | { kind: "settling" }
+  | { kind: "pulse" }
+  | { kind: "empty" }
+  | { kind: "quiet" }
+  | { kind: "spawn"; spawn: WildSpawn };
+
+/**
+ * The encounter for this tab. A spawn only shows once the site has had a real
+ * visit today (`creditedToday`, from visits.ts); past the day's full-odds new wild
+ * sites a spawn is shown with the taper's odds (`factor`), never zero. The taper
+ * only hides spawns, so every spawn shown is one the server will accept.
+ */
+export function encounterState(options: {
+  playerId: string | null | undefined;
+  site: SiteInfo | null;
+  siteKey: string | null;
+  nowMs: number;
+  pulse: WorldPulse | null;
+  visit: { creditedToday: boolean; factor: number } | null;
+}): EncounterState {
+  const { playerId, site, siteKey, nowMs, pulse, visit } = options;
+  if (!site || !siteKey) {
+    return { kind: "none" };
+  }
+  if (!visit?.creditedToday) {
+    return { kind: "settling" };
+  }
+  if (!currentPulse(pulse, nowMs)) {
+    return { kind: "pulse" };
+  }
+  const spawn = currentSpawn(playerId, site, siteKey, nowMs, pulse);
+  if (!spawn) {
+    return { kind: "empty" };
+  }
+  if (!taperKeepsSpawn(playerId ?? "", siteKey, spawn.slot, visit.factor)) {
+    return { kind: "quiet" };
+  }
+  return { kind: "spawn", spawn };
 }
 
 /** Key for remembering, per panel session, that a spawn was already tried. */

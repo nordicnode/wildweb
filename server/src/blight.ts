@@ -12,9 +12,9 @@ import {
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
-import { resolveDenKey } from "./domains";
 import { errorResponse } from "./errors";
 import type { GameRepository } from "./repository";
+import { type DenTargets, denTargetError, type VerifiedDen } from "./wild-sites";
 import type { PulseSource } from "./world";
 
 // The Blight and Cleanse on the Worker (L3, ADR-0037). The grid moves inside
@@ -90,6 +90,7 @@ export interface BlightRouteContext {
   requireAuth: MiddlewareHandler<AppEnv>;
   enforceRateLimit: MiddlewareHandler<AppEnv>;
   resolveRepository: (env: AppEnv["Bindings"]) => GameRepository | null;
+  denTargets: DenTargets;
   pulses: PulseSource;
   now: () => number;
 }
@@ -132,10 +133,18 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
     if (hasHeart && (!Number.isSafeInteger(rawHeart) || (rawHeart as number) <= 0)) {
       return errorResponse(c, 400, "bad_request", "heart must be a heart id");
     }
-    const den =
-      body?.denKey === undefined || body?.denKey === null ? null : resolveDenKey(body.denKey);
-    if (body?.denKey !== undefined && body?.denKey !== null && !den) {
-      return errorResponse(c, 400, "invalid_domain", "Unknown den key");
+    // A cell cleanse names the site the player is on (ADR-0043: `site`, or a curated
+    // `denKey`) to prove a biome; it is verified like any den action, then dropped.
+    const namesDen =
+      (body?.site !== undefined && body?.site !== null) ||
+      (body?.denKey !== undefined && body?.denKey !== null);
+    let den: VerifiedDen | null = null;
+    if (namesDen) {
+      const target = await ctx.denTargets.resolve(c.env, body);
+      if (!target.ok) {
+        return denTargetError(c, target);
+      }
+      den = target.den;
     }
 
     const repository = ctx.resolveRepository(c.env);
@@ -143,6 +152,9 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
     const nowMs = ctx.now();
+    if (den) {
+      await ctx.denTargets.rewardFactor(repository, userId, den, nowMs);
+    }
     const cell = hasCell ? (rawCell as number) : null;
 
     if (cell !== null) {
@@ -151,7 +163,7 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
           c,
           400,
           "invalid_domain",
-          "Cleansing a cell needs a den key of its biome",
+          "Cleansing a cell needs a site of its biome",
         );
       }
       const biome = cellBiome(cell);

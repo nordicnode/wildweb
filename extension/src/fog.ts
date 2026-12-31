@@ -1,18 +1,22 @@
 import {
-  denKeyFor,
   denKeyPosition,
   isWildDenKey,
   type SiteInfo,
+  siteKeyFor,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from "@wildweb/shared";
 import type { KeyValueStore } from "./session";
+import { cachedDenKey } from "./wild-keys";
 
-// Personal fog of war for the Hub map (ADR-0028). Visiting a site reveals a
-// patch of the map around its den's spot, found from its den key (ADR-0027:
-// curated domain or `wilds:<biome>:<hash>`, computed on the device). The revealed patches are kept ONLY in
-// chrome.storage.local, as a fixed-size bitset of coarse map cells: no domain,
-// URL, time or visit list is stored, and nothing is ever sent to the server.
+// Personal fog of war for the Hub map (ADR-0028). A REAL visit (ADR-0043: loaded
+// page, ~20 s in the foreground) reveals a patch of the map around the site's
+// spot. That spot comes from the site's den key when the device knows it (curated
+// domain, or a wild key the server returned after an action and cached on the
+// device), else from the on-device site key (public pepper, never sent). The
+// revealed patches are kept ONLY in chrome.storage.local, as a fixed-size bitset of
+// coarse map cells: no domain, URL, time or visit list is stored, and nothing is
+// ever sent to the server.
 
 export const FOG_KEY = "wildweb.fog";
 export const FOG_VERSION = 2;
@@ -168,9 +172,13 @@ export async function recordDenVisit(store: KeyValueStore, denKey: string): Prom
   return true;
 }
 
-/** Records a visit to a classified site: hashes it to its den key locally, then reveals. */
+/**
+ * Records a real visit to a classified site: reveals around its cached den key,
+ * or around its on-device site key when the den key is not known yet.
+ */
 export async function recordVisit(store: KeyValueStore, site: SiteInfo): Promise<boolean> {
-  return recordDenVisit(store, await denKeyFor(site));
+  const key = (await cachedDenKey(store, site)) ?? (await siteKeyFor(site));
+  return recordDenVisit(store, key);
 }
 
 /** Serialises visit writes so two tab events never race on the same record. */

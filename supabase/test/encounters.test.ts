@@ -7,7 +7,9 @@ const USER_B = "22222222-2222-4222-8222-222222222222";
 const T0 = "2027-01-01T12:10:00Z";
 const SLOT = "2027-01-01T12:00:00Z";
 const NEXT_SLOT = "2027-01-01T13:00:00Z";
-const WILD = `wilds:caverns:${"c".repeat(64)}`;
+// Attempt rows name a biome and a 16-bit bucket only (0016, ADR-0043).
+const WILD = "wilds:caverns:c0de";
+const OTHER = "wilds:jungle:0bbc";
 
 interface CatchResult {
   outcome: string;
@@ -34,7 +36,7 @@ async function attempt(
     `select public.attempt_catch($1, $2, $3::timestamptz, $4, $5, $6, $7::jsonb, $8, $9::timestamptz, $10, $11) as result`,
     [
       options.user ?? USER_A,
-      options.denKey ?? "github.com",
+      options.denKey ?? "wilds:caverns:1234",
       options.slot ?? SLOT,
       options.species ?? "glowmoth",
       options.rarity ?? "common",
@@ -143,17 +145,17 @@ describe("encounters (0006)", () => {
   it("enforces the daily attempt cap per UTC day", async () => {
     await db.query("update public.profiles set energy = 12 where id = $1", [USER_A]);
     for (let i = 0; i < 3; i++) {
-      expect((await attempt(db, { denKey: `site${i}.com`, dailyCap: 3, cost: 0 })).outcome).toBe(
-        "caught",
-      );
+      expect(
+        (await attempt(db, { denKey: `wilds:reef:000${i}`, dailyCap: 3, cost: 0 })).outcome,
+      ).toBe("caught");
     }
-    expect((await attempt(db, { denKey: "site9.com", dailyCap: 3, cost: 0 })).outcome).toBe(
+    expect((await attempt(db, { denKey: "wilds:reef:0009", dailyCap: 3, cost: 0 })).outcome).toBe(
       "daily_cap",
     );
     expect(
       (
         await attempt(db, {
-          denKey: "site9.com",
+          denKey: "wilds:reef:0009",
           dailyCap: 3,
           cost: 0,
           slot: "2027-01-02T00:00:00Z",
@@ -190,8 +192,16 @@ describe("encounters (0006)", () => {
     expect(dex.rows[1]?.first_caught_at).not.toBeNull();
   });
 
-  it("rejects malformed den keys and rarities at the table", async () => {
-    for (const bad of ["Example.com", `wilds:desert:${"c".repeat(64)}`, "example"]) {
+  it("rejects site names, full den keys, malformed buckets and rarities at the table", async () => {
+    for (const bad of [
+      "github.com",
+      "Example.com",
+      `wilds:caverns:${"c".repeat(64)}`,
+      "wilds:desert:c0de",
+      "wilds:caverns:C0DE",
+      "wilds:caverns:c0d",
+      "example",
+    ]) {
       await expect(attempt(db, { denKey: bad })).rejects.toThrow(/check constraint/i);
     }
     await expect(attempt(db, { rarity: "legendary" })).rejects.toThrow(/check constraint/i);
@@ -199,7 +209,7 @@ describe("encounters (0006)", () => {
 
   it("cleans up old attempts but keeps the dex", async () => {
     await attempt(db);
-    await attempt(db, { denKey: "bbc.com", slot: NEXT_SLOT, now: "2027-01-01T13:01:00Z" });
+    await attempt(db, { denKey: OTHER, slot: NEXT_SLOT, now: "2027-01-01T13:01:00Z" });
     const deleted = await db.query<{ n: number }>(
       "select public.encounter_attempts_cleanup($1::timestamptz) as n",
       ["2027-01-01T13:00:00Z"],
@@ -208,7 +218,7 @@ describe("encounters (0006)", () => {
     const left = await db.query<{ den_key: string }>(
       "select den_key from public.encounter_attempts",
     );
-    expect(left.rows).toEqual([{ den_key: "bbc.com" }]);
+    expect(left.rows).toEqual([{ den_key: OTHER }]);
     const dex = await db.query<{ times_seen: number }>("select * from public.player_dex_list($1)", [
       USER_A,
     ]);

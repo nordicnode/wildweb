@@ -2,12 +2,12 @@ import {
   baseTypes,
   classifySite,
   DEX_SPECIES_IDS,
-  denKeyFor,
   ENCOUNTER,
   encounterSlot,
   founderGenome,
   rollWorldSpawn,
   SPECIES_IDS,
+  siteKeyFor,
   validateGenome,
   type WorldPulse,
   weatherBlock,
@@ -23,6 +23,7 @@ import {
   currentSpawn,
   dexRows,
   dexSummary,
+  encounterState,
   encounterView,
 } from "../src/encounter";
 import { guardChoices, MAX_GUARD_CHOICES } from "../src/flow";
@@ -61,6 +62,49 @@ function emptyDex(): DexResponse {
   };
 }
 
+describe("encounterState (real visits and the soft cap, ADR-0043)", () => {
+  it("shows nothing until a real visit, then the spawn, tapered past the cap but never gone", async () => {
+    const site = classifySite("www.some-knitting-shop.example");
+    expect(site).not.toBeNull();
+    if (!site) return;
+    const siteKey = await siteKeyFor(site);
+    let spawnHour = -1;
+    for (let h = 0; h < 200 && spawnHour < 0; h++) {
+      const at = NOW + h * ENCOUNTER.slotMs;
+      if (currentSpawn(PLAYER, site, siteKey, at, testPulse(encounterSlot(at)))) spawnHour = h;
+    }
+    expect(spawnHour).toBeGreaterThanOrEqual(0);
+    const at = NOW + spawnHour * ENCOUNTER.slotMs;
+    const pulse = testPulse(encounterSlot(at));
+    const base = { playerId: PLAYER, site, siteKey, nowMs: at, pulse };
+    expect(encounterState({ ...base, visit: null }).kind).toBe("settling");
+    expect(encounterState({ ...base, visit: { creditedToday: false, factor: 1 } }).kind).toBe(
+      "settling",
+    );
+    expect(encounterState({ ...base, visit: { creditedToday: true, factor: 1 } }).kind).toBe(
+      "spawn",
+    );
+    expect(
+      encounterState({ ...base, pulse: null, visit: { creditedToday: true, factor: 1 } }).kind,
+    ).toBe("pulse");
+    // Past the cap, across many hours some spawns still show and some go quiet.
+    const kinds = new Set<string>();
+    for (let h = 0; h < 400; h++) {
+      const t = NOW + h * ENCOUNTER.slotMs;
+      kinds.add(
+        encounterState({
+          ...base,
+          nowMs: t,
+          pulse: testPulse(encounterSlot(t)),
+          visit: { creditedToday: true, factor: 0.2 },
+        }).kind,
+      );
+    }
+    expect(kinds.has("spawn")).toBe(true);
+    expect(kinds.has("quiet")).toBe(true);
+  });
+});
+
 describe("currentSpawn (on-device)", () => {
   it("matches the shared spawn for the site's den key, curated and wild", async () => {
     for (const host of ["github.com", "www.some-knitting-shop.example"]) {
@@ -69,7 +113,7 @@ describe("currentSpawn (on-device)", () => {
       if (!site) {
         continue;
       }
-      const denKey = await denKeyFor(site);
+      const denKey = await siteKeyFor(site);
       for (let h = 0; h < 48; h++) {
         const at = NOW + h * ENCOUNTER.slotMs;
         const pulse = testPulse(encounterSlot(at));
@@ -356,20 +400,22 @@ describe("API client: encounters", () => {
     return createApiClient({ apiUrl: "https://api.wildweb.example", auth, fetchImpl });
   }
 
-  it("sends only the den key and slot on catch, and reads the dex", async () => {
+  it("sends only the site and slot on catch, and reads the dex", async () => {
     const fetchMock = vi.fn(async (url: string) =>
       url.endsWith("/me/dex")
         ? jsonResponse(emptyDex())
         : jsonResponse({ outcome: "escaped", speciesId: "bognewt", rarity: "common" }),
     );
     const api = client(fetchMock as unknown as typeof fetch);
-    const key = `wilds:reef:${"a".repeat(64)}`;
-    await api.catchEncounter(key, 491_000);
+    await api.catchEncounter("some-knitting-shop.example", 491_000);
     await expect(api.getDex()).resolves.toMatchObject({ total: 50 });
     const calls = fetchMock.mock.calls as unknown as Array<[string, RequestInit]>;
     expect(calls[0]?.[0]).toBe("https://api.wildweb.example/encounter/catch");
     expect(calls[0]?.[1].method).toBe("POST");
-    expect(JSON.parse(String(calls[0]?.[1].body))).toEqual({ denKey: key, slot: 491_000 });
+    expect(JSON.parse(String(calls[0]?.[1].body))).toEqual({
+      site: "some-knitting-shop.example",
+      slot: 491_000,
+    });
     expect(calls[1]?.[0]).toBe("https://api.wildweb.example/me/dex");
     expect(calls[1]?.[1].method).toBe("GET");
   });

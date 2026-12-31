@@ -16,6 +16,8 @@ const ALLOWED_PERMISSIONS = [
 ];
 
 test("unpacked extension loads, serves the side panel and Hub, and makes no network requests", async () => {
+  // A real visit takes ~20 s in the foreground before it counts (ADR-0043).
+  test.setTimeout(150_000);
   const userDataDir = mkdtempSync(path.join(tmpdir(), "wildweb-e2e-"));
   const context = await chromium.launchPersistentContext(userDataDir, {
     channel: "chromium",
@@ -58,28 +60,37 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
       )
       .toBe(true);
 
-    // Fog of war (ADR-0028): visiting a site reveals map cells, recorded on the
-    // device by the service worker. The site is served locally by a route, so
-    // nothing reaches the network.
+    // Fog of war (ADR-0028): a REAL visit reveals map cells, recorded on the
+    // device by the service worker. Since ADR-0043 a visit counts only once the
+    // page has loaded and stayed in the foreground for ~20 s, so this waits. The
+    // site is served locally by a route, so nothing reaches the network.
     await context.route("https://github.com/**", (route) =>
       route.fulfill({ status: 200, contentType: "text/html", body: "<title>local</title>" }),
     );
     const visit = await context.newPage();
     await visit.goto("https://github.com/nordicnode");
     await expect
-      .poll(() =>
-        serviceWorker.evaluate(async () => {
-          const stored = (await chrome.storage.local.get("wildweb.fog"))["wildweb.fog"] as
-            | { cells?: string }
-            | undefined;
-          return stored?.cells ? atob(stored.cells).replace(/\0/g, "").length : 0;
-        }),
+      .poll(
+        () =>
+          serviceWorker.evaluate(async () => {
+            const stored = (await chrome.storage.local.get("wildweb.fog"))["wildweb.fog"] as
+              | { cells?: string }
+              | undefined;
+            return stored?.cells ? atob(stored.cells).replace(/\0/g, "").length : 0;
+          }),
+        { timeout: 60_000, intervals: [1_000] },
       )
       .toBeGreaterThan(0);
     const fogRecord = await serviceWorker.evaluate(
       async () => (await chrome.storage.local.get("wildweb.fog"))["wildweb.fog"],
     );
     expect(JSON.stringify(fogRecord)).not.toContain("github");
+    // The real-visit ledger keeps salted hashes and counts, never a domain.
+    const visitLedger = await serviceWorker.evaluate(
+      async () => (await chrome.storage.local.get("wildweb.visits"))["wildweb.visits"],
+    );
+    expect(visitLedger).toBeTruthy();
+    expect(JSON.stringify(visitLedger)).not.toContain("github");
     await visit.close();
     await context.unroute("https://github.com/**");
 

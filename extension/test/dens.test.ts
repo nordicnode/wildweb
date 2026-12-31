@@ -1,4 +1,4 @@
-import { TRIBES, wildDenKey } from "@wildweb/shared";
+import { TRIBES, wildSiteKey } from "@wildweb/shared";
 import { describe, expect, it, vi } from "vitest";
 import {
   badgeFor,
@@ -9,6 +9,7 @@ import {
   siteBadge,
   toStoredSnapshot,
 } from "../src/dens";
+import { rememberDenKey } from "../src/wild-keys";
 import { MemoryKeyValueStore } from "./fakes";
 
 describe("den snapshot cache", () => {
@@ -106,39 +107,60 @@ describe("badgeFor", () => {
   });
 });
 
-describe("siteBadge for wild dens (ADR-0027)", () => {
+describe("siteBadge for wild dens (ADR-0027, ADR-0043)", () => {
   const site = {
     domain: "obscure-birding-forum.org",
     biome: "reef" as const,
     tier: "wilds" as const,
   };
+  // A den key as the server returns it (secret-peppered HMAC; any 64 hex here).
+  const serverKey = `wilds:reef:${"5e".repeat(32)}`;
 
-  it("looks the owner up by the hashed den key, not the raw domain", async () => {
-    const key = await wildDenKey(site.domain, site.biome);
-    const owned = { fetchedAt: 0, owners: { [key]: "emberclaw" as const } };
-    expect(await siteBadge(site, owned)).toEqual({
+  it("looks the owner up by the den key cached on the device, not the raw domain", async () => {
+    const store = new MemoryKeyValueStore();
+    const owned = { fetchedAt: 0, owners: { [serverKey]: "emberclaw" as const } };
+    // Before any action the device does not know the key: unclaimed tilde.
+    expect((await siteBadge(store, site, owned)).text).toBe("~");
+    await rememberDenKey(store, site, serverKey, 1);
+    expect(await siteBadge(store, site, owned)).toEqual({
       text: "E",
       color: TRIBES.emberclaw.colour,
     });
   });
 
-  it("shows a tilde for an unclaimed wild site, even if the raw domain is a snapshot key", async () => {
-    const rawKeyed = { fetchedAt: 0, owners: { [site.domain]: "emberclaw" as const } };
-    expect((await siteBadge(site, rawKeyed)).text).toBe("~");
-    expect((await siteBadge(site, null)).text).toBe("~");
+  it("never matches the public site key or the raw domain", async () => {
+    const store = new MemoryKeyValueStore();
+    const siteKey = await wildSiteKey(site.domain, site.biome);
+    const leaky = {
+      fetchedAt: 0,
+      owners: { [site.domain]: "emberclaw" as const, [siteKey]: "mossborn" as const },
+    };
+    expect((await siteBadge(store, site, leaky)).text).toBe("~");
+    expect((await siteBadge(store, site, null)).text).toBe("~");
   });
 
-  it("ignores a wild key claimed for a different biome", async () => {
-    const otherBiome = await wildDenKey(site.domain, "jungle");
-    const ghost = { fetchedAt: 0, owners: { [otherBiome]: "mossborn" as const } };
-    expect((await siteBadge(site, ghost)).text).toBe("~");
+  it("ignores a cached key of a different biome", async () => {
+    const store = new MemoryKeyValueStore();
+    await rememberDenKey(store, site, `wilds:jungle:${"5e".repeat(32)}`, 1);
+    const ghost = {
+      fetchedAt: 0,
+      owners: { [`wilds:jungle:${"5e".repeat(32)}`]: "mossborn" as const },
+    };
+    expect((await siteBadge(store, site, ghost)).text).toBe("~");
   });
 
   it("keeps curated sites on their plain domain key", async () => {
+    const store = new MemoryKeyValueStore();
     const snapshot = { fetchedAt: 0, owners: { "github.com": "tidewalkers" as const } };
     expect(
-      (await siteBadge({ domain: "github.com", biome: "caverns", tier: "curated" }, snapshot)).text,
+      (
+        await siteBadge(
+          store,
+          { domain: "github.com", biome: "caverns", tier: "curated" },
+          snapshot,
+        )
+      ).text,
     ).toBe("T");
-    expect((await siteBadge(null, snapshot)).text).toBe("");
+    expect((await siteBadge(store, null, snapshot)).text).toBe("");
   });
 });

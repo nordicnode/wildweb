@@ -78,6 +78,8 @@ export interface DenGuard {
 export interface ScoutResult {
   /** The den key the server stores the den under (never a raw long-tail domain). */
   domain: string;
+  /** Same as `domain`; for a wild site, the device caches it (ADR-0043). */
+  denKey?: string;
   biome: BiomeId;
   ownerTribe: TribeId | null;
   strength: number;
@@ -89,6 +91,7 @@ export interface ScoutResult {
 
 export interface GuardResult {
   domain: string;
+  denKey?: string;
   biome: BiomeId;
   ownerTribe: TribeId | null;
   strength: number;
@@ -156,8 +159,8 @@ export interface CleanseResult {
   energyUpdatedAt: string;
 }
 
-/** `POST /cleanse` target: a cell with a den key of its biome, or a heart id. */
-export type CleanseTarget = { cell: number; denKey: string } | { heart: number };
+/** `POST /cleanse` target: a cell with the site the player is on (ADR-0043), or a heart id. */
+export type CleanseTarget = { cell: number; site: string } | { heart: number };
 
 /** `GET /blight`: this week's hearts with live HP and the player's part. */
 export interface BlightStatusResponse {
@@ -172,6 +175,8 @@ export type CatchRarity = "common" | "uncommon" | "rare";
 
 export interface CatchResult {
   outcome: "caught" | "escaped";
+  /** The den key the server derived from the verified site (ADR-0043). */
+  denKey?: string;
   speciesId: CreatureSpeciesId;
   rarity: CatchRarity;
   /** The spawn was the Blighted variant (lower catch odds; ADR-0037). */
@@ -227,20 +232,24 @@ export interface ApiClient {
   completeSignup(turnstileToken: string): Promise<{ profile: Profile }>;
   pickTribe(tribeId: TribeId): Promise<{ profile: Profile; nudge: Nudge }>;
   hatchStarter(): Promise<{ creature: Creature }>;
-  /** `denKey` is a curated domain or a `wilds:` key hashed on the device (ADR-0027). */
-  scout(denKey: string): Promise<ScoutResult>;
-  guard(denKey: string, creatureId: string): Promise<GuardResult>;
+  /**
+   * `site` is the registrable domain of the site the player is on (ADR-0043): sent
+   * only when the player acts, verified and turned into a den key by the server,
+   * which neither logs nor stores it.
+   */
+  scout(site: string): Promise<ScoutResult>;
+  guard(site: string, creatureId: string): Promise<GuardResult>;
   /** `requestId` makes a resubmit safe: the server replays the first result (ADR-0031). */
-  challenge(denKey: string, creatureIds: string[], requestId: string): Promise<ChallengeResult>;
+  challenge(site: string, creatureIds: string[], requestId: string): Promise<ChallengeResult>;
   getDenSnapshot(): Promise<DenSnapshotResponse>;
-  /** Sends only the den key and the slot the spawn was seen in (ADR-0030). */
-  catchEncounter(denKey: string, slot: number): Promise<CatchResult>;
+  /** Sends only the site and the slot the spawn was seen in (ADR-0030, ADR-0043). */
+  catchEncounter(site: string, slot: number): Promise<CatchResult>;
   getDex(): Promise<DexResponse>;
   /** Public; carries no URL, no token and nothing about the player. */
   getWorld(): Promise<WorldResponse>;
   /** Free, once an hour per KO'd creature: 30 minutes off its rest (ADR-0036). */
   tend(creatureId: string): Promise<TendResult>;
-  /** 2 energy: a cell (with the current site's den key) or a heart (ADR-0037). */
+  /** 2 energy: a cell (with the current site) or a heart (ADR-0037). */
   cleanse(target: CleanseTarget): Promise<CleanseResult>;
   getBlight(): Promise<BlightStatusResponse>;
   /** Spend training points on one stat (ADR-0040). */
@@ -335,11 +344,11 @@ export function createApiClient(options: {
         body: { tribeId },
       }),
     hatchStarter: () => request<{ creature: Creature }>("/me/hatch", { method: "POST" }),
-    scout: (denKey) => request<ScoutResult>("/scout", { method: "POST", body: { denKey } }),
-    guard: (denKey, creatureId) =>
-      request<GuardResult>("/guard", { method: "POST", body: { denKey, creatureId } }),
-    catchEncounter: (denKey, slot) =>
-      request<CatchResult>("/encounter/catch", { method: "POST", body: { denKey, slot } }),
+    scout: (site) => request<ScoutResult>("/scout", { method: "POST", body: { site } }),
+    guard: (site, creatureId) =>
+      request<GuardResult>("/guard", { method: "POST", body: { site, creatureId } }),
+    catchEncounter: (site, slot) =>
+      request<CatchResult>("/encounter/catch", { method: "POST", body: { site, slot } }),
     getDex: () => request<DexResponse>("/me/dex"),
     tend: (creatureId) => request<TendResult>("/tend", { method: "POST", body: { creatureId } }),
     train: (creatureId, stat, points = 1) =>
@@ -349,10 +358,10 @@ export function createApiClient(options: {
       }),
     cleanse: (target) => request<CleanseResult>("/cleanse", { method: "POST", body: target }),
     getBlight: () => request<BlightStatusResponse>("/blight"),
-    challenge: (denKey, creatureIds, requestId) =>
+    challenge: (site, creatureIds, requestId) =>
       request<ChallengeResult>("/challenge", {
         method: "POST",
-        body: { denKey, creatureIds, requestId },
+        body: { site, creatureIds, requestId },
       }),
     // Public and unauthenticated: the request carries no URL and no token.
     getDenSnapshot: async () => {

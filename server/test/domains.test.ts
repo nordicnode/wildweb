@@ -1,4 +1,4 @@
-import { DOMAIN_BIOMES, wildDenKey } from "@wildweb/shared";
+import { DOMAIN_BIOMES, wildSiteKey } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { biomeForDomain, resolveDenKey } from "../src/domains";
 
@@ -28,12 +28,12 @@ describe("resolveDenKey", () => {
       biome: "caverns",
       tier: "curated",
     });
-    const key = await wildDenKey("medieval-history-wiki.org", "highlands");
+    const key = await wildSiteKey("medieval-history-wiki.org", "highlands");
     expect(resolveDenKey(key)).toEqual({ key, biome: "highlands", tier: "wilds" });
   });
 
   it("rejects malformed wild keys, unlisted domains and non-strings", async () => {
-    const key = await wildDenKey("medieval-history-wiki.org", "highlands");
+    const key = await wildSiteKey("medieval-history-wiki.org", "highlands");
     expect(resolveDenKey(key.toUpperCase())).toBeNull();
     expect(resolveDenKey(`${key}0`)).toBeNull();
     expect(resolveDenKey(key.replace("highlands", "tundra"))).toBeNull();
