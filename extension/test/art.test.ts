@@ -19,6 +19,7 @@ import {
   BIOME_ART,
   CREATURE_ART,
   CREATURE_PARTS_ART,
+  MATERIAL_ART,
   PHASE_ART,
   TRIBE_ART,
   TYPE_ART,
@@ -99,6 +100,7 @@ describe("pixel-art asset manifest", () => {
         ...Object.values(WEATHER_ART),
         CREATURE_PARTS_ART,
         ...Object.values(TYPE_ART),
+        ...Object.values(MATERIAL_ART),
       ].map((relative) => path.join(publicDir, relative)),
     );
     for (const file of listFiles(artDir)) {

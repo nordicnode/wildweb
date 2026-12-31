@@ -88,6 +88,33 @@ export const TYPE_ART: Readonly<Record<AnyTypeId, string>> = {
   blight: "art/types/blight.png",
 };
 
+// Forage material icons (ADR-0068): drawn in code by scripts/art/material-icons.ts.
+// Ids match data/materials.json; gameplay (Task 15) is not wired yet.
+export const MATERIAL_IDS = [
+  "peat",
+  "reed",
+  "brass",
+  "silk",
+  "crystal",
+  "wire",
+  "coral",
+  "pearl",
+  "vine",
+  "amber",
+  "slate",
+  "wool",
+] as const;
+export type MaterialArtId = (typeof MATERIAL_IDS)[number];
+
+export const MATERIAL_ART: Readonly<Record<MaterialArtId, string>> = Object.fromEntries(
+  MATERIAL_IDS.map((id) => [id, `art/materials/${id}.png`]),
+) as Record<MaterialArtId, string>;
+
+/** The bundled icon for a material id, or undefined for an unknown id. */
+export function materialArt(id: string): string | undefined {
+  return (MATERIAL_ART as Readonly<Record<string, string>>)[id];
+}
+
 export type ArtKind = keyof typeof ART_SIZES;
 
 /**

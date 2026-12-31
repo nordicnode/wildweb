@@ -59,6 +59,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0061 — Quality gate catches floating hips and box heads: foreign legs whose bare hip bar hangs in the air, and foreign heads cut square
 - ADR-0062 — Gilded facets on the finished sprite: one-pixel gold lattice at a fixed 6 px pitch, brighter gold tint, so Gilded reads cleanly at every size
 - ADR-0063 — Pebble Golem gets a face: a heavy lit brow over its eye and a jaw line with a lit chin, so it reads as a creature rather than a rock pile
+- ADR-0068 — Forage material icons: twelve code-drawn 16 px icons (two per biome) with four-tone ramps and tinted outlines, ids in data/materials.json, `MATERIAL_ART` lookup; no gameplay wired
 - ADR-0100 — Daily and weekly quests (L4): server-trusted quest counters, Shells, streaks, XP through grantXp, site-less quest eggs (migration 0017)
 - ADR-0101 — Quests in the extension: text-only daily/weekly quest card with Claim and Reroll in the side panel, pure view helpers and error copy
 - ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card (migration 0018)
@@ -1030,6 +1031,22 @@ The usual repair applies (shape first, then the part swapped for a nearer one). 
 **Decision.** The base sprite `scripts/art/creature-bases/pebble-golem.png` gets a heavy brow over the eye (darkest shade, lit stone above it) and a jaw: a dark mouth line under the eye with a lit chin. Only colours already in the sprite are used, so the slicer keeps its palette split; the parts atlas and `data/creature-parts.json` are rebuilt with `scripts/art/build-creature-parts.ts`. Body, arms and legs are unchanged (the legs already stand apart).
 
 **Consequences.** Every Pebble Golem, and any creature wearing its head, shows a brow and a mouth. Lighter or recoloured heads were tried first and rejected: they flipped the slicer's primary and secondary ramps for the whole base.
+
+## ADR-0068 — Forage material icons
+
+**Status:** Accepted (2026-12-31, Hark graphics). Art only; Task 15 wires forage and inventory.
+
+**Context.** Task 15 (L7a forage and materials v0) needs material icons (`Needs graphics: material icons` in CODE-AGENT-BRIEF §5). living-world §3.4 names two materials per biome: swamp peat and reed, bazaar brass and silk, caverns crystal and wire, reef coral and pearl, jungle vine and amber, highlands slate and wool. No materials data existed yet.
+
+**Decision.**
+- `data/materials.json` (version 1) lists the twelve as `{ id, name, biome }`, kebab-case ids `peat`, `reed`, `brass`, `silk`, `crystal`, `wire`, `coral`, `pearl`, `vine`, `amber`, `slate`, `wool`. Task 15 may extend the records (drop weights, caps) but keeps the ids. Blightshards (from cleansing) get an icon when they get an id.
+- `scripts/art/material-icons.ts` draws each icon in code at 16 × 16, like the world icons (ADR-0034) but closer to the creature sprites and type icons: a few masks per icon, each with a four-tone ramp (shadow, base, light, highlight) lit from the top left (edge, sphere or gem-facet shading), and a 1 px outline tinted from the colour it touches (`#1a1626` mixed in, never pure black). Paint stays in 1..14 so the outline fits. Deterministic; writes `extension/public/art/materials/<id>.png` (RGBA, binary alpha).
+- `extension/src/art.ts` exports `MATERIAL_IDS`, `MATERIAL_ART` (id → path) and `materialArt(id)` (undefined for unknown ids). Shown with `pixelArt(src, "icon")`. Nothing renders them yet.
+- Tests (`extension/test/material-art.test.ts`, `art.test.ts`): the data has 12 kebab-case ids, two per biome, matching the manifest; one file per id; each 16 × 16 RGBA with binary alpha, no pure black, a footprint of at least 12 × 12 px and 30–90% coverage; every pair differs in more than 64 of 256 pixels; no unreferenced art files.
+
+**Achievement badges** are not referenced anywhere in the docs or code (the only "badges" are the existing type badges and the tab badge), so none were drawn.
+
+**Consequences.** Art grows by about 3 KB. The icons were inspected at 1×, 4× and 10× next to the type icons; the amber fly, wool strand and wire end were redrawn after the first pass.
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
