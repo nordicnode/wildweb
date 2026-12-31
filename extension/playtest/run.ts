@@ -879,6 +879,10 @@ async function playIn(ctx: BrowserContext, p: Profile): Promise<void> {
           return bad;
         });
         if (off.length) throw new Error(`off-screen: ${off.join("; ")}`);
+        const scaleH = await hub.evaluate(
+          () => document.querySelector<HTMLElement>("[data-scale-text]")?.offsetHeight ?? 0,
+        );
+        if (scaleH > 22) throw new Error(`scale bar text wraps (${scaleH}px tall)`);
       });
 
   // ---- the other tabs ----
