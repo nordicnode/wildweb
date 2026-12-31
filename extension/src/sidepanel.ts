@@ -3005,6 +3005,50 @@ async function refreshSite(tab: ActiveTab): Promise<void> {
   state.denKey = await cachedDenKey(localStore, state.site);
 }
 
+// The panel stays open while the player switches tabs or navigates, so it follows
+// the active tab instead of only reading it once at open. Only the hostname is
+// read, on the device, as at open (ADR-0043); nothing is sent until the player acts.
+let tabSyncSeq = 0;
+let currentTab: ActiveTab | null = null;
+export async function syncActiveTab(): Promise<boolean> {
+  const seq = ++tabSyncSeq;
+  const tab = await readActiveTab();
+  if (seq !== tabSyncSeq) return false;
+  if (tab.tabId === state.tabId && tab.hostname === state.hostname) return false;
+  state.tabId = tab.tabId;
+  state.hostname = tab.hostname;
+  currentTab = tab;
+  await refreshSite(tab);
+  if (seq !== tabSyncSeq) return false;
+  // Per-site results belong to the site they were made on.
+  state.scout = null;
+  state.snapshotOwner = null;
+  state.picker = null;
+  state.battle = null;
+  state.catchAnim = null;
+  state.reveal = null;
+  state.spar = null;
+  state.message = null;
+  await refreshVisit();
+  if (!state.busy) render();
+  void updateBadge().catch(() => undefined);
+  return true;
+}
+
+function watchActiveTab(): void {
+  const resync = () => void syncActiveTab().catch(() => undefined);
+  chrome.tabs.onActivated.addListener(resync);
+  chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
+    if (tab.active && (changeInfo.url !== undefined || changeInfo.status === "complete")) resync();
+  });
+  chrome.windows?.onFocusChanged?.addListener((windowId) => {
+    if (windowId !== chrome.windows.WINDOW_ID_NONE) resync();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) resync();
+  });
+}
+
 async function init(): Promise<void> {
   // Settings and the first-run intro are local and load before anything else.
   const settings = await loadSettings(localStore);
@@ -3022,6 +3066,8 @@ async function init(): Promise<void> {
   await refreshSite(tab);
   await refreshVisit();
   render();
+  currentTab = tab;
+  watchActiveTab();
   // The service worker credits a real visit after ~20 s on the page (ADR-0043);
   // a page vote may lock a biome (ADR-0135), so reclassify on either change.
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -3032,7 +3078,7 @@ async function init(): Promise<void> {
       void refreshVisit()
         .then(async () => {
           if (!state.busy) {
-            await refreshSite(tab);
+            await refreshSite(currentTab ?? tab);
             render();
           }
         })
