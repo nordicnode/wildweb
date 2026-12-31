@@ -53,6 +53,8 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0048 — Creature variety within families: length/span/curl shape genes, kin fit room, 12 more swatches, calmer coats, a seated Titanborn crown and a `mark` gate fault
 - ADR-0050 — Titanborn look: a gold rim that follows the creature's shading instead of brick plating; shiny glints set into the coat instead of a detached sparkle frame
 - ADR-0057 — Blighted and Cleansed creature visuals: pixel spore and sprig marks, care-day pips, tinted or glowing sprite, Blighted creatures keep a home card
+- ADR-0058 — Lairs sized by real den strength: held dens take their lair size from the snapshot tier (ADR-0104); the hash weight only fills in without one
+- ADR-0059 — World view labels breathe: weather glyphs keep off labels and den icons, biome subtitles sit clear of their titles
 - ADR-0100 — Daily and weekly quests (L4): server-trusted quest counters, Shells, streaks, XP through grantXp, site-less quest eggs (migration 0017)
 - ADR-0101 — Quests in the extension: text-only daily/weekly quest card with Claim and Reroll in the side panel, pure view helpers and error copy
 - ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card (migration 0018)
@@ -951,6 +953,25 @@ Consequences:
 **Decision.** Two procedural pixel marks in the creature palette (`BLIGHT_ICON` spore, `CLEANSED_ICON` sprig). The trait is a framed row with the mark, the same text, and for Blighted seven care pips (lit = days done). Blighted sprites take a purple tint with a slow stepped pulse (off under reduced motion) and a violet frame; Cleansed sprites get a soft green glow and a green frame. `homeCards` now keeps Blighted creatures after the recovering ones, still capped. Demo fixtures: the starter is Cleansed, the moth is Blighted.
 
 **Consequences.** `carePips` and icon tests in `pixel-icons.test.ts`, a `homeCards` test. Text and `data-blight-trait` are unchanged.
+
+## ADR-0058 — Lairs sized by real den strength
+
+**Status (2026-12-31, branch `feat/lair-tier`):** proposed for Mikey's review with screenshots.
+
+**Context.** ADR-0104 (PR #55) added a real strength tier 0–3 to each den in the snapshot and exposed it as `DenPoint.tier`, but the map still sized held dens' lairs from a stable hash weight, so a fortress could look like a hut and the reverse.
+
+**Decision.** `lairTierOf(den)` in `lairs/kit.ts` picks the lair size: with a snapshot tier, tier 0 (fresh) is small, tiers 1–2 (established) medium, tier 3 (fortress) large; without one (offline, a snapshot cached before ADR-0104) the hash weight keeps the map varied, as before. `DenPoint.hasTier` tells the two apart, since `tier` defaults to 0. The Close-view placement and the den markers both use it. Procedural place lairs (hamlets, named wild places) are unchanged. The shots harness seeds demo tiers, and its den-card click now only targets a marker well inside the map (an edge marker put the click on the Clan tab).
+
+**Consequences.** A den's lair grows as its tribe fortifies it, which is the point of guarding. Tests in `atlas.test.ts` pin the mapping and the fallback.
+## ADR-0059 — World view labels breathe
+
+**Status (2026-12-31, branch `fix/world-glyph-labels`):** for Mikey's review with screenshots.
+
+**Context.** An outside review of the README shots (relayed by Mikey, 2026-12-31) found biome titles crowded by icons, The Reef and The Swamp especially: the Reef's sun sat on the end of "THE REEF", and each biome's subtitle ("news", "social") touched its title.
+
+**Decision.** `placeGlyphs` in `atlas/labels.ts` (pure, tested) places each continent's day/night and weather glyph group at its usual spot unless that spot touches a placed label (padded 20 px across, 8 px down) or a den icon, then tries nudges around it in 12 px rings up to 96 px, nearest first; two groups never stack. Biome subtitles move from 24 px to 30 px under their titles. Region and Close views are unchanged.
+
+**Consequences.** Titles read cleanly at World zoom; a glyph can sit a little off its continent's centre. Test in `atlas.test.ts`.
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 

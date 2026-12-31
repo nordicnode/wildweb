@@ -37,9 +37,9 @@ import { AtlasCache } from "./atlas/cache";
 import type { DenFoot } from "./atlas/close/ground";
 import { type DenPoint, influenceFrom, type MapDataSource } from "./atlas/datasource";
 import { type AtlasFeatures, FEATURES_VERSION, type Place, placeName } from "./atlas/features";
-import { type Box, type LabelKind, type LabelReq, placeLabels } from "./atlas/labels";
+import { type Box, type LabelKind, type LabelReq, placeGlyphs, placeLabels } from "./atlas/labels";
 import { landmarkIcon } from "./atlas/lairs/icons";
-import { LAIR_KIT_VERSION, type LairTier, tierFor } from "./atlas/lairs/kit";
+import { LAIR_KIT_VERSION, type LairTier, lairTierOf } from "./atlas/lairs/kit";
 import {
   ART_PX,
   CHUNK,
@@ -756,7 +756,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     const cands: { d: DenPoint; x: number; y: number; tier: LairTier; extra: number }[] = [];
     for (const d of source.getRegion(wide, 2).dens) {
       if (d.landmark) continue;
-      const tier = tierFor(d.weight, true);
+      const tier = lairTierOf(d);
       const at = lairSpot(features, d.x, d.y, tier);
       if (!at) continue;
       const me = { x: at.x, y: at.y, tier };
@@ -1248,7 +1248,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       },
       label: { text: name, kind: "den", prio: 50 + d.weight * 5 },
     };
-    void lairTexture(d.key, d.biome, tierFor(d.weight, true), d.tribe, false).then((t) => {
+    void lairTexture(d.key, d.biome, lairTierOf(d), d.tribe, false).then((t) => {
       if (!t || gen !== markerGen) return;
       sprite.texture = t.tex;
       m.anchorX = t.r.anchorX ?? 0;
@@ -1380,7 +1380,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
           text: sub,
           kind: "biomeSub",
           x: p.x,
-          y: p.y + 24,
+          y: p.y + 30,
           prio: 99,
           fixed: true,
         });
@@ -1453,12 +1453,29 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     host.dataset.labels = String(placed.length);
     // Weather glyphs only in the World view.
     glyphC.visible = layers.weather && lod === 0;
-    for (const { glyph, sprites } of skyGlyphs) {
+    // Glyphs keep off the placed labels (a sun sat on "THE REEF"; ADR-0059).
+    const groups: Box[] = skyGlyphs.map(({ glyph, sprites }) => {
       const p = screenOf(glyph.x + 0.5, glyph.y + 0.5);
+      return [p.x - 32, p.y - 16, sprites.length * 34 - 2, 32];
+    });
+    const spots =
+      lod === 0
+        ? placeGlyphs(
+            groups,
+            [
+              // Labels with a little air around them, and the den icons.
+              ...placed.map((q) => [q.x - 20, q.y - 8, q.w + 40, q.h + 16] as Box),
+              ...reqs.flatMap((r) => (r.icon ? [r.icon] : [])),
+            ],
+            { w: v.width, h: v.height },
+          )
+        : groups.map((g) => [g[0], g[1]] as [number, number]);
+    skyGlyphs.forEach(({ sprites }, k) => {
+      const [gx, gy] = spots[k]!;
       sprites.forEach((sprite, i) => {
-        sprite.position.set(Math.round(p.x + i * 34 - 32), Math.round(p.y - 16));
+        sprite.position.set(Math.round(gx + i * 34), Math.round(gy));
       });
-    }
+    });
     blightG.visible = layers.blight;
     heartG.visible = layers.blight;
   }
