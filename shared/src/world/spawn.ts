@@ -1,5 +1,6 @@
 import { rollSpawn, type WildSpawn, withWildGenome } from "../encounter";
 import type { BiomeId } from "../types";
+import { abundanceLevel, abundanceOf, abundanceWeights } from "./abundance";
 import { isDenBlighted } from "./blight";
 import { phaseAtHour } from "./clock";
 import type { WorldPulse } from "./pulse";
@@ -20,7 +21,24 @@ export interface WorldSpawnInput {
  * (ADR-0038). Both the extension and the Worker call this.
  */
 export function rollWorldSpawn(input: WorldSpawnInput): WildSpawn | null {
-  const modifiers = worldSpawnModifiers(input.pulse, input.biome);
+  const base = worldSpawnModifiers(input.pulse, input.biome);
+  // Spawn weight x abundance (ADR-0109): a thinned species spawns less, within its band.
+  const weights = abundanceWeights(input.pulse, input.biome);
+  const modifiers =
+    Object.keys(weights).length === 0
+      ? base
+      : {
+          ...base,
+          species: {
+            ...base.species,
+            ...Object.fromEntries(
+              Object.entries(weights).map(([id, w]) => [
+                id,
+                ((base.species as Record<string, number> | undefined)?.[id] ?? 1) * w,
+              ]),
+            ),
+          },
+        };
   const spawn = rollSpawn({
     playerId: input.playerId,
     denKey: input.denKey,
@@ -46,5 +64,7 @@ export function rollWorldSpawn(input: WorldSpawnInput): WildSpawn | null {
     modifiers,
     context,
   });
-  return blighted ? { ...wild, blighted: true } : wild;
+  const level = abundanceLevel(abundanceOf(input.pulse, input.biome, spawn.speciesId));
+  const tagged = level === "normal" ? wild : { ...wild, abundance: level };
+  return blighted ? { ...tagged, blighted: true } : tagged;
 }

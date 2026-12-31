@@ -6,6 +6,7 @@
 // the Worker from the stored pulse when a player claims something. Future seeds
 // do not exist yet, so nobody can compute a future hour's weather or spawns.
 
+import { type PulseAbundance, parsePulseAbundance } from "./abundance";
 import { type PulseBlight, parsePulseBlight } from "./blight";
 
 /** Hours of pulses the database keeps (the current one included). */
@@ -21,6 +22,8 @@ export interface PulseState {
   activity: { attempts: number; catches: number };
   /** The Blight grid and the week's hearts (L3, ADR-0037). Absent on pulses written before 0011. */
   blight?: PulseBlight;
+  /** Species abundance per biome (L5, ADR-0109), only entries off the base. Absent before 0022. */
+  abundance?: PulseAbundance;
 }
 
 export interface WorldPulse {
@@ -89,6 +92,10 @@ export function parsePulse(value: unknown): WorldPulse | null {
   const blight = parsePulseBlight(state.blight);
   if (blight) {
     parsed.state.blight = blight;
+  }
+  const abundance = parsePulseAbundance(state.abundance);
+  if (abundance && Object.keys(abundance).length > 0) {
+    parsed.state.abundance = abundance;
   }
   return parsed;
 }

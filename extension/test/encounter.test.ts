@@ -210,6 +210,27 @@ describe("encounterView", () => {
     ).toBe("Easy to catch");
   });
 
+  it("tags a Scarce or Abundant species and says Scarce pays half XP (ADR-0109)", () => {
+    const scarce = encounterView({
+      spawn: { ...spawn, abundance: "scarce" },
+      energy: 5,
+      outcome: null,
+      busy: false,
+    });
+    expect(scarce.speciesLine).toBe("Glowmoth · scarce");
+    expect(scarce.abundance).toBe("scarce");
+    expect(scarce.oddsHint).toBe("Hard to catch, half catch XP");
+    const plenty = encounterView({
+      spawn: { ...spawn, abundance: "abundant" },
+      energy: 5,
+      outcome: null,
+      busy: false,
+    });
+    expect(plenty.speciesLine).toBe("Glowmoth · abundant");
+    expect(plenty.oddsHint).toBe("Hard to catch");
+    expect(encounterView({ spawn, energy: 5, outcome: null, busy: false }).abundance).toBeNull();
+  });
+
   it("disables Catch without energy, while busy, and after an attempt", () => {
     const broke = encounterView({ spawn, energy: 0, outcome: null, busy: false });
     expect(broke.canCatch).toBe(false);

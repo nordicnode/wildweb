@@ -12,11 +12,13 @@ import {
   rollCatch,
   rollCaughtStats,
   rollWorldSpawn,
+  scaleCatchXp,
   slotStartMs,
   validateGenome,
   weatherAt,
   wildGenomeSeed,
   wildTraining,
+  XP_AWARDS,
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
@@ -160,7 +162,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         return errorResponse(c, 409, "roster_full", "Your roster is full");
       case "insufficient_energy":
         return errorResponse(c, 409, "insufficient_energy", "Not enough energy");
-      default:
+      default: {
         // Quest counters (ADR-0100): the spawn the Worker itself recomputed, after
         // the database accepted the attempt.
         await noteQuest(repository, userId, nowMs, {
@@ -176,12 +178,14 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
           blighted: spawn.blighted === true,
         });
         // The partner earns XP for every attempt (ADR-0040); best effort.
+        const xpSource = result.outcome === "caught" ? "catchCaught" : "catchEscaped";
         await grantXpSafely(
           repository,
           userId,
           { partner: true },
-          result.outcome === "caught" ? "catchCaught" : "catchEscaped",
-          undefined,
+          xpSource,
+          // A Scarce species pays half the catch XP (ADR-0109).
+          spawn.abundance === "scarce" ? scaleCatchXp(XP_AWARDS[xpSource].xp, "scarce") : undefined,
           () => console.error(JSON.stringify({ level: "error", event: "award_progress_failed" })),
         );
         return c.json({
@@ -196,6 +200,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
           energy: result.energy,
           energyUpdatedAt: result.energyUpdatedAt,
         });
+      }
     }
   });
 

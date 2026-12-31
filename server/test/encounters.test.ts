@@ -13,6 +13,7 @@ import {
   rollCaughtStats,
   rollSpawn,
   rollWorldSpawn,
+  SPAWN_TABLES,
   type Spawn,
   slotStartMs,
   validateGenome,
@@ -212,6 +213,55 @@ describe("POST /encounter/catch", () => {
     });
     // The partner (first creature) earned catch XP; the catch itself is not the partner.
     expect(partner.xp).toBe(XP_AWARDS.catchCaught.xp);
+  });
+
+  it("halves the partner's catch XP for a Scarce species and tags the spawn (ADR-0109)", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    const hour = encounterSlot(START);
+    const base = fixturePulse(hour);
+    const abundance: Record<string, Record<string, number>> = {};
+    for (const [biome, table] of Object.entries(SPAWN_TABLES)) {
+      abundance[biome] = Object.fromEntries(
+        Object.values(table)
+          .flat()
+          .map((id) => [id, 200]),
+      );
+    }
+    const pulse = { ...base, state: { ...base.state, abundance } };
+    ctx.repository.pulses.set(hour, pulse);
+    const partner = {
+      id: crypto.randomUUID(),
+      ownerId: USER,
+      speciesId: "bognewt",
+      stats: { vigor: 6, bite: 4, guard: 4, wits: 4 },
+      care: 0,
+      careDay: null,
+      status: "home" as const,
+      koUntil: null,
+      createdAt: new Date(START).toISOString(),
+      genes: "8888888",
+      temperament: "steady",
+      xp: 0,
+      tp: { vigor: 0, stamina: 0, bite: 0, guard: 0, spark: 0, ward: 0, wits: 0 },
+      tpUnspent: 0,
+    };
+    ctx.repository.creatures.push(partner);
+    let found: string | null = null;
+    for (const denKey of CURATED) {
+      const spawn = rollWorldSpawn({ playerId: USER, denKey, biome: biomeOf(denKey), pulse });
+      if (spawn && rollCatch(catchSeed(GAME_SEED, USER, denKey, spawn.slot), spawn.rarity, 1)) {
+        expect(spawn.abundance).toBe("scarce");
+        found = denKey;
+        break;
+      }
+    }
+    if (!found) {
+      throw new Error("no catchable fixture den found");
+    }
+    const res = await ctx.catchAt({ denKey: found });
+    expect(res.status).toBe(200);
+    expect(partner.xp).toBe(Math.floor(XP_AWARDS.catchCaught.xp / 2));
   });
 
   it("marks a caught Blighted spawn and exposes the trait on /me (ADR-0108)", async () => {
