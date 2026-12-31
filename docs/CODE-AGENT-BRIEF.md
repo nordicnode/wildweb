@@ -151,7 +151,21 @@ Poll check runs every ~2 minutes; CI takes roughly 5–10 minutes. If main moved
 
 Done before this session: Tasks 1–10 and S1–S3 (ADR-0100 to 0112, migrations 0017 to 0023). Their specs are in git history if you need them (`git log -p docs/CODE-AGENT-BRIEF.md`).
 
-Budget: about 8–10 hours. Do them in order; skip a task only by the "stuck twice" rule. The source design for every task is `docs/design/living-world.md` (section in brackets). UI is text only with existing classes; anything visual is a `Needs graphics:` line.
+Budget: about 10–12 hours a session; the battle tasks alone are 15+ hours, so expect two sessions. Do them in order; skip a task only by the "stuck twice" rule. The source design for every task is `docs/design/living-world.md` (section in brackets). UI is text only with existing classes; anything visual is a `Needs graphics:` line.
+
+### Battle engine v2 first (Mikey, 2026-12-31 09:16: "Let's ship the full thing")
+
+Do **B1–B6 before Task 11**. Source: `docs/design/creature-depth.md` (sections 5–12, milestone table §13; D1 types and D2 stats are already done as ADR-0035 and ADR-0040). ADR-0112 records the decision. Non-negotiables: v1 stays frozen and every stored v1 battle replays exactly (`battles.version`); one pure deterministic function in `shared/src/battle/v2/`, integer maths, seeded RNG; all content in JSON under `data/` with schema tests; KO only, 8 h recovery unchanged; the server picks the version, v2 goes live behind a named rule flag only when B4 is merged and its balance test passes. Each B task is one or two PRs of 300–900 lines with its own ADR (0113 upward) and real tests. Den fights cap at 3 defenders per challenge (§14.2). Extension work is text and existing classes only; every visual is a `Needs graphics:` line (Hark draws badges, status icons, the animated replay and the battle view).
+
+- **B1 = D3 engine v2 core** [~3 h] · migration 0024 (`battles.version`, loadouts): damage formula (§4.7), STAB ×1.5, type multiplier from `type-chart.ts`, stamina/Rest/overexertion (§5.1), priority and cooldowns (§5.2), the first 40 techniques in `data/techniques.json` (start from `docs/design/creature-depth-data-draft.json`), default AI, compact `events[]` replay log (hit, technique, status, ko, round) with HP after each event. `/challenge` keeps using v1 until the flag flips. Loadout (4 techniques) stored per creature; plain-text loadout editor.
+- **B2 = D4 traits, items, statuses, buffs, field** [~3 h] · migration if needed: all 80 techniques, `statuses.json` (ids must match ADR-0035), `traits.json`, `items.json`, stat stages, timed buffs, auras, veils, hazards, weather and terrain (ambient weather from the World Pulse), cleanses, the §7.9 stacking order. Held item equip endpoint.
+- **B3 = D5 orders (gambits)** [~2.5 h]: `orders.json`, evaluator, presets, "Suggest orders"; validation and storage; text orders editor; client-side sparring vs den ghosts (pure, no server writes).
+- **B4 = D6 doubles and synergy, and go-live** [~3 h]: 3-creature squads, 2 on the field + 1 reserve, targeting, Cover, Withdraw, synergy, spread ×0.75; den lineup rules (3 defenders); formation in `/challenge`. Add a balance harness test (seeded tournaments: attacker win rate near 45% per den tier, no species/type above a set band, level fairness §11.1, newcomer protection §11.2 as written except the KO softening). When it passes, flip `/challenge` to v2 behind the rule flag, in the same PR or the next.
+- **B5 = D7 learnsets, scrolls, part techniques** [~2 h]: archetype learnsets, part tags (ADR-0033) adding techniques, scroll teaching data (crafting hooks only; materials come in Task 15).
+- **B6 = D8 evolution with branches** [~2.5 h]: branch conditions (weather, phase, biome, item, bond), signature techniques, `POST /evolve` re-deriving weather and phase from the pulse; text branch preview. **Needs graphics:** evolved forms (Hark decides how a genome shows its stage).
+- Later, not now: D9 duels (needs Realtime), D10 ranked, D11 titans (brand policy, needs Mikey).
+
+Renumber the living-world tasks below as you go (take the next free ADR and migration numbers; the numbers written below assume B1–B6 did not exist).
 
 ### Task 11 — L5b herd migrations [~2.5 h] · ADR-0113 · migration 0024 (living-world §1.4)
 

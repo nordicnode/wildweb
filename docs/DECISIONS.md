@@ -1115,7 +1115,7 @@ Consequences:
 
 ## ADR-0112 — Battle engine v2: design spike (types, abilities, positions, replay events)
 
-Status: Proposed. Design only; no code, no migration, no rule change.
+Status: **Superseded by the full creature-depth design (2026-12-31).** Mikey chose to ship the whole of `docs/design/creature-depth.md` rather than the lighter option 2 below ("Let's ship the full thing", 2026-12-31 09:16 PT). The milestones D3–D8 of its section 13 are now the code queue (CODE-AGENT-BRIEF.md §5, tasks B1–B6); each gets its own ADR from 0113. The lighter option below is kept for the record only. Design calls taken by the lead: den fights cap at 3 defenders per challenge (creature-depth §14.2, as recommended); the 12 type names shipped in ADR-0035 stay; newcomer KO softening (§14.3) is **not** adopted, the 8 h rule stands unless Mikey says otherwise.
 
 Context: `simulateBattle` (BATTLE_VERSION 1, ADR-0005/0022) is a flat auto-battle: every combatant hits once per round with Bite, mitigated by half the target's Guard, plus a 10% home-biome bonus and a faded-post factor for defenders. It is fair and deterministic but gives a creature's species, features and Blight state no tactical identity, and the replay (ADR-0105) is a list of damage lines that cannot drive an animated den-card replay (open Needs graphics line).
 
