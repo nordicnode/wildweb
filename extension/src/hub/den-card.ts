@@ -13,9 +13,11 @@ import {
   newRequestId,
   togglePick,
 } from "../battle-replay";
+import { type Scene, sceneFromLog } from "../battle-scene";
 import { battleSummaryLines, renderBattleSummary } from "../battle-summary-view";
 import { friendlyError } from "../error-copy";
 import type { AtlasSelection } from "./atlas-view";
+import { createReplayView } from "./battle-replay-view";
 
 export interface CardDeps {
   api: () => ApiClient | null;
@@ -89,9 +91,10 @@ export interface LastBattleView {
   /** Up to three plain-words lines (ADR-0172); empty keeps the text log only. */
   summary: string[];
   lines: string[];
+  /** The animated replay's scene (ADR-0069), from a v1 or v2 log. */
+  scene: Scene;
 }
 
-/** Text view of a stored battle for the den card (ADR-0105). Pure. */
 /**
  * The trophy line a den's new holder gets after a flip (ADR-0155): how many
  * times the den has changed hands. Null before the first flip or on older servers.
@@ -104,8 +107,10 @@ export function trophyLine(flipCount: number | null | undefined): string | null 
   return `Trophy: this den has changed hands ${n} ${n === 1 ? "time" : "times"}.`;
 }
 
+/** Text view of a stored battle for the den card (ADR-0105, v2 logs ADR-0069). Pure. */
 export function lastBattleView(result: DenBattleResult): LastBattleView | null {
-  if (!isValidAnyBattleLog(result.log)) {
+  const scene = sceneFromLog(result.log);
+  if (!scene || !isValidAnyBattleLog(result.log)) {
     return null;
   }
   const attacker = TRIBES[result.attackerTribe]?.name ?? result.attackerTribe;
@@ -116,6 +121,7 @@ export function lastBattleView(result: DenBattleResult): LastBattleView | null {
       : `${defender} held the den against ${attacker}.`,
     summary: battleSummaryLines(result.summary),
     lines: battleTextLines(result.log),
+    scene,
   };
 }
 
@@ -143,6 +149,11 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
   let message: string | null = null;
   let challengeSummary: string[] = [];
   let battle: BattleState = { status: "idle" };
+  let replay: { root: HTMLElement; destroy(): void } | null = null;
+  const dropReplay = () => {
+    replay?.destroy();
+    replay = null;
+  };
   let picker: {
     creatures: Creature[];
     selected: string[];
@@ -153,6 +164,7 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
   function close(): void {
     current = null;
     battle = { status: "idle" };
+    dropReplay();
     root.hidden = true;
     root.replaceChildren();
   }
@@ -168,6 +180,8 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
       const result = await api.getDenBattle(key);
       if (current?.view.key === key) {
         const view = lastBattleView(result);
+        dropReplay();
+        if (view) replay = createReplayView(view.scene, current.view.biome, { lines: view.lines });
         battle = view
           ? { status: "shown", view }
           : { status: "error", text: "That didn't work. Try again in a moment." };
@@ -389,11 +403,12 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
       const log = el("div");
       log.dataset.lastBattle = "shown";
       log.append(el("p", "row note", battle.view.title));
+      // ORI's battle-summary lines mount above the replay (ADR-0069);
+      // the replay root below is KAI's and stays the last battle element.
       const summary = renderBattleSummary(battle.view.summary, "row note");
       if (summary) log.append(summary);
-      for (const line of battle.view.lines) {
-        log.append(el("p", "row note", line));
-      }
+      if (replay) log.append(replay.root);
+      else for (const line of battle.view.lines) log.append(el("p", "row note", line));
       body.append(log);
     } else if (battle.status === "error") {
       const err = el("p", "row note", battle.text);
@@ -411,6 +426,7 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
       challengeSummary = [];
       picker = null;
       battle = { status: "idle" };
+      dropReplay();
       render();
     },
     close,
