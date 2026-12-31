@@ -64,6 +64,8 @@ export const BLIGHT = {
   dailyCleanseCap: 40,
   /** Catch chance multiplier for a Blighted spawn (battle stats are untouched). */
   catchChanceFactor: 0.8,
+  /** Distinct UTC days of care (a successful tend) that purify a Blighted creature (ADR-0108). */
+  careDays: 7,
 } as const;
 
 const SALT = { spread: 1, recede: 2, grow: 3, shrink: 4, centre: 5, heartCount: 6, heart: 7 };

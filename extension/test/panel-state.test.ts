@@ -1,9 +1,10 @@
-import { ENCOUNTER, ENERGY } from "@wildweb/shared";
+import { BLIGHT, ENCOUNTER, ENERGY } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import type { Creature } from "../src/api";
 import {
   allKnockedOut,
   awayNotice,
+  blightTraitText,
   energyStatus,
   knockedOutGuards,
   koWatchFrom,
@@ -34,6 +35,21 @@ function creature(id: string, overrides: Partial<Creature> = {}): Creature {
 
 const ko = (id: string, ms: number, extra: Partial<Creature> = {}) =>
   creature(id, { status: "ko", koUntil: new Date(NOW + ms).toISOString(), ...extra });
+
+describe("blight trait text (ADR-0108)", () => {
+  it("shows care progress for a Blighted creature and Cleansed once purified", () => {
+    expect(blightTraitText(creature("a", { blighted: true, blightCareDays: 3 }))).toBe(
+      "(Blighted, 3/7 days of care)",
+    );
+    expect(blightTraitText(creature("b", { blighted: true }))).toBe("(Blighted, 0/7 days of care)");
+    expect(blightTraitText(creature("c", { cleansed: true, blightCareDays: 7 }))).toBe("Cleansed");
+    expect(blightTraitText(creature("d"))).toBeNull();
+    expect(blightTraitText(creature("e", { blighted: true, blightCareDays: 99 }))).toBe(
+      `(Blighted, ${BLIGHT.careDays}/${BLIGHT.careDays} days of care)`,
+    );
+    expect(BLIGHT.careDays).toBe(7);
+  });
+});
 
 describe("energy status", () => {
   it("shows when the next point and a full bar arrive", () => {

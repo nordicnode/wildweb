@@ -164,10 +164,15 @@ describe("tending KO'd creatures (0010)", () => {
   it("denies anon/authenticated direct access to tend_creature", async () => {
     for (const role of ["anon", "authenticated"]) {
       const res = await db.query<{ allowed: boolean }>(
-        "select has_function_privilege($1, 'public.tend_creature(uuid, uuid, timestamptz, int, int, int)', 'execute') as allowed",
+        "select has_function_privilege($1, 'public.tend_creature(uuid, uuid, timestamptz, int, int, int, int)', 'execute') as allowed",
         [role],
       );
       expect(res.rows[0]?.allowed).toBe(false);
     }
+    // 0021 replaced the 6-argument function with the 7-argument one (ADR-0108).
+    const old = await db.query<{ old: string | null }>(
+      "select to_regprocedure('public.tend_creature(uuid, uuid, timestamptz, int, int, int)')::text as old",
+    );
+    expect(old.rows[0]?.old).toBeNull();
   });
 });

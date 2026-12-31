@@ -142,6 +142,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         temperament: training.temperament,
         xp: training.xp,
       },
+      blighted: spawn.blighted === true,
       cost: ENCOUNTER.catchCost,
       now: nowMs,
       dailyCap: ENCOUNTER.dailyAttemptCap,

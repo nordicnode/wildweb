@@ -258,6 +258,9 @@ describe("Supabase repository", () => {
           created_at: "2027-01-01T00:00:00.000Z",
           ko_tends: 1,
           last_tended_at: "2027-01-01T00:00:00.000Z",
+          blighted_at: "2026-12-31T00:00:00.000Z",
+          cleansed_at: null,
+          blight_care_days: 2,
         },
       },
       { outcome: "tend_cooldown", retry_at: "2027-01-01T01:00:00.000Z" },
@@ -279,19 +282,32 @@ describe("Supabase repository", () => {
       cutMs: 30 * 60_000,
       maxTends: 4,
       intervalMs: 60 * 60_000,
+      careDays: 7,
     };
     const tended = await repo.tendCreature(input);
     expect(tended).toMatchObject({
       outcome: "tended",
       tendsLeft: 3,
-      creature: { koTends: 1, lastTendedAt: "2027-01-01T00:00:00.000Z", status: "ko" },
+      creature: {
+        koTends: 1,
+        lastTendedAt: "2027-01-01T00:00:00.000Z",
+        status: "ko",
+        blighted: true,
+        cleansed: false,
+        blightCareDays: 2,
+      },
     });
     expect(await repo.tendCreature(input)).toEqual({
       outcome: "tend_cooldown",
       retryAt: "2027-01-01T01:00:00.000Z",
     });
     expect(await repo.tendCreature(input)).toEqual({ outcome: "tend_cap" });
-    expect(bodies[0]).toMatchObject({ p_cut_s: 1800, p_max_tends: 4, p_interval_s: 3600 });
+    expect(bodies[0]).toMatchObject({
+      p_cut_s: 1800,
+      p_max_tends: 4,
+      p_interval_s: 3600,
+      p_care_days: 7,
+    });
   });
 
   it("calls the challenge RPCs with rule params and maps prepare, apply and refusals", async () => {

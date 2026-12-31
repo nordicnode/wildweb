@@ -1,4 +1,5 @@
 import {
+  BLIGHT,
   ENCOUNTER,
   ENERGY,
   energyAt,
@@ -90,6 +91,21 @@ export function restingCreatures(
     });
   }
   return rows.sort((a, b) => a.koUntil - b.koUntil);
+}
+
+/** "(Blighted, 3/7 days of care)" or "Cleansed" for a creature card (ADR-0108). */
+export function blightTraitText(
+  creature: Pick<Creature, "blighted" | "cleansed" | "blightCareDays">,
+  careDays: number = BLIGHT.careDays,
+): string | null {
+  if (creature.cleansed === true) {
+    return "Cleansed";
+  }
+  if (creature.blighted === true) {
+    const days = Math.max(0, Math.min(careDays, Math.floor(creature.blightCareDays ?? 0)));
+    return `(Blighted, ${days}/${careDays} days of care)`;
+  }
+  return null;
 }
 
 /** True when the player has creatures and every one of them is resting. */

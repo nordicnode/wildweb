@@ -1,4 +1,4 @@
-import { koStateAt, TEND } from "@wildweb/shared";
+import { BLIGHT, koStateAt, TEND } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { errorResponse } from "./errors";
@@ -17,6 +17,8 @@ export interface TendCreatureInput {
   cutMs: number;
   maxTends: number;
   intervalMs: number;
+  /** Distinct UTC care days that purify a Blighted creature (ADR-0108). */
+  careDays: number;
 }
 
 export type TendCreatureResult =
@@ -68,6 +70,7 @@ export function registerTendRoutes(app: Hono<AppEnv>, ctx: TendRouteContext): vo
       cutMs: TEND.cutMs,
       maxTends: TEND.maxPerKo,
       intervalMs: TEND.intervalMs,
+      careDays: BLIGHT.careDays,
     });
     switch (result.outcome) {
       case "tended":
