@@ -249,3 +249,12 @@ Renumber the living-world tasks below as you go (take the next free ADR and migr
 - **Shells**: quest currency (task 1).
 - **Feature kinds / `ENABLED_FEATURE_KINDS`**: code-drawn creature features, all switched off (ADR-0046); Hark re-enables them.
 - **ADR**: an entry in `docs/DECISIONS.md`. **Migration**: a file in `supabase/migrations/`, applied in name order.
+
+## Quality standard: real-browser playtest and performance (Mikey, 2026-12-31)
+Every change that touches anything a player sees (map at any zoom, Hub tabs, side panel, cards, creatures, animations) must be checked **in the real built extension in Chromium**, not only by unit tests or static screenshots:
+- Load `extension/dist` as an unpacked extension (Playwright persistent context), with a **fresh profile** and a **veteran profile**.
+- Play it like a player: zoom World → Region → Close → max and back (wheel, +/- buttons, double-click, keyboard, minimap), pan to the world edges, toggle every map chip at every level, search, use "you are here", open the den card, visit every Hub tab and the side panel, at 1920x1080, 1366x768 and 800x600, DPR 1 and 2.
+- Look at every screenshot at full size. No half-painted chunks, popping LOD, overlapping or cut-off labels, hidden pins, off-screen UI, console errors.
+- **Performance is part of the game:** report p50/p95 frame time while panning and zooming, chunk settle time per level, and heap growth over three zoom cycles, against `main`. No regressions. Never trade away game features for speed; find the faster way.
+- Once `pnpm playtest` exists on main (ADR-0075), run `pnpm playtest --quick` before every visual merge and paste its numbers in the PR body. Full `pnpm playtest` before releases.
+- Post finished screenshots to Mikey as FYI.
