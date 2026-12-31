@@ -23,6 +23,8 @@ Needs Playwright's Chromium once: `pnpm --filter @wildweb/extension exec playwri
 | `creatures` | `hub-creatures.png` | Hub Creatures tab, roster of `randomGenome("shots:0..11")` |
 | `intro` | `panel-intro-<n>-<step>.png` (800x1440, 2x) | Side-panel first-run intro, one image per step |
 | `panel` | `panel-after-intro.png` | Side panel after the intro (signed out in a local build) |
+| `home` | `panel-home.png` (800 wide, full page, 2x) | Signed-in side panel (a second build in `dist-demo/` against the local demo API in `demo-api.ts`; ADR-0053) |
+| `breed` | `panel-breed.png` | The breeding card from `home` with the picker open and two parents chosen |
 
 The Hub exposes `window.wildwebMap` (`reset`, `flyTo(x, y, zoom)`, `stats`,
 `markersOnScreen`) and the map host sets `data-map-state`, `data-atlas-ready` and

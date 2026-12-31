@@ -1,6 +1,8 @@
 node_modules/
 dist/
 dist-firefox/
+# pnpm shots signed-in demo build (ADR-0053)
+dist-demo/
 .wrangler/
 .dev.vars
 .env

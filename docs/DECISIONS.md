@@ -886,6 +886,23 @@ Consequences:
 
 **Consequences.** The caverns' fungal patches read as ground cover, not a forest, so open cavern ground is barer; denser cave flora can follow if it looks empty.
 
+## ADR-0053 — Side-panel dark pixel theme: the Hub's palette, bundled pixel fonts and square pixel frames, plus signed-in panel shots against a local demo API
+
+**Status (2026-12-31, branch `feat/sidepanel-dark`):** done, tests; waiting for Mikey's look. First step of the side-panel dark pass; card art (quests, eggs, breeding, Blighted/Cleansed) follows in ADR-0054+.
+
+**Context.** The side panel was the last screen on system colours: white page, grey OS buttons, rounded light cards (`color-scheme: light dark`, `Canvas`/`GrayText`), so the player stepped from the Hub's dark pixel world into a settings page. The code agent's quest, egg and breeding cards (ADR-0101–0103) were plain text inside it. `pnpm shots` could only shoot the panel signed out, so nothing signed-in could be reviewed as a finished screenshot.
+
+**Decision.**
+- `extension/src/sidepanel.css` takes the Hub's tokens (`--ink`, `--panel`, `--edge`, `--accent`, plus `--good`/`--bad`/`--warn`/`--blight`), dark only. Bundled Silkscreen for the title, headings and buttons and Pixelify for body text (the same OFL files as the Hub, `public/fonts`). Chrome gives extension pages a default body font (DejaVu/Arial at 75%) that beats `:root`, so `body` states the font and size itself.
+- Every card (`site-card`, `creature-card`, `encounter-card`, `resting-card`, `challenge-picker`, `dex`) shares one square frame: panel fill, 2 px edge, the Hub's 2 px black rim and hard drop shadow. No rounded corners anywhere (test). Buttons are square pixel buttons with a 3 px bottom bevel; the one action that moves play forward (Claim, Hatch, Breed, Catch, sign-in) is gold like the Hub's selected tab. Energy pips get a three-band gold ramp; the onboarding card a gold frame; the header a panel bar.
+- Stat-panel tweaks (square bars, Silkscreen grade letters so C/O and B/8 stay apart) are scoped under `.stat-panel` in `sidepanel.css`, so the Hub is unchanged by this ADR.
+- `pnpm shots` gains `home` (`panel-home.png`, full signed-in panel) and `breed` (`panel-breed.png`, breeding picker with two parents). `capture.ts` builds a second bundle into `extension/dist-demo/` (git- and biome-ignored) whose `VITE_API_URL`/`VITE_SUPABASE_URL` point at reserved `.invalid` hosts, seeds a session token and the onboarding flag, and answers every API request from `extension/shots/demo-api.ts` (a player with four creatures incl. one Blighted, one Cleansed and one KO, two eggs, generated quests, dex); anything else is a 404. Nothing reaches the network.
+
+**Consequences.**
+- The panel and the Hub read as one game. Light-mode users get the dark panel too (the game is dark by design).
+- Known: Pixelify's `5`, `B` and `C` read close to `S`, `G` and `O` at panel sizes; numbers in prose are harder to scan. The Hub has the same font (and the same Chrome default-font bug: its body text currently falls back to DejaVu). A legible OFL pixel body font for both screens is a candidate follow-up ADR, shown to Mikey first.
+- Tests: `extension/test/sidepanel-theme.test.ts` (dark-only tokens, no system colours, body font set, only bundled fonts that exist, no rounded corners; the demo API serves a home-step player with every card's data, claimable and in-progress quests, deterministic, 404 otherwise, `.invalid` hosts only).
+
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
 Status: Accepted.

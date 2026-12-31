@@ -10,10 +10,13 @@
 // Views: world, region, den (Hub map at the three zooms, den card opened in the
 // Den view), close (Close/Den view once per biome), creatures (Hub Creatures
 // tab with a seeded roster), intro (side-panel first-run intro, one image per
-// step), panel (side panel after the intro).
+// step), panel (side panel after the intro), home (signed-in side panel against
+// the local demo API in demo-api.ts, built into dist-demo/; ADR-0053), breed
+// (the same panel with the breeding picker open and two parents chosen).
 // Everything is local: a demo den snapshot and fog are written to
 // chrome.storage.local, the one "visited" site is served by a route, and no
 // request reaches the network.
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,6 +24,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium, type Page } from "@playwright/test";
 import { randomGenome } from "../../shared/src/creature-genome.ts";
+import { DEMO_API_URL, DEMO_SUPABASE_URL, demoResponse } from "./demo-api.ts";
 
 type MapApi = {
   reset(): void;
@@ -30,7 +34,17 @@ type MapApi = {
 };
 type ShotWindow = Window & { wildwebMap: MapApi };
 
-const ALL_VIEWS = ["world", "region", "den", "close", "creatures", "intro", "panel"] as const;
+const ALL_VIEWS = [
+  "world",
+  "region",
+  "den",
+  "close",
+  "creatures",
+  "intro",
+  "panel",
+  "home",
+  "breed",
+] as const;
 // Close (Den-level) view centred on one spot per biome, no den card open.
 const CLOSE_SPOTS: Record<string, [number, number]> = {
   swamp: [33, 31.4],
@@ -43,6 +57,7 @@ const CLOSE_SPOTS: Record<string, [number, number]> = {
 type View = (typeof ALL_VIEWS)[number];
 
 const extensionPath = fileURLToPath(new URL("../dist", import.meta.url));
+const demoPath = fileURLToPath(new URL("../dist-demo", import.meta.url));
 // A relative <out-dir> is taken from where `pnpm shots` was run (INIT_CWD), not extension/.
 const out = path.resolve(
   process.env.INIT_CWD ?? process.cwd(),
@@ -108,22 +123,31 @@ const roster = Array.from({ length: 12 }, (_, i) => {
   };
 });
 
-async function launch(seed: Record<string, unknown>, deviceScaleFactor = 1) {
+async function launch(
+  seed: Record<string, unknown>,
+  deviceScaleFactor = 1,
+  dir = extensionPath,
+  sessionSeed: Record<string, unknown> = {},
+) {
   const ctx = await chromium.launchPersistentContext(
     mkdtempSync(path.join(tmpdir(), "ww-shots-")),
     {
       channel: "chromium",
       headless: true,
       deviceScaleFactor,
-      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+      args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],
     },
   );
   let [sw] = ctx.serviceWorkers();
   if (!sw) sw = await ctx.waitForEvent("serviceworker");
   const id = new URL(sw.url()).host;
-  await sw.evaluate(async (items) => {
-    await chrome.storage.local.set(items);
-  }, seed);
+  await sw.evaluate(
+    async ([items, sessionItems]) => {
+      await chrome.storage.local.set(items);
+      await chrome.storage.session.set(sessionItems);
+    },
+    [seed, sessionSeed] as const,
+  );
   return { ctx, id };
 }
 
@@ -259,6 +283,74 @@ if (views.some((v) => ["world", "region", "den", "close", "creatures"].includes(
 }
 if (views.includes("intro") || views.includes("panel")) {
   await panelShots(views);
+}
+// Signed-in panel: a second build whose API and auth URLs point at reserved
+// .invalid hosts that Playwright answers from demo-api.ts.
+async function homeShots(want: View[]): Promise<void> {
+  const build = spawnSync("pnpm", ["exec", "vite", "build", "--outDir", demoPath], {
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      VITE_API_URL: DEMO_API_URL,
+      VITE_SUPABASE_URL: DEMO_SUPABASE_URL,
+      VITE_SUPABASE_ANON_KEY: "demo-anon-key",
+      VITE_TURNSTILE_SITE_KEY: "demo-turnstile-key",
+    },
+  });
+  if (build.status !== 0) throw new Error("demo build failed");
+  const now = Date.now();
+  const { ctx, id } = await launch(
+    { "wildweb.onboarding": { version: 99, seenAt: now } },
+    2,
+    demoPath,
+    { "wildweb.auth.accessToken": "demo-token", "wildweb.auth.expiresAt": now + 86_400_000 },
+  );
+  const cors = {
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "authorization, content-type",
+    "access-control-allow-methods": "GET, POST, OPTIONS",
+  };
+  await ctx.route(`${DEMO_API_URL}/**`, (route) => {
+    const req = route.request();
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    const res = demoResponse(req.method(), req.url(), Date.now());
+    return route.fulfill({
+      status: res.status,
+      headers: cors,
+      contentType: "application/json",
+      body: JSON.stringify(res.body),
+    });
+  });
+  await ctx.route(`${DEMO_SUPABASE_URL}/**`, (route) => route.abort());
+  const page = await ctx.newPage();
+  await page.setViewportSize({ width: 400, height: 720 });
+  watch(page);
+  await page.goto(`chrome-extension://${id}/sidepanel.html`);
+  await page.waitForSelector("[data-quests]", { timeout: 15_000 });
+  await page.waitForTimeout(600);
+  if (want.includes("home")) {
+    const file = path.join(out, "panel-home.png");
+    await page.screenshot({ path: file, fullPage: true });
+    console.log("wrote", file);
+  }
+  if (want.includes("breed")) {
+    await page.locator("[data-action='breed-open']").click();
+    for (const c of ["c-starter", "c-ibex"]) {
+      await page.locator(`[data-breed-creature='${c}'] input`).check();
+    }
+    await page.waitForTimeout(300);
+    const card = page.locator("[data-breeding]");
+    await card.scrollIntoViewIfNeeded();
+    const file = path.join(out, "panel-breed.png");
+    await card.screenshot({ path: file });
+    console.log("wrote", file);
+  }
+  await ctx.close();
+}
+
+if (views.includes("home") || views.includes("breed")) {
+  await homeShots(views);
 }
 if (errors.length > 0) {
   console.log("page errors:", JSON.stringify(errors));
