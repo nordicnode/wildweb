@@ -15,7 +15,8 @@
     "build:firefox": "pnpm --filter @wildweb/extension build:firefox",
     "lint:firefox": "pnpm --filter @wildweb/extension lint:firefox",
     "package:extension": "node scripts/package-extension.ts",
-    "extension:key": "node scripts/extension-key.ts"
+    "extension:key": "node scripts/extension-key.ts",
+    "shots": "pnpm --filter @wildweb/extension shots"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
