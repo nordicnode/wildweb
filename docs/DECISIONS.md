@@ -831,3 +831,21 @@ Consequences:
 - Tests: `extension/test/api.test.ts` (getQuests, claimQuest body, rerollQuest body and paths), `extension/test/quests.test.ts` (reward line, progress text, claim/reroll rules, streak line, row and section model, claim notice with and without bonus and on already-claimed), `extension/test/error-copy.test.ts` (four new codes in `SERVER_GAME_CODES`). Local: lint, typecheck, shared/server/extension unit tests, extension build and Playwright e2e (unpacked + packaged zip) pass.
 - Test-only fix (surfaced by this PR's CI): the `satisfy` helper in `server/test/quests.test.ts` now sends counter tags in batches of 16, matching `quest_note`'s 16-tag limit. Weekly count quests with a goal above 16 were truncated to one note and made the weekly claim test fail intermittently with random pulse seeds; 15 consecutive local runs pass.
 - Follow-ups: quest card art, a Shells icon and progress bars are graphics work (noted in the HANDOFF log with `Needs graphics:`); egg hatching for quest eggs is Task 3 (ADR-0102).
+
+## ADR-0051 — Titanborn: one crown, spike tips left in their coat, a soft single-row rim on pale coats
+
+**Status (2026-12-30, branch `fix/titanborn-crown-rim`):** done: spike-tip rule, crown-only brightest gold, pale-coat soft row, tests, every Titanborn cell inspected at full size. Remaining: Mikey's look at the sheet.
+
+**Context.** The ADR-0050 end-of-session review flagged the Titanborn sheet: some cells appeared to show two crowns, and pale coats got a very bright gold edge. Inspection at 1:1 found that `seatCrown` only ever draws one crown, but the gold rim along a jagged upper contour (a tortoise's scutes, a seahorse's crest, fin rays) turned every spike into a bright gold point, so a shell read as a second crown. On white and cream coats (snow hare, frost deer, ram) the two-row rim in saturated gold (fx 6-7) glared against the coat.
+
+**Decision.**
+- `titanPlating` (`creature-marks.ts`) finds **spike tips** on the upper contour (`spikeTip`: a run of at most two columns with the contour lower on both sides). On the body, tail and crest a spike tip keeps its coat, and the columns beside it take one row of deep gold (fx 5/4), so a jagged back reads as gilded edges between coat-coloured points, never as crown points. The head is exempt: the crown sits there and small heads need their gold.
+- **The brightest gold belongs to the crown**: on a coloured coat the rim's lit row is at most fx 6 (was 7), under it fx 5/4.
+- **Pale coats**: a column whose first coat pixel under the outline is drawn at OKLab L >= 0.75 (`PALE_L`; `MarkCanvas.lightness`, from the palette in `finishSprite`) takes a single row in the palest, low-chroma gold (fx 7 lit, fx 6 shaded) instead of two saturated rows: a soft sheen on a white hare, not a yellow band. Judged per column, so a white hare with darker ears golds each part to suit.
+- Nothing is added and the crown is unchanged; no genome, recipe or palette change.
+
+**Tests.** `creature-variety.test.ts` (ADR-0051 block): at most one group of added mark pixels (the crown) on every founder and 300 wild Titanborn; spike tips on the turtle backs stay coat; `spikeTip` cases; outside the crown, fx 7 appears only as a single soft row and no column holds more than two gold rows, with more than ten such pale columns across the founders. `creature-features.test.ts`: the Titanborn readability floor moves from > 20 to > 14 gold pixels, deliberately (a pale snow hare has 19; the gold outline and crown still read). QA 10,000: 0 faults after the gate, 8.20% repaired, 0 off the ground line, near-duplicates 0.60% of 2,000 and 1.10% of 4,000 (unchanged: only marks changed).
+
+**Previews.** `procedural-titanborn.png`, the Titanborn row of `procedural-variants.png`; all other sheets are pixel-identical to main.
+
+**Known weaknesses.** Between spike tips the shell keeps short gold dashes in its notches; on bats and moths the gold is still mostly the crown and outline.
