@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
@@ -79,8 +80,24 @@ export function firefoxManifest(): Plugin {
   };
 }
 
+// Content hash of everything a creature sprite is composed from: the shared
+// creature-*.ts sources and the parts atlas. It versions the on-device sprite
+// cache (ADR-0080), so a change to the creature art drops stale bakes by itself.
+export function creatureArtHash(): string {
+  const hash = createHash("sha256");
+  const shared = here("../shared/src");
+  for (const file of readdirSync(shared)
+    .filter((f) => /^creature-.*\.ts$/.test(f))
+    .sort()) {
+    hash.update(file).update(readFileSync(join(shared, file)));
+  }
+  hash.update(readFileSync(here("./public/art/parts/creature-parts.png")));
+  return hash.digest("hex").slice(0, 12);
+}
+
 export default defineConfig({
   root: here("./src"),
+  define: { __CREATURE_ART_HASH__: JSON.stringify(creatureArtHash()) },
   envDir: here("../"),
   publicDir: here("./public"),
   plugins: firefox ? [pixiNoEval(), firefoxManifest()] : [pixiNoEval()],
