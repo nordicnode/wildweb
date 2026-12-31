@@ -32,7 +32,7 @@ import { readExtensionConfig } from "../config";
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "../creature-art";
 import { DEN_SNAPSHOT_KEY, loadDenSnapshot, readStoredSnapshot } from "../dens";
 import { friendlyError } from "../error-copy";
-import { FOG_CELL_TILES, FOG_KEY, type FogState, isRevealed, readFog } from "../fog";
+import { FOG_CELL_TILES, FOG_KEY, type FogState, isRevealed, readFog, withHerePatch } from "../fog";
 import { ROSTER_KEY, readRoster } from "../roster";
 import { createAuthStore, createChromeKeyValueStore } from "../session";
 import { renderStatPanel, statPanelModel } from "../stat-panel";
@@ -352,10 +352,22 @@ async function startMap(): Promise<void> {
     map.flyTo(x, y, Math.max(map.camera().zoom, LEVEL_ZOOM.region));
   });
 
+  // What the map shows: the stored fog plus the patch under the pin (ADR-0074).
+  let storedFog: FogState | null = null;
+  const showFog = () => {
+    if (!storedFog) return;
+    const shown = withHerePatch(storedFog, here);
+    const key = `${shown.bits.join(",")}`;
+    if (key === shownFogKey) return;
+    shownFogKey = key;
+    fog = shown;
+    map.setFog(shown);
+    explored.textContent = `Explored: ${exploredPercent(shown)}% of the map. Browse to reveal more.`;
+  };
+  let shownFogKey = "";
   const refreshFog = async () => {
-    fog = await readFog(store);
-    map.setFog(fog);
-    explored.textContent = `Explored: ${exploredPercent(fog)}% of the map. Browse to reveal more.`;
+    storedFog = await readFog(store);
+    showFog();
   };
   async function refreshDens(fetch: boolean): Promise<void> {
     const snapshot = fetch ? await loadSnapshot() : await readStoredSnapshot(store);
@@ -372,6 +384,7 @@ async function startMap(): Promise<void> {
     here = await currentSite().catch(() => null);
     map.setHere(here);
     host.dataset.here = here ? "1" : "0";
+    showFog();
   };
 
   // Day/night tint and weather glyphs per continent; the clock needs no server.

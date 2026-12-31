@@ -62,8 +62,24 @@ function salts(seed: string): Salts {
 
 const CONTS = WORLD_BIOMES.map((b) => CONTINENTS[b]);
 
-/** Samples the world at continuous tile coordinates (tile (x, y) has its centre at x + 0.5). */
-export function sample(px: number, py: number, fineAmp = 1, seed: string = WORLD_SEED): Sample {
+/** Land, water and continent at a point, without elevation or texture (cheap; used by the fog veil). */
+export interface LandSample {
+  f: number;
+  bi: number;
+  land: boolean;
+  lake: boolean;
+  reefWater: boolean;
+  fine: number;
+  best: number;
+}
+
+/** The land/sea/biome part of `sample` (same answer for land, lake, reefWater and bi). */
+export function sampleLand(
+  px: number,
+  py: number,
+  fineAmp = 1,
+  seed: string = WORLD_SEED,
+): LandSample {
   const S = salts(seed);
   let best = Number.POSITIVE_INFINITY;
   let bi = 0;
@@ -84,23 +100,38 @@ export function sample(px: number, py: number, fineAmp = 1, seed: string = WORLD
   const fine = fineAmp === 0 ? 0 : (fbm(px / 2.3, py / 2.3, S.fine, 3) - 0.5) * 0.07 * fineAmp;
   const f = best + fine;
   const biome = WORLD_BIOMES[bi] as BiomeId;
-  const detail = fbm((px - 0.5) / 6, (py - 0.5) / 6, S.detail ^ 0x5bd1);
   let land = f < LAND_EDGE;
   let reefWater = false;
   let lake = false;
-  if (land && biome === "reef" && best >= 0.18 && detail < 0.5 + fine * 0.6) {
-    land = false;
-    reefWater = true;
-  }
-  if (
+  // The detail field only decides reef channels and lakes: skip it far from them.
+  const needDetail =
     land &&
-    f < BEACH_EDGE &&
-    ((biome === "swamp" && detail > 0.66 - fine * 0.5) ||
-      (biome === "highlands" && detail > 0.72 - fine * 0.5))
-  ) {
-    land = false;
-    lake = true;
+    ((biome === "reef" && best >= 0.18) ||
+      (f < BEACH_EDGE && (biome === "swamp" || biome === "highlands")));
+  if (needDetail) {
+    const detail = fbm((px - 0.5) / 6, (py - 0.5) / 6, S.detail ^ 0x5bd1);
+    if (biome === "reef" && best >= 0.18 && detail < 0.5 + fine * 0.6) {
+      land = false;
+      reefWater = true;
+    }
+    if (
+      land &&
+      f < BEACH_EDGE &&
+      ((biome === "swamp" && detail > 0.66 - fine * 0.5) ||
+        (biome === "highlands" && detail > 0.72 - fine * 0.5))
+    ) {
+      land = false;
+      lake = true;
+    }
   }
+  return { f, bi, land, lake, reefWater, fine, best };
+}
+
+/** Samples the world at continuous tile coordinates (tile (x, y) has its centre at x + 0.5). */
+export function sample(px: number, py: number, fineAmp = 1, seed: string = WORLD_SEED): Sample {
+  const S = salts(seed);
+  const { f, bi, land, lake, reefWater } = sampleLand(px, py, fineAmp, seed);
+  const biome = WORLD_BIOMES[bi] as BiomeId;
   const moist = fbm(px / 9, py / 9, S.moist, 3);
   const micro = fbm(px * 1.7, py * 1.7, S.micro, 2);
   let h = 0;
@@ -129,9 +160,10 @@ export function sample(px: number, py: number, fineAmp = 1, seed: string = WORLD
     case "swamp":
       h = 0.1 + 0.15 * inland + 0.06 * micro;
       break;
-    case "reef":
+    case "reef": {
+      const detail = fbm((px - 0.5) / 6, (py - 0.5) / 6, S.detail ^ 0x5bd1);
       h = 0.12 + 0.3 * sstep(0.5, 0.62, 1 - detail) + 0.1 * inland;
-      break;
+    }
   }
   return { f, bi, land, lake, reefWater, h: clamp(h), moist, micro, mtn };
 }
