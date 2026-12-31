@@ -262,10 +262,14 @@ export function liftedOutline(primary: Ramp): Rgb {
   return oklchToRgb({ l: 0.33, c: Math.max(0.03, Math.min(0.07, mid.c * 0.8)), h: mid.h });
 }
 
-/** Coat hue turns a Shiny may take, in degrees; the first safe one wins (ADR-0060). */
-export const SHINY_COAT_TURNS = [70, 110, 150, 210, 250, 290] as const;
-/** Least mid-ramp OKLCH chroma of a Shiny's coat (ADR-0060). */
-export const SHINY_MIN_CHROMA = 0.09;
+/**
+ * Coat hues a Shiny may land on, round the whole wheel (ADR-0060): red, orange,
+ * green, teal, blue, indigo, purple, pink. Each creature starts at its own
+ * place in the list, so Shinies spread evenly instead of drifting one way.
+ */
+export const SHINY_COAT_HUES = [20, 45, 145, 175, 235, 270, 305, 340] as const;
+/** Least mid-ramp OKLCH chroma of a Shiny's coat: below it reads dusty (ADR-0060). */
+export const SHINY_MIN_CHROMA = 0.11;
 /** Mid-ramp lightness band of a Shiny's coat: never muddy, never washed (ADR-0060). */
 export const SHINY_COAT_L = [0.48, 0.66] as const;
 /** Most mid-ramp chroma of a Shiny's markings, so spots never shout over the coat. */
@@ -275,7 +279,7 @@ export const SHINY_MARK_MAX_CHROMA = 0.11;
 export function shinyCoatFault(
   mid: Rgb,
   plainMid: Rgb,
-): "muddy" | "washed" | "frost" | "same" | null {
+): "muddy" | "washed" | "frost" | "dusty" | "same" | null {
   const c = rgbToOklch(mid);
   const p = rgbToOklch(plainMid);
   const lab = (o: { l: number; c: number; h: number }) => [
@@ -290,6 +294,7 @@ export function shinyCoatFault(
   if (c.l > 0.72 || (c.l > 0.64 && c.c < 0.07)) return "washed";
   // Frost and Spectral live in pale cyan to lavender.
   if (c.h >= 185 && c.h <= 300 && c.l > 0.6) return "frost";
+  if (c.c < SHINY_MIN_CHROMA - 0.015) return "dusty";
   // OKLab distance: hue alone means nothing on a grey coat.
   if (Math.hypot(l1 - l2, a1 - a2, b1 - b2) < 0.08) return "same";
   return null;
@@ -313,26 +318,28 @@ function maxChroma(ramp: Ramp, c: number): Ramp {
 }
 
 /**
- * A Shiny's coat (ADR-0060): the first turn in `SHINY_COAT_TURNS`, starting at
- * a per-genome offset, whose colour is not muddy, washed out, Frost-like or too
- * close to the plain coat. Chroma gets a floor and lightness a band first.
+ * A Shiny's coat (ADR-0060): the coat turned to the first hue in
+ * `SHINY_COAT_HUES`, starting at `start`, that is far from the plain coat's
+ * hue and passes `shinyCoatFault` once it has a chroma floor and its middle
+ * step sits in the lightness band (blues sit lower, clear of Frost).
  */
 export function shinyCoat(coat: Ramp, start: number): Ramp {
-  const n = SHINY_COAT_TURNS.length;
-  const cost = { washed: 1, same: 2, frost: 3, muddy: 3 } as const;
+  const plain = rgbToOklch(coat[4] as Rgb);
+  const grey = plain.c < 0.04;
+  const n = SHINY_COAT_HUES.length;
+  const cost = { washed: 1, dusty: 1, same: 2, frost: 3, muddy: 3 } as const;
   let best: Ramp | null = null;
   let bestCost = 9;
-  // A grey coat has no hue to turn: give it one first, spread round the wheel.
-  const grey = rgbToOklch(coat[4] as Rgb).c < 0.02;
   for (let k = 0; k < n; k++) {
-    const turn = SHINY_COAT_TURNS[(start + k) % n] as number;
+    const hue = SHINY_COAT_HUES[(start + k) % n] as number;
+    const dh = Math.abs(((hue - plain.h + 540) % 360) - 180);
+    if (!grey && dh < 60) continue;
     const base = grey
-      ? tintRamp(coat, { h: (turn * 3 + 15) % 360, c: SHINY_MIN_CHROMA, l: 0, mix: 1 })
-      : coat;
-    const ramp = clampRampL(
-      minChroma(scaleChroma(grey ? base : shiftRamp(base, turn), 1.15), SHINY_MIN_CHROMA),
-      SHINY_COAT_L,
-    );
+      ? tintRamp(coat, { h: hue, c: SHINY_MIN_CHROMA, l: 0, mix: 1 })
+      : shiftRamp(coat, hue - plain.h);
+    const band: readonly [number, number] =
+      hue >= 185 && hue <= 300 ? [SHINY_COAT_L[0], 0.58] : SHINY_COAT_L;
+    const ramp = clampRampL(minChroma(scaleChroma(base, 1.1), SHINY_MIN_CHROMA), band);
     const fault = shinyCoatFault(ramp[4] as Rgb, coat[4] as Rgb);
     if (!fault) return ramp;
     if (cost[fault] < bestCost) {
@@ -341,6 +348,15 @@ export function shinyCoat(coat: Ramp, start: number): Ramp {
     }
   }
   return best as Ramp;
+}
+
+/** A stable per-creature number that picks where a Shiny's hue search starts. */
+function shinySeed(g: CreatureGenome): number {
+  let h = 2166136261;
+  for (const ch of `${g.body}|${g.head}|${g.palette.join(",")}|${g.hue}|${g.pattern}`) {
+    h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  }
+  return (h >>> 0) % SHINY_COAT_HUES.length;
 }
 
 export function genomePalette(genome: CreatureGenome): CreaturePalette {
@@ -357,7 +373,7 @@ export function genomePalette(genome: CreatureGenome): CreaturePalette {
     // that is mostly coat looked nearly plain. The turn avoids muddy, washed and
     // Frost-like coats; the markings are capped so spots never shout.
     ramps = [
-      shinyCoat(ramps[0], genome.hue + genome.palette.join("").length),
+      shinyCoat(ramps[0], shinySeed(genome)),
       maxChroma(scaleChroma(shiftRamp(ramps[1], 150), 1.2), SHINY_MARK_MAX_CHROMA),
       maxChroma(scaleChroma(shiftRamp(ramps[2], 120), 1.25), 0.16),
     ];

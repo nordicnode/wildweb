@@ -31,4 +31,20 @@ describe("Shiny coat", () => {
     expect(checked).toBeGreaterThan(900);
     expect(faults).toEqual([]);
   });
+
+  it("spreads round the wheel instead of drifting one way", () => {
+    // Families: red-orange, green-teal, blue-indigo, purple-pink. Olive is
+    // ruled out as muddy, so it has none.
+    const fam = [0, 0, 0, 0];
+    let n = 0;
+    for (let i = 0; i < 600; i++) {
+      const g = randomGenome(`spread:${i}`);
+      if (genomeLooks(g).some((l) => l.tint)) continue;
+      const h = rgbToOklch(genomePalette({ ...g, shiny: true }).ramps[0][4]!).h;
+      const k = h < 70 ? 0 : h < 200 ? 1 : h < 290 ? 2 : 3;
+      fam[k]!++;
+      n++;
+    }
+    for (const c of fam) expect(c / n).toBeGreaterThan(0.12);
+  });
 });

@@ -157,3 +157,4 @@ Append-only. One entry per session or PR: date and time (PT), branch/PR, what ch
 - 2026-12-31 10:05 PT (Hark, lead): ADR-0114 CI saves Actions minutes (docs/draft skip, e2e only on game code, Playwright cache). Actions minutes ran out Dec 31; until the Jan 1 reset, merges go ahead on a full local check (Mikey OK). Code agent: next code ADR is 0115.
 - 2026-12-31 10:05 PT (Hark, lead): feat/shiny-pop (ADR-0060): Shiny coats turn 70° with a chroma floor; test shared/test/shiny.test.ts.
 - 2026-12-31 10:20 PT (Hark, lead): feat/shiny-pop v2 after review: safe coat turns (no muddy/washed/Frost-like), lightness band, marking chroma cap, glints kept; test over 1000 creatures.
+- 2026-12-31 10:00 PT (Hark, lead): feat/shiny-pop v3: target hues round the wheel from a per-creature seed, chroma floor 0.11, grey coats tinted outright, hue-spread test.
