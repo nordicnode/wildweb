@@ -127,3 +127,4 @@ For **graphics** (Hark):
 Append-only. One entry per session or PR: date and time (PT), branch/PR, what changed, what is blocked, what is next. Never edit earlier entries.
 
 - 2026-12-30 18:50 PT (Hark, graphics): work split recorded; feat/creature-variety in progress.
+- 2026-12-30 19:30 PT (Hark, graphics): PR #45 feat/creature-variety (ADR-0048): length/span/curl genes, kin fit, 12 swatches, calmer coats, seated Titanborn crown, `mark` gate fault. QA 0 faults/10k, 0 off ground, 8.2% repaired, near-dupes 0.60%@2k / 1.10%@4k. Next: graphics backlog item 2 (ADR-0046 features).
