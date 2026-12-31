@@ -358,6 +358,91 @@ export function shinyCoat(coat: Ramp, start: number): Ramp {
   return best as Ramp;
 }
 
+/**
+ * A Shiny's three ramps (ADR-0060): the coat from `shinyCoat` starting at
+ * `start`, markings and accent turned round the wheel. `keepAccent` keeps the
+ * accent as it is (Albino's red eyes).
+ */
+export function shinyRamps(
+  ramps: readonly [Ramp, Ramp, Ramp],
+  start: number,
+  keepAccent = false,
+): [Ramp, Ramp, Ramp] {
+  const coat = tightenHue(shinyCoat(ramps[0], start));
+  const coatHue = rgbToOklch(coat[4] as Rgb).h;
+  return [
+    coat,
+    shinyTrim(ramps[1], 150, 1.2, SHINY_MARK_MAX_CHROMA, coatHue),
+    keepAccent ? ramps[2] : shinyTrim(ramps[2], 120, 1.25, 0.16, coatHue),
+  ];
+}
+
+/**
+ * Hue band a Shiny's markings and accent stay out of (ADR-0071): mustard,
+ * olive and khaki, plus the dull oranges that read brown at trim chroma.
+ */
+export const SHINY_TRIM_MUDDY = [35, 125] as const;
+/** Least mid-ramp chroma of a coloured Shiny marking or accent: below it reads grey-olive (ADR-0071). */
+export const SHINY_TRIM_MIN_CHROMA = 0.08;
+/** Plain mid chroma under which a marking is black, white or grey and stays so (ADR-0071). */
+export const SHINY_TRIM_NEUTRAL = 0.03;
+/** Most a trim step's hue may wander from its middle step's (ADR-0071). */
+const TRIM_HUE_SPREAD = 12;
+
+const hueDiff = (a: number, b: number) => ((a - b + 540) % 360) - 180;
+
+/**
+ * Pulls every step's hue to within `TRIM_HUE_SPREAD` of the middle step's
+ * (ADR-0071), keeping lightness and chroma: a turned coat's shadows and
+ * highlights must not drift into olive or lime.
+ */
+function tightenHue(ramp: Ramp): Ramp {
+  const mid = rgbToOklch(ramp[4] as Rgb).h;
+  return ramp.map((rgb) => {
+    const o = rgbToOklch(rgb);
+    const d = hueDiff(o.h, mid);
+    if (Math.abs(d) <= TRIM_HUE_SPREAD || o.c < 0.02) return rgb;
+    return oklchToRgb({ ...o, h: (mid + Math.sign(d) * TRIM_HUE_SPREAD + 360) % 360 });
+  });
+}
+
+const inTrimMud = (h: number) => h >= SHINY_TRIM_MUDDY[0] && h <= SHINY_TRIM_MUDDY[1];
+
+/**
+ * A Shiny's markings or accent (ADR-0060, ADR-0071): turned `turn` degrees
+ * round the wheel with more chroma, capped at `maxC`. A black, white or grey
+ * channel stays neutral. A coloured one gets a chroma floor, keeps its steps
+ * within a few degrees of its middle hue (a ramp sampled from art can swing
+ * 30 degrees between shadow and highlight), and never lands in the muddy band:
+ * if the turn lands there, it moves to the nearest Shiny coat hue at least 30
+ * degrees from the coat; a stray step is pushed to the band's nearer edge.
+ */
+function shinyTrim(ramp: Ramp, turn: number, gain: number, maxC: number, coatHue: number): Ramp {
+  const mid = rgbToOklch(ramp[4] as Rgb);
+  if (mid.c < SHINY_TRIM_NEUTRAL) return maxChroma(scaleChroma(shiftRamp(ramp, turn), gain), maxC);
+  let hue = (mid.h + turn) % 360;
+  if (inTrimMud(hue)) {
+    const safe = SHINY_COAT_HUES.filter((h) => Math.abs(hueDiff(h, coatHue)) >= 30);
+    hue = safe.reduce((a, b) =>
+      Math.abs(hueDiff(b, hue)) < Math.abs(hueDiff(a, hue)) ? b : a,
+    ) as number;
+  }
+  const c = Math.min(maxC, Math.max(SHINY_TRIM_MIN_CHROMA, mid.c * gain));
+  const k = c / mid.c;
+  return ramp.map((rgb) => {
+    const o = rgbToOklch(rgb);
+    const d = Math.max(-TRIM_HUE_SPREAD, Math.min(TRIM_HUE_SPREAD, hueDiff(o.h, mid.h)));
+    let h = (hue + d + 360) % 360;
+    if (inTrimMud(h)) {
+      h =
+        h - SHINY_TRIM_MUDDY[0] < SHINY_TRIM_MUDDY[1] - h
+          ? SHINY_TRIM_MUDDY[0] - 1
+          : SHINY_TRIM_MUDDY[1] + 1;
+    }
+    return oklchToRgb({ l: o.l, c: Math.min(0.3, o.c * k), h });
+  });
+}
+
 /** A stable per-creature number that picks where a Shiny's hue search starts. */
 function shinySeed(g: CreatureGenome): number {
   let h = 2166136261;
@@ -393,13 +478,11 @@ export function genomePalette(genome: CreatureGenome): CreaturePalette {
     // Shiny (their overlays stay). Markings and accent swing round the wheel and
     // the coat lands on a safe hue of its own (ADR-0060); spots are capped so
     // they never shout over the coat.
-    ramps = [
-      shinyCoat(ramps[0], shinySeed(genome)),
-      maxChroma(scaleChroma(shiftRamp(ramps[1], 150), 1.2), SHINY_MARK_MAX_CHROMA),
-      looks.some((l) => l.eyes === "red")
-        ? ramps[2]
-        : maxChroma(scaleChroma(shiftRamp(ramps[2], 120), 1.25), 0.16),
-    ];
+    ramps = shinyRamps(
+      ramps,
+      shinySeed(genome),
+      looks.some((l) => l.eyes === "red"),
+    );
   }
   const fx = glowRamp(fxHex);
   const aura = looks.some((l) => l.overlay === "aura");
