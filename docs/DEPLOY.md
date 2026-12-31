@@ -64,6 +64,8 @@ pnpm test              # optional: proves your checkout is healthy
 
 All `wrangler` commands below run through the repo's pinned copy: `pnpm --filter @wildweb/server exec wrangler ...`. You do not need to install wrangler globally.
 
+⌨️ Run `pnpm deploy:check` for a read-only preflight of the checkout (migrations in order, Worker crons, Worker secrets listed in this guide, extension env example); it needs no network or secrets and must report 0 errors before you continue.
+
 ## 1. Supabase project and database
 
 Free plan: 2 projects, 500 MB database. A free project pauses after a week with no activity; the Worker's daily keep-alive cron prevents that once the Worker is deployed (ADR-0025).

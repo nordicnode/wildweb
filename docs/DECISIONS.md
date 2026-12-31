@@ -58,6 +58,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0103 — Breeding: POST /breed with shared breed()/inheritTraining() on a server seed, `breed_creatures` RPC under locks (72 h parent cooldown, 2 eggs a UTC day, request idempotency), text-only Breed mode (migration 0019)
 - ADR-0104 — Den strength tier in the snapshot: `den_snapshot` returns tier 0-3 from effective strength, shared DEN_TIER_THRESHOLDS pinned by a PGlite parity test, `DenPoint.tier` exposed without changing lair drawing (migration 0020)
 - ADR-0105 — Den battle history for the den card: `GET /dens/battle?denKey=` returns the latest stored battle's BattleLog and public tribes/outcome only (no player ids or names), text-only "Last battle" in the den card (no migration)
+- ADR-0107 — Deploy readiness check: local read-only `pnpm deploy:check` (`scripts/check-deploy.ts`) verifies migration order, Worker crons, Worker secrets in DEPLOY.md, extension env example and warns on empty PRIVACY_POLICY_URL (no migration)
 
 New ADRs take the next free number and are added by the PRs that own them.
 
@@ -922,3 +923,24 @@ Consequences:
 - Signed-in players can read the latest battle on any den from its card as text, including wild dens whose site they do not know; the endpoint reveals only public game data and cannot be used to look up a player.
 - Deploy order: Worker and extension can ship together (the route is additive; old extensions never call it). No migration to apply.
 - Follow-ups: an animated battle replay in the den card is graphics work (noted in the HANDOFF log with `Needs graphics:`); showing older battles or a battle list is not part of this slice.
+
+## ADR-0107 — Deploy readiness check: local read-only `pnpm deploy:check` (`scripts/check-deploy.ts`) verifies migration order, Worker crons, Worker secrets in DEPLOY.md, extension env example and warns on empty PRIVACY_POLICY_URL
+
+Status: Accepted.
+
+Context: `docs/DEPLOY.md` is the alpha deploy checklist, and several facts have to agree for it to work: migrations applied in order, `server/wrangler.toml` scheduling the crons the Worker dispatches, every Worker env/secret named in `server/src/config.ts` listed in the guide, and `.env.production.example` listing every `VITE_*` value the extension reads. Drift between the repo and the guide is easy to introduce and only shows up during a live deploy. Task 8 asks for a local preflight Mikey can run before deploying, with no network, no secrets and no writes.
+
+Decision:
+- **Script** (`scripts/check-deploy.ts`): standalone TypeScript run by Node 24+ type stripping, the same way `scripts/package-extension.ts` runs (`"deploy:check": "node scripts/check-deploy.ts"` in the root `package.json`). It reads only repo files, never the network, environment values or secrets, and writes nothing. Pure check functions are exported for unit tests; `runDeployCheck({ root? })` collects checklist items (`ok` / `warn` / `error`) and counts; `formatDeployCheck` prints the checklist and the CLI exits 1 when there is any error. Not added to CI.
+- **Migrations** (`checkMigrationFiles`): every file in `supabase/migrations` must match `NNNN_name.sql`, numbers must be unique and start at 0001, and the sequence 0001..max may have gaps only at the known unused numbers 0008, 0013 and 0015 (0015 was superseded by 0017, ADR-0100). An unexpected gap, duplicate, bad filename or empty folder is an error.
+- **Worker crons** (`checkWranglerCrons`): parses the `crons = [...]` array from `server/wrangler.toml` and the `CRON_SCHEDULES` values from `server/src/scheduled.ts`. A missing expected cron, a duplicate or a missing crons array is an error; a wrangler cron the Worker does not schedule is a warning.
+- **Worker secrets** (`checkWorkerSecrets`): parses the `ServerEnv` field names from `server/src/config.ts` and checks each name appears in `docs/DEPLOY.md` as a whole word; a missing name or an unparsable interface is an error.
+- **Extension env** (`checkExtensionEnv`): parses the `VITE_*` names in `extension/src/config.ts` and checks `.env.production.example` has a `KEY=` line for each; a missing key or an unreadable config is an error, and a stale `VITE_*` key in the example is a warning.
+- **Privacy policy** (`checkPrivacyPolicy`): parses `PRIVACY_POLICY_URL` from `extension/src/sidepanel.ts`. Empty is a warning (the About panel hides the link until Mikey hosts a policy; the check does not set it), a non-empty value is ok, and a missing constant is an error so the check does not silently rot.
+- **Docs**: `docs/DEPLOY.md` step 0 gains one line telling Mikey to run `pnpm deploy:check` before continuing and to fix every error it lists. ADR-0106 is unused (Task 7 needed no code change; logged in `docs/HANDOFF.md`).
+
+Consequences:
+- Mikey gets a single local command before the alpha deploy; it reports 0 errors and the one expected `PRIVACY_POLICY_URL` warning on the current repo.
+- Tests: `extension/test/check-deploy.test.ts` covers fixture inputs for every check (migrations: known gaps ok, unexpected gap, duplicate, bad name, 0000, empty; crons: parse both sides and ok, missing, duplicate, extra warning, no crons array, no CRON_SCHEDULES; secrets: ok, missing, unparsable interface; extension env: ok, missing VITE_*, stale VITE_* warning, unreadable config; privacy: empty warning, set ok, missing error), the full run on the real repository (0 errors, 1 warning, checklist text), a missing checkout (fails cleanly) and the CLI through node (prints the checklist and exits 0).
+- Because the real-repo test runs with the extension unit tests, a new migration gap, cron, Worker env name or `VITE_*` key that drifts from the docs/examples fails CI until the docs are updated; the deploy check itself is not part of the deploy pipeline.
+- Follow-ups: once a hosted privacy policy URL is set (Mikey), the warning becomes an ok; deploy steps, accounts and secrets stay manual (out of scope for the code agent).
