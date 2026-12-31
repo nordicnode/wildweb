@@ -64,6 +64,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0065 — Battle status icons: 21 procedural 16 px pixel-art icons, one per battle status id, drawn in code in the type-icon style and exported as `STATUS_ICONS` for battle UI
 - ADR-0064 — Jersey 10 body font: sentences in the side panel and Hub use bundled Jersey 10 (OFL) instead of Pixelify Sans; Silkscreen keeps headings, labels and buttons
 - ADR-0066 — Roads reach doors: terrain-following trails from remote den and hamlet lairs to the nearest road, hamlet path or ferry landing in the Close view
+- ADR-0069 — Animated den battle replay: the den card plays a stored v1 or v2 battle log as a 164x88 pixel scene (real sprites facing off on a biome-tinted strip, lunges, hit flashes, pixel-font numbers, draining HP bars, status icons, dithered KO fade, winner bounce) with Play/Skip; reduced motion shows the final frame and the text log
 - ADR-0100 — Daily and weekly quests (L4): server-trusted quest counters, Shells, streaks, XP through grantXp, site-less quest eggs (migration 0017)
 - ADR-0101 — Quests in the extension: text-only daily/weekly quest card with Claim and Reroll in the side panel, pure view helpers and error copy
 - ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card (migration 0018)
@@ -1096,6 +1097,20 @@ The usual repair applies (shape first, then the part swapped for a nearer one). 
 **Tests** (`extension/test/atlas.test.ts`, "den trails"): every den of the demo set is joined unless a flood fill finds no road over land in reach (>95% joined, remote dens included); every trail is on land, unbroken (<0.3 tile steps), never back through its lair, ends on a road, path or landing; identical across map rebuilds and independent of the other dens; painted on the Close roads layer. The ADR-0049 footpath test now allows a trail to pass behind its lair (still never through the body).
 
 **Consequences.** A trail costs about 25-40 ms on first use per worker (cached after); the demo map has ~60 hamlet and ~25 den trails. Close chunk keys carry more dens (wider margin), so a den change repaints a wider ring of chunks.
+
+## ADR-0069 — Animated den battle replay in the den card
+
+**Status:** accepted (2026-12-31, Hark graphics). Extends ADR-0105 (den battle history) and uses ADR-0065 (status icons).
+
+**Context.** The den card's "Last battle" showed only a text log, and a v2 log (design 12.3 events) failed validation and showed the error line.
+
+**Decision.**
+- `extension/src/battle-scene.ts` (pure) turns a stored log into a scene: v1 round hits or v2 events (hit with crit flag, miss/block, status on/off, tick/recoil/hazard/passive damage, heal, stage, weather/terrain after turn 0, KO; other kinds are skipped, so new kinds never break it). A KO beat follows any blow that empties a creature unless the log already has one. The scene becomes frames: line-up, then per beat a 2-3 px lunge toward the other side, a pale hit flash with the outline kept, a damage number that pops and rises, HP draining over several frames, a status icon dropping in over the creature, a four-step ordered-dither KO fade, and a short bounce for the winning side. Frames are plain data, deterministic from the log; nothing about the battle is decided here.
+- `extension/src/hub/battle-replay-view.ts` paints each frame into one 164x88 RGBA buffer shown at 2x: three dusk sky bands and a far ridge, a four-tone ground strip and pebbles tinted per biome, soft ground shadows, the fighters' own 48x48 sprites (founder art or species genome; defenders mirrored to face left), up to 3v3 stepped back up the strip, 20 px HP bars with the shared dark outline, `STATUS_ICONS`, and numbers in a 3x5 pixel font drawn at 2x with a 1 px outline. Same pixels in every browser and in tests.
+- The den card shows the replay under the battle title with Play/Pause/Replay and Skip in the card's button style and the full text log in a "Battle log" fold. With `prefers-reduced-motion: reduce` it shows the final frame and the log, no controls, no timers.
+- `pnpm shots <dir> battle` captures the card mid-fight and after Skip, signed in against the demo API (a 3v3 v2 swamp/jungle fixture in `shots/demo-api.ts`).
+
+**Consequences.** v2 den logs now show in the den card (text and animation) once the server stores them. The server still returns v1 only (`battleLogFor`); no API, gameplay or `shared/src/battle/**` change. Founder sprites without an aquatic pool (the reef puffer) stand on the ground strip as they do elsewhere.
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 

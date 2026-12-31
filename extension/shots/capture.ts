@@ -12,7 +12,8 @@
 // tab with a seeded roster), intro (side-panel first-run intro, one image per
 // step), panel (side panel after the intro), home (signed-in side panel against
 // the local demo API in demo-api.ts, built into dist-demo/; ADR-0053), breed
-// (the same panel with the breeding picker open and two parents chosen).
+// (the same panel with the breeding picker open and two parents chosen), battle
+// (a den card's animated battle replay, signed in; ADR-0069).
 // Everything is local: a demo den snapshot and fog are written to
 // chrome.storage.local, the one "visited" site is served by a route, and no
 // request reaches the network.
@@ -22,7 +23,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, type Page } from "@playwright/test";
+import { type BrowserContext, chromium, type Page } from "@playwright/test";
 import { randomGenome } from "../../shared/src/creature-genome.ts";
 import { DEMO_API_URL, DEMO_SUPABASE_URL, demoResponse } from "./demo-api.ts";
 
@@ -44,6 +45,7 @@ const ALL_VIEWS = [
   "panel",
   "home",
   "breed",
+  "battle",
 ] as const;
 // Close (Den-level) view centred on one spot per biome, no den card open.
 const CLOSE_SPOTS: Record<string, [number, number]> = {
@@ -292,9 +294,11 @@ if (views.some((v) => ["world", "region", "den", "close", "creatures"].includes(
 if (views.includes("intro") || views.includes("panel")) {
   await panelShots(views);
 }
-// Signed-in panel: a second build whose API and auth URLs point at reserved
+// Signed-in builds: a second build whose API and auth URLs point at reserved
 // .invalid hosts that Playwright answers from demo-api.ts.
-async function homeShots(want: View[]): Promise<void> {
+let demoBuilt = false;
+function buildDemo(): void {
+  if (demoBuilt) return;
   const build = spawnSync("pnpm", ["exec", "vite", "build", "--outDir", demoPath], {
     cwd: fileURLToPath(new URL("..", import.meta.url)),
     stdio: "inherit",
@@ -307,13 +311,10 @@ async function homeShots(want: View[]): Promise<void> {
     },
   });
   if (build.status !== 0) throw new Error("demo build failed");
-  const now = Date.now();
-  const { ctx, id } = await launch(
-    { "wildweb.onboarding": { version: 99, seenAt: now } },
-    2,
-    demoPath,
-    { "wildweb.auth.accessToken": "demo-token", "wildweb.auth.expiresAt": now + 86_400_000 },
-  );
+  demoBuilt = true;
+}
+
+async function routeDemoApi(ctx: BrowserContext): Promise<void> {
   const cors = {
     "access-control-allow-origin": "*",
     "access-control-allow-headers": "authorization, content-type",
@@ -331,6 +332,87 @@ async function homeShots(want: View[]): Promise<void> {
     });
   });
   await ctx.route(`${DEMO_SUPABASE_URL}/**`, (route) => route.abort());
+}
+
+/**
+ * The den card's animated battle replay (ADR-0069), signed in against the demo
+ * API: one shot mid-fight and one of the card after Skip.
+ */
+async function battleShots(): Promise<void> {
+  buildDemo();
+  const now = Date.now();
+  const { ctx, id } = await launch(
+    {
+      "wildweb.denSnapshot": { fetchedAt: now, owners, tiers },
+      "wildweb.fog": fog,
+      "wildweb.onboarding": { seen: true, version: 99, seenAt: now },
+    },
+    2,
+    demoPath,
+    { "wildweb.auth.accessToken": "demo-token", "wildweb.auth.expiresAt": now + 86_400_000 },
+  );
+  await routeDemoApi(ctx);
+  const page = await ctx.newPage();
+  await page.setViewportSize({ width: 1600, height: 1048 });
+  watch(page);
+  await page.goto(`chrome-extension://${id}/hub.html`);
+  await page.waitForSelector("[data-map-host][data-map-state='ready']", { timeout: 30_000 });
+  await page.waitForSelector("[data-map-host][data-atlas-ready='1']", { timeout: 60_000 });
+  await page.evaluate(() => (window as unknown as ShotWindow).wildwebMap.flyTo(131, 115.4, 80));
+  await page.waitForTimeout(700);
+  await page.waitForFunction(
+    () =>
+      document.querySelector<HTMLElement>("[data-map-host]")?.dataset.chunksPending === "0" &&
+      (window as unknown as ShotWindow).wildwebMap.stats().queue === 0,
+    null,
+    { timeout: 90_000, polling: 250 },
+  );
+  const target = await page.evaluate(() => {
+    const ms = (window as unknown as ShotWindow).wildwebMap
+      .markersOnScreen()
+      // A curated site's landmark (youtube.com here) or any den well inside the map.
+      .filter((m) => m.id.startsWith("lm:") || m.id.startsWith("den:"))
+      .filter((m) => m.x > 160 && m.x < 1000 && m.y > 140 && m.y < 860);
+    ms.sort((a, b) => Math.hypot(a.x - 560, a.y - 400) - Math.hypot(b.x - 560, b.y - 400));
+    return ms[0] ?? null;
+  });
+  const box = await page.locator("[data-map-host] canvas").first().boundingBox();
+  if (target && box) await page.mouse.click(box.x + target.x, box.y + target.y - 20);
+  await page.waitForTimeout(300);
+  await page.evaluate(() =>
+    document.querySelector<HTMLButtonElement>("[data-card-action='last-battle']")?.click(),
+  );
+  await page.waitForSelector("[data-replay] canvas[data-frame]");
+  const card = page.locator("[data-den-card]");
+  await page.waitForTimeout(1500);
+  const mid = path.join(out, "hub-den-battle-mid.png");
+  // The card follows the map, so it is never "stable": clip the page instead.
+  const clip = await card.boundingBox();
+  await page.screenshot({ path: mid, ...(clip ? { clip } : {}) });
+  console.log("wrote", mid);
+  await page.evaluate(() =>
+    document.querySelector<HTMLButtonElement>("[data-replay-action='skip']")?.click(),
+  );
+  await page.waitForTimeout(200);
+  const end = path.join(out, "hub-den-battle.png");
+  const clip2 = await card.boundingBox();
+  await page.screenshot({ path: end, ...(clip2 ? { clip: clip2 } : {}) });
+  console.log("wrote", end);
+  await ctx.close();
+}
+
+// Signed-in panel: a second build whose API and auth URLs point at reserved
+// .invalid hosts that Playwright answers from demo-api.ts.
+async function homeShots(want: View[]): Promise<void> {
+  buildDemo();
+  const now = Date.now();
+  const { ctx, id } = await launch(
+    { "wildweb.onboarding": { version: 99, seenAt: now } },
+    2,
+    demoPath,
+    { "wildweb.auth.accessToken": "demo-token", "wildweb.auth.expiresAt": now + 86_400_000 },
+  );
+  await routeDemoApi(ctx);
   const page = await ctx.newPage();
   await page.setViewportSize({ width: 400, height: 720 });
   watch(page);
@@ -359,6 +441,9 @@ async function homeShots(want: View[]): Promise<void> {
 
 if (views.includes("home") || views.includes("breed")) {
   await homeShots(views);
+}
+if (views.includes("battle")) {
+  await battleShots();
 }
 if (errors.length > 0) {
   console.log("page errors:", JSON.stringify(errors));

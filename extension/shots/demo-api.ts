@@ -139,11 +139,75 @@ export function demoDex(): unknown {
   return { species, seen: 5, caught: 4, total: species.length };
 }
 
+/**
+ * A stored den battle (ADR-0105) as a v2 log, 3v3, for the den card's animated
+ * replay (ADR-0069): hits, a crit, a status, a miss, a poison tick and KOs.
+ */
+export function demoDenBattle(denKey: string, now: number): unknown {
+  const c = (id: string, side: string, speciesId: string, maxHp: number) => ({
+    id,
+    side,
+    speciesId,
+    level: 12,
+    types: [],
+    maxHp,
+    maxStamina: 30,
+    techniques: ["t"],
+  });
+  return {
+    denKey,
+    winner: "attacker",
+    flipped: true,
+    attackerTribe: "tidewalkers",
+    defenderTribe: "mossborn",
+    createdAt: new Date(now - 3_600_000).toISOString(),
+    log: {
+      v: 2,
+      winner: "attacker",
+      turns: 4,
+      combatants: [
+        c("a1", "attacker", "bognewt", 64),
+        c("a2", "attacker", "mire-toad", 58),
+        c("a3", "attacker", "reed-heron", 52),
+        c("d1", "defender", "glowmoth", 50),
+        c("d2", "defender", "mossback-turtle", 70),
+        c("d3", "defender", "fen-dragonfly", 44),
+      ],
+      events: [
+        [0, "terrain", "mirefield", 0],
+        [1, "round"],
+        [1, "hit", 0, 3, 0, 18, 32, 1],
+        [1, "status", 3, "poisoned", 3, 32],
+        [1, "hit", 4, 0, 0, 14, 50, 0],
+        [1, "miss", 5, 1, 0],
+        [2, "round"],
+        [2, "tick", 3, "poisoned", -6, 26],
+        [2, "hit", 1, 4, 0, 31, 39, 2],
+        [2, "hit", 3, 2, 0, 12, 40, 0],
+        [3, "round"],
+        [3, "hit", 0, 3, 0, 26, 0, 0],
+        [3, "ko", 3],
+        [3, "hit", 2, 5, 0, 44, 0, 2],
+        [3, "ko", 5],
+        [4, "round"],
+        [4, "hit", 1, 4, 0, 39, 0, 0],
+        [4, "ko", 4],
+        [4, "end", "attacker"],
+      ],
+    },
+  };
+}
+
 /** The fixture for one API request, or a 404 the panel treats as "not available". */
 export function demoResponse(method: string, url: string, now: number): DemoResponse {
   const { pathname } = new URL(url);
   if (method === "GET" && pathname === "/me") return { status: 200, body: demoMe(now) };
   if (method === "GET" && pathname === "/quests") return { status: 200, body: demoQuests(now) };
   if (method === "GET" && pathname === "/me/dex") return { status: 200, body: demoDex() };
+  if (method === "GET" && pathname === "/dens/battle")
+    return {
+      status: 200,
+      body: demoDenBattle(new URL(url).searchParams.get("denKey") ?? "", now),
+    };
   return { status: 404, body: { error: "not_found", message: "Not in the demo" } };
 }
