@@ -2,7 +2,8 @@
 // (a smooth displacement field, so roads that share a point stay joined),
 // and both are drawn from distance fields so junctions, banks and edges are
 // clean outlined shapes instead of stamped discs.
-import type { AtlasFeatures, Pt, River, Road } from "../features";
+import { LANDMARKS } from "@wildweb/shared";
+import { type AtlasFeatures, LANDMARK_PORCH, type Pt, type River, type Road } from "../features";
 import { fbm, hashString } from "../noise";
 import { sample } from "../terrain";
 import { awayFromWater, BANK_CLEAR, PATH_EDGE, shoreGap, waterWithin } from "./shore";
@@ -18,6 +19,18 @@ function displace(p: Pt): Pt {
   const q = { x: p.x + dx, y: p.y + dy };
   // Never push a road into the water.
   return sample(q.x, q.y, 1).land ? q : p;
+}
+
+/**
+ * The straight last stretch from a landmark's porch to its door is not
+ * meandered, so it never wanders into the landmark's footprint (ADR-0078).
+ */
+function atLandmarkDoor(p: Pt): boolean {
+  for (const l of LANDMARKS) {
+    const dy = p.y - (l.y + 0.5);
+    if (Math.abs(p.x - (l.x + 0.5)) < 1 && dy > -0.5 && dy < LANDMARK_PORCH + 0.6) return true;
+  }
+  return false;
 }
 
 const meandered = new WeakMap<Road, Pt[]>();
@@ -123,7 +136,7 @@ export function closeRoadPts(r: Road, f: RiverWorld): Pt[] {
   // river is moved off its bank, all but the few points that carry it over
   // the water on planks.
   const end = raw.length - 1;
-  const disp = raw.map((p, k) => (k === 0 || k === end ? p : displace(p)));
+  const disp = raw.map((p, k) => (k === 0 || k === end || atLandmarkDoor(p) ? p : displace(p)));
   const near = disp.map((p) => nearestRiver(p, f));
   const offBank = near.map(() => false);
   for (let k = 0; k <= end; ) {

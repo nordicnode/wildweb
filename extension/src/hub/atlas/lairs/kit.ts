@@ -1254,7 +1254,8 @@ export const SIDES: Record<BiomeId, readonly Prop[]> = {
 
 // ----- tribe trims and banner -----
 
-export function mossTrim(c: Ctx): void {
+/** `grand`: a landmark, where the 1 px garland would read as a stray dotted line (ADR-0078). */
+export function mossTrim(c: Ctx, grand = false): void {
   const moss = ramp4(hex("#4f9a3a"));
   for (let x = c.bx0 + 2; x <= c.bx1 - 2; x++) {
     const top = c.sk.topAt(x);
@@ -1264,7 +1265,7 @@ export function mossTrim(c: Ctx): void {
       c.sk.dot(x, top + k, k === 0 ? moss[0]! : moss[k === len ? 2 : 1]!);
   }
   // A leaf garland over the entrance.
-  if (c.ew > 0)
+  if (c.ew > 0 && !grand)
     for (let i = -2; i <= 2; i++) {
       const lx = Math.round(c.ex + i * c.ew * 0.45);
       const ly = Math.round(GROUND - 1 - c.eh - 1 + Math.abs(i) * 0.6);
@@ -1273,7 +1274,7 @@ export function mossTrim(c: Ctx): void {
     }
 }
 
-export function emberTrim(c: Ctx): void {
+export function emberTrim(c: Ctx, grand = false): void {
   // A ring-stone brazier with embers beside the entrance.
   const side = c.ex < CX ? 1 : -1;
   const x = Math.round(c.ex + side * (c.ew + 6 * c.S));
@@ -1294,18 +1295,19 @@ export function emberTrim(c: Ctx): void {
   ];
   for (const [dx, dy, t] of flame) c.sk.dot(x + dx, GROUND + dy, fire[t]!, false);
   // Ember-coloured stones set into the structure's base.
-  for (let x2 = c.bx0 + 3; x2 < c.bx1 - 3; x2 += 6) {
-    if (c.sk.part[(GROUND - 2) * W + x2]! >= 0 && c.sk.part[(GROUND - 2) * W + x2]! < SKIRT) {
-      c.sk.dot(x2, GROUND - 2, hex("#c85a2a"));
-      c.sk.dot(x2 + 1, GROUND - 2, hex("#8a3a1e"));
+  if (!grand)
+    for (let x2 = c.bx0 + 3; x2 < c.bx1 - 3; x2 += 6) {
+      if (c.sk.part[(GROUND - 2) * W + x2]! >= 0 && c.sk.part[(GROUND - 2) * W + x2]! < SKIRT) {
+        c.sk.dot(x2, GROUND - 2, hex("#c85a2a"));
+        c.sk.dot(x2 + 1, GROUND - 2, hex("#8a3a1e"));
+      }
     }
-  }
 }
 
-export function tideTrim(c: Ctx): void {
+export function tideTrim(c: Ctx, grand = false): void {
   // A string of shells over the entrance and a tide pool on the skirt.
   const shellC = [hex("#f6e6d0"), hex("#9ad8e8")];
-  if (c.ew > 0)
+  if (c.ew > 0 && !grand)
     for (let i = -3; i <= 3; i++) {
       const sx = Math.round(c.ex + i * c.ew * 0.35);
       const sy = Math.round(GROUND - 1 - c.eh - 1 + i * i * 0.12);

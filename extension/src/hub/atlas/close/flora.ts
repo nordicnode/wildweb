@@ -1240,66 +1240,160 @@ type Door = { door: { x: number; w: number; h: number } };
 
 /** The swamp's landmark: a drowned mangrove on arching stilt roots, moss curtains, a hollow in its foot. */
 export function grandMangrove(seed: string, k = 1): SprArt & Door {
-  const rng = mulberry(hashString(`grand-mangrove:v1:${seed}`));
+  const rng = mulberry(hashString(`grand-mangrove:v2:${seed}`));
   const w = 300;
-  const h = 270;
+  const h = 276;
   const s = new Spr(w, h, k);
   const ax = 150;
-  const ay = h - 6;
-  const bark = BARK.grey;
-  const cy = ay - 140;
-  const tw = 40;
-  trunk(s, bark, ax, ay - 26, Math.round(cy + 8), tw, 10, 0);
-  // Stilt roots: arches from the trunk down to the mud, back ones first.
-  const roots: [number, number, number][] = [
-    [-1, 84, 46],
-    [1, 88, 50],
-    [-1, 58, 30],
-    [1, 62, 34],
-    [-1, 34, 18],
-    [1, 36, 20],
-  ];
-  for (const [dir, reach, lift] of roots) {
-    const x0 = ax + dir * 12;
-    const y0 = ay - 26 - lift * 0.6;
-    const x1 = ax + dir * reach;
-    const y1 = ay - 1;
-    const mx = ax + dir * reach * 0.62;
-    const my = y0 - lift * 0.45;
-    const curve = (t: number): [number, number] => [
-      (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * mx + t * t * x1,
-      (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * my + t * t * y1,
-    ];
+  const ay = h - 10;
+  // Swamp bark: olive grey-brown, four tones with a real step between each,
+  // so the trunk reads as a lit cylinder (light from the top left, as lairs).
+  const bark = R("#a49a6e", "#77724f", "#4f5038", "#2f3326");
+  const hollowR = R("#4a3e2c", "#3a3024", "#2c251e", "#221d19");
+  const mud = R("#7a6a48", "#5a4c34", "#3e3426", "#2a241c");
+  const cy = ay - 146;
+  const tw = 36;
+  const flare = 22;
+  /** A tapering, curved root from the trunk into the mud, shaded across its width. */
+  const root = (x0: number, y0: number, mx: number, my: number, x1: number, back: boolean) => {
+    const y1 = ay + 3;
     const pts: [number, number][] = [];
-    for (let k = 0; k <= 16; k++) pts.push(curve(k / 16));
-    const thick = 5 - (reach / 88) * 1.2;
+    for (let i = 0; i <= 20; i++) {
+      const t = i / 20;
+      pts.push([
+        (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * mx + t * t * x1,
+        (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * my + t * t * y1,
+      ]);
+    }
+    const near = (px: number, py: number) => {
+      let best = 1e9;
+      let bt = 0;
+      let side = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const [ax0, ay0] = pts[i]!;
+        const [bx0, by0] = pts[i + 1]!;
+        const d = segDist(px, py, ax0, ay0, bx0, by0);
+        if (d < best) {
+          best = d;
+          bt = i / (pts.length - 1);
+          // Signed side: positive below/right of the root's direction.
+          const dx = bx0 - ax0;
+          const dy = by0 - ay0;
+          const cr = (dx * (py - ay0) - dy * (px - ax0)) * Math.sign(dx || 1);
+          side = cr >= 0 ? 1 : -1;
+        }
+      }
+      return { d: best, t: bt, side };
+    };
+    const thick = (t: number) => 6.5 - t * 3.6;
     s.part_(
       bark,
-      Math.min(x0, x1) - 6,
-      Math.min(y0, my) - 6,
-      Math.max(x0, x1) + 6,
-      ay,
+      Math.min(x0, x1) - 8,
+      Math.min(y0, my) - 8,
+      Math.max(x0, x1) + 8,
+      ay + 1,
       (x, y) => {
-        const px = x + 0.5;
-        const py = y + 0.5;
-        let best = 1e9;
-        let bt = 0;
-        for (let k = 0; k < pts.length - 1; k++) {
-          const d = segDist(px, py, pts[k]![0], pts[k]![1], pts[k + 1]![0], pts[k + 1]![1]);
-          if (d < best) {
-            best = d;
-            bt = k / (pts.length - 1);
-          }
-        }
-        return y <= ay && best <= thick - bt * 1.2;
+        if (y > ay + 1) return false;
+        const n = near(x + 0.5, y + 0.5);
+        return n.d <= thick(n.t);
       },
       (x, y) => {
-        // Lit on the upper side of the arch, shadowed beneath.
-        const above = !s.has(x, y - 2) || s.partAt(x, y - 2) !== s.partAt(x, y);
-        return above ? (dir < 0 ? 0 : 1) : (x + y) % 6 === 0 ? 3 : 2;
+        const n = near(x + 0.5, y + 0.5);
+        const v = (n.side * n.d) / thick(n.t); // -1 top/lit .. 1 underside
+        let tone = v < -0.45 ? 0 : v < 0.15 ? 1 : v < 0.62 ? 2 : 3;
+        // Bark rings along the root, and the wet dark foot where it meets the mud.
+        if (tone < 3 && Math.round(n.t * 60) % 9 === 0) tone++;
+        if (y >= ay - 3) tone = Math.max(tone, 2);
+        return back ? Math.min(3, tone + 1) : tone;
       },
     );
-  }
+    // Mud heaped round the root's foot, with a lit ripple.
+    const fx = x1;
+    s.part_(
+      mud,
+      fx - 9,
+      ay - 3,
+      fx + 9,
+      ay + 2,
+      (x, y) => ((x + 0.5 - fx) / 8.5) ** 2 + ((y + 0.5 - ay) / 2.6) ** 2 <= 1,
+      (x, y) => (y < ay - 1 ? ((x + y) % 5 === 0 ? 0 : 1) : y < ay + 1 ? 2 : 3),
+    );
+  };
+  // Back roots first (they pass behind the trunk, one tone darker).
+  root(ax - 6, ay - 52, ax - 40, ay - 66, ax - 66, true);
+  root(ax + 8, ay - 56, ax + 46, ay - 70, ax + 74, true);
+  root(ax - 2, ay - 40, ax - 20, ay - 46, ax - 30, true);
+  // Trunk down to the mud with a wide buttressed foot.
+  const trunkId = s.part_(
+    bark,
+    ax - tw - flare - 2,
+    cy + 6,
+    ax + tw + flare + 2,
+    ay,
+    (x, y) => {
+      const t = (ay - y) / (ay - cy - 6);
+      const half = tw / 2 + (t < 0.32 ? (1 - t / 0.32) ** 2 * flare : 0);
+      return y >= cy + 6 && y <= ay && Math.abs(x + 0.5 - ax) <= half;
+    },
+    (x, y) => {
+      const t = (ay - y) / (ay - cy - 6);
+      const half = tw / 2 + (t < 0.32 ? (1 - t / 0.32) ** 2 * flare : 0);
+      const u = (x + 0.5 - ax) / half;
+      let tone = u < -0.55 ? 0 : u < 0.05 ? 1 : u < 0.6 ? 2 : 3;
+      // Deep vertical fissures with a lit lip on their left, broken at
+      // seeded lengths, so the bark has grain instead of a flat fill.
+      const band = Math.floor((x + 300) / 6);
+      const col = (x + 300) % 6;
+      const seg = Math.floor((y + ((band * 13) % 17)) / 13);
+      const open = (seg + band) % 3 !== 0;
+      if (open && col === 0) tone = Math.min(3, tone + (u > -0.2 ? 2 : 1));
+      else if (open && col === 1 && tone > 0) tone--;
+      return tone;
+    },
+  );
+  shadeTrunkTop(s, trunkId, bark, ax, tw);
+  // The hollow in the trunk's foot where the door sits: receding rings, never black.
+  const hw = 13;
+  const hh = 36;
+  const htop = ay - hh;
+  s.part_(
+    hollowR,
+    ax - hw - 1,
+    htop - 1,
+    ax + hw + 1,
+    ay,
+    (x, y) => {
+      const dx = (x + 0.5 - ax) / hw;
+      const yc = htop + hw;
+      return y <= ay && (y >= yc ? Math.abs(dx) <= 1 : dx * dx + ((y + 0.5 - yc) / hw) ** 2 <= 1);
+    },
+    (x, y) => {
+      const dx = Math.abs(x + 0.5 - ax) / hw;
+      const yc = htop + hw;
+      const dy = y < yc ? (yc - y - 0.5) / hw : 0;
+      const r = Math.max(dx, Math.hypot(dx, dy));
+      return r > 0.86 ? 0 : r > 0.66 ? 1 : r > 0.4 ? 2 : 3;
+    },
+  );
+  // Front roots, over the trunk's foot and clear of the hollow.
+  root(ax - 20, ay - 62, ax - 58, ay - 74, ax - 92, false);
+  root(ax + 22, ay - 66, ax + 62, ay - 78, ax + 96, false);
+  root(ax - 24, ay - 34, ax - 44, ay - 40, ax - 54, false);
+  root(ax + 24, ay - 36, ax + 46, ay - 42, ax + 56, false);
+  // Plank landing at the door: two boards on the mud, lit on top.
+  const plank = R("#c09a64", "#94703f", "#6a4e2c", "#45321e");
+  s.part_(
+    plank,
+    ax - 12,
+    ay - 1,
+    ax + 12,
+    ay + 5,
+    (x, y) =>
+      (y >= ay - 1 && y <= ay + 1 && Math.abs(x + 0.5 - ax) <= 11) ||
+      (y >= ay + 3 && y <= ay + 5 && Math.abs(x + 0.5 - ax) <= 9),
+    (x, y) =>
+      y === ay - 1 || y === ay + 3 ? 0 : x % 7 === 0 ? 3 : y === ay + 1 || y === ay + 5 ? 2 : 1,
+  );
   // A broad, low crown in two layers of swamp foliage.
   canopy(s, rng, LEAF.swamp, ax - 4, cy - 4, 118, 56, 12);
   const cl = canopy(
@@ -1315,11 +1409,11 @@ export function grandMangrove(seed: string, k = 1): SprArt & Door {
   // Moss curtains hanging from the crown's underside.
   const mossR = R("#c4caa0", "#9aa47a", "#707a5a", "#4a503e");
   for (let x = ax - 104; x <= ax + 104; x += 3 + Math.floor(rng() * 5)) {
-    if (Math.abs(x - ax) < tw * 0.6 || rng() < 0.3) continue;
+    if (Math.abs(x - ax) < tw * 0.7 || rng() < 0.3) continue;
     let y = Math.round(cy);
     while (y < ay - 40 && s.has(x, y + 1)) y++;
     if (!s.has(x, y)) continue;
-    const len = Math.round(10 + rng() * 34 * (1 - Math.abs(x - ax) / 130));
+    const len = Math.round(10 + rng() * 30 * (1 - Math.abs(x - ax) / 130));
     const x0 = x;
     s.part_(
       mossR,
@@ -1342,10 +1436,31 @@ export function grandMangrove(seed: string, k = 1): SprArt & Door {
       s.mark(x, y, hex("#e6e4b8"));
       s.mark(x + 1, y, hex("#c8c890"));
     }
-  // Moss collar where the trunk meets the roots.
-  for (let x = ax - 30; x <= ax + 30; x++) {
-    const y = ay - 27;
-    if (s.has(x, y) && (x * 5) % 7 < 4) s.put(x, y, MOSS[x < ax ? 0 : 1]);
+  // Moss tufts in clumps on the trunk's lit side and the root tops (2x2, never a line).
+  for (const [mx0, my0] of [
+    [-12, -112],
+    [-15, -84],
+    [-9, -100],
+    [-30, -50],
+    [-40, -58],
+    [36, -60],
+  ] as const) {
+    const x = ax + mx0;
+    const y = ay + my0;
+    if (s.partAt(x, y) < 0 || s.partAt(x + 1, y + 1) < 0) continue;
+    s.put(x, y, MOSS[0]);
+    s.put(x + 1, y, MOSS[1]);
+    s.put(x, y + 1, MOSS[1]);
+    s.put(x + 1, y + 1, MOSS[2]);
+  }
+  // A knot on the trunk.
+  for (const [kx, ky] of [[8, -92]] as const) {
+    const x = ax + kx;
+    const y = ay + ky;
+    s.mark(x, y, bark[3]);
+    s.mark(x + 1, y, bark[3]);
+    s.mark(x, y - 1, bark[2]);
+    s.mark(x - 1, y + 1, bark[0]);
   }
   const art = s.finish(ax, ay, 60);
   return Object.assign(art, { door: { x: art.ax, w: Math.round(16 * k), h: Math.round(30 * k) } });
