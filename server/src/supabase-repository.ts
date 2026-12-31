@@ -2,6 +2,8 @@ import {
   type BattleSide,
   type BiomeId,
   blightGuardShiftMs,
+  type ClanBracketId,
+  type ClanGoalKind,
   type CreatureSpeciesId,
   type CreatureStatus,
   effectiveLoadout,
@@ -23,7 +25,40 @@ import {
   type TribeId,
   type WorldPulse,
 } from "@wildweb/shared";
-import type { BlightHeartStatus, BlightStatusRecord, CleanseResult, HeartRecord } from "./blight";
+import type {
+  BlightClanCredit,
+  BlightHeartStatus,
+  BlightStatusRecord,
+  CleanseResult,
+  HeartRecord,
+  NamedRegion,
+} from "./blight";
+import type {
+  ClanForPlayerRecord,
+  ClanGoalClaimInput,
+  ClanGoalClaimResult,
+  ClanGoalRecord,
+  ClanListEntryRecord,
+  ClanListInput,
+  ClanListResult,
+  ClanPlayerViewRecord,
+  ClanRankRecord,
+  ClanRosterInput,
+  ClanRosterResult,
+  ClanSummaryInput,
+  ClanSummaryResult,
+  CreateClanInput,
+  CreateClanResult,
+  JoinClanInput,
+  JoinClanResult,
+  LandmarkRecord,
+  LeaveClanInput,
+  LeaveClanResult,
+  ManageClanInput,
+  ManageClanResult,
+  NoteClanInput,
+  NoteClanResult,
+} from "./clans";
 import type { ServerEnv } from "./config";
 import type { ClaimQuestResult, QuestStateRecord, RerollQuestResult } from "./quests";
 import type {
@@ -264,6 +299,205 @@ function mapHeart(row: DbHeart): HeartRecord {
     maxHp: Number(row.max_hp),
     defeatedAt: row.defeated_at ?? null,
   };
+}
+
+interface DbClanGoal {
+  week?: number;
+  kind?: string;
+  progress?: number;
+  target?: number;
+  tiers_claimed?: number[];
+}
+
+interface DbClanForPlayer {
+  clan?: {
+    id: string;
+    tribe_id: TribeId;
+    name: string;
+    banner_seed: string;
+    created_at: string;
+    member_count: number;
+    active_members: number;
+    rank?: string;
+    warband?: number;
+    joined_at?: string;
+    week_points?: number;
+    total_points?: number;
+    goal?: DbClanGoal;
+  } | null;
+  cooldown_until?: string | null;
+}
+
+interface DbClanSummary {
+  outcome: string;
+  clan?: {
+    id: string;
+    tribe_id: TribeId;
+    name: string;
+    banner_seed: string;
+    created_at: string;
+    member_count: number;
+    active_members: number;
+  };
+  rank?: { bracket: string; rank: number; rate_bp: number; progress: number };
+  goal?: DbClanGoal;
+  contributors?: Array<{
+    player_id: string;
+    display_name: string;
+    rank: string;
+    warband: number;
+    week_points: number;
+    is_me: boolean;
+  }>;
+  named_regions?: Array<{
+    name: string;
+    cell: number;
+    biome: string;
+    heart_id: number | null;
+    week: number;
+    created_at: string;
+  }>;
+  me?: { rank: string; warband: number; joined_at: string; week_points: number } | null;
+}
+
+interface DbClanRoster {
+  outcome: string;
+  page?: number;
+  page_size?: number;
+  total?: number;
+  members?: Array<{
+    player_id: string;
+    display_name: string;
+    rank: string;
+    warband: number;
+    joined_at: string;
+    week_points: number;
+    active: boolean;
+  }>;
+}
+
+interface DbClanList {
+  outcome: string;
+  page?: number;
+  page_size?: number;
+  total?: number;
+  clans?: Array<{
+    id: string;
+    tribe_id: TribeId;
+    name: string;
+    banner_seed: string;
+    created_at: string;
+    member_count: number;
+    active_members: number;
+    bracket: string;
+    rank: number;
+    rate_bp: number;
+    goal?: DbClanGoal;
+  }>;
+}
+
+interface DbClanCredit {
+  clan_id: string;
+  clan_name: string;
+  damage: number;
+  contributors: number;
+  active_members: number;
+  member_count: number;
+  bracket: string;
+  bracket_rank: number;
+  rank: number;
+  rate_bp: number;
+}
+
+interface DbNamedRegion {
+  name: string;
+  cell: number;
+  biome: BiomeId;
+  clan_id?: string | null;
+  clan_name: string;
+  heart_id?: number | null;
+  week: number;
+  created_at?: string;
+}
+
+interface DbLandmark {
+  name: string;
+  cell: number;
+  biome: string;
+  clan_id: string | null;
+  clan_name: string;
+  heart_id: number | null;
+  week: number;
+  created_at: string;
+}
+
+function mapClanGoal(raw: DbClanGoal | undefined): ClanGoalRecord {
+  return {
+    week: Number(raw?.week ?? 0),
+    kind: (raw?.kind ?? "cleanse") as ClanGoalKind,
+    progress: Number(raw?.progress ?? 0),
+    target: Number(raw?.target ?? 1),
+    tiersClaimed: Array.isArray(raw?.tiers_claimed)
+      ? raw.tiers_claimed.map(Number).filter(Number.isFinite)
+      : [],
+  };
+}
+
+function mapClanForPlayer(row: DbClanForPlayer): ClanPlayerViewRecord {
+  const c = row.clan;
+  if (!c) {
+    return { clan: null, cooldownUntil: row.cooldown_until ?? null };
+  }
+  const clan: ClanForPlayerRecord = {
+    id: c.id,
+    tribeId: c.tribe_id,
+    name: c.name,
+    bannerSeed: c.banner_seed,
+    createdAt: c.created_at,
+    memberCount: Number(c.member_count),
+    activeMembers: Number(c.active_members),
+    rank: (c.rank ?? "member") as ClanRankRecord,
+    warband: Number(c.warband ?? 1),
+    joinedAt: c.joined_at ?? c.created_at,
+    weekPoints: Number(c.week_points ?? 0),
+    totalPoints: Number(c.total_points ?? 0),
+    goal: mapClanGoal(c.goal),
+  };
+  return { clan, cooldownUntil: row.cooldown_until ?? null };
+}
+
+function mapClanCredit(row: DbClanCredit): BlightClanCredit {
+  return {
+    clanId: row.clan_id,
+    clanName: row.clan_name,
+    damage: Number(row.damage),
+    contributors: Number(row.contributors),
+    activeMembers: Number(row.active_members),
+    memberCount: Number(row.member_count),
+    bracket: row.bracket,
+    bracketRank: Number(row.bracket_rank),
+    rank: Number(row.rank),
+    rateBp: Number(row.rate_bp),
+  };
+}
+
+function mapNamedRegion(row: DbNamedRegion | DbLandmark | null | undefined): NamedRegion | null {
+  if (!row) {
+    return null;
+  }
+  const region: NamedRegion = {
+    name: row.name,
+    cell: Number(row.cell),
+    biome: row.biome as BiomeId,
+    clanId: row.clan_id ?? null,
+    clanName: row.clan_name,
+    heartId: row.heart_id === null || row.heart_id === undefined ? null : Number(row.heart_id),
+    week: Number(row.week),
+  };
+  if (row.created_at !== undefined) {
+    region.createdAt = row.created_at;
+  }
+  return region;
 }
 
 function iso(now: number): string {
@@ -1041,6 +1275,8 @@ export function createSupabaseRepository(
         heart?: DbHeart | null;
         damage?: number;
         rewarded?: number;
+        clan_credit?: DbClanCredit[];
+        named_region?: DbNamedRegion | null;
         energy?: number;
         energy_updated_at?: string;
         retry_at?: string;
@@ -1067,6 +1303,8 @@ export function createSupabaseRepository(
             heart: result.heart ? mapHeart(result.heart) : null,
             damage: Number(result.damage ?? 0),
             rewarded: Number(result.rewarded ?? 0),
+            clanCredit: (result.clan_credit ?? []).map(mapClanCredit),
+            namedRegion: mapNamedRegion(result.named_region),
             energy: Number(result.energy),
             energyUpdatedAt: String(result.energy_updated_at),
           };
@@ -1093,7 +1331,15 @@ export function createSupabaseRepository(
     async blightStatus(userId, now): Promise<BlightStatusRecord> {
       const result = await rpc<{
         week: number;
-        hearts: Array<DbHeart & { contributors: number; my_damage: number; rewarded: boolean }>;
+        hearts: Array<
+          DbHeart & {
+            contributors: number;
+            my_damage: number;
+            rewarded: boolean;
+            clans?: DbClanCredit[];
+            landmark?: DbNamedRegion | null;
+          }
+        >;
         me: { cleanses: number; cell_points: number; heart_damage: number; today: number };
       }>("blight_status", { p_user_id: userId, p_now: iso(now) });
       return {
@@ -1104,6 +1350,8 @@ export function createSupabaseRepository(
             contributors: Number(row.contributors),
             myDamage: Number(row.my_damage),
             rewarded: Boolean(row.rewarded),
+            clans: (row.clans ?? []).map(mapClanCredit),
+            landmark: mapNamedRegion(row.landmark),
           }),
         ),
         me: {
@@ -1113,6 +1361,352 @@ export function createSupabaseRepository(
           today: Number(result.me?.today ?? 0),
         },
       };
+    },
+
+    async clanForPlayer(userId, now): Promise<ClanPlayerViewRecord> {
+      const result = await rpc<DbClanForPlayer>("clan_for_player", {
+        p_user_id: userId,
+        p_now: iso(now),
+      });
+      return mapClanForPlayer(result);
+    },
+
+    async createClan(input: CreateClanInput): Promise<CreateClanResult> {
+      const result = await rpc<DbClanForPlayer & { outcome: string }>("create_clan", {
+        p_user_id: input.userId,
+        p_name: input.name,
+        p_now: iso(input.now),
+      });
+      switch (result.outcome) {
+        case "created":
+          return { outcome: "created", player: mapClanForPlayer(result) };
+        case "profile_missing":
+        case "tribe_required":
+        case "account_too_new":
+        case "already_in_clan":
+        case "invalid_name":
+        case "name_taken":
+          return { outcome: result.outcome };
+        default:
+          throw new Error(`create_clan returned ${result.outcome}`);
+      }
+    },
+
+    async joinClan(input: JoinClanInput): Promise<JoinClanResult> {
+      const result = await rpc<DbClanForPlayer & { outcome: string; retry_at?: string }>(
+        "join_clan",
+        {
+          p_user_id: input.userId,
+          p_clan_id: input.clanId,
+          p_now: iso(input.now),
+        },
+      );
+      switch (result.outcome) {
+        case "joined":
+          return { outcome: "joined", player: mapClanForPlayer(result) };
+        case "leave_cooldown":
+          return { outcome: "leave_cooldown", retryAt: result.retry_at ?? iso(input.now) };
+        case "profile_missing":
+        case "tribe_required":
+        case "account_too_new":
+        case "already_in_clan":
+        case "clan_not_found":
+        case "wrong_tribe":
+        case "clan_full":
+          return { outcome: result.outcome };
+        default:
+          throw new Error(`join_clan returned ${result.outcome}`);
+      }
+    },
+
+    async leaveClan(input: LeaveClanInput): Promise<LeaveClanResult> {
+      const result = await rpc<{
+        outcome: string;
+        disbanded?: boolean;
+        clan_id?: string;
+        successor_id?: string | null;
+        cooldown_until?: string;
+      }>("leave_clan", { p_user_id: input.userId, p_now: iso(input.now) });
+      switch (result.outcome) {
+        case "left":
+          return {
+            outcome: "left",
+            disbanded: Boolean(result.disbanded),
+            clanId: result.clan_id ?? "",
+            successorId: result.successor_id ?? null,
+            cooldownUntil: result.cooldown_until ?? iso(input.now),
+          };
+        case "profile_missing":
+        case "not_in_clan":
+          return { outcome: result.outcome };
+        default:
+          throw new Error(`leave_clan returned ${result.outcome}`);
+      }
+    },
+
+    async manageClanMember(input: ManageClanInput): Promise<ManageClanResult> {
+      const result = await rpc<{
+        outcome: string;
+        player_id?: string;
+        rank?: string;
+        warband?: number;
+      }>("clan_manage_member", {
+        p_user_id: input.userId,
+        p_target_id: input.targetId,
+        p_rank: input.rank,
+        p_warband: input.warband,
+        p_now: iso(input.now),
+      });
+      switch (result.outcome) {
+        case "updated":
+          return {
+            outcome: "updated",
+            playerId: result.player_id ?? input.targetId,
+            rank: (result.rank ?? "member") as ClanRankRecord,
+            warband: Number(result.warband ?? 1),
+          };
+        case "not_in_clan":
+        case "member_not_found":
+        case "bad_request":
+        case "forbidden":
+        case "invalid_rank":
+        case "leader_locked":
+        case "warband_full":
+        case "officer_cap":
+        case "captain_taken":
+          return { outcome: result.outcome };
+        default:
+          throw new Error(`clan_manage_member returned ${result.outcome}`);
+      }
+    },
+
+    async noteClanActivity(input: NoteClanInput): Promise<NoteClanResult> {
+      const result = await rpc<{
+        outcome: string;
+        amount?: number;
+        progress?: number;
+        target?: number;
+        day_points?: number;
+        goal_kind?: string;
+      }>("note_clan_activity", {
+        p_user_id: input.userId,
+        p_kind: input.kind,
+        p_amount: input.amount,
+        p_now: iso(input.now),
+      });
+      switch (result.outcome) {
+        case "counted":
+          return {
+            outcome: "counted",
+            amount: Number(result.amount ?? 0),
+            progress: Number(result.progress ?? 0),
+            target: Number(result.target ?? 1),
+            dayPoints: Number(result.day_points ?? 0),
+          };
+        case "not_goal":
+          return { outcome: "not_goal", goalKind: (result.goal_kind ?? "cleanse") as ClanGoalKind };
+        case "daily_cap":
+          return { outcome: "daily_cap", dayPoints: Number(result.day_points ?? 20) };
+        case "too_new":
+        case "no_clan":
+        case "invalid_kind":
+          return { outcome: result.outcome };
+        default:
+          throw new Error(`note_clan_activity returned ${result.outcome}`);
+      }
+    },
+
+    async claimClanGoal(input: ClanGoalClaimInput): Promise<ClanGoalClaimResult> {
+      const result = await rpc<{
+        outcome: string;
+        tier?: number;
+        shells?: number;
+        egg_species?: string | null;
+        total_shells?: number;
+        progress?: number;
+        threshold?: number;
+        week?: number;
+      }>("clan_goal_claim", {
+        p_user_id: input.userId,
+        p_tier: input.tier,
+        p_week: input.week,
+        p_now: iso(input.now),
+      });
+      switch (result.outcome) {
+        case "claimed":
+        case "already_claimed":
+          return {
+            outcome: result.outcome,
+            tier: Number(result.tier ?? input.tier),
+            shells: Number(result.shells ?? 0),
+            eggSpecies: result.egg_species ?? null,
+            totalShells: Number(result.total_shells ?? 0),
+          };
+        case "incomplete":
+          return {
+            outcome: "incomplete",
+            tier: Number(result.tier ?? input.tier),
+            progress: Number(result.progress ?? 0),
+            threshold: Number(result.threshold ?? 0),
+          };
+        case "wrong_week":
+          return { outcome: "wrong_week", week: Number(result.week ?? input.week) };
+        case "profile_missing":
+        case "not_in_clan":
+        case "invalid_tier":
+        case "too_new":
+          return { outcome: result.outcome };
+        default:
+          throw new Error(`clan_goal_claim returned ${result.outcome}`);
+      }
+    },
+
+    async clanSummary(input: ClanSummaryInput): Promise<ClanSummaryResult> {
+      const result = await rpc<DbClanSummary>("clan_summary", {
+        p_user_id: input.userId,
+        p_clan_id: input.clanId,
+        p_now: iso(input.now),
+      });
+      if (result.outcome === "profile_missing") {
+        return { outcome: "profile_missing" };
+      }
+      if (result.outcome !== "ok" || !result.clan || !result.rank || !result.goal) {
+        return { outcome: "clan_not_found" };
+      }
+      return {
+        outcome: "ok",
+        summary: {
+          clan: {
+            id: result.clan.id,
+            tribeId: result.clan.tribe_id,
+            name: result.clan.name,
+            bannerSeed: result.clan.banner_seed,
+            createdAt: result.clan.created_at,
+            memberCount: Number(result.clan.member_count),
+            activeMembers: Number(result.clan.active_members),
+          },
+          rank: {
+            bracket: result.rank.bracket as ClanBracketId,
+            rank: Number(result.rank.rank),
+            rateBp: Number(result.rank.rate_bp),
+            progress: Number(result.rank.progress),
+          },
+          goal: mapClanGoal(result.goal),
+          contributors: (result.contributors ?? []).map((row) => ({
+            playerId: row.player_id,
+            displayName: row.display_name,
+            rank: row.rank as ClanRankRecord,
+            warband: Number(row.warband),
+            weekPoints: Number(row.week_points),
+            isMe: Boolean(row.is_me),
+          })),
+          namedRegions: (result.named_regions ?? []).map((row) => ({
+            name: row.name,
+            cell: Number(row.cell),
+            biome: row.biome,
+            heartId:
+              row.heart_id === null || row.heart_id === undefined ? null : Number(row.heart_id),
+            week: Number(row.week),
+            createdAt: row.created_at,
+          })),
+          me: result.me
+            ? {
+                rank: result.me.rank as ClanRankRecord,
+                warband: Number(result.me.warband),
+                joinedAt: result.me.joined_at,
+                weekPoints: Number(result.me.week_points),
+              }
+            : null,
+        },
+      };
+    },
+
+    async clanRoster(input: ClanRosterInput): Promise<ClanRosterResult> {
+      const result = await rpc<DbClanRoster>("clan_roster", {
+        p_user_id: input.userId,
+        p_clan_id: input.clanId,
+        p_page: input.page,
+        p_query: input.query,
+        p_now: iso(input.now),
+      });
+      switch (result.outcome) {
+        case "ok":
+          return {
+            outcome: "ok",
+            page: Number(result.page ?? input.page),
+            pageSize: Number(result.page_size ?? 25),
+            total: Number(result.total ?? 0),
+            members: (result.members ?? []).map((row) => ({
+              playerId: row.player_id,
+              displayName: row.display_name,
+              rank: row.rank as ClanRankRecord,
+              warband: Number(row.warband),
+              joinedAt: row.joined_at,
+              weekPoints: Number(row.week_points),
+              active: Boolean(row.active),
+            })),
+          };
+        case "profile_missing":
+        case "clan_not_found":
+        case "not_member":
+          return { outcome: result.outcome };
+        default:
+          throw new Error(`clan_roster returned ${result.outcome}`);
+      }
+    },
+
+    async clanList(input: ClanListInput): Promise<ClanListResult> {
+      const result = await rpc<DbClanList>("clan_list", {
+        p_user_id: input.userId,
+        p_query: input.query,
+        p_page: input.page,
+        p_now: iso(input.now),
+      });
+      switch (result.outcome) {
+        case "ok": {
+          const clans: ClanListEntryRecord[] = (result.clans ?? []).map((row) => ({
+            id: row.id,
+            tribeId: row.tribe_id,
+            name: row.name,
+            bannerSeed: row.banner_seed,
+            createdAt: row.created_at,
+            memberCount: Number(row.member_count),
+            activeMembers: Number(row.active_members),
+            bracket: row.bracket as ClanBracketId,
+            rank: Number(row.rank),
+            rateBp: Number(row.rate_bp),
+            goal: mapClanGoal(row.goal),
+          }));
+          return {
+            outcome: "ok",
+            page: Number(result.page ?? input.page),
+            pageSize: Number(result.page_size ?? 20),
+            total: Number(result.total ?? 0),
+            clans,
+          };
+        }
+        case "profile_missing":
+        case "tribe_required":
+          return { outcome: result.outcome };
+        default:
+          throw new Error(`clan_list returned ${result.outcome}`);
+      }
+    },
+
+    async listLandmarks(): Promise<LandmarkRecord[]> {
+      const rows = await selectRows<DbLandmark>(
+        "landmark_names?select=name,cell,biome,clan_id,clan_name,heart_id,week,created_at&order=created_at.desc,id.desc&limit=200",
+      );
+      return rows.map((row) => ({
+        name: row.name,
+        cell: Number(row.cell),
+        biome: row.biome,
+        clanId: row.clan_id,
+        clanName: row.clan_name,
+        heartId: row.heart_id === null ? null : Number(row.heart_id),
+        week: Number(row.week),
+        createdAt: row.created_at,
+      }));
     },
 
     async noteQuestActivity(userId, day, tags, now): Promise<void> {

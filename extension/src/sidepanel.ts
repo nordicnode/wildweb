@@ -24,6 +24,9 @@ import {
   ApiError,
   type BreedResult,
   type ChallengeResult,
+  type ClanListResponse,
+  type ClanRosterResponse,
+  type ClanSummaryResponse,
   type Creature,
   createApiClient,
   type DexResponse,
@@ -63,6 +66,21 @@ import {
   canBreedCreature,
   toggleBreedPick,
 } from "./breeding";
+import {
+  bracketLabel,
+  clanCooldownText,
+  clanGoalClaimNotice,
+  clanGoalLine,
+  clanLeaveNotice,
+  clanListLines,
+  clanNameOptions,
+  clanRoleLine,
+  clanSummaryLine,
+  clanTierRows,
+  contributorLines,
+  regionLines,
+  rosterLines,
+} from "./clans";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "./creature-art";
 import { badgeFor, loadDenSnapshot } from "./dens";
@@ -197,6 +215,18 @@ export async function readActiveTab(): Promise<ActiveTab> {
   }
 }
 
+interface ClanPanelState {
+  mode: "found" | "browse" | "roster" | "summary";
+  name: string;
+  query: string;
+  page: number;
+  list: ClanListResponse | null;
+  rosterQuery: string;
+  rosterPage: number;
+  roster: ClanRosterResponse | null;
+  summary: ClanSummaryResponse | null;
+}
+
 interface UiState {
   step: PanelStep;
   me: MeResponse | null;
@@ -254,6 +284,8 @@ interface UiState {
   ordersEdit: string | null;
   /** Local sparring result for the current site (ADR-0117); never sent to the server. */
   spar: { siteKey: string | null; text: string } | null;
+  /** Open clan text card panel (ADR-0119): found/browse/roster/summary. */
+  clanPanel: ClanPanelState | null;
 }
 
 const state: UiState = {
@@ -290,6 +322,7 @@ const state: UiState = {
   itemEdit: null,
   ordersEdit: null,
   spar: null,
+  clanPanel: null,
 };
 
 /** Privacy policy URL, set before the public listing (docs/privacy-policy-draft.md). */
@@ -318,6 +351,7 @@ function handleError(error: unknown, retry: (() => void) | null = null): void {
     state.reveal = null;
     state.quests = null;
     state.breedPick = null;
+    state.clanPanel = null;
     state.retry = null;
   }
 }
@@ -437,6 +471,162 @@ function rerollQuest(quest: QuestView): void {
   void withBusy(async () => {
     state.quests = await api.rerollQuest(quest.slot);
     state.notice = "Quest rerolled.";
+  });
+}
+
+function emptyClanPanel(mode: ClanPanelState["mode"]): ClanPanelState {
+  return {
+    mode,
+    name: clanNameOptions(`${state.me?.userId ?? "me"}:${Math.floor(Date.now() / 60000)}`)[0] ?? "",
+    query: "",
+    page: 1,
+    list: null,
+    rosterQuery: "",
+    rosterPage: 1,
+    roster: null,
+    summary: null,
+  };
+}
+
+function openClanFound(): void {
+  state.clanPanel = emptyClanPanel("found");
+  state.message = null;
+  render();
+}
+
+function closeClanPanel(): void {
+  state.clanPanel = null;
+  render();
+}
+
+function foundClan(name: string): void {
+  void withBusy(async () => {
+    const result = await api.createClan(name);
+    if (state.me) {
+      state.me = {
+        ...state.me,
+        clan: result.clan,
+        clanCooldownUntil: result.cooldownUntil,
+      };
+    }
+    state.clanPanel = null;
+    state.notice = result.clan ? `Founded ${result.clan.name}!` : "Clan founded!";
+    await refreshMe();
+  });
+}
+
+function openClanBrowse(): void {
+  void withBusy(async () => {
+    state.clanPanel = emptyClanPanel("browse");
+    state.clanPanel.list = await api.getClans("", 1);
+  });
+}
+
+function searchClans(query: string, page: number): void {
+  void withBusy(async () => {
+    if (!state.clanPanel) {
+      state.clanPanel = emptyClanPanel("browse");
+    }
+    state.clanPanel.mode = "browse";
+    state.clanPanel.query = query;
+    state.clanPanel.page = page;
+    state.clanPanel.list = await api.getClans(query, page);
+  });
+}
+
+function joinClanById(clanId: string): void {
+  void withBusy(async () => {
+    const result = await api.joinClan(clanId);
+    if (state.me) {
+      state.me = {
+        ...state.me,
+        clan: result.clan,
+        clanCooldownUntil: result.cooldownUntil,
+      };
+    }
+    state.clanPanel = null;
+    state.notice = result.clan ? `Joined ${result.clan.name}!` : "Joined the clan!";
+    await refreshMe();
+  });
+}
+
+function leaveClan(): void {
+  void withBusy(async () => {
+    const result = await api.leaveClan();
+    if (state.me) {
+      state.me = { ...state.me, clan: null, clanCooldownUntil: result.cooldownUntil };
+    }
+    state.clanPanel = null;
+    state.notice = clanLeaveNotice(result.disbanded);
+    await refreshMe();
+  });
+}
+
+function openClanRoster(page = 1, query = ""): void {
+  const clan = state.me?.clan;
+  if (!clan) {
+    return;
+  }
+  void withBusy(async () => {
+    if (!state.clanPanel) {
+      state.clanPanel = emptyClanPanel("roster");
+    }
+    state.clanPanel.mode = "roster";
+    state.clanPanel.rosterPage = page;
+    state.clanPanel.rosterQuery = query;
+    state.clanPanel.roster = await api.getClanRoster(clan.id, page, query);
+  });
+}
+
+function openClanSummary(): void {
+  const clan = state.me?.clan;
+  if (!clan) {
+    return;
+  }
+  void withBusy(async () => {
+    if (!state.clanPanel) {
+      state.clanPanel = emptyClanPanel("summary");
+    }
+    state.clanPanel.mode = "summary";
+    state.clanPanel.summary = await api.getClan(clan.id);
+  });
+}
+
+function claimClanTier(tier: number): void {
+  void withBusy(async () => {
+    const result = await api.claimClanGoal(tier);
+    state.notice = clanGoalClaimNotice(result);
+    await refreshMe();
+  });
+}
+
+function moveClanMemberWarband(playerId: string, warband: number): void {
+  void withBusy(async () => {
+    const result = await api.manageClanMember(playerId, { warband });
+    state.notice = `Moved to warband ${result.warband}.`;
+    const clan = state.me?.clan;
+    if (clan && state.clanPanel) {
+      state.clanPanel.roster = await api.getClanRoster(
+        clan.id,
+        state.clanPanel.rosterPage,
+        state.clanPanel.rosterQuery,
+      );
+    }
+  });
+}
+
+function setClanMemberRank(playerId: string, rank: "officer" | "captain" | "member"): void {
+  void withBusy(async () => {
+    const result = await api.manageClanMember(playerId, { rank });
+    state.notice = `Rank set to ${result.rank}.`;
+    const clan = state.me?.clan;
+    if (clan && state.clanPanel) {
+      state.clanPanel.roster = await api.getClanRoster(
+        clan.id,
+        state.clanPanel.rosterPage,
+        state.clanPanel.rosterQuery,
+      );
+    }
   });
 }
 
@@ -852,6 +1042,7 @@ function signOut(): void {
     state.itemEdit = null;
     state.ordersEdit = null;
     state.spar = null;
+    state.clanPanel = null;
     state.step = "signed-out";
     state.view = "game";
     // Per-account notification bookkeeping goes with the session.
@@ -1228,6 +1419,10 @@ function renderHome(section: HTMLElement): void {
   const breeding = renderBreeding();
   if (breeding) {
     section.append(breeding);
+  }
+  const clan = renderClan();
+  if (clan) {
+    section.append(clan);
   }
   for (const creature of homeCards(creatures, now)) {
     const availability = availabilityOf(creature, now);
@@ -1809,6 +2004,256 @@ function renderBreeding(): HTMLElement | null {
     actionButton("Breed", { action: "breed-start" }, startBreed, !breedReady(pick.selected)),
     actionButton("Cancel", { action: "breed-cancel" }, closeBreedPicker),
   );
+  return card;
+}
+
+function renderClan(): HTMLElement | null {
+  const profile = state.me?.profile;
+  if (!profile) {
+    return null;
+  }
+  const card = el("div", { className: "site-card", data: { clan: "" } });
+  card.append(el("h2", { text: "Clan" }));
+  const clan = state.me?.clan ?? null;
+  const panel = state.clanPanel;
+  if (clan) {
+    card.append(el("p", { text: clan.name, data: { clanName: "" } }));
+    card.append(el("p", { text: clanRoleLine(clan), data: { clanRole: "" } }));
+    card.append(
+      el("p", {
+        text: `${bracketLabel(clan.bracket)} · weekly rate ${(clan.goal.rateBp / 10000).toFixed(1)} per active`,
+        data: { clanBracket: "" },
+      }),
+    );
+    card.append(el("p", { text: clanGoalLine(clan.goal), data: { clanGoal: "" } }));
+    const tiers = el("ul", { className: "rest-list", data: { clanTiers: "" } });
+    for (const row of clanTierRows(clan.goal)) {
+      const item = el("li", {
+        className: row.claimed ? "is-claimed" : row.claimable ? "is-complete" : "",
+        data: { clanTier: String(row.tier) },
+      });
+      item.append(el("span", { text: row.text }));
+      if (row.claimed) {
+        item.append(el("span", { text: " · Claimed" }));
+      } else if (row.claimable) {
+        item.append(
+          actionButton("Claim", { action: "clan-claim", tier: String(row.tier) }, () =>
+            claimClanTier(row.tier),
+          ),
+        );
+      }
+      tiers.append(item);
+    }
+    card.append(tiers);
+    card.append(actionButton("Clan hall", { action: "clan-summary" }, openClanSummary));
+    card.append(actionButton("Roster", { action: "clan-roster" }, () => openClanRoster(1, "")));
+    card.append(actionButton("Leave clan", { action: "clan-leave" }, leaveClan));
+
+    if (panel?.mode === "summary" && panel.summary) {
+      const summary = panel.summary;
+      const box = el("div", { data: { clanSummary: "" } });
+      box.append(el("h3", { text: "Clan hall" }));
+      box.append(el("p", { text: clanSummaryLine(summary) }));
+      box.append(el("h4", { text: "Top contributors" }));
+      const contributors = el("ul", { className: "rest-list", data: { clanContributors: "" } });
+      for (const line of contributorLines(summary.topContributors)) {
+        contributors.append(el("li", { text: line }));
+      }
+      box.append(contributors);
+      box.append(el("h4", { text: "Named regions" }));
+      const regions = el("ul", { className: "rest-list", data: { clanRegions: "" } });
+      for (const line of regionLines(summary.namedRegions, summary.clan.name)) {
+        regions.append(el("li", { text: line }));
+      }
+      box.append(regions);
+      box.append(el("p", { text: "Clan views never show which sites a clanmate browses." }));
+      box.append(actionButton("Close", { action: "clan-close" }, closeClanPanel));
+      card.append(box);
+    }
+
+    if (panel?.mode === "roster") {
+      const box = el("div", { data: { clanRoster: "" } });
+      box.append(el("h3", { text: "Roster" }));
+      if (panel.roster) {
+        const roster = panel.roster;
+        box.append(
+          el("p", {
+            text: `${roster.total} member${roster.total === 1 ? "" : "s"} · page ${roster.page}`,
+          }),
+        );
+        const searchInput = document.createElement("input");
+        searchInput.type = "text";
+        searchInput.value = panel.rosterQuery;
+        searchInput.placeholder = "Search display names";
+        searchInput.dataset.clanRosterSearch = "";
+        box.append(
+          searchInput,
+          actionButton("Search", { action: "clan-roster-search" }, () =>
+            openClanRoster(1, searchInput.value.trim()),
+          ),
+        );
+        const list = el("ul", { className: "rest-list", data: { clanRosterList: "" } });
+        const lines = rosterLines(roster.members);
+        roster.members.forEach((member, index) => {
+          const item = el("li", { data: { clanMember: member.playerId } });
+          item.append(el("span", { text: lines[index] ?? member.displayName }));
+          const isLeader = clan.rank === "leader";
+          const canMove = isLeader || clan.rank === "officer";
+          if (canMove && member.rank !== "leader") {
+            item.append(
+              actionButton(
+                `Move to warband ${member.warband + 1}`,
+                {
+                  action: "clan-move",
+                  member: member.playerId,
+                  warband: String(member.warband + 1),
+                },
+                () => moveClanMemberWarband(member.playerId, member.warband + 1),
+              ),
+            );
+          }
+          if (isLeader && member.rank !== "leader") {
+            for (const rank of ["officer", "captain", "member"] as const) {
+              if (member.rank === rank) {
+                continue;
+              }
+              const label =
+                rank === "officer" ? "Officer" : rank === "captain" ? "Captain" : "Member";
+              item.append(
+                actionButton(label, { action: "clan-rank", member: member.playerId, rank }, () =>
+                  setClanMemberRank(member.playerId, rank),
+                ),
+              );
+            }
+          }
+          list.append(item);
+        });
+        if (roster.members.length === 0) {
+          list.append(el("li", { text: lines[0] ?? "No members match that search." }));
+        }
+        box.append(list);
+        if (roster.page > 1) {
+          box.append(
+            actionButton("Previous page", { action: "clan-roster-prev" }, () =>
+              openClanRoster(roster.page - 1, panel.rosterQuery),
+            ),
+          );
+        }
+        if (roster.page * roster.pageSize < roster.total) {
+          box.append(
+            actionButton("Next page", { action: "clan-roster-next" }, () =>
+              openClanRoster(roster.page + 1, panel.rosterQuery),
+            ),
+          );
+        }
+      } else {
+        box.append(el("p", { text: "Loading roster..." }));
+      }
+      box.append(actionButton("Close", { action: "clan-close" }, closeClanPanel));
+      card.append(box);
+    }
+    return card;
+  }
+
+  const cooldown = clanCooldownText(state.me?.clanCooldownUntil, Date.now());
+  if (cooldown) {
+    card.append(el("p", { text: cooldown, data: { clanCooldown: "" } }));
+  }
+
+  if (panel?.mode === "found") {
+    card.append(el("p", { text: "Found a clan (free). Pick a curated name:" }));
+    const select = document.createElement("select");
+    select.dataset.clanNameSelect = "";
+    const options = clanNameOptions(
+      `${state.me?.userId ?? "me"}:${Math.floor(Date.now() / 60000)}`,
+      12,
+    );
+    for (const name of options) {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      if (name === panel.name) {
+        option.selected = true;
+      }
+      select.append(option);
+    }
+    select.addEventListener("change", () => {
+      if (state.clanPanel) {
+        state.clanPanel.name = select.value;
+      }
+    });
+    card.append(select);
+    card.append(
+      actionButton("Found clan", { action: "clan-found" }, () => foundClan(select.value)),
+    );
+    card.append(actionButton("Cancel", { action: "clan-close" }, closeClanPanel));
+    return card;
+  }
+
+  if (panel?.mode === "browse") {
+    card.append(el("p", { text: "Clans in your tribe:" }));
+    const searchInput = document.createElement("input");
+    searchInput.type = "text";
+    searchInput.value = panel.query;
+    searchInput.placeholder = "Search clan names";
+    searchInput.dataset.clanSearch = "";
+    card.append(
+      searchInput,
+      actionButton("Search", { action: "clan-search" }, () =>
+        searchClans(searchInput.value.trim(), 1),
+      ),
+    );
+    if (panel.list) {
+      const listData = panel.list;
+      card.append(
+        el("p", {
+          text: `${listData.total} clan${listData.total === 1 ? "" : "s"} · page ${listData.page}`,
+        }),
+      );
+      const lines = clanListLines(listData.clans);
+      const list = el("ul", { className: "rest-list", data: { clanList: "" } });
+      listData.clans.forEach((entry, index) => {
+        const item = el("li", { data: { clan: entry.id } });
+        item.append(el("span", { text: lines[index] ?? entry.name }));
+        item.append(
+          actionButton("Join", { action: "clan-join", clan: entry.id }, () =>
+            joinClanById(entry.id),
+          ),
+        );
+        list.append(item);
+      });
+      if (listData.clans.length === 0) {
+        list.append(el("li", { text: lines[0] ?? "No clans yet." }));
+      }
+      card.append(list);
+      if (listData.page > 1) {
+        card.append(
+          actionButton("Previous page", { action: "clan-browse-prev" }, () =>
+            searchClans(panel.query, listData.page - 1),
+          ),
+        );
+      }
+      if (listData.page * listData.pageSize < listData.total) {
+        card.append(
+          actionButton("Next page", { action: "clan-browse-next" }, () =>
+            searchClans(panel.query, listData.page + 1),
+          ),
+        );
+      }
+    } else {
+      card.append(el("p", { text: "Loading clans..." }));
+    }
+    card.append(actionButton("Cancel", { action: "clan-close" }, closeClanPanel));
+    return card;
+  }
+
+  card.append(
+    el("p", {
+      text: "Clans are groups inside your tribe: warbands, a weekly goal and a shared name on the map. Clan views never show where anyone browses.",
+    }),
+  );
+  card.append(actionButton("Found a clan", { action: "clan-found-open" }, openClanFound));
+  card.append(actionButton("Browse clans", { action: "clan-browse-open" }, openClanBrowse));
   return card;
 }
 

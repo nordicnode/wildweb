@@ -1,6 +1,7 @@
 import { BLIGHT, koStateAt, TEND } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
+import { noteClan } from "./clans";
 import { errorResponse } from "./errors";
 import { noteQuest } from "./quests";
 import type { CreatureRecord, GameRepository } from "./repository";
@@ -75,6 +76,7 @@ export function registerTendRoutes(app: Hono<AppEnv>, ctx: TendRouteContext): vo
     switch (result.outcome) {
       case "tended":
         await noteQuest(repository, userId, nowMs, { kind: "tend" });
+        await noteClan(repository, userId, nowMs, "tend");
         return c.json({
           creature: {
             ...result.creature,

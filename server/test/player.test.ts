@@ -195,6 +195,8 @@ describe("GET /me", () => {
       profile: null,
       creatures: [],
       eggs: [],
+      clan: null,
+      clanCooldownUntil: null,
     });
 
     await signup(app, env);

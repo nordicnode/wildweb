@@ -14,6 +14,7 @@ import {
   type WorldPulse,
 } from "@wildweb/shared";
 import type { BlightHeartView, BlightStatusResponse, CleanseResult } from "./api";
+import { blightClanCreditLines, namedRegionLine } from "./clans";
 import { currentPulse } from "./world";
 
 // The Blight on the device (L3, ADR-0037). Everything comes from the cached
@@ -83,7 +84,11 @@ export function cleanseMessage(result: CleanseResult): string {
   if (result.outcome === "struck" && result.heart) {
     if (result.heart.hp === 0) {
       const egg = result.reward ? " Everyone who struck it gets an egg and a full energy bar." : "";
-      return `The Blight Heart breaks!${egg} The land around it clears at the next pulse.`;
+      const named = namedRegionLine(result.namedRegion);
+      const credit = result.clanCredit?.length
+        ? ` Top clan: ${result.clanCredit[0]?.clanName}.`
+        : "";
+      return `The Blight Heart breaks!${egg}${named ? ` ${named}` : ""}${credit} The land around it clears at the next pulse.`;
     }
     return `You struck the Heart for ${result.damage}. ${result.heart.hp} / ${result.heart.maxHp} HP left.`;
   }
@@ -124,6 +129,10 @@ export interface HeartRow {
   rewarded: boolean;
   /** One line about the player's part. */
   mine: string;
+  /** Permanent region name once a clan has cleansed this heart's cell. */
+  landmark: string | null;
+  /** Top contributing clan line, when any clan is credited. */
+  topClan: string | null;
 }
 
 function heartTitle(heart: Pick<BlightHeartView, "cell" | "biome">): string {
@@ -158,6 +167,8 @@ export function heartRows(status: BlightStatusResponse): HeartRow[] {
         contributors: h.contributors,
         rewarded: h.rewarded,
         mine,
+        landmark: h.landmark?.name ?? null,
+        topClan: h.clans?.length ? (blightClanCreditLines(h.clans)[0] ?? null) : null,
       };
     })
     .sort((a, b) => Number(a.broken) - Number(b.broken) || a.id - b.id);

@@ -13,6 +13,7 @@ import battleV2StatusesSource from "../src/battle/v2/statuses.ts?raw";
 import battleV2TechniquesSource from "../src/battle/v2/techniques.ts?raw";
 import battleSource from "../src/battle.ts?raw";
 import challengeSource from "../src/challenge.ts?raw";
+import clansSource from "../src/clans.ts?raw";
 import constantsSource from "../src/constants.ts?raw";
 import composeSource from "../src/creature-compose.ts?raw";
 import genomeSource from "../src/creature-genome.ts?raw";
@@ -61,6 +62,7 @@ const sources: Record<string, string> = {
   "battle/v2/statuses.ts": battleV2StatusesSource,
   "battle/v2/techniques.ts": battleV2TechniquesSource,
   "challenge.ts": challengeSource,
+  "clans.ts": clansSource,
   "constants.ts": constantsSource,
   "creature-compose.ts": composeSource,
   "creature-genome.ts": genomeSource,
@@ -124,6 +126,7 @@ describe("shared/ stays portable", () => {
   it("re-exports the full shared surface from index", () => {
     for (const moduleName of [
       "./battle/v2",
+      "./clans",
       "./constants",
       "./creature-compose",
       "./creature-genome",

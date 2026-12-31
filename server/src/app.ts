@@ -27,6 +27,7 @@ import { createSupabaseVerifier, type TokenVerifier } from "./auth";
 import { registerBlightRoutes } from "./blight";
 import { registerBreedRoutes } from "./breeding";
 import { registerChallengeRoutes } from "./challenge";
+import { noteClan, presentClan, registerClanRoutes } from "./clans";
 import {
   configuredExtensionIds,
   configuredFirefoxRedirectHosts,
@@ -324,6 +325,9 @@ export function createApp(deps: AppDeps = {}) {
     // KO recovery is computed on read (ADR-0031): a KO whose time has passed
     // shows as home with no write and no cron.
     const nowMs = now();
+    const clanView = profile
+      ? await repository.clanForPlayer(userId, nowMs)
+      : { clan: null, cooldownUntil: null };
     return c.json({
       userId,
       profile,
@@ -339,6 +343,8 @@ export function createApp(deps: AppDeps = {}) {
         };
       }),
       eggs,
+      clan: clanView.clan ? presentClan(clanView.clan) : null,
+      clanCooldownUntil: clanView.cooldownUntil,
     });
   });
 
@@ -479,6 +485,7 @@ export function createApp(deps: AppDeps = {}) {
       biome,
       wilds: isWildDenKey(domain),
     });
+    await noteClan(repository, userId, nowMs, "scout");
     await grantXpSafely(
       repository,
       userId,
@@ -570,6 +577,7 @@ export function createApp(deps: AppDeps = {}) {
       biome,
       wilds: isWildDenKey(domain),
     });
+    await noteClan(repository, userId, guardNow, "guard");
     await grantXpSafely(
       repository,
       userId,
@@ -824,6 +832,8 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   registerQuestRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, pulses, now });
+
+  registerClanRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerBreedRoutes(app, {
     requireAuth,

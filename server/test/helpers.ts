@@ -4,18 +4,27 @@ import {
   BLIGHT_WEEK_HOURS,
   blightedCount,
   blightGuardShiftMs,
+  CLAN,
+  CLAN_RANKS,
+  type ClanBracketId,
   CREATURE_STATS,
   type CreatureGenome,
   type CreatureProgressFields,
   type CreatureSpeciesId,
   cellBiome,
   checkTraining,
+  clanGoalEggSpecies,
+  clanGoalTarget,
+  clanGoalThreshold,
+  clanSizeBracket,
+  clanWeeklyGoal,
   decodeBlightGrid,
   denStrengthAt,
   denTierAt,
   ENERGY,
   encodeBlightGrid,
   energyAt,
+  isCuratedClanName,
   isDenBlighted,
   isGuardExpired,
   levelForXp,
@@ -28,6 +37,9 @@ import {
   parseOrders,
   placeHearts,
   type QuestStreak,
+  questDay,
+  questWeek,
+  regionNameFor,
   SCOUT_EGG,
   type StatBlock,
   spendEnergy,
@@ -43,12 +55,40 @@ import {
   worldHour,
 } from "@wildweb/shared";
 import type {
+  BlightClanCredit,
   BlightHeartStatus,
   BlightStatusRecord,
   CleanseInput,
   CleanseResult,
   HeartRecord,
+  NamedRegion,
 } from "../src/blight";
+import type {
+  ClanForPlayerRecord,
+  ClanGoalClaimInput,
+  ClanGoalClaimResult,
+  ClanGoalRecord,
+  ClanListEntryRecord,
+  ClanListInput,
+  ClanListResult,
+  ClanPlayerViewRecord,
+  ClanRankRecord,
+  ClanRosterInput,
+  ClanRosterResult,
+  ClanSummaryInput,
+  ClanSummaryResult,
+  CreateClanInput,
+  CreateClanResult,
+  JoinClanInput,
+  JoinClanResult,
+  LandmarkRecord,
+  LeaveClanInput,
+  LeaveClanResult,
+  ManageClanInput,
+  ManageClanResult,
+  NoteClanInput,
+  NoteClanResult,
+} from "../src/clans";
 import type {
   ClaimQuestInput,
   ClaimQuestResult,
@@ -129,9 +169,60 @@ function withChallengeFields(c: CreatureRecord) {
   };
 }
 
+export interface MemoryClan {
+  id: string;
+  tribeId: TribeId;
+  name: string;
+  bannerSeed: string;
+  createdBy: string;
+  createdAt: number;
+  memberCount: number;
+  activeMembers: number;
+  cachedAt: number;
+}
+
+export interface MemoryClanMember {
+  playerId: string;
+  clanId: string;
+  rank: ClanRankRecord;
+  warband: number;
+  joinedAt: number;
+  lastActiveAt: number;
+  week: number;
+  weekPoints: number;
+  totalPoints: number;
+  dayIndex: number;
+  dayPoints: number;
+}
+
+export interface MemoryClanWeek {
+  clanId: string;
+  week: number;
+  progress: number;
+  target: number;
+  createdAt: number;
+}
+
+export interface MemoryLandmark extends LandmarkRecord {
+  id: number;
+}
+
 export class MemoryGameRepository implements GameRepository {
   readonly profiles = new Map<string, ProfileRecord>();
   readonly creatures: CreatureRecord[] = [];
+  readonly clans = new Map<string, MemoryClan>();
+  readonly clanMembers = new Map<string, MemoryClanMember>();
+  readonly clanWeeks = new Map<string, MemoryClanWeek>();
+  readonly clanClaims: Array<{
+    clanId: string;
+    playerId: string;
+    week: number;
+    tier: number;
+    claimedAt: number;
+  }> = [];
+  readonly landmarks: MemoryLandmark[] = [];
+  readonly clanLeftAt = new Map<string, number>();
+  private nextLandmarkId = 1;
   readonly dens = new Map<string, DenRecord>();
   readonly denGuards: DenGuardRecord[] = [];
   readonly eggs: Array<{
@@ -205,6 +296,7 @@ export class MemoryGameRepository implements GameRepository {
       },
     };
     pulse.state.blight = this.blightTick(hour, seed, prev);
+    this.clanTick(now);
     this.pulses.set(hour, pulse);
     for (const h of this.pulses.keys()) {
       if (h <= hour - 48) {
@@ -219,7 +311,7 @@ export class MemoryGameRepository implements GameRepository {
   readonly cellPoints = new Map<number, number>();
   readonly heartContributions = new Map<
     string,
-    { damage: number; strikes: number; rewarded: boolean }
+    { damage: number; strikes: number; rewarded: boolean; clanId?: string | null }
   >();
   readonly blightContributions = new Map<
     string,
@@ -315,6 +407,8 @@ export class MemoryGameRepository implements GameRepository {
     let points: number | null = null;
     let damage = 0;
     let rewarded = 0;
+    let clanCredit: BlightClanCredit[] = [];
+    let namedRegion: NamedRegion | null = null;
     if (heart === undefined) {
       points = (this.cellPoints.get(input.cell as number) ?? 0) + 1;
       this.cellPoints.set(input.cell as number, points);
@@ -324,8 +418,12 @@ export class MemoryGameRepository implements GameRepository {
       if (heart.hp === 0) heart.defeatedAt = new Date(input.now).toISOString();
       const hk = `${heart.id}:${input.userId}`;
       const hc = this.heartContributions.get(hk) ?? { damage: 0, strikes: 0, rewarded: false };
+      const member = this.clanMembers.get(input.userId);
+      const strikeClan =
+        member && member.joinedAt <= input.now - 24 * 3_600_000 ? member.clanId : null;
       hc.damage += damage;
       hc.strikes += 1;
+      hc.clanId = hc.clanId ?? strikeClan;
       this.heartContributions.set(hk, hc);
     }
     const next = contrib ?? {
@@ -361,6 +459,25 @@ export class MemoryGameRepository implements GameRepository {
           p.energyUpdatedAt = new Date(input.now).toISOString();
         }
       }
+      clanCredit = this.clanCreditForHeart(heart.id);
+      if (clanCredit.length > 0) {
+        const top = clanCredit[0] as BlightClanCredit;
+        if (!this.landmarks.some((l) => l.cell === heart.cell)) {
+          const clan = this.clans.get(top.clanId);
+          this.landmarks.push({
+            id: this.nextLandmarkId++,
+            name: regionNameFor({ heartId: heart.id, cell: heart.cell, clanId: top.clanId }),
+            cell: heart.cell,
+            biome: heart.biome,
+            clanId: top.clanId,
+            clanName: clan?.name ?? top.clanName,
+            heartId: heart.id,
+            week,
+            createdAt: new Date(input.now).toISOString(),
+          });
+        }
+      }
+      namedRegion = this.landmarkAtCell(heart.cell);
     }
     return {
       outcome: heart === undefined ? "cleansed" : "struck",
@@ -378,6 +495,8 @@ export class MemoryGameRepository implements GameRepository {
         : null,
       damage,
       rewarded,
+      clanCredit,
+      namedRegion,
       energy: profile.energy,
       energyUpdatedAt: profile.energyUpdatedAt,
     };
@@ -405,6 +524,8 @@ export class MemoryGameRepository implements GameRepository {
             ).length,
             myDamage: mine?.damage ?? 0,
             rewarded: mine?.rewarded ?? false,
+            clans: this.clanCreditForHeart(h.id),
+            landmark: this.landmarkAtCell(h.cell),
           };
         }),
       me: {
@@ -1683,6 +1804,776 @@ export class MemoryGameRepository implements GameRepository {
       }
     }
     return aged;
+  }
+
+  // Clans (0028, ADR-0119): an in-memory mirror of the SQL functions.
+
+  private clanWeekRow(clanId: string, week: number, now: number): MemoryClanWeek {
+    const key = `${clanId}:${week}`;
+    let row = this.clanWeeks.get(key);
+    if (!row) {
+      const clan = this.clans.get(clanId);
+      const def = clanWeeklyGoal(week);
+      row = {
+        clanId,
+        week,
+        progress: 0,
+        target: clanGoalTarget(def.baseTarget, Math.max(1, clan?.activeMembers ?? 1)),
+        createdAt: now,
+      };
+      this.clanWeeks.set(key, row);
+    }
+    return row;
+  }
+
+  private clanGoalRecord(clanId: string, week: number, now: number): ClanGoalRecord {
+    const row = this.clanWeekRow(clanId, week, now);
+    const def = clanWeeklyGoal(week);
+    return { week, kind: def.kind, progress: row.progress, target: row.target, tiersClaimed: [] };
+  }
+
+  private clanMembersOf(clanId: string): MemoryClanMember[] {
+    return [...this.clanMembers.values()].filter((m) => m.clanId === clanId);
+  }
+
+  private clanTouch(playerId: string, now: number): void {
+    const member = this.clanMembers.get(playerId);
+    if (member && member.lastActiveAt < now - 3_600_000) {
+      member.lastActiveAt = now;
+    }
+  }
+
+  private clanSuccessor(
+    clanId: string,
+    exclude: string | null,
+    now: number,
+  ): MemoryClanMember | null {
+    const candidates = this.clanMembersOf(clanId).filter((m) => m.playerId !== exclude);
+    if (candidates.length === 0) {
+      return null;
+    }
+    const rankOrder: Record<ClanRankRecord, number> = {
+      officer: 0,
+      captain: 1,
+      member: 2,
+      leader: 3,
+    };
+    candidates.sort(
+      (a, b) =>
+        Number(b.lastActiveAt >= now - 7 * 86_400_000) -
+          Number(a.lastActiveAt >= now - 7 * 86_400_000) ||
+        rankOrder[a.rank] - rankOrder[b.rank] ||
+        b.lastActiveAt - a.lastActiveAt ||
+        a.joinedAt - b.joinedAt ||
+        a.playerId.localeCompare(b.playerId),
+    );
+    return candidates[0] ?? null;
+  }
+
+  private clanPlayerView(playerId: string, now: number): ClanPlayerViewRecord {
+    const member = this.clanMembers.get(playerId);
+    const leftAt = this.clanLeftAt.get(playerId);
+    const cooldownUntil =
+      leftAt !== undefined && leftAt + 24 * 3_600_000 > now
+        ? new Date(leftAt + 24 * 3_600_000).toISOString()
+        : null;
+    if (!member) {
+      return { clan: null, cooldownUntil };
+    }
+    const clan = this.clans.get(member.clanId);
+    if (!clan) {
+      return { clan: null, cooldownUntil };
+    }
+    this.clanTouch(playerId, now);
+    const week = questWeek(questDay(now));
+    const goal = this.clanGoalRecord(clan.id, week, now);
+    goal.tiersClaimed = this.clanClaims
+      .filter((c) => c.clanId === clan.id && c.playerId === playerId && c.week === week)
+      .map((c) => c.tier)
+      .sort((a, b) => a - b);
+    const record: ClanForPlayerRecord = {
+      id: clan.id,
+      tribeId: clan.tribeId,
+      name: clan.name,
+      bannerSeed: clan.bannerSeed,
+      createdAt: new Date(clan.createdAt).toISOString(),
+      memberCount: clan.memberCount,
+      activeMembers: clan.activeMembers,
+      rank: member.rank,
+      warband: member.warband,
+      joinedAt: new Date(member.joinedAt).toISOString(),
+      weekPoints: member.week === week ? member.weekPoints : 0,
+      totalPoints: member.totalPoints,
+      goal,
+    };
+    return { clan: record, cooldownUntil };
+  }
+
+  async clanForPlayer(userId: string, now: number): Promise<ClanPlayerViewRecord> {
+    return this.clanPlayerView(userId, now);
+  }
+
+  async createClan(input: CreateClanInput): Promise<CreateClanResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    if (!profile.tribeId) {
+      return { outcome: "tribe_required" };
+    }
+    if (Date.parse(profile.createdAt) > input.now - CLAN.minAccountAgeDays * 86_400_000) {
+      return { outcome: "account_too_new" };
+    }
+    if (this.clanMembers.has(input.userId)) {
+      return { outcome: "already_in_clan" };
+    }
+    if (!isCuratedClanName(input.name)) {
+      return { outcome: "invalid_name" };
+    }
+    if (
+      [...this.clans.values()].some((c) => c.tribeId === profile.tribeId && c.name === input.name)
+    ) {
+      return { outcome: "name_taken" };
+    }
+    const id = crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    const bannerSeed = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const week = questWeek(questDay(input.now));
+    this.clans.set(id, {
+      id,
+      tribeId: profile.tribeId,
+      name: input.name,
+      bannerSeed,
+      createdBy: input.userId,
+      createdAt: input.now,
+      memberCount: 1,
+      activeMembers: 1,
+      cachedAt: input.now,
+    });
+    this.clanMembers.set(input.userId, {
+      playerId: input.userId,
+      clanId: id,
+      rank: "leader",
+      warband: 1,
+      joinedAt: input.now,
+      lastActiveAt: input.now,
+      week,
+      weekPoints: 0,
+      totalPoints: 0,
+      dayIndex: Math.floor(input.now / 86_400_000),
+      dayPoints: 0,
+    });
+    this.clanWeekRow(id, week, input.now);
+    return { outcome: "created", player: this.clanPlayerView(input.userId, input.now) };
+  }
+
+  async joinClan(input: JoinClanInput): Promise<JoinClanResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    if (!profile.tribeId) {
+      return { outcome: "tribe_required" };
+    }
+    if (Date.parse(profile.createdAt) > input.now - CLAN.minAccountAgeDays * 86_400_000) {
+      return { outcome: "account_too_new" };
+    }
+    if (this.clanMembers.has(input.userId)) {
+      return { outcome: "already_in_clan" };
+    }
+    const leftAt = this.clanLeftAt.get(input.userId);
+    if (leftAt !== undefined && leftAt + 24 * 3_600_000 > input.now) {
+      return {
+        outcome: "leave_cooldown",
+        retryAt: new Date(leftAt + 24 * 3_600_000).toISOString(),
+      };
+    }
+    const clan = this.clans.get(input.clanId);
+    if (!clan) {
+      return { outcome: "clan_not_found" };
+    }
+    if (clan.tribeId !== profile.tribeId) {
+      return { outcome: "wrong_tribe" };
+    }
+    if (clan.memberCount >= CLAN.maxMembers) {
+      return { outcome: "clan_full" };
+    }
+    const members = this.clanMembersOf(clan.id);
+    const maxWarband = members.reduce((max, m) => Math.max(max, m.warband), 0);
+    let warband = maxWarband + 1;
+    for (let n = 1; n <= maxWarband + 1; n++) {
+      if (members.filter((m) => m.warband === n).length < CLAN.warbandSize) {
+        warband = n;
+        break;
+      }
+    }
+    const existing = members.filter((m) => m.warband === warband).length;
+    const week = questWeek(questDay(input.now));
+    this.clanMembers.set(input.userId, {
+      playerId: input.userId,
+      clanId: clan.id,
+      rank: existing === 0 ? "captain" : "member",
+      warband,
+      joinedAt: input.now,
+      lastActiveAt: input.now,
+      week,
+      weekPoints: 0,
+      totalPoints: 0,
+      dayIndex: Math.floor(input.now / 86_400_000),
+      dayPoints: 0,
+    });
+    clan.memberCount += 1;
+    clan.activeMembers = Math.min(CLAN.maxMembers, clan.activeMembers + 1);
+    clan.cachedAt = input.now;
+    this.clanWeekRow(clan.id, week, input.now);
+    return { outcome: "joined", player: this.clanPlayerView(input.userId, input.now) };
+  }
+
+  async leaveClan(input: LeaveClanInput): Promise<LeaveClanResult> {
+    if (!this.profiles.has(input.userId)) {
+      return { outcome: "profile_missing" };
+    }
+    const member = this.clanMembers.get(input.userId);
+    if (!member) {
+      return { outcome: "not_in_clan" };
+    }
+    const clan = this.clans.get(member.clanId);
+    this.clanLeftAt.set(input.userId, input.now);
+    this.clanMembers.delete(input.userId);
+    let successorId: string | null = null;
+    if (member.rank === "leader") {
+      const successor = this.clanSuccessor(member.clanId, input.userId, input.now);
+      if (successor) {
+        successor.rank = "leader";
+        successorId = successor.playerId;
+      }
+    }
+    const remaining = this.clanMembersOf(member.clanId);
+    if (!clan || remaining.length === 0) {
+      if (clan) {
+        this.clans.delete(clan.id);
+        for (const key of [...this.clanWeeks.keys()]) {
+          if (key.startsWith(`${clan.id}:`)) this.clanWeeks.delete(key);
+        }
+        for (const landmark of this.landmarks) {
+          if (landmark.clanId === clan.id) landmark.clanId = null;
+        }
+      }
+      return {
+        outcome: "left",
+        disbanded: true,
+        clanId: member.clanId,
+        successorId: null,
+        cooldownUntil: new Date(input.now + 24 * 3_600_000).toISOString(),
+      };
+    }
+    clan.memberCount = Math.max(1, clan.memberCount - 1);
+    clan.activeMembers = Math.max(0, clan.activeMembers - 1);
+    return {
+      outcome: "left",
+      disbanded: false,
+      clanId: clan.id,
+      successorId,
+      cooldownUntil: new Date(input.now + 24 * 3_600_000).toISOString(),
+    };
+  }
+
+  async manageClanMember(input: ManageClanInput): Promise<ManageClanResult> {
+    const actor = this.clanMembers.get(input.userId);
+    if (!actor) {
+      return { outcome: "not_in_clan" };
+    }
+    const target = this.clanMembers.get(input.targetId);
+    if (!target || target.clanId !== actor.clanId) {
+      return { outcome: "member_not_found" };
+    }
+    if (input.rank === null && input.warband === null) {
+      return { outcome: "bad_request" };
+    }
+    if (input.rank !== null) {
+      if (actor.rank !== "leader") return { outcome: "forbidden" };
+      if (!(CLAN_RANKS as readonly string[]).includes(input.rank)) {
+        return { outcome: "invalid_rank" };
+      }
+      if (target.rank === "leader") return { outcome: "leader_locked" };
+    }
+    if (input.warband !== null) {
+      if (actor.rank !== "leader" && actor.rank !== "officer") return { outcome: "forbidden" };
+      if (target.rank === "leader" && actor.rank !== "leader") return { outcome: "forbidden" };
+      if (input.warband < 1 || input.warband > 1000) return { outcome: "bad_request" };
+      if (
+        input.warband !== target.warband &&
+        this.clanMembersOf(actor.clanId).filter((m) => m.warband === input.warband).length >=
+          CLAN.warbandSize
+      ) {
+        return { outcome: "warband_full" };
+      }
+    }
+    const clan = this.clans.get(actor.clanId);
+    const warband = input.warband ?? target.warband;
+    let rank = (input.rank ?? target.rank) as ClanRankRecord;
+    if (input.rank === "officer") {
+      const cap = Math.max(1, Math.floor((clan?.memberCount ?? 1) / 50));
+      const count = this.clanMembersOf(actor.clanId).filter(
+        (m) => m.rank === "officer" && m.playerId !== target.playerId,
+      ).length;
+      if (count >= cap) return { outcome: "officer_cap" };
+    }
+    if (input.rank === "captain") {
+      const taken = this.clanMembersOf(actor.clanId).some(
+        (m) => m.warband === warband && m.rank === "captain" && m.playerId !== target.playerId,
+      );
+      if (taken) return { outcome: "captain_taken" };
+    }
+    if (
+      input.warband !== null &&
+      input.warband !== target.warband &&
+      target.rank === "captain" &&
+      this.clanMembersOf(actor.clanId).some(
+        (m) => m.warband === warband && m.rank === "captain" && m.playerId !== target.playerId,
+      )
+    ) {
+      rank = "member";
+    }
+    target.rank = rank;
+    target.warband = warband;
+    return { outcome: "updated", playerId: target.playerId, rank, warband };
+  }
+
+  async noteClanActivity(input: NoteClanInput): Promise<NoteClanResult> {
+    if (!["cleanse", "heart", "catch", "scout", "guard", "tend"].includes(input.kind)) {
+      return { outcome: "invalid_kind" };
+    }
+    const member = this.clanMembers.get(input.userId);
+    if (!member) {
+      return { outcome: "no_clan" };
+    }
+    if (member.lastActiveAt < input.now - 3_600_000) {
+      member.lastActiveAt = input.now;
+    }
+    if (member.joinedAt > input.now - 24 * 3_600_000) {
+      return { outcome: "too_new" };
+    }
+    const week = questWeek(questDay(input.now));
+    const def = clanWeeklyGoal(week);
+    if (input.kind !== def.kind) {
+      return { outcome: "not_goal", goalKind: def.kind };
+    }
+    const day = Math.floor(input.now / 86_400_000);
+    let dayPoints = member.dayIndex === day ? member.dayPoints : 0;
+    let weekPoints = member.week === week ? member.weekPoints : 0;
+    if (dayPoints >= CLAN.dailyContributionCap) {
+      return { outcome: "daily_cap", dayPoints };
+    }
+    const amount = Math.max(
+      1,
+      Math.min(100, Math.floor(input.amount), CLAN.dailyContributionCap - dayPoints),
+    );
+    dayPoints += amount;
+    weekPoints += amount;
+    member.week = week;
+    member.weekPoints = weekPoints;
+    member.totalPoints += amount;
+    member.dayIndex = day;
+    member.dayPoints = dayPoints;
+    member.lastActiveAt = input.now;
+    const row = this.clanWeekRow(member.clanId, week, input.now);
+    row.progress += amount;
+    return {
+      outcome: "counted",
+      amount,
+      progress: row.progress,
+      target: row.target,
+      dayPoints,
+    };
+  }
+
+  async claimClanGoal(input: ClanGoalClaimInput): Promise<ClanGoalClaimResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    const member = this.clanMembers.get(input.userId);
+    if (!member) return { outcome: "not_in_clan" };
+    if (!Number.isSafeInteger(input.tier) || input.tier < 1 || input.tier > 3) {
+      return { outcome: "invalid_tier" };
+    }
+    const week = questWeek(questDay(input.now));
+    if (input.week !== week) return { outcome: "wrong_week", week };
+    if (member.joinedAt > input.now - 24 * 3_600_000) return { outcome: "too_new" };
+    const row = this.clanWeekRow(member.clanId, week, input.now);
+    const tierDef = CLAN.goalTiers.find((t) => t.tier === input.tier);
+    const threshold = clanGoalThreshold(row.target, tierDef?.sharePct ?? 100);
+    if (row.progress < threshold) {
+      return { outcome: "incomplete", tier: input.tier, progress: row.progress, threshold };
+    }
+    const shells = tierDef?.shells ?? 0;
+    const eggSpecies = input.tier === 3 ? clanGoalEggSpecies(week) : null;
+    const existing = this.clanClaims.some(
+      (c) =>
+        c.clanId === member.clanId &&
+        c.playerId === input.userId &&
+        c.week === week &&
+        c.tier === input.tier,
+    );
+    if (existing) {
+      return {
+        outcome: "already_claimed",
+        tier: input.tier,
+        shells,
+        eggSpecies,
+        totalShells: profile.shells ?? 0,
+      };
+    }
+    this.clanClaims.push({
+      clanId: member.clanId,
+      playerId: input.userId,
+      week,
+      tier: input.tier,
+      claimedAt: input.now,
+    });
+    profile.shells = (profile.shells ?? 0) + shells;
+    if (eggSpecies) {
+      this.addEgg(input.userId, eggSpecies, `clan:goal:${week}:${member.clanId}`, input.now);
+    }
+    return {
+      outcome: "claimed",
+      tier: input.tier,
+      shells,
+      eggSpecies,
+      totalShells: profile.shells,
+    };
+  }
+
+  async clanSummary(input: ClanSummaryInput): Promise<ClanSummaryResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    const clan = this.clans.get(input.clanId);
+    if (!clan || !profile.tribeId || clan.tribeId !== profile.tribeId) {
+      return { outcome: "clan_not_found" };
+    }
+    const viewer = this.clanMembers.get(input.userId);
+    if (viewer && viewer.clanId === clan.id) {
+      this.clanTouch(input.userId, input.now);
+    }
+    const week = questWeek(questDay(input.now));
+    const bracket = clanSizeBracket(clan.memberCount).id as ClanBracketId;
+    const peers = [...this.clans.values()]
+      .filter((c) => c.tribeId === clan.tribeId && clanSizeBracket(c.memberCount).id === bracket)
+      .map((c) => {
+        const row = this.clanWeekRow(c.id, week, input.now);
+        return {
+          id: c.id,
+          createdAt: c.createdAt,
+          progress: row.progress,
+          rateBp: Math.floor((row.progress * 10000) / Math.max(1, c.activeMembers)),
+        };
+      })
+      .sort(
+        (a, b) =>
+          b.rateBp - a.rateBp ||
+          b.progress - a.progress ||
+          a.createdAt - b.createdAt ||
+          a.id.localeCompare(b.id),
+      );
+    const myRank = peers.findIndex((p) => p.id === clan.id);
+    const myRow = this.clanWeekRow(clan.id, week, input.now);
+    const contributors = this.clanMembersOf(clan.id)
+      .map((m) => ({
+        playerId: m.playerId,
+        displayName: this.profiles.get(m.playerId)?.displayName ?? "Trainer",
+        rank: m.rank,
+        warband: m.warband,
+        weekPoints: m.week === week ? m.weekPoints : 0,
+        isMe: m.playerId === input.userId,
+        totalPoints: m.totalPoints,
+        joinedAt: m.joinedAt,
+      }))
+      .sort(
+        (a, b) =>
+          b.weekPoints - a.weekPoints ||
+          b.totalPoints - a.totalPoints ||
+          a.joinedAt - b.joinedAt ||
+          a.playerId.localeCompare(b.playerId),
+      )
+      .slice(0, CLAN.topContributors)
+      .map(({ totalPoints: _t, joinedAt: _j, ...rest }) => rest);
+    const namedRegions = this.landmarks
+      .filter((l) => l.clanId === clan.id)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id)
+      .slice(0, CLAN.namedRegions)
+      .map((l) => ({
+        name: l.name,
+        cell: l.cell,
+        biome: l.biome,
+        heartId: l.heartId,
+        week: l.week,
+        createdAt: l.createdAt,
+      }));
+    return {
+      outcome: "ok",
+      summary: {
+        clan: {
+          id: clan.id,
+          tribeId: clan.tribeId,
+          name: clan.name,
+          bannerSeed: clan.bannerSeed,
+          createdAt: new Date(clan.createdAt).toISOString(),
+          memberCount: clan.memberCount,
+          activeMembers: clan.activeMembers,
+        },
+        rank: {
+          bracket,
+          rank: myRank >= 0 ? myRank + 1 : 1,
+          rateBp: Math.floor((myRow.progress * 10000) / Math.max(1, clan.activeMembers)),
+          progress: myRow.progress,
+        },
+        goal: {
+          week,
+          kind: clanWeeklyGoal(week).kind,
+          progress: myRow.progress,
+          target: myRow.target,
+          tiersClaimed: this.clanClaims
+            .filter((c) => c.clanId === clan.id && c.playerId === input.userId && c.week === week)
+            .map((c) => c.tier)
+            .sort((a, b) => a - b),
+        },
+        contributors,
+        namedRegions,
+        me:
+          viewer && viewer.clanId === clan.id
+            ? {
+                rank: viewer.rank,
+                warband: viewer.warband,
+                joinedAt: new Date(viewer.joinedAt).toISOString(),
+                weekPoints: viewer.week === week ? viewer.weekPoints : 0,
+              }
+            : null,
+      },
+    };
+  }
+
+  async clanRoster(input: ClanRosterInput): Promise<ClanRosterResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    const clan = this.clans.get(input.clanId);
+    if (!clan || !profile.tribeId || clan.tribeId !== profile.tribeId) {
+      return { outcome: "clan_not_found" };
+    }
+    const viewer = this.clanMembers.get(input.userId);
+    if (!viewer || viewer.clanId !== clan.id) return { outcome: "not_member" };
+    this.clanTouch(input.userId, input.now);
+    const week = questWeek(questDay(input.now));
+    const q = input.query.trim().toLowerCase().slice(0, 80);
+    const rankOrder: Record<ClanRankRecord, number> = {
+      leader: 0,
+      officer: 1,
+      captain: 2,
+      member: 3,
+    };
+    const filtered = this.clanMembersOf(clan.id)
+      .map((m) => ({
+        m,
+        displayName: this.profiles.get(m.playerId)?.displayName ?? "Trainer",
+        weekPoints: m.week === week ? m.weekPoints : 0,
+      }))
+      .filter(({ displayName }) => q === "" || displayName.toLowerCase().includes(q))
+      .sort(
+        (a, b) =>
+          rankOrder[a.m.rank] - rankOrder[b.m.rank] ||
+          b.weekPoints - a.weekPoints ||
+          a.m.joinedAt - b.m.joinedAt ||
+          a.m.playerId.localeCompare(b.m.playerId),
+      );
+    const page = Math.max(1, Math.min(CLAN.rosterMaxPage, Math.floor(input.page)));
+    return {
+      outcome: "ok",
+      page,
+      pageSize: CLAN.rosterPageSize,
+      total: filtered.length,
+      members: filtered
+        .slice((page - 1) * CLAN.rosterPageSize, page * CLAN.rosterPageSize)
+        .map(({ m, displayName, weekPoints }) => ({
+          playerId: m.playerId,
+          displayName,
+          rank: m.rank,
+          warband: m.warband,
+          joinedAt: new Date(m.joinedAt).toISOString(),
+          weekPoints,
+          active: m.lastActiveAt >= input.now - CLAN.activeWindowDays * 86_400_000,
+        })),
+    };
+  }
+
+  async clanList(input: ClanListInput): Promise<ClanListResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    if (!profile.tribeId) return { outcome: "tribe_required" };
+    const week = questWeek(questDay(input.now));
+    const base = [...this.clans.values()]
+      .filter((c) => c.tribeId === profile.tribeId)
+      .map((c) => {
+        const row = this.clanWeekRow(c.id, week, input.now);
+        return {
+          c,
+          progress: row.progress,
+          target: row.target,
+          bracket: clanSizeBracket(c.memberCount).id as ClanBracketId,
+          rateBp: Math.floor((row.progress * 10000) / Math.max(1, c.activeMembers)),
+        };
+      });
+    const ranked = new Map<string, number>();
+    for (const bracket of ["small", "medium", "large", "huge"] as const) {
+      base
+        .filter((b) => b.bracket === bracket)
+        .sort(
+          (a, b) =>
+            b.rateBp - a.rateBp ||
+            b.progress - a.progress ||
+            a.c.createdAt - b.c.createdAt ||
+            a.c.id.localeCompare(b.c.id),
+        )
+        .forEach((b, i) => {
+          ranked.set(b.c.id, i + 1);
+        });
+    }
+    const q = input.query.trim().toLowerCase().slice(0, 80);
+    const bracketOrder = { small: 1, medium: 2, large: 3, huge: 4 };
+    const filtered = base
+      .filter((b) => q === "" || b.c.name.toLowerCase().includes(q))
+      .sort(
+        (a, b) =>
+          bracketOrder[a.bracket] - bracketOrder[b.bracket] ||
+          (ranked.get(a.c.id) ?? 1) - (ranked.get(b.c.id) ?? 1) ||
+          a.c.id.localeCompare(b.c.id),
+      );
+    const page = Math.max(1, Math.min(CLAN.listMaxPage, Math.floor(input.page)));
+    const clans: ClanListEntryRecord[] = filtered
+      .slice((page - 1) * CLAN.listPageSize, page * CLAN.listPageSize)
+      .map(({ c, progress, target, bracket, rateBp }) => ({
+        id: c.id,
+        tribeId: c.tribeId,
+        name: c.name,
+        bannerSeed: c.bannerSeed,
+        createdAt: new Date(c.createdAt).toISOString(),
+        memberCount: c.memberCount,
+        activeMembers: c.activeMembers,
+        bracket,
+        rank: ranked.get(c.id) ?? 1,
+        rateBp,
+        goal: {
+          week,
+          kind: clanWeeklyGoal(week).kind,
+          progress,
+          target,
+          tiersClaimed: [],
+        },
+      }));
+    return {
+      outcome: "ok",
+      page,
+      pageSize: CLAN.listPageSize,
+      total: filtered.length,
+      clans,
+    };
+  }
+
+  async listLandmarks(): Promise<LandmarkRecord[]> {
+    return this.landmarks
+      .slice()
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id)
+      .slice(0, CLAN.maxLandmarks)
+      .map(({ id: _id, ...rest }) => rest);
+  }
+
+  clanTick(now: number): void {
+    const week = questWeek(questDay(now));
+    for (const clan of [...this.clans.values()]) {
+      const members = this.clanMembersOf(clan.id);
+      if (members.length === 0) {
+        this.clans.delete(clan.id);
+        continue;
+      }
+      clan.memberCount = members.length;
+      clan.activeMembers = members.filter(
+        (m) => m.lastActiveAt >= now - CLAN.activeWindowDays * 86_400_000,
+      ).length;
+      clan.cachedAt = now;
+      for (const member of members) {
+        if (member.week !== week) {
+          member.week = week;
+          member.weekPoints = 0;
+        }
+      }
+      const def = clanWeeklyGoal(week);
+      const row = this.clanWeekRow(clan.id, week, now);
+      row.target = clanGoalTarget(def.baseTarget, Math.max(1, clan.activeMembers));
+      const leader = members.find((m) => m.rank === "leader");
+      if (leader && leader.lastActiveAt < now - CLAN.leaderInactiveDays * 86_400_000) {
+        const successor = this.clanSuccessor(clan.id, leader.playerId, now);
+        if (successor) {
+          leader.rank = "member";
+          successor.rank = "leader";
+        }
+      }
+    }
+  }
+
+  private clanCreditForHeart(heartId: number): BlightClanCredit[] {
+    const byClan = new Map<string, { damage: number; players: Set<string> }>();
+    for (const [key, hc] of this.heartContributions) {
+      if (!key.startsWith(`${heartId}:`) || !hc.clanId) continue;
+      const playerId = key.slice(key.indexOf(":") + 1);
+      const entry = byClan.get(hc.clanId) ?? { damage: 0, players: new Set<string>() };
+      entry.damage += hc.damage;
+      entry.players.add(playerId);
+      byClan.set(hc.clanId, entry);
+    }
+    const rows: BlightClanCredit[] = [];
+    for (const [clanId, entry] of byClan) {
+      const clan = this.clans.get(clanId);
+      if (!clan) continue;
+      rows.push({
+        clanId,
+        clanName: clan.name,
+        damage: entry.damage,
+        contributors: entry.players.size,
+        activeMembers: clan.activeMembers,
+        memberCount: clan.memberCount,
+        bracket: clanSizeBracket(clan.memberCount).id,
+        bracketRank: 0,
+        rank: 0,
+        rateBp: Math.floor((entry.damage * 10000) / Math.max(1, clan.activeMembers)),
+      });
+    }
+    rows.sort(
+      (a, b) =>
+        b.rateBp - a.rateBp ||
+        b.damage - a.damage ||
+        a.clanName.localeCompare(b.clanName) ||
+        a.clanId.localeCompare(b.clanId),
+    );
+    rows.forEach((row, i) => {
+      row.rank = i + 1;
+      row.bracketRank =
+        rows
+          .filter((other) => other.bracket === row.bracket)
+          .findIndex((other) => other.clanId === row.clanId) + 1;
+    });
+    return rows;
+  }
+
+  private landmarkAtCell(cell: number): NamedRegion | null {
+    const landmark = this.landmarks.find((l) => l.cell === cell);
+    if (!landmark) return null;
+    return {
+      name: landmark.name,
+      cell: landmark.cell,
+      biome: landmark.biome as BiomeId,
+      clanId: landmark.clanId,
+      clanName: landmark.clanName,
+      heartId: landmark.heartId,
+      week: landmark.week,
+      createdAt: landmark.createdAt,
+    };
   }
 
   async decayDens(now: number): Promise<DecayResult> {
