@@ -225,7 +225,7 @@ export function broadleaf(
   const trunkH = Math.round(10 + size * 6 + rng() * 4);
   const w = hw * 2 + 20;
   const h = hh * 2 + trunkH + 14;
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, SK);
   const ax = Math.round(w / 2);
   const ay = h - 4;
   const cy = ay - trunkH - hh * 0.8;
@@ -273,7 +273,7 @@ export function bush(rng: Rng, leaf: Ramp, size: number, bloom?: RGB): SprArt {
   const hh = Math.round(hw * (0.62 + rng() * 0.1));
   const w = hw * 2 + 8;
   const h = hh * 2 + 8;
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, SK);
   const ax = Math.round(w / 2);
   const ay = h - 3;
   const cy = ay - hh;
@@ -322,7 +322,7 @@ export function palm(rng: Rng, leaf: Ramp, bark: Ramp, size: number): SprArt {
   const lean = (rng() < 0.5 ? -1 : 1) * (5 + rng() * 7);
   const w = 80;
   const h = H + 30;
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, SK);
   const ax = Math.round(w / 2);
   const ay = h - 3;
   const crown = { x: ax + lean, y: ay - H };
@@ -431,7 +431,7 @@ export function pine(rng: Rng, leaf: Ramp, bark: Ramp, size: number, snow: boole
   const hw = Math.round(H * (0.3 + rng() * 0.05));
   const w = hw * 2 + 10;
   const h = H + 12;
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, SK);
   const ax = Math.round(w / 2);
   const ay = h - 3;
   const trunkH = 7;
@@ -495,7 +495,7 @@ export function willow(rng: Rng, leaf: Ramp, bark: Ramp, size: number): SprArt {
   const trunkH = 16 + Math.round(size * 4);
   const w = hw * 2 + 14;
   const h = hh * 2 + trunkH + 12;
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, SK);
   const ax = Math.round(w / 2);
   const ay = h - 3;
   const cy = ay - trunkH - hh * 0.6;
@@ -525,7 +525,7 @@ export function deadTree(rng: Rng, bark: Ramp, size: number): SprArt {
   const H = Math.round(34 + size * 10 + rng() * 6);
   const w = 60;
   const h = H + 8;
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, SK);
   const ax = 30;
   const ay = h - 3;
   trunk(s, bark, ax, ay, ay - H + 6, 5, 3, (rng() - 0.5) * 4);
@@ -554,7 +554,7 @@ export function rock(rng: Rng, stone: Ramp, size: number, moss: boolean): SprArt
   const base = 5 + size * 7;
   const w = Math.round(base * 5 + 8);
   const h = Math.round(base * 2.6 + 8);
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, SK);
   const ax = Math.round(w / 2);
   const ay = h - 3;
   const lumps: Cluster[] = [];
@@ -614,7 +614,7 @@ export function crag(
   );
   const w = W + 16;
   const h = H + 12;
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, SK);
   const ax = Math.round(w / 2);
   const ay = h - 3;
   const n = opts.spire ? 1 : opts.mesa ? (rng() < 0.45 ? 2 : 1) : 3 + Math.floor(rng() * 2);
@@ -713,7 +713,7 @@ export function crystals(rng: Rng, glass: Ramp, size: number): SprArt {
   const H = 14 + size * 14;
   const w = Math.round(H * 1.8 + 10);
   const h = Math.round(H + 10);
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, SK);
   const ax = Math.round(w / 2);
   const ay = h - 3;
   const shards: { x: number; h: number; lean: number; wd: number }[] = [];
@@ -767,7 +767,7 @@ export function cactus(rng: Rng, size: number): SprArt {
   const H = Math.round(18 + size * 10 + rng() * 4);
   const w = 34;
   const h = H + 8;
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, SK);
   const ax = 17;
   const ay = h - 3;
   const col = (x0: number, y0: number, y1: number, r: number) =>
@@ -816,7 +816,7 @@ export function mushrooms(rng: Rng, cap: Ramp, size: number): SprArt {
   const n = 2 + Math.floor(rng() * 2);
   const w = 40;
   const h = 30 + Math.round(size * 10);
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, SK);
   const ax = 20;
   const ay = h - 3;
   const stem: Ramp = R("#f4ecd8", "#d8ccb0", "#a89a86", "#6e665e");
@@ -859,7 +859,7 @@ export function mushrooms(rng: Rng, cap: Ramp, size: number): SprArt {
 export function reeds(rng: Rng, leaf: Ramp): SprArt {
   const w = 30;
   const h = 34;
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, SK);
   const ax = 15;
   const ay = h - 3;
   const n = 5 + Math.floor(rng() * 3);
@@ -899,7 +899,7 @@ export function reeds(rng: Rng, leaf: Ramp): SprArt {
 export function fern(rng: Rng, leaf: Ramp): SprArt {
   const w = 34;
   const h = 22;
-  const s = new Spr(w, h);
+  const s = new Spr(w, h, SK);
   const ax = 17;
   const ay = h - 3;
   const n = 5;
@@ -960,7 +960,29 @@ export type FloraKind =
 const VARIANTS = 6;
 const cache = new Map<string, SprArt[]>();
 
+/**
+ * Drawing scale for scenery that would otherwise come out too big next to the
+ * trees (Mikey 2026-12-30: "things drawn at a decent scale"): every small
+ * prop is redrawn at this share of its design size (close/spr.ts re-rasterises).
+ */
+const KIND_SCALE: Partial<Record<FloraKind, number>> = {
+  mushroom: 0.4,
+  crystal: 0.6,
+  reeds: 0.7,
+  cactus: 0.8,
+};
+let SK = 1;
+
 function build(biome: BiomeId, kind: FloraKind, i: number): SprArt {
+  SK = KIND_SCALE[kind] ?? 1;
+  try {
+    return buildAt(biome, kind, i);
+  } finally {
+    SK = 1;
+  }
+}
+
+function buildAt(biome: BiomeId, kind: FloraKind, i: number): SprArt {
   const rng = mulberry(hashString(`flora:v1:${biome}:${kind}:${i}`));
   const size = (i % 3) / 2; // 0, 0.5, 1
   switch (kind) {
