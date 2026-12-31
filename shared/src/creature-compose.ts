@@ -14,6 +14,7 @@ import {
   type Pattern,
   rampForId,
   type ShapeGene,
+  keepsOwnPart,
 } from "./creature-genome";
 import {
   abyssalLights,
@@ -499,7 +500,8 @@ function patterned(
       const cx = Math.floor(x / 6);
       const cy = Math.floor(y / 6);
       const h = hash(cx, cy);
-      if (h % 10 >= 6) return c;
+      // Spots on fewer than half the cells (ADR-0048: 60% read busy on a tapir's own markings).
+      if (h % 20 >= 9) return c;
       const sx = cx * 6 + 1 + (h % 3);
       const sy = cy * 6 + 1 + ((h >>> 4) % 3);
       const dx = x - sx;
@@ -523,7 +525,7 @@ function patterned(
       const cx = Math.floor(x / 7);
       const cy = Math.floor(y / 7);
       const h = hash(cx + 31, cy + 17);
-      if (h % 10 >= 7) return c;
+      if (h % 10 >= 5) return c;
       const dx = x - (cx * 7 + 3);
       const dy = y - (cy * 7 + 3);
       const d2 = dx * dx + dy * dy;
@@ -713,9 +715,161 @@ function stretchNeck(img: PartImage, k: number): PartImage {
   return out;
 }
 
-/** Effective shape steps: the genes plus the posture's nudge, clamped to -2..+2 (length up to +3). */
-export function effectiveShape(morph: Morph): Record<ShapeGene | "length", number> {
-  const s = { ...morph.shape, length: 0 };
+/**
+ * The column (or row) between `lo` and `hi` whose repeat draws the least
+ * line work (ADR-0048): the count of outline and darkest-shade pixels inside
+ * the part, not counting its two edge pixels. Repeating a column that crosses
+ * an inner contour (a bat's ear, a wing bone) draws a dark bar; a quiet
+ * column of plain fill just makes the part longer. Ties go to `prefer`.
+ */
+function quietLine(
+  img: PartImage,
+  axis: "x" | "y",
+  lo: number,
+  hi: number,
+  prefer: number,
+): number {
+  const n = axis === "x" ? img.w : img.h;
+  const m = axis === "x" ? img.h : img.w;
+  let best = Math.max(0, Math.min(n - 1, prefer));
+  let bestCost = Number.POSITIVE_INFINITY;
+  for (let a = Math.max(0, lo); a <= Math.min(n - 1, hi); a++) {
+    let first = -1;
+    let last = -1;
+    let dark = 0;
+    let own = 0;
+    for (let b = 0; b < m; b++) {
+      const i = axis === "x" ? b * img.w + a : a * img.w + b;
+      const c = img.codes[i] as number;
+      if (c === EMPTY || img.overlap[i]) continue;
+      own++;
+      if (first < 0) first = b;
+      last = b;
+      if (channelOf(c) === OUTLINE || shadeOf(c) <= 1) dark++;
+    }
+    if (own < 3) continue;
+    // The two edge pixels are the outline every column has.
+    for (const b of [first, last]) {
+      const i = axis === "x" ? b * img.w + a : a * img.w + b;
+      const c = img.codes[i] as number;
+      if (channelOf(c) === OUTLINE || shadeOf(c) <= 1) dark--;
+    }
+    const cost = dark * 4 + Math.abs(a - prefer);
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = a;
+    }
+  }
+  return best;
+}
+
+/**
+ * Span gene (ADR-0048): wings, fins and humps grow or shrink by whole rows and
+ * columns through their middle, away from the seam, so the root that meets
+ * the back is untouched and the anchor moves with the pixels. Each step is
+ * two columns and one row on a wide part (a bat's or a moth's wings, a ray's
+ * fins), one of each on a small one.
+ */
+function spanWings(img: PartImage, anchor: Pt, span: number): PartImage {
+  const [x0, x1] = ownExtent(img, "x");
+  const [y0, y1] = ownExtent(img, "y");
+  if (x1 < 0 || y1 < 0) return img;
+  const w = x1 - x0 + 1;
+  const h = y1 - y0 + 1;
+  const big = w >= 14 || h >= 14;
+  const cols = span * (big ? 2 : 1);
+  const rows = big ? span : 0;
+  // Grow through the middle of the half away from the anchor, so the seam rows stay.
+  const cx = anchor[0] > x0 + w / 2 ? x0 + Math.floor(w / 3) : x0 + Math.floor((2 * w) / 3);
+  const cy = anchor[1] > y0 + h / 2 ? y0 + Math.floor(h / 3) : y0 + Math.floor((2 * h) / 3);
+  let out = img;
+  const qx = quietLine(img, "x", cx - Math.floor(w / 6), cx + Math.floor(w / 6), cx);
+  if (cols !== 0) out = reshapeCols(out, qx, Math.max(cols, -Math.floor(w / 4)), [anchor]);
+  const qy = quietLine(out, "y", cy - Math.floor(h / 6), cy + Math.floor(h / 6), cy);
+  if (rows !== 0) out = reshapeRows(out, qy, Math.max(rows, -Math.floor(h / 4)), [anchor]);
+  return out;
+}
+
+/**
+ * Curl gene (ADR-0048): a lying tail's far end bends up (+) or down (-). Each
+ * column away from the root is lifted a little more than the last, never
+ * more than one pixel per column, so the outline stays a clean pixel
+ * staircase and the fill stays closed; the tip end moves rigidly. Tails standing more upright than
+ * lying (a squirrel's plume, a peacock fan) are left as cut.
+ */
+function curlTail(img: PartImage, anchor: Pt, curl: number): PartImage {
+  const [x0, x1] = ownExtent(img, "x");
+  const [y0, y1] = ownExtent(img, "y");
+  if (x1 < 0 || y1 < 0) return img;
+  const w = x1 - x0 + 1;
+  const h = y1 - y0 + 1;
+  if (w < 8 || h > w * 1.1) return img;
+  const tipLeft = anchor[0] > x0 + w / 2;
+  const root = tipLeft ? Math.min(x1, anchor[0]) : Math.max(x0, anchor[0]);
+  const reach = tipLeft ? root - x0 : x1 - root;
+  if (reach < 8) return img;
+  // A short tail (a seal's flippers) only droops: lifted, its fan tears at 48 px.
+  if (curl > 0 && reach < 14) return img;
+  // A hair-thin whip (a ray's) bends one step at most, or it breaks into dashes.
+  const counts: number[] = [];
+  for (let x = x0; x <= x1; x++) {
+    let n = 0;
+    for (let y = y0; y <= y1; y++) if (img.codes[y * img.w + x] !== EMPTY) n++;
+    if (n > 0) counts.push(n);
+  }
+  counts.sort((a, b) => a - b);
+  const thick = counts[Math.floor(counts.length / 2)] ?? 0;
+  const steps = thick <= 4 ? Math.sign(curl) : curl;
+  // Total lift at the tip: about a third of the tail's reach per two steps.
+  const lift = Math.round((Math.abs(steps) * reach) / 6);
+  const shiftAt = new Int32Array(img.w);
+  let prev = 0;
+  for (let i = 0; i <= reach; i++) {
+    const x = tipLeft ? root - i : root + i;
+    // The bend is in the shaft; the last third (a fluke, a fan, a tuft) moves
+    // as one piece, so its own drawing is never torn.
+    const t = Math.min(1, i / (reach * 0.65));
+    const want = Math.round(lift * t * t);
+    const v = Math.min(prev + 1, want);
+    shiftAt[x] = v;
+    prev = v;
+  }
+  // Columns beyond the tip end (other side of the root) stay put.
+  const pad = lift;
+  const out: PartImage = {
+    w: img.w,
+    h: img.h + pad,
+    codes: new Int16Array(img.w * (img.h + pad)).fill(EMPTY),
+    overlap: new Uint8Array(img.w * (img.h + pad)),
+  };
+  const up = curl > 0;
+  for (let x = 0; x < img.w; x++) {
+    const d = shiftAt[x] as number;
+    for (let y = 0; y < img.h; y++) {
+      const ny = up ? y + pad - d : y + d;
+      if (ny < 0 || ny >= out.h) continue;
+      out.codes[ny * img.w + x] = img.codes[y * img.w + x] as number;
+      out.overlap[ny * img.w + x] = img.overlap[y * img.w + x] as number;
+    }
+  }
+  if (up) anchor[1] += pad;
+  return out;
+}
+
+/**
+ * Effective shape steps: the genes plus the posture's nudge, clamped to -2..+2.
+ * `length` is in work-canvas columns (the length gene's two per step, plus
+ * three for the long posture, ADR-0048); `span` and `curl` are steps.
+ */
+export function effectiveShape(
+  morph: Morph,
+): Record<ShapeGene | "length" | "span" | "curl", number> {
+  const s = {
+    ...morph.shape,
+    length: (morph.shape.length ?? 0) * LENGTH_STEP,
+    span: morph.shape.span ?? 0,
+    curl: morph.shape.curl ?? 0,
+  };
   switch (morph.posture) {
     case "crouched":
       s.legs -= 2;
@@ -727,17 +881,26 @@ export function effectiveShape(morph: Morph): Record<ShapeGene | "length", numbe
       s.neck += 1;
       break;
     case "long":
-      s.length = 3;
+      s.length += 3;
       s.tail += 1;
       break;
     default:
       break;
   }
-  for (const k of ["neck", "tail", "legs", "girth", "crest"] as const) {
+  for (const k of ["neck", "tail", "legs", "girth", "crest", "span", "curl"] as const) {
     s[k] = Math.max(-2, Math.min(2, s[k]));
   }
+  s.length = Math.max(-2 * LENGTH_STEP, Math.min(2 * LENGTH_STEP + 3, s.length));
   return s;
 }
+
+/** The length gene alone (the long posture before ADR-0048 keeps its old column). */
+function morphLengthGene(morph: Morph): number {
+  return morph.shape.length ?? 0;
+}
+
+/** Work-canvas columns per step of the length gene (ADR-0048). */
+export const LENGTH_STEP = 2;
 
 // --- layout ---------------------------------------------------------------------------
 
@@ -1093,6 +1256,7 @@ export function layoutCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
     shape.girth = Math.max(0, shape.girth);
     shape.crest = Math.max(0, shape.crest);
     shape.length = 0;
+    shape.curl = 0;
   }
   if (bodyLayer && isFlatBody(bodyLayer.base)) {
     // A slab-like body on legs never gets thinner, and a flat bug never gets
@@ -1131,7 +1295,26 @@ export function layoutCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
   }
   const socketPts = [...sockets.values()];
   if (shape.length !== 0) {
-    bodyImg = reshapeCols(bodyImg, Math.round(bodyImg.w * 0.45), shape.length, socketPts);
+    const prefer = Math.round(bodyImg.w * 0.45);
+    if (morphLengthGene(recipe.morph) === 0) {
+      // The long posture alone (before ADR-0048) keeps its old column.
+      bodyImg = reshapeCols(bodyImg, prefer, shape.length, socketPts);
+    } else {
+      // ADR-0048: through the quietest column between the tail's and the
+      // head's sockets (so the head and tail ride with their own end of the
+      // trunk and no inner contour is repeated). No room: the gene is moot.
+      const head = sockets.get("head");
+      const tail = sockets.get("tail");
+      const lo = Math.max(Math.round(bodyImg.w * 0.25), tail ? tail[0] + 2 : 0);
+      const hi = Math.min(Math.round(bodyImg.w * 0.65), head ? head[0] - 4 : bodyImg.w - 1);
+      // A body that is mostly its wings or its tail (a bat, a moth, a ray)
+      // tears where the trunk under them is stretched: span and curl vary it.
+      const carried = keepsOwnPart(bodyLayer.base, "wings") || keepsOwnPart(bodyLayer.base, "tail");
+      if (hi >= lo && !carried) {
+        const at = quietLine(bodyImg, "x", lo, hi, Math.max(lo, Math.min(hi, prefer)));
+        bodyImg = reshapeCols(bodyImg, at, shape.length, socketPts);
+      }
+    }
   }
   if (shape.girth !== 0) {
     bodyImg = reshapeRows(bodyImg, Math.round(bodyImg.h * 0.45), shape.girth, socketPts);
@@ -1227,7 +1410,10 @@ export function layoutCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
   const wingsLayer = src.get("wings");
   if (wingsLayer) {
     const part = getBase(wingsLayer.base).parts.wings;
-    placeChild("wings", extract(atlas, wingsLayer), [...(part?.anchor ?? [0, 0])] as Pt);
+    const anchor: Pt = [...(part?.anchor ?? [0, 0])] as Pt;
+    let img = extract(atlas, wingsLayer);
+    if (shape.span !== 0) img = spanWings(img, anchor, shape.span);
+    placeChild("wings", img, anchor);
   }
   const tailLayer = src.get("tail");
   if (tailLayer) {
@@ -1242,6 +1428,7 @@ export function layoutCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
       const keep = Math.max(k, -Math.floor(img.w / 3));
       img = reshapeCols(img, col, keep, [anchor]);
     }
+    if (shape.curl !== 0) img = curlTail(img, anchor, shape.curl);
     placeChild("tail", img, anchor);
   }
   // Limbs: longer or shorter by rows in the middle of the leg.

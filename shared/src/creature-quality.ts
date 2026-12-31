@@ -14,6 +14,7 @@ import {
   renderCreature,
   SHELL_BODIES,
   SHELL_HEAD_MAX_ON_TOP,
+  MARK_SLOT_INDEX,
 } from "./creature-compose";
 import { familyCheck, limbStanceMatch } from "./creature-families";
 import { FEATURE_SLOTS, type FeatureSlot } from "./creature-features";
@@ -30,7 +31,7 @@ import {
   keepsOwnPart,
   paletteHarmony,
   repairGenome,
-  type ShapeGene,
+  type AnyShapeGene,
   setFeature,
   slotRequired,
 } from "./creature-genome";
@@ -62,6 +63,7 @@ export type FaultKind =
   | "head-size" // a foreign head out of scale with the body it sits on
   | "tail-size" // a foreign tail out of scale with the body
   | "missing" // a stored genome without a part its body needs (a ray's tail)
+  | "mark" // a variant mark (crown, shard, sprout) not attached to the creature (ADR-0048)
   | "small"; // drawn much smaller than its body's founder (a ray without its tail)
 
 /** A feature anchor's fault slot (ADR-0045), e.g. `feature:top`. */
@@ -251,7 +253,7 @@ export function creatureFaults(
   const shape = effectiveShape(genomeMorph(genome));
   for (const slot of ["head", "tail"] as const) {
     const part = render.layout.parts.find((p) => p.slot === slot);
-    const moved = slot === "head" ? shape.neck !== 0 : shape.tail !== 0;
+    const moved = slot === "head" ? shape.neck !== 0 : shape.tail !== 0 || shape.curl !== 0;
     if (!bodyPart || !part || (part.base === bodyPart.base && !moved)) continue;
     if (seamRun(render, PART_SLOTS.indexOf(slot)) >= SEAM_MIN_ROWS) {
       faults.push({ kind: "seam", slot });
@@ -295,6 +297,8 @@ export function creatureFaults(
           : null;
     faults.push({ kind: "small", slot });
   }
+  // Variant marks that add pixels (a crown, shards, sprouts) stay attached (ADR-0048).
+  if (loneMarks(render) > 0) faults.push({ kind: "mark", slot: null });
   const split = splitSlot(render);
   if (split !== null) faults.push({ kind: "split", slot: slotName(split) });
   if (render.overlap > QUALITY_THRESHOLDS.overlap) {
@@ -413,6 +417,51 @@ export const SPLIT_MAX_PIXELS = 3;
  * Cut base parts are not judged: their own drawn contours and thin curls
  * already read correctly on the founders.
  */
+/** A variant mark group must touch the creature along at least this many pixel edges. */
+export const MARK_MIN_CONTACT = 2;
+
+/**
+ * Groups of variant-mark pixels (a Titanborn crown, Frost shards, Verdant
+ * sprouts: slot MARK_SLOT_INDEX on the 48 px sprite) that touch the rest of
+ * the creature along fewer than MARK_MIN_CONTACT pixel edges: a crown or a
+ * shard floating above the creature (ADR-0048). Returns their count.
+ */
+export function loneMarks(render: CreatureRender): number {
+  const N = 48;
+  const { codes, slots } = render;
+  const isMark = (i: number) => slots[i] === MARK_SLOT_INDEX && (codes[i] as number) >= 0;
+  const seen = new Uint8Array(N * N);
+  let lone = 0;
+  for (let s = 0; s < N * N; s++) {
+    if (seen[s] || !isMark(s)) continue;
+    const stack = [s];
+    seen[s] = 1;
+    let contact = 0;
+    while (stack.length > 0) {
+      const i = stack.pop() as number;
+      const x = i % N;
+      const y = Math.floor(i / N);
+      for (const [nx, ny] of [
+        [x - 1, y],
+        [x + 1, y],
+        [x, y - 1],
+        [x, y + 1],
+      ] as const) {
+        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+        const j = ny * N + nx;
+        if (isMark(j)) {
+          if (!seen[j]) {
+            seen[j] = 1;
+            stack.push(j);
+          }
+        } else if ((codes[j] as number) >= 0) contact++;
+      }
+    }
+    if (contact < MARK_MIN_CONTACT) lone++;
+  }
+  return lone;
+}
+
 export function splitSlot(render: CreatureRender): number | null {
   const N = 48;
   const { codes, slots } = render;
@@ -648,13 +697,13 @@ function structuredCloneGenome(g: CreatureGenome): CreatureGenome {
 }
 
 /** The shape genes that reshape each slot (tried before swapping the part itself). */
-const SHAPE_FOR_SLOT: Readonly<Partial<Record<string, readonly ShapeGene[]>>> = {
-  frontLimbs: ["legs", "girth"],
-  backLimbs: ["legs", "girth"],
-  tail: ["tail", "legs"],
-  head: ["neck", "girth"],
+const SHAPE_FOR_SLOT: Readonly<Partial<Record<string, readonly AnyShapeGene[]>>> = {
+  frontLimbs: ["legs", "length", "girth"],
+  backLimbs: ["legs", "length", "girth"],
+  tail: ["curl", "tail", "legs", "length"],
+  head: ["neck", "girth", "length"],
   crest: ["crest", "neck"],
-  wings: ["girth"],
+  wings: ["span", "girth", "length"],
 };
 
 /** Softens the morph where it touches the faulty slot: posture first, then its genes. */
@@ -667,9 +716,9 @@ function softenMorph(genome: CreatureGenome, fault: Fault): string | null {
   }
   const genes =
     (fault.slot && SHAPE_FOR_SLOT[fault.slot]) ||
-    (["legs", "neck", "tail", "girth", "crest"] as const);
+    (["legs", "neck", "tail", "girth", "crest", "length", "span", "curl"] as const);
   for (const gene of genes) {
-    if (m.shape[gene] !== 0) {
+    if ((m.shape[gene] ?? 0) !== 0) {
       genome.morph = { ...m, shape: { ...m.shape, [gene]: 0 } };
       return `${gene} -> 0`;
     }
@@ -709,7 +758,7 @@ function repairFault(
       genome.morph = {
         ...genome.morph,
         posture: "standard",
-        shape: { neck: 0, tail: 0, legs: 0, girth: 0, crest: 0 },
+        shape: { neck: 0, tail: 0, legs: 0, girth: 0, crest: 0, length: 0, span: 0, curl: 0 },
       };
       return "reset shape";
     }

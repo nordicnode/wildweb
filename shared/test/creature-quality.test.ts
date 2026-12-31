@@ -310,7 +310,10 @@ describe("variants pass the same gate", () => {
   it("only recolours: overlays never add or remove silhouette pixels (size variants aside)", () => {
     for (const v of CREATURE_VARIANTS) {
       if (v.show.scale !== undefined || v.show.chimera) continue;
-      for (const m of models.slice(0, 20)) {
+      for (const model of models.slice(0, 20)) {
+        // Compare against the model without its own variants: a wild model
+        // may carry Verdant or Frost, whose added pixels the next variant drops.
+        const { variants: _own, ...m } = model;
         const plain = resolveGenome(m, atlas);
         const g: CreatureGenome =
           v.id === "shiny"
@@ -338,7 +341,9 @@ describe("variants pass the same gate", () => {
     const area = (r: CreatureRender) => Array.from(r.codes).filter((c) => c >= 0).length;
     const height = (r: CreatureRender) => r.bounds[3] - r.bounds[1] + 1;
     const ratios = { giant: [] as number[], tiny: [] as number[] };
-    for (const m of models) {
+    for (const model of models) {
+      // A wild model may itself be a Giant or Titanborn: compare plain sizes.
+      const { variants: _own, ...m } = model;
       const plain = resolveGenome(m, atlas);
       const giant = render({ ...plain.genome, variants: ["giant"] });
       const tiny = render({ ...plain.genome, variants: ["tiny"] });

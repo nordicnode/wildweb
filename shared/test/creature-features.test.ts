@@ -309,7 +309,11 @@ describe("review fixes (ADR-0045)", () => {
       const isLeg = (x: CreatureRender) => (j: number) => legs.has(x.slots[j] as number);
       expect(share(r, isHead(r)), m.body).toBeGreaterThanOrEqual(share(plain, isHead(plain)) * 0.7);
       if (count(plain, isLeg(plain)) > 0) {
-        expect(share(r, isLeg(r)), m.body).toBeGreaterThanOrEqual(share(plain, isLeg(plain)) * 0.7);
+        // 0.65 (0.7 before ADR-0048): a crouched creature given a tall Chimera
+        // crest is scaled down to fit, and its short legs lose a row or two.
+        expect(share(r, isLeg(r)), m.body).toBeGreaterThanOrEqual(
+          share(plain, isLeg(plain)) * 0.65,
+        );
       }
     }
   });

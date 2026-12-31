@@ -135,6 +135,12 @@ const FLIER_WINGS: ReadonlySet<string> = new Set(["echo-bat", "ember-drake"]);
 const NEVER_DONATED_TAILS: ReadonlySet<string> = new Set(["coral-seahorse"]);
 
 /**
+ * Heads only their own body wears (ADR-0048): the hedgehog's head is a round
+ * ball of spines that reads as a second animal on any other paw body.
+ */
+const NEVER_DONATED_HEADS: ReadonlySet<string> = new Set(["thistle-hedgehog"]);
+
+/**
  * Crests only their own head wears: the ram's curled horns are most of its
  * head, so on any other head they sit on top as a second head.
  */
@@ -175,6 +181,9 @@ export function familyCheck(
     // legless bases of its family; a legged one only from its own stance.
     return a === b;
   };
+  if (slot === "head" && NEVER_DONATED_HEADS.has(donorId)) {
+    return no(`${donorId}'s head reads as a second animal`);
+  }
   if (slot === "head" || slot === "frontLimbs" || slot === "backLimbs") {
     if (parent !== donor) return no(`${donor} ${slot} on a ${parent} body`);
     if (!stanceOk()) {

@@ -194,6 +194,20 @@ export const BIOME_SWATCHES: readonly Swatch[] = [
   { id: "jungle-magenta", biome: "jungle", key: "#c03a8a" },
   { id: "highlands-slate", biome: "highlands", key: "#5a6a8a" },
   { id: "highlands-rose", biome: "highlands", key: "#d08a8a" },
+  // Wider families (ADR-0048): two more per biome, picked to sit away from
+  // the swatches already there (bodies with few parts lean on coat variety).
+  { id: "swamp-bog-blue", biome: "swamp", key: "#3a5a8a" },
+  { id: "swamp-rust", biome: "swamp", key: "#a8502e" },
+  { id: "bazaar-turquoise", biome: "bazaar", key: "#3aa8a0" },
+  { id: "bazaar-plum", biome: "bazaar", key: "#7a3a7a" },
+  { id: "caverns-ember", biome: "caverns", key: "#d0702a" },
+  { id: "caverns-moss", biome: "caverns", key: "#5a9a6a" },
+  { id: "reef-sun", biome: "reef", key: "#f0d040" },
+  { id: "reef-ink", biome: "reef", key: "#2a2a5a" },
+  { id: "jungle-blue", biome: "jungle", key: "#3a7ad0" },
+  { id: "jungle-cream", biome: "jungle", key: "#e8dcb0" },
+  { id: "highlands-pine", biome: "highlands", key: "#3a6a4a" },
+  { id: "highlands-copper", biome: "highlands", key: "#c07a3a" },
 ];
 
 /** Bright accent swatches (eyes, markings, frills), usable in the accent channel of any creature. */
