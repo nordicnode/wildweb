@@ -178,6 +178,14 @@ export interface DenSnapshotEntry {
   tier: DenTier;
 }
 
+export interface DenSnapshotResult {
+  dens: DenSnapshotEntry[];
+  /** All live owned dens, including those left out by the explicit cap (ADR-0121). */
+  total: number;
+  limit: number;
+  capped: boolean;
+}
+
 export type ScoutDenResult =
   | {
       outcome: "scouted";
@@ -266,7 +274,7 @@ export interface GameRepository
   /** One creature of the player's, or null when missing or not theirs. */
   getCreature(userId: string, creatureId: string): Promise<CreatureRecord | null>;
   breedCreatures(input: BreedCreaturesInput): Promise<BreedCreaturesResult>;
-  listDenSnapshot(now: number): Promise<DenSnapshotEntry[]>;
+  listDenSnapshot(now: number): Promise<DenSnapshotResult>;
   decayDens(now: number): Promise<DecayResult>;
   /**
    * Hourly, before decayDens: moves the guard posts of every den that sits in a

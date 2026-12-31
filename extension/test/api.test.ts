@@ -105,7 +105,12 @@ describe("Worker API client", () => {
 
   it("fetches the public den snapshot with strength tiers (ADR-0104)", async () => {
     const fetchMock = vi.fn(async () =>
-      jsonResponse({ dens: [{ domain: "github.com", ownerTribe: "mossborn", tier: 2 }] }),
+      jsonResponse({
+        dens: [{ domain: "github.com", ownerTribe: "mossborn", tier: 2 }],
+        total: 1,
+        limit: 1000,
+        capped: false,
+      }),
     );
     const { client } = setup({
       token: "access-1",
@@ -113,6 +118,9 @@ describe("Worker API client", () => {
     });
     await expect(client.getDenSnapshot()).resolves.toEqual({
       dens: [{ domain: "github.com", ownerTribe: "mossborn", tier: 2 }],
+      total: 1,
+      limit: 1000,
+      capped: false,
     });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://api.wildweb.example/dens/snapshot");

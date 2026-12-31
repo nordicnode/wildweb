@@ -19,6 +19,7 @@ import {
   clanGoalThreshold,
   clanSizeBracket,
   clanWeeklyGoal,
+  DEN_SNAPSHOT_LIMIT,
   decodeBlightGrid,
   denStrengthAt,
   denTierAt,
@@ -125,7 +126,7 @@ import type {
   DecayResult,
   DenGuardRecord,
   DenRecord,
-  DenSnapshotEntry,
+  DenSnapshotResult,
   DexRecord,
   EggRecord,
   GameRepository,
@@ -1759,15 +1760,34 @@ export class MemoryGameRepository implements GameRepository {
     });
   }
 
-  async listDenSnapshot(now: number): Promise<DenSnapshotEntry[]> {
-    return [...this.dens.values()]
-      .filter((den) => den.ownerTribe !== null && this.effectiveStrength(den.domain, now) > 0)
-      .sort((a, b) => a.domain.localeCompare(b.domain))
-      .map((den) => ({
-        domain: den.domain,
-        ownerTribe: den.ownerTribe as NonNullable<DenRecord["ownerTribe"]>,
-        tier: denTierAt(this.effectiveStrength(den.domain, now)),
-      }));
+  async listDenSnapshot(now: number): Promise<DenSnapshotResult> {
+    const active = [...this.dens.values()]
+      .map((den) => ({ den, strength: this.effectiveStrength(den.domain, now) }))
+      .filter(
+        ({ den }) =>
+          den.ownerTribe !== null &&
+          this.denGuards.some(
+            (guard) =>
+              guard.denDomain === den.domain && !isGuardExpired(Date.parse(guard.postedAt), now),
+          ),
+      )
+      .sort((a, b) => {
+        if (b.strength !== a.strength) {
+          return b.strength - a.strength;
+        }
+        return a.den.domain < b.den.domain ? -1 : a.den.domain > b.den.domain ? 1 : 0;
+      });
+    const dens = active.slice(0, DEN_SNAPSHOT_LIMIT).map(({ den, strength }) => ({
+      domain: den.domain,
+      ownerTribe: den.ownerTribe as NonNullable<DenRecord["ownerTribe"]>,
+      tier: denTierAt(strength),
+    }));
+    return {
+      dens,
+      total: active.length,
+      limit: DEN_SNAPSHOT_LIMIT,
+      capped: active.length > dens.length,
+    };
   }
 
   // Mirrors 0007 challenge_check / challenge_prepare / challenge_apply.

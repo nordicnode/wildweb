@@ -800,9 +800,9 @@ export function createApp(deps: AppDeps = {}) {
     if (!repository) {
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
-    const dens = await repository.listDenSnapshot(now());
+    const snapshot = await repository.listDenSnapshot(now());
     c.header("Cache-Control", "public, max-age=600");
-    return c.json({ dens });
+    return c.json(snapshot);
   });
 
   // One pulse cache per app instance (per isolate), shared by /world and catches.

@@ -407,6 +407,9 @@ describe("GET /dens/snapshot", () => {
         { domain: "github.com", ownerTribe: "tidewalkers", tier: 1 },
         { domain: "youtube.com", ownerTribe: "mossborn", tier: 1 },
       ],
+      total: 2,
+      limit: 1000,
+      capped: false,
     });
   });
 
@@ -432,6 +435,9 @@ describe("GET /dens/snapshot", () => {
         { domain: "github.com", ownerTribe: "tidewalkers", tier: 3 },
         { domain: "youtube.com", ownerTribe: "mossborn", tier: 1 },
       ],
+      total: 2,
+      limit: 1000,
+      capped: false,
     });
 
     // 36 h later every guard has faded by half: 2 + 3 + 3 = 8 (tier 1), 2 (tier 0).
@@ -442,6 +448,9 @@ describe("GET /dens/snapshot", () => {
         { domain: "github.com", ownerTribe: "tidewalkers", tier: 1 },
         { domain: "youtube.com", ownerTribe: "mossborn", tier: 0 },
       ],
+      total: 2,
+      limit: 1000,
+      capped: false,
     });
   });
 
@@ -478,8 +487,16 @@ describe("GET /dens/snapshot", () => {
     }
     const res = await ctx.request("/dens/snapshot", {}, null);
     const text = await res.text();
-    const body = JSON.parse(text) as { dens: Array<Record<string, unknown>> };
+    const body = JSON.parse(text) as {
+      dens: Array<Record<string, unknown>>;
+      total: number;
+      limit: number;
+      capped: boolean;
+    };
     expect(body.dens).toHaveLength(domains.length);
+    expect(body.total).toBe(domains.length);
+    expect(body.limit).toBe(1000);
+    expect(body.capped).toBe(false);
     for (const entry of body.dens) {
       expect(Object.keys(entry).sort()).toEqual(["domain", "ownerTribe", "tier"]);
       expect(Number.isInteger(entry.tier)).toBe(true);
@@ -488,6 +505,54 @@ describe("GET /dens/snapshot", () => {
     }
     // 10 dens: a short domain string plus ownerTribe and a single tier digit each.
     expect(text.length).toBeLessThan(domains.length * 80);
+  });
+
+  it("caps the snapshot at the top 1,000 by strength and reports total/capped (ADR-0121)", async () => {
+    const ctx = setup();
+    const domains = [
+      "zzz-strong.example",
+      ...Array.from(
+        { length: 1004 },
+        (_, index) => `weak-${String(index).padStart(4, "0")}.example`,
+      ),
+    ];
+    const postedAt = new Date(DAY).toISOString();
+    domains.forEach((domain, index) => {
+      ctx.repository.dens.set(domain, {
+        domain,
+        biome: "jungle",
+        ownerTribe: "mossborn",
+        strength: index === 0 ? 15 : 4,
+        updatedAt: postedAt,
+      });
+      ctx.repository.denGuards.push({
+        denDomain: domain,
+        creatureId: crypto.randomUUID(),
+        playerId: "user-1",
+        speciesId: "bognewt",
+        guardStat: index === 0 ? 15 : 4,
+        postedAt,
+      });
+    });
+    const res = await ctx.request("/dens/snapshot", {}, null);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      dens: Array<{ domain: string; ownerTribe: string; tier: number }>;
+      total: number;
+      limit: number;
+      capped: boolean;
+    };
+    expect(body.total).toBe(1005);
+    expect(body.limit).toBe(1000);
+    expect(body.capped).toBe(true);
+    expect(body.dens).toHaveLength(1000);
+    expect(body.dens[0]).toEqual({
+      domain: "zzz-strong.example",
+      ownerTribe: "mossborn",
+      tier: 3,
+    });
+    expect(body.dens.at(-1)?.domain).toBe("weak-0998.example");
+    expect(body.dens.some((den) => den.domain === "weak-1003.example")).toBe(false);
   });
 });
 
@@ -516,7 +581,7 @@ describe("den decay", () => {
     expect(ctx.repository.denGuards).toHaveLength(0);
 
     const snapshot = await ctx.repository.listDenSnapshot(DAY + DEN_DECAY_MS);
-    expect(snapshot).toEqual([]);
+    expect(snapshot).toEqual({ dens: [], total: 0, limit: 1000, capped: false });
   });
 });
 
@@ -617,6 +682,9 @@ describe("verified wild dens (ADR-0027, ADR-0043)", () => {
     const res = await ctx.request("/dens/snapshot", {}, null);
     expect(await res.json()).toEqual({
       dens: [{ domain: owned, ownerTribe: "mossborn", tier: 1 }],
+      total: 1,
+      limit: 1000,
+      capped: false,
     });
 
     const decay = await ctx.repository.decayDens(DAY + HOUR);

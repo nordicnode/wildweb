@@ -317,6 +317,10 @@ export interface ChallengeResult {
 export interface DenSnapshotResponse {
   /** `tier` (0-3) is absent from older servers (ADR-0104). */
   dens: Array<{ domain: string; ownerTribe: TribeId; tier?: DenTier }>;
+  /** Explicit cap metadata (ADR-0121); absent from older servers. */
+  total?: number;
+  limit?: number;
+  capped?: boolean;
 }
 
 /** The latest stored battle on a den: public game data only, no player ids or names (ADR-0105). */

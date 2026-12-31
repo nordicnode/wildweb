@@ -3,6 +3,7 @@ import {
   BLIGHT_GUARD_DECAY_MULT,
   blightGuardShiftMs,
   DEN_DECAY_MS,
+  DEN_SNAPSHOT_LIMIT,
   DEN_TIER_THRESHOLDS,
   denStrengthAt,
   denTierAt,
@@ -47,6 +48,7 @@ describe("denStrengthAt", () => {
 describe("denTierAt (ADR-0104)", () => {
   it("maps effective strength to tiers 0-3 at the shared thresholds", () => {
     expect(DEN_TIER_THRESHOLDS).toEqual([4, 9, 15]);
+    expect(DEN_SNAPSHOT_LIMIT).toBe(1000);
     expect(denTierAt(0)).toBe(0);
     expect(denTierAt(3.99)).toBe(0);
     expect(denTierAt(4)).toBe(1);

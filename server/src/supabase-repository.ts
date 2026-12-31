@@ -8,6 +8,7 @@ import {
   type ClanGoalKind,
   type CreatureSpeciesId,
   type CreatureStatus,
+  DEN_SNAPSHOT_LIMIT,
   effectiveLoadout,
   HOUR_MS,
   isCreatureGenome,
@@ -90,7 +91,7 @@ import type {
   DecayResult,
   DenGuardRecord,
   DenRecord,
-  DenSnapshotEntry,
+  DenSnapshotResult,
   DexRecord,
   EggRecord,
   GameRepository,
@@ -1000,18 +1001,33 @@ export function createSupabaseRepository(
       }
     },
 
-    async listDenSnapshot(now): Promise<DenSnapshotEntry[]> {
-      const rows = await rpc<
-        Array<{ domain: string; owner_tribe: TribeId; tier?: number | string }>
-      >("den_snapshot", { p_now: iso(now) });
-      return rows.map((row) => {
-        const tier = Number(row.tier);
-        return {
-          domain: row.domain,
-          ownerTribe: row.owner_tribe,
-          tier: isDenTier(tier) ? tier : 0,
-        };
-      });
+    async listDenSnapshot(now): Promise<DenSnapshotResult> {
+      const result = await rpc<{
+        total?: number | string;
+        limit?: number | string;
+        capped?: boolean;
+        dens?: Array<{ domain: string; owner_tribe: TribeId; tier?: number | string }>;
+      }>("den_snapshot_capped", { p_now: iso(now), p_limit: DEN_SNAPSHOT_LIMIT });
+      const rows = Array.isArray(result?.dens) ? result.dens : [];
+      const rawLimit = Number(result?.limit);
+      const limit = Number.isFinite(rawLimit)
+        ? Math.max(1, Math.min(DEN_SNAPSHOT_LIMIT, Math.floor(rawLimit)))
+        : DEN_SNAPSHOT_LIMIT;
+      const dens = rows
+        .map((row) => {
+          const tier = Number(row.tier);
+          return {
+            domain: row.domain,
+            ownerTribe: row.owner_tribe,
+            tier: isDenTier(tier) ? tier : 0,
+          };
+        })
+        .slice(0, limit);
+      const rawTotal = Number(result?.total);
+      const total = Number.isFinite(rawTotal)
+        ? Math.max(dens.length, Math.floor(rawTotal))
+        : dens.length;
+      return { dens, total, limit, capped: result?.capped === true || total > dens.length };
     },
 
     async prepareChallenge(input): Promise<PrepareChallengeResult> {
