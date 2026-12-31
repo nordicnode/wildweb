@@ -752,6 +752,45 @@ describe("lair kit", () => {
       }
   });
 
+  it("draws a lair for every biome, the same pixels for the same den (ADR-0067)", () => {
+    for (const biome of WORLD_BIOMES) {
+      expect(LAIR_BASES[biome].length, biome).toBeGreaterThan(0);
+      for (let i = 0; i < 6; i++) {
+        const key = fakeWildKey(biome, 900 + i);
+        const a = composeLair(key, biome, (i % 3) as 0 | 1 | 2, null);
+        const b = composeLair(key, biome, (i % 3) as 0 | 1 | 2, null);
+        expect(a.w * a.h, `${biome} ${i}`).toBeGreaterThan(0);
+        expect(LAIR_BASES[biome]).toContain(a.parts[0]);
+        expect(Buffer.from(a.data).equals(Buffer.from(b.data)), `${biome} ${i}`).toBe(true);
+      }
+    }
+  });
+
+  it("gives the swamp nest a shaded tunnel mouth, dark but not a black hole (ADR-0067)", () => {
+    const tunnel = [0x4e3f2b, 0x3d3224, 0x31291f, 0x2a251d];
+    let nests = 0;
+    for (let i = 0; i < 80 && nests < 6; i++) {
+      const art = composeLair(fakeWildKey("swamp", i), "swamp", (i % 3) as 0 | 1 | 2, null);
+      if (art.parts[0] !== "reed-nest") continue;
+      nests++;
+      expect(art.parts).toContain("mud-mound");
+      expect(art.parts).toContain("reed-heap");
+      expect(art.parts).toContain("nest-tunnel");
+      const seen = new Set<number>();
+      for (let k = 0; k < art.data.length; k += 4) {
+        if (!art.data[k + 3]) continue;
+        const rgb = (art.data[k]! << 16) | (art.data[k + 1]! << 8) | art.data[k + 2]!;
+        if (tunnel.includes(rgb)) seen.add(rgb);
+        // Nothing in the mouth goes near black (the old hole was #120c12).
+        expect(rgb === 0x120c12 || rgb === 0x2a1c26, `swamp ${i}`).toBe(false);
+      }
+      // Depth reads as at least three receding tones, down to the deepest.
+      expect(seen.size, `swamp ${i}`).toBeGreaterThanOrEqual(3);
+      expect(seen.has(0x2a251d), `swamp ${i}`).toBe(true);
+    }
+    expect(nests).toBeGreaterThan(0);
+  });
+
   it("plants a banner only on held dens and grows with the tier", () => {
     const key = fakeWildKey("highlands", 3);
     const held = composeLair(key, "highlands", 1, "emberclaw");

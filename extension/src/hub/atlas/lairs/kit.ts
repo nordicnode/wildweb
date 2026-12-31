@@ -245,48 +245,141 @@ const swampMud: Base = (c) => {
   c.entrance = pick(c.rng, ["round", "arch"] as const);
 };
 
+/**
+ * Swamp nest (ADR-0067): a low mud mound heaped with reed bundles that lean in
+ * toward the crown, a few stalks with seed heads poking out of the top, and a
+ * tunnel mouth at the front shaded in receding rings of wet mud (dark, never a
+ * black hole; the deepest ring is an olive brown).
+ */
 const swampNest: Base = (c) => {
-  const rx = 19 * c.S;
-  const ry = 10 * c.S;
-  const mask = c.sk.mask(CX - rx, GROUND - ry * 1.4, CX + rx, GROUND - 1, (x, y) => {
-    const dx = (x + 0.5 - CX) / rx;
-    const yy = GROUND - ry * 1.35 + ry * 0.35 * dx * dx;
-    return y >= yy && Math.abs(dx) <= 1 - Math.max(0, (y - (GROUND - ry * 0.4)) / (ry * 3));
+  const S = c.S;
+  const rx = 18 * S;
+  const ry = 8 * S;
+  const mud = lumpyDome(c, rx, ry, 0.1, Math.floor(c.rng() * 1e9));
+  c.sk.fill("mud-mound", mud, c.m.main);
+  speckle(c, mud, c.m.main, 0.03, Math.floor(c.rng() * 1e9));
+  // Reed heap: a taller, narrower dome over the mud with a ragged crown of tips.
+  const hx = rx * 0.82;
+  const hy = 17 * S;
+  const k = c.rng() * 10;
+  const heapBottom = GROUND - ry * 0.45;
+  const heap = c.sk.mask(CX - hx - 2, GROUND - hy - 4, CX + hx + 2, heapBottom, (x, y) => {
+    const dx = (x + 0.5 - CX) / hx;
+    if (Math.abs(dx) > 1) return false;
+    const crown = GROUND - hy * Math.sqrt(1 - dx * dx) - Math.abs(Math.sin(x * 1.7 + k)) * 2.5;
+    return y >= crown && y <= heapBottom - Math.abs(dx) ** 3 * ry * 0.4;
   });
-  c.sk.fill("reed-nest", mask, c.m.alt);
-  // Woven bands.
-  for (let y = mask.y0; y <= mask.y1; y++)
-    for (let x = mask.x0; x <= mask.x1; x++) {
-      if (!mask.has(x, y)) continue;
-      const band = (y + Math.floor(Math.abs(x - CX) / 3)) % 4;
-      if (band === 0) c.sk.dot(x, y, c.m.alt[2]!);
-      if (band === 1 && (x + y) % 3 === 0) c.sk.dot(x, y, c.m.alt[0]!);
+  if (c.sk.fill("reed-heap", heap, c.m.alt, { attach: true })) {
+    // Reed strokes leaning in toward the crown: one dark stroke every 3 px.
+    for (let y = heap.y0; y <= heap.y1; y++)
+      for (let x = heap.x0; x <= heap.x1; x++) {
+        if (!heap.has(x, y)) continue;
+        const lean = Math.round(((x - CX) / hx) * (heap.y1 - y) * 0.35);
+        const col = x - lean + 60;
+        if (col % 3 === 0) c.sk.dot(x, y, c.m.alt[2]!);
+        else if (col % 3 === 1 && x < CX && y % 2 === 0) c.sk.dot(x, y, c.m.alt[0]!);
+      }
+    // Mud daubed into the reeds along the seam, and two lashing bands.
+    const seamR = mulberry(Math.floor(c.rng() * 1e9));
+    for (let x = heap.x0; x <= heap.x1; x++) {
+      let y = heap.y1;
+      while (y > heap.y0 && !heap.has(x, y)) y--;
+      const n = 1 + Math.floor(seamR() * 3);
+      for (let d = 0; d < n; d++) if (heap.has(x, y - d)) c.sk.dot(x, y - d, c.m.main[d ? 1 : 2]!);
     }
-  // The nest's bowl, seen from the front: a shaded hollow inside the woven rim.
-  const bowlCy = mask.y0 + 1.6 * c.S + 1;
-  const bowl = c.sk.mask(
-    CX - rx * 0.75,
-    mask.y0,
-    CX + rx * 0.75,
-    bowlCy + 2 * c.S,
-    (x, y) =>
-      mask.has(x, y) && mask.has(x, y - 2) && ellipseFn(CX, bowlCy, rx * 0.68, 1.6 * c.S)(x, y),
-  );
-  const inside = ramp4(c.m.main[2]);
-  for (let y = bowl.y0; y <= bowl.y1; y++)
-    for (let x = bowl.x0; x <= bowl.x1; x++) {
-      if (!bowl.has(x, y)) continue;
-      const top = !bowl.has(x, y - 1);
-      const shade = top ? 3 : y > bowlCy ? 1 : 2;
-      c.sk.dot(x, y, inside[shade]!);
+    for (const t of [0.42, 0.66]) {
+      const by = Math.round(GROUND - hy * t);
+      for (let x = heap.x0; x <= heap.x1; x++) {
+        const yy = by + Math.round(((x - CX) / hx) ** 2 * 2);
+        if (heap.has(x, yy) && heap.has(x, yy - 1)) {
+          c.sk.dot(x, yy, c.m.plant[2]!);
+          if (x < CX) c.sk.dot(x, yy - 1, c.m.plant[1]!);
+        }
+      }
     }
-  setExtents(c, mask);
-  c.ex = CX + (c.rng() - 0.5) * rx * 0.6;
+    // Stalks poking out of the crown, each with a cattail seed head.
+    const nStalk = 2 + Math.floor(c.rng() * 3);
+    for (let i = 0; i < nStalk; i++) {
+      const sx = Math.round(CX + (c.rng() - 0.5) * hx * 1.1);
+      const sy = c.sk.topAt(sx);
+      if (sy < 0) continue;
+      const len = Math.round((4 + c.rng() * 4) * S);
+      const stalk = c.sk.mask(sx, sy - len, sx, sy + 1, () => true);
+      if (!c.sk.fill(`nest-stalk-${i}`, stalk, c.m.alt, { attach: true, flat: 0 })) continue;
+      const head = c.sk.mask(sx, sy - len - 1, sx + 1, sy - len + Math.round(2 * S), () => true);
+      c.sk.fill(`nest-seed-${i}`, head, ramp4(hex("#6a4428")), { attach: true });
+    }
+  }
+  setExtents(c, mud);
+  c.btop = Math.min(c.btop, heap.y0);
+  // Tunnel mouth, drawn here (entrance "own") so it can show depth.
+  const ex = Math.round(CX + (c.rng() - 0.5) * rx * 0.5);
+  nestTunnel(c, ex, 4.6 * S, 6.4 * S);
+  c.ex = ex;
   c.ey = GROUND - 1;
-  c.ew = 5 * c.S;
-  c.eh = 5.5 * c.S;
-  c.entrance = "round";
+  c.ew = 4.6 * S;
+  c.eh = 6.4 * S;
+  c.entrance = "own";
 };
+
+/** Receding mud tones for the nest tunnel: dark, but the deepest is an olive brown. */
+const TUNNEL: Ramp = [hex("#4e3f2b"), hex("#3d3224"), hex("#31291f"), hex("#2a251d")];
+
+/**
+ * A tunnel mouth with depth: a lit mud lip, then rings that shrink and rise
+ * toward the back (the tunnel climbs into the mound), the deepest tone at the
+ * back top, a trodden floor that catches light and a reed fringe on the lintel.
+ */
+function nestTunnel(c: Ctx, ex: number, ew: number, eh: number): void {
+  const bottom = GROUND - 1;
+  const cy = bottom - eh * 0.45;
+  const mouth = c.sk.mask(ex - ew - 2, bottom - eh - 2, ex + ew + 2, bottom, (x, y) =>
+    ellipseFn(ex, cy, ew + 1.5, eh * 0.62 + 1.5)(x, y),
+  );
+  if (!c.sk.attaches(mouth, false)) {
+    c.sk.dropped.push("nest-tunnel");
+    return;
+  }
+  c.sk.fill("nest-tunnel", mouth, TUNNEL, { flat: 1 });
+  // Ring t in [0,1): 0 the lip, 1 the back. Each ring is a smaller ellipse shifted up and right.
+  const ring = (x: number, y: number): number => {
+    let t = 0;
+    for (let i = 1; i <= 4; i++) {
+      const f = 1 - i * 0.2;
+      const rcx = ex + i * 0.35;
+      const rcy = cy - i * eh * 0.06;
+      if (ellipseFn(rcx, rcy, (ew + 1.5) * f, (eh * 0.62 + 1.5) * f)(x, y)) t = i;
+    }
+    return t;
+  };
+  const lip = c.m.main;
+  for (let y = mouth.y0; y <= mouth.y1; y++)
+    for (let x = mouth.x0; x <= mouth.x1; x++) {
+      if (!mouth.has(x, y)) continue;
+      const t = ring(x, y);
+      if (t === 0) {
+        // The lip: wet mud, lit on its top-left, shaded on its right.
+        const lit = x < ex && y < cy;
+        c.sk.dot(x, y, lit ? lip[1]! : x > ex + ew * 0.4 || y > cy ? lip[3]! : lip[2]!);
+        continue;
+      }
+      // Floor: the bottom rows of the opening catch the light and recede.
+      if (y >= bottom - Math.max(1, Math.round(eh * 0.14)) && t <= 3) {
+        c.sk.dot(x, y, t === 1 ? c.m.ground[1]! : t === 2 ? c.m.ground[2]! : TUNNEL[1]!);
+        continue;
+      }
+      c.sk.dot(x, y, TUNNEL[Math.min(3, t - 1)]!);
+    }
+  // Reed fringe hanging over the lintel.
+  for (let x = Math.round(ex - ew); x <= ex + ew; x += 2) {
+    let y = mouth.y0;
+    while (y <= mouth.y1 && !mouth.has(x, y)) y++;
+    if (y > mouth.y1) continue;
+    const len = 1 + ((x * 7) & 1) + (Math.abs(x - ex) < ew * 0.5 ? 1 : 0);
+    for (let d = 0; d < len; d++)
+      if (mouth.has(x, y + 1 + d)) c.sk.dot(x, y + 1 + d, c.m.alt[d ? 2 : 1]!);
+  }
+}
 
 const swampStump: Base = (c) => {
   const hw = 9 * c.S;
