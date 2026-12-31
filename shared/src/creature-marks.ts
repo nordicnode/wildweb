@@ -2,7 +2,7 @@
 // Charged bolts (ADR-0042) they are drawn after scaling so they keep a fixed
 // pixel weight, and each variant gets a mark beyond its colour that reads at
 // 48 px: Runed glowing rune glyphs; Blighted dark patches with purple veins;
-// Titanborn golden plating and a crown; Frost ice crystals and frosted tips;
+// Titanborn a gold rim along its upper contour and a crown; Frost ice crystals and frosted tips;
 // Ember glowing embers and smoke-dark tips; Abyssal a bioluminescent lateral
 // line and a glowing fin edge; Verdant leaf sprouts. Marks recolour the coat,
 // except crystals, sprouts and the crown, which add a few pixels above the
@@ -18,6 +18,8 @@ export type MarkCanvas = {
   fx: (shade: number) => number;
   /** Whether a code is a coat colour (primary, secondary, accent or the Chimera coat). */
   isCoat: (code: number) => boolean;
+  /** Shade 0-7 of a code (its place on its own four-tone ramp, dark to light). */
+  shade?: (code: number) => number;
   /** Slot indices. */
   body: number;
   tail: number;
@@ -299,31 +301,38 @@ const CROWNS: readonly (readonly string[])[] = [
 ];
 
 /**
- * Titanborn: golden armour plates across the upper back (dark seams, a
- * bright top edge on each plate) and a crown seated on the head (ADR-0048).
+ * Titanborn (ADR-0050): a gold rim that follows the creature's own shading,
+ * and a crown seated on the head (ADR-0048). No plates: along the upper
+ * contour of the body, head, tail and crest, the first two coat rows under
+ * the outline are recoloured to the gold ramp, keeping the coat's light and
+ * dark (a lit coat pixel becomes bright gold, a shaded one deeper gold), so
+ * the gold reads as polish on the animal, not armour stamped over it. Legs,
+ * wings, bellies and faces below the top rows keep their coat. Pixels keep
+ * their slot (nothing is added), so nothing can float.
  */
 export function titanPlating(cv: MarkCanvas): number {
   const N = cv.size;
-  const back = new Set([cv.body]);
-  const b = boxOf(cv, back);
+  const rim = new Set([cv.body, cv.head, cv.tail, cv.crest]);
+  const shade = cv.shade ?? (() => 4);
   let n = 0;
-  if (b) {
-    const depth = Math.max(3, Math.round((b.y1 - b.y0) * 0.3));
-    const w = b.x1 - b.x0;
-    for (let x = b.x0 + Math.round(w * 0.15); x <= b.x1 - Math.round(w * 0.12); x++) {
-      // Plates follow the back's own contour, starting on the first coat
-      // pixel under its outline, so they hug the body (never stack above it).
-      const top = topAny(cv, x, back);
-      if (top < 0) continue;
-      for (let d = 0; d < depth + 1; d++) {
-        const y = top + d;
-        if (!coatAt(cv, x, y, back)) continue;
-        const dd = d - 1;
-        const px = (x - b.x0 + (Math.floor(Math.max(0, dd) / 3) % 2) * 2) % 5;
-        const seam = dd % 3 === 2 || px === 0;
-        cv.codes[y * N + x] = seam ? cv.outline : dd % 3 === 0 ? cv.fx(6) : cv.fx(3);
-        n++;
+  for (let x = 0; x < N; x++) {
+    // The column's topmost pixel must be this creature's outline over a rim
+    // part (not an ear, horn, wing or leg); then gold the coat right under it.
+    const top = topAnySlot(cv, x);
+    if (top < 0 || !rim.has(cv.slots[top * N + x] as number)) continue;
+    let d = 0;
+    for (let y = top; y < N && d < 2; y++) {
+      const i = y * N + x;
+      if (cv.codes[i] === cv.outline) {
+        if (d > 0) break;
+        continue;
       }
+      if (!coatAt(cv, x, y, rim)) break;
+      const s = shade(cv.codes[i] as number);
+      // Four tones: 7/6 on the lit top row, 5/4 under it.
+      cv.codes[i] = cv.fx(d === 0 ? (s >= 4 ? 7 : 6) : s >= 4 ? 5 : 4);
+      n++;
+      d++;
     }
   }
   n += seatCrown(cv);

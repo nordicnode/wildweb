@@ -51,6 +51,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0046 — Code-drawn features switched off: no wild, starter or bred creature grows or shows an ADR-0045 feature until each kind is redrawn to base-part quality
 - ADR-0047 — Creature coherence: one animal per creature (families and stances), seam and split gate faults, head/tail/crest size limits, shape-carrying parts kept
 - ADR-0048 — Creature variety within families: length/span/curl shape genes, kin fit room, 12 more swatches, calmer coats, a seated Titanborn crown and a `mark` gate fault
+- ADR-0050 — Titanborn look: a gold rim that follows the creature's shading instead of brick plating; shiny glints set into the coat instead of a detached sparkle frame
 
 New ADRs take the next free number and are added by the PRs that own them.
 
@@ -771,3 +772,20 @@ Consequences:
 - Test thresholds changed, deliberately: near-duplicates at most 1% of 2,000 (was < 2.5%); part combinations > 12,000 (was > 5,000); a crouched creature's leg share under a tall Chimera crest >= 0.6x the plain one's (0.7x); variant tests compare against models without their own wild variants. New `creature-variety.test.ts`: optional genes, range checks, every gene step passes the gate on the few-part bodies, kin fit only for the same family and stance, the hedgehog head, under 2% near-duplicates per few-part body, a seated crown on every founder with room, no floating marks on 400 wild creatures, and the gate catches one.
 - Rule change: what every player sees changes; the wild-genome stream changes for the same seed (new genes and swatches drawn), the wild genome pin is updated. No migration: stored genomes stay valid and are repaired at draw time.
 - Known weaknesses: Titanborn plating is heavy on serpents and small bodies; the ray's whip at curl +1 is thin; repairs rose about one point.
+
+## ADR-0050 — Titanborn look: a gold rim that follows the creature's shading instead of brick plating; shiny glints set into the coat instead of a detached sparkle frame
+
+**Status (2026-12-30, branch `fix/titanborn-look`):** done: plating removed, gold rim, shiny glints attached, tests, previews inspected (all 100 Titanborn cells). Remaining: Mikey's look at the sheets; optional back-ridge gem studs (not built, see below).
+
+**Context.** ADR-0048's Titanborn plating stamped rows of flat gold bricks (dark seams, bright tops) over the top 30% of the body box. On bases whose body slot spans the legs or the face, bricks landed on legs, bellies and faces; every creature read as a noisy gold-brick mess, worst on serpents and small bodies. Separately, the Shiny sparkle frame drew five four-point stars in the empty corners of the 48 px frame: overlay pixels detached from the creature (visible in sheets as stray white dots between cells).
+
+**Decision.**
+- `titanPlating` (`creature-marks.ts`) no longer draws plates. For each column whose topmost pixel belongs to the body, head, tail or crest, the first two coat rows under the top outline are recoloured to the gold (fx) ramp, keeping the coat's own light and dark: the lit top row becomes fx 7 (coat shade >= 4) or 6, the row under it fx 5 or 4. Four tones, hard breaks, top-left light, as the base sprites. Ears, horns, wings and legs that reach the top are skipped, so nothing gold lands on limbs, bellies or faces. No pixels are added (slots unchanged), so nothing can float. The gold outline (fx 1) and the seated crown (ADR-0048) are kept. `MarkCanvas` gains an optional `shade` accessor.
+- Shiny (`drawSparkleFrame` in `creature-compose.ts`) draws up to three glints (a white centre and pale-gold arms) at about 30/55/80% of the creature's width, on the first coat row under the upper outline, and only on coat pixels. The function name and the `frame` count are kept (the count is now glint pixels).
+- Back-ridge gem studs were not added: the rim alone reads as regal and stays clean on every body; studs can come later as a separate kind if Mikey wants more.
+
+**Tests.** `creature-variety.test.ts`: on every founder, each gold (fx) non-crown pixel has only outline, the crown and at most one other gold row above it in its column, and every founder shows gold (>= 3 px; bats and moths, whose wings own the top, show least); on 200 shiny wild creatures (aquatic ones with a pool skipped) no drawn pixel sits off the creature's codes, and glints are drawn. `creature-quality.test.ts` shiny test renamed. QA 10,000/2,000: 0 faults after the gate, 8.20% repaired, 0 off the ground line, near-duplicates 0.60%. All gate tests green.
+
+**Previews.** `procedural-titanborn.png` and `procedural-variants.png` (`preview-creatures.ts`).
+
+**Known weaknesses.** On pale coats (white hares, frost deer) the two-row rim is bright and bold; on bats and moths only the head and a sliver of body take gold, so they rely on the crown and gold outline. The whole outline is dark gold (unchanged from ADR-0045/0048), not just the upper contour.

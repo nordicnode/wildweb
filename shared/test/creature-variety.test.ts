@@ -208,3 +208,45 @@ describe("variant marks stay attached (ADR-0048)", () => {
     ).toContain("mark");
   });
 });
+
+describe("Titanborn gold and shiny glints (ADR-0050)", () => {
+  const FX = 4;
+  const isFx = (c: number) => c >= FX * 8 && c < FX * 8 + 8;
+
+  it("golds only the upper contour of every founder: no plates on legs, bellies or faces", () => {
+    for (const base of CREATURE_PARTS.bases) {
+      const r = render({ ...founderGenome(base.id), variants: ["titanborn"] });
+      let gold = 0;
+      for (let i = 0; i < 48 * 48; i++) {
+        if (r.slots[i] === MARK_SLOT_INDEX || !isFx(r.codes[i] as number)) continue;
+        gold++;
+        // Above it in its column: only outline (code 0), the crown and at most one gold row.
+        let above = 0;
+        for (let y = Math.floor(i / 48) - 1; y >= 0; y--)
+          if (
+            (r.codes[y * 48 + (i % 48)] as number) > 0 &&
+            r.slots[y * 48 + (i % 48)] !== MARK_SLOT_INDEX
+          )
+            above++;
+        expect(above, `${base.id} gold pixel ${i}`).toBeLessThanOrEqual(1);
+      }
+      // Winged bodies (bats, moths) show gold only where the head and body reach the top.
+      expect(gold, base.id).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("never draws a shiny glint pixel off the creature", () => {
+    let glints = 0;
+    for (let n = 0; n < 200; n++) {
+      const g = { ...randomGenome(`shiny-attached:${n}`), shiny: true };
+      const r = render(g);
+      if (r.puddle > 0) continue;
+      glints += r.frame;
+      for (let i = 0; i < 48 * 48; i++) {
+        if ((r.pixels[i * 4 + 3] as number) === 0) continue;
+        expect(r.codes[i] as number, `shiny ${n} pixel ${i}`).toBeGreaterThanOrEqual(0);
+      }
+    }
+    expect(glints).toBeGreaterThan(200);
+  });
+});

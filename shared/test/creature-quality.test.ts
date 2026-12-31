@@ -398,7 +398,7 @@ describe("variants pass the same gate", () => {
     }
   });
 
-  it("frames shiny creatures with sparkles that never touch the creature", () => {
+  it("gives shiny creatures glints set into the coat, never detached (ADR-0050)", () => {
     let framed = 0;
     for (const m of models.slice(0, 30)) {
       const r = render({ ...m, shiny: true });
