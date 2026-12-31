@@ -1,0 +1,244 @@
+// Real-extension screenshots: loads the BUILT extension (extension/dist) into
+// headless Chromium with Playwright and captures what a player sees. These are
+// the "finished product" images the owner reviews (never mockups).
+//
+//   pnpm shots                         # build the extension, capture everything to /tmp/wildweb-shots
+//   pnpm shots <out-dir> [views]       # views: comma list, default all
+//   (equivalent: pnpm --filter @wildweb/extension build, then from extension/:
+//    node --import ../scripts/art/ts-hooks.mjs shots/capture.ts <out-dir> [views])
+//
+// Views: world, region, den (Hub map at the three zooms, den card opened in the
+// Den view), creatures (Hub Creatures tab with a seeded roster), intro (side-panel
+// first-run intro, one image per step), panel (side panel after the intro).
+// Everything is local: a demo den snapshot and fog are written to
+// chrome.storage.local, the one "visited" site is served by a route, and no
+// request reaches the network.
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium, type Page } from "@playwright/test";
+import { randomGenome } from "../../shared/src/creature-genome.ts";
+
+type MapApi = {
+  reset(): void;
+  flyTo(x: number, y: number, zoom?: number): void;
+  stats(): Record<string, number>;
+  markersOnScreen(): { id: string; x: number; y: number }[];
+};
+type ShotWindow = Window & { wildwebMap: MapApi };
+
+const ALL_VIEWS = ["world", "region", "den", "creatures", "intro", "panel"] as const;
+type View = (typeof ALL_VIEWS)[number];
+
+const extensionPath = fileURLToPath(new URL("../dist", import.meta.url));
+// A relative <out-dir> is taken from where `pnpm shots` was run (INIT_CWD), not extension/.
+const out = path.resolve(
+  process.env.INIT_CWD ?? process.cwd(),
+  process.argv[2] ?? "/tmp/wildweb-shots",
+);
+const views = (process.argv[3] ?? ALL_VIEWS.join(","))
+  .split(",")
+  .filter((v): v is View => (ALL_VIEWS as readonly string[]).includes(v));
+mkdirSync(out, { recursive: true });
+
+// Demo den snapshot: 900 held wild dens, tribes clustered by hash bands so
+// territory forms, plus a few landmark sites.
+const biomes = ["swamp", "bazaar", "caverns", "reef", "jungle", "highlands"];
+const tribes = ["mossborn", "emberclaw", "tidewalkers"];
+const owners: Record<string, string> = {};
+for (const [b, biome] of biomes.entries()) {
+  for (let i = 0; i < 150; i++) {
+    const h = createHash("sha256").update(`demo:${biome}:${i}`).digest("hex");
+    const band = (Number.parseInt(h.slice(0, 2), 16) + i * 3) % 7;
+    owners[`wilds:${biome}:${h}`] = tribes[(b + (band < 4 ? 0 : band < 6 ? 1 : 2)) % 3] ?? "";
+  }
+}
+Object.assign(owners, {
+  "youtube.com": "emberclaw",
+  "netflix.com": "mossborn",
+  "twitch.tv": "tidewalkers",
+  "github.com": "tidewalkers",
+  "wikipedia.org": "mossborn",
+  "amazon.com": "emberclaw",
+  "reddit.com": "tidewalkers",
+  "cnn.com": "mossborn",
+  "vimeo.com": "tidewalkers",
+});
+// Fog: everything revealed except the far corners and a few patches.
+const cols = 64;
+const rows = 40;
+const bits = new Uint8Array(Math.ceil((cols * rows) / 8));
+for (let r = 0; r < rows; r++) {
+  for (let c = 0; c < cols; c++) {
+    const patch =
+      (c > 50 && r < 12) ||
+      (c < 10 && r > 30) ||
+      (c > 26 && c < 34 && r > 33) ||
+      Math.hypot(c - 14, r - 9) < 4;
+    if (!patch) {
+      const i = r * cols + c;
+      bits[i >> 3] = (bits[i >> 3] ?? 0) | (1 << (i & 7));
+    }
+  }
+}
+const fog = { v: 2, cols, rows, cells: Buffer.from(bits).toString("base64") };
+
+// Roster for the Creatures tab: 12 seeded wild genomes (same code path as wild spawns).
+const roster = Array.from({ length: 12 }, (_, i) => {
+  const genome = randomGenome(`shots:${i}`);
+  return {
+    id: `shot-${i}`,
+    speciesId: genome.body,
+    status: "home",
+    care: 40 + ((i * 7) % 60),
+    stats: { vigor: 10 + (i % 5), bite: 8 + (i % 4), guard: 9 + (i % 3), wits: 7 + (i % 6) },
+    genome,
+  };
+});
+
+async function launch(seed: Record<string, unknown>, deviceScaleFactor = 1) {
+  const ctx = await chromium.launchPersistentContext(
+    mkdtempSync(path.join(tmpdir(), "ww-shots-")),
+    {
+      channel: "chromium",
+      headless: true,
+      deviceScaleFactor,
+      args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+    },
+  );
+  let [sw] = ctx.serviceWorkers();
+  if (!sw) sw = await ctx.waitForEvent("serviceworker");
+  const id = new URL(sw.url()).host;
+  await sw.evaluate(async (items) => {
+    await chrome.storage.local.set(items);
+  }, seed);
+  return { ctx, id };
+}
+
+const errors: string[] = [];
+function watch(page: Page): void {
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push(m.text());
+  });
+  page.on("pageerror", (e) => errors.push(e.message));
+}
+
+async function hubShots(want: View[]): Promise<void> {
+  const { ctx, id } = await launch({
+    "wildweb.denSnapshot": { fetchedAt: Date.now(), owners },
+    "wildweb.fog": fog,
+    "wildweb.onboarding": { seen: true },
+    "wildweb.roster": roster,
+  });
+  // A web tab so "you are here" has a site (served locally, no network).
+  await ctx.route("https://www.twitch.tv/**", (r) =>
+    r.fulfill({ status: 200, contentType: "text/html", body: "<title>t</title>" }),
+  );
+  const tab = await ctx.newPage();
+  await tab.goto("https://www.twitch.tv/somebody");
+  const page = await ctx.newPage();
+  await page.setViewportSize({ width: 1600, height: 1048 });
+  watch(page);
+  await page.goto(`chrome-extension://${id}/hub.html`);
+  await page.waitForSelector("[data-map-host][data-map-state='ready']", { timeout: 30_000 });
+  await page.waitForSelector("[data-map-host][data-atlas-ready='1']", { timeout: 60_000 });
+  const settle = async () => {
+    await page.waitForTimeout(700);
+    await page.waitForFunction(
+      () =>
+        document.querySelector<HTMLElement>("[data-map-host]")?.dataset.chunksPending === "0" &&
+        (window as unknown as ShotWindow).wildwebMap.stats().queue === 0,
+      null,
+      { timeout: 90_000, polling: 250 },
+    );
+    await page.waitForTimeout(500);
+  };
+  const moves: Partial<Record<View, () => Promise<void>>> = {
+    world: () => page.evaluate(() => (window as unknown as ShotWindow).wildwebMap.reset()),
+    region: () =>
+      page.evaluate(() => (window as unknown as ShotWindow).wildwebMap.flyTo(129, 117, 16)),
+    den: () =>
+      page.evaluate(() => (window as unknown as ShotWindow).wildwebMap.flyTo(131, 115.4, 80)),
+  };
+  const names: Partial<Record<View, string>> = {
+    world: "1-world",
+    region: "2-region",
+    den: "3-den",
+  };
+  for (const v of want) {
+    const move = moves[v];
+    if (!move) continue;
+    await move();
+    await settle();
+    if (v === "den") {
+      // Open the den card on the lair nearest the middle of the view.
+      const target = await page.evaluate(() => {
+        const ms = (window as unknown as ShotWindow).wildwebMap
+          .markersOnScreen()
+          .filter((m) => m.id.startsWith("den:"));
+        ms.sort((a, b) => Math.hypot(a.x - 760, a.y - 470) - Math.hypot(b.x - 760, b.y - 470));
+        return ms[0] ?? null;
+      });
+      const box = await page.locator("[data-map-host] canvas").first().boundingBox();
+      if (target && box) {
+        await page.mouse.click(box.x + target.x, box.y + target.y - 20);
+      }
+      await page.waitForTimeout(300);
+    }
+    const file = path.join(out, `hub-${names[v]}.png`);
+    await page.screenshot({ path: file });
+    console.log("wrote", file);
+  }
+  if (want.includes("creatures")) {
+    await page.click("[data-tab='creatures']");
+    await page.waitForSelector("[data-roster] .roster-card");
+    await page.waitForTimeout(800); // genome sprites compose asynchronously
+    const file = path.join(out, "hub-creatures.png");
+    await page.screenshot({ path: file, fullPage: true });
+    console.log("wrote", file);
+  }
+  await ctx.close();
+}
+
+async function panelShots(want: View[]): Promise<void> {
+  const { ctx, id } = await launch({}, 2); // panel shots at 2x (800x1440)
+  const page = await ctx.newPage();
+  await page.setViewportSize({ width: 400, height: 720 });
+  watch(page);
+  await page.goto(`chrome-extension://${id}/sidepanel.html`);
+  await page.waitForSelector("[data-onboarding]", { timeout: 15_000 });
+  for (let step = 0; step < 10; step++) {
+    const overlay = page.locator("[data-onboarding]");
+    if ((await overlay.count()) === 0) break;
+    const stepId = await overlay.getAttribute("data-onboarding");
+    await page.waitForTimeout(300);
+    if (want.includes("intro")) {
+      const file = path.join(out, `panel-intro-${step + 1}-${stepId}.png`);
+      await page.screenshot({ path: file });
+      console.log("wrote", file);
+    }
+    const next = page.locator("[data-onboarding-action='next'], [data-onboarding-action='done']");
+    if ((await next.count()) === 0) break;
+    await next.first().click();
+  }
+  if (want.includes("panel")) {
+    await page.waitForTimeout(500);
+    const file = path.join(out, "panel-after-intro.png");
+    await page.screenshot({ path: file });
+    console.log("wrote", file);
+  }
+  await ctx.close();
+}
+
+if (views.some((v) => ["world", "region", "den", "creatures"].includes(v))) {
+  await hubShots(views);
+}
+if (views.includes("intro") || views.includes("panel")) {
+  await panelShots(views);
+}
+if (errors.length > 0) {
+  console.log("page errors:", JSON.stringify(errors));
+}
+console.log("done:", out);

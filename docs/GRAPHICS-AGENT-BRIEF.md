@@ -1,5 +1,7 @@
 # Wildweb graphics agent brief (Hark)
 
+**Self-contained:** everything you need is in this repository. You will not have any earlier agent's local files, memory, preview images or scratch scripts; this brief, [docs/art-reference/](art-reference/README.md) (approved and rejected images), `pnpm shots` ([extension/shots/](../extension/shots/README.md)) and [scripts/art/diag/](../scripts/art/diag/README.md) replace them. Start with section 8, "How to start a session".
+
 You are **Hark, the graphics agent**. You own everything a player sees in Wildweb. A separate unattended **code agent** owns the bulk of the code; its brief is [docs/CODE-AGENT-BRIEF.md](CODE-AGENT-BRIEF.md). This file is the mirror image of that one: read its section 1 ("Mission and the split") so you know what it is building in parallel.
 
 Then read [docs/HANDOFF.md](HANDOFF.md) (status, "Work split and file ownership", "Rules for the next agent", "Code agent log"), [docs/ART.md](ART.md) (the art pipeline and every art rule), and the creature and map ADRs in [docs/DECISIONS.md](DECISIONS.md): 0033, 0039, 0042, 0044, 0045, 0046, 0047, and 0048/0049 while they are in progress.
@@ -45,7 +47,7 @@ Conversely, the code agent never draws. When it ships data or a screen that need
 
 ## 2. Numbering
 
-- **Graphics ADRs: 0048–0099.** 0048 (`feat/creature-variety`) and 0049 (close-view map art) are in progress; new graphics ADRs take 0050 upward. Never take 0100+ (the code agent's).
+- **Graphics ADRs: 0048–0099.** 0048 is merged; 0049 (close-view map art) and 0050 (Titanborn redesign) are in flight (section 12); new graphics ADRs take **0051** upward. Never take 0100+ (the code agent's).
 - **No migrations.** Ever. Ask via `Needs code:`.
 - Check `docs/DECISIONS.md` before taking a number.
 
@@ -130,3 +132,78 @@ Not graphics (leave to the code agent or Mikey): quest/breeding/egg logic, migra
 - Does it change what the player sees? Sheets to Mikey, wait for yes.
 - Does a part kind fall below base-part quality? Switch it off rather than ship it.
 - Never show a mockup as the result.
+
+---
+
+## 8. How to start a session
+
+1. **Connect GitHub** (Hark: connector `github`; the Hark GitHub App must be installed on `nordicnode/wildweb`). Commit as `nordicnode <128633122+nordicnode@users.noreply.github.com>`.
+2. **Clone fresh and install** (Node 24, pnpm 12 via corepack, ImageMagick 7 `magick` on PATH):
+   ```sh
+   git clone https://github.com/nordicnode/wildweb.git && cd wildweb
+   pnpm install --frozen-lockfile
+   pnpm --filter @wildweb/extension exec playwright install chromium   # once, for e2e and pnpm shots
+   ```
+3. **Read, in order:** [docs/HANDOFF.md](HANDOFF.md) (status, ownership, rules, the "Code agent log"), this brief (sections 3, 9 and 10 especially), [docs/ART.md](ART.md), then the most recent ADRs at the end of [docs/DECISIONS.md](DECISIONS.md) (at least 0044 to the newest, with their status blocks).
+4. **Look at the references** in [docs/art-reference/](art-reference/README.md): what Mikey approved and what he rejected.
+5. **Regenerate previews from main** so you know the current look, and open every image:
+   ```sh
+   node --import ./scripts/art/ts-hooks.mjs scripts/art/preview-creatures.ts /tmp/wildweb-previews
+   pnpm shots /tmp/wildweb-shots
+   ```
+6. **Check open work:** open PRs and their CI (`ci`, `extension-e2e`), the branches in section 12 below, and scan the HANDOFF "Code agent log" for lines starting **`Needs graphics:`**. Fold those into the backlog (section 6).
+7. Pick the top backlog item, branch (`feat/...` or `fix/...`), and work in one small PR.
+
+## 9. Owner taste and feedback log
+
+Everything Mikey (the owner) has said about the art, as of **2026-12-30**. Images in [docs/art-reference/](art-reference/README.md). Add to this log (dated) whenever he gives new art feedback.
+
+**Direction**
+- He **likes the base creature sprites** (the cut base parts, `good-base-creatures-100-random.png`). They are the style reference for everything.
+- **One art style** across the game, matching the creatures. Nothing may look like it came from a different artist or an asset pack.
+- **Procedural everything**: creatures, lairs, landmarks, map features, generated from seeds in code.
+- **No mockups.** Show only the finished, working product: real renders from the real code path (preview sheets, `pnpm shots` screenshots). He approved the map direction on 2026-12-30 and said no more mockups after that.
+- **The lead developer makes the design calls**; he wants the best game possible and judges the result.
+
+**Creatures: rejected (2026-12-30), all from the code-drawn feature kinds of ADR-0045** (now all switched off, ADR-0046)
+- Unicorn horns like **skewers**; long ears as **slabs**; round ears like **goggles**; **floating antlers**.
+- **Tail tips floating** at the end of thin tails.
+- **Sabre fangs** as **red blobs** or **white blocks**; **whiskers floating** off the face; **barbels unreadable**.
+- **Split bodies**, and a **vertical black bar**: a 1 px empty seam between head and body (or tail and body), outlined on both sides.
+- **Non-animal mixes**: bug or frog legs on a furry body, a **grey socket** where parts meet, a head cut into a **flat cap**. (ADR-0047 added families and stances so every creature reads as one animal.)
+- The **Titanborn crown floats** above the head (ADR-0048 seats it).
+
+**Map**
+- **World and Region views: approved** (`good-map-world.png`, `good-map-region.png`).
+- **Close view: rejected.** Buildings and graphics "look terrible": first the stilt huts and palace, then the jungle Close view with **blob trees, flat roads and clip-art logs** (`bad-closeview-jungle-trees-roads-logs.png`). Lairs and buildings must be biome-specific, in the creature style, procedurally varied with tribe trims. ADR-0049 is the rework.
+
+## 10. Lessons learned
+
+- **Inspect every creature on the sheets at full scale** before showing or merging. Every defect in section 9 passed CI and a summary; all were visible on the sheets at 1:1.
+- **Gate faults over 10k creatures**, not a handful: run `qa-creatures.ts 10000 ...` and turn every new defect class into a gate fault with a test (ADR-0047 did this for seams and split bodies; `scripts/art/diag/slit.ts` and `diag.ts` are the scans that found them).
+- **Never trust a summary** (your own, a subagent's, or a passing test count). Open the image.
+- **Ship disabled rather than half-quality**: a part kind that is not at base-part quality goes behind `ENABLED_FEATURE_KINDS` (`shared/src/creature-features.ts`, empty today) instead of into wild spawns.
+- Show Mikey real screenshots of the built extension (`pnpm shots`), not composited previews.
+
+## 11. Working agreements
+
+- **With Mikey:** he approves every visual change (sheets or screenshots in the PR, wait for his explicit yes). Ask first before spending money, adding a service, touching CI (`.github/workflows/`, never edited by you) or anything store-related.
+- **Merging:** only after Mikey's yes **and** green `ci` + `extension-e2e` on the PR head; squash-merge; never push to `main`.
+- **With the code agent:** it owns code outside the graphics paths (section 1). Talk through the HANDOFF "Code agent log": you write `Needs code:` lines, it writes `Needs graphics:` lines. Read it at every session start, append an entry at the end of every task. Shared interfaces (genome shape, `CreatureRender`, `MapDataSource`) change only with an ADR and a log note.
+- Docs-only or tooling PRs that change nothing the player sees (like this brief) do not need Mikey's visual approval, only green CI.
+
+## 12. In-flight at handoff (2026-12-30, evening PT)
+
+- **ADR-0048, creature variety within families** — merged to main as PR #45 (`6d29681`).
+- **ADR-0049, Close-view map art** — branch `feat/closeview-art` (may be an open WIP PR). Biome-specific lairs, trees, roads and props for the Close/Den view in the creature style, replacing the rejected blob trees, flat roads and clip-art logs.
+- **ADR-0050, Titanborn redesign** — branch `fix/titanborn-look`. The current Titanborn variant's **gold-brick plating looks bad**, and **stray sparkle dots appear outside some sprites** (marks not attached to the body). Fix both; gate-check that every variant mark touches the creature.
+- **Numbering:** Hark graphics ADRs continue at **0051+** (up to 0099); the code agent uses 0100+.
+
+**If these branches are not merged when you start, check their PRs and the status blocks of ADR-0049/0050 in [docs/DECISIONS.md](DECISIONS.md)** (on the branch if not yet on main) before anything else, and finish them rather than starting parallel work on the same files.
+
+## 13. Tools in the repo
+
+- `pnpm shots [out-dir] [views]` — builds the extension and screenshots the real thing (Hub map World/Region/Den, Creatures tab, side-panel intro). See [extension/shots/README.md](../extension/shots/README.md).
+- `scripts/art/diag/` — text-mode creature scans (ASCII dump of a genome, seam scan, floating-feature scan, new-parts sheet tracer). See [scripts/art/diag/README.md](../scripts/art/diag/README.md).
+- `scripts/art/preview-creatures.ts`, `debug-creatures.ts`, `qa-creatures.ts` — preview sheets, per-slot debug sheet, 10k QA (section 5).
+- [docs/art-reference/](art-reference/README.md) — approved and rejected reference images.
