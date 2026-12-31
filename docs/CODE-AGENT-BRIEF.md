@@ -11,7 +11,7 @@ You are the **code agent**: an unattended model working on Wildweb for a long se
 
 Wildweb is a browser-extension MMO (Chrome, Edge, Firefox; MV3). Every website is a place in a pixel-art world of six biomes. Players join one of three tribes, catch and raise creatures while they browse, hold dens on sites, fight for them (KO only, never death) and cooperate against the Blight. Owner: Mikey (solo dev). Budget: **$0**.
 
-**You own the bulk of the code.** Hark owns graphics and may make small code changes that art needs (rendering hooks, art pipelines, the logic needed to show art). Hark avoids large code work and never adds migrations.
+**You own the bulk of the code.** Hark is the lead developer (since 2026-12-30): it owns graphics, reviews your PRs, makes the design calls, and may make code changes itself (it wrote migrations 0022 and 0023 while you were off). From this session on, new migrations are yours again unless Hark claims one in the HANDOFF log first.
 
 | You (code agent) own | Hark (graphics) owns |
 |---|---|
@@ -58,8 +58,8 @@ If one of your tasks truly cannot be done without a change in these paths, do no
 
 ## 2. Numbering (avoid collisions)
 
-- **ADRs: you use 0100 upward** (0100, 0101, ...). Hark uses 0048–0099. Never take a number below 0100. Before taking one, `grep -n "ADR-01" docs/DECISIONS.md` and take the next free one.
-- **Migrations: you own every migration from 0017 upward.** Hark will not add migrations; if Hark needs one it asks in the HANDOFF log and you write it. Before taking a number, `ls supabase/migrations/`.
+- **ADRs: you use 0100 upward**; next free is **0113** (Hark took 0109–0112 overnight). Hark's graphics ADRs use 0048–0099 (next 0059). Never take a number below 0100. Before taking one, `grep -n "ADR-01" docs/DECISIONS.md` and take the next free one.
+- **Migrations: next free is 0024** (0022 and 0023 were written by Hark). New migrations are yours; if Hark ever needs one it claims the number in the HANDOFF log first. Before taking a number, `ls supabase/migrations/` and `git fetch && git log origin/main --oneline -5`.
 - Never reuse 0013 or 0015 (0013 is reserved and unused; 0015 was the old quest draft). Never edit an already-merged migration: write a new one that `create or replace`s.
 - Suggested numbers for the queue below are given per task; if one is taken when you get there, take the next free one and say so in the ADR.
 
@@ -145,109 +145,47 @@ Poll check runs every ~2 minutes; CI takes roughly 5–10 minutes. If main moved
 
 ---
 
-## 5. Task queue (in order)
+## 5. Task queue (in order) — resumed 2026-12-31
 
-Budget: about 10–12 hours. Estimated hours in brackets. Do them in order; skip a task only by the "stuck twice" rule or when marked "skip — needs Mikey". If you finish early, take the stretch tasks.
+**Session 2 (from 2026-12-31 ~09:30 PT).** Mikey brought you back after Capy came back up. While you were off (Dec 30 23:18 to Dec 31 09:30), **Hark (lead dev) finished your old queue**: Task 10 species abundance (#65, ADR-0109, migration 0022), S1 guard decay in Blighted dens (#66, ADR-0110, migration 0023), S2 DNS cache (#67, ADR-0111), S3 battle engine v2 spike (#68, ADR-0112, **Proposed**, waits for Mikey; do not build it). Hark also drew the art for your text-only cards (quests, eggs, breeding, Blighted/Cleansed: ADR-0054 to 0057) and is doing graphics again from here. Read the HANDOFF Code agent log entries from 2026-12-31 before you start.
 
-### Task 1 — L4 quests, server side (port `wip/l4-quests`) [~3 h] · ADR-0100 · migration 0017
+Done before this session: Tasks 1–10 and S1–S3 (ADR-0100 to 0112, migrations 0017 to 0023). Their specs are in git history if you need them (`git log -p docs/CODE-AGENT-BRIEF.md`).
 
-**Goal.** Daily and weekly quests with Shells currency and streaks, server-authoritative, merged on main.
+Budget: about 8–10 hours. Do them in order; skip a task only by the "stuck twice" rule. The source design for every task is `docs/design/living-world.md` (section in brackets). UI is text only with existing classes; anything visual is a `Needs graphics:` line.
 
-**Why.** Living world L4: a reason to come back every day (docs/design/living-world.md §2.1 and roadmap row L4).
+### Task 11 — L5b herd migrations [~2.5 h] · ADR-0113 · migration 0024 (living-world §1.4)
 
-**Starting point.** Remote branch `origin/wip/l4-quests` (one commit `6787289`, branched from main before D2, verified wild dens and the map rebuild). Files: `data/quests.json`, `shared/src/quests.ts`, `shared/test/quests.test.ts`, `server/src/quests.ts`, edits to `server/src/app.ts`, `encounters.ts`, `blight.ts`, `tend.ts`, `scheduled.ts`, `repository.ts`, `supabase-repository.ts`, `errors.ts`, `server/test/helpers.ts`, `supabase/migrations/0015_quests.sql`, `supabase/test/quests.test.ts`. **There is no ADR-0041 text** on the branch, only code comments that say "ADR-0041"; write ADR-0100 from those comments and this section.
+**Goal.** The world moves on its own: herds cross between continents. Builds on abundance (ADR-0109, `shared/src/world/abundance.ts`, `abundance_tick` in `world_tick()`).
+- **Pressure-driven:** when `A[home][s] < 0.4` and a neighbour biome (adjacency from `CONTINENTS`, 3x2 grid, vertical neighbours) has less Blight, the species spawns in that neighbour at weight 0.3 for 48 h. At most one active herd per species.
+- **Scheduled:** species marked `migratory` in the species data move one biome per week along a route seeded by `weekSeed`. Pick 3–4 launch species and justify them in the ADR.
+- Pure TS reference in `shared/src/world/` plus the plpgsql port inside `world_tick()`, with a parity test (copy the ADR-0109 pattern: TS reference, PGlite parity, pulse size budget test). Active herds go in the pulse as `migrations: [{species, from, to, until}]`; spawn tables read them.
+- Extension: one text line on the site card when a herd is in the current biome ("A herd of {species} is passing through"). **Needs graphics:** herd trails on the Hub map (data: pulse `migrations`).
 
-**How.** Do not `git rebase` the old branch (it conflicts across 19 files). Branch `feat/l4-quests` from `origin/main`, then bring files over: `git checkout origin/wip/l4-quests -- data/quests.json shared/src/quests.ts shared/test/quests.test.ts server/src/quests.ts supabase/test/quests.test.ts` and `git show origin/wip/l4-quests:supabase/migrations/0015_quests.sql > supabase/migrations/0017_quests.sql`; re-apply the small edits to the other files by hand from `git diff ad3cdae origin/wip/l4-quests -- <file>`.
+### Task 12 — L4b Rumours sifter [~2 h] · ADR-0114 · migration 0025 if needed (living-world §2.2)
 
-**Decisions already made.**
-- Renumber: every "ADR-0041" in code and JSON comments becomes "ADR-0100"; the migration is `0017_quests.sql` (fix its header comment).
-- ADR-0043 rename: the old code calls `resolveDenKey(...)` and `isWildDenKey(domain)` on a raw domain. On main, routes take `site` and resolve through `denTargets` / `resolveDenTarget` in `server/src/wild-sites.ts`. Call `noteQuest` **after** the action succeeded, with the resolved target's `biome` and `wilds: isWildDenKey(target.denKey)`. Never pass the domain or site to `noteQuest` or store it. `denKeyFor`/`wildDenKey` no longer exist; on the device the public key is `siteKeyFor`/`wildSiteKey` (`shared/src/den-key.ts`), which must never be sent.
-- **Drop device-trust quests** (`trust: "device"`: `explore-biomes`, `explore-sites` and any other template whose metric starts with `visit.`). The design says a quest is "never visit N sites, which would need browsing data" (living-world.md §2.1), and ADR-0043's real-visit rule makes trusted browsing claims a farming hole. Keep the `QuestTrust` type with `"server"` only, remove `deviceClaimsPerDay`/`deviceRewardCap` and the device branch of the claim route, and test that `data/quests.json` has no device template.
-- **XP rewards through `grantXp`.** Add `xp: number` to `QuestReward` and to each template (daily 30–60, weekly 120–150, streak bonus 150; all ≤ 200, the per-award clamp). On a successful claim, after the claim row is written, call `grantXpSafely(repository, userId, { partner: true }, "quest", reward.xp)` from `server/src/progress.ts` (never-throw; a failed award must not undo the claim). Return the `ProgressUpdate` in the claim response as `progress` (or null). Use the shared pure `grantXp(creature, "quest", amount)` from `shared/src/creature-stats.ts` in tests for the expected level-up.
-- Eggs from quests go into the existing `eggs` table with `domain = 'quest:<d|w><period>'` (no site). Shells live where the draft put them (`quest_streaks` / state row); keep the draft's caps.
-- Check the draft's `quest_readings` against main's schema (it joins `den_guards.den_domain` to `dens.domain`; still valid on main, but re-run the tests). Wild dens were re-keyed by 0016; readings must not care.
-- Routes (keep): `GET /quests`, `POST /quests/claim`, `POST /quests/reroll`, hourly `quest_cleanup` in `scheduled.ts`. All with `requireAuth` + `enforceRateLimit`. Execute grants on new SQL functions: service_role only (copy `0016_verified_wild_dens.sql`'s revoke/grant pattern).
+**Goal.** Up to 5 rumours an hour from SQL sifters in `world_tick()` over data the server already has (abundance, weather, den flips, Blight hearts, catch counts). Start with 6–8 sifters (forward: swarm stirring when abundance > 1.6 and dusk is due, storm gathering; backward: den changed hands N times today, heart broken, Nth catch of a species).
+- **Privacy (rule 3):** rumours name curated landmarks only; a wild den is "deep in the {biome} wilds", never its key. A test must prove no den key or domain appears in any rumour text.
+- Stored in the pulse (bounded, check the pulse size budget test) or a small table; your call in the ADR. Templates in a JSON file under `data/`.
+- Extension: plain-text rumour list in the side panel with existing classes. **Needs graphics:** rumour ticker styling.
 
-**Acceptance.**
-- [ ] `pnpm --filter @wildweb/supabase test` passes, including `quests.test.ts` against `0017_quests.sql` (claim is idempotent per player/period/slot; a claim with unmet progress is refused; cleanup deletes old rows).
-- [ ] Server tests: claim grants XP to the partner via `award_progress` with source `quest` and the template amount; a failing award still answers 200; noteQuest is called after scout, guard, catch, cleanse, tend only on success; no domain in logs or responses for any quest-related path (extend the privacy assertions in `server/test/wild-sites.test.ts` style).
-- [ ] Shared tests: generator determinism, template validation, no device templates, XP ≤ 200.
-- [ ] ADR-0100 written (trust model, rewards, XP, storage, cost per action, deploy order: apply 0017 before the Worker).
+### Task 13 — L6 Chronicle [~2 h] · ADR-0115 · migration 0026 (living-world §4.3)
 
-**Risks.** Large port: keep it to the files above. Extra writes per action: the draft adds one `quest_note` RPC per action; acceptable (no KV). If the port exceeds ~4 h, merge the shared generator + migration + `GET /quests` first and claim/reroll in a follow-up PR.
+**Goal.** Append-only `chronicle` table of sifted events: a den flip with 8+ participants, a Blight Heart broken, firsts and records. About 50 rows a week. Written by the same sifter pass as Task 12. `GET /chronicle?before=` (cursor, 20 per page, `requireAuth` + `enforceRateLimit`, cacheable). Same privacy rule as rumours. Rows are never edited or deleted.
+- Hub: a plain-text history list in an existing tab with existing classes. **Needs graphics:** Chronicle map pins and the history layout.
 
-### Task 2 — Quests in the extension (basic UI) [~1.5 h] · ADR-0101 · no migration
+### Task 14 — Site of the day [~1 h] · ADR-0116 · no migration (living-world §2.4)
 
-**Goal.** Players see today's 3 daily and 3 weekly quests with progress, can claim and reroll.
-**Starting files.** `extension/src/api.ts` (add typed calls for the three routes; copy the existing call style and error mapping), `extension/src/sidepanel.ts` (render a "Quests" section with `el(...)`/`actionButton(...)`, existing classes only), `extension/src/error-copy.ts` (friendly text for new error codes), tests in `extension/test/api.test.ts`, `extension/test/error-copy.test.ts`, and an e2e assertion in `extension/e2e/extension.spec.ts` only if it follows the existing mocked-API pattern there.
-**Decisions.** Text only: title, "n / goal", reward line ("+20 Shells, +1 energy, +40 XP"), Claim button when complete, Reroll button on one unclaimed daily slot, Shells total and streak as plain text. No icons, no progress-bar styling. Log `Needs graphics: quest card art, Shells icon, progress bars (data: GET /quests, render in sidepanel.ts renderQuests)`.
-**Acceptance.** Unit tests for the API client and rendering decisions (pure helpers); all checks green; e2e green.
-**Risks.** `sidepanel.ts` is large (1,600+ lines): add a small `extension/src/quests.ts` module for pure logic and keep the sidepanel edit minimal.
+**Goal.** One curated site per biome per day, chosen by a pure function of `daySeed` (curated list only, never a wild den), with boosted spawns there (a named constant, justify it). Exposed in the pulse. Side panel text line when the player is on that site, and the list of six in the Hub as text. Materials do not exist yet, so no 2x materials. **Needs graphics:** map banner.
 
-### Task 3 — Egg hatching [~1.5 h] · ADR-0102 · migration 0018
+### Task 15 — L7a Forage and materials inventory v0 [~2.5 h] · ADR-0117 · migration 0027 (living-world §3.4/§3.5, roadmap L7)
 
-**Goal.** Eggs (scout eggs, Blight-heart eggs, quest eggs) can be hatched into creatures. Today they are stored in `eggs` (`0003_dens.sql`) and never hatch (ADR-0019 says "a follow-up needs an egg-hatch flow").
-**Decisions.**
-- Migration 0018: `eggs.hatch_at timestamptz` (existing rows: `found_at + 24 h`; new rows: default `found_at + interval '24 hours'`), `eggs.genome jsonb null`, `eggs.training jsonb null` (for bred eggs, task 4), `eggs.hatched_at timestamptz null`. Never delete egg rows on hatch; set `hatched_at` (rule 1 spirit, and an audit trail).
-- `hatch_egg(p_user_id, p_egg_id, p_now, p_roster_cap)` RPC under a row lock: owner check, `hatch_at <= now`, not hatched, roster cap (`roster_full`, the same `ENCOUNTER.rosterCap` = 200 from `shared/src/encounter.ts` that the Worker passes to `attempt_catch` as `p_roster_cap`). Inserts a creature of the egg's `species_id` (genome from the egg if set, else null = founder look; genes/temperament from the egg's `training` if set, else the existing before-insert trigger fills them), level 1. Returns the creature.
-- `POST /eggs/hatch {eggId}` and egg list in `GET /me` (id, speciesId, hatchAt, bred: boolean). No energy cost.
-- Extension: list eggs with "Hatches in 5 h" or a Hatch button (text and existing button only). Log `Needs graphics: egg sprite and hatch animation`.
-**Acceptance.** PGlite: early hatch refused, double hatch refused, roster full refused, hatched creature has genes/temperament, existing eggs get `hatch_at`. Server: ownership, rate limit, error codes. Extension unit tests.
-
-### Task 4 — Breeding endpoint [~2 h] · ADR-0103 · migration 0019
-
-**Goal.** `POST /breed {parentA, parentB, requestId}`: server-authoritative breeding that produces an egg (task 3 hatches it). Shape from ADR-0038 "Breeding hook" and design living-world.md §3.1.
-**Decisions.**
-- Both parents owned by the caller, different ids, not KO'd (`koStateAt`). Posted guards may breed. Parents are **never consumed or changed** apart from a `bred_at` timestamp.
-- Limits (design §3.1): 72 h cooldown per parent (`creatures.bred_at`), at most 2 breeds per player per UTC day, 24 h incubation (`hatch_at = now + 24 h`). No energy cost (cooldowns are the limit; note it as a balance choice in the ADR). "At one of your dens" from the design is deferred (note it).
-- Genomes: the stored genome, else `founderGenome(speciesId)` (ADR-0038). Child: `breed(a, b, seed)` from `shared/src/creature-genome.ts` (read-only import), seed `breed:v1:<GAME_SEED>:<userId>:<requestId>`; validate with `validateGenome` (and `body === species`) or refuse 500 and log without ids of other players. Genes/temperament: `inheritTraining(a, b, seed)` from `shared/src/creature-stats.ts` with the same seed. Child species = child genome's `body`.
-- `ENABLED_FEATURE_KINDS` is respected automatically (`breedFeatures` passes on only switched-on kinds). Do not touch it. Add a test: parents whose stored genomes carry a switched-off feature produce a child with none.
-- Idempotency: unique `(owner_id, request_id)` on eggs (nullable column `request_id`); a retry answers the same egg.
-- RPC `breed_creatures(...)` enforces ownership, cooldowns and the daily cap under locks and inserts the egg with `genome` and `training`. Service role only.
-- Extension: in the side panel creature list, a "Breed" mode: pick two creatures (reuse the pick pattern of `togglePick` in `battle-replay.ts` if it fits), button, result line "Egg laid. Hatches in 24 h." The child is not drawn. Log `Needs graphics: breeding screen, parent/child preview`.
-**Acceptance.** PGlite: cooldown, daily cap, ownership, idempotency, parents unchanged except `bred_at`. Server: seed determinism (same requestId → same child), client-sent genome ignored, KO parent refused, stored invalid genome falls back safely. All checks green.
-**Risks.** Do not modify `breed`/`breedClutch`. If a shared genome function seems wrong, log `Needs graphics:` with the failing case instead.
-
-### Task 5 — Real den strength in the snapshot [~1 h] · ADR-0104 · migration 0020
-
-**Goal.** `GET /dens/snapshot` entries carry a small strength tier so map lairs can size by real strength (ADR-0044 follow-up; `extension/src/hub/atlas/datasource.ts` `DenPoint.weight` says "until the source carries real strength").
-**Decisions.** `den_snapshot` (from `0003_dens.sql`, returns `domain, owner_tribe`) is recreated in 0020 to also return a tier 0–3 computed from effective strength at `p_now` (match `shared/src/den.ts`'s decay maths; put the thresholds in `shared/src/den.ts` as constants with a test that SQL and TS agree on sample dens). Response stays small (one digit per den); keep `Cache-Control: public, max-age=600`. Extension: parse `tier` in `api.ts`/snapshot cache and expose it on the data source (`DenPoint.tier`), but **do not** change how lairs are drawn. Log `Needs graphics: lair size tier from DenPoint.tier (datasource.ts) instead of weight`.
-**Acceptance.** PGlite + server tests; payload-size test; old cached snapshots without tier still parse.
-
-### Task 6 — Den battle history for the den card [~1.5 h] · ADR-0105 · migration only if needed (0021)
-
-**Goal.** The Hub den card can show the latest battle on a den as a text replay (ADR-0044 follow-up "battle replay inside the den card").
-**Decisions.** `GET /dens/battle?denKey=<key>` (auth + rate limit) returns the latest stored battle for that den key (battles keep seed + snapshot, ADR-0031; 28-day retention in `server/src/scheduled.ts`), as the same `BattleLog` the challenge response returns. Public game data only: tribes, species, levels, outcome; **no player ids or names**. Den keys only; no `site` needed (the den card already has the key). Extension: `hub/den-card.ts` shows the text log via existing `battle-replay.ts` logic, behind a "Last battle" button. Log `Needs graphics: animated battle replay in den card`.
-**Acceptance.** Server tests incl. no player id in the response; unknown den → 404 `no_battle`; extension unit test for the card's state.
-
-### Task 7 — Dev env-var note in the signed-out panel [~0.5 h] · ADR-0106 (or log-only)
-
-**Goal.** Testers must never see "Set VITE_SUPABASE_URL, ..." (`extension/src/sidepanel.ts` `renderSignedOut`, `data-note="unconfigured"`; HANDOFF lists "hide the dev env-var note for the alpha").
-**Check first.** `pnpm package:extension` refuses unconfigured builds unless `--allow-unconfigured` (`scripts/package-extension.ts`, tested in `extension/test/package-extension.test.ts`), and `extension/e2e/extension.spec.ts:132` expects the note to be visible in the unconfigured e2e build. If packaged tester builds therefore can never show the note, change nothing in code: write a short log entry explaining why and close the task. Otherwise: show the note only when the build is unconfigured **and** not a packaged build (a build-time flag set by the package script), keeping the e2e assertion working. This is a condition, not a visual change; the Turnstile note gets the same treatment.
-
-### Task 8 — Deploy readiness check [~1 h] · ADR-0107 · no migration
-
-**Goal.** A local, read-only preflight Mikey can run before the alpha deploy (docs/DEPLOY.md checklist).
-**Decisions.** `scripts/check-deploy.ts` + root script `"deploy:check": "node scripts/check-deploy.ts"` (follow how `package:extension` runs `.ts` with node). It checks without network or secrets: migrations are in order with only the known gaps (0008, 0013, 0015); `server/wrangler.toml` has the crons the Worker expects; every Worker secret named in `server/src/config.ts` is listed in `docs/DEPLOY.md`; `.env.production.example` lists every `VITE_*` the extension reads (`extension/src/config.ts`); warns when `PRIVACY_POLICY_URL` in `extension/src/sidepanel.ts` is empty (do not set it). Prints a checklist, exits 1 on errors. Add one line to `docs/DEPLOY.md` step 0. Not added to CI.
-**Acceptance.** Unit test of the check functions on fixture inputs (put tests where an existing scripts test lives, e.g. next to `extension/test/package-extension.test.ts`, or add a vitest config only if trivial).
-
-### Task 9 — Blighted creature trait and purification (L3 follow-up) [~2 h] · ADR-0108 · migration 0021 (or next)
-
-**Goal.** ADR-0037 follow-up and living-world.md §1.5: "A Blighted creature is caught normally. Seven days of care purifies it and leaves a permanent Cleansed trait, a story mark."
-**Decisions.** `creatures.blighted_at timestamptz null`, `creatures.cleansed_at timestamptz null`. `attempt_catch` sets `blighted_at` when the Worker says the spawn was Blighted (it already knows: `spawn.blighted`); recreate the function with a trailing defaulted argument as 0012/0014 did. Purification: each day with a successful `POST /tend` on that creature counts; 7 distinct UTC days after `blighted_at` → `cleansed_at` set (store a small day counter column; no per-day rows). No stat effect. Expose `blighted`/`cleansed` booleans on creatures in `/me`; the extension shows "(Blighted, 3/7 days of care)" or "Cleansed" as text. **Do not** add or change any genome variant mark (the "Blighted" variant mark in the genome is a look, Hark's). Log `Needs graphics: Blighted/Cleansed creature visuals`.
-**Acceptance.** PGlite + server + extension unit tests; existing creatures unaffected.
-
-### Task 10 — L5 slice: species abundance (server + shared only) [~2.5 h] · ADR-0109 · migration 0022 (or next)
-
-**Goal.** First slice of living world L5 (living-world.md §1.3): overhunting thins a species in a biome and it recovers.
-**Decisions.** Implement only abundance: `A[b][s]` in 0.1–2.0, base 1.0, hourly `A' = A + r·(A0 − A) − h·C/E` with r 0.04, h 0.15, `E = max(5, 0.5 × players active in b)`, C = catches of s in b in the hour (a count per (biome, species, hour), aggregate only, no player ids, pruned after 48 h). Computed inside `world_tick()` like the Blight step (ADR-0037 pattern: a TS reference in `shared/src/world/` and a plpgsql port with a parity test). Spawn weight × A; below 0.3 the species is "Scarce" (catch XP halved). Food webs, migrations, Blight pressure and map herds are **out of scope** (follow-ups in the ADR). Pulse grows by a bounded number of bytes (test the `/world` size budget). Extension: one text tag "Scarce"/"Abundant" on the encounter card. Log `Needs graphics:` for any tag styling.
-**Risks.** Highest-risk task (touches `world_tick`). Keep the old pulse readable (optional member, like `state.blight`). If parity or tick tests fight you twice, stop per the rule.
+**Goal.** Materials exist and can be gathered; crafting comes later. `inventory(owner_id, material, count)` table; `data/materials.json` (6–12 materials, two per biome); scouting a den may yield a material (server-rolled, seeded, daily cap per player as a named constant); `GET /me` lists the inventory; quest reward hook documented but not wired unless trivial. Text list in the side panel. **Needs graphics:** material icons.
 
 ### Stretch (only if all above are merged)
 
-- **S1 — Guard decay in Blighted cells** (living-world §1.5: guards decay 1.5x faster in Blighted dens). Small balance change; ADR-0110; test with `isDenBlighted`.
-- **S2 — Per-isolate positive DNS cache** for `resolveDenTarget` keyed by den key (ADR-0043 follow-up), in memory only, never the domain as a stored value beyond the request; TTL ≤ 10 min. ADR-0111.
-- **S3 — Battle engine v2 (D3) design spike**: an ADR-0112 with `Status: Proposed` only, from docs/design/creature-depth.md, listing the data and migration plan. No behaviour change.
+- **S4 — Roamer v0** (living-world §2.4): weekly roamer picked by `weekSeed` hopping between curated landmarks every 2 h along a seeded path; pulse carries its current landmark and the last 3. No raid yet. ADR-0118. Text only.
+- **S5 — Community goal counter** (§2.4): one weekly world mission row (purge N Blight points) with tiered thresholds; progress in the pulse; no rewards wired. ADR-0119.
+
 
 ### Skip — needs Mikey
 
