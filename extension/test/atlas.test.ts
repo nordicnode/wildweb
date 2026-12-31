@@ -36,8 +36,8 @@ import {
   REGION_FROM,
   snapZoom,
 } from "../src/hub/atlas/lod";
-import { paintRoads, paintTerrain } from "../src/hub/atlas/paint";
-import { hamletLairs } from "../src/hub/atlas/places";
+import { paintFog, paintRoads, paintTerrain } from "../src/hub/atlas/paint";
+import { hamletLairs, lairSpot, lairsClash, lairWet } from "../src/hub/atlas/places";
 import { resolveTypedSite, searchNames } from "../src/hub/atlas/search";
 import { sample } from "../src/hub/atlas/terrain";
 import { cardView, lastBattleView } from "../src/hub/den-card";
@@ -155,10 +155,11 @@ describe("seed features", () => {
     const names = features.places.map((p) => p.name);
     expect(new Set(names).size).toBe(names.length);
     for (const n of names) expect(n).not.toMatch(/\.[a-z]{2,}$/);
-    // Close view (ADR-0049): hamlets settle against each other, rivers and the
-    // landmarks; most places keep at least one lair.
+    // Close view (ADR-0049): hamlets settle against each other, rivers, rock,
+    // roads and the landmarks; about three places in four keep a lair (the
+    // rest stay names on the Region view only, never a crowded or wet lair).
     const named = features.places.filter((p) => hamletLairs(p, features).length > 0);
-    expect(named.length).toBeGreaterThan(features.places.length * 0.8);
+    expect(named.length).toBeGreaterThan(features.places.length * 0.72);
   });
 });
 
@@ -326,6 +327,75 @@ describe("Close view art (ADR-0049)", () => {
       }
     const lmArt = composeLandmark("youtube.com", "jungle", null);
     expect(lmArt.w).toBeGreaterThan(180);
+  });
+
+  it("keeps every hamlet lair clear of the others, of water, rock and roads", () => {
+    const all = features.places.flatMap((p) => hamletLairs(p, features));
+    expect(all.length).toBeGreaterThan(features.places.length * 0.9);
+    for (let i = 0; i < all.length; i++) {
+      const a = all[i]!;
+      expect(lairWet(features, a.x, a.y, a.tier), a.key).toBe(false);
+      for (let j = i + 1; j < all.length; j++) {
+        const b = all[j]!;
+        if (Math.abs(a.x - b.x) > 8 || Math.abs(a.y - b.y) > 8) continue;
+        expect(lairsClash(a, b), `${a.key} / ${b.key}`).toBe(false);
+      }
+    }
+  });
+
+  it("moves a den's lair off water onto dry ground, or leaves it out", () => {
+    let moved = 0;
+    for (let i = 0; i < 300; i++) {
+      const x = 20 + ((i * 37) % 240);
+      const y = 20 + ((i * 53) % 160);
+      const at = lairSpot(features, x, y, 1);
+      if (!at) continue;
+      expect(lairWet(features, at.x, at.y, 1)).toBe(false);
+      if (at.x !== x || at.y !== y) moved++;
+    }
+    expect(moved).toBeGreaterThan(0);
+  });
+
+  it("clears trees and rocks from under a den's lair in the Close terrain", () => {
+    // Trees stand in the forest east of the jungle landmark; a den there clears them.
+    const tx = cx + 1;
+    const ty = cy + 1;
+    const plain = paintTerrain(features, 2, tx, ty);
+    const den = {
+      x: ((tx + 0.5) * CHUNK) / ART_PX[2],
+      y: ((ty + 0.6) * CHUNK) / ART_PX[2],
+      tier: 1 as const,
+    };
+    const cleared = paintTerrain(features, 2, tx, ty, [den]);
+    let diff = 0;
+    for (let i = 0; i < plain.data.length; i += 4) if (plain.data[i] !== cleared.data[i]) diff++;
+    // Same seed, same chunk: only the cleared footprint may change.
+    const again = paintTerrain(features, 2, tx, ty, [den]);
+    expect(Buffer.from(again.data).equals(Buffer.from(cleared.data))).toBe(true);
+    expect(diff).toBeLessThan(CHUNK * CHUNK * 0.5);
+  });
+
+  it("draws Close fog as outlined cloud banks, nothing where the map is explored", () => {
+    const cols = Math.ceil(WORLD_WIDTH / 4);
+    const rows = Math.ceil(WORLD_HEIGHT / 4);
+    const explored = new Float32Array(cols * rows).fill(1);
+    const field = { cols, rows, cellTiles: 4, explored };
+    const clear = paintFog(field, 2, cx, cy);
+    let any = 0;
+    for (let i = 3; i < clear.data.length; i += 4) if (clear.data[i]) any++;
+    expect(any).toBe(0);
+    explored.fill(0);
+    const fogged = paintFog(field, 2, cx, cy);
+    const colours = new Set<number>();
+    let solid = 0;
+    for (let i = 0; i < fogged.data.length; i += 4) {
+      if (fogged.data[i + 3] !== 255) continue;
+      solid++;
+      colours.add((fogged.data[i]! << 16) | (fogged.data[i + 1]! << 8) | fogged.data[i + 2]!);
+    }
+    expect(solid).toBeGreaterThan(CHUNK * CHUNK * 0.95);
+    // Hard-edged tones only (outline, belly, shade, body, crown): no dither, no blends.
+    expect(colours.size).toBeLessThanOrEqual(5);
   });
 });
 

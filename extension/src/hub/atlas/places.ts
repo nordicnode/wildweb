@@ -119,7 +119,7 @@ export function lairWet(world: LairWorld, x: number, y: number, tier: LairTier):
     const pts = closeRoadPts(rd);
     if (!nearBox(pts, x, y, hw + 1)) continue;
     for (const pt of pts)
-      if (Math.abs(pt.x - x) < hw + 0.2 && pt.y > y - 0.9 && pt.y < y + 0.5) return true;
+      if (Math.abs(pt.x - x) < hw + 0.15 && pt.y > y - 0.7 && pt.y < y + 0.4) return true;
   }
   return false;
 }
@@ -179,12 +179,23 @@ const CENTRE_NUDGES: readonly (readonly [number, number])[] = [
   [3.4, -0.4],
   [-3.4, -0.4],
   [0, -2.8],
+  [1.2, 1.1],
+  [-1.2, 1.1],
+  [1.2, -1.1],
+  [-1.2, -1.1],
+  [2.2, 3.0],
+  [-2.2, 3.0],
+  [4.2, 1.4],
+  [-4.2, 1.4],
 ];
 
 const SIDE_NUDGES: readonly (readonly [number, number])[] = [
   [0, 0],
   [0, 1.2],
   [0, -1.2],
+  [0.8, 2.0],
+  [-0.8, 2.0],
+  [0, -2.2],
 ];
 
 function settleHamlets(world: LairWorld): Map<string, HamletLair[]> {
