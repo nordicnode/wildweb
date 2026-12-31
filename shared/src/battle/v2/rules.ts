@@ -10,8 +10,9 @@ export const BATTLE_V2 = {
   version: 2,
   /** At most 12 turns; if both sides stand after turn 12 the defender holds (design 10.1). */
   maxTurns: 12,
-  /** From turn 9 Dusk falls (design 10.1; damage x1.25 lands in B4). */
+  /** From turn 9 Dusk falls and all damage is x1.25, again each turn (design 10.1). */
   duskStartTurn: 9,
+  duskStepBp: 12_500,
   /** Active slots per side (B4 doubles; B1 tests use one). */
   maxActive: 2,
   /** Same-type attack bonus x1.5. */
@@ -156,6 +157,42 @@ export function applyDamageModifiers(base: number, steps: readonly number[]): nu
   return Math.max(BATTLE_V2.minDamage, damage);
 }
 
+/**
+ * Dusk damage multiplier in basis points: 10,000 before turn 9, then x1.25 on
+ * turn 9, x1.25 again on turn 10, and so on (turn 9: 12,500; turn 10: 15,625;
+ * turn 11: 19,531; turn 12: 24,413). Dusk never lands a killing blow on its own
+ * (design 10.6): the engine clamps a hit that would KO only because of Dusk to
+ * leave 1 HP.
+ */
+export function duskDamageBp(turn: number): number {
+  const t = Math.max(0, Math.floor(turn));
+  if (t < BATTLE_V2.duskStartTurn) {
+    return BP;
+  }
+  let bp = BP;
+  for (let i = BATTLE_V2.duskStartTurn; i <= t; i++) {
+    bp = Math.floor((bp * BATTLE_V2.duskStepBp) / BP);
+  }
+  return bp;
+}
+
+/**
+ * Applies Dusk to a hit that already passed every other modifier. Dusk cannot
+ * land a killing blow on its own (design 10.6): when the pre-Dusk damage would
+ * leave at least 1 HP but the Dusk-boosted hit would KO, the hit stops at 1 HP.
+ */
+export function duskAdjustedDamage(preDuskDamage: number, targetHp: number, turn: number): number {
+  const duskBp = duskDamageBp(turn);
+  if (duskBp === BP) {
+    return preDuskDamage;
+  }
+  let damage = Math.max(BATTLE_V2.minDamage, Math.floor((preDuskDamage * duskBp) / BP));
+  if (preDuskDamage < targetHp && damage >= targetHp) {
+    damage = Math.max(BATTLE_V2.minDamage, targetHp - 1);
+  }
+  return damage;
+}
+
 /** Hit flags carried in the compact event log. */
 export const HIT_FLAGS = {
   stab: 1,
@@ -163,4 +200,6 @@ export const HIT_FLAGS = {
   superEffective: 4,
   resisted: 8,
   spread: 16,
+  synergy: 32,
+  dusk: 64,
 } as const;

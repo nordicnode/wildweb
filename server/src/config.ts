@@ -25,6 +25,27 @@ export interface ServerEnv {
   WILDS_SECRET_PEPPER?: string;
 }
 
+/** Named rule flag that flips /challenge to engine v2 doubles (ADR-0118). */
+export const BATTLE_RULE_FLAG = "battle-v2";
+
+/**
+ * Whether the named battle v2 rule flag is on (ADR-0118). The flag is on by
+ * default once B4's balance harness passes; an optional `BATTLE_RULES`
+ * comma-separated override (used by tests/drills) can turn it off without a
+ * deploy-secret change: an unset value means the default list, and any list
+ * without "battle-v2" (including an empty string) falls back to v1.
+ */
+export function battleV2Enabled(env?: { BATTLE_RULES?: string }): boolean {
+  const raw = env?.BATTLE_RULES;
+  if (raw === undefined) {
+    return true;
+  }
+  return raw
+    .split(",")
+    .map((flag) => flag.trim())
+    .includes(BATTLE_RULE_FLAG);
+}
+
 export const EXTENSION_ORIGIN_PREFIX = "chrome-extension://";
 
 const EXTENSION_ID_PATTERN = /^[a-p]{32}$/;

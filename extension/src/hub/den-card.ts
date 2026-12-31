@@ -9,7 +9,7 @@ import {
   battleTextLines,
   canChallengeDen,
   challengeChoices,
-  isValidBattleLog,
+  isValidAnyBattleLog,
   newRequestId,
   togglePick,
 } from "../battle-replay";
@@ -90,7 +90,7 @@ export interface LastBattleView {
 
 /** Text view of a stored battle for the den card (ADR-0105). Pure. */
 export function lastBattleView(result: DenBattleResult): LastBattleView | null {
-  if (!isValidBattleLog(result.log)) {
+  if (!isValidAnyBattleLog(result.log)) {
     return null;
   }
   const attacker = TRIBES[result.attackerTribe]?.name ?? result.attackerTribe;

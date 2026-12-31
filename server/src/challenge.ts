@@ -1,37 +1,62 @@
 import {
   ACTION_COSTS,
+  BATTLE_CONTENT_VERSION,
+  type BattleFieldV2,
   type BattleInput,
+  type BattleInputV2,
   type BattleLog,
+  type BattleLogV2,
+  baseTypes,
+  battleFieldFromWorld,
+  battleLogV2For,
   bridgeBattleStats,
   CHALLENGE,
   type Combatant,
+  type CombatantV2,
+  computeStats,
+  denChallengeLevel,
+  effectiveLoadout,
+  effectiveOrders,
+  isItemId,
   isValidRequestId,
   KO_RECOVERY_MS,
   koUntilFrom,
+  levelForXp,
+  maxOrderSlots,
   type ProgressAward,
+  phaseAt,
   postStrengthAt,
   progressAward,
   readProgress,
+  resolveFormation,
+  type SideInputV2,
   STATS_BRIDGE,
   type StatBlock,
+  type StoredBattleInput,
+  type StoredBattleInputV2,
   simulateBattle,
+  simulateBattleV2,
   toBattleLog,
   toStoredBattleInput,
+  toStoredBattleInputV2,
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
+import { battleV2Enabled } from "./config";
 import { errorResponse } from "./errors";
 import type { Logger } from "./logging";
 import { awardSafely } from "./progress";
 import type {
   BattleRecord,
   ChallengeAttacker,
+  ChallengeDefender,
   ChallengeRefusal,
   ChallengeRules,
   DenRecord,
   GameRepository,
 } from "./repository";
 import { type DenTargets, denTargetError } from "./wild-sites";
+import type { PulseSource } from "./world";
 
 // Challenges (M4-1, ADR-0031). The battle runs here with a server seed; Postgres
 // validates and applies the result in one transaction (challenge_prepare /
@@ -44,6 +69,8 @@ export interface ChallengeRouteContext {
   denTargets: DenTargets;
   /** Battle seed source; defaults to 128 random bits. Tests inject a fixed one. */
   battleSeed?: (() => string) | undefined;
+  /** World pulse source for the den's ambient weather (ADR-0118); absent reads clear. */
+  pulses?: PulseSource | undefined;
   logger: Logger;
   now: () => number;
 }
@@ -104,22 +131,169 @@ export const CHALLENGE_RULES: ChallengeRules = {
 };
 
 /**
- * Rebuilds the v1 replay log from a stored battle (seed + combatant snapshot).
+ * Rebuilds the replay log from a stored battle (seed + combatant snapshot).
  * v1 stays frozen: every stored version-1 battle replays exactly as it did.
- * Version-2 battles are replayed by the v2 engine (wired with the rule flag in
- * B4, ADR-0113); refusing them here is safer than replaying them with v1.
+ * Version-2 battles replay with the v2 engine from their stored input snapshot
+ * (ADR-0118); any other version is refused rather than mis-replayed.
  */
-export function battleLogFor(battle: BattleRecord): BattleLog {
-  if ((battle.version ?? 1) !== 1) {
-    throw new Error(`battleLogFor: battle version ${battle.version} is not v1`);
+export function battleLogFor(battle: BattleRecord): BattleLog | BattleLogV2 {
+  const version = battle.version ?? 1;
+  if (version === 1) {
+    const stored = battle.input as StoredBattleInput;
+    const input: BattleInput = {
+      denBiome: stored.denBiome,
+      attackers: stored.attackers,
+      defenders: stored.defenders,
+      seed: battle.seed,
+    };
+    return toBattleLog(input, simulateBattle(input));
   }
-  const input: BattleInput = {
-    denBiome: battle.input.denBiome,
-    attackers: battle.input.attackers,
-    defenders: battle.input.defenders,
-    seed: battle.seed,
+  if (version === 2) {
+    return battleLogV2For(battle.seed, battle.input as StoredBattleInputV2);
+  }
+  throw new Error(`battleLogFor: battle version ${String(version)} is unknown`);
+}
+
+// ------------------------------------------------------- engine v2 (B4)
+
+function accountAgeMs(nowMs: number, createdAt: string | undefined): number {
+  if (!createdAt) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const created = Date.parse(createdAt);
+  return Number.isFinite(created) ? Math.max(0, nowMs - created) : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Builds one v2 combatant from a prepared challenge row (ADR-0118): D2 stats
+ * at the den-challenge effective level (soft sync + newcomer floor), effective
+ * loadout, held item and effective orders. Traits, quirks and bond are not
+ * stored yet (B5/B6), so they are absent/zero.
+ */
+export function buildChallengeV2Combatant(
+  c: ChallengeAttacker,
+  options: { nowMs: number; ownerCreatedAt?: string | undefined; postStrength?: number },
+): CombatantV2 {
+  const progress = readProgress(c.progress ?? {});
+  const speciesId = c.speciesId;
+  const types = baseTypes(speciesId) ?? (["mire"] as const);
+  const level = denChallengeLevel(
+    progress.level,
+    accountAgeMs(options.nowMs, options.ownerCreatedAt),
+  );
+  const stats = computeStats({
+    speciesId,
+    genes: progress.genes,
+    temperament: progress.temperament,
+    tp: progress.tp,
+    level,
+    size: progress.size,
+  });
+  if (!stats) {
+    throw new Error(`battle v2: unknown species ${speciesId}`);
+  }
+  const loadout = effectiveLoadout(c.loadout, speciesId);
+  const orders = effectiveOrders(c.orders, loadout, {
+    maxRules: maxOrderSlots({ level: progress.level, bond: 0 }),
+  });
+  const combatant: CombatantV2 = {
+    id: c.creatureId,
+    speciesId,
+    types: [...types],
+    level,
+    stats,
+    techniques: loadout,
+    orders,
   };
-  return toBattleLog(input, simulateBattle(input));
+  if (c.heldItem && isItemId(c.heldItem)) {
+    combatant.item = c.heldItem;
+  }
+  if (options.postStrength !== undefined) {
+    combatant.postStrength = options.postStrength;
+  }
+  return combatant;
+}
+
+function sideFor(
+  creatures: CombatantV2[],
+  active: string[],
+  reserve: string[],
+  defending: boolean,
+): SideInputV2 {
+  const side: SideInputV2 = { creatures, active, defending };
+  if (reserve.length > 0) {
+    side.reserve = reserve;
+  }
+  return side;
+}
+
+export interface ChallengeV2Setup {
+  attackers: readonly ChallengeAttacker[];
+  defenders: readonly ChallengeDefender[];
+  accountCreatedAt?: string | undefined;
+  nowMs: number;
+  seed: string;
+  field: BattleFieldV2;
+  /** Optional attacker active pair from POST /challenge. */
+  active?: readonly string[] | null | undefined;
+}
+
+/** Builds the v2 doubles battle input for a prepared challenge (ADR-0118). */
+export function buildChallengeV2Input(setup: ChallengeV2Setup): BattleInputV2 {
+  const attackerIds = setup.attackers.map((a) => a.creatureId);
+  const attackerFormation = resolveFormation(attackerIds, setup.active ?? undefined);
+  if (!attackerFormation) {
+    throw new RangeError("battle v2: invalid attacker formation");
+  }
+  const defenderIds = setup.defenders.map((d) => d.creatureId);
+  const defenderFormation =
+    defenderIds.length > 0
+      ? (resolveFormation(defenderIds) ?? { active: [], reserve: [] })
+      : { active: [], reserve: [] };
+  const attackerCombatants = setup.attackers.map((a) =>
+    buildChallengeV2Combatant(a, {
+      nowMs: setup.nowMs,
+      ownerCreatedAt: setup.accountCreatedAt,
+    }),
+  );
+  const defenderCombatants = setup.defenders.map((d) =>
+    buildChallengeV2Combatant(d, {
+      nowMs: setup.nowMs,
+      ownerCreatedAt: d.ownerCreatedAt ?? setup.accountCreatedAt,
+      postStrength: postStrengthAt(Date.parse(d.postedAt), setup.nowMs),
+    }),
+  );
+  return {
+    version: 2,
+    dataVersion: BATTLE_CONTENT_VERSION,
+    mode: "den",
+    seed: setup.seed,
+    field: setup.field,
+    sides: [
+      sideFor(attackerCombatants, attackerFormation.active, attackerFormation.reserve, false),
+      sideFor(defenderCombatants, defenderFormation.active, defenderFormation.reserve, true),
+    ],
+  };
+}
+
+/** The den's v2 battle field: ambient weather from the pulse, den biome as homeground. */
+export async function denBattleField(
+  repository: GameRepository,
+  pulses: PulseSource | undefined,
+  biome: BattleFieldV2["biome"],
+  nowMs: number,
+): Promise<BattleFieldV2> {
+  if (pulses) {
+    try {
+      const pulse = await pulses.current(repository, nowMs);
+      if (pulse) {
+        return battleFieldFromWorld(pulse, biome, nowMs);
+      }
+    } catch {
+      // A missing pulse never blocks a challenge: fall back to a clear day.
+    }
+  }
+  return { biome, weather: "clear", phase: phaseAt(biome, nowMs).phase, homeground: biome };
 }
 
 function battleBody(
@@ -208,6 +382,24 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
     if (new Set(creatureIds).size !== creatureIds.length) {
       return errorResponse(c, 400, "bad_request", "creatureIds must not repeat");
     }
+    let active: string[] | undefined;
+    if (body?.active !== undefined) {
+      if (
+        !Array.isArray(body.active) ||
+        !body.active.every((id) => typeof id === "string" && UUID_RE.test(id))
+      ) {
+        return errorResponse(c, 400, "bad_request", "active must list creature ids");
+      }
+      active = (body.active as string[]).map((id) => id.toLowerCase());
+    }
+    if (active !== undefined && resolveFormation(creatureIds, active) === null) {
+      return errorResponse(
+        c,
+        400,
+        "bad_request",
+        "active must name exactly the 1-2 creatures taking the field",
+      );
+    }
     const requestId = body?.requestId;
     if (!isValidRequestId(requestId)) {
       return errorResponse(c, 400, "bad_request", "requestId must be 8-64 letters, digits, - or _");
@@ -244,20 +436,44 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
         return errorResponse(c, 409, "den_unowned", "Nobody holds this den; guard it to claim it");
       }
 
-      const attackers: Combatant[] = prepared.attackers.map((a) => ({
-        creatureId: a.creatureId,
-        speciesId: a.speciesId,
-        stats: combatantStats(a),
-      }));
-      const defenders: Combatant[] = prepared.defenders.map((d) => ({
-        creatureId: d.creatureId,
-        speciesId: d.speciesId,
-        stats: combatantStats(d),
-        postStrength: postStrengthAt(Date.parse(d.postedAt), nowMs),
-      }));
       const seed = (ctx.battleSeed ?? randomBattleSeed)();
-      const input: BattleInput = { denBiome: biome, attackers, defenders, seed };
-      const result = simulateBattle(input);
+      const useV2 = battleV2Enabled(c.env as { BATTLE_RULES?: string });
+      let winner: BattleRecord["winner"];
+      let knockedOut: string[];
+      let storedInput: StoredBattleInput | StoredBattleInputV2;
+      if (useV2) {
+        const field = await denBattleField(repository, ctx.pulses, prepared.den.biome, nowMs);
+        const input = buildChallengeV2Input({
+          attackers: prepared.attackers,
+          defenders: prepared.defenders,
+          accountCreatedAt: prepared.accountCreatedAt,
+          nowMs,
+          seed,
+          field,
+          active,
+        });
+        const result = simulateBattleV2(input);
+        winner = result.winner;
+        knockedOut = result.knockedOut;
+        storedInput = toStoredBattleInputV2(input);
+      } else {
+        const attackers: Combatant[] = prepared.attackers.map((a) => ({
+          creatureId: a.creatureId,
+          speciesId: a.speciesId,
+          stats: combatantStats(a),
+        }));
+        const defenders: Combatant[] = prepared.defenders.map((d) => ({
+          creatureId: d.creatureId,
+          speciesId: d.speciesId,
+          stats: combatantStats(d),
+          postStrength: postStrengthAt(Date.parse(d.postedAt), nowMs),
+        }));
+        const input: BattleInput = { denBiome: biome, attackers, defenders, seed };
+        const result = simulateBattle(input);
+        winner = result.winner;
+        knockedOut = result.knockedOut;
+        storedInput = { ...toStoredBattleInput(input), bridge: STATS_BRIDGE.version };
+      }
 
       const applied = await repository.applyChallenge({
         ...base,
@@ -266,10 +482,10 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
           creatureId: d.creatureId,
           postedAt: d.postedAt,
         })),
-        winner: result.winner,
-        knockedOut: result.knockedOut,
+        winner,
+        knockedOut,
         seed,
-        input: { ...toStoredBattleInput(input), bridge: STATS_BRIDGE.version },
+        input: storedInput,
         cost: ACTION_COSTS.challenge,
         koUntil: koUntilFrom(nowMs),
       });
@@ -281,7 +497,7 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
         await awardSafely(
           repository,
           userId,
-          battleAwards(prepared.attackers, prepared.defenders, result.winner),
+          battleAwards(prepared.attackers, prepared.defenders, winner),
           () => ctx.logger.error("award_progress_failed", { requestId: c.get("requestId") }),
         );
         return c.json({

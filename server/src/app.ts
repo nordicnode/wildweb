@@ -840,6 +840,7 @@ export function createApp(deps: AppDeps = {}) {
     resolveRepository,
     denTargets,
     battleSeed: deps.battleSeed,
+    pulses,
     logger,
     now,
   });

@@ -1,11 +1,11 @@
 import {
+  battleLogV2For,
   CHALLENGE,
   KO_RECOVERY_MS,
-  postStrengthAt,
   type StatBlock,
-  simulateBattle,
+  type StoredBattleInputV2,
   type TribeId,
-  toBattleLog,
+  xpForLevel,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
@@ -50,6 +50,9 @@ function setup(options: { rateLimited?: boolean } = {}) {
     stats: StatBlock,
     speciesId: CreatureRecord["speciesId"] = "bognewt",
   ) {
+    // D2 fields (ADR-0040): tests use the 4-stat blocks as strong/weak dials.
+    const strong = stats.bite >= 10 || stats.vigor >= 10;
+    const weak = stats.bite <= 1;
     const record: CreatureRecord = {
       id: crypto.randomUUID(),
       ownerId,
@@ -60,6 +63,11 @@ function setup(options: { rateLimited?: boolean } = {}) {
       status: "home",
       koUntil: null,
       createdAt: new Date(T0).toISOString(),
+      genes: strong ? "fffffff" : weak ? "0000000" : "8888888",
+      temperament: "steady",
+      xp: xpForLevel(strong ? 50 : weak ? 1 : 10),
+      tp: { vigor: 0, stamina: 0, bite: 0, guard: 0, spark: 0, ward: 0, wits: 0 },
+      tpUnspent: 0,
     };
     repository.creatures.push(record);
     return record;
@@ -298,39 +306,18 @@ describe("POST /challenge results", () => {
     });
     expect(body.knockedOut).toContain(guard.id);
 
-    // The log is exactly the shared sim's battle with the server seed.
-    const expected = simulateBattle({
-      denBiome: "jungle",
-      attackers: attackers.map((a) => ({
-        creatureId: a.id,
-        speciesId: a.speciesId,
-        stats: a.stats,
-      })),
-      defenders: [
-        {
-          creatureId: guard.id,
-          speciesId: guard.speciesId,
-          stats: guard.stats,
-          postStrength: postStrengthAt(T0, T0),
-        },
-      ],
-      seed: SEED,
-    });
-    expect(body.log).toEqual(
-      toBattleLog(
-        {
-          denBiome: "jungle",
-          attackers: attackers.map((a) => ({
-            creatureId: a.id,
-            speciesId: a.speciesId,
-            stats: a.stats,
-          })),
-          defenders: [{ creatureId: guard.id, speciesId: guard.speciesId, stats: guard.stats }],
-          seed: SEED,
-        },
-        expected,
-      ),
-    );
+    // The log is engine v2's replay of the stored snapshot with the server seed.
+    const stored = ctx.repository.battles[0]?.input as StoredBattleInputV2;
+    expect(stored.v).toBe(2);
+    expect(stored.sides[0].creatures.map((c) => c.id)).toEqual(ids);
+    expect(stored.sides[1].creatures.map((c) => c.id)).toEqual([guard.id]);
+    expect(body.log).toEqual(battleLogV2For(SEED, stored));
+    expect((body.log as { v: number }).v).toBe(2);
+    expect(ctx.repository.battles[0]?.version).toBe(2);
+    const knockedOut = (body.log as { events: Array<[number, string, ...unknown[]]> }).events
+      .filter((event) => event[1] === "ko")
+      .map((event) => stored.sides.flatMap((side) => side.creatures)[event[2] as number]?.id);
+    expect(knockedOut).toEqual(body.knockedOut);
 
     // Guard: KO'd for 8h, off the den, still the defender's creature.
     expect(guard.status).toBe("ko");
@@ -340,8 +327,9 @@ describe("POST /challenge results", () => {
     const den = ctx.repository.dens.get(DEN);
     expect(den?.ownerTribe).toBe("mossborn");
     const guardsNow = ctx.repository.denGuards.filter((g) => g.denDomain === DEN);
+    const knockedIds = body.knockedOut as string[];
     expect(guardsNow.map((g) => g.creatureId).sort()).toEqual(
-      ids.filter((id) => !expected.knockedOut.includes(id)).sort(),
+      ids.filter((id) => !knockedIds.includes(id)).sort(),
     );
     expect(guardsNow.every((g) => g.playerId === "attacker")).toBe(true);
     expect(ctx.repository.battles).toHaveLength(1);
@@ -475,8 +463,9 @@ describe("POST /challenge results", () => {
     });
     expect(res.status).toBe(200);
     // The re-run saw the reinforcement and fought it.
-    const fighters = (body.log as { fighters: Array<{ id: string }> }).fighters.map((f) => f.id);
-    expect(fighters).toContain(reinforcement.id);
+    const log = body.log as { v: number; combatants: Array<{ id: string }> };
+    expect(log.v).toBe(2);
+    expect(log.combatants.map((f) => f.id)).toContain(reinforcement.id);
     expect(ctx.repository.battles).toHaveLength(1);
   });
 

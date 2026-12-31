@@ -27,6 +27,8 @@ import {
   BATTLE_V2,
   baseDamage,
   clampStage,
+  duskAdjustedDamage,
+  duskDamageBp,
   HIT_FLAGS,
   initiativeWits,
   overexertHpPerPoint,
@@ -49,6 +51,7 @@ import {
   type StatusId,
   type Technique,
   type TechniqueEffect,
+  type TechniqueSynergy,
   type TerrainId,
   type VeilId,
 } from "./techniques";
@@ -61,8 +64,8 @@ import {
 // roll, and effect chances when below 100%). B1 built the D3 core; B2a (this
 // step) adds stat stages, timed buffs, statuses, weather, terrain, veils,
 // hazards, cleanses, the rest of the 80 techniques and the default AI that
-// values them. Traits, quirks, items and auras arrive in B2b; synergy, doubles,
-// Dusk and the rule flag in B4; orders in B3.
+// values them. Traits, quirks, items and auras arrive in B2b; orders in B3;
+// doubles synergy and Dusk damage in B4.
 
 export const BATTLE_MODES = ["den", "spar", "duel", "ranked", "titan"] as const;
 export type BattleModeV2 = (typeof BATTLE_MODES)[number];
@@ -161,6 +164,7 @@ export type BattleEventV2 =
       hpAfter: number,
     ]
   | [turn: number, kind: "taunt", actor: number, turns: number, hpAfter: number]
+  | [turn: number, kind: "synergy", actor: number, partner: number, tech: number]
   | [turn: number, kind: "withdraw", actor: number]
   | [turn: number, kind: "brace", actor: number]
   | [turn: number, kind: "cover", actor: number, target: number, tech: number]
@@ -1139,12 +1143,14 @@ function hasVeil(side: SideState, name: VeilId): boolean {
 function effectiveStat(
   fighter: FighterState,
   stat: BattleStatKey,
-  stageMode: "normal" | "attacker-crit" | "defender-crit",
+  stageMode: "normal" | "attacker-crit" | "defender-crit" | "no-stage",
   state: BattleState,
   content: BattleContent,
 ): number {
   let stage = fighter.stages[stat];
-  if (stageMode === "attacker-crit") {
+  if (stageMode === "no-stage") {
+    stage = 0;
+  } else if (stageMode === "attacker-crit") {
     stage = Math.max(0, stage);
   } else if (stageMode === "defender-crit") {
     stage = Math.min(0, stage);
@@ -1248,6 +1254,71 @@ function isStab(tech: Technique, types: readonly TypeId[]): boolean {
   return types.includes(tech.type);
 }
 
+/**
+ * The living active partner that switches a technique's synergy on, or null.
+ * Synergy needs the partner on the field with the named type and is turned off
+ * while the actor is Glitched (design 5.3).
+ */
+function synergyPartner(
+  actor: FighterState,
+  tech: Technique,
+  state: BattleState,
+  content: BattleContent,
+): FighterState | null {
+  const synergy = tech.synergy;
+  if (!synergy || hasStatus(actor, "glitched")) {
+    return null;
+  }
+  const partner = activePartner(actor, state.fighters);
+  if (!partner || !partner.types.includes(synergy.partnerType)) {
+    return null;
+  }
+  return partner;
+}
+
+/** Whether the synergy power bonus applies against this target (Pack Hunt's extra condition). */
+function synergyPowerApplies(
+  actor: FighterState,
+  target: FighterState,
+  tech: Technique,
+  partner: FighterState | null,
+  content: BattleContent,
+  turnHits: Map<number, Set<number>>,
+): boolean {
+  const synergy = tech.synergy;
+  if (!synergy || !partner) {
+    return false;
+  }
+  if (synergy.condition === undefined) {
+    return true;
+  }
+  return powerConditionMet(synergy.condition, actor, target, content, turnHits);
+}
+
+/** Base technique effects, replaced or extended by an active synergy (design 5.3). */
+function effectiveTechniqueEffects(
+  tech: Technique,
+  synergyActive: boolean,
+): readonly TechniqueEffect[] {
+  const synergy = tech.synergy;
+  if (!synergyActive || !synergy) {
+    return tech.effects;
+  }
+  let effects: TechniqueEffect[] =
+    synergy.replaceEffects && synergy.replaceEffects.length > 0
+      ? [...synergy.replaceEffects]
+      : [...tech.effects];
+  if (synergy.healPct !== undefined) {
+    effects = effects.map((effect) =>
+      effect.kind === "drain" ? { ...effect, pct: synergy.healPct as number } : effect,
+    );
+  }
+  if (synergy.effects && synergy.effects.length > 0) {
+    effects.push(...synergy.effects);
+  }
+  return effects;
+}
+
 function hasEffectKind<K extends TechniqueEffect["kind"]>(
   tech: Technique,
   kind: K,
@@ -1290,14 +1361,21 @@ function effectivePower(
   tech: Technique,
   content: BattleContent,
   turnHits: Map<number, Set<number>>,
+  state: BattleState,
 ): number {
-  let power = tech.power;
+  const partner = synergyPartner(actor, tech, state, content);
+  const synergy = tech.synergy;
+  const synergyOn = synergyPowerApplies(actor, target, tech, partner, content, turnHits);
+  let power = synergyOn && synergy?.power !== undefined ? synergy.power : tech.power;
   for (const effect of tech.effects) {
     if (effect.kind === "conditional-power") {
       if (powerConditionMet(effect.if, actor, target, content, turnHits)) {
         power = Math.floor((power * (100 + effect.pct)) / 100);
       }
     }
+  }
+  if (synergyOn && synergy?.powerPct !== undefined) {
+    power = Math.floor((power * (100 + synergy.powerPct)) / 100);
   }
   return power;
 }
@@ -1384,6 +1462,7 @@ interface DamageOptions {
   crit: boolean;
   rollBp: number;
   spreadBp: number;
+  turn: number;
 }
 
 interface DamageResult {
@@ -1404,6 +1483,10 @@ function computeDamage(
   const physical = tech.class === "physical";
   const attackStat: BattleStatKey = physical ? "bite" : "spark";
   const defenseStat: BattleStatKey = physical ? "guard" : "ward";
+  const partner = synergyPartner(actor, tech, state, content);
+  const synergyOn = synergyPowerApplies(actor, target, tech, partner, content, turnHits);
+  const ignoreGuardStages =
+    synergyOn && (tech.synergy?.flags?.includes("ignore-guard-stages") ?? false);
   const attack = effectiveStat(
     actor,
     attackStat,
@@ -1414,11 +1497,11 @@ function computeDamage(
   const defense = effectiveStat(
     target,
     defenseStat,
-    options.crit ? "defender-crit" : "normal",
+    options.crit ? "defender-crit" : ignoreGuardStages && physical ? "no-stage" : "normal",
     state,
     content,
   );
-  const power = effectivePower(actor, target, tech, content, turnHits);
+  const power = effectivePower(actor, target, tech, content, turnHits, state);
   const base = baseDamage(actor.level, power, attack, defense);
   const stab = isStab(tech, actor.types);
   const typeBp = effectivenessBp(tech.type, target.types);
@@ -1440,7 +1523,7 @@ function computeDamage(
   const traitBp = traitDamageBp(actor, target, tech, content);
   const itemBp = itemDamageBp(actor, target, tech, content);
   const timedBuffBp = buffProductBp(actor, { type: tech.type });
-  const damage = applyDamageModifiers(base, [
+  const preDuskDamage = applyDamageModifiers(base, [
     stab ? BATTLE_V2.stabBp : BP,
     typeBp,
     options.spreadBp,
@@ -1455,12 +1538,16 @@ function computeDamage(
     timedBuffBp,
     options.rollBp,
   ]);
+  const duskBp = duskDamageBp(options.turn);
+  const damage = duskAdjustedDamage(preDuskDamage, target.hp, options.turn);
   let flags = 0;
   if (stab) flags |= HIT_FLAGS.stab;
   if (options.crit) flags |= HIT_FLAGS.crit;
   if (typeBp > BP) flags |= HIT_FLAGS.superEffective;
   if (typeBp < BP) flags |= HIT_FLAGS.resisted;
   if (options.spreadBp < BP) flags |= HIT_FLAGS.spread;
+  if (synergyOn) flags |= HIT_FLAGS.synergy;
+  if (duskBp !== BP) flags |= HIT_FLAGS.dusk;
   return { damage, flags, typeBp };
 }
 
@@ -2617,11 +2704,12 @@ function statusTechniqueRedundant(
   fighters: readonly FighterState[],
   state: BattleState,
   content: BattleContent,
+  effects: readonly TechniqueEffect[] = tech.effects,
 ): boolean {
-  if (tech.class !== "status" || tech.effects.length === 0) {
+  if (tech.class !== "status" || effects.length === 0) {
     return false;
   }
-  return tech.effects.every((effect) =>
+  return effects.every((effect) =>
     orderEffectRedundant(actor, effect, techniqueTargets, fighters, state, content),
   );
 }
@@ -2704,7 +2792,15 @@ function chooseOrderAction(
     }
     if (
       tech.class === "status" &&
-      statusTechniqueRedundant(actor, tech, selection.techniqueTargets, fighters, state, content)
+      statusTechniqueRedundant(
+        actor,
+        tech,
+        selection.techniqueTargets,
+        fighters,
+        state,
+        content,
+        effectiveTechniqueEffects(tech, synergyPartner(actor, tech, state, content) !== null),
+      )
     ) {
       continue;
     }
@@ -2729,7 +2825,7 @@ function chooseOrderAction(
           actor,
           target,
           tech,
-          { crit: false, rollBp: BATTLE_V2.rollMinBp, spreadBp },
+          { crit: false, rollBp: BATTLE_V2.rollMinBp, spreadBp, turn },
           state,
           content,
           turnHits,
@@ -2797,6 +2893,10 @@ function chooseAction(
     const cost = techniqueCost(actor, tech, content);
     const affordable = actor.stamina >= cost;
     const priority = effectivePriority(actor, tech.priority, state);
+    const aiEffects = effectiveTechniqueEffects(
+      tech,
+      synergyPartner(actor, tech, state, content) !== null,
+    );
     if (tech.class === "status") {
       if (!affordable) {
         continue;
@@ -2805,7 +2905,7 @@ function chooseAction(
         const value = effectListScore(
           actor,
           tech,
-          tech.effects,
+          aiEffects,
           techniqueTargets,
           fighters,
           state,
@@ -2911,7 +3011,7 @@ function chooseAction(
           actor,
           hit,
           tech,
-          { crit: false, rollBp: BATTLE_V2.aiRollBp, spreadBp },
+          { crit: false, rollBp: BATTLE_V2.aiRollBp, spreadBp, turn },
           state,
           content,
           turnHits,
@@ -2920,7 +3020,7 @@ function chooseAction(
           actor,
           hit,
           tech,
-          { crit: false, rollBp: BATTLE_V2.rollMinBp, spreadBp },
+          { crit: false, rollBp: BATTLE_V2.rollMinBp, spreadBp, turn },
           state,
           content,
           turnHits,
@@ -2934,10 +3034,10 @@ function chooseAction(
         if (minimum >= hit.hp) {
           securesKo = true;
         }
-        const rider = effectListScore(actor, tech, tech.effects, [hit], fighters, state, content);
+        const rider = effectListScore(actor, tech, aiEffects, [hit], fighters, state, content);
         score += rider;
-        const drain = hasEffectKind(tech, "drain");
-        if (drain) {
+        const drain = aiEffects.find((effect) => effect.kind === "drain");
+        if (drain && drain.kind === "drain") {
           const healed = Math.floor((expected * drain.pct) / 100);
           score += Math.min(1000, Math.floor((healed * 1000) / actor.maxHp));
         }
@@ -3457,6 +3557,18 @@ function resolveTechnique(
     return;
   }
   events.push([turn, "tech", actor.idx, action.techIdx, targets[0]?.idx ?? -1]);
+  const synergy = tech.synergy;
+  const partner = synergyPartner(actor, tech, state, content);
+  const synergyForLog =
+    partner !== null &&
+    synergy !== null &&
+    (synergy.condition === undefined ||
+      targets.some((target) =>
+        synergyPowerApplies(actor, target, tech, partner, content, turnHits),
+      ));
+  if (synergyForLog && partner) {
+    events.push([turn, "synergy", actor.idx, partner.idx, action.techIdx]);
+  }
   if (
     thrifty &&
     !actor.triggered.has("first-technique-free") &&
@@ -3478,11 +3590,12 @@ function resolveTechnique(
     actor.cooldowns.set(action.techIdx, turn + tech.cooldown + 1);
   }
   if (tech.class === "status") {
-    const chances = rollEffectChances(tech.effects, tech, state, rng);
+    const effects = effectiveTechniqueEffects(tech, partner !== null);
+    const chances = rollEffectChances(effects, tech, state, rng);
     applyEffects(
       actor,
       tech,
-      tech.effects,
+      effects,
       targets,
       fighters,
       state,
@@ -3511,7 +3624,8 @@ function resolveTechnique(
   const crit = forcedCrit || critRoll < critChanceBpFor(actor, tech, content);
   const rollBp =
     BATTLE_V2.rollMinBp + rng.nextInt(0, BATTLE_V2.rollMaxBp - BATTLE_V2.rollMinBp + 1);
-  const chances = rollEffectChances(tech.effects, tech, state, rng);
+  const effects = effectiveTechniqueEffects(tech, partner !== null);
+  const chances = rollEffectChances(effects, tech, state, rng);
   const spreadBp = tech.target === "2F" && targets.length >= 2 ? BATTLE_V2.spreadBp : BP;
   const multiHit = hasEffectKind(tech, "multi-hit")?.hits ?? 1;
   const breakEffect = hasEffectKind(tech, "break");
@@ -3544,7 +3658,7 @@ function resolveTechnique(
         actor,
         target,
         tech,
-        { crit, rollBp, spreadBp },
+        { crit, rollBp, spreadBp, turn },
         state,
         content,
         turnHits,
@@ -3581,7 +3695,7 @@ function resolveTechnique(
       wakeFromSleep(target, turn, state, content, events);
     }
     if (targetDamage > 0 && !target.ko) {
-      const hitEffects = tech.effects.filter(
+      const hitEffects = effects.filter(
         (effect) => effect.kind !== "drain" && effect.kind !== "recoil",
       );
       applyEffects(
@@ -3609,7 +3723,7 @@ function resolveTechnique(
       }
     }
   }
-  const actionEffects = tech.effects.filter(
+  const actionEffects = effects.filter(
     (effect) => effect.kind === "drain" || effect.kind === "recoil",
   );
   if (actionEffects.length > 0 && totalDamage > 0) {

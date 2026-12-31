@@ -18,6 +18,7 @@ import {
   type QuestStreak,
   type StatBlock,
   type StoredBattleInput,
+  type StoredBattleInputV2,
   TRIBE_IDS,
   type TribeId,
   type WorldPulse,
@@ -129,10 +130,11 @@ interface DbBattle {
   flipped: boolean;
   request_id: string;
   seed: string;
-  input: StoredBattleInput;
+  input: StoredBattleInput | StoredBattleInputV2;
   knocked_out: string[] | null;
   created_at: string;
   version?: number;
+  data_version?: string | null;
 }
 
 interface DbChallengeCreature {
@@ -141,6 +143,7 @@ interface DbChallengeCreature {
   stats: StatBlock;
   player_id?: string;
   posted_at?: string;
+  owner_created_at?: string;
 }
 
 interface DbChallengeResult {
@@ -148,6 +151,7 @@ interface DbChallengeResult {
   battle?: DbBattle;
   den?: DbDen;
   attacker_tribe?: TribeId;
+  profile_created_at?: string;
   attackers?: DbChallengeCreature[];
   guards?: DbChallengeCreature[];
   creature_id?: string;
@@ -172,6 +176,7 @@ function mapBattle(row: DbBattle): BattleRecord {
     knockedOut: row.knocked_out ?? [],
     createdAt: row.created_at,
     version: Number(row.version) === 2 ? 2 : 1,
+    dataVersion: row.data_version ?? null,
   };
 }
 
@@ -376,6 +381,10 @@ interface DbProgressRow {
   tp_unspent?: number;
   /** genome->size, for the size lean (ADR-0040); null for a creature without a genome. */
   size?: unknown;
+  /** Loadout, held item and saved orders for v2 challenge combatants (ADR-0118). */
+  loadout?: unknown;
+  held_item?: string | null;
+  orders?: unknown;
 }
 
 function awardBody(award: ProgressAward): Record<string, unknown> {
@@ -707,30 +716,43 @@ export function createSupabaseRepository(
         const progressRows =
           ids.length > 0
             ? await selectRows<DbProgressRow>(
-                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size`,
+                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,loadout,held_item,orders`,
               )
             : [];
         const progress = new Map(
-          progressRows.map((row) => [
-            row.id,
-            {
-              genes: row.genes ?? null,
-              temperament: row.temperament ?? null,
-              xp: row.xp ?? null,
-              tp: row.tp,
-              tpUnspent: row.tp_unspent ?? null,
-              size: typeof row.size === "number" ? row.size : null,
-            },
-          ]),
+          progressRows.map((row) => {
+            const parsedOrders = row.orders !== undefined ? parseOrders(row.orders) : null;
+            return [
+              row.id,
+              {
+                progress: {
+                  genes: row.genes ?? null,
+                  temperament: row.temperament ?? null,
+                  xp: row.xp ?? null,
+                  tp: row.tp,
+                  tpUnspent: row.tp_unspent ?? null,
+                  size: typeof row.size === "number" ? row.size : null,
+                },
+                ...(Array.isArray(row.loadout)
+                  ? { loadout: row.loadout.filter((id): id is string => typeof id === "string") }
+                  : {}),
+                ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
+                ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
+              },
+            ] as const;
+          }),
         );
         const withProgress = (id: string) => {
           const p = progress.get(id);
-          return p ? { progress: p } : {};
+          return p ? p : {};
         };
         return {
           outcome: "ready",
           den: mapDen(result.den),
           attackerTribe: result.attacker_tribe,
+          ...(result.profile_created_at !== undefined
+            ? { accountCreatedAt: result.profile_created_at }
+            : {}),
           attackers: (result.attackers ?? []).map((row) => ({
             creatureId: row.creature_id,
             speciesId: row.species_id,
@@ -744,6 +766,7 @@ export function createSupabaseRepository(
             ...withProgress(row.creature_id),
             playerId: row.player_id ?? "",
             postedAt: row.posted_at ?? iso(input.now),
+            ...(row.owner_created_at !== undefined ? { ownerCreatedAt: row.owner_created_at } : {}),
           })),
         };
       }
@@ -800,7 +823,7 @@ export function createSupabaseRepository(
 
     async latestDenBattle(denKey) {
       const rows = await selectRows<DbBattle>(
-        `battles?den_domain=eq.${encodeURIComponent(denKey)}&select=id,attacker_id,attacker_tribe,defender_tribe,den_domain,winner,flipped,request_id,seed,input,knocked_out,created_at,version&order=created_at.desc&limit=1`,
+        `battles?den_domain=eq.${encodeURIComponent(denKey)}&select=id,attacker_id,attacker_tribe,defender_tribe,den_domain,winner,flipped,request_id,seed,input,knocked_out,created_at,version,data_version&order=created_at.desc&limit=1`,
       );
       return rows[0] ? mapBattle(rows[0]) : null;
     },

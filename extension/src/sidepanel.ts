@@ -9,6 +9,7 @@ import {
   encounterSlot,
   formatKoRemaining,
   phaseAt,
+  resolveFormation,
   type SiteInfo,
   type Stat7Key,
   siteKeyFor,
@@ -36,15 +37,20 @@ import { BIOME_ART, pixelArt, TRIBE_ART } from "./art";
 import { AuthError, chromeLaunchWebAuthFlow, createAuthManager, type OAuthProvider } from "./auth";
 import {
   availabilityOf,
-  buildReplay,
+  buildReplayAny,
   canChallengeDen,
   challengeChoices,
   createReplayPlayer,
+  cycleFormation,
   homeCards,
   hpPercent,
-  isValidBattleLog,
+  isBattleLogV2,
+  isValidAnyBattleLog,
+  logFighters,
   newRequestId,
   outcomeText,
+  REPLAY_ACTION_MS,
+  REPLAY_ROUND_MS,
   type Replay,
   togglePick,
 } from "./battle-replay";
@@ -223,7 +229,7 @@ interface UiState {
   /** Owner of this site's den from the cached snapshot (no request needed). */
   snapshotOwner: TribeId | null;
   /** Open challenge picker; the request id is kept so a retried attempt stays idempotent. */
-  picker: { selected: string[]; requestId: string | null } | null;
+  picker: { selected: string[]; active: string[] | null; requestId: string | null } | null;
   /** Open breeding picker (ADR-0103); the request id is kept the same way. */
   breedPick: { selected: string[]; requestId: string | null } | null;
   /** Battle being replayed (or finished, showing the outcome). */
@@ -706,7 +712,7 @@ function currentDenOwner(): TribeId | null {
 }
 
 function openPicker(): void {
-  state.picker = { selected: [], requestId: null };
+  state.picker = { selected: [], active: null, requestId: null };
   state.message = null;
   render();
 }
@@ -721,7 +727,24 @@ function togglePickerCreature(id: string): void {
     return;
   }
   // A changed pick is a new attempt, so it gets a new request id.
-  state.picker = { selected: togglePick(state.picker.selected, id), requestId: null };
+  state.picker = {
+    selected: togglePick(state.picker.selected, id),
+    active: null,
+    requestId: null,
+  };
+  render();
+}
+
+function cyclePickerFormation(): void {
+  const picker = state.picker;
+  if (!picker) {
+    return;
+  }
+  state.picker = {
+    selected: picker.selected,
+    active: cycleFormation(picker.selected, picker.active),
+    requestId: null,
+  };
   render();
 }
 
@@ -734,10 +757,12 @@ function startChallenge(): void {
   const requestId = picker.requestId ?? newRequestId();
   picker.requestId = requestId;
   const creatureIds = [...picker.selected];
+  const formation = resolveFormation(creatureIds, picker.active ?? undefined);
+  const active = picker.active !== null ? formation?.active : undefined;
   void withBusy(async () => {
     let result: ChallengeResult;
     try {
-      result = await api.challenge(site.domain, creatureIds, requestId);
+      result = await api.challenge(site.domain, creatureIds, requestId, active);
     } catch (error) {
       // A definite refusal ends this attempt; a network error keeps the id so a
       // retry cannot fight twice.
@@ -751,7 +776,7 @@ function startChallenge(): void {
     if (result.energy !== null && result.energyUpdatedAt !== null) {
       applyEnergy(result.energy, result.energyUpdatedAt);
     }
-    const validLog = isValidBattleLog(result.log);
+    const validLog = isValidAnyBattleLog(result.log);
     patchScoutAfterBattle(result, validLog);
     if (validLog) {
       playBattle(result);
@@ -772,7 +797,7 @@ function patchScoutAfterBattle(result: ChallengeResult, validLog: boolean): void
   }
   const knocked = new Set(result.knockedOut);
   const guards = result.flipped
-    ? (validLog ? result.log.fighters : [])
+    ? (validLog ? logFighters(result.log) : [])
         .filter((f) => f.side === "attacker" && !knocked.has(f.id))
         .map((f) => ({
           creatureId: f.id,
@@ -791,10 +816,11 @@ function patchScoutAfterBattle(result: ChallengeResult, validLog: boolean): void
 }
 
 function playBattle(result: ChallengeResult): void {
-  const replay = buildReplay(result.log);
+  const replay = buildReplayAny(result.log);
   state.battle = { result, replay, frame: 0, done: false };
   const player = createReplayPlayer({
     frames: replay.frames.length,
+    roundMs: isBattleLogV2(result.log) ? REPLAY_ACTION_MS : REPLAY_ROUND_MS,
     onFrame: (index) => {
       if (state.battle) {
         state.battle.frame = index;
@@ -1998,6 +2024,28 @@ function renderPicker(energy: number): HTMLElement {
     row.append(box2, creatureArt(creature, 1), el("span", { text: label }));
     box.append(row);
   }
+  if (selected.length === 3) {
+    const formation = resolveFormation(selected, picker?.active ?? undefined) ?? {
+      active: selected.slice(0, 2),
+      reserve: selected.slice(2),
+    };
+    const nameOf = (id: string) => {
+      const creature = state.me?.creatures.find((c) => c.id === id);
+      return creature ? creatureDisplayName(creature) : id;
+    };
+    box.append(
+      el("p", {
+        text: `Field: ${formation.active.map(nameOf).join(", ")} · Reserve: ${formation.reserve.map(nameOf).join(", ")}`,
+        data: { formation: "" },
+      }),
+      actionButton(
+        "Swap reserve in",
+        { action: "challenge-swap" },
+        cyclePickerFormation,
+        state.busy,
+      ),
+    );
+  }
   box.append(
     actionButton(
       `Attack with ${selected.length} (${ACTION_COSTS.challenge} energy)`,
@@ -2027,7 +2075,7 @@ function renderBattle(root: HTMLElement): void {
   });
   section.append(
     el("h2", {
-      text: frame.round === 0 ? "Line-up" : `Round ${frame.round}`,
+      text: frame.round === 0 ? "Line-up" : (frame.label ?? `Round ${frame.round}`),
       data: { battleRound: String(frame.round) },
     }),
   );
