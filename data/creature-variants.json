@@ -79,7 +79,7 @@
       "odds": 0.03,
       "when": { "biomes": ["bazaar"] },
       "show": {
-        "tint": { "h": 85, "c": 0.09, "l": 0.04, "mix": 0.5 },
+        "tint": { "h": 88, "c": 0.12, "l": 0.18, "mix": 0.75 },
         "overlay": "facets",
         "fx": "#ffe27a"
       }

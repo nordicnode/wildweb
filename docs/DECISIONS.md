@@ -57,6 +57,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0059 — World view labels breathe: weather glyphs keep off labels and den icons, biome subtitles sit clear of their titles
 - ADR-0060 — Shiny turns the coat too: a safe, rare-looking hue spread round the wheel, applied after other colour variants, with a soft halo and glints
 - ADR-0061 — Quality gate catches floating hips and box heads: foreign legs whose bare hip bar hangs in the air, and foreign heads cut square
+- ADR-0062 — Gilded facets on the finished sprite: one-pixel gold lattice at a fixed 6 px pitch, brighter gold tint, so Gilded reads cleanly at every size
 - ADR-0100 — Daily and weekly quests (L4): server-trusted quest counters, Shells, streaks, XP through grantXp, site-less quest eggs (migration 0017)
 - ADR-0101 — Quests in the extension: text-only daily/weekly quest card with Claim and Reroll in the side panel, pure view helpers and error copy
 - ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card (migration 0018)
@@ -1006,6 +1007,16 @@ Stored genomes keep their `shiny` gene; only the rendered colour changes.
 The usual repair applies (shape first, then the part swapped for a nearer one). The fit table (`data/creature-fit.json`, rebuilt by `scripts/art/build-creature-fit.ts`) now refuses two founder pairs: crystal mole with marsh otter head, curl ram with heather pony back legs.
 
 **Consequences.** Thresholds were tuned by eye on 600 wild creatures; the box head flags under 1%, all real. The exhaustive-pairs and repair-rate tests in `creature-quality.test.ts` still pass (under 10% repaired).
+
+## ADR-0062 — Gilded facets on the finished sprite
+
+**Status (2026-12-31, branch `feat/gilded-facets`):** for Mikey's review with a before/after sheet.
+
+**Context.** The outside review relayed by Mikey (2026-12-31) found Gilded's lattice noisy at small sizes. It was drawn on the 128 px work grid as two-pixel lines every 8 px, so after the downscale to a 48 px sprite (and smaller again for Tiny) the lines fell between pixels and broke into speckle. Much of the gold also came from the lattice covering a quarter of the coat; the tint alone left dark coats brown.
+
+**Decision.** `gildedFacets` draws the lattice on the finished 48 px sprite (like Moonspots): one-pixel diagonal lines every `GILDED_PITCH` = 6 px, crossings brightest, the facet just below each crossing in shadow, one pixel clear of the outline, on body, tail and wings only (the face stays clean). The tint is stronger and lighter (hue 88°, chroma 0.12, lightness +0.18, mix 0.75) so the coat itself reads gold.
+
+**Consequences.** Gilded looks the same at every size. `shared/test/gilded.test.ts` checks that no two bright facet pixels sit side by side on 40 creatures at all four sizes.
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 

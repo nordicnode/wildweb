@@ -160,3 +160,4 @@ Append-only. One entry per session or PR: date and time (PT), branch/PR, what ch
 - 2026-12-31 10:00 PT (Hark, lead): feat/shiny-pop v3: target hues round the wheel from a per-creature seed, chroma floor 0.11, grey coats tinted outright, hue-spread test.
 - 2026-12-31 10:12 PT (Hark, lead): feat/shiny-pop v4: no brown/dark landings, Shiny after other tints, soft halo (drawShinyHalo).
 - 2026-12-31 10:25 PT (Hark, lead): feat/gate-legs-heads (ADR-0061): hip-bar and box-head faults; fit table +2 blocked pairs. Next graphics ADR 0062.
+- 2026-12-31 10:50 PT (Hark, lead): feat/gilded-facets (ADR-0062): Gilded lattice on the 48 px sprite at 6 px pitch, brighter gold tint. Next graphics ADR 0063.
