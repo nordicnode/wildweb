@@ -15,6 +15,16 @@
   src: url("/fonts/PixelifySans.ttf") format("truetype");
 }
 
+/* Pixelify's liga feature turns "fi" and "fl" into glyphs that read as "A"
+   ("first" showed as "Arst"). The `font` shorthand used across this sheet
+   resets font-variant-ligatures on every element, so this must be a
+   universal !important rule rather than an inherited one on :root. */
+*,
+*::before,
+*::after {
+  font-variant-ligatures: none !important;
+}
+
 :root {
   color-scheme: dark;
   font-family: Pixelify, system-ui, sans-serif;
