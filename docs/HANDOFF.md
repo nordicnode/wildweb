@@ -148,3 +148,4 @@ Append-only. One entry per session or PR: date and time (PT), branch/PR, what ch
 - 2026-12-31 PT (Hark, lead): PR feat/guard-decay-blight (ADR-0110, migration 0023): guards fade 1.5x faster in Blighted dens — hourly Worker step `blight_guard_decay` (after world_tick, before den_decay) calls `den_guard_keys()` + `age_den_guards()`, shifting guard posts 30 min back; `shared/src/den.ts` maths, `GameRepository.ageBlightedGuards`. Deploy: apply 0023 before the Worker. Next: S2 ADR-0111 DNS cache, S3 ADR-0112 Proposed.
 
 - 2026-12-31 06:50 PT, Hark: S2 done on feat/dns-cache (ADR-0111): per-isolate positive DNS cache (TTL 10 min, 2000 entries) in createDenTargets. Next: S3 ADR-0112 Proposed only.
+- 2026-12-31 PT (Hark, lead): S3 done: ADR-0112 battle engine v2 design spike, Status: Proposed, docs only (branch docs/adr-0112-battle-v2). Code queue now empty; next up is Mikey's call on ADR-0112 and the animated battle replay (Needs graphics).
