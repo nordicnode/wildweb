@@ -22,6 +22,7 @@ import {
   randomGenome,
   renderCreature,
   resolveGenome,
+  spikeTip,
   spriteHash,
   validateGenome,
 } from "../src/index";
@@ -248,5 +249,101 @@ describe("Titanborn gold and shiny glints (ADR-0050)", () => {
       }
     }
     expect(glints).toBeGreaterThan(200);
+  });
+});
+
+describe("Titanborn: one crown, soft gold on pale coats (ADR-0051)", () => {
+  const FX = 4;
+  const isFx = (c: number) => c >= FX * 8 && c < FX * 8 + 8;
+  const titanOf = (g: CreatureGenome) => render({ ...g, variants: ["titanborn"] });
+  /** Connected groups (4-neighbour) of added mark pixels: the crown is the only one. */
+  const markGroups = (r: CreatureRender) => {
+    const seen = new Uint8Array(48 * 48);
+    let groups = 0;
+    for (let i = 0; i < 48 * 48; i++) {
+      if (seen[i] || r.slots[i] !== MARK_SLOT_INDEX) continue;
+      groups++;
+      const stack = [i];
+      seen[i] = 1;
+      while (stack.length) {
+        const j = stack.pop() as number;
+        const x = j % 48;
+        for (const k of [j - 48, j + 48, x > 0 ? j - 1 : -1, x < 47 ? j + 1 : -1]) {
+          if (k < 0 || k >= 48 * 48 || seen[k] || r.slots[k] !== MARK_SLOT_INDEX) continue;
+          seen[k] = 1;
+          stack.push(k);
+        }
+      }
+    }
+    return groups;
+  };
+
+  it("draws at most one crown on every founder and on 300 wild creatures", () => {
+    const genomes = [
+      ...CREATURE_PARTS.bases.map((b) => founderGenome(b.id)),
+      ...Array.from({ length: 300 }, (_, i) => randomGenome(`one-crown:${i}`)),
+    ];
+    for (const g of genomes) {
+      expect(markGroups(titanOf(g)), g.body).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("leaves spike tips on the back in their coat, so a jagged shell never reads as crown points", () => {
+    let tips = 0;
+    for (const id of ["mossback-turtle", "geode-tortoise", "tide-turtle", "spiny-urchin"]) {
+      if (!CREATURE_PARTS.bases.some((b) => b.id === id)) continue;
+      const r = titanOf(founderGenome(id));
+      const tops = Array.from({ length: 48 }, (_, x) => {
+        for (let y = 0; y < 48; y++) if ((r.codes[y * 48 + x] as number) >= 0) return y;
+        return -1;
+      });
+      for (let x = 0; x < 48; x++) {
+        const t = tops[x] as number;
+        if (t < 0 || r.slots[t * 48 + x] === HEAD || r.slots[t * 48 + x] === MARK_SLOT_INDEX)
+          continue;
+        if (!spikeTip(tops, x)) continue;
+        tips++;
+        // The pixel under the tip's outline is coat, not gold.
+        expect(isFx(r.codes[(t + 1) * 48 + x] as number), `${id} tip ${x}`).toBe(false);
+      }
+    }
+    // The mossback's scutes alone give several tips.
+    expect(tips).toBeGreaterThan(2);
+  });
+
+  it("finds spike tips: one or two columns standing above both neighbours", () => {
+    expect(spikeTip([5, 3, 5], 1)).toBe(true);
+    expect(spikeTip([5, 3, 3, 5], 1)).toBe(true);
+    expect(spikeTip([5, 3, 3, 3, 5], 2)).toBe(false);
+    expect(spikeTip([5, 3, 2, 3, 5], 1)).toBe(false);
+    expect(spikeTip([-1, 4, -1], 1)).toBe(true);
+  });
+
+  it("keeps the brightest gold for the crown on coloured coats, and a single soft row on pale ones", () => {
+    let pale = 0;
+    for (const base of CREATURE_PARTS.bases) {
+      const g = { ...founderGenome(base.id), variants: ["titanborn"] };
+      const recipe = genomeToRecipe(g);
+      const r = renderCreature(recipe, atlas);
+      for (let x = 0; x < 48; x++) {
+        // The rim in this column: gold pixels under the top, outside the crown.
+        const rim: number[] = [];
+        for (let y = 0; y < 48; y++) {
+          const i = y * 48 + x;
+          if (r.slots[i] === MARK_SLOT_INDEX) continue;
+          if (isFx(r.codes[i] as number)) rim.push(r.codes[i] as number);
+          else if ((r.codes[i] as number) > 0 && rim.length > 0) break;
+        }
+        if (rim.length === 0) continue;
+        if (rim.includes(FX * 8 + 7)) {
+          // fx 7 outside the crown only as the single soft row on a pale coat.
+          expect(rim.length, `${base.id} column ${x}`).toBe(1);
+          pale++;
+        }
+        expect(rim.length, `${base.id} column ${x}`).toBeLessThanOrEqual(2);
+      }
+    }
+    // The snow hare, the frost deer and other pale founders take the soft row.
+    expect(pale).toBeGreaterThan(10);
   });
 });

@@ -338,7 +338,8 @@ describe("review fixes (ADR-0045)", () => {
       const area = (r: CreatureRender) => count(r, (i) => (r.codes[i] as number) >= 0);
       // A tall creature meets the top of the Titanborn box first (1.096 on one axolotl).
       expect(area(titan) / area(plain), `titan ${m.body}`).toBeGreaterThan(1.08);
-      expect(count(titan, (i) => channel(titan.codes[i] as number) === FX)).toBeGreaterThan(20);
+      // A pale coat wears one soft row of gold instead of two (ADR-0051): 19 on one hare.
+      expect(count(titan, (i) => channel(titan.codes[i] as number) === FX)).toBeGreaterThan(14);
     }
   });
 

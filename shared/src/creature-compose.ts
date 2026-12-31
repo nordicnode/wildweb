@@ -27,6 +27,9 @@ import {
   titanPlating,
   verdantSprouts,
 } from "./creature-marks";
+
+export { PALE_L, spikeTip } from "./creature-marks";
+
 import {
   hexToRgb,
   oklchToRgb,
@@ -2162,6 +2165,16 @@ export function mergeDoubleSeams(
   }
 }
 
+/** The colour a coat, horn or fx code is drawn in (outline and eyes are not coat). */
+function paletteRgb(palette: CreaturePalette, c: number): Rgb {
+  const ch = channelOf(c);
+  const s = shadeOf(c);
+  if (ch === FX_CHANNEL) return palette.fx[s] as Rgb;
+  if (ch === ALT_CHANNEL) return (palette.alt ?? palette.ramps[0])[s] as Rgb;
+  if (ch === HORN_CHANNEL) return (palette.horn ?? hornRamp(palette.ramps[0]))[s] as Rgb;
+  return ((palette.ramps[ch - 1] ?? palette.ramps[0]) as Ramp)[s] as Rgb;
+}
+
 /**
  * Finishing on the 48 px sprite, after scaling (ADR-0042): stalks are
  * thickened, then variant marks that must keep a fixed pixel weight are
@@ -2188,6 +2201,7 @@ export function finishSprite(codes: Int16Array, slots: Int8Array, recipe: Render
     fx: (shade) => code(FX_CHANNEL, shade),
     isCoat: (c) => coatCode(c) || (c > 0 && c < EYE_WHITE && channelOf(c) === ALT_CHANNEL),
     shade: shadeOf,
+    lightness: (c) => rgbToOklch(paletteRgb(recipe.palette, c)).l,
     body: SLOT_INDEX.body,
     tail: SLOT_INDEX.tail,
     head: SLOT_INDEX.head,
