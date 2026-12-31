@@ -1285,6 +1285,21 @@ export function tierFor(strengthOrWeight: number, isWeight = false): LairTier {
   return v >= 66 ? 2 : v >= 30 ? 1 : 0;
 }
 
+/**
+ * Lair size for a den (ADR-0058). With a real strength tier from the den
+ * snapshot (ADR-0104): a fresh den (tier 0) is small, an established one
+ * (tiers 1-2) medium, a fortress (tier 3) large. Without one (offline, an older
+ * snapshot) the stable per-key weight keeps the map varied.
+ */
+export function lairTierOf(den: {
+  weight: number;
+  tier: 0 | 1 | 2 | 3;
+  hasTier?: boolean;
+}): LairTier {
+  if (!den.hasTier) return tierFor(den.weight, true);
+  return den.tier === 0 ? 0 : den.tier === 3 ? 2 : 1;
+}
+
 /** Builds the lair for a den key. Deterministic: same inputs, same pixels. */
 export function composeLair(
   denKey: string,

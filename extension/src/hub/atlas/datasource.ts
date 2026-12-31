@@ -50,6 +50,8 @@ export interface DenPoint {
   weight: number;
   /** Real strength tier 0-3 from the den snapshot (ADR-0104); 0 when unknown. */
   tier: DenTier;
+  /** True when the snapshot carried a real tier for this den (ADR-0058); false falls back to `weight`. */
+  hasTier?: boolean;
 }
 
 export interface RegionData {
@@ -140,6 +142,7 @@ export class SnapshotDataSource implements MapDataSource {
         landmark: landmarkFor(key),
         weight: hash01(`w:${key}`),
         tier: isDenTier(this.tiers[key]) ? (this.tiers[key] as DenTier) : 0,
+        hasTier: isDenTier(this.tiers[key]),
       });
     }
     const spread = spreadDens(points);

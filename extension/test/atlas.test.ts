@@ -24,7 +24,7 @@ import {
 } from "../src/hub/atlas/datasource";
 import { buildFeatures, mst, PLACES_PER_BIOME } from "../src/hub/atlas/features";
 import { type LabelReq, placeLabels } from "../src/hub/atlas/labels";
-import { composeLair, LAIR_BASES, tierFor } from "../src/hub/atlas/lairs/kit";
+import { composeLair, LAIR_BASES, lairTierOf, tierFor } from "../src/hub/atlas/lairs/kit";
 import { composeLandmark } from "../src/hub/atlas/lairs/landmarks";
 import {
   ART_PX,
@@ -596,6 +596,24 @@ describe("map data source", () => {
     // Owners only (an older snapshot without tiers) still read, with tier 0.
     withTiers.setOwners({ [key]: "mossborn" });
     expect(withTiers.getRegion(bounds, 2).dens.find((d) => d.key === key)?.tier).toBe(0);
+  });
+
+  it("sizes lairs from the real tier when the snapshot has one, else from weight (ADR-0058)", () => {
+    expect(lairTierOf({ weight: 0.99, tier: 0, hasTier: true })).toBe(0);
+    expect(lairTierOf({ weight: 0, tier: 1, hasTier: true })).toBe(1);
+    expect(lairTierOf({ weight: 0, tier: 2, hasTier: true })).toBe(1);
+    expect(lairTierOf({ weight: 0, tier: 3, hasTier: true })).toBe(2);
+    expect(lairTierOf({ weight: 0.1, tier: 0 })).toBe(0);
+    expect(lairTierOf({ weight: 0.5, tier: 0, hasTier: false })).toBe(1);
+    expect(lairTierOf({ weight: 0.9, tier: 0 })).toBe(2);
+    const key = fakeWildKey("jungle", 0);
+    const src = new SnapshotDataSource({ [key]: "mossborn" }, { [key]: 3 });
+    const bounds = { x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT };
+    const d = src.getRegion(bounds, 2).dens.find((p) => p.key === key)!;
+    expect(d.hasTier).toBe(true);
+    expect(lairTierOf(d)).toBe(2);
+    src.setOwners({ [key]: "mossborn" });
+    expect(src.getRegion(bounds, 2).dens.find((p) => p.key === key)!.hasTier).toBe(false);
   });
 
   it("caps Close-view dens per request, landmarks first", () => {
