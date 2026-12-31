@@ -24,6 +24,8 @@ import {
   type DexResponse,
   type MeResponse,
   type Nudge,
+  type QuestsResponse,
+  type QuestView,
   type ScoutResult,
 } from "./api";
 import { BIOME_ART, pixelArt, TRIBE_ART } from "./art";
@@ -86,6 +88,7 @@ import {
   settlingText,
   WHILE_THEY_REST,
 } from "./panel-state";
+import { questClaimNotice, questSectionModel } from "./quests";
 import { writeRoster } from "./roster";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
 import { DEFAULT_SETTINGS, loadSettings, type Settings, updateSettings } from "./settings";
@@ -162,6 +165,8 @@ interface UiState {
   /** Positive feedback (catches); `message` stays for errors. */
   notice: string | null;
   dex: DexResponse | null;
+  /** Today's daily and weekly quests (ADR-0101), or null until fetched. */
+  quests: QuestsResponse | null;
   /** Spawns already tried this panel session, by `attemptKey`. */
   attempts: Map<string, AttemptOutcome>;
   /** Drives the catch animation on the encounter card. */
@@ -202,6 +207,7 @@ const state: UiState = {
   reveal: null,
   notice: null,
   dex: null,
+  quests: null,
   attempts: new Map(),
   catchAnim: null,
   snapshotOwner: null,
@@ -240,6 +246,7 @@ function handleError(error: unknown, retry: (() => void) | null = null): void {
     void writeRoster(localStore, []).catch(() => undefined);
     state.nudge = null;
     state.reveal = null;
+    state.quests = null;
     state.retry = null;
   }
 }
@@ -273,6 +280,7 @@ async function refreshMe(): Promise<void> {
   }
   if (state.step === "home") {
     void loadDex();
+    void loadQuests();
     void trackCreatures(me.creatures);
   }
 }
@@ -326,6 +334,41 @@ async function loadDex(): Promise<void> {
   }
 }
 
+/** Fetches the quests and redraws; a failed read leaves the section hidden. */
+async function loadQuests(): Promise<void> {
+  try {
+    state.quests = await api.getQuests();
+    render();
+  } catch {
+    // Quests are a bonus panel; the next action or reopen refreshes them.
+  }
+}
+
+/** Refreshes the quests after an action without throwing or redrawing. */
+async function refreshQuests(): Promise<void> {
+  try {
+    state.quests = await api.getQuests();
+  } catch {
+    // Keep the last listing on screen; the next open refreshes it.
+  }
+}
+
+function claimQuest(quest: QuestView): void {
+  void withBusy(async () => {
+    const result = await api.claimQuest(quest.period, quest.slot);
+    applyEnergy(result.energy, result.energyUpdatedAt);
+    state.notice = questClaimNotice(result);
+    await refreshQuests();
+  });
+}
+
+function rerollQuest(quest: QuestView): void {
+  void withBusy(async () => {
+    state.quests = await api.rerollQuest(quest.slot);
+    state.notice = "Quest rerolled.";
+  });
+}
+
 function catchSpawn(slot: number): void {
   const site = state.site;
   const siteKey = state.siteKey;
@@ -346,6 +389,7 @@ function catchSpawn(slot: number): void {
       }
       state.notice = catchMessage(result);
       state.catchAnim = result.outcome;
+      void loadQuests();
     } catch (error) {
       state.catchAnim = null;
       const explained = error instanceof ApiError ? catchErrorMessage(error.code) : null;
@@ -496,6 +540,7 @@ function scoutSite(): void {
     if (result.egg) {
       state.notice = `You found a ${speciesName(result.egg.speciesId)} egg!`;
     }
+    void loadQuests();
   });
 }
 
@@ -525,6 +570,7 @@ function guardSite(creature: Creature): void {
     await refreshMe();
     state.scout = await api.scout(site.domain).catch(() => state.scout);
     await updateBadge(true).catch(() => undefined);
+    void loadQuests();
   });
 }
 
@@ -651,6 +697,7 @@ function signOut(): void {
     void writeRoster(localStore, []).catch(() => undefined);
     state.nudge = null;
     state.reveal = null;
+    state.quests = null;
     state.step = "signed-out";
     state.view = "game";
     // Per-account notification bookkeeping goes with the session.
@@ -682,6 +729,7 @@ function tendCreature(creature: Creature): void {
     state.tended = creature.id;
     void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
     await syncKoWatch(state.me?.creatures ?? [], Date.now()).catch(() => undefined);
+    void loadQuests();
   });
 }
 
@@ -915,6 +963,10 @@ function renderHome(section: HTMLElement): void {
   if (encounter) {
     section.append(encounter);
   }
+  const quests = renderQuests();
+  if (quests) {
+    section.append(quests);
+  }
   for (const creature of homeCards(creatures, now)) {
     const availability = availabilityOf(creature, now);
     const isKo = !availability.available && availability.reason === "ko";
@@ -1117,6 +1169,64 @@ function renderEncounter(energy: number): HTMLElement | null {
   return card;
 }
 
+/** Today's quests as plain text with Claim and Reroll buttons (ADR-0101). */
+function renderQuests(): HTMLElement | null {
+  const listing = state.quests;
+  if (!listing) {
+    return null;
+  }
+  const model = questSectionModel(listing);
+  const card = el("div", { className: "site-card", data: { quests: "" } });
+  card.append(el("h2", { text: "Quests" }));
+  card.append(
+    el("p", {
+      text: `${model.shellsText} · ${model.streakText}`,
+      data: { questsSummary: "" },
+    }),
+  );
+  for (const [label, rows, quests] of [
+    ["Daily", model.daily, listing.daily],
+    ["Weekly", model.weekly, listing.weekly],
+  ] as const) {
+    card.append(el("h3", { text: label, data: { questsPeriod: label.toLowerCase() } }));
+    const list = el("ul", { className: "rest-list", data: { questList: label.toLowerCase() } });
+    for (const row of rows) {
+      const quest = quests.find((candidate) => candidate.slot === row.slot);
+      if (!quest) {
+        continue;
+      }
+      const item = el("li", { data: { quest: row.id, slot: String(row.slot) } });
+      item.append(el("p", { text: row.title, data: { questTitle: "" } }));
+      item.append(el("p", { text: row.progressText, data: { questProgress: "" } }));
+      item.append(el("p", { text: row.rewardText, data: { questReward: "" } }));
+      if (row.statusText) {
+        item.append(el("p", { text: row.statusText, data: { questStatus: "" } }));
+      }
+      if (row.canClaim) {
+        item.append(
+          actionButton(
+            "Claim",
+            { action: "quest-claim", quest: row.id, slot: String(row.slot), period: row.period },
+            () => claimQuest(quest),
+          ),
+        );
+      }
+      if (row.canReroll) {
+        item.append(
+          actionButton(
+            "Reroll",
+            { action: "quest-reroll", quest: row.id, slot: String(row.slot) },
+            () => rerollQuest(quest),
+          ),
+        );
+      }
+      list.append(item);
+    }
+    card.append(list);
+  }
+  return card;
+}
+
 function renderDex(): HTMLElement {
   const details = document.createElement("details");
   details.className = "dex";
@@ -1284,6 +1394,7 @@ function cleanseSite(cell: number, heartId: number | null): void {
     );
     applyEnergy(result.energy, result.energyUpdatedAt);
     state.notice = cleanseMessage(result);
+    void loadQuests();
   });
 }
 

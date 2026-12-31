@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, createApiClient, type MeResponse } from "../src/api";
+import {
+  ApiError,
+  createApiClient,
+  type MeResponse,
+  type QuestClaimResult,
+  type QuestsResponse,
+  type QuestView,
+} from "../src/api";
 import type { AuthManager } from "../src/auth";
 import { jsonResponse } from "./fakes";
 
@@ -302,5 +309,117 @@ describe("API client edge states (ADR-0036)", () => {
     expect(url).toBe("https://api.wildweb.example/tend");
     expect(init.method).toBe("POST");
     expect(JSON.parse(String(init.body))).toEqual({ creatureId: "c1" });
+  });
+});
+
+const QUEST_VIEW: QuestView = {
+  id: "d20822-0",
+  period: "daily",
+  periodIndex: 20822,
+  slot: 0,
+  templateId: "scout-dens",
+  family: "scout",
+  trust: "server",
+  metric: "scout",
+  mode: "count",
+  goal: 3,
+  title: "Scout 3 dens",
+  hint: "Scout dens on any sites you visit.",
+  reward: { shells: 15, energy: 1, xp: 30, egg: false, eggSpecies: null },
+  param: null,
+  rerolled: false,
+  progress: 1,
+  complete: false,
+  claimed: false,
+};
+
+const QUEST_STREAK = { current: 2, best: 4, doneToday: false, toBonus: 5, lastDay: 20821 };
+
+const QUEST_LISTING: QuestsResponse = {
+  day: 20822,
+  week: 2975,
+  now: 1,
+  resetsAt: 2,
+  weekResetsAt: 3,
+  daily: [QUEST_VIEW],
+  weekly: [],
+  rerolledSlot: null,
+  rerollAvailable: true,
+  shells: 120,
+  streak: QUEST_STREAK,
+  rules: { streakDays: 7, streakBonusShells: 100, streakBonusXp: 150 },
+};
+
+describe("quest API calls (ADR-0100)", () => {
+  it("fetches GET /quests with the access token", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(QUEST_LISTING));
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    await expect(client.getQuests()).resolves.toEqual(QUEST_LISTING);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.wildweb.example/quests");
+    expect(init.method).toBe("GET");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer access-1");
+    expect(init.body).toBeUndefined();
+  });
+
+  it("posts claim and reroll intents with only period and slot", async () => {
+    const claim: QuestClaimResult = {
+      outcome: "claimed",
+      alreadyClaimed: false,
+      quest: { ...QUEST_VIEW, progress: 3, complete: true, claimed: true },
+      reward: { shells: 15, energy: 1, xp: 30, eggSpecies: null },
+      bonus: null,
+      progress: { creatureId: "c1", xp: 30, tpUnspent: 0, level: 3 },
+      shells: 135,
+      energy: 12,
+      energyUpdatedAt: "2027-01-04T12:10:00.000Z",
+      streak: QUEST_STREAK,
+    };
+    const calls: Array<[string, RequestInit]> = [];
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      calls.push([url, init]);
+      return url.endsWith("/quests/claim")
+        ? jsonResponse(claim)
+        : jsonResponse({ ...QUEST_LISTING, rerolledSlot: 0 });
+    });
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    await expect(client.claimQuest("daily", 1)).resolves.toEqual(claim);
+    expect(calls[0]?.[0]).toBe("https://api.wildweb.example/quests/claim");
+    expect(calls[0]?.[1].method).toBe("POST");
+    expect(new Headers(calls[0]?.[1].headers).get("Authorization")).toBe("Bearer access-1");
+    expect(JSON.parse(String(calls[0]?.[1].body))).toEqual({ period: "daily", slot: 1 });
+
+    await expect(client.rerollQuest(2)).resolves.toMatchObject({ rerolledSlot: 0 });
+    expect(calls[1]?.[0]).toBe("https://api.wildweb.example/quests/reroll");
+    expect(calls[1]?.[1].method).toBe("POST");
+    expect(JSON.parse(String(calls[1]?.[1].body))).toEqual({ slot: 2 });
+  });
+
+  it("maps quest refusals to ApiError with the server code", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(
+        {
+          error: { code: "quest_incomplete", message: "That quest is not done yet" },
+          progress: 1,
+          goal: 3,
+        },
+        409,
+      ),
+    );
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    await expect(client.claimQuest("daily", 0)).rejects.toMatchObject({
+      status: 409,
+      code: "quest_incomplete",
+    });
   });
 });

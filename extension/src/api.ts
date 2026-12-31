@@ -5,6 +5,8 @@ import type {
   CreatureGenome,
   CreatureSpeciesId,
   CreatureStatus,
+  Quest,
+  QuestPeriod,
   Stat7Key,
   StatBlock,
   TribeId,
@@ -203,6 +205,51 @@ export interface DexResponse {
   total: number;
 }
 
+/** One quest as `GET /quests` lists it (ADR-0100): the generated quest plus server progress. */
+export interface QuestView extends Quest {
+  progress: number;
+  complete: boolean;
+  claimed: boolean;
+}
+
+export interface QuestStreakView {
+  current: number;
+  best: number;
+  doneToday: boolean;
+  toBonus: number;
+  lastDay: number | null;
+}
+
+/** `GET /quests`: today's daily and weekly sets, Shells, streak and rules. */
+export interface QuestsResponse {
+  day: number;
+  week: number;
+  now: number;
+  resetsAt: number;
+  weekResetsAt: number;
+  daily: QuestView[];
+  weekly: QuestView[];
+  rerolledSlot: number | null;
+  rerollAvailable: boolean;
+  shells: number;
+  streak: QuestStreakView;
+  rules: { streakDays: number; streakBonusShells: number; streakBonusXp: number };
+}
+
+/** `POST /quests/claim`: the claimed quest, reward, optional streak bonus and partner XP. */
+export interface QuestClaimResult {
+  outcome: "claimed" | "already_claimed";
+  alreadyClaimed: boolean;
+  quest: QuestView;
+  reward: { shells: number; energy: number; xp: number; eggSpecies: CreatureSpeciesId | null };
+  bonus: { days: number; shells: number; eggSpecies: CreatureSpeciesId | null } | null;
+  progress: { creatureId: string; xp: number; tpUnspent: number; level: number } | null;
+  shells: number;
+  energy: number;
+  energyUpdatedAt: string;
+  streak: QuestStreakView;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -254,6 +301,10 @@ export interface ApiClient {
   getBlight(): Promise<BlightStatusResponse>;
   /** Spend training points on one stat (ADR-0040). */
   train(creatureId: string, stat: Stat7Key, points?: number): Promise<{ creature: Creature }>;
+  /** Daily and weekly quests with progress, Shells and streak (ADR-0100). */
+  getQuests(): Promise<QuestsResponse>;
+  claimQuest(period: QuestPeriod, slot: number): Promise<QuestClaimResult>;
+  rerollQuest(slot: number): Promise<QuestsResponse>;
 }
 
 type TokenSource = Pick<AuthManager, "ensureAccessToken" | "refresh">;
@@ -358,6 +409,11 @@ export function createApiClient(options: {
       }),
     cleanse: (target) => request<CleanseResult>("/cleanse", { method: "POST", body: target }),
     getBlight: () => request<BlightStatusResponse>("/blight"),
+    getQuests: () => request<QuestsResponse>("/quests"),
+    claimQuest: (period, slot) =>
+      request<QuestClaimResult>("/quests/claim", { method: "POST", body: { period, slot } }),
+    rerollQuest: (slot) =>
+      request<QuestsResponse>("/quests/reroll", { method: "POST", body: { slot } }),
     challenge: (site, creatureIds, requestId) =>
       request<ChallengeResult>("/challenge", {
         method: "POST",

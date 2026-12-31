@@ -63,6 +63,10 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   wild_site_required: "Wildweb needs an update to act on this site. Reload the extension.",
   wilds_unavailable: "The deep wilds are closed for maintenance. Popular sites still work.",
   site_check_unavailable: "Couldn't check this site just now. Try again in a moment.",
+  quest_incomplete: "That quest isn't finished yet.",
+  quest_claimed: "That quest is already claimed.",
+  quest_reroll_used: "You already rerolled a quest today. More tomorrow (UTC).",
+  quest_not_found: "That quest is no longer available. Reopen the panel.",
 };
 
 function waitText(seconds: number | null): string {
