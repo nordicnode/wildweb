@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "$comment": "Forage materials (living-world 3.4/3.5, Task 15 L7a). Two per biome; ids are kebab-case and match extension/src/art.ts MATERIAL_ART (ADR-0068 icons). Art only so far: no drops, inventory or crafting are wired. Blightshards (from cleansing) come later.",
+  "materials": [
+    { "id": "peat", "name": "Bog Peat", "biome": "swamp" },
+    { "id": "reed", "name": "Marsh Reed", "biome": "swamp" },
+    { "id": "brass", "name": "Brass Cog", "biome": "bazaar" },
+    { "id": "silk", "name": "Silk Bolt", "biome": "bazaar" },
+    { "id": "crystal", "name": "Glow Crystal", "biome": "caverns" },
+    { "id": "wire", "name": "Copper Wire", "biome": "caverns" },
+    { "id": "coral", "name": "Coral Branch", "biome": "reef" },
+    { "id": "pearl", "name": "Pearl", "biome": "reef" },
+    { "id": "vine", "name": "Jungle Vine", "biome": "jungle" },
+    { "id": "amber", "name": "Amber", "biome": "jungle" },
+    { "id": "slate", "name": "Slate", "biome": "highlands" },
+    { "id": "wool", "name": "Wool", "biome": "highlands" }
+  ]
+}

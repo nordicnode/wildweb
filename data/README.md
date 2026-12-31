@@ -7,4 +7,5 @@ Static game data bundled with the extension.
 - `world.json` — living-world tuning (ADR-0034): phase names and effects, each biome's weather table (three common weathers by weight plus a rare signature weather with its own chance), spawn multipliers and documented battle hooks
 - `species.json` — the 6 v0.1 species, one native per biome (M1-2)
 - `types.json` — the 12 creature types (two per biome), Plain and Blight, the even effectiveness chart, colours and signature statuses; validated by `shared/src/type-chart.ts` (ADR-0035)
+- `materials.json` — the 12 forage materials, two per biome (id, name, biome); icons in `extension/public/art/materials/` drawn by `scripts/art/material-icons.ts` (ADR-0068); gameplay comes with Task 15
 - `creature-bases.json` — slicing guides for the 50 procedural base creatures (ADR-0033), each with its creature `types` (ADR-0035, validated by `shared/src/creature-types.ts`); `type` there is the body type
