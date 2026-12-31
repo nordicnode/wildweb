@@ -1,0 +1,1632 @@
+// The Hub's painted atlas (ADR-0044), replacing ADR-0028's tile grid. Terrain
+// is painted in chunks per level of detail by the atlas workers, cached, and
+// shown as PixiJS sprites; zooming between World, Region and Close cross-fades
+// the chunk sets. Live layers (territory, fog, dens, the Blight, the "you are
+// here" pin) sit on top. Pan and zoom only move cached textures: nothing is
+// repainted per frame, and the renderer draws only when something changed.
+//
+// CSP-safe PixiJS (ADR-0028): swaps Pixi's generated-code paths for polyfills.
+import "pixi.js/unsafe-eval";
+import {
+  BIOMES,
+  type BiomeId,
+  generateWorld,
+  LANDMARKS,
+  type Landmark,
+  type PhaseId,
+  TRIBES,
+  type TribeId,
+  WORLD_BIOMES,
+  WORLD_HEIGHT,
+  WORLD_SEED,
+  WORLD_WIDTH,
+} from "@wildweb/shared";
+import {
+  Application,
+  CanvasSource,
+  Container,
+  Graphics,
+  ImageSource,
+  Sprite,
+  Texture,
+  TextureStyle,
+} from "pixi.js";
+import { type FogCell, fogAlpha, type HeartMarker } from "../blight";
+import { FOG_CELL_TILES, type FogState, isRevealed } from "../fog";
+import { AtlasCache } from "./atlas/cache";
+import { type DenPoint, influenceFrom, type MapDataSource } from "./atlas/datasource";
+import { type AtlasFeatures, FEATURES_VERSION, type Place, placeName } from "./atlas/features";
+import { type Box, type LabelKind, type LabelReq, placeLabels } from "./atlas/labels";
+import { landmarkIcon } from "./atlas/lairs/icons";
+import { LAIR_KIT_VERSION, type LairTier, tierFor } from "./atlas/lairs/kit";
+import {
+  ART_PX,
+  CHUNK,
+  chunkKey,
+  chunksFor,
+  LEVEL_ZOOM,
+  LOD_NAMES,
+  type Lod,
+  type LodName,
+  lodForZoom,
+  MAX_ZOOM,
+  nextZoomStop,
+  snapZoom,
+  type TileRect,
+} from "./atlas/lod";
+import { fogField, type Layer, PAINT_VERSION } from "./atlas/paint";
+import { hamletLairs, wildlifeAt } from "./atlas/places";
+import { AtlasPool, type ImageResult } from "./atlas/pool";
+import {
+  type Camera,
+  clampCamera,
+  fitCamera,
+  screenToWorld,
+  type Viewport,
+  type WorldSize,
+} from "./camera";
+import { skyPixels } from "./model";
+
+export interface MapHover {
+  tileX: number;
+  tileY: number;
+  biome: string | null;
+  biomeId: BiomeId | null;
+  explored: boolean;
+  landmark: string | null;
+}
+
+export interface SkyGlyph {
+  x: number;
+  y: number;
+  icons: readonly string[];
+}
+
+export type AtlasSelection =
+  | {
+      kind: "den";
+      key: string;
+      biome: BiomeId;
+      tribe: TribeId | null;
+      name: string;
+      x: number;
+      y: number;
+      landmark: Landmark | null;
+      weight: number;
+      /** The site's domain when this device knows it (search of the player's own site). */
+      domain?: string;
+    }
+  | { kind: "hamlet"; place: Place; x: number; y: number }
+  | { kind: "here"; key: string; biome: BiomeId; x: number; y: number };
+
+export interface HerePin {
+  x: number;
+  y: number;
+  key: string;
+  biome: BiomeId;
+  /** Shown only on this device (the card's "only you see this" line). */
+  domain: string;
+}
+
+export interface LayerToggles {
+  territory: boolean;
+  roads: boolean;
+  fog: boolean;
+  blight: boolean;
+  weather: boolean;
+}
+
+export interface AtlasView {
+  readonly features: AtlasFeatures;
+  setFog(fog: FogState): void;
+  setSky(phases: Readonly<Record<BiomeId, PhaseId>>, glyphs: readonly SkyGlyph[]): void;
+  setData(source: MapDataSource): void;
+  setBlight(cells: readonly FogCell[], hearts: readonly HeartMarker[]): void;
+  setHere(pin: HerePin | null): void;
+  setLayers(layers: Partial<LayerToggles>): void;
+  zoomStep(dir: 1 | -1): void;
+  zoomToLevel(level: LodName): void;
+  flyTo(x: number, y: number, zoom?: number): void;
+  reset(): void;
+  detail(): LodName;
+  /** Current camera: zoom (screen px per tile) and the tile at the top-left. */
+  camera(): { zoom: number; x0: number; y0: number; width: number; height: number };
+  project(x: number, y: number): { x: number; y: number };
+  stats(): Record<string, number>;
+  /** Selectable markers on screen (for tests and screenshots). */
+  markersOnScreen(): { id: string; x: number; y: number }[];
+  destroy(): void;
+}
+
+export interface AtlasOptions {
+  host: HTMLElement;
+  createWorker: () => Worker;
+  art: (path: string) => string;
+  onHover?: (hover: MapHover | null) => void;
+  onDetail?: (detail: LodName) => void;
+  onSelect?: (selection: AtlasSelection | null) => void;
+  onCamera?: () => void;
+  /** Screen areas covered by UI panels, kept free of labels. */
+  blocked?: () => Box[];
+}
+
+const WORLD: WorldSize = { width: WORLD_WIDTH, height: WORLD_HEIGHT, maxScale: MAX_ZOOM };
+const LABEL_SCALE = 2;
+/** Most chunk textures kept on the GPU before the least recently used go. */
+const CHUNK_CAP = 220;
+const FADE_MS = 220;
+const LAYERS: readonly Layer[] = ["terrain", "roads", "territory", "fog"];
+
+const BIOME_TITLE: Record<BiomeId, [string, string, number, number]> = {
+  swamp: ["THE SWAMP", "news", 46, 45],
+  bazaar: ["THE BAZAAR", "shopping", 132, 64],
+  caverns: ["THE CAVERNS", "dev & tech", 210, 68],
+  reef: ["THE REEF", "social", 44, 96],
+  jungle: ["THE JUNGLE", "video & entertainment", 131, 138],
+  highlands: ["THE HIGHLANDS", "reference & learning", 213, 93],
+};
+const SEAS: readonly [string, number, number][] = [
+  ["The Narrow Strait", 87, 80],
+  ["Sea of Links", 128, 82],
+  ["Packet Deeps", 170, 80],
+];
+
+// ---------- label raster (bundled pixel font, no anti-aliasing) ----------
+
+interface LabelStyle {
+  font: string;
+  fill: string;
+  outline?: string;
+  plate?: string;
+  plateEdge?: string;
+  spacing: number;
+  upper?: boolean;
+  shadow?: string;
+}
+const STY: Record<LabelKind | "sub", LabelStyle> = {
+  biome: {
+    font: "16px Silkscreen",
+    fill: "#f6ecd2",
+    outline: "#1b1208",
+    spacing: 3,
+    upper: true,
+    shadow: "#1b1208",
+  },
+  biomeSub: {
+    font: "8px Silkscreen",
+    fill: "#f0c461",
+    outline: "#1b1208",
+    spacing: 1,
+    upper: true,
+  },
+  sea: { font: "8px Silkscreen", fill: "#8fb3e0", spacing: 2, upper: true },
+  city: { font: "8px Silkscreen", fill: "#fff3d6", outline: "#140e06", spacing: 0 },
+  village: { font: "8px Silkscreen", fill: "#efe4c8", outline: "#141008", spacing: 0 },
+  den: { font: "8px Silkscreen", fill: "#efe4c8", outline: "#141008", spacing: 0 },
+  wild: { font: "8px Silkscreen", fill: "#f6e0a8", outline: "#141008", spacing: 0 },
+  pin: {
+    font: "8px Silkscreen",
+    fill: "#1b1208",
+    plate: "#e9b552",
+    plateEdge: "#1b1208",
+    spacing: 1,
+    upper: true,
+  },
+  count: {
+    font: "8px Silkscreen",
+    fill: "#fff3d6",
+    plate: "#1b1f33",
+    plateEdge: "#e9b552",
+    spacing: 0,
+  },
+  sub: { font: "8px Silkscreen", fill: "#bcd8ff", outline: "#140e06", spacing: 0 },
+};
+
+interface Raster {
+  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
+}
+
+function rasterText(text: string, st: LabelStyle): { mask: Uint8Array; w: number; h: number } {
+  const c = document.createElement("canvas");
+  const g = c.getContext("2d");
+  if (!g) throw new Error("2D canvas is unavailable");
+  g.font = st.font;
+  (g as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${st.spacing}px`;
+  const w = Math.ceil(g.measureText(text).width) + 4;
+  const h = Number.parseInt(st.font, 10) + 6;
+  c.width = w;
+  c.height = h;
+  g.font = st.font;
+  (g as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${st.spacing}px`;
+  g.textBaseline = "top";
+  g.fillStyle = "#fff";
+  g.fillText(text, 2, 2);
+  const d = g.getImageData(0, 0, w, h).data;
+  const full = new Uint8Array(w * h);
+  let x0 = w;
+  let x1 = -1;
+  let y0 = h;
+  let y1 = -1;
+  for (let i = 0; i < w * h; i++)
+    if ((d[i * 4 + 3] ?? 0) >= 110) {
+      full[i] = 1;
+      const x = i % w;
+      const y = (i / w) | 0;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+  if (x1 < 0) return { mask: new Uint8Array(1), w: 1, h: 1 };
+  const tw = x1 - x0 + 1;
+  const th = y1 - y0 + 1;
+  const mask = new Uint8Array(tw * th);
+  for (let y = 0; y < th; y++)
+    for (let x = 0; x < tw; x++) mask[y * tw + x] = full[(y + y0) * w + x + x0] ?? 0;
+  return { mask, w: tw, h: th };
+}
+
+function hexRgb(h: string): [number, number, number] {
+  return [
+    Number.parseInt(h.slice(1, 3), 16),
+    Number.parseInt(h.slice(3, 5), 16),
+    Number.parseInt(h.slice(5, 7), 16),
+  ];
+}
+
+function renderLabel(text: string, kind: LabelKind, sub?: string): Raster {
+  const st = STY[kind];
+  const main = rasterText(st.upper ? text.toUpperCase() : text, st);
+  const second = sub ? rasterText(sub, STY.sub) : null;
+  const pad = st.plate ? 3 : 2;
+  const w = Math.max(main.w, second ? second.w : 0) + pad * 2;
+  const h = main.h + pad * 2 + (second ? second.h + 2 : 0) + (st.shadow ? 1 : 0);
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext("2d");
+  if (!g) throw new Error("2D canvas is unavailable");
+  const img = g.createImageData(w, h);
+  const put = (x: number, y: number, col: string): void => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const [r, gg, b] = hexRgb(col);
+    const i = (y * w + x) * 4;
+    img.data[i] = r;
+    img.data[i + 1] = gg;
+    img.data[i + 2] = b;
+    img.data[i + 3] = 255;
+  };
+  if (st.plate && st.plateEdge)
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const edge = y === 0 || y === h - 1 || x === 0 || x === w - 1;
+        const corner = (y === 0 || y === h - 1) && (x === 0 || x === w - 1);
+        if (!corner) put(x, y, edge ? st.plateEdge : st.plate);
+      }
+  const draw = (
+    r: { mask: Uint8Array; w: number; h: number },
+    s: LabelStyle,
+    ox: number,
+    oy: number,
+  ): void => {
+    if (s.shadow)
+      for (let y = 0; y < r.h; y++)
+        for (let x = 0; x < r.w; x++)
+          if (r.mask[y * r.w + x]) put(ox + x + 1, oy + y + 2, s.shadow);
+    if (s.outline)
+      for (let y = 0; y < r.h; y++)
+        for (let x = 0; x < r.w; x++)
+          if (r.mask[y * r.w + x])
+            for (let dy = -1; dy <= 1; dy++)
+              for (let dx = -1; dx <= 1; dx++)
+                if (dx || dy) put(ox + x + dx, oy + y + dy, s.outline);
+    for (let y = 0; y < r.h; y++)
+      for (let x = 0; x < r.w; x++) if (r.mask[y * r.w + x]) put(ox + x, oy + y, s.fill);
+  };
+  draw(main, st, Math.round((w - main.w) / 2), pad);
+  if (second) draw(second, STY.sub, Math.round((w - second.w) / 2), pad + main.h + 2);
+  g.putImageData(img, 0, 0);
+  return { canvas, w, h };
+}
+
+// ---------- textures ----------
+
+function canvasTexture(canvas: HTMLCanvasElement | OffscreenCanvas, linear = false): Texture {
+  return new Texture({
+    source: new CanvasSource({
+      resource: canvas as HTMLCanvasElement,
+      scaleMode: linear ? "linear" : "nearest",
+    }),
+  });
+}
+
+function pixelsCanvas(w: number, h: number, data: Uint8ClampedArray): HTMLCanvasElement {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext("2d");
+  if (!g) throw new Error("2D canvas is unavailable");
+  const img = g.createImageData(w, h);
+  img.data.set(data);
+  g.putImageData(img, 0, 0);
+  return canvas;
+}
+
+function resultTexture(r: ImageResult): Texture | null {
+  if (r.bitmap)
+    return new Texture({ source: new ImageSource({ resource: r.bitmap, scaleMode: "nearest" }) });
+  if (r.pixels) return canvasTexture(pixelsCanvas(r.w, r.h, r.pixels));
+  return null;
+}
+
+const imageTextures = new Map<string, Promise<Texture>>();
+function imageTexture(src: string): Promise<Texture> {
+  let t = imageTextures.get(src);
+  if (!t) {
+    t = new Promise<Texture>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () =>
+        resolve(new Texture({ source: new ImageSource({ resource: img, scaleMode: "nearest" }) }));
+      img.onerror = () => reject(new Error(`image ${src} failed to load`));
+      img.src = src;
+    });
+    imageTextures.set(src, t);
+  }
+  return t;
+}
+
+function pinPixels(): { w: number; h: number; data: Uint8ClampedArray } {
+  const w = 15;
+  const h = 20;
+  const data = new Uint8ClampedArray(w * h * 4);
+  const set = (x: number, y: number, c: string): void => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const [r, g, b] = hexRgb(c);
+    const i = (y * w + x) * 4;
+    data[i] = r;
+    data[i + 1] = g;
+    data[i + 2] = b;
+    data[i + 3] = 255;
+  };
+  const cx = 7;
+  for (let y = 0; y < 18; y++) {
+    const half = y < 10 ? Math.sqrt(Math.max(0, 36 - (y - 6) * (y - 6))) : (1 - (y - 10) / 8) * 5;
+    for (let x = Math.round(cx - half - 1); x <= Math.round(cx + half + 1); x++)
+      set(x, y + 1, "#2a1a0c");
+    for (let x = Math.round(cx - half); x <= Math.round(cx + half); x++)
+      set(x, y + 1, x < cx - half * 0.3 ? "#ffe19a" : x < cx + half * 0.4 ? "#e9b552" : "#b27a22");
+  }
+  for (let y = 5; y <= 9; y++)
+    for (let x = 5; x <= 9; x++) if ((x - 7) ** 2 + (y - 7) ** 2 <= 5) set(x, y, "#2a1a0c");
+  for (let y = 6; y <= 8; y++)
+    for (let x = 6; x <= 8; x++) if ((x - 7) ** 2 + (y - 7) ** 2 <= 1.5) set(x, y, "#fff6dc");
+  return { w, h, data };
+}
+
+// ---------- the view ----------
+
+interface ChunkEntry {
+  key: string;
+  layer: Layer;
+  lod: Lod;
+  cx: number;
+  cy: number;
+  sprite: Sprite | null;
+  state: "loading" | "ready" | "empty";
+  version: number;
+  used: number;
+}
+
+interface Marker {
+  id: string;
+  sprite: Sprite;
+  wx: number;
+  wy: number;
+  anchorX: number;
+  anchorY: number;
+  /** "art": scales with the map at Close; "fixed": a constant 2x icon. */
+  mode: "art" | "fixed";
+  select: AtlasSelection | null;
+  /** Cluster markers zoom in instead of selecting. */
+  cluster?: boolean;
+  label?: { text: string; kind: LabelKind; sub?: string; prio: number };
+  body?: { x0: number; y0: number; x1: number; y1: number };
+}
+
+export async function createAtlasView(options: AtlasOptions): Promise<AtlasView> {
+  TextureStyle.defaultOptions.scaleMode = "nearest";
+  const host = options.host;
+  const t0 = performance.now();
+  const size = Math.max(2, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
+  const pool = new AtlasPool(options.createWorker, size);
+  const fontsReady = document.fonts
+    ? Promise.all([
+        document.fonts.load("8px Silkscreen"),
+        document.fonts.load("16px Silkscreen"),
+      ]).catch(() => undefined)
+    : Promise.resolve();
+  // Seed-only data is cached on the device; a returning player skips the painting.
+  const cache = new AtlasCache(
+    `${WORLD_SEED}:f${FEATURES_VERSION}:p${PAINT_VERSION}:l${LAIR_KIT_VERSION}`,
+  );
+  const cachedFeatures = await cache.get<AtlasFeatures>("features");
+  const [{ features, ms: featuresMs }] = await Promise.all([
+    pool.init(WORLD_SEED, cachedFeatures),
+    fontsReady,
+  ]);
+  if (!cachedFeatures) void cache.put("features", features).then(() => cache.prune());
+
+  const app = new Application();
+  await app.init({
+    resizeTo: host,
+    background: "#0b1328",
+    antialias: false,
+    autoDensity: true,
+    resolution: window.devicePixelRatio || 1,
+    autoStart: false,
+    roundPixels: true,
+  });
+  app.ticker.stop();
+  host.append(app.canvas);
+  app.canvas.dataset.mapCanvas = app.renderer.name;
+
+  const lodRoot: Container[] = [];
+  const layerC: Record<Layer, Container>[] = [];
+  for (let l = 0; l < 3; l++) {
+    const root = new Container();
+    const set = {} as Record<Layer, Container>;
+    for (const layer of LAYERS) {
+      set[layer] = new Container();
+      root.addChild(set[layer]);
+    }
+    root.visible = false;
+    lodRoot.push(root);
+    layerC.push(set);
+  }
+  const worldC = new Container(); // tile units
+  const skySprite = new Sprite();
+  const blightG = new Graphics();
+  const heartG = new Graphics();
+  worldC.addChild(skySprite, blightG, heartG);
+  const markerC = new Container(); // screen space
+  const glyphC = new Container();
+  const labelC = new Container();
+  app.stage.addChild(...lodRoot, worldC, markerC, glyphC, labelC);
+
+  // ---- state ----
+  const view = (): Viewport => ({ width: app.screen.width, height: app.screen.height });
+  let cam: Camera = fitCamera(view(), WORLD);
+  let shownLod: Lod = lodForZoom(cam.scale);
+  let fadeFrom: Lod | null = null;
+  let fadeStart = 0;
+  lodRoot[shownLod]!.visible = true;
+  const layers: LayerToggles = {
+    territory: true,
+    roads: true,
+    fog: true,
+    blight: true,
+    weather: true,
+  };
+  const chunks = new Map<string, ChunkEntry>();
+  let needed = new Set<string>();
+  let useTick = 0;
+  let fogVersion = 0;
+  let territoryVersion = 0;
+  let fog: FogState | null = null;
+  let source: MapDataSource | null = null;
+  let here: HerePin | null = null;
+  let markers: Marker[] = [];
+  let markerKey = "";
+  let skyGlyphs: { glyph: SkyGlyph; sprites: Sprite[] }[] = [];
+  let blightCells: readonly FogCell[] = [];
+  let hearts: readonly HeartMarker[] = [];
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  const world = generateWorld(WORLD_SEED);
+  const perf = {
+    firstFrameMs: 0,
+    featuresMs,
+    frames: 0,
+    frameMsMax: 0,
+    frameMsTotal: 0,
+    cacheHits: 0,
+  };
+
+  // ---- rendering on demand ----
+  let frameQueued = false;
+  let anim: ((now: number) => boolean) | null = null;
+  function requestRender(): void {
+    if (frameQueued) return;
+    frameQueued = true;
+    requestAnimationFrame(frame);
+  }
+  function frame(now: number): void {
+    frameQueued = false;
+    const s = performance.now();
+    let again = false;
+    if (anim?.(now)) again = true;
+    else anim = null;
+    if (fadeFrom !== null) {
+      const t = Math.min(1, (now - fadeStart) / FADE_MS);
+      lodRoot[shownLod]!.alpha = t;
+      if (t >= 1) {
+        lodRoot[fadeFrom]!.visible = false;
+        fadeFrom = null;
+      } else again = true;
+    }
+    layout();
+    app.render();
+    const ms = performance.now() - s;
+    perf.frames++;
+    perf.frameMsTotal += ms;
+    perf.frameMsMax = Math.max(perf.frameMsMax, ms);
+    if (again) requestRender();
+  }
+
+  // ---- camera ----
+  function tileRect(margin = 0): TileRect {
+    const v = view();
+    const a = screenToWorld(cam, 0, 0);
+    const b = screenToWorld(cam, v.width, v.height);
+    return { x0: a.x - margin, y0: a.y - margin, x1: b.x + margin, y1: b.y + margin };
+  }
+
+  function setCamera(next: Camera): void {
+    cam = clampCamera(next, view(), WORLD);
+    const lod = lodForZoom(cam.scale);
+    if (lod !== shownLod) {
+      // Cross-fade: the new level fades in over the old one.
+      fadeFrom = shownLod;
+      shownLod = lod;
+      fadeStart = performance.now();
+      lodRoot[lod]!.visible = true;
+      lodRoot[lod]!.alpha = 0;
+      host.dataset.mapDetail = LOD_NAMES[lod];
+      host.dataset.mapLod = String(lod);
+      options.onDetail?.(LOD_NAMES[lod]);
+    }
+    scheduleChunks();
+    requestRender();
+    options.onCamera?.();
+  }
+
+  function zoomAround(zoom: number, sx: number, sy: number): void {
+    const z = Math.max(Math.min(MAX_ZOOM, zoom), 0.0001);
+    const w = screenToWorld(cam, sx, sy);
+    setCamera({ scale: z, offsetX: sx - w.x * z, offsetY: sy - w.y * z });
+  }
+
+  function animateTo(x: number, y: number, zoom: number, ms = 450): void {
+    const v = view();
+    const from = { ...screenToWorld(cam, v.width / 2, v.height / 2), z: cam.scale };
+    const start = performance.now();
+    anim = (now) => {
+      const t = Math.min(1, (now - start) / ms);
+      const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      const z = Math.exp(Math.log(from.z) + (Math.log(zoom) - Math.log(from.z)) * e);
+      const cx = from.x + (x - from.x) * e;
+      const cy = from.y + (y - from.y) * e;
+      setCamera({ scale: z, offsetX: v.width / 2 - cx * z, offsetY: v.height / 2 - cy * z });
+      return t < 1;
+    };
+    requestRender();
+  }
+
+  let settleTimer = 0;
+  function settleSoon(sx: number, sy: number): void {
+    window.clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(() => {
+      const min = fitCamera(view(), WORLD).scale;
+      const snapped = snapZoom(cam.scale, min);
+      if (Math.abs(snapped - cam.scale) > 0.01) {
+        const w = screenToWorld(cam, sx, sy);
+        const start = performance.now();
+        const z0 = cam.scale;
+        anim = (now) => {
+          const t = Math.min(1, (now - start) / 140);
+          const z = z0 + (snapped - z0) * t;
+          setCamera({ scale: z, offsetX: sx - w.x * z, offsetY: sy - w.y * z });
+          return t < 1;
+        };
+        requestRender();
+      }
+    }, 160);
+  }
+
+  // ---- chunks ----
+  let chunkQueued = false;
+  function scheduleChunks(): void {
+    if (chunkQueued) return;
+    chunkQueued = true;
+    requestAnimationFrame(() => {
+      chunkQueued = false;
+      updateChunks();
+    });
+  }
+
+  function layerOn(layer: Layer, lod: Lod): boolean {
+    if (layer === "terrain") return true;
+    if (layer === "roads") return layers.roads;
+    if (layer === "territory") return layers.territory && lod < 2 && territoryVersion > 0;
+    return layers.fog && fog !== null;
+  }
+
+  function versionOf(layer: Layer): number {
+    return layer === "fog" ? fogVersion : layer === "territory" ? territoryVersion : 0;
+  }
+
+  function updateChunks(): void {
+    const next = new Set<string>();
+    const lods: Lod[] = fadeFrom !== null ? [shownLod, fadeFrom] : [shownLod];
+    const order: [Lod, { cx: number; cy: number }, Layer][] = [];
+    for (const lod of lods) {
+      const inner = chunksFor(lod, tileRect(), 0);
+      const outer =
+        lod === shownLod
+          ? chunksFor(lod, tileRect(), 1).filter(
+              (c) => !inner.some((i) => i.cx === c.cx && i.cy === c.cy),
+            )
+          : [];
+      // Visible terrain first, then roads, then the live overlays, then the ring around the view.
+      for (const group of [
+        ["terrain", "roads"],
+        ["territory", "fog"],
+      ] as Layer[][])
+        for (const c of inner) for (const layer of group) order.push([lod, c, layer]);
+      for (const c of outer) for (const layer of LAYERS) order.push([lod, c, layer]);
+    }
+    for (const [lod, { cx, cy }, layer] of order) {
+      if (!layerOn(layer, lod)) continue;
+      const key = chunkKey(layer, lod, cx, cy);
+      next.add(key);
+      let e = chunks.get(key);
+      const ver = versionOf(layer);
+      if (!e) {
+        e = {
+          key,
+          layer,
+          lod,
+          cx,
+          cy,
+          sprite: null,
+          state: "loading",
+          version: ver,
+          used: ++useTick,
+        };
+        chunks.set(key, e);
+        request(e);
+      } else {
+        e.used = ++useTick;
+        if (e.version !== ver && e.state !== "loading") {
+          e.version = ver;
+          e.state = "loading";
+          request(e);
+        }
+      }
+    }
+    needed = next;
+    pool.prune();
+    for (const layer of LAYERS)
+      for (let l = 0; l < 3; l++) layerC[l]![layer].visible = layerOn(layer, l as Lod);
+    evict();
+    reportPending();
+  }
+
+  const cacheable = (layer: Layer): boolean => layer === "terrain" || layer === "roads";
+  async function fetchChunk(e: ChunkEntry): Promise<ImageResult | null> {
+    const wanted = () => needed.has(e.key) || chunks.get(e.key) === e;
+    if (cacheable(e.layer)) {
+      const blob = await cache.get<Blob>(e.key);
+      if (blob) {
+        perf.cacheHits++;
+        if (blob.size === 0) return { bitmap: null, pixels: null, w: CHUNK, h: CHUNK, ms: 0 };
+        const bitmap = await createImageBitmap(blob).catch(() => null);
+        if (bitmap) return { bitmap, pixels: null, w: CHUNK, h: CHUNK, ms: 0 };
+      }
+    }
+    const r = await pool.paint(e.layer, e.lod, e.cx, e.cy, wanted, cacheable(e.layer));
+    if (r && cacheable(e.layer)) {
+      if (r.blob) void cache.put(e.key, r.blob);
+      else if (!r.bitmap && !r.pixels) void cache.put(e.key, new Blob([]));
+    }
+    return r;
+  }
+
+  function request(e: ChunkEntry): void {
+    const want = e.version;
+    void fetchChunk(e)
+      .then((r) => {
+        if (chunks.get(e.key) !== e) {
+          r?.bitmap?.close();
+          return;
+        }
+        if (!r) {
+          if (!needed.has(e.key)) chunks.delete(e.key);
+          reportPending();
+          return;
+        }
+        if (want !== versionOf(e.layer)) {
+          r.bitmap?.close();
+          e.state = "ready";
+          e.version = -1;
+          scheduleChunks();
+          return;
+        }
+        const tex = resultTexture(r);
+        if (e.sprite) {
+          e.sprite.destroy({ texture: true, textureSource: true });
+          e.sprite = null;
+        }
+        if (tex) {
+          const s = new Sprite(tex);
+          s.position.set(e.cx * CHUNK, e.cy * CHUNK);
+          layerC[e.lod]![e.layer].addChild(s);
+          e.sprite = s;
+          e.state = "ready";
+        } else e.state = "empty";
+        if (e.layer === "terrain" && e.lod === 0) paintMinimapChunk(e, r);
+        reportPending();
+        requestRender();
+      })
+      .catch(() => {
+        chunks.delete(e.key);
+        reportPending();
+      });
+  }
+
+  function evict(): void {
+    if (chunks.size <= CHUNK_CAP) return;
+    const old = [...chunks.values()]
+      .filter((e) => !needed.has(e.key) && e.state !== "loading")
+      .sort((a, b) => a.used - b.used);
+    for (const e of old.slice(0, chunks.size - CHUNK_CAP)) {
+      e.sprite?.destroy({ texture: true, textureSource: true });
+      chunks.delete(e.key);
+    }
+  }
+
+  let firstReady = false;
+  function reportPending(): void {
+    let pending = 0;
+    let terrainPending = 0;
+    for (const key of needed)
+      if (chunks.get(key)?.state === "loading") {
+        pending++;
+        if (key.startsWith("terrain:")) terrainPending++;
+      }
+    host.dataset.chunksPending = String(pending);
+    host.dataset.chunks = String(chunks.size);
+    if (terrainPending === 0 && needed.size > 0 && !firstReady) {
+      firstReady = true;
+      perf.firstFrameMs = performance.now() - t0;
+      host.dataset.atlasReady = "1";
+    }
+  }
+
+  // ---- minimap (painted once from the World chunks) ----
+  const minimap = document.createElement("canvas");
+  minimap.width = 200;
+  minimap.height = 125;
+  minimap.className = "minimap-canvas";
+  minimap.dataset.minimap = "";
+  function paintMinimapChunk(e: ChunkEntry, r: ImageResult): void {
+    const g = minimap.getContext("2d");
+    if (!g) return;
+    g.imageSmoothingEnabled = true;
+    const k = 200 / (WORLD_WIDTH * ART_PX[0]);
+    const src = r.bitmap ?? (r.pixels ? pixelsCanvas(r.w, r.h, r.pixels) : null);
+    if (!src) return;
+    g.drawImage(src as CanvasImageSource, e.cx * CHUNK * k, e.cy * CHUNK * k, r.w * k, r.h * k);
+  }
+  // The bitmap is transferred to a texture; draw the minimap before upload consumes it.
+
+  // ---- markers ----
+  const lairTextures = new Map<string, Promise<{ tex: Texture; r: ImageResult } | null>>();
+  function lairTexture(
+    key: string,
+    biome: BiomeId,
+    tier: LairTier,
+    tribe: TribeId | null,
+    landmark: boolean,
+  ): Promise<{ tex: Texture; r: ImageResult } | null> {
+    const id = `${landmark ? "L" : "D"}:${key}:${tier}:${tribe ?? "-"}`;
+    let p = lairTextures.get(id);
+    if (!p) {
+      p = pool
+        .lair(key, biome, tier, tribe, landmark, () => true)
+        .then((r) => {
+          const tex = r ? resultTexture(r) : null;
+          return tex && r ? { tex, r } : null;
+        });
+      if (lairTextures.size > 600) lairTextures.clear();
+      lairTextures.set(id, p);
+    }
+    return p;
+  }
+  const iconTex = new Map<string, { tex: Texture; ax: number; ay: number }>();
+  function landmarkIconTex(
+    biome: BiomeId,
+    tribe: TribeId | null,
+    size: 0 | 1,
+  ): { tex: Texture; ax: number; ay: number } {
+    const id = `${biome}:${tribe ?? "-"}:${size}`;
+    let t = iconTex.get(id);
+    if (!t) {
+      const art = landmarkIcon(biome, tribe, size);
+      t = {
+        tex: canvasTexture(pixelsCanvas(art.w, art.h, art.data)),
+        ax: art.anchorX,
+        ay: art.anchorY,
+      };
+      iconTex.set(id, t);
+    }
+    return t;
+  }
+  const pinTex = (() => {
+    const p = pinPixels();
+    return canvasTexture(pixelsCanvas(p.w, p.h, p.data));
+  })();
+
+  function denName(key: string, biome: BiomeId, landmark: Landmark | null): string {
+    if (landmark) return landmark.name;
+    if (key.startsWith("wilds:")) return placeName(key, biome);
+    return key;
+  }
+
+  let markerGen = 0;
+  function rebuildMarkers(): void {
+    const lod = shownLod;
+    const rect = tileRect(lod === 2 ? 4 : 16);
+    const key = `${lod}:${source?.version ?? 0}:${here?.key ?? ""}:${Math.floor(rect.x0 / 8)}:${Math.floor(rect.y0 / 8)}:${Math.floor(rect.x1 / 8)}:${Math.floor(rect.y1 / 8)}`;
+    if (key === markerKey) return;
+    markerKey = key;
+    const gen = ++markerGen;
+    for (const m of markers) m.sprite.destroy();
+    markers = [];
+    markerC.removeChildren();
+    const add = (m: Marker): void => {
+      markers.push(m);
+      markerC.addChild(m.sprite);
+    };
+    const owner = (k: string): TribeId | null => source?.ownerOf(k) ?? null;
+    // Landmarks: icons in the World and Region views, grand lairs up close.
+    for (const l of LANDMARKS) {
+      const x = l.x + 0.5;
+      const y = l.y + 0.5;
+      if (x < rect.x0 - 6 || x > rect.x1 + 6 || y < rect.y0 - 6 || y > rect.y1 + 8) continue;
+      const tribe = owner(l.domain);
+      const select: AtlasSelection = {
+        kind: "den",
+        key: l.domain,
+        biome: l.biome,
+        tribe,
+        name: l.name,
+        x,
+        y,
+        landmark: l,
+        weight: 1,
+      };
+      if (lod < 2) {
+        const t = landmarkIconTex(l.biome, tribe, lod === 0 ? 0 : 1);
+        add({
+          id: `lm:${l.domain}`,
+          sprite: new Sprite(t.tex),
+          wx: x,
+          wy: y,
+          anchorX: t.ax,
+          anchorY: t.ay,
+          mode: "fixed",
+          select,
+          label: { text: l.name, kind: "city", ...(lod === 1 ? { sub: l.domain } : {}), prio: 80 },
+        });
+      } else {
+        const sprite = new Sprite();
+        const m: Marker = {
+          id: `lm:${l.domain}`,
+          sprite,
+          wx: x,
+          wy: y,
+          anchorX: 0,
+          anchorY: 0,
+          mode: "art",
+          select,
+          label: { text: l.name, kind: "city", sub: l.domain, prio: 120 },
+        };
+        add(m);
+        void lairTexture(l.domain, l.biome, 2, tribe, true).then((t) => {
+          if (!t || gen !== markerGen) return;
+          sprite.texture = t.tex;
+          m.anchorX = t.r.anchorX ?? 0;
+          m.anchorY = t.r.anchorY ?? 0;
+          if (t.r.body) m.body = t.r.body;
+          requestRender();
+        });
+      }
+    }
+    if (source && lod === 1) {
+      // Region: one marker per aggregation cell; a count badge when dense.
+      const region = source.getRegion(rect, 1);
+      for (const cell of region.cells) {
+        let best = 0;
+        for (let t = 1; t < 3; t++) if (cell.counts[t]! > cell.counts[best]!) best = t;
+        const tribe = (["mossborn", "emberclaw", "tidewalkers"] as const)[best]!;
+        const dot = clusterDot(tribe);
+        add({
+          id: `cell:${cell.col}:${cell.row}`,
+          sprite: new Sprite(dot),
+          wx: cell.x,
+          wy: cell.y,
+          anchorX: 3,
+          anchorY: 9,
+          mode: "fixed",
+          select: null,
+          cluster: true,
+          ...(cell.total >= 4
+            ? { label: { text: String(cell.total), kind: "count" as const, prio: 30 } }
+            : {}),
+        });
+      }
+    }
+    if (lod === 2) {
+      // Hamlets are baked into the terrain; they still answer clicks and carry names.
+      for (const pl of features.places) {
+        if (pl.x < rect.x0 || pl.x > rect.x1 || pl.y < rect.y0 || pl.y > rect.y1) continue;
+        const ghost = new Sprite(Texture.EMPTY);
+        add({
+          id: `pl:${pl.id}`,
+          sprite: ghost,
+          wx: pl.x,
+          wy: pl.y,
+          anchorX: 0,
+          anchorY: 0,
+          mode: "art",
+          select: { kind: "hamlet", place: pl, x: pl.x, y: pl.y },
+          label: { text: pl.name, kind: "village", prio: 55 + pl.rank * 5 },
+          body: { x0: -26, y0: -44, x1: 26, y1: 4 },
+        });
+        const wl = wildlifeAt(pl);
+        if (wl) {
+          const s = new Sprite();
+          const m: Marker = {
+            id: `wl:${pl.id}`,
+            sprite: s,
+            wx: wl.x,
+            wy: wl.y,
+            anchorX: 24,
+            anchorY: 46,
+            mode: "art",
+            select: null,
+            label: { text: `Wild ${wl.name}`, kind: "wild", prio: 45 },
+          };
+          if (wl.flip) s.scale.x = -1;
+          add(m);
+          void imageTexture(options.art(`art/creatures/${wl.species}.png`)).then((t) => {
+            if (gen !== markerGen) return;
+            s.texture = t;
+            requestRender();
+          });
+        }
+      }
+      if (source) {
+        // Individual dens, spaced so lairs never overlap; crowded ones fold into a badge.
+        const region = source.getRegion(rect, 2);
+        const taken: { x: number; y: number }[] = [
+          ...features.places
+            .flatMap((p) => hamletLairs(p))
+            .filter(
+              (h) =>
+                h.x > rect.x0 - 2 && h.x < rect.x1 + 2 && h.y > rect.y0 - 2 && h.y < rect.y1 + 2,
+            ),
+          ...LANDMARKS.map((l) => ({ x: l.x + 0.5, y: l.y + 0.5 })),
+        ];
+        const placed: { m: Marker; extra: number }[] = [];
+        for (const d of region.dens) {
+          if (d.landmark) continue;
+          const clash = (p: { x: number; y: number }, big: boolean) =>
+            Math.abs(p.x - d.x) < (big ? 3.4 : 1.4) && Math.abs(p.y - d.y) < (big ? 2.4 : 1.0);
+          const near = placed.find((p) => clash({ x: p.m.wx, y: p.m.wy }, false));
+          if (near) {
+            near.extra++;
+            continue;
+          }
+          if (taken.some((t, i) => clash(t, i >= taken.length - LANDMARKS.length))) continue;
+          const m = denMarker(d, gen);
+          add(m);
+          placed.push({ m, extra: 0 });
+        }
+        for (const p of placed)
+          if (p.extra > 0) {
+            p.m.label = {
+              text: `${p.m.label?.text ?? ""} +${p.extra}`,
+              kind: "den",
+              prio: p.m.label?.prio ?? 50,
+            };
+          }
+        host.dataset.denMarkers = String(placed.length);
+      }
+    }
+    if (here) {
+      const s = new Sprite(pinTex);
+      add({
+        id: "here",
+        sprite: s,
+        wx: here.x,
+        wy: here.y,
+        anchorX: 7,
+        anchorY: 19,
+        mode: "fixed",
+        select: { kind: "here", key: here.key, biome: here.biome, x: here.x, y: here.y },
+        label: { text: "You are here", kind: "pin", prio: 200 },
+      });
+    }
+    host.dataset.markers = String(markers.length);
+  }
+
+  const dotTex = new Map<TribeId, Texture>();
+  function clusterDot(tribe: TribeId): Texture {
+    let t = dotTex.get(tribe);
+    if (!t) {
+      const [r, g, b] = hexRgb(TRIBES[tribe].colour);
+      const w = 7;
+      const h = 10;
+      const data = new Uint8ClampedArray(w * h * 4);
+      const set = (x: number, y: number, c: [number, number, number]): void => {
+        const i = (y * w + x) * 4;
+        data[i] = c[0];
+        data[i + 1] = c[1];
+        data[i + 2] = c[2];
+        data[i + 3] = 255;
+      };
+      const out: [number, number, number] = [20, 14, 18];
+      for (let y = 0; y < h; y++) set(2, y, out);
+      for (let y = 0; y < 5; y++) for (let x = 2; x < 7; x++) set(x, y, out);
+      for (let y = 1; y < 4; y++) for (let x = 3; x < 6; x++) set(x, y, [r, g, b]);
+      set(3, 1, [Math.min(255, r + 60), Math.min(255, g + 60), Math.min(255, b + 60)]);
+      for (let y = 4; y < 9; y++) set(3, y, [110, 74, 42]);
+      t = canvasTexture(pixelsCanvas(w, h, data));
+      dotTex.set(tribe, t);
+    }
+    return t;
+  }
+
+  function denMarker(d: DenPoint, gen: number): Marker {
+    const sprite = new Sprite();
+    const name = denName(d.key, d.biome, d.landmark);
+    const m: Marker = {
+      id: `den:${d.key}`,
+      sprite,
+      wx: d.x,
+      wy: d.y,
+      anchorX: 0,
+      anchorY: 0,
+      mode: "art",
+      select: {
+        kind: "den",
+        key: d.key,
+        biome: d.biome,
+        tribe: d.tribe,
+        name,
+        x: d.x,
+        y: d.y,
+        landmark: d.landmark,
+        weight: d.weight,
+      },
+      label: { text: name, kind: "den", prio: 50 + d.weight * 5 },
+    };
+    void lairTexture(d.key, d.biome, tierFor(d.weight, true), d.tribe, false).then((t) => {
+      if (!t || gen !== markerGen) return;
+      sprite.texture = t.tex;
+      m.anchorX = t.r.anchorX ?? 0;
+      m.anchorY = t.r.anchorY ?? 0;
+      if (t.r.body) m.body = t.r.body;
+      requestRender();
+    });
+    return m;
+  }
+
+  function markerScale(m: Marker): number {
+    if (m.mode === "fixed") return 2;
+    return cam.scale / ART_PX[2];
+  }
+
+  // ---- labels ----
+  const labelCache = new Map<string, { tex: Texture; w: number; h: number }>();
+  function labelTex(
+    text: string,
+    kind: LabelKind,
+    sub?: string,
+  ): { tex: Texture; w: number; h: number } {
+    const id = `${kind}|${text}|${sub ?? ""}`;
+    let t = labelCache.get(id);
+    if (!t) {
+      const r = renderLabel(text, kind, sub);
+      t = { tex: canvasTexture(r.canvas), w: r.w, h: r.h };
+      if (labelCache.size > 800) {
+        for (const v of labelCache.values()) v.tex.destroy(true);
+        labelCache.clear();
+      }
+      labelCache.set(id, t);
+    }
+    return t;
+  }
+
+  function screenOf(x: number, y: number): { x: number; y: number } {
+    return { x: x * cam.scale + cam.offsetX, y: y * cam.scale + cam.offsetY };
+  }
+
+  function layout(): void {
+    const lod = shownLod;
+    for (let l = 0; l < 3; l++) {
+      const root = lodRoot[l]!;
+      if (!root.visible) continue;
+      const k = cam.scale / ART_PX[l as Lod];
+      root.scale.set(k);
+      root.position.set(Math.round(cam.offsetX), Math.round(cam.offsetY));
+    }
+    worldC.scale.set(cam.scale);
+    worldC.position.set(Math.round(cam.offsetX), Math.round(cam.offsetY));
+    rebuildMarkers();
+    const v = view();
+    const reqs: LabelReq[] = [];
+    for (const m of markers) {
+      const p = screenOf(m.wx, m.wy);
+      const s = markerScale(m);
+      m.sprite.scale.set(m.sprite.scale.x < 0 ? -s : s, s);
+      const ax = m.sprite.scale.x < 0 ? -m.anchorX : m.anchorX;
+      m.sprite.position.set(
+        Math.round(p.x - (m.sprite.scale.x < 0 ? -1 : 1) * ax * s),
+        Math.round(p.y - m.anchorY * s),
+      );
+      if (m.sprite.scale.x < 0) m.sprite.position.x = Math.round(p.x + m.anchorX * s);
+      m.sprite.visible = p.x > -400 && p.y > -400 && p.x < v.width + 400 && p.y < v.height + 400;
+      if (m.label && m.sprite.visible) {
+        const iconW =
+          m.mode === "fixed"
+            ? (m.sprite.texture.width || 10) * s
+            : (m.body ? m.body.x1 - m.body.x0 : 40) * s;
+        const iconH =
+          m.mode === "fixed"
+            ? (m.sprite.texture.height || 10) * s
+            : (m.body ? m.body.y1 - m.body.y0 : 30) * s;
+        const icon: Box =
+          m.label.kind === "count"
+            ? [p.x - 2, p.y - 18, 4, 4]
+            : [p.x - iconW / 2, p.y - iconH, iconW, iconH + 2];
+        if (m.label.kind === "pin")
+          reqs.push({
+            id: m.id,
+            text: m.label.text,
+            kind: "pin",
+            x: p.x,
+            y: p.y - 19 * 2 - 14,
+            prio: 200,
+            fixed: true,
+          });
+        else if (lod === 2 && m.label.kind !== "count")
+          reqs.push({
+            id: m.id,
+            text: m.label.text,
+            ...(m.label.sub ? { sub: m.label.sub } : {}),
+            kind: m.label.kind,
+            x: p.x,
+            y: p.y + 4,
+            prio: m.label.prio,
+            icon: [p.x - iconW / 2, p.y - iconH, iconW, iconH],
+          });
+        else
+          reqs.push({
+            id: m.id,
+            text: m.label.text,
+            ...(m.label.sub ? { sub: m.label.sub } : {}),
+            kind: m.label.kind,
+            x: p.x,
+            y: p.y - iconH / 2,
+            prio: m.label.prio,
+            icon,
+          });
+      }
+    }
+    if (lod === 0) {
+      for (const b of WORLD_BIOMES) {
+        const [title, sub, x, y] = BIOME_TITLE[b];
+        const p = screenOf(x, y);
+        reqs.push({
+          id: `bt:${b}`,
+          text: title,
+          kind: "biome",
+          x: p.x,
+          y: p.y,
+          prio: 100,
+          fixed: true,
+        });
+        reqs.push({
+          id: `bs:${b}`,
+          text: sub,
+          kind: "biomeSub",
+          x: p.x,
+          y: p.y + 24,
+          prio: 99,
+          fixed: true,
+        });
+      }
+      for (const [t, x, y] of SEAS) {
+        const p = screenOf(x, y);
+        reqs.push({ id: `sea:${t}`, text: t, kind: "sea", x: p.x, y: p.y, prio: 60, fixed: true });
+      }
+    }
+    if (lod === 1) {
+      for (const pl of features.places) {
+        const p = screenOf(pl.x, pl.y);
+        if (p.x < -50 || p.y < -50 || p.x > v.width + 50 || p.y > v.height + 50) continue;
+        reqs.push({
+          id: `pl:${pl.id}`,
+          text: pl.name,
+          kind: "village",
+          x: p.x,
+          y: p.y - 4,
+          prio: 40 + pl.rank * 10,
+          icon: [p.x - 10, p.y - 10, 20, 12],
+        });
+      }
+    }
+    const measure = (r: LabelReq) => {
+      const t = labelTex(r.text, r.kind, r.sub);
+      return { w: t.w * LABEL_SCALE, h: t.h * LABEL_SCALE };
+    };
+    const placed = placeLabels(
+      reqs,
+      measure,
+      { w: v.width, h: v.height },
+      options.blocked?.() ?? [],
+    );
+    labelC.removeChildren();
+    const byId = new Map(reqs.map((r) => [r.id, r]));
+    for (const p of placed) {
+      const r = byId.get(p.id);
+      if (!r) continue;
+      const s = new Sprite(labelTex(r.text, r.kind, r.sub).tex);
+      s.scale.set(LABEL_SCALE);
+      s.position.set(p.x, p.y);
+      labelC.addChild(s);
+    }
+    host.dataset.labels = String(placed.length);
+    // Weather glyphs only in the World view.
+    glyphC.visible = layers.weather && lod === 0;
+    for (const { glyph, sprites } of skyGlyphs) {
+      const p = screenOf(glyph.x + 0.5, glyph.y + 0.5);
+      sprites.forEach((sprite, i) => {
+        sprite.position.set(Math.round(p.x + i * 34 - 32), Math.round(p.y - 16));
+      });
+    }
+    blightG.visible = layers.blight;
+    heartG.visible = layers.blight;
+  }
+
+  // ---- input ----
+  const canvas = app.canvas;
+  canvas.tabIndex = 0;
+  let drag: { x: number; y: number; id: number; moved: number } | null = null;
+  const local = (e: { clientX: number; clientY: number }) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  };
+
+  function hitMarker(x: number, y: number): Marker | null {
+    let best: Marker | null = null;
+    for (const m of markers) {
+      if (!m.select && !m.cluster) continue;
+      const p = screenOf(m.wx, m.wy);
+      const s = markerScale(m);
+      const b =
+        m.body ??
+        (m.mode === "fixed"
+          ? {
+              x0: -m.anchorX - 2,
+              y0: -m.anchorY - 2,
+              x1: (m.sprite.texture.width || 8) - m.anchorX + 2,
+              y1: (m.sprite.texture.height || 8) - m.anchorY + 2,
+            }
+          : null);
+      if (!b) continue;
+      const bx0 = m.body ? p.x + (b.x0 - m.anchorX) * s : p.x + b.x0 * s;
+      const by0 = m.body ? p.y + (b.y0 - m.anchorY) * s : p.y + b.y0 * s;
+      const bx1 = m.body ? p.x + (b.x1 - m.anchorX) * s : p.x + b.x1 * s;
+      const by1 = m.body ? p.y + (b.y1 - m.anchorY) * s : p.y + b.y1 * s;
+      if (m.id.startsWith("pl:")) {
+        // Hamlet bodies are given relative to the place point.
+        if (
+          x >= p.x + b.x0 * s &&
+          x <= p.x + b.x1 * s &&
+          y >= p.y + b.y0 * s &&
+          y <= p.y + b.y1 * s &&
+          (!best || m.wy > best.wy)
+        )
+          best = m;
+        continue;
+      }
+      if (
+        x >= bx0 &&
+        x <= bx1 &&
+        y >= by0 &&
+        y <= by1 &&
+        (!best || m.wy > best.wy || best.id.startsWith("pl:"))
+      )
+        best = m;
+    }
+    return best;
+  }
+
+  function hoverAt(x: number, y: number): MapHover | null {
+    const w = screenToWorld(cam, x, y);
+    const tileX = Math.floor(w.x);
+    const tileY = Math.floor(w.y);
+    if (tileX < 0 || tileY < 0 || tileX >= WORLD_WIDTH || tileY >= WORLD_HEIGHT) return null;
+    const i = tileY * WORLD_WIDTH + tileX;
+    const code = world.biome[i] ?? 255;
+    const terrain = world.terrain[i] ?? 0;
+    const dry = terrain >= 3;
+    const biomeId = dry && code !== 255 ? (WORLD_BIOMES[code] ?? null) : null;
+    const near = LANDMARKS.find((l) => Math.abs(l.x - tileX) <= 1 && Math.abs(l.y - tileY) <= 1);
+    return {
+      tileX,
+      tileY,
+      biome: biomeId ? BIOMES[biomeId].name : null,
+      biomeId,
+      explored: fog
+        ? isRevealed(fog, Math.floor(tileX / FOG_CELL_TILES), Math.floor(tileY / FOG_CELL_TILES))
+        : false,
+      landmark: near ? `${near.name} (${near.domain})` : null,
+    };
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    drag = { ...local(e), id: e.pointerId, moved: 0 };
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic or already-released pointers cannot be captured; dragging still works.
+    }
+    anim = null;
+  });
+  canvas.addEventListener("pointermove", (e) => {
+    const p = local(e);
+    if (drag && drag.id === e.pointerId) {
+      const dx = p.x - drag.x;
+      const dy = p.y - drag.y;
+      drag.moved += Math.abs(dx) + Math.abs(dy);
+      drag.x = p.x;
+      drag.y = p.y;
+      setCamera({ ...cam, offsetX: cam.offsetX + dx, offsetY: cam.offsetY + dy });
+    } else {
+      canvas.style.cursor = hitMarker(p.x, p.y) ? "pointer" : "grab";
+    }
+    options.onHover?.(hoverAt(p.x, p.y));
+  });
+  canvas.addEventListener("pointerup", (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const p = local(e);
+    if (drag.moved < 5) {
+      const hit = hitMarker(p.x, p.y);
+      if (hit?.cluster) animateTo(hit.wx, hit.wy, LEVEL_ZOOM.close);
+      else options.onSelect?.(hit?.select ?? null);
+    }
+    drag = null;
+  });
+  canvas.addEventListener("pointercancel", () => {
+    drag = null;
+  });
+  canvas.addEventListener("pointerleave", () => options.onHover?.(null));
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const p = local(e);
+      anim = null;
+      zoomAround(cam.scale * Math.exp(-e.deltaY * 0.0015), p.x, p.y);
+      settleSoon(p.x, p.y);
+    },
+    { passive: false },
+  );
+  canvas.addEventListener("dblclick", (e) => {
+    const p = local(e);
+    const min = fitCamera(view(), WORLD).scale;
+    const target = nextZoomStop(cam.scale, 1, min);
+    const w = screenToWorld(cam, p.x, p.y);
+    animateTo(w.x, w.y, target, 300);
+  });
+  canvas.addEventListener("keydown", (e) => {
+    const step = 64;
+    const moves: Record<string, [number, number]> = {
+      ArrowLeft: [step, 0],
+      ArrowRight: [-step, 0],
+      ArrowUp: [0, step],
+      ArrowDown: [0, -step],
+    };
+    const mv = moves[e.key];
+    if (mv) setCamera({ ...cam, offsetX: cam.offsetX + mv[0], offsetY: cam.offsetY + mv[1] });
+    else if (e.key === "+" || e.key === "=") api.zoomStep(1);
+    else if (e.key === "-") api.zoomStep(-1);
+    else return;
+    e.preventDefault();
+  });
+  app.renderer.on("resize", () => setCamera(cam));
+
+  // Blight pulse: a slow alpha breathe on cached geometry (no redraw), off with reduced motion.
+  let pulseTimer = 0;
+  function drawBlight(): void {
+    blightG.clear();
+    for (const cell of blightCells)
+      blightG
+        .rect(cell.x, cell.y, FOG_CELL_TILES, FOG_CELL_TILES)
+        .fill({ color: cell.depth >= 3 ? 0x4a145f : 0x7a2a9e, alpha: fogAlpha(cell, 0, true) });
+    heartG.clear();
+    for (const h of hearts) {
+      const r = 1.4;
+      heartG
+        .poly([h.x, h.y - r, h.x + r, h.y, h.x, h.y + r, h.x - r, h.y])
+        .fill({ color: h.broken ? 0x6d6a73 : 0xc23bff, alpha: 0.95 })
+        .stroke({ color: 0x1a0624, width: 0.25 });
+      heartG.rect(h.x - 2, h.y - 2.6, 4, 0.6).fill({ color: 0x1a0624 });
+      if (h.hpShare > 0)
+        heartG.rect(h.x - 2, h.y - 2.6, 4 * h.hpShare, 0.6).fill({ color: 0xe04060 });
+    }
+    window.clearInterval(pulseTimer);
+    if (!reducedMotion && (blightCells.length || hearts.length))
+      pulseTimer = window.setInterval(() => {
+        if (!layers.blight || document.hidden) return;
+        const t = performance.now();
+        blightG.alpha = 0.8 + 0.2 * Math.sin((t / 1600) * Math.PI * 2);
+        heartG.scale.set(1);
+        requestRender();
+      }, 120);
+  }
+
+  function centreOnWorld(): void {
+    cam = fitCamera(view(), WORLD);
+    setCamera(cam);
+  }
+
+  host.append(minimap);
+  host.dataset.mapDetail = LOD_NAMES[shownLod];
+  host.dataset.mapLod = String(shownLod);
+  centreOnWorld();
+
+  const api: AtlasView = {
+    features,
+    setFog(next) {
+      fog = next;
+      fogVersion++;
+      pool.setFog(
+        fogField(next.cols, next.rows, FOG_CELL_TILES, (c, r) => isRevealed(next, c, r)),
+        fogVersion,
+      );
+      scheduleChunks();
+    },
+    setSky(phases, glyphs) {
+      // Tint only land and beaches: open water keeps its own colour.
+      const px = skyPixels(world, phases);
+      for (let i = 0; i < world.width * world.height; i++)
+        px[i * 4 + 3] = (world.terrain[i] ?? 0) < 3 ? 0 : Math.round((px[i * 4 + 3] ?? 0) * 0.45);
+      const tex = canvasTexture(pixelsCanvas(world.width, world.height, px), true);
+      const prev = skySprite.texture;
+      skySprite.texture = tex;
+      if (prev && prev !== Texture.EMPTY) prev.destroy(true);
+      void Promise.all(
+        glyphs.map(async (glyph) => ({
+          glyph,
+          sprites: (await Promise.all(glyph.icons.map((src) => imageTexture(src)))).map((t) => {
+            const s = new Sprite(t);
+            s.width = 32;
+            s.height = 32;
+            return s;
+          }),
+        })),
+      )
+        .then((built) => {
+          glyphC.removeChildren();
+          skyGlyphs = built;
+          for (const { sprites } of built) glyphC.addChild(...sprites);
+          host.dataset.skyGlyphs = String(built.length);
+          requestRender();
+        })
+        .catch(() => undefined);
+      requestRender();
+    },
+    setData(next) {
+      source = next;
+      markerKey = "";
+      const cells = next.getRegion({ x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT }, 0).cells;
+      territoryVersion++;
+      pool.setTerritory(influenceFrom(cells), territoryVersion);
+      scheduleChunks();
+      requestRender();
+    },
+    setBlight(cells, next) {
+      blightCells = cells;
+      hearts = next;
+      drawBlight();
+      host.dataset.blightCells = String(cells.length);
+      host.dataset.blightHearts = String(next.length);
+      requestRender();
+    },
+    setHere(pin) {
+      here = pin;
+      markerKey = "";
+      requestRender();
+    },
+    setLayers(next) {
+      Object.assign(layers, next);
+      scheduleChunks();
+      requestRender();
+    },
+    zoomStep(dir) {
+      const v = view();
+      const min = fitCamera(v, WORLD).scale;
+      const c = screenToWorld(cam, v.width / 2, v.height / 2);
+      animateTo(c.x, c.y, nextZoomStop(cam.scale, dir, min), 260);
+    },
+    zoomToLevel(level) {
+      const v = view();
+      const c = screenToWorld(cam, v.width / 2, v.height / 2);
+      const min = fitCamera(v, WORLD).scale;
+      animateTo(c.x, c.y, level === "world" ? min : Math.max(min, LEVEL_ZOOM[level]), 380);
+    },
+    flyTo(x, y, zoom) {
+      animateTo(x, y, zoom ?? LEVEL_ZOOM.close, 520);
+    },
+    reset() {
+      const v = view();
+      const min = fitCamera(v, WORLD).scale;
+      animateTo(WORLD_WIDTH / 2, WORLD_HEIGHT / 2, min, 380);
+    },
+    detail: () => LOD_NAMES[shownLod],
+    camera() {
+      const v = view();
+      const a = screenToWorld(cam, 0, 0);
+      return {
+        zoom: cam.scale,
+        x0: a.x,
+        y0: a.y,
+        width: v.width / cam.scale,
+        height: v.height / cam.scale,
+      };
+    },
+    project: screenOf,
+    stats() {
+      return {
+        firstFrameMs: Math.round(perf.firstFrameMs),
+        featuresMs: Math.round(perf.featuresMs),
+        chunksPainted: pool.stats.painted,
+        chunkCacheHits: perf.cacheHits,
+        chunkPaintAvgMs: pool.stats.painted
+          ? Math.round(pool.stats.totalMs / pool.stats.painted)
+          : 0,
+        chunkPaintMaxMs: Math.round(pool.stats.maxMs),
+        frames: perf.frames,
+        frameAvgMs: perf.frames ? Math.round((perf.frameMsTotal / perf.frames) * 100) / 100 : 0,
+        frameMaxMs: Math.round(perf.frameMsMax * 100) / 100,
+        workers: size,
+        chunksCached: chunks.size,
+        chunksLoading: [...chunks.values()].filter((e) => e.state === "loading").length,
+        neededLoading: [...needed].filter((k) => chunks.get(k)?.state === "loading").length,
+        neededMissing: [...needed].filter((k) => !chunks.has(k)).length,
+        needed: needed.size,
+        queue: pool.queued(),
+      };
+    },
+    markersOnScreen() {
+      const v = view();
+      return markers
+        .filter((m) => m.select)
+        .map((m) => ({ id: m.id, ...screenOf(m.wx, m.wy) }))
+        .filter((p) => p.x > 0 && p.y > 0 && p.x < v.width && p.y < v.height);
+    },
+    destroy() {
+      window.clearInterval(pulseTimer);
+      pool.destroy();
+      app.destroy(true, { children: true, texture: true });
+    },
+  };
+  return api;
+}

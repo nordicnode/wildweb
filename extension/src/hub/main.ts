@@ -1,10 +1,16 @@
 import "./hub.css";
 import {
+  BIOMES,
   type BiomeId,
   BLIGHT,
   cellBiome,
+  classifySite,
+  denKeyPosition,
+  LANDMARKS,
   phasesAt,
   pulseBlightGrid,
+  type SiteInfo,
+  siteKeyFor,
   TRIBE_IDS,
   TRIBES,
   type WorldPulse,
@@ -25,11 +31,12 @@ import { readExtensionConfig } from "../config";
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "../creature-art";
 import { DEN_SNAPSHOT_KEY, loadDenSnapshot, readStoredSnapshot } from "../dens";
 import { friendlyError } from "../error-copy";
-import { FOG_KEY, readFog } from "../fog";
+import { FOG_CELL_TILES, FOG_KEY, type FogState, isRevealed, readFog } from "../fog";
 import { ROSTER_KEY, readRoster } from "../roster";
 import { createAuthStore, createChromeKeyValueStore } from "../session";
 import { renderStatPanel, statPanelModel } from "../stat-panel";
 import { creatureTypeChips, renderTypeChips } from "../type-chips";
+import { cachedDenKey } from "../wild-keys";
 import {
   continentSkies,
   currentPulse,
@@ -38,14 +45,20 @@ import {
   skyLegendLine,
   WORLD_PULSE_KEY,
 } from "../world";
-import type { MapHover, WorldMapView } from "./map";
-import { denMarkers, exploredPercent } from "./model";
+import { SnapshotDataSource } from "./atlas/datasource";
+import type { Box } from "./atlas/labels";
+import { LEVEL_ZOOM, type LodName } from "./atlas/lod";
+import { resolveTypedSite, type SearchResult, searchNames } from "./atlas/search";
+import type { AtlasSelection, AtlasView, HerePin, LayerToggles, MapHover } from "./atlas-view";
+import { createDenCard } from "./den-card";
+import { exploredPercent } from "./model";
 
-// The full-page Hub (ADR-0028). The Map tab draws the shared pixel-art world
-// with PixiJS; the other tabs are placeholders for now. The page reads only
-// on-device data: the cached den snapshot and the local fog of war. When the
-// API is configured it may refresh the public den snapshot, which carries no
-// browsing data (ADR-0021).
+// The full-page Hub (ADR-0028, ADR-0044). The Map tab is the painted atlas:
+// World, Region and Close views with roads, names, search, a "you are here"
+// pin and den cards. The page reads only on-device data: the cached den
+// snapshot, the local fog of war and the player's open tabs (classified and
+// hashed here, never sent). When the API is configured it may refresh the
+// public den snapshot, which carries no browsing data (ADR-0021).
 
 const TABS = ["map", "creatures", "dex", "clan", "blight"] as const;
 type Tab = (typeof TABS)[number];
@@ -75,16 +88,22 @@ function selectTab(tab: Tab): void {
   }
 }
 
-function renderLegend(): void {
+function renderLegend(shares: readonly number[] = [0, 0, 0]): void {
   const list = query("[data-legend-tribes]");
   list.replaceChildren(
-    ...TRIBE_IDS.map((id) => {
+    ...TRIBE_IDS.map((id, i) => {
       const item = document.createElement("li");
       item.dataset.legendTribe = id;
       const swatch = document.createElement("span");
       swatch.className = "swatch";
       swatch.style.background = TRIBES[id].colour;
-      item.append(pixelArt(TRIBE_ART[id], "tribe"), swatch, TRIBES[id].name);
+      const name = document.createElement("span");
+      name.className = "tn";
+      name.textContent = TRIBES[id].name;
+      const pct = document.createElement("span");
+      pct.className = "pc";
+      pct.textContent = `${shares[i] ?? 0}%`;
+      item.append(pixelArt(TRIBE_ART[id], "tribe"), swatch, name, pct);
       return item;
     }),
   );
@@ -161,21 +180,159 @@ async function loadSnapshot() {
   });
 }
 
+/** A site's map key as the fog uses it (ADR-0043): the cached den key, else the on-device site key. */
+async function mapKeyFor(site: SiteInfo): Promise<string> {
+  return (await cachedDenKey(store, site)) ?? (await siteKeyFor(site));
+}
+
+/** The player's current site: the most recently used web tab, classified and keyed on the device. */
+async function currentSite(): Promise<HerePin | null> {
+  const tabs = await chrome.tabs.query({});
+  let best: chrome.tabs.Tab | null = null;
+  for (const tab of tabs) {
+    if (!tab.url || !/^https?:/i.test(tab.url) || tab.incognito) continue;
+    if (!best || (tab.lastAccessed ?? 0) > (best.lastAccessed ?? 0)) best = tab;
+  }
+  if (!best?.url) return null;
+  const site = classifySite(best.url);
+  if (!site) return null;
+  const key = await mapKeyFor(site);
+  const point = denKeyPosition(key);
+  return point ? { x: point.x, y: point.y, key, biome: site.biome, domain: site.domain } : null;
+}
+
+function relBox(node: Element | null, host: HTMLElement): Box | null {
+  if (!node || (node as HTMLElement).hidden) return null;
+  const r = node.getBoundingClientRect();
+  const h = host.getBoundingClientRect();
+  if (r.width === 0) return null;
+  return [r.left - h.left - 6, r.top - h.top - 6, r.width + 12, r.height + 12];
+}
+
+function niceLeagues(target: number): number {
+  for (const n of [1, 2, 5, 10, 20, 40, 80]) if (n >= target) return n;
+  return 80;
+}
+
 async function startMap(): Promise<void> {
   const host = query("[data-map-host]");
   const status = query("[data-map-status]");
   const explored = query("[data-explored]");
   const hoverLine = query("[data-map-hover]");
   const bannerSlot = query("[data-biome-banner]");
-  let map: WorldMapView;
+  const crumbs = query("[data-crumbs]");
+  const cardRoot = query("[data-den-card]");
+  const mmFrame = query("[data-minimap-frame]");
+  const mmView = query("[data-minimap-view]");
+  const scaleText = query("[data-scale-text]");
+  const scaleBar = query<HTMLElement>("[data-scale] .bar");
+  const panel = query("[data-panel='map']");
+  let here: HerePin | null = null;
+  let fog: FogState | null = null;
+  const source = new SnapshotDataSource();
+  const card = createDenCard(cardRoot, {
+    api: () => (config.apiUrl ? signedInApi : null),
+    signedIn: async () => (config.apiUrl ? auth.hasSession().catch(() => false) : false),
+    onChanged: () => void refreshDens(true),
+  });
+  let map!: AtlasView;
+  let started = false;
+
+  const blocked = (): Box[] =>
+    [
+      ".map-search",
+      ".map-crumbs",
+      ".map-chips",
+      ".map-controls",
+      ".map-legend",
+      ".map-minimap",
+      ".den-card",
+    ]
+      .map((sel) => relBox(panel.querySelector(sel), host))
+      .filter((b): b is Box => b !== null);
+
+  function onCamera(): void {
+    if (!started) return;
+    const cam = map.camera();
+    const v = { width: host.clientWidth, height: host.clientHeight };
+    // Minimap viewport.
+    const k = 200 / 256;
+    mmView.style.left = `${Math.max(0, cam.x0 * k)}px`;
+    mmView.style.top = `${Math.max(0, cam.y0 * k)}px`;
+    mmView.style.width = `${Math.max(3, Math.min(200, cam.width * k))}px`;
+    mmView.style.height = `${Math.max(3, Math.min(125, cam.height * k))}px`;
+    // Scale bar: leagues (one league per tile).
+    const leagues = niceLeagues(110 / cam.zoom);
+    scaleBar.style.width = `${Math.round(leagues * cam.zoom)}px`;
+    scaleText.textContent = `${leagues} league${leagues === 1 ? "" : "s"}`;
+    // Breadcrumbs: World > continent > nearest landmark.
+    const cx = cam.x0 + cam.width / 2;
+    const cy = cam.y0 + cam.height / 2;
+    const parts = ["World"];
+    const detail = map.detail();
+    if (detail !== "world") {
+      let biome: BiomeId | null = null;
+      let bestD = Number.POSITIVE_INFINITY;
+      for (const l of LANDMARKS) {
+        const d = Math.hypot(l.x - cx, l.y - cy);
+        if (d < bestD) {
+          bestD = d;
+          biome = l.biome;
+        }
+      }
+      if (biome) parts.push(`The ${BIOMES[biome].name}`);
+      const nearest = LANDMARKS.filter((l) => Math.hypot(l.x - cx, l.y - cy) < 12).sort(
+        (a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy),
+      )[0];
+      if (detail === "close" && nearest) parts.push(nearest.name);
+    }
+    crumbs.replaceChildren(
+      ...parts.flatMap((p, i) => {
+        const span = document.createElement("span");
+        span.textContent = p;
+        if (i === parts.length - 1) span.className = "cur";
+        if (i === 0) return [span];
+        const sep = document.createElement("span");
+        sep.className = "sep";
+        sep.textContent = "›";
+        return [sep, span];
+      }),
+    );
+    const sel = card.selection();
+    if (sel) {
+      const p = map.project(sel.x, sel.y);
+      card.place(p.x, p.y, v);
+    }
+  }
+
+  function onDetail(detail: LodName): void {
+    for (const b of panel.querySelectorAll<HTMLElement>("[data-zoom-level]"))
+      b.setAttribute("aria-current", String(b.dataset.zoomLevel === detail));
+    host.dataset.mapDetail = detail;
+  }
+
   try {
     // Loaded on demand so the tabs work even if the renderer cannot start.
-    const { createWorldMap } = await import("./map");
-    map = await createWorldMap({
+    const { createAtlasView } = await import("./atlas-view");
+    map = await createAtlasView({
       host,
-      onHover: (hover) => {
+      createWorker: () =>
+        new Worker(new URL("./atlas/worker.ts", import.meta.url), { type: "module" }),
+      art: (path) => path,
+      blocked,
+      onHover: (hover: MapHover | null) => {
         hoverLine.textContent = describeHover(hover);
         showBiomeBanner(bannerSlot, hover?.biomeId ?? null);
+      },
+      onDetail,
+      onCamera,
+      onSelect: (sel: AtlasSelection | null) => {
+        if (!sel) {
+          card.close();
+          return;
+        }
+        card.open(sel, sel.kind === "here" ? (here?.domain ?? null) : null);
+        onCamera();
       },
     });
   } catch (error) {
@@ -184,20 +341,36 @@ async function startMap(): Promise<void> {
     status.dataset.mapError = error instanceof Error ? error.message : String(error);
     return;
   }
+  started = true;
+  const mm = host.querySelector("[data-minimap]");
+  if (mm) mmFrame.prepend(mm);
+  mmFrame.addEventListener("click", (e) => {
+    const r = mmFrame.getBoundingClientRect();
+    const x = ((e.clientX - r.left) / r.width) * 256;
+    const y = ((e.clientY - r.top) / r.height) * 160;
+    map.flyTo(x, y, Math.max(map.camera().zoom, LEVEL_ZOOM.region));
+  });
 
   const refreshFog = async () => {
-    const fog = await readFog(store);
+    fog = await readFog(store);
     map.setFog(fog);
-    explored.textContent = `Explored: ${exploredPercent(fog)}% of the world. Browse to reveal more.`;
+    explored.textContent = `Explored: ${exploredPercent(fog)}% of the map. Browse to reveal more.`;
   };
-  const refreshDens = async (fetch: boolean) => {
+  async function refreshDens(fetch: boolean): Promise<void> {
     const snapshot = fetch ? await loadSnapshot() : await readStoredSnapshot(store);
-    const markers = denMarkers(snapshot);
-    map.setDens(markers);
+    source.setOwners(snapshot?.owners ?? {});
+    map.setData(source);
+    renderLegend(source.tribeShares());
+    const held = Object.keys(snapshot?.owners ?? {}).length;
     status.textContent =
-      markers.length === 0
+      held === 0
         ? "No dens claimed yet. Zoom in to explore."
-        : `${markers.length} dens held. Zoom in to see each den.`;
+        : `${held} dens held. Zoom in to see each den.`;
+  }
+  const refreshHere = async () => {
+    here = await currentSite().catch(() => null);
+    map.setHere(here);
+    host.dataset.here = here ? "1" : "0";
   };
 
   // Day/night tint and weather glyphs per continent; the clock needs no server.
@@ -214,15 +387,12 @@ async function startMap(): Promise<void> {
       })),
     );
     skyHour = pulse ? pulse.hour : -1;
-    // The Blight from the same pulse: fog over Blighted cells, hearts with HP bars.
     map.setBlight(
       blightFogCells(pulseBlightGrid(pulse)),
       heartMarkers(pulse?.state.blight?.hearts ?? []),
     );
     lastPulse = pulse;
-    if (activeTab === "blight") {
-      void renderBlightPanel();
-    }
+    if (activeTab === "blight") void renderBlightPanel();
     host.dataset.skyPhases = Object.values(phasesAt(Date.now())).join(",");
   };
 
@@ -230,10 +400,12 @@ async function startMap(): Promise<void> {
     refreshFog(),
     refreshDens(true).catch(() => refreshDens(false)),
     refreshSky(true),
+    refreshHere(),
   ]);
   host.dataset.mapState = "ready";
+  onDetail(map.detail());
+  onCamera();
 
-  // Phases turn on the UTC hour; check each minute and fetch the new pulse then.
   let shownHour = worldHour(Date.now());
   setInterval(() => {
     const hour = worldHour(Date.now());
@@ -244,23 +416,147 @@ async function startMap(): Promise<void> {
   }, 60_000);
 
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== "local") {
-      return;
-    }
-    if (FOG_KEY in changes) {
-      void refreshFog();
-    }
-    if (DEN_SNAPSHOT_KEY in changes) {
-      void refreshDens(false);
-    }
-    if (WORLD_PULSE_KEY in changes) {
-      void refreshSky(false);
-    }
+    if (area !== "local") return;
+    if (FOG_KEY in changes) void refreshFog();
+    if (DEN_SNAPSHOT_KEY in changes) void refreshDens(false);
+    if (WORLD_PULSE_KEY in changes) void refreshSky(false);
+  });
+  chrome.tabs.onActivated?.addListener(() => void refreshHere());
+  chrome.tabs.onUpdated?.addListener((_id, info) => {
+    if (info.url || info.status === "complete") void refreshHere();
   });
 
-  query("[data-zoom='in']").addEventListener("click", () => map.zoomBy(1.6));
-  query("[data-zoom='out']").addEventListener("click", () => map.zoomBy(1 / 1.6));
-  query("[data-zoom='reset']").addEventListener("click", () => map.reset());
+  query("[data-zoom='in']").addEventListener("click", () => map.zoomStep(1));
+  query("[data-zoom='out']").addEventListener("click", () => map.zoomStep(-1));
+  query("[data-zoom='reset']").addEventListener("click", () => {
+    card.close();
+    map.reset();
+  });
+  query("[data-zoom='here']").addEventListener("click", () => {
+    if (here) map.flyTo(here.x, here.y, LEVEL_ZOOM.region);
+  });
+  for (const b of panel.querySelectorAll<HTMLElement>("[data-zoom-level]"))
+    b.addEventListener("click", () => map.zoomToLevel(b.dataset.zoomLevel as LodName));
+  for (const b of panel.querySelectorAll<HTMLButtonElement>("[data-layer]"))
+    b.addEventListener("click", () => {
+      const on = b.getAttribute("aria-pressed") !== "true";
+      b.setAttribute("aria-pressed", String(on));
+      map.setLayers({ [b.dataset.layer as keyof LayerToggles]: on });
+    });
+  setupSearch(
+    map,
+    () => fog,
+    (sel) => {
+      card.open(sel, null);
+      onCamera();
+    },
+    source,
+  );
+  (window as unknown as { wildwebMap?: AtlasView }).wildwebMap = map;
+}
+
+function setupSearch(
+  map: AtlasView,
+  fogNow: () => FogState | null,
+  open: (sel: AtlasSelection) => void,
+  source: SnapshotDataSource,
+): void {
+  const input = query<HTMLInputElement>("[data-search-input]");
+  const list = query<HTMLUListElement>("[data-search-results]");
+  let results: SearchResult[] = [];
+  let active = 0;
+  let seq = 0;
+  const explored = (x: number, y: number): boolean => {
+    const fog = fogNow();
+    return fog
+      ? isRevealed(fog, Math.floor(x / FOG_CELL_TILES), Math.floor(y / FOG_CELL_TILES))
+      : false;
+  };
+  function show(): void {
+    list.hidden = results.length === 0;
+    list.replaceChildren(
+      ...results.map((r, i) => {
+        const li = document.createElement("li");
+        li.setAttribute("aria-selected", String(i === active));
+        li.dataset.kind = r.kind;
+        const t = document.createElement("span");
+        t.className = "t";
+        t.textContent = r.title;
+        const d = document.createElement("span");
+        d.className = "d";
+        d.textContent = r.detail;
+        li.append(t, d);
+        li.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          choose(r);
+        });
+        return li;
+      }),
+    );
+  }
+  function choose(r: SearchResult): void {
+    if (Number.isNaN(r.x)) return;
+    list.hidden = true;
+    input.blur();
+    map.flyTo(
+      r.x,
+      r.y,
+      r.kind === "landmark" || r.kind === "place" ? LEVEL_ZOOM.close : LEVEL_ZOOM.close,
+    );
+    if (r.denKey && r.biome) {
+      const landmark = LANDMARKS.find((l) => l.domain === r.denKey) ?? null;
+      window.setTimeout(
+        () =>
+          open({
+            kind: "den",
+            key: r.denKey as string,
+            biome: r.biome as BiomeId,
+            tribe: source.ownerOf(r.denKey as string),
+            name: landmark?.name ?? r.title,
+            x: r.x,
+            y: r.y,
+            landmark,
+            weight: 0.5,
+            ...(r.kind === "visited" ? { domain: r.title } : {}),
+          }),
+        560,
+      );
+    }
+  }
+  input.addEventListener("input", () => {
+    const q = input.value;
+    const mine = ++seq;
+    results = searchNames({ places: map.features.places }, q);
+    active = 0;
+    show();
+    void resolveTypedSite(q, explored, mapKeyFor).then((typed) => {
+      if (mine !== seq || !typed) return;
+      results = [typed, ...results.filter((r) => r.title !== typed.title)].slice(0, 8);
+      show();
+    });
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") active = Math.min(results.length - 1, active + 1);
+    else if (e.key === "ArrowUp") active = Math.max(0, active - 1);
+    else if (e.key === "Enter") {
+      const r = results[active];
+      if (r) choose(r);
+      return;
+    } else if (e.key === "Escape") {
+      list.hidden = true;
+      input.blur();
+      return;
+    } else return;
+    e.preventDefault();
+    show();
+  });
+  input.addEventListener("blur", () => window.setTimeout(() => (list.hidden = true), 120));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "/" && document.activeElement !== input && activeTab === "map") {
+      e.preventDefault();
+      input.focus();
+    }
+  });
 }
 
 // Blight tab (ADR-0037): this week's hearts with live HP and the player's part

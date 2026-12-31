@@ -1,6 +1,6 @@
-// Pan and zoom maths for the Hub map (ADR-0028). Pure, so it is unit tested
-// without a renderer. The camera maps world pixels to screen pixels:
-// screen = world * scale + offset.
+// Pan and zoom maths for the Hub map (ADR-0028, ADR-0044). Pure, so it is unit
+// tested without a renderer. The camera maps world units to screen pixels:
+// screen = world * scale + offset. The atlas uses tiles as world units.
 
 export interface Camera {
   scale: number;
@@ -16,23 +16,18 @@ export interface Viewport {
 export interface WorldSize {
   width: number;
   height: number;
+  /** Largest scale allowed (defaults to MAX_SCALE). */
+  maxScale?: number;
 }
 
 export const MAX_SCALE = 8;
-/** Screen pixels per tile at which the map switches from the world view to the close view. */
-export const CLOSE_VIEW_TILE_PX = 16;
-/** Screen pixels per tile from which landmark names are shown. */
-export const LABEL_TILE_PX = 7;
-
-export type MapDetail = "world" | "close";
-
 /** Smallest scale: the whole world fits in the viewport. */
 export function minScale(view: Viewport, world: WorldSize): number {
   return Math.min(view.width / world.width, view.height / world.height);
 }
 
 export function clampScale(scale: number, view: Viewport, world: WorldSize): number {
-  return Math.min(MAX_SCALE, Math.max(minScale(view, world), scale));
+  return Math.min(world.maxScale ?? MAX_SCALE, Math.max(minScale(view, world), scale));
 }
 
 /** Keeps the world on screen: centred when smaller than the view, edges pinned when larger. */
@@ -108,9 +103,4 @@ export function centreOn(
 
 export function screenToWorld(camera: Camera, x: number, y: number): { x: number; y: number } {
   return { x: (x - camera.offsetX) / camera.scale, y: (y - camera.offsetY) / camera.scale };
-}
-
-/** Level of detail for a scale, given the world-pixel size of one tile. */
-export function detailFor(scale: number, tilePx: number): MapDetail {
-  return scale * tilePx >= CLOSE_VIEW_TILE_PX ? "close" : "world";
 }

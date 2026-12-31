@@ -8,7 +8,7 @@
   <body>
     <div class="hub" data-hub>
       <header class="hub-header">
-        <h1>Wildweb Hub</h1>
+        <h1 class="hub-logo">Wildweb</h1>
         <div class="hub-tabs" role="tablist" aria-label="Hub sections">
           <button type="button" role="tab" data-tab="map" aria-selected="true">Map</button>
           <button type="button" role="tab" data-tab="creatures" aria-selected="false">Creatures</button>
@@ -20,20 +20,48 @@
       <main class="hub-main">
         <section class="hub-panel map-panel" role="tabpanel" data-panel="map">
           <div class="map-host" data-map-host data-map-state="loading"></div>
+          <div class="map-search" data-search>
+            <span class="mag" aria-hidden="true"></span>
+            <input type="search" data-search-input placeholder="Find a site…" aria-label="Find a site or place" autocomplete="off" spellcheck="false" />
+            <kbd>/</kbd>
+            <ul class="search-results" data-search-results hidden></ul>
+          </div>
+          <nav class="map-crumbs" data-crumbs aria-label="Where you are on the map"></nav>
+          <fieldset class="map-chips" data-chips aria-label="Map layers">
+            <button type="button" data-layer="territory" aria-pressed="true">Territory</button>
+            <button type="button" data-layer="roads" aria-pressed="true">Roads</button>
+            <button type="button" data-layer="fog" aria-pressed="true">Fog</button>
+            <button type="button" data-layer="blight" aria-pressed="true">Blight</button>
+            <button type="button" data-layer="weather" aria-pressed="true">Weather</button>
+          </fieldset>
           <div class="map-controls">
             <button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+            <div class="zoom-rail">
+              <button type="button" data-zoom-level="world" aria-label="World view"><i></i><span>World</span></button>
+              <button type="button" data-zoom-level="region" aria-label="Region view"><i></i><span>Region</span></button>
+              <button type="button" data-zoom-level="close" aria-label="Den view"><i></i><span>Den</span></button>
+            </div>
             <button type="button" data-zoom="out" aria-label="Zoom out">−</button>
             <button type="button" data-zoom="reset" aria-label="Show the whole world">⤢</button>
+            <button type="button" data-zoom="here" aria-label="Go to where you are" class="locate">◎</button>
           </div>
           <aside class="map-legend" data-legend>
-            <p data-map-status>Drawing the world…</p>
             <ul class="legend-tribes" data-legend-tribes></ul>
-            <p data-explored></p>
-            <h2 class="legend-heading">World clock</h2>
-            <ul class="world-clock" data-world-clock></ul>
-            <div class="biome-banner" data-biome-banner></div>
+            <p class="explored" data-explored></p>
+            <div class="scalebar" data-scale><span class="bar"><i></i><i></i></span><span data-scale-text></span></div>
+            <details class="clock">
+              <summary>World clock</summary>
+              <ul class="world-clock" data-world-clock></ul>
+            </details>
+            <p class="map-status" data-map-status>Drawing the world…</p>
             <p class="map-hover" data-map-hover></p>
+            <div class="biome-banner" data-biome-banner hidden></div>
           </aside>
+          <div class="map-minimap" data-minimap-slot>
+            <div class="mm-title">World</div>
+            <div class="mm-frame" data-minimap-frame><div class="mm-view" data-minimap-view></div></div>
+          </div>
+          <div class="den-card" data-den-card hidden></div>
         </section>
         <section class="hub-panel" role="tabpanel" data-panel="creatures" hidden>
           <h2>Creatures</h2>

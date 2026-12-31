@@ -71,6 +71,12 @@ export default defineConfig({
   envDir: here("../"),
   publicDir: here("./public"),
   plugins: firefox ? [pixiNoEval(), firefoxManifest()] : [pixiNoEval()],
+  // The atlas paint workers (ADR-0044) are bundled as their own ES module
+  // files: no blob: URLs and no eval, so they load under the MV3 CSP.
+  worker: {
+    format: "es",
+    rollupOptions: { output: { entryFileNames: "chunks/[name]-[hash].js" } },
+  },
   build: {
     outDir: here(firefox ? "./dist-firefox" : "./dist"),
     emptyOutDir: true,
