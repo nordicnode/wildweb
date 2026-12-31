@@ -55,6 +55,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0057 — Blighted and Cleansed creature visuals: pixel spore and sprig marks, care-day pips, tinted or glowing sprite, Blighted creatures keep a home card
 - ADR-0058 — Lairs sized by real den strength: held dens take their lair size from the snapshot tier (ADR-0104); the hash weight only fills in without one
 - ADR-0059 — World view labels breathe: weather glyphs keep off labels and den icons, biome subtitles sit clear of their titles
+- ADR-0060 — Shiny turns the coat too: a safe, rare-looking hue spread round the wheel, applied after other colour variants, with a soft halo and glints
 - ADR-0100 — Daily and weekly quests (L4): server-trusted quest counters, Shells, streaks, XP through grantXp, site-less quest eggs (migration 0017)
 - ADR-0101 — Quests in the extension: text-only daily/weekly quest card with Claim and Reroll in the side panel, pure view helpers and error copy
 - ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card (migration 0018)
@@ -973,6 +974,23 @@ Consequences:
 **Decision.** `placeGlyphs` in `atlas/labels.ts` (pure, tested) places each continent's day/night and weather glyph group at its usual spot unless that spot touches a placed label (padded 20 px across, 8 px down) or a den icon, then tries nudges around it in 12 px rings up to 96 px, nearest first; two groups never stack. Biome subtitles move from 24 px to 30 px under their titles. Region and Close views are unchanged.
 
 **Consequences.** Titles read cleanly at World zoom; a glyph can sit a little off its continent's centre. Test in `atlas.test.ts`.
+
+## ADR-0060 — Shiny turns the coat too
+
+**Status (2026-12-31, branch `feat/shiny-pop`):** for Mikey's review with a before/after sheet.
+
+**Context.** Shiny (ADR-0050) swung the markings and accent round the colour wheel but only lifted the coat's chroma by 15%. A creature that is mostly coat, especially a pale or grey one, looked almost plain (outside review relayed by Mikey, 2026-12-31).
+
+**Decision.** A Shiny lands on a rare-looking colour, spread round the wheel, with a soft glow (fourth pass, after three rounds of review relayed by Mikey, 2026-12-31).
+
+- **Coat.** `shinyCoat` walks `SHINY_COAT_HUES` (coral 25°, jade 150°, teal 180°, blue 230°, indigo 265°, violet 300°, magenta 335°, crimson 0°) from a per-creature start (`shinySeed`, a hash of body, head, palette, hue and pattern), skips hues within 60° of the plain coat, and turns the coat there, keeping each step's lightness and chroma shape. No orange or olive targets: they land on ordinary animal browns. Each landing gets a chroma floor (`SHINY_MIN_CHROMA` 0.14; teal and blue get what sRGB allows at that lightness, about 0.1) and its mid step goes into the lightness band `SHINY_COAT_L` (0.55 to 0.70; jade to indigo 0.55 to 0.58, clear of Frost). The first landing `shinyCoatFault` passes wins: not muddy (olive, khaki), not natural (tan and brown, hue 35° to 70° under 0.18 chroma), not dark (mid L under 0.5, which sinks into the dark panels), not washed out, not Frost or Spectral territory (hue 185° to 300° above L 0.6), not dusty, and at least 0.08 OKLab from the plain coat. A grey or near-white coat (chroma under 0.05) has no hue to turn, so the target hue is injected outright.
+- **After other colour variants.** Shiny is applied after Frost, Albino and the like, so a Shiny Albino still reads Shiny; their overlays and Albino's red eyes stay.
+- **Markings and accent** still turn 150° and 120°, capped at 0.11 and 0.16 chroma, so spots never shout over the coat.
+- **Halo and glints.** `drawShinyHalo` puts a soft warm-white glow (`SHINY_HALO`, alpha 96, a second ring at 30%) on the empty pixels touching the outline, above the ground row, so a Shiny stands out in a grid and never sinks into a dark panel. The glints stay as the tell that is not colour. Both are pixels only; codes and the silhouette are unchanged.
+
+Stored genomes keep their `shiny` gene; only the rendered colour changes.
+
+**Consequences.** `shared/test/shiny.test.ts`: on 1000 wild creatures every Shiny passes `shinyCoatFault` with its coat in the band; on 600, each of four hue families (red-coral, jade-teal, blue-indigo, violet-magenta) gets more than 10%. `creature-variety.test.ts` allows only halo pixels off the creature. Shinies lean candy on purpose, but the hue spread keeps a full Dex grid looking like a world. Checked by eye on a 50-pair plain/Shiny sheet.
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
