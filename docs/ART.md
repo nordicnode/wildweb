@@ -332,17 +332,23 @@ Style rules every feature follows, so it matches the cut parts:
   faults (`feature:<anchor>`).
 
 Variant **signature marks** are drawn on the 48 px sprite (`creature-marks.ts`):
-Runed rune glyphs, Blighted dark patches and veins, Titanborn golden plating
-(following the back's outline) and a crown seated on the head's flat top, none
-where the head has no such spot (and 1.2x size), Frost frosted tips and ice shards, Ember embers
+Runed rune glyphs, Blighted dark patches and veins, Titanborn a gold rim
+(ADR-0050: the first two coat rows under the upper outline of body, head, tail
+and crest recoloured to the gold ramp, 7/6 on lit pixels and 5/4 under them,
+so it follows the creature's own shading; never on legs, bellies, faces or
+wings, and no plates) with a gold outline and a crown seated on the head's
+flat top, none where the head has no such spot (and 1.2x size), Frost frosted tips and ice shards, Ember embers
 and smoke-dark tips, Abyssal a glowing back edge and lateral line, Verdant
 leaf sprouts. Aquatic bodies rest in a small **pool of water** drawn into the
 pixels only (the ground line and bounds are unchanged), and **dark coats**
 (primary mid-shades below OKLab L 0.42) get a lifted outline and a light top-left
 rim so they read on the `#0b1329` panel. Every mark that adds pixels
 (crown, shards, sprouts) rests on the creature along at least two pixel edges;
-the gate's `mark` fault catches one that floats. `procedural-titanborn.png`
-shows the crown and plating on every body. Look at `procedural-new-parts.png` and
+the gate's `mark` fault catches one that floats. **Shiny** shows up to three
+small glints set into the coat just under the upper outline (ADR-0050); every
+glint pixel sits on a coat pixel, so nothing is drawn detached in empty space
+(the old corner sparkle frame is gone). `procedural-titanborn.png` shows the
+crown and gold rim on every body. Look at `procedural-new-parts.png` and
 `procedural-review.png` after any change here.
 
 ### Atlas encoding and palettes

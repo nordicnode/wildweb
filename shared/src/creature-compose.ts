@@ -2187,6 +2187,7 @@ export function finishSprite(codes: Int16Array, slots: Int8Array, recipe: Render
     outline: OUTLINE,
     fx: (shade) => code(FX_CHANNEL, shade),
     isCoat: (c) => coatCode(c) || (c > 0 && c < EYE_WHITE && channelOf(c) === ALT_CHANNEL),
+    shade: shadeOf,
     body: SLOT_INDEX.body,
     tail: SLOT_INDEX.tail,
     head: SLOT_INDEX.head,
@@ -2716,43 +2717,62 @@ function drawPuddle(pixels: Uint8ClampedArray, codes: Int16Array, alphaK: number
   return n;
 }
 
-/** A subtle frame of four-point sparkles in free corners of the frame (shiny), never touching the creature. */
+/**
+ * Shiny glints (ADR-0050): up to three small sparkles set into the coat just
+ * under the upper contour, at about a quarter, half and three quarters of the
+ * creature's width. Every glint pixel sits on a coat pixel of the creature,
+ * so none is ever detached from it (the old corner frame floated in empty
+ * space). Drawn into the pixels only; codes and the silhouette are unchanged.
+ */
 function drawSparkleFrame(pixels: Uint8ClampedArray, codes: Int16Array): number {
-  const spots: Pt[] = [
-    [3, 3],
-    [44, 4],
-    [4, 43],
-    [43, 42],
-    [24, 2],
-  ];
-  const plus: Pt[] = [
-    [0, 0],
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ];
-  const free = (x: number, y: number) => {
-    for (let dy = -2; dy <= 2; dy++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= OUT || ny >= OUT) continue;
-        if (codes[ny * OUT + nx] !== EMPTY) return false;
-      }
+  let x0 = OUT;
+  let x1 = -1;
+  for (let i = 0; i < OUT * OUT; i++) {
+    if (codes[i] === EMPTY) continue;
+    x0 = Math.min(x0, i % OUT);
+    x1 = Math.max(x1, i % OUT);
+  }
+  if (x1 < 0) return 0;
+  const coatAt = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < OUT && y < OUT && coatCode(codes[y * OUT + x] as number);
+  /** The first coat row under the column's top outline, or -1. */
+  const spot = (x: number): number => {
+    for (let y = 0; y < OUT - 1; y++) {
+      if (codes[y * OUT + x] === EMPTY) continue;
+      return coatAt(x, y + 1) && coatAt(x, y + 2) ? y + 1 : -1;
     }
-    return true;
+    return -1;
+  };
+  const put = (x: number, y: number, rgb: Rgb, a: number) => {
+    const i = (y * OUT + x) * 4;
+    pixels[i] = rgb[0];
+    pixels[i + 1] = rgb[1];
+    pixels[i + 2] = rgb[2];
+    pixels[i + 3] = Math.max(pixels[i + 3] as number, a);
   };
   let n = 0;
-  for (const [sx, sy] of spots) {
-    if (!plus.every(([dx, dy]) => free(sx + dx, sy + dy))) continue;
-    for (const [dx, dy] of plus) {
-      const i = ((sy + dy) * OUT + sx + dx) * 4;
-      const centre = dx === 0 && dy === 0;
-      pixels[i] = 255;
-      pixels[i + 1] = centre ? 255 : 236;
-      pixels[i + 2] = centre ? 255 : 160;
-      pixels[i + 3] = centre ? 255 : 190;
+  const used: number[] = [];
+  for (const f of [0.3, 0.55, 0.8]) {
+    const want = Math.round(x0 + (x1 - x0) * f);
+    let best = -1;
+    for (let d = 0; d <= 4 && best < 0; d++) {
+      for (const x of [want - d, want + d]) {
+        if (best < 0 && x > x0 && x < x1 && spot(x) >= 0 && used.every((u) => Math.abs(u - x) > 3))
+          best = x;
+      }
+    }
+    if (best < 0) continue;
+    used.push(best);
+    const y = spot(best);
+    put(best, y, [255, 255, 255], 255);
+    n++;
+    for (const [dx, dy] of [
+      [-1, 0],
+      [1, 0],
+      [0, 1],
+    ] as const) {
+      if (!coatAt(best + dx, y + dy)) continue;
+      put(best + dx, y + dy, [255, 236, 160], 255);
       n++;
     }
   }
