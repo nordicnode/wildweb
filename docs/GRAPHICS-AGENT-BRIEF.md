@@ -226,3 +226,9 @@ Everything Mikey (the owner) has said about the art, as of **2026-12-30**. Image
 - Open: PR #46 close-view map art (ADR-0049, `feat/closeview-art`) - not merge-ready, conflicts with main; see its ADR status block and the review list above.
 - Check first on the Titanborn sheet (`titanborn-all-bodies`): some cells appear to show TWO crowns (e.g. tortoises, and some bodies with a borrowed head) - verify only one crown is ever drawn, on the head that faces forward. Pale coats get a very bright gold edge; consider a softer ramp.
 - Nothing has been shown to Mikey since the variety merge except the 100-random sheet; get his yes on Titanborn and the close view.
+
+## Status (2026-12-31 07:40 UTC, Hark as lead)
+- Merged since the last status: #46 Close view (ADR-0049), #52 Titanborn (ADR-0051), #58 Close prop scale (ADR-0052). Code agent wound down after #59; Hark owns code too (next code ADR 0109, next migration 0022).
+- Open: `feat/sidepanel-dark` (ADR-0053), side-panel dark theme + signed-in shots (`pnpm shots /tmp/out home,breed`). Waiting on Mikey's look.
+- Next graphics: ADR-0054 quest card art (Shells icon, progress bars), ADR-0055 egg sprite + hatch animation, ADR-0056 breeding screen with parent/child preview, ADR-0057 Blighted/Cleansed creature visuals; each its own branch off main, screenshots from `pnpm shots home,breed`.
+- Known: Pixelify's 5/B/C read as S/G/O at panel sizes; the Hub body text falls back to DejaVu (Chrome's extension default font beats `:root`). Candidate follow-up, shown to Mikey first.
