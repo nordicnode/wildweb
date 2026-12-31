@@ -297,6 +297,22 @@ dithering; at most 4 × 8 + 2 colours per creature.
 
 Budget: the atlas and parts data stay under 400 KB together (`extension/test/art.test.ts`).
 
+## Map art style (ADR-0044)
+
+The Hub atlas paints its scenery, lairs, landmarks and icons in code (`extension/src/hub/atlas/`). Mikey's rule: anything drawn next to a creature must look like the same artist made it. The rules below are measured from the bundled creature sprites (`public/art/creatures/*.png`, 48x48, 18-22 colours each) and enforced by `atlas/style.ts` and `atlas/lairs/sketch.ts`:
+
+- **Outline:** one pixel, all round, in a very dark tint of the material it surrounds (creature outlines are `#081008`, `#181611`, `#142226`, never pure black). `outlineOf(colour)`: hue pulled 25° toward blue, saturation ≤ 0.45, lightness 0.085.
+- **Inner contours:** where two parts meet (a cap on a dome, a door frame on a mound), the lower part's edge takes a darker shade of the upper part (`innerLineOf`), like the creatures' selective outlines.
+- **Ramps:** each material is four tones: highlight (warmer, hue toward yellow), base, shadow (cooler, toward blue), deep shadow (cooler still). `ramp4(base)` builds them; creatures do the same (the howler's oranges fall to red-brown, the newt's greens to blue-green).
+- **Light:** from the top left on everything: the top-left rim of a part takes the highlight, the bottom-right rim the shadow, and parts darken toward the ground.
+- **Fills:** flat tone areas with hard breaks. Large parts (over ~14 px) get soft clumped tone breaks (value noise, not dither) so they read as painted texture. Ordered dither is only for big ground areas (terrain).
+- **Scale and density:** in the Close view one art pixel equals one creature-sprite pixel; a creature is 48 px tall, a small lair about 40 px wide, a large one about 70, a landmark 150-300. Silhouettes stay chunky; details are 1-3 px marks (stones, reeds, strata, rings) in the ramp's own tones.
+- **Banners:** a wooden pole planted on the highest point of the structure and a swallow-tail flag in the tribe colour with a 5x5 emblem (leaf, flame, wave) in a light tint. Unheld dens and hamlets have no banner.
+
+**Lair kit (v1).** `lairs/kit.ts` composes a lair from its den key: ground skirt, one of three base structures per biome, entrance (round, arch, slit, or the base's own opening), 1-2 top growths, side props standing on the ground line, tribe trims and the banner. Every part either touches what is already drawn (or the ground line) or is dropped, so nothing floats. Size tiers 0-2 scale the parts. `LAIR_KIT_VERSION` must be bumped when the kit changes (it keys the on-device chunk cache). Preview: `/workspace/work/ww-previews/map-built/lairs.png` (60 lairs) and `lair-vs-creature.png`.
+
+**Landmarks.** `lairs/landmarks.ts` hand-composes one grand lair per biome from the same parts (jungle ancient tree with a lair in its roots, swamp mud warren under a drowned willow, bazaar sandstone warren with awnings and a palm, caverns crystal cave, reef giant conch among coral, highlands great cairn with standing stones). `lairs/icons.ts` draws their small World/Region icons.
+
 ## Licensing
 
 Every image in `extension/public/art/` (except `art/world/`, drawn by our own script) was generated in-house for Wildweb with Hark's

@@ -21,7 +21,7 @@ A browser-extension MMO (Chrome, Edge, Firefox; MV3). Every website is a place i
   - `contributor-brief.md`: how parallel contributors work (own clone, one PR each, ADR per PR, all checks green, coordinator merges).
 
 ## Status (2026-12-30)
-Merged to main: sign-in, tribes, starter hatch; on-device site classifier and tab badge; dens on any site (hashed keys); scout/guard; pixel-art set; Hub page with PixiJS world map and fog of war; wild encounters, catching and dex; challenge battles with KO and den flips; rate limiting in Postgres; release kit (packaging for Edge, Chrome testers, Firefox); Firefox support; World Pulse, biome clock and weather (ADR-0034, migration 0009); procedural creatures from 50 bases (ADR-0033); D1 types (ADR-0035); alpha polish (ADR-0036, migration 0010); the Blight, Hearts and Cleanse (L3, ADR-0037, migration 0011); live genomes and the RNG seed mixer (ADR-0038, migration 0012); creature parts fix, quality gate and 20 variants (ADR-0039); D2 creature stats (ADR-0040, migration 0014); verified wild dens, secret pepper, real-visit rule and soft daily cap (ADR-0043, migration 0016).
+Merged to main: sign-in, tribes, starter hatch; on-device site classifier and tab badge; dens on any site (hashed keys); scout/guard; pixel-art set; Hub page with PixiJS world map and fog of war; wild encounters, catching and dex; challenge battles with KO and den flips; rate limiting in Postgres; release kit (packaging for Edge, Chrome testers, Firefox); Firefox support; World Pulse, biome clock and weather (ADR-0034, migration 0009); procedural creatures from 50 bases (ADR-0033); D1 types (ADR-0035); alpha polish (ADR-0036, migration 0010); the Blight, Hearts and Cleanse (L3, ADR-0037, migration 0011); live genomes and the RNG seed mixer (ADR-0038, migration 0012); creature parts fix, quality gate and 20 variants (ADR-0039); D2 creature stats (ADR-0040, migration 0014); verified wild dens, secret pepper, real-visit rule and soft daily cap (ADR-0043, migration 0016); the map rebuild: painted atlas with World/Region/Close, roads, rivers, names, search, "you are here", den cards and procedural lairs (ADR-0044, no migration).
 
 Numbering: check `docs/DECISIONS.md` and `supabase/migrations/` before taking a number. The next free ADR is 0046 (0041 is taken by `wip/l4-quests`, 0042 is creature polish, 0043 is verified wild dens, 0044 is the map rebuild, 0045 is more creature parts) and the next free migration 0017 (0015 is taken by `wip/l4-quests`, 0016 by verified wild dens; 0013 is reserved and unused, renumber freely).
 
@@ -40,14 +40,8 @@ How work was run: a coordinator dispatched parallel specialists, each with its o
 
 ## Next steps, in order
 1. **More creature parts** landed in ADR-0045 (29 code-drawn feature kinds on 7 anchors, bolder variant marks, water under aquatic creatures, lifted rims on dark coats, readable Chimeras, `breedClutch` for varied siblings; its weaknesses are listed at the end of ADR-0045). **Creature polish** landed in ADR-0042 (bolder Chimera/Spectral/Nocturnal/Charged, thick stalks, no table crabs or boxed talons, visible mixing in breeding, seahorse snouts and fins). Remaining weaknesses are listed at the end of ADR-0042 (Charged bolts on slim trunks, small seahorse fins, Echo Bat near-duplicates, about 4% of children resembling a parent).
-2. **MAP REBUILD.** Mikey says the Hub map is nothing like the promised "like Google Maps". It needs:
-   - smooth zoom with new detail at each level (continents -> regions -> towns -> single dens);
-   - place names, roads and rivers;
-   - search for a site, and a "you are here" pin;
-   - click a den for an info card;
-   - painted tiles that match the banner art.
-   Client-side only, $0 budget. Make a mockup and get Mikey's sign-off before building.
-3. **Art-direction pass:** bring the side panel to the Hub's dark pixel theme; hide the dev env-var note for the alpha; exploration label as "% of the map", smaller reveals, and landmark discovery.
+2. **Map follow-ups** (ADR-0044 landed the painted atlas): lair kit v2 (more bases, tops and props per biome; seasonal and Blighted lairs), real den strength in the snapshot so lair tiers follow it, battle replay inside the den card, a quadtree tile `MapDataSource` when the player base grows, road meander and bridges in the Close view, fog cloud polish in the World view. Code: `extension/src/hub/atlas/*`, `extension/src/hub/atlas-view.ts`, `extension/src/hub/den-card.ts`; art rules in docs/ART.md "Map art style".
+3. **Art-direction pass:** bring the side panel to the Hub's dark pixel theme; hide the dev env-var note for the alpha; smaller reveals and landmark discovery (the "% of the map" label shipped with ADR-0044).
 4. Finish and merge `wip/l4-quests` (Living world L4, ADR-0041, migration 0015).
 5. Deploy the closed alpha per `docs/DEPLOY.md` (Mikey creates the free Supabase, Cloudflare and Edge/AMO accounts; never submit to a store without asking him). Set the Worker secret `WILDS_SECRET_PEPPER` (ADR-0043) or deep-wilds actions answer 503.
 6. Living world L5 (and L3 follow-ups in ADR-0037), creature depth D3-D11, then titans T1-T5 and clans (M5).
