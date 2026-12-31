@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   DEN_DECAY_MS,
+  DEN_TIER_THRESHOLDS,
   denStrengthAt,
+  denTierAt,
   guardContributionAt,
+  isDenTier,
   isGuardExpired,
   SCOUT_EGG,
 } from "../src/index";
@@ -36,6 +39,30 @@ describe("denStrengthAt", () => {
     expect(denStrengthAt([], T0)).toBe(0);
     expect(isGuardExpired(T0, T0 + DEN_DECAY_MS)).toBe(true);
     expect(isGuardExpired(T0, T0 + DEN_DECAY_MS - 1)).toBe(false);
+  });
+});
+
+describe("denTierAt (ADR-0104)", () => {
+  it("maps effective strength to tiers 0-3 at the shared thresholds", () => {
+    expect(DEN_TIER_THRESHOLDS).toEqual([4, 9, 15]);
+    expect(denTierAt(0)).toBe(0);
+    expect(denTierAt(3.99)).toBe(0);
+    expect(denTierAt(4)).toBe(1);
+    expect(denTierAt(8.99)).toBe(1);
+    expect(denTierAt(9)).toBe(2);
+    expect(denTierAt(14.99)).toBe(2);
+    expect(denTierAt(15)).toBe(3);
+    expect(denTierAt(100)).toBe(3);
+    expect(denTierAt(Number.NaN)).toBe(0);
+  });
+
+  it("recognises only the four tier values", () => {
+    for (const tier of [0, 1, 2, 3]) {
+      expect(isDenTier(tier)).toBe(true);
+    }
+    for (const bad of [-1, 4, 1.5, "1", null, undefined]) {
+      expect(isDenTier(bad)).toBe(false);
+    }
   });
 });
 

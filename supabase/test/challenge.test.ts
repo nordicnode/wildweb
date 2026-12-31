@@ -242,7 +242,7 @@ describe("challenges (0007)", () => {
     expect(count.rows[0]?.n).toBe(3);
 
     const snapshot = await db.query("select * from public.den_snapshot($1::timestamptz)", [T_1M]);
-    expect(snapshot.rows).toEqual([{ domain: DEN, owner_tribe: "mossborn" }]);
+    expect(snapshot.rows).toEqual([{ domain: DEN, owner_tribe: "mossborn", tier: 0 }]);
   });
 
   it("keeps the den on a defender win and KOs only knocked-out attackers", async () => {

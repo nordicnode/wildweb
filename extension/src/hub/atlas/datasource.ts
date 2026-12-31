@@ -8,7 +8,9 @@
 import {
   type BiomeId,
   biomeOfDenKey,
+  type DenTier,
   hashString,
+  isDenTier,
   type Landmark,
   landmarkFor,
   mapPositionFor,
@@ -46,6 +48,8 @@ export interface DenPoint {
   landmark: Landmark | null;
   /** 0..1 stable per key; the art's size tier uses it until the source carries real strength. */
   weight: number;
+  /** Real strength tier 0-3 from the den snapshot (ADR-0104); 0 when unknown. */
+  tier: DenTier;
 }
 
 export interface RegionData {
@@ -107,13 +111,21 @@ export class SnapshotDataSource implements MapDataSource {
   private cells: (TribeCell | null)[] = [];
   private shares: [number, number, number] = [0, 0, 0];
   private owners: Readonly<Record<string, TribeId>> = {};
+  private tiers: Readonly<Record<string, DenTier>> = {};
 
-  constructor(owners: Readonly<Record<string, TribeId>> = {}) {
-    this.setOwners(owners);
+  constructor(
+    owners: Readonly<Record<string, TribeId>> = {},
+    tiers: Readonly<Record<string, DenTier>> = {},
+  ) {
+    this.setOwners(owners, tiers);
   }
 
-  setOwners(owners: Readonly<Record<string, TribeId>>): void {
+  setOwners(
+    owners: Readonly<Record<string, TribeId>>,
+    tiers: Readonly<Record<string, DenTier>> = {},
+  ): void {
     this.owners = owners;
+    this.tiers = tiers;
     const points: DenPoint[] = [];
     for (const [key, tribe] of Object.entries(owners)) {
       const biome = biomeOfDenKey(key);
@@ -127,6 +139,7 @@ export class SnapshotDataSource implements MapDataSource {
         y: p.y,
         landmark: landmarkFor(key),
         weight: hash01(`w:${key}`),
+        tier: isDenTier(this.tiers[key]) ? (this.tiers[key] as DenTier) : 0,
       });
     }
     const spread = spreadDens(points);

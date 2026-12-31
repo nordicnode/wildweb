@@ -5,6 +5,7 @@ import {
   type CreatureStatus,
   HOUR_MS,
   isCreatureGenome,
+  isDenTier,
   levelForXp,
   normaliseTraining,
   type ProgressAward,
@@ -644,10 +645,17 @@ export function createSupabaseRepository(
     },
 
     async listDenSnapshot(now): Promise<DenSnapshotEntry[]> {
-      const rows = await rpc<Array<{ domain: string; owner_tribe: TribeId }>>("den_snapshot", {
-        p_now: iso(now),
+      const rows = await rpc<
+        Array<{ domain: string; owner_tribe: TribeId; tier?: number | string }>
+      >("den_snapshot", { p_now: iso(now) });
+      return rows.map((row) => {
+        const tier = Number(row.tier);
+        return {
+          domain: row.domain,
+          ownerTribe: row.owner_tribe,
+          tier: isDenTier(tier) ? tier : 0,
+        };
       });
-      return rows.map((row) => ({ domain: row.domain, ownerTribe: row.owner_tribe }));
     },
 
     async prepareChallenge(input): Promise<PrepareChallengeResult> {

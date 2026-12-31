@@ -5,6 +5,7 @@ import type {
   CreatureProgressFields,
   CreatureSpeciesId,
   CreatureStatus,
+  DenTier,
   ProgressAward,
   ProgressUpdate,
   StatBlock,
@@ -159,6 +160,8 @@ export interface DenGuardRecord {
 export interface DenSnapshotEntry {
   domain: string;
   ownerTribe: TribeId;
+  /** Effective-strength tier 0-3 at the snapshot time (ADR-0104). */
+  tier: DenTier;
 }
 
 export type ScoutDenResult =

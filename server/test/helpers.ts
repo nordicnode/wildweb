@@ -11,6 +11,7 @@ import {
   checkTraining,
   decodeBlightGrid,
   denStrengthAt,
+  denTierAt,
   ENERGY,
   encodeBlightGrid,
   energyAt,
@@ -1294,6 +1295,7 @@ export class MemoryGameRepository implements GameRepository {
       .map((den) => ({
         domain: den.domain,
         ownerTribe: den.ownerTribe as NonNullable<DenRecord["ownerTribe"]>,
+        tier: denTierAt(this.effectiveStrength(den.domain, now)),
       }));
   }
 

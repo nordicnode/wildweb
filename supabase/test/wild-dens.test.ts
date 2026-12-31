@@ -53,7 +53,7 @@ describe("wild dens (0005)", () => {
     expect(result.den).toMatchObject({ domain: WILD_REEF, biome: "reef" });
 
     const snapshot = await db.query("select * from public.den_snapshot($1::timestamptz)", [T0]);
-    expect(snapshot.rows).toEqual([{ domain: WILD_REEF, owner_tribe: "mossborn" }]);
+    expect(snapshot.rows).toEqual([{ domain: WILD_REEF, owner_tribe: "mossborn", tier: 0 }]);
   });
 
   it("rejects malformed keys and a biome that disagrees with the key", async () => {

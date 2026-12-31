@@ -390,7 +390,7 @@ describe("POST /guard", () => {
 });
 
 describe("GET /dens/snapshot", () => {
-  it("returns a cacheable {domain, ownerTribe} list for owned dens only, without auth", async () => {
+  it("returns a cacheable {domain, ownerTribe, tier} list for owned dens only, without auth", async () => {
     const ctx = setup();
     const mine = await ctx.seedPlayer("user-1", "mossborn");
     const theirs = await ctx.seedPlayer("user-2", "tidewalkers");
@@ -404,10 +404,90 @@ describe("GET /dens/snapshot", () => {
     expect(res.headers.get("Cache-Control")).toContain("max-age=600");
     expect(await res.json()).toEqual({
       dens: [
-        { domain: "github.com", ownerTribe: "tidewalkers" },
-        { domain: "youtube.com", ownerTribe: "mossborn" },
+        { domain: "github.com", ownerTribe: "tidewalkers", tier: 1 },
+        { domain: "youtube.com", ownerTribe: "mossborn", tier: 1 },
       ],
     });
+  });
+
+  it("sizes each den by its real effective strength at snapshot time (ADR-0104)", async () => {
+    const ctx = setup();
+    const weak = await ctx.seedPlayer("user-1", "mossborn");
+    const strong = await ctx.seedPlayer("user-2", "tidewalkers");
+    // Guard stat 4 fresh = tier 1; a faded 4 is weaker, a second guard lifts it.
+    await ctx.postJson("/guard", { domain: "youtube.com", creatureId: weak.id });
+    await ctx.postJson("/guard", { domain: "github.com", creatureId: strong.id }, "token-other");
+    const extra = creature(ctx.repository, "user-2", {
+      stats: { vigor: 6, bite: 4, guard: 6, wits: 4 },
+    });
+    await ctx.postJson("/guard", { domain: "github.com", creatureId: extra.id }, "token-other");
+    const third = creature(ctx.repository, "user-2", {
+      stats: { vigor: 6, bite: 4, guard: 6, wits: 4 },
+    });
+    await ctx.postJson("/guard", { domain: "github.com", creatureId: third.id }, "token-other");
+
+    const res = await ctx.request("/dens/snapshot", {}, null);
+    expect(await res.json()).toEqual({
+      dens: [
+        { domain: "github.com", ownerTribe: "tidewalkers", tier: 3 },
+        { domain: "youtube.com", ownerTribe: "mossborn", tier: 1 },
+      ],
+    });
+
+    // 36 h later every guard has faded by half: 2 + 3 + 3 = 8 (tier 1), 2 (tier 0).
+    ctx.setNow(DAY + 36 * HOUR);
+    const faded = await ctx.request("/dens/snapshot", {}, null);
+    expect(await faded.json()).toEqual({
+      dens: [
+        { domain: "github.com", ownerTribe: "tidewalkers", tier: 1 },
+        { domain: "youtube.com", ownerTribe: "mossborn", tier: 0 },
+      ],
+    });
+  });
+
+  it("keeps the snapshot payload small: one tier digit per den and no extra fields", async () => {
+    const ctx = setup();
+    const domains = [
+      "github.com",
+      "youtube.com",
+      "bbc.com",
+      "bbc.co.uk",
+      "wikipedia.org",
+      "reddit.com",
+      "amazon.com",
+      "netflix.com",
+      "twitch.tv",
+      "spotify.com",
+    ];
+    for (const domain of domains) {
+      ctx.repository.dens.set(domain, {
+        domain,
+        biome: "jungle",
+        ownerTribe: "mossborn",
+        strength: 4,
+        updatedAt: new Date(DAY).toISOString(),
+      });
+      ctx.repository.denGuards.push({
+        denDomain: domain,
+        creatureId: crypto.randomUUID(),
+        playerId: "user-1",
+        speciesId: "bognewt",
+        guardStat: 4,
+        postedAt: new Date(DAY).toISOString(),
+      });
+    }
+    const res = await ctx.request("/dens/snapshot", {}, null);
+    const text = await res.text();
+    const body = JSON.parse(text) as { dens: Array<Record<string, unknown>> };
+    expect(body.dens).toHaveLength(domains.length);
+    for (const entry of body.dens) {
+      expect(Object.keys(entry).sort()).toEqual(["domain", "ownerTribe", "tier"]);
+      expect(Number.isInteger(entry.tier)).toBe(true);
+      expect(String(entry.tier)).toMatch(/^[0-3]$/);
+      expect(entry.tier).toBe(1);
+    }
+    // 10 dens: a short domain string plus ownerTribe and a single tier digit each.
+    expect(text.length).toBeLessThan(domains.length * 80);
   });
 });
 
@@ -535,7 +615,9 @@ describe("verified wild dens (ADR-0027, ADR-0043)", () => {
     await ctx.postJson("/scout", { denKey: "bbc.com" });
 
     const res = await ctx.request("/dens/snapshot", {}, null);
-    expect(await res.json()).toEqual({ dens: [{ domain: owned, ownerTribe: "mossborn" }] });
+    expect(await res.json()).toEqual({
+      dens: [{ domain: owned, ownerTribe: "mossborn", tier: 1 }],
+    });
 
     const decay = await ctx.repository.decayDens(DAY + HOUR);
     expect(decay).toMatchObject({ densPruned: 1, densCleared: 0 });

@@ -184,11 +184,11 @@ describe("dens, guards and scout eggs (0003)", () => {
     const creatureId = await seedPlayer(db, USER_A, "mossborn");
     await guard(db, USER_A, creatureId);
 
-    const snapshot = await db.query<{ domain: string; owner_tribe: string }>(
+    const snapshot = await db.query<{ domain: string; owner_tribe: string; tier: number }>(
       "select * from public.den_snapshot($1::timestamptz)",
       [T0],
     );
-    expect(snapshot.rows).toEqual([{ domain: "youtube.com", owner_tribe: "mossborn" }]);
+    expect(snapshot.rows).toEqual([{ domain: "youtube.com", owner_tribe: "mossborn", tier: 0 }]);
 
     const refreshed = await rpc<GuardResult>(
       db,

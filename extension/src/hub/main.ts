@@ -358,7 +358,7 @@ async function startMap(): Promise<void> {
   };
   async function refreshDens(fetch: boolean): Promise<void> {
     const snapshot = fetch ? await loadSnapshot() : await readStoredSnapshot(store);
-    source.setOwners(snapshot?.owners ?? {});
+    source.setOwners(snapshot?.owners ?? {}, snapshot?.tiers ?? {});
     map.setData(source);
     renderLegend(source.tribeShares());
     const held = Object.keys(snapshot?.owners ?? {}).length;

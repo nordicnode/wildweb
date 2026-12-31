@@ -290,6 +290,17 @@ describe("map data source", () => {
     expect(source.ownerOf("nope.example")).toBeNull();
   });
 
+  it("exposes the real strength tier on each den point, defaulting to 0 (ADR-0104)", () => {
+    const key = fakeWildKey("jungle", 0);
+    const tiers = { [key]: 2 as const };
+    const withTiers = new SnapshotDataSource({ [key]: "mossborn" }, tiers);
+    const bounds = { x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT };
+    expect(withTiers.getRegion(bounds, 2).dens.find((d) => d.key === key)?.tier).toBe(2);
+    // Owners only (an older snapshot without tiers) still read, with tier 0.
+    withTiers.setOwners({ [key]: "mossborn" });
+    expect(withTiers.getRegion(bounds, 2).dens.find((d) => d.key === key)?.tier).toBe(0);
+  });
+
   it("caps Close-view dens per request, landmarks first", () => {
     const close = source.getRegion({ x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT }, 2);
     expect(close.dens.length).toBe(MAX_CLOSE_DENS);
@@ -306,6 +317,7 @@ describe("map data source", () => {
       y: 100.5,
       landmark: null,
       weight: 0,
+      tier: 0 as const,
     }));
     const spread = spreadDens(pts);
     const keys = new Set(spread.map((p) => `${p.x.toFixed(3)},${p.y.toFixed(3)}`));

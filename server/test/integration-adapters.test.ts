@@ -156,7 +156,7 @@ describe("Supabase repository", () => {
           energy_updated_at: "2027-01-01T00:00:00.000Z",
         };
       } else if (String(url).endsWith("/rpc/den_snapshot")) {
-        payload = [{ domain: "youtube.com", owner_tribe: "mossborn" }];
+        payload = [{ domain: "youtube.com", owner_tribe: "mossborn", tier: 2 }];
       } else if (String(url).endsWith("/rpc/decay_dens")) {
         payload = { expired_guards: 1, dens_updated: 3, dens_cleared: 1, dens_pruned: 2 };
       }
@@ -205,7 +205,7 @@ describe("Supabase repository", () => {
     expect(guarded.outcome).toBe("guarded");
 
     expect(await repo.listDenSnapshot(now)).toEqual([
-      { domain: "youtube.com", ownerTribe: "mossborn" },
+      { domain: "youtube.com", ownerTribe: "mossborn", tier: 2 },
     ]);
     expect(await repo.decayDens(now)).toEqual({
       expiredGuards: 1,
