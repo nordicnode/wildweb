@@ -4,6 +4,7 @@ import {
   blightGuardShiftMs,
   type CreatureSpeciesId,
   type CreatureStatus,
+  effectiveLoadout,
   HOUR_MS,
   isCreatureGenome,
   isDenBlighted,
@@ -89,6 +90,7 @@ interface DbCreature {
   blighted_at?: string | null;
   cleansed_at?: string | null;
   blight_care_days?: number | null;
+  loadout?: unknown;
 }
 
 interface DbEgg {
@@ -127,6 +129,7 @@ interface DbBattle {
   input: StoredBattleInput;
   knocked_out: string[] | null;
   created_at: string;
+  version?: number;
 }
 
 interface DbChallengeCreature {
@@ -165,6 +168,7 @@ function mapBattle(row: DbBattle): BattleRecord {
     input: row.input,
     knockedOut: row.knocked_out ?? [],
     createdAt: row.created_at,
+    version: Number(row.version) === 2 ? 2 : 1,
   };
 }
 
@@ -350,6 +354,9 @@ function mapCreature(row: DbCreature): CreatureRecord {
       : {}),
     ...(row.blight_care_days !== undefined
       ? { blightCareDays: Number(row.blight_care_days ?? 0) }
+      : {}),
+    ...(Array.isArray(row.loadout)
+      ? { loadout: effectiveLoadout(row.loadout, row.species_id) }
       : {}),
   };
 }
@@ -787,7 +794,7 @@ export function createSupabaseRepository(
 
     async latestDenBattle(denKey) {
       const rows = await selectRows<DbBattle>(
-        `battles?den_domain=eq.${encodeURIComponent(denKey)}&select=id,attacker_id,attacker_tribe,defender_tribe,den_domain,winner,flipped,request_id,seed,input,knocked_out,created_at&order=created_at.desc&limit=1`,
+        `battles?den_domain=eq.${encodeURIComponent(denKey)}&select=id,attacker_id,attacker_tribe,defender_tribe,den_domain,winner,flipped,request_id,seed,input,knocked_out,created_at,version&order=created_at.desc&limit=1`,
       );
       return rows[0] ? mapBattle(rows[0]) : null;
     },
@@ -904,6 +911,21 @@ export function createSupabaseRepository(
         default:
           return { outcome: "creature_not_found" };
       }
+    },
+
+    async setCreatureLoadout(input) {
+      const result = await rpc<{ outcome: string; creature?: DbCreature }>("set_creature_loadout", {
+        p_user_id: input.userId,
+        p_creature_id: input.creatureId,
+        p_loadout: input.loadout,
+      });
+      if (result.outcome === "updated" && result.creature) {
+        return { outcome: "updated", creature: mapCreature(result.creature) };
+      }
+      if (result.outcome === "invalid_loadout") {
+        return { outcome: "invalid_loadout" };
+      }
+      return { outcome: "creature_not_found" };
     },
 
     async attemptCatch(input): Promise<AttemptCatchResult> {

@@ -73,6 +73,13 @@ import {
 import { friendlyError } from "./error-copy";
 import { applyHatch, guardChoices, type PanelStep, resolveStep } from "./flow";
 import { recordDenVisit } from "./fog";
+import {
+  creatureLoadout,
+  formatLoadoutInput,
+  formatLoadoutText,
+  parseLoadoutText,
+  techniqueCatalogueLines,
+} from "./loadout";
 import { KO_RECOVERY_ALARM, rememberDen, setKoWatch } from "./notify";
 import {
   closeOnboarding,
@@ -214,6 +221,8 @@ interface UiState {
   shownEnergy: number | null;
   /** Creature just tended, for its pulse animation. */
   tended: string | null;
+  /** Creature whose plain-text loadout editor is open (ADR-0113). */
+  loadoutEdit: string | null;
 }
 
 const state: UiState = {
@@ -246,6 +255,7 @@ const state: UiState = {
   retry: null,
   shownEnergy: null,
   tended: null,
+  loadoutEdit: null,
 };
 
 /** Privacy policy URL, set before the public listing (docs/privacy-policy-draft.md). */
@@ -783,6 +793,7 @@ function signOut(): void {
     state.reveal = null;
     state.quests = null;
     state.breedPick = null;
+    state.loadoutEdit = null;
     state.step = "signed-out";
     state.view = "game";
     // Per-account notification bookkeeping goes with the session.
@@ -828,6 +839,31 @@ function trainCreature(creature: Creature, stat: Stat7Key): void {
         creatures: state.me.creatures.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)),
       };
     }
+    void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
+  });
+}
+
+function saveLoadout(creature: Creature, text: string): void {
+  const parsed = parseLoadoutText(text);
+  if (!parsed.ok) {
+    state.message = parsed.error;
+    render();
+    return;
+  }
+  void withBusy(async () => {
+    const { creature: updated } = await api.setLoadout(creature.id, parsed.loadout);
+    if (state.me) {
+      state.me = {
+        ...state.me,
+        creatures: state.me.creatures.map((c) =>
+          c.id === updated.id
+            ? { ...c, ...updated, loadout: updated.loadout ?? parsed.loadout }
+            : c,
+        ),
+      };
+    }
+    state.loadoutEdit = null;
+    state.notice = `Loadout saved for ${creatureDisplayName(creature)}.`;
     void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
   });
 }
@@ -1125,6 +1161,49 @@ function renderHome(section: HTMLElement): void {
         }),
       );
     }
+    // Plain-text loadout editor (ADR-0113): 1-4 techniques from the launch set.
+    const loadoutIds = creatureLoadout(creature);
+    const loadoutRow = el("div", { className: "pick-row", data: { loadout: creature.id } });
+    loadoutRow.append(
+      el("p", { text: `Loadout: ${formatLoadoutText(loadoutIds)}`, className: "tend-note" }),
+    );
+    if (state.loadoutEdit === creature.id) {
+      const input = document.createElement("input");
+      input.type = "text";
+      input.value = formatLoadoutInput(loadoutIds);
+      input.placeholder = "sludge-spit, mudslap, ...";
+      input.setAttribute("aria-label", "Loadout techniques (ids or names)");
+      input.dataset.loadoutInput = creature.id;
+      input.disabled = state.busy;
+      loadoutRow.append(
+        input,
+        actionButton("Save loadout", { action: "loadout-save", creature: creature.id }, () =>
+          saveLoadout(creature, input.value),
+        ),
+        actionButton("Cancel", { action: "loadout-cancel" }, () => {
+          state.loadoutEdit = null;
+          render();
+        }),
+      );
+      const catalogue = document.createElement("details");
+      catalogue.className = "dex";
+      const lines = techniqueCatalogueLines();
+      catalogue.append(el("summary", { text: `Techniques (${lines.length})` }));
+      const list = el("ul", { className: "rest-list" });
+      for (const line of lines) {
+        list.append(el("li", { text: line }));
+      }
+      catalogue.append(list);
+      loadoutRow.append(catalogue);
+    } else {
+      loadoutRow.append(
+        actionButton("Edit loadout", { action: "loadout-edit", creature: creature.id }, () => {
+          state.loadoutEdit = creature.id;
+          render();
+        }),
+      );
+    }
+    card.append(loadoutRow);
     if (restingRow) {
       card.append(tendControl(creature, restingRow.tend, now));
     }

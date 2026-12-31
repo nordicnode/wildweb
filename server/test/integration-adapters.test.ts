@@ -546,6 +546,7 @@ describe("Supabase repository: den battle history (ADR-0105)", () => {
     input: { v: 1, denBiome: "jungle", attackers: [], defenders: [] },
     knocked_out: ["g1"],
     created_at: "2027-01-01T00:00:00+00:00",
+    version: 1,
   };
 
   it("reads the latest battle for a den key, newest first, and maps it", async () => {
@@ -573,9 +574,10 @@ describe("Supabase repository: den battle history (ADR-0105)", () => {
       input: battleRow.input,
       knockedOut: ["g1"],
       createdAt: "2027-01-01T00:00:00+00:00",
+      version: 1,
     });
     expect(urls[0]).toBe(
-      "https://example.supabase.co/rest/v1/battles?den_domain=eq.youtube.com&select=id,attacker_id,attacker_tribe,defender_tribe,den_domain,winner,flipped,request_id,seed,input,knocked_out,created_at&order=created_at.desc&limit=1",
+      "https://example.supabase.co/rest/v1/battles?den_domain=eq.youtube.com&select=id,attacker_id,attacker_tribe,defender_tribe,den_domain,winner,flipped,request_id,seed,input,knocked_out,created_at,version&order=created_at.desc&limit=1",
     );
 
     const wildKey = `wilds:reef:${"a".repeat(64)}`;

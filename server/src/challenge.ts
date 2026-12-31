@@ -103,8 +103,16 @@ export const CHALLENGE_RULES: ChallengeRules = {
   minIntervalMs: CHALLENGE.minIntervalMs,
 };
 
-/** Rebuilds the replay log from a stored battle (seed + combatant snapshot). */
+/**
+ * Rebuilds the v1 replay log from a stored battle (seed + combatant snapshot).
+ * v1 stays frozen: every stored version-1 battle replays exactly as it did.
+ * Version-2 battles are replayed by the v2 engine (wired with the rule flag in
+ * B4, ADR-0113); refusing them here is safer than replaying them with v1.
+ */
 export function battleLogFor(battle: BattleRecord): BattleLog {
+  if ((battle.version ?? 1) !== 1) {
+    throw new Error(`battleLogFor: battle version ${battle.version} is not v1`);
+  }
   const input: BattleInput = {
     denBiome: battle.input.denBiome,
     attackers: battle.input.attackers,
