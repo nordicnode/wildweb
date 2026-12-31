@@ -61,6 +61,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0063 — Pebble Golem gets a face: a heavy lit brow over its eye and a jaw line with a lit chin, so it reads as a creature rather than a rock pile
 - ADR-0067 — Swamp nest lair: a reed-and-mud mound with a tunnel mouth shaded in receding mud rings (dark, never a black hole); Blighted/Cleansed and winter lair variants wait on den state and a season value
 - ADR-0068 — Forage material icons: twelve code-drawn 16 px icons (two per biome) with four-tone ramps and tinted outlines, ids in data/materials.json, `MATERIAL_ART` lookup; no gameplay wired
+- ADR-0070 — Held item icons: 31 code-drawn 16 px icons, one per id in data/items.json (12 type totems share a carved post crowned with the type emblem), material-icon style with tinted outlines, `ITEM_ICONS` / `itemIcon(id)` PixelIcon lookup; no UI wired
 - ADR-0065 — Battle status icons: 21 procedural 16 px pixel-art icons, one per battle status id, drawn in code in the type-icon style and exported as `STATUS_ICONS` for battle UI
 - ADR-0064 — Jersey 10 body font: sentences in the side panel and Hub use bundled Jersey 10 (OFL) instead of Pixelify Sans; Silkscreen keeps headings, labels and buttons
 - ADR-0066 — Roads reach doors: terrain-following trails from remote den and hamlet lairs to the nearest road, hamlet path or ferry landing in the Close view
@@ -1096,6 +1097,21 @@ The usual repair applies (shape first, then the part swapped for a nearer one). 
 **Tests** (`extension/test/atlas.test.ts`, "den trails"): every den of the demo set is joined unless a flood fill finds no road over land in reach (>95% joined, remote dens included); every trail is on land, unbroken (<0.3 tile steps), never back through its lair, ends on a road, path or landing; identical across map rebuilds and independent of the other dens; painted on the Close roads layer. The ADR-0049 footpath test now allows a trail to pass behind its lair (still never through the body).
 
 **Consequences.** A trail costs about 25-40 ms on first use per worker (cached after); the demo map has ~60 hamlet and ~25 den trails. Close chunk keys carry more dens (wider margin), so a den change repaints a wider ring of chunks.
+
+## ADR-0070 — Held item icons
+
+**Status:** Accepted (2026-12-31, Hark graphics). Art only; no UI wired.
+
+**Context.** ADR-0116 added 31 held items (`data/items.json`: 12 type totems, battle items and progression items) with a plain-text picker and no art.
+
+**Decision.**
+- `extension/src/item-icons.ts` draws one 16 × 16 icon per item id in code at runtime, in the forage material style (ADR-0068): a few masks per icon, each painted with a four-tone ramp lit from the top left (edge, sphere or flat shading), then a 1 px outline on every empty pixel touching paint, tinted from that paint's shadow (`#1a1626` mixed in, never pure black). Paint stays inside 1..14. Output is a `PixelIcon` grid like the status icons (ADR-0065), so no PNGs ship and `iconCanvas` draws it at any integer scale.
+- The twelve `*-totem` items share one carved post (brow band, eyes, mouth, wider foot) in the type's colours from `data/types.json`, crowned with the type's emblem: bog bubbles, bolt, coin, flame, diamond, chip, waves, eye, leaf, claws, whirlwind, snowflake. The weather stones differ in shape as well as colour (egg, cinder, drop, hexagon).
+- `ITEM_ICONS` (keyed by `ItemId` from `shared/`) and `itemIcon(id)` (undefined for unknown ids). Nothing renders them yet.
+- `scripts/art/preview-item-icons.ts` writes a labelled preview sheet (1× rows and a 4× grid); nothing is written into the repo.
+- Tests (`extension/test/item-icons.test.ts`): exactly one icon per id in `data/items.json`; 16 × 16 with palette colours only and body pixels inside the cell; the outline ring is dark, tinted and never `#000000`, with at least 15 outline tints across the set; at least 30 body pixels and three body tones per icon; every pair differs in at least 60 of 256 pixels (closest pair today: 113).
+
+**Consequences.** No asset bytes. Inspected at 1×, 2× and 4×; the tide, mire, gale and gilt totems, silk veil, mirror shard and training weights were redrawn after the first passes (a wizard hat, a bush, an anvil, a gold blob, a party hat, a sword then a chess knight, a mace).
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 

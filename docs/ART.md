@@ -143,6 +143,18 @@ runtime by `extension/src/status-icons.ts` (four-tone ramps, auto top-left light
 node --import ./scripts/art/ts-hooks.mjs scripts/art/preview-status-icons.ts out.png
 ```
 
+## Held item icons (ADR-0070)
+
+The 31 held item icons (one per id in `data/items.json`) are 16 × 16 and **drawn in code**
+at runtime by `extension/src/item-icons.ts`, in the material-icon style: masks with
+four-tone ramps lit from the top left and a 1 px outline tinted from the colour it touches.
+The twelve type totems share one carved post in the type's colours, crowned with the type's
+emblem. `ITEM_ICONS` / `itemIcon(id)` return `PixelIcon` grids for `iconCanvas`. Preview:
+
+```sh
+node --import ./scripts/art/ts-hooks.mjs scripts/art/preview-item-icons.ts out.png
+```
+
 ## Procedural creatures (ADR-0033)
 
 Beyond the hand-made founders, creatures can carry a **genome** that is drawn by
