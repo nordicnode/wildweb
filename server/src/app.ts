@@ -5,6 +5,7 @@ import {
   createRng,
   effectiveLoadout,
   GAME_VERSION,
+  isItemId,
   isWildDenKey,
   koStateAt,
   parseLoadout,
@@ -326,6 +327,7 @@ export function createApp(deps: AppDeps = {}) {
         ...creature,
         ...koStateAt(creature.status, creature.koUntil, nowMs),
         loadout: effectiveLoadout(creature.loadout, creature.speciesId),
+        heldItem: creature.heldItem ?? null,
       })),
       eggs,
     });
@@ -677,6 +679,46 @@ export function createApp(deps: AppDeps = {}) {
           "invalid_loadout",
           "loadout must list 1 to 4 different technique ids",
         );
+    }
+  });
+
+  // Equip or clear one held item on a creature (battle engine v2 B2b, ADR-0116).
+  // Free and allowed in any state, like training and loadouts; the Worker
+  // checks the item id against data/items.json, Postgres checks the slug shape.
+  app.post("/creatures/item", requireAuth, enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const body = await readJsonObject(c);
+    const creatureId = body?.creatureId;
+    if (typeof creatureId !== "string" || !UUID_RE.test(creatureId)) {
+      return errorResponse(c, 400, "bad_request", "creatureId must be a creature id");
+    }
+    const rawItem = body?.item;
+    let item: string | null;
+    if (rawItem === null) {
+      item = null;
+    } else if (typeof rawItem === "string" && isItemId(rawItem)) {
+      item = rawItem;
+    } else {
+      return errorResponse(c, 400, "invalid_item", "item must be a held item id or null");
+    }
+    const repository = resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const result = await repository.setCreatureItem({
+      userId,
+      creatureId: creatureId.toLowerCase(),
+      item,
+    });
+    switch (result.outcome) {
+      case "updated":
+        return c.json({
+          creature: { ...result.creature, heldItem: result.creature.heldItem ?? null },
+        });
+      case "creature_not_found":
+        return errorResponse(c, 404, "creature_not_found", "Creature not found");
+      default:
+        return errorResponse(c, 400, "invalid_item", "item must be a held item id or null");
     }
   });
 

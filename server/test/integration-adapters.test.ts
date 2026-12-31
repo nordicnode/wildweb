@@ -623,6 +623,45 @@ describe("Supabase repository: creature progress (ADR-0040)", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it("calls set_creature_item and maps held_item back onto the creature", async () => {
+    const requests: Array<{ url: string; body: unknown }> = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      requests.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return new Response(
+        JSON.stringify({
+          outcome: "updated",
+          creature: {
+            id: "c1",
+            owner_id: "user-1",
+            species_id: "bognewt",
+            stats: { vigor: 5, bite: 5, guard: 5, wits: 5 },
+            care: 0,
+            care_day: null,
+            status: "home",
+            ko_until: null,
+            created_at: "2027-01-01T00:00:00.000Z",
+            held_item: "storm-totem",
+          },
+        }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const result = await repo.setCreatureItem({
+      userId: "user-1",
+      creatureId: "c1",
+      item: "storm-totem",
+    });
+    expect(requests[0]).toEqual({
+      url: "https://example.supabase.co/rest/v1/rpc/set_creature_item",
+      body: { p_user_id: "user-1", p_creature_id: "c1", p_held_item: "storm-totem" },
+    });
+    expect(result.outcome).toBe("updated");
+    if (result.outcome === "updated") {
+      expect(result.creature.heldItem).toBe("storm-totem");
+    }
+  });
+
   it("throws when award_progress refuses the batch, so callers can log it", async () => {
     const fakeFetch = (async () =>
       new Response(JSON.stringify({ outcome: "invalid" }), { status: 200 })) as typeof fetch;

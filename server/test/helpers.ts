@@ -82,6 +82,8 @@ import type {
   ProfileRecord,
   ScoutDenInput,
   ScoutDenResult,
+  SetItemInput,
+  SetItemResult,
   SetLoadoutInput,
   SetLoadoutResult,
   TrainCreatureInput,
@@ -1011,6 +1013,20 @@ export class MemoryGameRepository implements GameRepository {
     }
     creature.loadout = [...parsed.loadout];
     return { outcome: "updated", creature: { ...creature, loadout: [...parsed.loadout] } };
+  }
+
+  async setCreatureItem(input: SetItemInput): Promise<SetItemResult> {
+    if (input.item !== null && !/^[a-z][a-z0-9-]{1,31}$/.test(input.item)) {
+      return { outcome: "invalid_item" };
+    }
+    const creature = this.creatures.find(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (!creature) {
+      return { outcome: "creature_not_found" };
+    }
+    creature.heldItem = input.item;
+    return { outcome: "updated", creature: { ...creature, heldItem: input.item } };
   }
 
   /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */
