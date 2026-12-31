@@ -43,6 +43,38 @@ export function closeRoadPts(r: Road): Pt[] {
   return pts;
 }
 
+const S_RX = hashString("close:river:x");
+const S_RY = hashString("close:river:y");
+const riverBends = new WeakMap<River, Pt[]>();
+
+/**
+ * A river's Close-view course: the seed course bent by a smooth field (up to
+ * about 0.75 tiles), easing to nothing at its source and mouth, so long
+ * straight reaches wind like water instead of running like a pipe.
+ */
+export function closeRiverPts(rv: River): Pt[] {
+  let pts = riverBends.get(rv);
+  if (pts) return pts;
+  const src = rv.pts;
+  // Length along the course, for the easing at both ends.
+  const along: number[] = [0];
+  for (let k = 1; k < src.length; k++)
+    along.push(along[k - 1]! + Math.hypot(src[k]!.x - src[k - 1]!.x, src[k]!.y - src[k - 1]!.y));
+  const total = along[along.length - 1] ?? 0;
+  pts = src.map((p, k) => {
+    const ease = Math.min(1, along[k]! / 1.5, (total - along[k]!) / 1.5);
+    if (ease <= 0) return p;
+    const amp = 0.75 * ease;
+    const q = {
+      x: p.x + (fbm(p.x / 2.6, p.y / 2.6, S_RX, 2) - 0.5) * 2 * amp,
+      y: p.y + (fbm(p.x / 2.6, p.y / 2.6, S_RY, 2) - 0.5) * 2 * amp,
+    };
+    return sample(q.x, q.y, 1).land ? q : p;
+  });
+  riverBends.set(rv, pts);
+  return pts;
+}
+
 /** River radius in art px at a fraction t along it (source 0 .. mouth 1). */
 export function riverRadius(rv: River, t: number): number {
   return (rv.biome === "swamp" ? 6 : 5) + t * 9;
@@ -126,11 +158,12 @@ export function riverField(
   const fl = newField(ox, oy, w, h);
   const m = 1.2;
   for (const rv of f.rivers) {
-    if (!nearBox(rv.pts, ox / A - m, oy / A - m, (ox + w) / A + m, (oy + h) / A + m)) continue;
-    const n = rv.pts.length;
+    const pts = closeRiverPts(rv);
+    if (!nearBox(pts, ox / A - m, oy / A - m, (ox + w) / A + m, (oy + h) / A + m)) continue;
+    const n = pts.length;
     stampSegments(
       fl,
-      rv.pts,
+      pts,
       A,
       (k) => riverRadius(rv, k / n),
       (_k, r) => r,

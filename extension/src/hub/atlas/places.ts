@@ -3,6 +3,7 @@
 // Pure and seed-derived, shared by the painter (which bakes the lairs) and the
 // page (which hit-tests and labels them).
 import { type BiomeId, LANDMARKS, WORLD_BIOMES } from "@wildweb/shared";
+import { closeRiverPts } from "./close/paths";
 import type { Place, River } from "./features";
 import type { LairTier } from "./lairs/kit";
 import { hashString, mulberry } from "./noise";
@@ -101,7 +102,7 @@ export function lairWet(world: LairWorld, x: number, y: number, tier: LairTier):
     if ((b === "highlands" && s.h > 0.56) || (b === "caverns" && s.mtn > 0.5)) return true;
   }
   for (const rv of world.rivers) {
-    const pts = rv.pts;
+    const pts = closeRiverPts(rv);
     const n = pts.length;
     for (let i = 0; i < n; i += 2) {
       const pt = pts[i] as { x: number; y: number };

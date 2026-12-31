@@ -42,7 +42,7 @@ export const GROUND: Record<BiomeId, GroundPal> = {
   jungle: {
     grass: R("#8ccb52", "#6cb243", "#529838", "#3a7a30"),
     lush: R("#78ba48", "#5ea33c", "#478934", "#336c2c"),
-    dirt: R("#cfa064", "#ad7f4a", "#8a6238", "#62452a"),
+    dirt: R("#b0905e", "#8e7048", "#6e5436", "#4c3a28"),
     sand: R("#f2dca0", "#e2c27e", "#c9a463", "#a07e48"),
     rock: R("#b4b2aa", "#8c8a84", "#66656a", "#45444e"),
     bank: R("#a88a5a", "#86683e", "#664c30", "#463422"),
@@ -136,6 +136,7 @@ PRI[SNOW] = 4;
 const fam = (c: number): number => (c === LUSH ? GRASS : c === SNOW ? ROCK : c);
 
 const S_PATCH = hashString("close:patch");
+const S_WARP = hashString("close:warp");
 const S_LUSH = hashString("close:lush");
 const S_TONE = hashString("close:tone");
 const S_FOREST = hashString("close:forest");
@@ -238,8 +239,12 @@ export function paintCloseTerrain(
         cls[i] = SAND;
         continue;
       }
-      const pn = fbm(wx / 1.5, wy / 1.5, S_PATCH, 3) + wob * 0.012;
-      const dirtT = biome === "bazaar" ? 0.69 : biome === "swamp" ? 0.7 : 0.72;
+      // Worn ground: a domain-warped field, stretched along x, so patches read
+      // as trampled, curving ground rather than round stains, and rarer.
+      const wpx = (fbm(wx / 1.6, wy / 1.6, S_WARP, 2) - 0.5) * 0.9;
+      const wpy = (fbm(wx / 1.6 + 7.3, wy / 1.6 - 3.1, S_WARP, 2) - 0.5) * 0.9;
+      const pn = fbm((wx + wpx) / 1.9, (wy + wpy) / 1.15, S_PATCH, 3) + wob * 0.008;
+      const dirtT = biome === "bazaar" ? 0.71 : biome === "swamp" ? 0.72 : 0.745;
       if (pn > dirtT) {
         cls[i] = DIRT;
         continue;
@@ -247,6 +252,39 @@ export function paintCloseTerrain(
       const ln = fbm(wx / 2.2, wy / 2.2, S_LUSH, 3) + (s.moist - 0.5) * 0.35 + wob * 0.01;
       cls[i] = ln > (biome === "bazaar" ? 0.72 : 0.56) ? LUSH : GRASS;
     }
+  // Worn ground keeps no slivers or threads: a morphological opening (erode,
+  // then grow back, by a 9 px disc) keeps only patches with body.
+  {
+    const R = 4;
+    const disc: number[] = [];
+    for (let j = -R; j <= R; j++)
+      for (let k = -R; k <= R; k++) if (j * j + k * k <= R * R + 1) disc.push(j * GW + k);
+    const core = new Uint8Array(N);
+    for (let y = R; y < GW - R; y++)
+      for (let x = R; x < GW - R; x++) {
+        const i = y * GW + x;
+        if (cls[i] !== DIRT) continue;
+        let all = true;
+        for (const d of disc)
+          if (cls[i + d] !== DIRT) {
+            all = false;
+            break;
+          }
+        if (all) core[i] = 1;
+      }
+    for (let y = R; y < GW - R; y++)
+      for (let x = R; x < GW - R; x++) {
+        const i = y * GW + x;
+        if (cls[i] !== DIRT) continue;
+        let near = false;
+        for (const d of disc)
+          if (core[i + d]) {
+            near = true;
+            break;
+          }
+        if (!near) cls[i] = GRASS;
+      }
+  }
   // Chamfer distances: land px to the nearest sea/lake, water px to the nearest land.
   const dW = new Float32Array(N);
   const dL = new Float32Array(N);
@@ -401,10 +439,32 @@ export function paintCloseTerrain(
           col = (x + Math.floor(y / 2)) % 4 === 0 ? rr[3] : below > 3 ? rr[1] : rr[2];
         else if (fam(up) !== ROCK) col = ramp[0];
         else if (c === ROCK && up === SNOW) col = SNOW_R[2];
+        else {
+          // Open rock and snowfields between the crags: broken strata ledges
+          // (a dark seam with a lit lip above) and wind drifts, so the floor
+          // reads as stone and snow, never a flat fill.
+          const per = c === SNOW ? 9 : 7;
+          const off = Math.floor(valueNoise(x / 16, 0.5, S_TONE ^ 21) * per);
+          const band = Math.floor((y + off) / per);
+          const on = hash2(Math.floor(x / 6), band, c === SNOW ? 93 : 91) < 0.55;
+          const r = (y + off) % per;
+          if (on && r === 0) col = c === SNOW ? SNOW_R[2] : ramp[3];
+          else if (on && r === per - 1 && c === ROCK) col = ramp[0];
+          else if (c === SNOW && hash2(x, y, 94) < 0.006) col = SNOW_R[0];
+        }
       } else if (n4.some((n) => isWater(n) && n !== RIVER)) col = ramp[3];
-      else if (n4.some((n) => fam(n) !== fam(c) && !isWater(n) && PRI[n]! < pc)) col = ramp[3];
-      else if (fam(up) !== fam(c) && !isWater(up) && PRI[up]! > pc) col = ramp[2];
-      else {
+      else if (fam(c) === GRASS && n4.some((n) => n === DIRT)) {
+        // Grass meeting worn ground: no outline. Only the lip above a patch
+        // darkens a step, where the turf overhangs the lower ground.
+        if (n4.some((n) => fam(n) !== fam(c) && n !== DIRT && !isWater(n) && PRI[n]! < pc))
+          col = ramp[3];
+        else if (cls[at(x, y + 1)] === DIRT) col = ramp[2];
+      } else if (n4.some((n) => fam(n) !== fam(c) && !isWater(n) && PRI[n]! < pc)) col = ramp[3];
+      else if (fam(up) !== fam(c) && !isWater(up) && PRI[up]! > pc) col = ramp[c === DIRT ? 3 : 2];
+      else if (c === DIRT) {
+        // Worn ground: no shadow band, a few damp darker spots instead.
+        if (valueNoise(wx * 5, wy * 7, S_TONE ^ 11) > 0.8) col = ramp[2];
+      } else {
         // Second row under a higher edge: a soft shadow band.
         const up2 = cls[at(x, y - 2)]!;
         if (fam(up2) !== fam(c) && !isWater(up2) && PRI[up2]! > pc && (x & 1) === 0) col = ramp[2];
@@ -474,8 +534,17 @@ export function paintCloseTerrain(
                 ? ramp[1]
                 : ramp[2];
         for (const [dx, dy, t] of g) if (inner(x + dx, y + dy)) buf.set(x + dx, y + dy, tone(t));
+      } else if (c === DIRT && biome === "swamp" && roll < 0.05 && inner(x, y) && inner(x + 3, y)) {
+        // A puddle in the mud: murky water, a dark lip above, one glint.
+        const W2 = WATER.murk;
+        for (let k = 0; k < 4; k++) {
+          buf.set(x + k, y, W2[2]!);
+          if (k > 0 && k < 3) buf.set(x + k, y + 1, W2[3]!);
+          buf.set(x + k, y - 1, G.dirt[3]);
+        }
+        buf.set(x + 1, y, W2[0]!);
       } else if (c === DIRT || c === BANK || (c === SAND && biome !== "bazaar")) {
-        if (roll > (c === DIRT ? 0.16 : 0.06)) continue;
+        if (roll > (c === DIRT ? 0.3 : 0.06)) continue;
         const ramp = c === DIRT ? G.dirt : c === BANK ? G.bank : G.sand;
         if (!inner(x, y) || !inner(x + 1, y)) continue;
         buf.set(x, y, ramp[0]);
@@ -492,12 +561,24 @@ export function paintCloseTerrain(
             if (k > 0 && k < 3) buf.set(x + k, y - 1, ramp[0]);
           }
       } else if (c === ROCK) {
-        if (roll > 0.4 || !inner(x, y) || !inner(x + 2, y + 1)) continue;
+        if (roll > 0.45 || !inner(x, y) || !inner(x + 2, y + 1)) continue;
         const ramp = GROUND[biome].rock;
-        buf.set(x, y, ramp[3]);
-        buf.set(x + 1, y, ramp[3]);
-        buf.set(x + 2, y + 1, ramp[3]);
-        buf.set(x, y - 1, ramp[0]);
+        if (roll < 0.2) {
+          // A loose stone: lit top, body, dark underside and a cast shadow.
+          buf.set(x, y - 1, ramp[0]);
+          buf.set(x + 1, y - 1, ramp[0]);
+          buf.set(x - 1, y, ramp[1]);
+          buf.set(x, y, ramp[1]);
+          buf.set(x + 1, y, ramp[2]);
+          buf.set(x, y + 1, ramp[3]);
+          buf.set(x + 1, y + 1, ramp[3]);
+          buf.set(x + 2, y + 1, ramp[3]);
+        } else {
+          buf.set(x, y, ramp[3]);
+          buf.set(x + 1, y, ramp[3]);
+          buf.set(x + 2, y + 1, ramp[3]);
+          buf.set(x, y - 1, ramp[0]);
+        }
       }
     }
   // Flowers: a few small clusters on open grass.
@@ -537,6 +618,27 @@ export function paintCloseTerrain(
     }
 
   // ---- scenery ----
+  // Grass blades hanging over the top edge of worn ground and rising from
+  // its bottom edge: the boundary reads ragged and alive, never a cut-out.
+  for (let y = oy; y < oy + CHUNK; y++)
+    for (let x = ox; x < ox + CHUNK; x++) {
+      const i = at(x, y);
+      if (cls[i] !== DIRT) continue;
+      const above = cls[at(x, y - 1)]!;
+      const below = cls[at(x, y + 1)]!;
+      const G = GROUND[WORLD_BIOMES[bio[i]!] as BiomeId];
+      const h = hash2(x, y, 71);
+      if (fam(above) === GRASS && h < 0.42) {
+        const ramp = above === LUSH ? G.lush : G.grass;
+        buf.set(x, y, ramp[2]);
+        if (h < 0.14 && cls[at(x, y + 1)] === DIRT) buf.set(x, y + 1, ramp[3]);
+      } else if (fam(below) === GRASS && h < 0.35) {
+        const ramp = below === LUSH ? G.lush : G.grass;
+        buf.set(x, y, ramp[1]);
+        if (h < 0.12 && cls[at(x, y - 1)] === DIRT) buf.set(x, y - 1, ramp[0]);
+      }
+    }
+
   const MARGIN = 64;
   const OW = CHUNK + MARGIN * 2;
   const occ = new Uint8Array(OW * OW);
