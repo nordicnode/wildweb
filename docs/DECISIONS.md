@@ -64,6 +64,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0107 — Deploy readiness check: local read-only `pnpm deploy:check` (`scripts/check-deploy.ts`) verifies migration order, Worker crons, Worker secrets in DEPLOY.md, extension env example and warns on empty PRIVACY_POLICY_URL (no migration)
 - ADR-0108 — Blighted creature trait and purification: `attempt_catch` stamps `blighted_at` for Blighted spawns, seven distinct UTC days of `POST /tend` set `cleansed_at`, `/me` exposes blighted/cleansed/blightCareDays and the creature card shows the trait as text (migration 0021)
 - ADR-0113 — Battle engine v2 core (D3/B1): pure integer engine in `shared/src/battle/v2/` with damage, STAB, types, stamina/Rest/overexertion/Winded, priority, cooldowns, default AI and a compact event log; first 40 techniques in `data/techniques.json`; `battles.version` and creature loadouts with `POST /creatures/loadout` and a plain-text loadout editor; `/challenge` stays v1 (migration 0024)
+- ADR-0114 — CI saves Actions minutes: no CI for docs-only changes or drafts, browser tests only when game code changes, Playwright browsers cached
 
 New ADRs take the next free number and are added by the PRs that own them.
 
@@ -1185,3 +1186,14 @@ Consequences:
 - B2 extends the same engine with statuses/traits/items/stages/buffs/weather/terrain and techniques 41–80; B3 adds orders; B4 adds doubles, synergy, Dusk, the balance harness and the named rule flag that flips `/challenge` to v2. Until then v2 is exercised by tests and (in B3) client-side sparring.
 - Needs graphics: loadout editor styling and technique list/icons; battle v2 replay presentation (Hark owns battle visuals). Logged in the HANDOFF Code agent log.
 - Open questions: B1's status AI value (200) and default loadouts are placeholders until B2/B5; `data/techniques.json` 41–80 and `statuses.json`/`traits.json`/`items.json` land in B2; the design doc's Bog Surge worked example differs by 1 at the low roll (86 vs 87) as noted above.
+
+## ADR-0114 — CI saves Actions minutes
+
+**Status (2026-12-31, Accepted by Mikey: "Go ahead").**
+
+**Context.** The private repo used all 2,000 GitHub Actions minutes of the month on 2026-12-31 (they reset on the 1st). Every pull request push ran lint, typecheck, tests, build and the Playwright browser tests, including docs-only changes and drafts, and every e2e run downloaded Chromium afresh.
+
+**Decision.** `ci.yml` keeps lint, typecheck, test and build but ignores `docs/**` and Markdown, and skips draft pull requests (it runs on ready for review). The browser tests move to `e2e.yml` (job name `extension-e2e` unchanged), which runs only when `extension/`, `shared/`, `package.json` or `pnpm-lock.yaml` change, also never for drafts, and caches `~/.cache/ms-playwright` keyed on the lockfile. Both cancel superseded runs and time out after 20 minutes.
+
+**Consequences.** Docs PRs and drafts cost no minutes. A docs-only PR has no checks; it merges once its diff is reviewed. When minutes run out again, merges may go ahead on a full local check (`pnpm lint && pnpm -r typecheck && pnpm test && pnpm build`, plus `pnpm --filter @wildweb/extension e2e` when game code changed), recorded in the PR; Mikey allowed this on 2026-12-31 until the reset.
+

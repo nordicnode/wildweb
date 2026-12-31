@@ -1,0 +1,41 @@
+name: E2E
+
+# Browser tests only when the extension, the shared game code or the
+# dependencies change, never for drafts (ADR-0114).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ["extension/**", "shared/**", "package.json", "pnpm-lock.yaml"]
+  push:
+    branches: [main]
+    paths: ["extension/**", "shared/**", "package.json", "pnpm-lock.yaml"]
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  extension-e2e:
+    if: github.event_name == 'push' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @wildweb/extension exec playwright install --with-deps chromium
+      - if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter @wildweb/extension exec playwright install-deps chromium
+      - run: pnpm --filter @wildweb/extension build
+      - run: pnpm --filter @wildweb/extension e2e
