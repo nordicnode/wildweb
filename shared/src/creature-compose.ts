@@ -262,10 +262,86 @@ export function liftedOutline(primary: Ramp): Rgb {
   return oklchToRgb({ l: 0.33, c: Math.max(0.03, Math.min(0.07, mid.c * 0.8)), h: mid.h });
 }
 
-/** Hue turn of a Shiny's coat, in degrees (ADR-0060). */
-export const SHINY_COAT_TURN = 70;
+/** Coat hue turns a Shiny may take, in degrees; the first safe one wins (ADR-0060). */
+export const SHINY_COAT_TURNS = [70, 110, 150, 210, 250, 290] as const;
 /** Least mid-ramp OKLCH chroma of a Shiny's coat (ADR-0060). */
 export const SHINY_MIN_CHROMA = 0.09;
+/** Mid-ramp lightness band of a Shiny's coat: never muddy, never washed (ADR-0060). */
+export const SHINY_COAT_L = [0.48, 0.66] as const;
+/** Most mid-ramp chroma of a Shiny's markings, so spots never shout over the coat. */
+export const SHINY_MARK_MAX_CHROMA = 0.11;
+
+/** Why a Shiny coat colour is refused (ADR-0060), or null when it is fine. */
+export function shinyCoatFault(
+  mid: Rgb,
+  plainMid: Rgb,
+): "muddy" | "washed" | "frost" | "same" | null {
+  const c = rgbToOklch(mid);
+  const p = rgbToOklch(plainMid);
+  const lab = (o: { l: number; c: number; h: number }) => [
+    o.l,
+    o.c * Math.cos((o.h * Math.PI) / 180),
+    o.c * Math.sin((o.h * Math.PI) / 180),
+  ];
+  const [l1, a1, b1] = lab(c) as [number, number, number];
+  const [l2, a2, b2] = lab(p) as [number, number, number];
+  // Olive and khaki: yellow-greens and dull oranges read sickly on a coat.
+  if (c.h >= 70 && c.h <= 125 && c.l < 0.72) return "muddy";
+  if (c.l > 0.72 || (c.l > 0.64 && c.c < 0.07)) return "washed";
+  // Frost and Spectral live in pale cyan to lavender.
+  if (c.h >= 185 && c.h <= 300 && c.l > 0.6) return "frost";
+  // OKLab distance: hue alone means nothing on a grey coat.
+  if (Math.hypot(l1 - l2, a1 - a2, b1 - b2) < 0.08) return "same";
+  return null;
+}
+
+/** Moves a ramp's lightness so its middle step sits inside `band`. */
+function clampRampL(ramp: Ramp, band: readonly [number, number]): Ramp {
+  const l = rgbToOklch(ramp[4] as Rgb).l;
+  const d = l < band[0] ? band[0] - l : l > band[1] ? band[1] - l : 0;
+  if (d === 0) return ramp;
+  return ramp.map((rgb) => {
+    const lch = rgbToOklch(rgb);
+    return oklchToRgb({ ...lch, l: Math.max(0.12, Math.min(0.97, lch.l + d)) });
+  });
+}
+
+/** Caps a ramp's mid chroma at `c`, scaling every step alike. */
+function maxChroma(ramp: Ramp, c: number): Ramp {
+  const mid = rgbToOklch(ramp[4] as Rgb).c;
+  return mid <= c ? ramp : scaleChroma(ramp, c / mid);
+}
+
+/**
+ * A Shiny's coat (ADR-0060): the first turn in `SHINY_COAT_TURNS`, starting at
+ * a per-genome offset, whose colour is not muddy, washed out, Frost-like or too
+ * close to the plain coat. Chroma gets a floor and lightness a band first.
+ */
+export function shinyCoat(coat: Ramp, start: number): Ramp {
+  const n = SHINY_COAT_TURNS.length;
+  const cost = { washed: 1, same: 2, frost: 3, muddy: 3 } as const;
+  let best: Ramp | null = null;
+  let bestCost = 9;
+  // A grey coat has no hue to turn: give it one first, spread round the wheel.
+  const grey = rgbToOklch(coat[4] as Rgb).c < 0.02;
+  for (let k = 0; k < n; k++) {
+    const turn = SHINY_COAT_TURNS[(start + k) % n] as number;
+    const base = grey
+      ? tintRamp(coat, { h: (turn * 3 + 15) % 360, c: SHINY_MIN_CHROMA, l: 0, mix: 1 })
+      : coat;
+    const ramp = clampRampL(
+      minChroma(scaleChroma(grey ? base : shiftRamp(base, turn), 1.15), SHINY_MIN_CHROMA),
+      SHINY_COAT_L,
+    );
+    const fault = shinyCoatFault(ramp[4] as Rgb, coat[4] as Rgb);
+    if (!fault) return ramp;
+    if (cost[fault] < bestCost) {
+      best = ramp;
+      bestCost = cost[fault];
+    }
+  }
+  return best as Ramp;
+}
 
 export function genomePalette(genome: CreatureGenome): CreaturePalette {
   const degrees = genome.hue * 30;
@@ -278,12 +354,12 @@ export function genomePalette(genome: CreatureGenome): CreaturePalette {
   if (genome.shiny) {
     // Proper alternate colouring: markings and accent swing round the wheel too.
     // The coat turns too (ADR-0060): with only the markings moving, a creature
-    // that is mostly coat looked nearly plain. A pale or grey coat gets enough
-    // colour to show the turn.
+    // that is mostly coat looked nearly plain. The turn avoids muddy, washed and
+    // Frost-like coats; the markings are capped so spots never shout.
     ramps = [
-      minChroma(scaleChroma(shiftRamp(ramps[0], SHINY_COAT_TURN), 1.15), SHINY_MIN_CHROMA),
-      scaleChroma(shiftRamp(ramps[1], 150), 1.2),
-      scaleChroma(shiftRamp(ramps[2], 120), 1.25),
+      shinyCoat(ramps[0], genome.hue + genome.palette.join("").length),
+      maxChroma(scaleChroma(shiftRamp(ramps[1], 150), 1.2), SHINY_MARK_MAX_CHROMA),
+      maxChroma(scaleChroma(shiftRamp(ramps[2], 120), 1.25), 0.16),
     ];
   }
   let fxHex = "#f4fbff";

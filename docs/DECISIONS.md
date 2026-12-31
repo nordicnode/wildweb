@@ -981,9 +981,9 @@ Consequences:
 
 **Context.** Shiny (ADR-0050) swung the markings and accent round the colour wheel but only lifted the coat's chroma by 15%. A creature that is mostly coat, especially a pale or grey one, looked almost plain (outside review relayed by Mikey, 2026-12-31).
 
-**Decision.** A Shiny's coat ramp also turns `SHINY_COAT_TURN` = 70° and its mid step gets at least `SHINY_MIN_CHROMA` = 0.09 OKLCH chroma (`minChroma`, lightness and hue kept). Markings (150°) and accent (120°) are unchanged, as are the glints. Stored genomes keep their `shiny` gene; only the rendered colour changes.
+**Decision.** A Shiny's coat turns too, but never lands just anywhere (second pass after Mikey relayed the review of the first, 2026-12-31). `shinyCoat` tries the turns in `SHINY_COAT_TURNS` (70°, 110°, 150°, 210°, 250°, 290°) from a per-genome start; each gets a chroma floor (`SHINY_MIN_CHROMA` 0.09) and its mid step is moved into the lightness band `SHINY_COAT_L` (0.48 to 0.66). The first turn that `shinyCoatFault` passes wins: not muddy (olive and khaki, hue 70° to 125° below L 0.72), not washed out (L above 0.72, or pale and dull), not Frost or Spectral territory (hue 185° to 300° above L 0.6), and at least 0.08 OKLab from the plain coat. A grey coat is given a hue first. Markings still turn 150° but are capped at 0.11 chroma and the accent at 0.16, so spots never shout over the coat. The glints stay: they are the tell that is not colour, which matters when a second colour variant (Frost, Albino and the like) tints on top by design. Stored genomes keep their `shiny` gene; only the rendered colour changes.
 
-**Consequences.** Every Shiny is visibly different from its plain self: `shared/test/shiny.test.ts` checks an OKLab distance above 0.06 between the plain and Shiny mid coat on 300 wild creatures (it fails on the old palette).
+**Consequences.** `shared/test/shiny.test.ts` checks 1000 wild creatures: every one without a second colour variant passes `shinyCoatFault` with its coat inside the lightness band (none fail). Of all 1000, 29 Shinies also carry a tinting variant and take that variant's look, with the glints. Checked by eye on a 50-pair plain/Shiny sheet.
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
