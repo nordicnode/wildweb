@@ -412,8 +412,8 @@ describe("a wild site is never logged or stored (ADR-0043)", () => {
       egg: expect.anything(),
     });
     expect(ctx.repository.eggs[0]?.domain).toBe("wilds:reef");
-    // Every action really reached the resolver with the site...
-    expect(ctx.resolved).toEqual([SITE, SITE, SITE, SITE, SITE]);
+    // The first action reached the resolver with the site; the rest used the DNS cache (ADR-0111)...
+    expect(ctx.resolved).toEqual([SITE]);
     // ...yet no trace of it is left anywhere.
     const dump = everything(ctx, responses);
     for (const fragment of [SITE, "quiet-heron", "heron", "birding"]) {
