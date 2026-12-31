@@ -145,6 +145,8 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
     await page.locator("[data-action='settings']").click();
     await expect(page.locator("[data-state='settings']")).toBeVisible();
     await expect(page.locator("[data-disclaimer]")).toContainText("not affiliated");
+    await expect(page.locator("[data-traffic-credits]")).toContainText("Tranco");
+    await expect(page.locator("[data-traffic-credits]")).toContainText("Wikimedia");
     await expect(page.locator("[data-version]")).toContainText(manifest.version);
     await page.locator("[data-setting='reduceMotion'] input").check();
     await expect

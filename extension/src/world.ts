@@ -4,6 +4,7 @@ import {
   CONTINENTS,
   PHASES,
   type PhaseId,
+  parseBustleRegions,
   parsePulse,
   phaseAt,
   phasesAt,
@@ -30,6 +31,8 @@ export interface StoredPulse {
   pulse: WorldPulse | null;
   /** When the last fetch was attempted (successful or not). */
   attemptedAt: number;
+  /** Daily region bustle from GET /world (ADR-0120); absent from older servers. */
+  regions?: unknown;
 }
 
 export async function readStoredPulse(store: KeyValueStore): Promise<StoredPulse | null> {
@@ -37,7 +40,11 @@ export async function readStoredPulse(store: KeyValueStore): Promise<StoredPulse
   if (typeof value !== "object" || value === null || typeof value.attemptedAt !== "number") {
     return null;
   }
-  return { pulse: parsePulse(value.pulse), attemptedAt: value.attemptedAt };
+  const stored: StoredPulse = { pulse: parsePulse(value.pulse), attemptedAt: value.attemptedAt };
+  if (parseBustleRegions(value.regions) !== null) {
+    stored.regions = value.regions;
+  }
+  return stored;
 }
 
 /** The pulse if it belongs to the hour of `nowMs`; spawns and weather only use the current hour's. */
@@ -55,7 +62,7 @@ export function currentPulse(
  */
 export async function loadWorldPulse(options: {
   store: KeyValueStore;
-  fetchWorld: () => Promise<{ pulse: unknown }>;
+  fetchWorld: () => Promise<{ pulse: unknown; regions?: unknown }>;
   now: () => number;
 }): Promise<WorldPulse | null> {
   const stored = await readStoredPulse(options.store);
@@ -68,12 +75,21 @@ export async function loadWorldPulse(options: {
     return null;
   }
   let pulse: WorldPulse | null = stored?.pulse ?? null;
+  let regions = stored?.regions;
   try {
-    pulse = parsePulse((await options.fetchWorld()).pulse) ?? pulse;
+    const response = await options.fetchWorld();
+    pulse = parsePulse(response.pulse) ?? pulse;
+    if (response.regions !== undefined) {
+      regions = parseBustleRegions(response.regions) !== null ? response.regions : undefined;
+    }
   } catch {
     // Keep what we had; the retry delay stops a failing API from being hammered.
   }
-  await options.store.set(WORLD_PULSE_KEY, { pulse, attemptedAt: nowMs } satisfies StoredPulse);
+  const next: StoredPulse = { pulse, attemptedAt: nowMs };
+  if (regions !== undefined) {
+    next.regions = regions;
+  }
+  await options.store.set(WORLD_PULSE_KEY, next);
   return currentPulse(pulse, nowMs);
 }
 

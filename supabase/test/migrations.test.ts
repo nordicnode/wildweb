@@ -28,6 +28,10 @@ describe("migrations", () => {
       "blight_contributions",
       "blight_heart_contributions",
       "blight_hearts",
+      "bustle_domains",
+      "bustle_publications",
+      "bustle_region_days",
+      "bustle_runs",
       "clan_members",
       "clan_reward_claims",
       "clan_weeks",
@@ -75,7 +79,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(28);
+    expect(rows.rows).toHaveLength(32);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }

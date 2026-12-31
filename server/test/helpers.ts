@@ -2,6 +2,7 @@ import {
   advanceStreak,
   type BiomeId,
   BLIGHT_WEEK_HOURS,
+  BUSTLE,
   blightedCount,
   blightGuardShiftMs,
   CLAN,
@@ -63,6 +64,19 @@ import type {
   HeartRecord,
   NamedRegion,
 } from "../src/blight";
+import type {
+  BustleApplyBatchInput,
+  BustleApplyBatchResult,
+  BustleHistoryRecord,
+  BustleNextBatchResult,
+  BustlePublishInput,
+  BustlePublishResult,
+  BustleRegionRowRecord,
+  BustleRegionsRecord,
+  BustleSitesRecord,
+  BustleStoreFetchInput,
+  BustleStoreFetchResult,
+} from "../src/bustle";
 import type {
   ClanForPlayerRecord,
   ClanGoalClaimInput,
@@ -207,6 +221,40 @@ export interface MemoryLandmark extends LandmarkRecord {
   id: number;
 }
 
+interface MemoryBustleRun {
+  day: number;
+  listId: string;
+  raw: string;
+  total: number;
+  processed: number;
+  views: Partial<Record<BiomeId, number>>;
+  radar: Partial<Record<BiomeId, { z: number; weight: number }>>;
+  status: "processing" | "done" | "failed";
+}
+
+function parseBustleCsv(raw: string): Array<{ rank: number; domain: string }> {
+  const out: Array<{ rank: number; domain: string }> = [];
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const line = rawLine.replace(/^[ \r\t]+|[ \r\t]+$/g, "").toLowerCase();
+    const match = /^([0-9]{1,7}),([a-z0-9][a-z0-9.-]{0,252})$/.exec(line);
+    if (!match) continue;
+    const rank = Number(match[1]);
+    if (!Number.isSafeInteger(rank) || rank < 1 || rank > 1_000_000) continue;
+    out.push({ rank, domain: match[2] as string });
+    if (out.length >= BUSTLE.topDomains) break;
+  }
+  return out;
+}
+
+function simpleBustleHash(text: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
 export class MemoryGameRepository implements GameRepository {
   readonly profiles = new Map<string, ProfileRecord>();
   readonly creatures: CreatureRecord[] = [];
@@ -222,6 +270,14 @@ export class MemoryGameRepository implements GameRepository {
   }> = [];
   readonly landmarks: MemoryLandmark[] = [];
   readonly clanLeftAt = new Map<string, number>();
+  readonly bustleRuns = new Map<number, MemoryBustleRun>();
+  readonly bustleDomains = new Map<
+    number,
+    Map<string, { rank: number; biome: BiomeId | null; tier: number }>
+  >();
+  readonly bustleRegionDays = new Map<number, BustleRegionRowRecord[]>();
+  private readonly bustleRegionDayViews = new Map<string, number>();
+  bustlePublication: BustleSitesRecord | null = null;
   private nextLandmarkId = 1;
   readonly dens = new Map<string, DenRecord>();
   readonly denGuards: DenGuardRecord[] = [];
@@ -535,6 +591,200 @@ export class MemoryGameRepository implements GameRepository {
         today: c && c.day === day ? c.dayCount : 0,
       },
     };
+  }
+
+  async bustleStoreFetch(input: BustleStoreFetchInput): Promise<BustleStoreFetchResult> {
+    if (!Number.isSafeInteger(input.day) || input.day < 0) {
+      return { outcome: "invalid", reason: "bad_day" };
+    }
+    if (input.listId.length < 1 || input.listId.length > 64) {
+      return { outcome: "invalid", reason: "bad_list" };
+    }
+    const rawBytes = new TextEncoder().encode(input.raw).length;
+    if (rawBytes < 1 || rawBytes > 262144) {
+      return { outcome: "invalid", reason: "bad_raw" };
+    }
+    const lines = parseBustleCsv(input.raw);
+    if (lines.length === 0) {
+      return { outcome: "invalid", reason: "no_lines" };
+    }
+    this.bustleRuns.set(input.day, {
+      day: input.day,
+      listId: input.listId,
+      raw: input.raw,
+      total: lines.length,
+      processed: 0,
+      views: { ...input.views },
+      radar: { ...input.radar },
+      status: "processing",
+    });
+    this.bustleDomains.delete(input.day);
+    this.bustleRegionDays.delete(input.day);
+    return { outcome: "stored", day: input.day, total: lines.length };
+  }
+
+  async bustleNextBatch(limit: number): Promise<BustleNextBatchResult> {
+    const clamped = Math.max(1, Math.min(1000, Math.floor(limit) || 420));
+    const runs = [...this.bustleRuns.values()]
+      .filter((run) => run.status === "processing")
+      .sort((a, b) => a.day - b.day);
+    const pending = runs.find((run) => run.processed < run.total);
+    if (pending) {
+      const lines = parseBustleCsv(pending.raw);
+      return {
+        outcome: "batch",
+        day: pending.day,
+        offset: pending.processed,
+        total: pending.total,
+        rows: lines.slice(pending.processed, pending.processed + clamped),
+      };
+    }
+    const complete = runs.find((run) => run.processed >= run.total);
+    if (complete) {
+      return {
+        outcome: "finalize",
+        day: complete.day,
+        offset: complete.processed,
+        total: complete.total,
+        rows: [],
+      };
+    }
+    return { outcome: "none" };
+  }
+
+  async bustleApplyBatch(input: BustleApplyBatchInput): Promise<BustleApplyBatchResult> {
+    const run = this.bustleRuns.get(input.day);
+    if (!run) {
+      return { outcome: "not_found" };
+    }
+    if (run.status === "done") {
+      return {
+        outcome: "done",
+        day: input.day,
+        processed: run.processed,
+        total: run.total,
+        done: true,
+      };
+    }
+    const domains = this.bustleDomains.get(input.day) ?? new Map();
+    this.bustleDomains.set(input.day, domains);
+    for (const row of input.rows) {
+      if (
+        !/^[a-z0-9][a-z0-9.-]{0,252}$/.test(row.domain) ||
+        !Number.isSafeInteger(row.rank) ||
+        row.rank < 1 ||
+        row.rank > 1_000_000 ||
+        !Number.isSafeInteger(row.tier) ||
+        row.tier < 0 ||
+        row.tier > 7
+      ) {
+        continue;
+      }
+      if (!domains.has(row.domain)) {
+        domains.set(row.domain, { rank: row.rank, biome: row.biome, tier: row.tier });
+      }
+    }
+    run.processed = Math.min(
+      run.total,
+      Math.max(run.processed, Math.max(0, input.offset) + input.rows.length),
+    );
+    return {
+      outcome: "applied",
+      day: input.day,
+      processed: run.processed,
+      total: run.total,
+      done: run.processed >= run.total,
+    };
+  }
+
+  async bustleRegionBases(day: number): Promise<Partial<Record<BiomeId, number>>> {
+    const out: Partial<Record<BiomeId, number>> = {};
+    for (const row of this.bustleDomains.get(day)?.values() ?? []) {
+      if (row.biome !== null) {
+        out[row.biome] = (out[row.biome] ?? 0) + 1 / row.rank;
+      }
+    }
+    return out;
+  }
+
+  async bustleHistory(day: number): Promise<BustleHistoryRecord> {
+    const run = this.bustleRuns.get(day);
+    const history: BustleHistoryRecord["history"] = [];
+    for (const [historyDay, rows] of [...this.bustleRegionDays.entries()].sort(
+      (a, b) => a[0] - b[0],
+    )) {
+      if (historyDay >= day || historyDay < day - 35) continue;
+      for (const row of [...rows].sort((a, b) => a.biome.localeCompare(b.biome))) {
+        const entry = this.bustleRegionDayViews.get(`${historyDay}:${row.biome}`) ?? 0;
+        history.push({
+          day: historyDay,
+          biome: row.biome,
+          views: entry,
+          bustleByte: row.bustleByte,
+        });
+      }
+    }
+    return {
+      views: { ...(run?.views ?? {}) },
+      radar: { ...(run?.radar ?? {}) },
+      history,
+    };
+  }
+
+  async bustlePublishDay(input: BustlePublishInput): Promise<BustlePublishResult> {
+    const run = this.bustleRuns.get(input.day);
+    if (!run) {
+      return { outcome: "not_found" };
+    }
+    const rows: BustleRegionRowRecord[] = input.regions.map((region) => ({
+      biome: region.biome,
+      bustleByte: Math.min(255, Math.max(0, Math.round(region.bustleByte))),
+      festival: region.festival,
+      quiet: region.quiet,
+    }));
+    this.bustleRegionDays.set(input.day, rows);
+    for (const region of input.regions) {
+      this.bustleRegionDayViews.set(
+        `${input.day}:${region.biome}`,
+        Math.max(0, Math.floor(region.views)),
+      );
+    }
+    const domains = [...(this.bustleDomains.get(input.day)?.entries() ?? [])].sort((a, b) =>
+      a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0,
+    );
+    const body =
+      domains.length === 0
+        ? ""
+        : `${domains.map(([domain, row]) => `${domain} ${row.tier}`).join("\n")}\n`;
+    const etag = `"bustle-${input.day}-${simpleBustleHash(body)}"`;
+    this.bustlePublication = { day: input.day, etag, body };
+    run.status = "done";
+    for (const day of [...this.bustleRegionDays.keys()]) {
+      if (day < input.day - 35) this.bustleRegionDays.delete(day);
+    }
+    for (const day of [...this.bustleRuns.keys()]) {
+      if (day < input.day - 1) this.bustleRuns.delete(day);
+    }
+    return {
+      outcome: "published",
+      day: input.day,
+      etag,
+      sites: domains.length,
+      bytes: new TextEncoder().encode(body).length,
+    };
+  }
+
+  async bustleRegions(): Promise<BustleRegionsRecord | null> {
+    const days = [...this.bustleRegionDays.keys()].sort((a, b) => a - b);
+    const day = days.at(-1);
+    if (day === undefined) {
+      return null;
+    }
+    return { day, rows: (this.bustleRegionDays.get(day) ?? []).map((row) => ({ ...row })) };
+  }
+
+  async bustleSites(): Promise<BustleSitesRecord | null> {
+    return this.bustlePublication ? { ...this.bustlePublication } : null;
   }
 
   async getPulse(hour: number): Promise<WorldPulse | null> {

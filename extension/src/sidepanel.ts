@@ -66,6 +66,7 @@ import {
   canBreedCreature,
   toggleBreedPick,
 } from "./breeding";
+import { bustleForSite, bustleText, loadBustleSites } from "./bustle";
 import {
   bracketLabel,
   clanCooldownText,
@@ -170,7 +171,7 @@ import { obtainTurnstileToken } from "./turnstile";
 import { creatureTypeChips, renderTypeChips } from "./type-chips";
 import { VISITS_KEY, type VisitStatus, visitStatus } from "./visits";
 import { cachedDenKey, clearWildKeys, rememberDenKey } from "./wild-keys";
-import { loadWorldPulse, skyView } from "./world";
+import { loadWorldPulse, readStoredPulse, skyView } from "./world";
 
 const config = readExtensionConfig();
 const signInConfigured = isSignInConfigured(config);
@@ -266,6 +267,10 @@ interface UiState {
   battle: { result: ChallengeResult; replay: Replay; frame: number; done: boolean } | null;
   /** This hour's World Pulse (ADR-0034), or null until fetched. */
   pulse: WorldPulse | null;
+  /** Daily region bustle bytes from GET /world (ADR-0120), or null before the first fetch. */
+  bustleRegions: unknown;
+  /** Fixed-URL sites tier table, looked up on device (ADR-0120), or null until loaded. */
+  bustleSites: ReadonlyMap<string, number> | null;
   /** Main view or the Settings/About page (ADR-0036). */
   view: "game" | "settings";
   settings: Settings;
@@ -312,6 +317,8 @@ const state: UiState = {
   breedPick: null,
   battle: null,
   pulse: null,
+  bustleRegions: null,
+  bustleSites: null,
   view: "game",
   settings: { ...DEFAULT_SETTINGS },
   onboarding: { open: false, step: 0 },
@@ -352,6 +359,7 @@ function handleError(error: unknown, retry: (() => void) | null = null): void {
     state.quests = null;
     state.breedPick = null;
     state.clanPanel = null;
+    state.bustleSites = null;
     state.retry = null;
   }
 }
@@ -801,6 +809,14 @@ async function refreshVisit(): Promise<void> {
   state.visit = state.site ? await visitStatus(localStore, state.site, Date.now()) : null;
 }
 
+async function fetchBundledBustleSites(): Promise<string> {
+  const response = await fetch(chrome.runtime.getURL("bustle-sites.txt"));
+  if (!response.ok) {
+    throw new Error("bundled_bustle_sites_missing");
+  }
+  return response.text();
+}
+
 async function refreshPulse(): Promise<void> {
   if (!config.apiUrl) {
     return;
@@ -810,6 +826,21 @@ async function refreshPulse(): Promise<void> {
     fetchWorld: () => api.getWorld(),
     now: () => Date.now(),
   });
+  const stored = await readStoredPulse(localStore);
+  state.bustleRegions = stored?.regions ?? null;
+  if (state.site) {
+    try {
+      const loaded = await loadBustleSites({
+        store: localStore,
+        fetchFixed: () => api.getBustleSites(),
+        fetchBundled: fetchBundledBustleSites,
+        now: () => Date.now(),
+      });
+      state.bustleSites = loaded.sites;
+    } catch {
+      state.bustleSites = state.bustleSites ?? null;
+    }
+  }
   if (pulse?.seed !== state.pulse?.seed) {
     state.pulse = pulse;
     if (!state.busy) {
@@ -2595,6 +2626,22 @@ function renderSky(biomeId: SiteInfo["biome"]): HTMLElement {
       row.append(el("p", { text: sky.weather.description, className: "sky-next" }));
     }
   }
+  if (state.site && state.bustleSites) {
+    const view = bustleForSite({
+      domain: state.site.domain,
+      biome: biomeId,
+      regions: state.bustleRegions,
+      sites: state.bustleSites,
+      nowMs: Date.now(),
+    });
+    row.append(
+      el("p", {
+        text: bustleText(view),
+        className: "sky-next",
+        data: { bustle: String(Math.round(view.value * 100)) },
+      }),
+    );
+  }
   return row;
 }
 
@@ -2752,6 +2799,12 @@ function renderSettings(root: HTMLElement): void {
   section.append(
     el("p", {
       text: "Your browsing stays on your device: sites are sorted into biomes locally, and only a den name or a scrambled code is sent when you act.",
+    }),
+  );
+  section.append(
+    el("p", {
+      text: "Region bustle uses public traffic data: Tranco (CC BY-SA 4.0), Wikimedia pageviews (CC0), and optionally Cloudflare Radar (CC BY-NC 4.0). Your own browsing is never part of it.",
+      data: { trafficCredits: "" },
     }),
   );
   if (PRIVACY_POLICY_URL) {

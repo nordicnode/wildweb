@@ -15,9 +15,10 @@ export default {
     if (!hasSupabaseConfig(env)) {
       return;
     }
+    const repository = createSupabaseRepository(env);
     await runScheduledTask(
       task,
-      { repository: createSupabaseRepository(env), rpc: createSupabaseRpc(env) },
+      { repository, rpc: createSupabaseRpc(env), bustle: repository },
       controller.scheduledTime,
       logger,
     );

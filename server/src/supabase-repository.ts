@@ -1,6 +1,8 @@
 import {
   type BattleSide,
   type BiomeId,
+  type BustleHistoryEntry,
+  type BustleTrendSource,
   blightGuardShiftMs,
   type ClanBracketId,
   type ClanGoalKind,
@@ -23,6 +25,7 @@ import {
   type StoredBattleInputV2,
   TRIBE_IDS,
   type TribeId,
+  WORLD_BIOMES,
   type WorldPulse,
 } from "@wildweb/shared";
 import type {
@@ -33,6 +36,19 @@ import type {
   HeartRecord,
   NamedRegion,
 } from "./blight";
+import type {
+  BustleApplyBatchInput,
+  BustleApplyBatchResult,
+  BustleHistoryRecord,
+  BustleNextBatchResult,
+  BustlePublishInput,
+  BustlePublishResult,
+  BustleRegionRowRecord,
+  BustleRegionsRecord,
+  BustleSitesRecord,
+  BustleStoreFetchInput,
+  BustleStoreFetchResult,
+} from "./bustle";
 import type {
   ClanForPlayerRecord,
   ClanGoalClaimInput,
@@ -498,6 +514,76 @@ function mapNamedRegion(row: DbNamedRegion | DbLandmark | null | undefined): Nam
     region.createdAt = row.created_at;
   }
   return region;
+}
+
+function mapBustleBiome(value: unknown): BiomeId | null {
+  return typeof value === "string" && (WORLD_BIOMES as readonly string[]).includes(value)
+    ? (value as BiomeId)
+    : null;
+}
+
+function mapBustleNumberRecord(value: unknown): Partial<Record<BiomeId, number>> {
+  const out: Partial<Record<BiomeId, number>> = {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return out;
+  }
+  for (const biome of WORLD_BIOMES) {
+    const n = Number((value as Record<string, unknown>)[biome]);
+    if (Number.isFinite(n) && n >= 0) {
+      out[biome] = n;
+    }
+  }
+  return out;
+}
+
+function mapBustleRadarRecord(value: unknown): Partial<Record<BiomeId, BustleTrendSource>> {
+  const out: Partial<Record<BiomeId, BustleTrendSource>> = {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return out;
+  }
+  for (const biome of WORLD_BIOMES) {
+    const item = (value as Record<string, unknown>)[biome];
+    if (typeof item !== "object" || item === null) {
+      continue;
+    }
+    const z = Number((item as Record<string, unknown>).z);
+    const weight = Number((item as Record<string, unknown>).weight);
+    if (Number.isFinite(z) && Number.isFinite(weight) && weight > 0) {
+      out[biome] = { z, weight };
+    }
+  }
+  return out;
+}
+
+function mapBustleHistory(value: unknown): BustleHistoryEntry[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const out: BustleHistoryEntry[] = [];
+  for (const row of value) {
+    if (typeof row !== "object" || row === null) {
+      continue;
+    }
+    const record = row as Record<string, unknown>;
+    const day = Number(record.day);
+    const biome = mapBustleBiome(record.biome);
+    const views = Number(record.views);
+    const byte = Number(record.bustle_byte ?? record.bustleByte);
+    if (
+      Number.isSafeInteger(day) &&
+      biome !== null &&
+      Number.isFinite(views) &&
+      Number.isFinite(byte)
+    ) {
+      out.push({
+        day,
+        biome,
+        views: Math.max(0, Math.floor(views)),
+        bustleByte: Math.min(255, Math.max(0, Math.round(byte))),
+      });
+    }
+  }
+  return out;
 }
 
 function iso(now: number): string {
@@ -1831,6 +1917,178 @@ export function createSupabaseRepository(
         default:
           return { outcome: "profile_missing" };
       }
+    },
+
+    async bustleStoreFetch(input: BustleStoreFetchInput): Promise<BustleStoreFetchResult> {
+      const result = await rpc<{ outcome: string; day?: number; total?: number; reason?: string }>(
+        "bustle_store_fetch",
+        {
+          p_day: input.day,
+          p_list_id: input.listId,
+          p_raw: input.raw,
+          p_views: input.views,
+          p_radar: input.radar,
+          p_now: iso(input.now),
+        },
+      );
+      if (result.outcome === "stored") {
+        return {
+          outcome: "stored",
+          day: Number(result.day ?? input.day),
+          total: Number(result.total ?? 0),
+        };
+      }
+      return { outcome: "invalid", reason: String(result.reason ?? result.outcome) };
+    },
+
+    async bustleNextBatch(limit: number): Promise<BustleNextBatchResult> {
+      const result = await rpc<{
+        outcome: string;
+        day?: number;
+        offset?: number;
+        total?: number;
+        rows?: Array<{ rank?: number; domain?: string }>;
+      }>("bustle_next_batch", { p_limit: limit });
+      if (result.outcome === "batch") {
+        const rows = (result.rows ?? []).map((row) => ({
+          rank: Number(row.rank),
+          domain: String(row.domain ?? ""),
+        }));
+        return {
+          outcome: "batch",
+          day: Number(result.day ?? 0),
+          offset: Number(result.offset ?? 0),
+          total: Number(result.total ?? 0),
+          rows,
+        };
+      }
+      if (result.outcome === "finalize") {
+        return {
+          outcome: "finalize",
+          day: Number(result.day ?? 0),
+          offset: Number(result.offset ?? 0),
+          total: Number(result.total ?? 0),
+          rows: [],
+        };
+      }
+      return { outcome: "none" };
+    },
+
+    async bustleApplyBatch(input: BustleApplyBatchInput): Promise<BustleApplyBatchResult> {
+      const result = await rpc<{
+        outcome: string;
+        day?: number;
+        processed?: number;
+        total?: number;
+        done?: boolean;
+      }>("bustle_apply_batch", {
+        p_day: input.day,
+        p_offset: input.offset,
+        p_rows: input.rows,
+        p_now: iso(input.now),
+      });
+      if (result.outcome === "not_found") {
+        return { outcome: "not_found" };
+      }
+      return {
+        outcome: result.outcome === "done" ? "done" : "applied",
+        day: Number(result.day ?? input.day),
+        processed: Number(result.processed ?? 0),
+        total: Number(result.total ?? 0),
+        done: Boolean(result.done),
+      };
+    },
+
+    async bustleRegionBases(day: number): Promise<Partial<Record<BiomeId, number>>> {
+      const result = await rpc<unknown>("bustle_region_bases", { p_day: day });
+      return mapBustleNumberRecord(result);
+    },
+
+    async bustleHistory(day: number): Promise<BustleHistoryRecord> {
+      const result = await rpc<{
+        outcome?: string;
+        views?: unknown;
+        radar?: unknown;
+        history?: unknown;
+      }>("bustle_history", { p_day: day });
+      return {
+        views: mapBustleNumberRecord(result.views),
+        radar: mapBustleRadarRecord(result.radar),
+        history: mapBustleHistory(result.history),
+      };
+    },
+
+    async bustlePublishDay(input: BustlePublishInput): Promise<BustlePublishResult> {
+      const result = await rpc<{
+        outcome: string;
+        day?: number;
+        etag?: string;
+        sites?: number;
+        bytes?: number;
+      }>("bustle_publish_day", {
+        p_day: input.day,
+        p_regions: input.regions.map((region) => ({
+          biome: region.biome,
+          base_score: region.baseScore,
+          trend: region.trend,
+          bustle_byte: region.bustleByte,
+          festival: region.festival,
+          quiet: region.quiet,
+        })),
+        p_now: iso(input.now),
+      });
+      if (result.outcome !== "published") {
+        return { outcome: "not_found" };
+      }
+      return {
+        outcome: "published",
+        day: Number(result.day ?? input.day),
+        etag: String(result.etag ?? ""),
+        sites: Number(result.sites ?? 0),
+        bytes: Number(result.bytes ?? 0),
+      };
+    },
+
+    async bustleRegions(): Promise<BustleRegionsRecord | null> {
+      const result = await rpc<{
+        outcome?: string;
+        day?: number;
+        rows?: Array<{ biome?: string; bustle_byte?: number; festival?: boolean; quiet?: boolean }>;
+      }>("bustle_regions", {});
+      if (result.outcome !== "ok" || !Array.isArray(result.rows)) {
+        return null;
+      }
+      const rows: BustleRegionRowRecord[] = [];
+      for (const row of result.rows) {
+        const biome = mapBustleBiome(row.biome);
+        if (biome === null) {
+          continue;
+        }
+        rows.push({
+          biome,
+          bustleByte: Math.min(255, Math.max(0, Math.round(Number(row.bustle_byte ?? 0)))),
+          festival: Boolean(row.festival),
+          quiet: Boolean(row.quiet),
+        });
+      }
+      return { day: Number(result.day ?? 0), rows };
+    },
+
+    async bustleSites(): Promise<BustleSitesRecord | null> {
+      const result = await rpc<{
+        outcome?: string;
+        day?: number;
+        etag?: string;
+        body?: string;
+      }>("bustle_sites", {});
+      if (result.outcome !== "ok" || typeof result.body !== "string") {
+        return null;
+      }
+      return {
+        day: Number(result.day ?? 0),
+        etag: String(result.etag ?? ""),
+        body: result.body,
+      };
     },
 
     async worldTick(now): Promise<WorldPulse | null> {

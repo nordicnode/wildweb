@@ -27,6 +27,7 @@ import {
   heartMarkers,
   heartRows,
 } from "../blight";
+import { bustleBiomeValues } from "../bustle";
 import { readExtensionConfig } from "../config";
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "../creature-art";
 import { DEN_SNAPSHOT_KEY, loadDenSnapshot, readStoredSnapshot } from "../dens";
@@ -386,6 +387,13 @@ async function startMap(): Promise<void> {
         icons: sky.weather ? [sky.phaseIcon, sky.weather.icon] : [sky.phaseIcon],
       })),
     );
+    const storedPulse = await readStoredPulse(store);
+    const bustleMap = map as AtlasView & {
+      setBustle?: (values: Readonly<Partial<Record<BiomeId, number>>>) => void;
+    };
+    if (typeof bustleMap.setBustle === "function") {
+      bustleMap.setBustle(bustleBiomeValues(storedPulse?.regions));
+    }
     skyHour = pulse ? pulse.hour : -1;
     map.setBlight(
       blightFogCells(pulseBlightGrid(pulse)),

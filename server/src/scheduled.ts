@@ -1,4 +1,5 @@
 import { CHALLENGE, utcDay } from "@wildweb/shared";
+import { type BustleRepository, runBustleBatch, runBustleDaily } from "./bustle";
 import { ENCOUNTER_ATTEMPT_RETENTION_MS } from "./encounters";
 import type { Logger } from "./logging";
 import { questCleanupBeforeDay } from "./quests";
@@ -147,6 +148,20 @@ export async function runKeepAlive(rpc: SupabaseRpc, logger: Logger): Promise<vo
 export interface ScheduledDeps {
   repository: Pick<GameRepository, "decayDens" | "worldTick" | "ageBlightedGuards">;
   rpc: SupabaseRpc;
+  /** Bustle pipeline storage (migration 0029); omitted by older tests that only exercise maintenance. */
+  bustle?: Pick<
+    BustleRepository,
+    | "bustleStoreFetch"
+    | "bustleNextBatch"
+    | "bustleApplyBatch"
+    | "bustleRegionBases"
+    | "bustleHistory"
+    | "bustlePublishDay"
+  >;
+  /** Injectable fetch for source tests; production uses the Worker's global fetch. */
+  fetchImpl?: typeof fetch;
+  /** Optional Cloudflare Radar token; unset until Mikey adds RADAR_API_TOKEN. */
+  radarToken?: string;
 }
 
 /** Runs the database work for a cron task. Each step is isolated so one
@@ -158,6 +173,7 @@ export async function runScheduledTask(
   logger: Logger,
 ): Promise<void> {
   const steps: Array<[string, () => Promise<void>]> = [];
+  const bustle = deps.bustle;
   if (task === "decay") {
     steps.push(["world_tick", () => runWorldTick(deps.repository, nowMs, logger)]);
     steps.push(["blight_guard_decay", () => runBlightGuardDecay(deps.repository, nowMs, logger)]);
@@ -167,9 +183,25 @@ export async function runScheduledTask(
     steps.push(["battle_cleanup", () => runBattleCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["wild_action_cleanup", () => runWildActionCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["quest_cleanup", () => runQuestCleanup(deps.rpc, nowMs, logger)]);
+    if (bustle) {
+      steps.push([
+        "bustle_batch",
+        async () => {
+          await runBustleBatch(bustle, nowMs, logger);
+        },
+      ]);
+    }
   }
   if (task === "season") {
     steps.push(["supabase_keep_alive", () => runKeepAlive(deps.rpc, logger)]);
+    if (bustle) {
+      steps.push([
+        "bustle_fetch",
+        async () => {
+          await runBustleDaily(bustle, nowMs, logger, deps.fetchImpl, deps.radarToken);
+        },
+      ]);
+    }
   }
   for (const [step, run] of steps) {
     try {
