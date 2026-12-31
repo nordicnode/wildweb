@@ -70,7 +70,12 @@ export function demoMe(now: number): unknown {
       smallestTribeBonus: false,
     },
     creatures: [
-      creature("c-starter", "bognewt", "shots:0", { care: 5, xp: 1280 }),
+      creature("c-starter", "bognewt", "shots:0", {
+        care: 5,
+        xp: 1280,
+        cleansed: true,
+        blightCareDays: 7,
+      }),
       creature("c-moth", "glowmoth", "shots:3", {
         blighted: true,
         blightCareDays: 3,

@@ -1099,3 +1099,87 @@ li::marker {
   font-size: 18px;
   color: var(--accent);
 }
+
+/* Blighted and Cleansed creatures (ADR-0057). */
+.art-creature.is-blight-sick {
+  filter: hue-rotate(250deg) saturate(1.3) brightness(0.8) drop-shadow(0 0 4px var(--blight));
+  animation: blight-sick 2.4s steps(4) infinite;
+}
+
+.art-creature.is-cleansed {
+  filter: drop-shadow(0 0 5px #8fe3a0) drop-shadow(0 0 1px #d7f7ff);
+}
+
+.creature-card.has-blight {
+  border-color: var(--blight);
+}
+
+.creature-card.has-cleansed {
+  border-color: #8fe3a0;
+}
+
+.blight-trait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 6px 8px;
+  border: 2px solid var(--blight);
+  background: #1a1030;
+}
+
+.blight-trait.is-cleansed {
+  border-color: #8fe3a0;
+  background: #0f2218;
+}
+
+.blight-trait .art-icon {
+  flex: none;
+  image-rendering: pixelated;
+}
+
+.blight-trait-body {
+  min-width: 0;
+}
+
+.blight-trait-text {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+}
+
+.blight-trait.is-blighted .blight-trait-text {
+  color: var(--blight);
+}
+
+.blight-trait.is-cleansed .blight-trait-text {
+  color: #8fe3a0;
+}
+
+.care-pips {
+  display: flex;
+  gap: 3px;
+}
+
+.care-pips .pip {
+  width: 12px;
+  height: 8px;
+  border: 2px solid #4e2a8a;
+  background: #0d0818;
+}
+
+.care-pips .pip.on {
+  background: var(--blight);
+  border-color: #e3c6ff;
+}
+
+@keyframes blight-sick {
+  50% {
+    filter: hue-rotate(250deg) saturate(1.5) brightness(0.7) drop-shadow(0 0 7px var(--blight));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .art-creature.is-blight-sick {
+    animation: none;
+  }
+}

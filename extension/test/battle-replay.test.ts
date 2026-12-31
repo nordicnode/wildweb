@@ -280,4 +280,14 @@ describe("challenge picker", () => {
     expect(homeCards(roster, NOW, 2).map((c) => c.id)).toEqual(["starter", "ko-soon"]);
     expect(homeCards([], NOW)).toEqual([]);
   });
+
+  it("home also keeps Blighted creatures in care, after the recovering ones (ADR-0057)", () => {
+    const roster = [
+      { id: "starter", status: "home" as const, koUntil: null },
+      { id: "sick", status: "home" as const, koUntil: null, blighted: true },
+      { id: "fine", status: "home" as const, koUntil: null },
+      { id: "ko", status: "ko" as const, koUntil: new Date(NOW + 1_000).toISOString() },
+    ];
+    expect(homeCards(roster, NOW).map((c) => c.id)).toEqual(["starter", "ko", "sick"]);
+  });
 });

@@ -27,6 +27,12 @@ const PALETTE: Record<string, string> = {
   m: "#c9a46a", // egg spot
   n: "#e0bf86", // egg small spot
   y: "#ffe27a", // hatch glow
+  v: "#c58cff", // blight light
+  u: "#8a4fd6", // blight body
+  t: "#4e2a8a", // blight shade
+  e: "#d7f7ff", // cleansed glint
+  l: "#8fe3a0", // cleansed leaf
+  j: "#3f9a5a", // cleansed leaf shade
 };
 
 /** The Shells currency: a scallop shell with a ridged fan and a bright rim. */
@@ -109,6 +115,44 @@ export const EGG_CRACKED_ICON: PixelIcon = {
   ],
 };
 
+/** The Blight mark: a dripping purple spore with a pale glint (ADR-0057). */
+export const BLIGHT_ICON: PixelIcon = {
+  width: 9,
+  height: 11,
+  rows: [
+    "....k....",
+    "...kuk...",
+    "..kuvuk..",
+    "..kuvuk..",
+    ".kuvuuuk.",
+    ".kuvuutk.",
+    "kuuuuuutk",
+    "kuuuuuttk",
+    "kuuuutttk",
+    ".kuttttk.",
+    "..kkkkk..",
+  ],
+};
+
+/** The Cleansed mark: a green sprig with a bright glint (ADR-0057). */
+export const CLEANSED_ICON: PixelIcon = {
+  width: 11,
+  height: 11,
+  rows: [
+    ".....e.....",
+    "....eke....",
+    "..kk.k.kk..",
+    ".kllkjkllk.",
+    "kllllkjllsk",
+    "kllljkjjlsk",
+    ".kjjjkjjjk.",
+    "..kkkjkkk..",
+    ".....jk....",
+    ".....jk....",
+    "....kkk....",
+  ],
+};
+
 export function paintIcon(icon: PixelIcon, canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -159,4 +203,10 @@ export function barSegments(progress: number, goal: number, segments = 10): numb
   if (clamped >= goal) return segments;
   const lit = Math.floor((clamped / goal) * segments);
   return clamped > 0 ? Math.max(1, lit) : 0;
+}
+
+/** Care pips for a Blighted creature: how many of `total` care days are done (ADR-0057). */
+export function carePips(days: number, total: number): number {
+  if (total <= 0) return 0;
+  return Math.max(0, Math.min(total, Math.floor(days)));
 }

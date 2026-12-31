@@ -52,6 +52,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0047 — Creature coherence: one animal per creature (families and stances), seam and split gate faults, head/tail/crest size limits, shape-carrying parts kept
 - ADR-0048 — Creature variety within families: length/span/curl shape genes, kin fit room, 12 more swatches, calmer coats, a seated Titanborn crown and a `mark` gate fault
 - ADR-0050 — Titanborn look: a gold rim that follows the creature's shading instead of brick plating; shiny glints set into the coat instead of a detached sparkle frame
+- ADR-0057 — Blighted and Cleansed creature visuals: pixel spore and sprig marks, care-day pips, tinted or glowing sprite, Blighted creatures keep a home card
 - ADR-0100 — Daily and weekly quests (L4): server-trusted quest counters, Shells, streaks, XP through grantXp, site-less quest eggs (migration 0017)
 - ADR-0101 — Quests in the extension: text-only daily/weekly quest card with Claim and Reroll in the side panel, pure view helpers and error copy
 - ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card (migration 0018)
@@ -939,6 +940,16 @@ Consequences:
 **Decision.** Above the list sits a preview strip: parent slot, ×, parent slot, →, the egg. Empty slots are dashed; a chosen parent shows its creature sprite at 2x in a gold frame. The child is always the pink-spotted bred egg (the species is rolled by the server, so the preview never names it); it is dimmed until both parents are chosen, then lit with a gold edge. Text, `data-breed-*` attributes and buttons are unchanged.
 
 **Consequences.** Pure CSS plus `renderBreedPreview` in `sidepanel.ts`; a palette test in `pixel-icons.test.ts`. Blighted/Cleansed visuals (0057) follow.
+
+## ADR-0057 — Blighted and Cleansed creature visuals: marks, care pips and a tinted or glowing sprite
+
+**Status (2026-12-31, branch `feat/blight-art`):** done, tests; merged overnight under Mikey's "don't wait for my go-ahead" (shot in the PR).
+
+**Context.** ADR-0108's trait was one line of text on the creature card, and `homeCards` only showed the starter and recovering creatures, so a Blighted creature in care could be off the home screen altogether.
+
+**Decision.** Two procedural pixel marks in the creature palette (`BLIGHT_ICON` spore, `CLEANSED_ICON` sprig). The trait is a framed row with the mark, the same text, and for Blighted seven care pips (lit = days done). Blighted sprites take a purple tint with a slow stepped pulse (off under reduced motion) and a violet frame; Cleansed sprites get a soft green glow and a green frame. `homeCards` now keeps Blighted creatures after the recovering ones, still capped. Demo fixtures: the starter is Cleansed, the moth is Blighted.
+
+**Consequences.** `carePips` and icon tests in `pixel-icons.test.ts`, a `homeCards` test. Text and `data-blight-trait` are unchanged.
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
