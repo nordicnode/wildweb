@@ -12,6 +12,7 @@ A browser-extension MMO (Chrome, Edge, Firefox; MV3). Every website is a place i
 - Non-negotiables (see `docs/design/contributor-brief.md`): no perma-death (KO + recovery, creatures never deleted or stolen); server-authoritative; browsing processed on-device only (the current site's domain sent only on a player action, verified and keyed with a secret pepper by the Worker, never logged or stored; ADR-0043); no remote code; cosmetic-only monetisation; fixed permission list.
 
 ## Where things are
+- `docs/DEVELOPING.md`: workspaces, commands, local dev, packaging, env vars and secrets, loading the unpacked extension.
 - `docs/PLAN.md`: milestones. `docs/DECISIONS.md`: every ADR (0001 onward). `docs/DEPLOY.md`: free-tier deploy steps. `docs/TESTERS.md`, `docs/store/`: distribution. `docs/ART.md`: art pipeline.
 - `docs/design/`: the design docs behind the roadmap:
   - `depth-proposal.md`: whole web, co-op and Blight story, PvP and clan wars, world map.
