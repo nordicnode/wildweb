@@ -8,8 +8,9 @@
 //    node --import ../scripts/art/ts-hooks.mjs shots/capture.ts <out-dir> [views])
 //
 // Views: world, region, den (Hub map at the three zooms, den card opened in the
-// Den view), creatures (Hub Creatures tab with a seeded roster), intro (side-panel
-// first-run intro, one image per step), panel (side panel after the intro).
+// Den view), close (Close/Den view once per biome), creatures (Hub Creatures
+// tab with a seeded roster), intro (side-panel first-run intro, one image per
+// step), panel (side panel after the intro).
 // Everything is local: a demo den snapshot and fog are written to
 // chrome.storage.local, the one "visited" site is served by a route, and no
 // request reaches the network.
@@ -29,7 +30,16 @@ type MapApi = {
 };
 type ShotWindow = Window & { wildwebMap: MapApi };
 
-const ALL_VIEWS = ["world", "region", "den", "creatures", "intro", "panel"] as const;
+const ALL_VIEWS = ["world", "region", "den", "close", "creatures", "intro", "panel"] as const;
+// Close (Den-level) view centred on one spot per biome, no den card open.
+const CLOSE_SPOTS: Record<string, [number, number]> = {
+  swamp: [33, 31.4],
+  bazaar: [131, 43.4],
+  caverns: [209, 41.4],
+  reef: [49, 115.4],
+  jungle: [131, 115.4],
+  highlands: [213, 113.4],
+};
 type View = (typeof ALL_VIEWS)[number];
 
 const extensionPath = fileURLToPath(new URL("../dist", import.meta.url));
@@ -191,6 +201,18 @@ async function hubShots(want: View[]): Promise<void> {
     await page.screenshot({ path: file });
     console.log("wrote", file);
   }
+  if (want.includes("close")) {
+    for (const [biome, [x, y]] of Object.entries(CLOSE_SPOTS)) {
+      await page.evaluate(
+        ([x, y]) => (window as unknown as ShotWindow).wildwebMap.flyTo(x, y, 80),
+        [x, y] as const,
+      );
+      await settle();
+      const file = path.join(out, `hub-close-${biome}.png`);
+      await page.screenshot({ path: file });
+      console.log("wrote", file);
+    }
+  }
   if (want.includes("creatures")) {
     await page.click("[data-tab='creatures']");
     await page.waitForSelector("[data-roster] .roster-card");
@@ -232,7 +254,7 @@ async function panelShots(want: View[]): Promise<void> {
   await ctx.close();
 }
 
-if (views.some((v) => ["world", "region", "den", "creatures"].includes(v))) {
+if (views.some((v) => ["world", "region", "den", "close", "creatures"].includes(v))) {
   await hubShots(views);
 }
 if (views.includes("intro") || views.includes("panel")) {

@@ -195,7 +195,16 @@ Everything Mikey (the owner) has said about the art, as of **2026-12-30**. Image
 ## 12. In-flight at handoff (2026-12-30, evening PT)
 
 - **ADR-0048, creature variety within families** — merged to main as PR #45 (`6d29681`).
-- **ADR-0049, Close-view map art** — branch `feat/closeview-art` (may be an open WIP PR). Biome-specific lairs, trees, roads and props for the Close/Den view in the creature style, replacing the rejected blob trees, flat roads and clip-art logs.
+- **ADR-0049, Close-view map art** — **PR #46**, branch `feat/closeview-art`. Open, **has merge conflicts with main** (rebase needed; likely `docs/HANDOFF.md` / `docs/DECISIONS.md`), and **CI never ran** on it. Lead-dev review (2026-12-30): clearly better than before but **not merge-ready**:
+  - lairs overlap each other and trees: needs a per-den clearing and a minimum spacing between lairs;
+  - stumps and logs overlap each other;
+  - dirt patches are blotchy;
+  - the highlands floor is flat (no texture or relief);
+  - only the jungle landmark is redrawn (other five biomes still old);
+  - Close-view fog still uses the old art;
+  - the old Close-view code in `paint.ts` is now unused and should be removed.
+
+  **Next Hark agent:** rebase #46 on main, fix the overlaps and the list above, regenerate screenshots with `pnpm shots /tmp/close close` (one Close view per biome; `den` adds the jungle Close view with the den card open), check them at full size, get Mikey's explicit approval, then merge on green `ci` + `extension-e2e`. (The branch's own `.shoot-close.mjs` was never committed; `pnpm shots` replaces it.)
 - **ADR-0050, Titanborn redesign** — branch `fix/titanborn-look`. The current Titanborn variant's **gold-brick plating looks bad**, and **stray sparkle dots appear outside some sprites** (marks not attached to the body). Fix both; gate-check that every variant mark touches the creature.
 - **Numbering:** Hark graphics ADRs continue at **0051+** (up to 0099); the code agent uses 0100+.
 
