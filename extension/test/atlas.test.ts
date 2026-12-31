@@ -403,6 +403,19 @@ describe("Close view art (ADR-0049)", () => {
     }
   });
 
+  it("draws small props at a believable size next to the trees", () => {
+    const h = (b: (typeof WORLD_BIOMES)[number], k: FloraKind) =>
+      Math.max(...[0, 0.4, 0.8].map((r) => flora(b, k, r).h));
+    for (const b of WORLD_BIOMES) {
+      const tree = Math.min(...[0, 0.4, 0.8].map((r) => flora(b, "tree", r).h));
+      expect(h(b, "mushroom"), b).toBeLessThanOrEqual(tree * 0.4);
+      expect(h(b, "crystal"), b).toBeLessThanOrEqual(tree * 0.5);
+      expect(h(b, "rock"), b).toBeLessThanOrEqual(tree * 0.4);
+      expect(h(b, "bush"), b).toBeLessThanOrEqual(tree * 0.6);
+      expect(h(b, "reeds"), b).toBeLessThanOrEqual(tree * 0.6);
+    }
+  });
+
   it("closes every lair doorway with a door, not a black hole", () => {
     for (const biome of WORLD_BIOMES)
       for (let i = 0; i < 4; i++) {
