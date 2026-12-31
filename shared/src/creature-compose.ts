@@ -1915,11 +1915,16 @@ function ghostRim(codes: Int16Array): void {
   for (const i of rim) codes[i] = code(FX_CHANNEL, 4);
 }
 
-/** Head and tail slots drawn from a base other than the body's (ADR-0047). */
+/** Head and tail slots drawn from a base other than the body's, or moved by a shape gene (ADR-0047). */
 export function foreignSeamSlots(recipe: RenderRecipe): number[] {
   const body = recipe.layers.find((l) => l.slot === "body")?.base;
+  const shape = effectiveShape(recipe.morph);
   return recipe.layers
-    .filter((l) => (l.slot === "head" || l.slot === "tail") && l.base !== body)
+    .filter(
+      (l) =>
+        (l.slot === "head" && (l.base !== body || shape.neck !== 0)) ||
+        (l.slot === "tail" && (l.base !== body || shape.tail !== 0)),
+    )
     .map((l) => SLOT_INDEX[l.slot]);
 }
 

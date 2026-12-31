@@ -840,6 +840,9 @@ function addForeignParts(genome: CreatureGenome, rng: Rng, target: number, biome
     if (genome[slot] !== null && genome[slot] !== genome.body) continue;
     const options = slotOptions(genome, slot).filter((id) => id !== genome.body);
     if (options.length === 0) continue;
+    // A slot with one or two foreign options would make every creature of this
+    // body the same hybrid; some keep their own part instead (ADR-0047).
+    if (options.length <= 2 && rng.nextFloat() < 0.6 / options.length) continue;
     const local = options.filter((id) => getBase(id).biome === biome);
     genome[slot] = pick(rng, local.length > 0 && rng.nextFloat() < 0.5 ? local : options);
     repairGenome(genome);

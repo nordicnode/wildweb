@@ -247,9 +247,11 @@ export function creatureFaults(
     if (genome[slot] === null && slotRequired(genome.body, slot)) faults.push({ kind: "missing", slot });
   }
   // A foreign head or tail cut off from the body by a slit (ADR-0047).
+  const shape = effectiveShape(genomeMorph(genome));
   for (const slot of ["head", "tail"] as const) {
     const part = render.layout.parts.find((p) => p.slot === slot);
-    if (!bodyPart || !part || part.base === bodyPart.base) continue;
+    const moved = slot === "head" ? shape.neck !== 0 : shape.tail !== 0;
+    if (!bodyPart || !part || (part.base === bodyPart.base && !moved)) continue;
     if (seamRun(render, PART_SLOTS.indexOf(slot)) >= SEAM_MIN_ROWS) {
       faults.push({ kind: "seam", slot });
     }
@@ -337,8 +339,9 @@ export const SEAM_MIN_ROWS = 4;
 /**
  * The longest run of rows (scanning across) or columns (scanning down) in which
  * a fill pixel of `slot` and a body fill pixel face each other across a narrow
- * slit (2 to 4 non-fill pixels, at least one of them empty): the part's own
- * outline, a gap, then the body's outline, read as a dark bar down the joint.
+ * slit (2 to 4 non-fill pixels with at least one empty, or 3 to 4 outline
+ * pixels): the part's own outline, a gap or a sliver, then the body's outline,
+ * read as a dark bar down the joint or a shelf under a lifted head.
  */
 export function seamRun(render: CreatureRender, slot: number): number {
   const { codes, slots } = render;
@@ -362,7 +365,8 @@ export function seamRun(render: CreatureRender, slot: number): number {
           m++;
         }
         const gap = m - k - 1;
-        if (m >= 48 || gap < 2 || gap > 4 || !empty) continue;
+        // A slit with a gap in it, or a band of three or four outline pixels.
+        if (m >= 48 || gap < 2 || gap > 4 || (!empty && gap < 3)) continue;
         const t = slots[i + (m - k) * step] as number;
         if ((s === slot && t === body) || (s === body && t === slot)) hit = true;
       }
@@ -617,7 +621,15 @@ export function resolveGenome(input: CreatureGenome, atlas: RgbaImage): Resolved
     ...(input.carriers ? { carriers: [...input.carriers] } : {}),
   };
   repairs.push("founder parts");
-  return { genome: fallback, render: renderCreature(genomeToRecipe(fallback), atlas), repairs };
+  let render = renderCreature(genomeToRecipe(fallback), atlas);
+  // At the smallest sizes (Tiny at size 0) a founder's thinnest feet can scale
+  // away: draw it a size up until it stands (ADR-0047).
+  while (fallback.size < 3 && creatureFaults(fallback, render, atlas).length > 0) {
+    fallback.size = (fallback.size + 1) as CreatureGenome["size"];
+    repairs.push(`size -> ${fallback.size}`);
+    render = renderCreature(genomeToRecipe(fallback), atlas);
+  }
+  return { genome: fallback, render, repairs };
 }
 
 function structuredCloneGenome(g: CreatureGenome): CreatureGenome {
