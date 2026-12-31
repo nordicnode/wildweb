@@ -92,7 +92,7 @@ const ROOF: Record<BiomeId, RGB> = {
 export type Layer = "terrain" | "roads" | "territory" | "fog";
 
 /** Bump when the painters change so cached chunks are repainted. */
-export const PAINT_VERSION = 3;
+export const PAINT_VERSION = 4; // 4: den trails (ADR-0066)
 
 interface Frame {
   lod: Lod;

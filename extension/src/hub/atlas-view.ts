@@ -35,6 +35,7 @@ import { type FogCell, fogAlpha, type HeartMarker } from "../blight";
 import { FOG_CELL_TILES, type FogState, isRevealed } from "../fog";
 import { AtlasCache } from "./atlas/cache";
 import type { DenFoot } from "./atlas/close/ground";
+import { SPUR_REACH } from "./atlas/close/spurs";
 import { type DenPoint, influenceFrom, type MapDataSource } from "./atlas/datasource";
 import { type AtlasFeatures, FEATURES_VERSION, type Place, placeName } from "./atlas/features";
 import { type Box, type LabelKind, type LabelReq, placeGlyphs, placeLabels } from "./atlas/labels";
@@ -702,7 +703,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   /** The dens drawn as lairs whose clearing reaches Close chunk (cx, cy), in a stable order. */
   function closeDens(cx: number, cy: number): DenFoot[] {
     const t = CHUNK / ART_PX[2];
-    const m = 6; // a lair's clearing or footpath reaches at most about this far (tiles)
+    const m = SPUR_REACH; // a lair's footpath or trail reaches at most this far (tiles)
     const rect = { x0: cx * t - m, y0: cy * t - m, x1: (cx + 1) * t + m, y1: (cy + 1) * t + m };
     return denLayout(rect)
       .map((l) => ({

@@ -10,7 +10,7 @@ import { hex, PixBuf, type RGB } from "../pix";
 import type { Ramp } from "../style";
 import { sample } from "../terrain";
 import { riverField, roadField } from "./paths";
-import { lairSpurs, SPUR_HALF, type SpurDen } from "./spurs";
+import { isTrail, lairSpurs, SPUR_HALF, type SpurDen, TRAIL_HALF } from "./spurs";
 
 const R = (a: string, b: string, c: string, d: string): Ramp => [hex(a), hex(b), hex(c), hex(d)];
 
@@ -43,7 +43,18 @@ export function paintCloseRoads(
     x1: (cx + 1) * t,
     y1: (cy + 1) * t,
   });
-  const rf = roadField(features, A, ox - P, oy - P, W, W, spurs, SPUR_HALF);
+  const rf = roadField(
+    features,
+    A,
+    ox - P,
+    oy - P,
+    W,
+    W,
+    spurs.filter((s) => !isTrail(s)),
+    SPUR_HALF,
+    spurs.filter(isTrail),
+    TRAIL_HALF,
+  );
   let any = false;
   for (let i = 0; i < rf.d.length; i++)
     if (rf.d[i]! < 2) {
@@ -77,6 +88,16 @@ export function paintCloseRoads(
           const k = Math.floor(along) % 3;
           col = k === 0 ? PLANK[3] : inner > half * 0.5 && k === 1 ? PLANK[0] : PLANK[1];
         }
+        buf.set(x, y, col);
+        continue;
+      }
+      if (rf.track[i] === 2) {
+        // Den trail (ADR-0066): a light worn line, a soft mid-tone edge, no
+        // ruts, the odd darker scuff.
+        let col: RGB;
+        if (d >= 0.5) col = ramp[2];
+        else if (inner < 0.8) col = ramp[1];
+        else col = hash2(x >> 1, y >> 1, 5) < 0.1 ? ramp[1] : ramp[0];
         buf.set(x, y, col);
         continue;
       }
