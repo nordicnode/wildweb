@@ -38,6 +38,7 @@ import type { DenFoot } from "./atlas/close/ground";
 import { SPUR_REACH } from "./atlas/close/spurs";
 import { type DenPoint, influenceFrom, type MapDataSource } from "./atlas/datasource";
 import { type AtlasFeatures, FEATURES_VERSION, type Place, placeName } from "./atlas/features";
+import { KeyedPool } from "./atlas/keyed-pool";
 import { type Box, type LabelKind, type LabelReq, placeGlyphs, placeLabels } from "./atlas/labels";
 import { landmarkIcon } from "./atlas/lairs/icons";
 import { LAIR_KIT_VERSION, type LairTier, lairTierOf } from "./atlas/lairs/kit";
@@ -51,10 +52,12 @@ import {
   type Lod,
   type LodName,
   lodForZoom,
+  lodWithHysteresis,
   MAX_ZOOM,
   nextZoomStop,
-  snapZoom,
+  restZoom,
   type TileRect,
+  wheelFactor,
 } from "./atlas/lod";
 import { fogField, type Layer, PAINT_VERSION } from "./atlas/paint";
 import {
@@ -145,6 +148,14 @@ export interface AtlasView {
   stats(): Record<string, number>;
   /** Selectable markers on screen (for tests and screenshots). */
   markersOnScreen(): { id: string; x: number; y: number }[];
+  /** How one marker is drawn right now (playtest probe). */
+  markerInfo(id: string): {
+    alpha: number;
+    visible: boolean;
+    art: boolean;
+    mode: string;
+    fading: boolean;
+  } | null;
   destroy(): void;
 }
 
@@ -167,6 +178,8 @@ const CLOSE_DEN_LABELS = 8;
 /** Most chunk textures kept on the GPU before the least recently used go. */
 const CHUNK_CAP = 220;
 const FADE_MS = 220;
+/** Longest a level change waits for the new level's terrain before fading it in anyway. */
+const FADE_WAIT_MS = 600;
 const LAYERS: readonly Layer[] = ["terrain", "roads", "territory", "fog"];
 
 const BIOME_TITLE: Record<BiomeId, [string, string, number, number]> = {
@@ -477,6 +490,12 @@ interface Marker {
   cluster?: boolean;
   label?: { text: string; kind: LabelKind; sub?: string; prio: number };
   body?: { x0: number; y0: number; x1: number; y1: number };
+  /** Pool key: a marker with the same key is reused across rebuilds (same sprite, same texture). */
+  rk?: string;
+  /** Destroyed: late texture arrivals for it are dropped. */
+  dead?: boolean;
+  /** Created by a level change: fades in with the new level's terrain. */
+  fadeIn?: boolean;
 }
 
 export async function createAtlasView(options: AtlasOptions): Promise<AtlasView> {
@@ -535,9 +554,10 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   const heartG = new Graphics();
   worldC.addChild(skySprite, blightG, heartG);
   const markerC = new Container(); // screen space
+  const fadeMarkerC = new Container(); // the previous level's markers while it fades out
   const glyphC = new Container();
   const labelC = new Container();
-  app.stage.addChild(...lodRoot, worldC, markerC, glyphC, labelC);
+  app.stage.addChild(...lodRoot, worldC, fadeMarkerC, markerC, glyphC, labelC);
 
   // ---- state ----
   const view = (): Viewport => ({ width: app.screen.width, height: app.screen.height });
@@ -545,6 +565,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   let shownLod: Lod = lodForZoom(cam.scale);
   let fadeFrom: Lod | null = null;
   let fadeStart = 0;
+  let fadeAsked = 0;
   lodRoot[shownLod]!.visible = true;
   const layers: LayerToggles = {
     territory: true,
@@ -575,6 +596,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     frameMsMax: 0,
     frameMsTotal: 0,
     cacheHits: 0,
+    blankMarkerFrames: 0,
   };
 
   // ---- rendering on demand ----
@@ -591,13 +613,21 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     let again = false;
     if (anim?.(now)) again = true;
     else anim = null;
-    if (fadeFrom !== null) {
-      const t = Math.min(1, (now - fadeStart) / FADE_MS);
+    if (fadeFrom !== null && Number.isNaN(fadeStart)) {
+      // The fade waits (briefly) for the new level's terrain, so it fades in
+      // something rather than nothing; a slow device still gets it after FADE_WAIT_MS.
+      if (levelReady(shownLod) || performance.now() - fadeAsked >= FADE_WAIT_MS)
+        fadeStart = performance.now();
+    }
+    if (fadeFrom !== null && !Number.isNaN(fadeStart)) {
+      const t = Math.min(1, (performance.now() - fadeStart) / FADE_MS);
       lodRoot[shownLod]!.alpha = t;
-      if (t >= 1) {
+      // The old level stays underneath until the new one's terrain is painted,
+      // so a level change never shows bare background (ADR-0075).
+      if (t >= 1 && levelReady(shownLod)) {
         lodRoot[fadeFrom]!.visible = false;
         fadeFrom = null;
-      } else again = true;
+      } else if (t < 1) again = true;
     }
     layout();
     app.render();
@@ -607,6 +637,21 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     perf.frameMsMax = Math.max(perf.frameMsMax, ms);
     if (again) requestRender();
   }
+
+  /** Every terrain chunk the view needs at this level is painted. */
+  function levelReady(lod: Lod): boolean {
+    const prefix = `terrain:${lod}:`;
+    for (const key of needed)
+      if (
+        key.startsWith(prefix) &&
+        chunks.get(key)?.state !== "ready" &&
+        chunks.get(key)?.state !== "empty"
+      )
+        return false;
+    return true;
+  }
+  const fadeDone = (): boolean =>
+    !Number.isNaN(fadeStart) && performance.now() - fadeStart >= FADE_MS;
 
   // ---- camera ----
   function tileRect(margin = 0): TileRect {
@@ -618,12 +663,24 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
 
   function setCamera(next: Camera): void {
     cam = clampCamera(next, view(), WORLD);
-    const lod = lodForZoom(cam.scale);
-    if (lod !== shownLod) {
+    const lod = lodWithHysteresis(cam.scale, shownLod);
+    if (lod !== shownLod && lod === fadeFrom) {
+      // Straight back to the level still held underneath: show it as it is, no fade from nothing.
+      lodRoot[shownLod]!.visible = false;
+      shownLod = lod;
+      fadeFrom = null;
+      lodRoot[lod]!.alpha = 1;
+      host.dataset.mapDetail = LOD_NAMES[lod];
+      host.dataset.mapLod = String(lod);
+      options.onDetail?.(LOD_NAMES[lod]);
+    } else if (lod !== shownLod) {
       // Cross-fade: the new level fades in over the old one.
+      if (fadeFrom !== null) lodRoot[fadeFrom]!.visible = false;
       fadeFrom = shownLod;
       shownLod = lod;
-      fadeStart = performance.now();
+      fadeStart = Number.NaN;
+      fadeAsked = performance.now();
+      window.setTimeout(requestRender, FADE_WAIT_MS + 5);
       lodRoot[lod]!.visible = true;
       lodRoot[lod]!.alpha = 0;
       host.dataset.mapDetail = LOD_NAMES[lod];
@@ -635,13 +692,8 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     options.onCamera?.();
   }
 
-  function zoomAround(zoom: number, sx: number, sy: number): void {
-    const z = Math.max(Math.min(MAX_ZOOM, zoom), 0.0001);
-    const w = screenToWorld(cam, sx, sy);
-    setCamera({ scale: z, offsetX: sx - w.x * z, offsetY: sy - w.y * z });
-  }
-
   function animateTo(x: number, y: number, zoom: number, ms = 450): void {
+    wheel = null;
     const v = view();
     const from = { ...screenToWorld(cam, v.width / 2, v.height / 2), z: cam.scale };
     const start = performance.now();
@@ -657,25 +709,55 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     requestRender();
   }
 
+  // Wheel zoom: each event multiplies a goal zoom (clamped, so zooming out past
+  // the whole world does not bank up), and the camera eases toward it around
+  // the cursor. When the wheel goes quiet the goal may be nudged onto whole art
+  // pixels, but only forward (restZoom): a single notch stays where it landed.
+  let wheel: {
+    goal: number;
+    start: number;
+    wx: number;
+    wy: number;
+    sx: number;
+    sy: number;
+    ended: boolean;
+  } | null = null;
   let settleTimer = 0;
-  function settleSoon(sx: number, sy: number): void {
+  function armWheel(): void {
+    let last = performance.now();
+    anim = (now) => {
+      const g = wheel;
+      if (!g) return false;
+      const dt = Math.max(1, now - last);
+      last = now;
+      const k = reducedMotion ? 1 : 1 - Math.exp(-dt / 55);
+      const lz = Math.log(cam.scale);
+      const lg = Math.log(g.goal);
+      const done = Math.abs(lg - lz) < 0.002;
+      const z = done ? g.goal : Math.exp(lz + (lg - lz) * k);
+      setCamera({ scale: z, offsetX: g.sx - g.wx * z, offsetY: g.sy - g.wy * z });
+      if (done && g.ended) wheel = null;
+      return !done;
+    };
+    requestRender();
+  }
+  function wheelZoom(factor: number, sx: number, sy: number): void {
+    const min = fitCamera(view(), WORLD).scale;
+    const w = screenToWorld(cam, sx, sy);
+    const going = wheel && !wheel.ended ? wheel : null;
+    const base = going ? going.goal : cam.scale;
+    const goal = Math.max(min, Math.min(MAX_ZOOM, base * factor));
+    wheel = { goal, start: going?.start ?? cam.scale, wx: w.x, wy: w.y, sx, sy, ended: false };
+    armWheel();
     window.clearTimeout(settleTimer);
     settleTimer = window.setTimeout(() => {
-      const min = fitCamera(view(), WORLD).scale;
-      const snapped = snapZoom(cam.scale, min);
-      if (Math.abs(snapped - cam.scale) > 0.01) {
-        const w = screenToWorld(cam, sx, sy);
-        const start = performance.now();
-        const z0 = cam.scale;
-        anim = (now) => {
-          const t = Math.min(1, (now - start) / 140);
-          const z = z0 + (snapped - z0) * t;
-          setCamera({ scale: z, offsetX: sx - w.x * z, offsetY: sy - w.y * z });
-          return t < 1;
-        };
-        requestRender();
-      }
-    }, 160);
+      const g = wheel;
+      if (!g || g.ended) return;
+      const lod = lodWithHysteresis(g.goal, shownLod);
+      g.goal = restZoom(g.goal, g.start, lod, fitCamera(view(), WORLD).scale);
+      g.ended = true;
+      armWheel();
+    }, 180);
   }
 
   // ---- chunks ----
@@ -809,6 +891,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         for (const c of inner) for (const layer of group) order.push([lod, c, layer]);
       for (const c of outer) for (const layer of LAYERS) order.push([lod, c, layer]);
     }
+    const holding = fadeFrom !== null && fadeDone();
     for (const [lod, { cx, cy }, layer] of order) {
       if (!layerOn(layer, lod)) continue;
       // Close terrain clears the ground under the den lairs drawn on it, so its
@@ -816,8 +899,10 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       const dens =
         (layer === "terrain" || layer === "roads") && lod === 2 ? closeDens(cx, cy) : undefined;
       const key = chunkKey(layer, lod, cx, cy) + (dens?.length ? `:d${densSig(dens)}` : "");
-      next.add(key);
       let e = chunks.get(key);
+      // The level held underneath a finished fade keeps what it has painted and paints nothing new.
+      if (holding && lod !== shownLod && (!e || e.state === "loading")) continue;
+      next.add(key);
       const ver = versionOf(layer);
       if (!e) {
         e = {
@@ -907,12 +992,19 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         reportPending();
         requestRender();
       })
-      .catch(() => {
-        chunks.delete(e.key);
+      .catch((err: unknown) => {
+        // A failed paint used to leave a hole with nothing pending (blank map
+        // chunks, fog missing at the edges); retry it a few times (ADR-0075).
+        if (chunks.get(e.key) === e) chunks.delete(e.key);
+        const n = (chunkFails.get(e.key) ?? 0) + 1;
+        chunkFails.set(e.key, n);
+        console.warn(`atlas chunk ${e.key} failed (${n})`, err);
         reportPending();
+        if (n <= 3) scheduleChunks();
       });
   }
 
+  const chunkFails = new Map<string, number>();
   function evict(): void {
     if (chunks.size <= CHUNK_CAP) return;
     const old = [...chunks.values()]
@@ -961,6 +1053,10 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
 
   // ---- markers ----
   const lairTextures = new Map<string, Promise<{ tex: Texture; r: ImageResult } | null>>();
+  /** Lair textures already painted, so a marker made again gets its art in the same frame. */
+  const lairReady = new Map<string, { tex: Texture; r: ImageResult }>();
+  const lairId = (key: string, tier: LairTier, tribe: TribeId | null, landmark: boolean) =>
+    `${landmark ? "L" : "D"}:${key}:${tier}:${tribe ?? "-"}`;
   function lairTexture(
     key: string,
     biome: BiomeId,
@@ -968,16 +1064,24 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     tribe: TribeId | null,
     landmark: boolean,
   ): Promise<{ tex: Texture; r: ImageResult } | null> {
-    const id = `${landmark ? "L" : "D"}:${key}:${tier}:${tribe ?? "-"}`;
+    const id = lairId(key, tier, tribe, landmark);
     let p = lairTextures.get(id);
     if (!p) {
       p = pool
         .lair(key, biome, tier, tribe, landmark, () => true)
         .then((r) => {
           const tex = r ? resultTexture(r) : null;
-          return tex && r ? { tex, r } : null;
+          const out = tex && r ? { tex, r } : null;
+          if (out && lairTextures.has(id)) lairReady.set(id, out);
+          return out;
         });
-      if (lairTextures.size > 600) lairTextures.clear();
+      if (lairTextures.size > 600) {
+        // Forget the oldest few, never the whole set (that made every lair repaint at once).
+        for (const old of [...lairTextures.keys()].slice(0, 100)) {
+          lairTextures.delete(old);
+          lairReady.delete(old);
+        }
+      }
       lairTextures.set(id, p);
     }
     return p;
@@ -1012,18 +1116,65 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     return key;
   }
 
-  let markerGen = 0;
+  /** The previous level's markers, fading out with its terrain (destroyed when the fade ends). */
+  let fadingMarkers: Marker[] = [];
+  let markerLod: Lod | null = null;
+  const markerStats = { rebuilds: 0, reused: 0, created: 0 };
+  const markerPool = new KeyedPool<Marker>();
+  /** Marker keys that have been drawn with art (bounded; for the blink counter). */
+  const hadArt = new Set<string>();
+  /** Wild creature textures by species, so a creature walking back into view is drawn at once. */
+  const creatureTex = new Map<string, Texture>();
+  function dropMarker(m: Marker): void {
+    m.dead = true;
+    m.sprite.destroy();
+  }
+  /** Gives an "art" marker its lair texture: at once when painted already, else when it arrives. */
+  function applyLair(
+    m: Marker,
+    key: string,
+    biome: BiomeId,
+    tier: LairTier,
+    tribe: TribeId | null,
+    landmark: boolean,
+  ): void {
+    const set = (t: { tex: Texture; r: ImageResult }) => {
+      m.sprite.texture = t.tex;
+      m.mode = "art";
+      m.anchorX = t.r.anchorX ?? 0;
+      m.anchorY = t.r.anchorY ?? 0;
+      if (t.r.body) m.body = t.r.body;
+    };
+    const ready = lairReady.get(lairId(key, tier, tribe, landmark));
+    if (ready) {
+      set(ready);
+      return;
+    }
+    void lairTexture(key, biome, tier, tribe, landmark).then((t) => {
+      if (!t || m.dead) return;
+      set(t);
+      requestRender();
+    });
+  }
+
   function rebuildMarkers(): void {
     const lod = shownLod;
     const rect = tileRect(lod === 2 ? 4 : 16);
     const key = `${lod}:${source?.version ?? 0}:${here?.key ?? ""}:${Math.floor(rect.x0 / 8)}:${Math.floor(rect.y0 / 8)}:${Math.floor(rect.x1 / 8)}:${Math.floor(rect.y1 / 8)}`;
     if (key === markerKey) return;
     markerKey = key;
-    const gen = ++markerGen;
-    for (const m of markers) m.sprite.destroy();
+    // Markers are pooled by key (ADR-0075): a lair or landmark that stays in
+    // view keeps its sprite and texture, so a rebuild never blanks it for a
+    // frame while its art is fetched again (the zoom flicker Mikey saw).
+    const levelChanged = markerLod !== null && markerLod !== lod;
+    markerLod = lod;
+    markerPool.begin(markers.map((m) => [m.rk ?? m.id, m] as const));
     markers = [];
     markerC.removeChildren();
-    const add = (m: Marker): void => {
+    const take = (rk: string): Marker | undefined => markerPool.take(rk);
+    const add = (m: Marker, rk?: string): void => {
+      if (rk) m.rk = rk;
+      if (levelChanged && m.id !== "here") m.fadeIn = true;
       markers.push(m);
       markerC.addChild(m.sprite);
     };
@@ -1045,41 +1196,50 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         landmark: l,
         weight: 1,
       };
+      const rk = `lm:${l.domain}|${lod}|${tribe ?? "-"}`;
+      const kept = take(rk);
+      if (kept) {
+        kept.select = select;
+        add(kept, rk);
+        continue;
+      }
       if (lod < 2) {
         const t = landmarkIconTex(l.biome, tribe, lod === 0 ? 0 : 1);
-        add({
-          id: `lm:${l.domain}`,
-          sprite: new Sprite(t.tex),
-          wx: x,
-          wy: y,
-          anchorX: t.ax,
-          anchorY: t.ay,
-          mode: "fixed",
-          select,
-          label: { text: l.name, kind: "city", ...(lod === 1 ? { sub: l.domain } : {}), prio: 80 },
-        });
+        add(
+          {
+            id: `lm:${l.domain}`,
+            sprite: new Sprite(t.tex),
+            wx: x,
+            wy: y,
+            anchorX: t.ax,
+            anchorY: t.ay,
+            mode: "fixed",
+            select,
+            label: {
+              text: l.name,
+              kind: "city",
+              ...(lod === 1 ? { sub: l.domain } : {}),
+              prio: 80,
+            },
+          },
+          rk,
+        );
       } else {
-        const sprite = new Sprite();
+        // Until its grand lair is painted, the keep shows its Region icon, never nothing.
+        const icon = landmarkIconTex(l.biome, tribe, 1);
         const m: Marker = {
           id: `lm:${l.domain}`,
-          sprite,
+          sprite: new Sprite(icon.tex),
           wx: x,
           wy: y,
-          anchorX: 0,
-          anchorY: 0,
-          mode: "art",
+          anchorX: icon.ax,
+          anchorY: icon.ay,
+          mode: "fixed",
           select,
           label: { text: l.name, kind: "city", sub: l.domain, prio: 120 },
         };
-        add(m);
-        void lairTexture(l.domain, l.biome, 2, tribe, true).then((t) => {
-          if (!t || gen !== markerGen) return;
-          sprite.texture = t.tex;
-          m.anchorX = t.r.anchorX ?? 0;
-          m.anchorY = t.r.anchorY ?? 0;
-          if (t.r.body) m.body = t.r.body;
-          requestRender();
-        });
+        applyLair(m, l.domain, l.biome, 2, tribe, true);
+        add(m, rk);
       }
     }
     if (source && lod === 1) {
@@ -1089,21 +1249,29 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         let best = 0;
         for (let t = 1; t < 3; t++) if (cell.counts[t]! > cell.counts[best]!) best = t;
         const tribe = (["mossborn", "emberclaw", "tidewalkers"] as const)[best]!;
-        const dot = clusterDot(tribe);
-        add({
-          id: `cell:${cell.col}:${cell.row}`,
-          sprite: new Sprite(dot),
-          wx: cell.x,
-          wy: cell.y,
-          anchorX: 3,
-          anchorY: 9,
-          mode: "fixed",
-          select: null,
-          cluster: true,
-          ...(cell.total >= 4
-            ? { label: { text: String(cell.total), kind: "count" as const, prio: 30 } }
-            : {}),
-        });
+        const rk = `cell:${cell.col}:${cell.row}|${tribe}|${cell.total}`;
+        const kept = take(rk);
+        if (kept) {
+          add(kept, rk);
+          continue;
+        }
+        add(
+          {
+            id: `cell:${cell.col}:${cell.row}`,
+            sprite: new Sprite(clusterDot(tribe)),
+            wx: cell.x,
+            wy: cell.y,
+            anchorX: 3,
+            anchorY: 9,
+            mode: "fixed",
+            select: null,
+            cluster: true,
+            ...(cell.total >= 4
+              ? { label: { text: String(cell.total), kind: "count" as const, prio: 30 } }
+              : {}),
+          },
+          rk,
+        );
       }
     }
     if (lod === 2) {
@@ -1119,30 +1287,40 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         if (head) {
           const f = LAIR_FOOT[head.tier];
           const A = ART_PX[2];
-          add({
-            id: `pl:${pl.id}`,
-            sprite: new Sprite(Texture.EMPTY),
-            wx: head.x,
-            wy: head.y,
-            anchorX: 0,
-            anchorY: 0,
-            mode: "art",
-            select: { kind: "hamlet", place: pl, x: head.x, y: head.y },
-            label: { text: pl.name, kind: "village", prio: 55 + pl.rank * 5 },
-            body: {
-              x0: Math.round(-f.hw * A * 0.8),
-              y0: Math.round(-f.up * A * 0.6),
-              x1: Math.round(f.hw * A * 0.8),
-              y1: 6,
+          const rk = `pl:${pl.id}`;
+          add(
+            take(rk) ?? {
+              id: `pl:${pl.id}`,
+              sprite: new Sprite(Texture.EMPTY),
+              wx: head.x,
+              wy: head.y,
+              anchorX: 0,
+              anchorY: 0,
+              mode: "art",
+              select: { kind: "hamlet", place: pl, x: head.x, y: head.y },
+              label: { text: pl.name, kind: "village", prio: 55 + pl.rank * 5 },
+              body: {
+                x0: Math.round(-f.hw * A * 0.8),
+                y0: Math.round(-f.up * A * 0.6),
+                x1: Math.round(f.hw * A * 0.8),
+                y1: 6,
+              },
             },
-          });
+            rk,
+          );
         }
         const wl = wildlifeAt(pl, features);
         if (wl) {
-          const s = new Sprite();
+          const rk = `wl:${pl.id}`;
+          const kept = take(rk);
+          if (kept) {
+            add(kept, rk);
+            continue;
+          }
+          const sp = new Sprite();
           const m: Marker = {
             id: `wl:${pl.id}`,
-            sprite: s,
+            sprite: sp,
             wx: wl.x,
             wy: wl.y,
             anchorX: 24,
@@ -1153,21 +1331,34 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
             artScale: 0.5,
             select: null,
           };
-          if (wl.flip) s.scale.x = -1;
-          add(m);
-          void imageTexture(options.art(`art/creatures/${wl.species}.png`)).then((t) => {
-            if (gen !== markerGen) return;
-            s.texture = t;
-            requestRender();
-          });
+          if (wl.flip) sp.scale.x = -1;
+          add(m, rk);
+          const ready = creatureTex.get(wl.species);
+          if (ready) sp.texture = ready;
+          else
+            void imageTexture(options.art(`art/creatures/${wl.species}.png`)).then((t) => {
+              creatureTex.set(wl.species, t);
+              if (m.dead) return;
+              sp.texture = t;
+              requestRender();
+            });
         }
       }
       if (source) {
         // Individual dens, spaced so lairs never overlap; crowded ones fold into a badge.
         const placed: { m: Marker; extra: number }[] = [];
         for (const l of denLayout(rect)) {
-          const m = denMarker({ ...l.d, x: l.x, y: l.y }, gen);
-          add(m);
+          const d = { ...l.d, x: l.x, y: l.y };
+          const rk = `den:${d.key}|${lairTierOf(d)}|${d.tribe ?? "-"}`;
+          const kept = take(rk);
+          const m = kept ?? denMarker(d);
+          if (kept) {
+            kept.wx = d.x;
+            kept.wy = d.y;
+            const name = denName(d.key, d.biome, d.landmark);
+            kept.label = { text: name, kind: "den", prio: 50 + d.weight * 5 };
+          }
+          add(m, rk);
           placed.push({ m, extra: l.extra });
         }
         for (const p of placed)
@@ -1182,20 +1373,39 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       }
     }
     if (here) {
-      const s = new Sprite(pinTex);
-      add({
-        id: "here",
-        sprite: s,
-        wx: here.x,
-        wy: here.y,
-        anchorX: 7,
-        anchorY: 19,
-        mode: "fixed",
-        select: { kind: "here", key: here.key, biome: here.biome, x: here.x, y: here.y },
-        label: { text: "You are here", kind: "pin", prio: 200 },
-      });
+      const rk = `here:${here.key}`;
+      add(
+        take(rk) ?? {
+          id: "here",
+          sprite: new Sprite(pinTex),
+          wx: here.x,
+          wy: here.y,
+          anchorX: 7,
+          anchorY: 19,
+          mode: "fixed",
+          select: { kind: "here", key: here.key, biome: here.biome, x: here.x, y: here.y },
+          label: { text: "You are here", kind: "pin", prio: 200 },
+        },
+        rk,
+      );
+    }
+    // What left the view: on a level change it fades out with the old level's
+    // terrain (one cross-fade, never both levels at full strength); otherwise it goes.
+    for (const m of fadingMarkers) dropMarker(m);
+    fadingMarkers = [];
+    fadeMarkerC.removeChildren();
+    const reused = markerPool.reused;
+    for (const m of markerPool.leftovers()) {
+      if (levelChanged && fadeFrom !== null && m.id !== "here") {
+        fadingMarkers.push(m);
+        fadeMarkerC.addChild(m.sprite);
+      } else dropMarker(m);
     }
     host.dataset.markers = String(markers.length);
+    host.dataset.markersReused = String(reused);
+    markerStats.rebuilds++;
+    markerStats.reused += reused;
+    markerStats.created += markers.length - reused;
   }
 
   const dotTex = new Map<TribeId, Texture>();
@@ -1225,7 +1435,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     return t;
   }
 
-  function denMarker(d: DenPoint, gen: number): Marker {
+  function denMarker(d: DenPoint): Marker {
     const sprite = new Sprite();
     const name = denName(d.key, d.biome, d.landmark);
     const m: Marker = {
@@ -1249,14 +1459,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       },
       label: { text: name, kind: "den", prio: 50 + d.weight * 5 },
     };
-    void lairTexture(d.key, d.biome, lairTierOf(d), d.tribe, false).then((t) => {
-      if (!t || gen !== markerGen) return;
-      sprite.texture = t.tex;
-      m.anchorX = t.r.anchorX ?? 0;
-      m.anchorY = t.r.anchorY ?? 0;
-      if (t.r.body) m.body = t.r.body;
-      requestRender();
-    });
+    applyLair(m, d.key, d.biome, lairTierOf(d), d.tribe, false);
     return m;
   }
 
@@ -1304,7 +1507,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     rebuildMarkers();
     const v = view();
     const reqs: LabelReq[] = [];
-    for (const m of markers) {
+    const place = (m: Marker): { x: number; y: number; s: number } => {
       const p = screenOf(m.wx, m.wy);
       const s = markerScale(m);
       m.sprite.scale.set(m.sprite.scale.x < 0 ? -s : s, s);
@@ -1315,6 +1518,30 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       );
       if (m.sprite.scale.x < 0) m.sprite.position.x = Math.round(p.x + m.anchorX * s);
       m.sprite.visible = p.x > -400 && p.y > -400 && p.x < v.width + 400 && p.y < v.height + 400;
+      return { ...p, s };
+    };
+    // One cross-fade per level change: the old level's markers fade out as the
+    // new level's fade in, in step with the terrain (lodRoot alpha).
+    let blankNow = 0;
+    const fadeT = fadeFrom !== null ? lodRoot[shownLod]!.alpha : 1;
+    if (fadeFrom === null && fadingMarkers.length) {
+      for (const m of fadingMarkers) dropMarker(m);
+      fadingMarkers = [];
+      fadeMarkerC.removeChildren();
+    }
+    for (const m of fadingMarkers) place(m);
+    fadeMarkerC.alpha = 1 - fadeT;
+    for (const m of markers) {
+      const { x: px, y: py, s } = place(m);
+      const p = { x: px, y: py };
+      m.sprite.alpha = m.fadeIn && fadeFrom !== null ? fadeT : 1;
+      // A lair, keep or creature that was drawn and is now on screen with no art
+      // is a blink (playtest gate, ADR-0075); first-time pop-in is not.
+      if (m.sprite.visible && !m.id.startsWith("pl:")) {
+        const rk = m.rk ?? m.id;
+        if (m.sprite.texture !== Texture.EMPTY) hadArt.add(rk);
+        else if (hadArt.has(rk)) blankNow++;
+      }
       if (m.label && m.sprite.visible) {
         const iconW =
           m.mode === "fixed"
@@ -1363,6 +1590,8 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
           });
       }
     }
+    if (blankNow > 0) perf.blankMarkerFrames++;
+    if (hadArt.size > 4000) hadArt.clear();
     if (lod === 0) {
       for (const b of WORLD_BIOMES) {
         const [title, sub, x, y] = BIOME_TITLE[b];
@@ -1566,6 +1795,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       // Synthetic or already-released pointers cannot be captured; dragging still works.
     }
     anim = null;
+    wheel = null;
   });
   canvas.addEventListener("pointermove", (e) => {
     const p = local(e);
@@ -1600,9 +1830,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     (e) => {
       e.preventDefault();
       const p = local(e);
-      anim = null;
-      zoomAround(cam.scale * Math.exp(-e.deltaY * 0.0015), p.x, p.y);
-      settleSoon(p.x, p.y);
+      wheelZoom(wheelFactor(e.deltaY, e.deltaMode), p.x, p.y);
     },
     { passive: false },
   );
@@ -1791,6 +2019,21 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         neededMissing: [...needed].filter((k) => !chunks.has(k)).length,
         needed: needed.size,
         queue: pool.queued(),
+        blankMarkerFrames: perf.blankMarkerFrames,
+        markerRebuilds: markerStats.rebuilds,
+        markersReused: markerStats.reused,
+        markersCreated: markerStats.created,
+      };
+    },
+    markerInfo(id) {
+      const m = markers.find((k) => k.id === id) ?? fadingMarkers.find((k) => k.id === id);
+      if (!m) return null;
+      return {
+        alpha: m.sprite.alpha * (fadingMarkers.includes(m) ? fadeMarkerC.alpha : 1),
+        visible: m.sprite.visible,
+        art: m.sprite.texture !== Texture.EMPTY,
+        mode: m.mode,
+        fading: fadingMarkers.includes(m),
       };
     },
     markersOnScreen() {

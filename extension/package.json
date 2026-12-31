@@ -11,7 +11,8 @@
     "e2e": "playwright test",
     "build:firefox": "WILDWEB_BROWSER=firefox vite build",
     "lint:firefox": "pnpm run build:firefox && web-ext lint --source-dir dist-firefox --no-config-discovery",
-    "shots": "vite build && node --import ../scripts/art/ts-hooks.mjs shots/capture.ts"
+    "shots": "vite build && node --import ../scripts/art/ts-hooks.mjs shots/capture.ts",
+    "playtest": "node --import ../scripts/art/ts-hooks.mjs playtest/run.ts"
   },
   "dependencies": {
     "@wildweb/shared": "workspace:*",

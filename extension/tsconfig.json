@@ -11,6 +11,7 @@
     "test",
     "e2e",
     "shots",
+    "playtest",
     "vite.config.ts",
     "vitest.config.ts",
     "playwright.config.ts",
