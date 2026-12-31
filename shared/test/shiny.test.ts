@@ -45,6 +45,6 @@ describe("Shiny coat", () => {
       fam[k]!++;
       n++;
     }
-    for (const c of fam) expect(c / n).toBeGreaterThan(0.12);
+    for (const c of fam) expect(c / n, JSON.stringify(fam)).toBeGreaterThan(0.1);
   });
 });

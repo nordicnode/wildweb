@@ -158,3 +158,4 @@ Append-only. One entry per session or PR: date and time (PT), branch/PR, what ch
 - 2026-12-31 10:05 PT (Hark, lead): feat/shiny-pop (ADR-0060): Shiny coats turn 70° with a chroma floor; test shared/test/shiny.test.ts.
 - 2026-12-31 10:20 PT (Hark, lead): feat/shiny-pop v2 after review: safe coat turns (no muddy/washed/Frost-like), lightness band, marking chroma cap, glints kept; test over 1000 creatures.
 - 2026-12-31 10:00 PT (Hark, lead): feat/shiny-pop v3: target hues round the wheel from a per-creature seed, chroma floor 0.11, grey coats tinted outright, hue-spread test.
+- 2026-12-31 10:12 PT (Hark, lead): feat/shiny-pop v4: no brown/dark landings, Shiny after other tints, soft halo (drawShinyHalo).

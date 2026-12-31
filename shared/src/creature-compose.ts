@@ -263,15 +263,16 @@ export function liftedOutline(primary: Ramp): Rgb {
 }
 
 /**
- * Coat hues a Shiny may land on, round the whole wheel (ADR-0060): red, orange,
- * green, teal, blue, indigo, purple, pink. Each creature starts at its own
+ * Coat hues a Shiny may land on, round the whole wheel (ADR-0060): coral,
+ * jade, teal, blue, indigo, violet, magenta, crimson. No orange or olive: those
+ * land on ordinary animal browns. Each creature starts at its own
  * place in the list, so Shinies spread evenly instead of drifting one way.
  */
-export const SHINY_COAT_HUES = [20, 45, 145, 175, 235, 270, 305, 340] as const;
+export const SHINY_COAT_HUES = [25, 150, 180, 230, 265, 300, 335, 0] as const;
 /** Least mid-ramp OKLCH chroma of a Shiny's coat: below it reads dusty (ADR-0060). */
-export const SHINY_MIN_CHROMA = 0.11;
+export const SHINY_MIN_CHROMA = 0.14;
 /** Mid-ramp lightness band of a Shiny's coat: never muddy, never washed (ADR-0060). */
-export const SHINY_COAT_L = [0.48, 0.66] as const;
+export const SHINY_COAT_L = [0.55, 0.7] as const;
 /** Most mid-ramp chroma of a Shiny's markings, so spots never shout over the coat. */
 export const SHINY_MARK_MAX_CHROMA = 0.11;
 
@@ -279,7 +280,7 @@ export const SHINY_MARK_MAX_CHROMA = 0.11;
 export function shinyCoatFault(
   mid: Rgb,
   plainMid: Rgb,
-): "muddy" | "washed" | "frost" | "dusty" | "same" | null {
+): "muddy" | "natural" | "dark" | "washed" | "frost" | "dusty" | "same" | null {
   const c = rgbToOklch(mid);
   const p = rgbToOklch(plainMid);
   const lab = (o: { l: number; c: number; h: number }) => [
@@ -291,10 +292,17 @@ export function shinyCoatFault(
   const [l2, a2, b2] = lab(p) as [number, number, number];
   // Olive and khaki: yellow-greens and dull oranges read sickly on a coat.
   if (c.h >= 70 && c.h <= 125 && c.l < 0.72) return "muddy";
+  // Tans and browns read as an ordinary animal, not a rare one.
+  if (c.h >= 35 && c.h < 70 && c.c < 0.18) return "natural";
+  // Dark coats sink into the dark panels.
+  if (c.l < 0.5) return "dark";
   if (c.l > 0.72 || (c.l > 0.64 && c.c < 0.07)) return "washed";
   // Frost and Spectral live in pale cyan to lavender.
   if (c.h >= 185 && c.h <= 300 && c.l > 0.6) return "frost";
-  if (c.c < SHINY_MIN_CHROMA - 0.015) return "dusty";
+  // Teal and blue cannot reach the floor at this lightness in sRGB: they get
+  // what the gamut allows (about 0.1), which still reads clean.
+  const floor = c.h >= 160 && c.h <= 245 ? 0.09 : SHINY_MIN_CHROMA;
+  if (c.c < floor - 0.015) return "dusty";
   // OKLab distance: hue alone means nothing on a grey coat.
   if (Math.hypot(l1 - l2, a1 - a2, b1 - b2) < 0.08) return "same";
   return null;
@@ -325,9 +333,9 @@ function maxChroma(ramp: Ramp, c: number): Ramp {
  */
 export function shinyCoat(coat: Ramp, start: number): Ramp {
   const plain = rgbToOklch(coat[4] as Rgb);
-  const grey = plain.c < 0.04;
+  const grey = plain.c < 0.05;
   const n = SHINY_COAT_HUES.length;
-  const cost = { washed: 1, dusty: 1, same: 2, frost: 3, muddy: 3 } as const;
+  const cost = { washed: 1, dusty: 1, dark: 2, natural: 2, same: 2, frost: 3, muddy: 3 } as const;
   let best: Ramp | null = null;
   let bestCost = 9;
   for (let k = 0; k < n; k++) {
@@ -338,7 +346,7 @@ export function shinyCoat(coat: Ramp, start: number): Ramp {
       ? tintRamp(coat, { h: hue, c: SHINY_MIN_CHROMA, l: 0, mix: 1 })
       : shiftRamp(coat, hue - plain.h);
     const band: readonly [number, number] =
-      hue >= 185 && hue <= 300 ? [SHINY_COAT_L[0], 0.58] : SHINY_COAT_L;
+      hue >= 160 && hue <= 300 ? [SHINY_COAT_L[0], 0.58] : SHINY_COAT_L;
     const ramp = clampRampL(minChroma(scaleChroma(base, 1.1), SHINY_MIN_CHROMA), band);
     const fault = shinyCoatFault(ramp[4] as Rgb, coat[4] as Rgb);
     if (!fault) return ramp;
@@ -367,17 +375,6 @@ export function genomePalette(genome: CreatureGenome): CreaturePalette {
     Ramp,
   ];
   const looks = genomeLooks(genome);
-  if (genome.shiny) {
-    // Proper alternate colouring: markings and accent swing round the wheel too.
-    // The coat turns too (ADR-0060): with only the markings moving, a creature
-    // that is mostly coat looked nearly plain. The turn avoids muddy, washed and
-    // Frost-like coats; the markings are capped so spots never shout.
-    ramps = [
-      shinyCoat(ramps[0], shinySeed(genome)),
-      maxChroma(scaleChroma(shiftRamp(ramps[1], 150), 1.2), SHINY_MARK_MAX_CHROMA),
-      maxChroma(scaleChroma(shiftRamp(ramps[2], 120), 1.25), 0.16),
-    ];
-  }
   let fxHex = "#f4fbff";
   for (const look of looks) {
     if (look.fx) fxHex = look.fx;
@@ -390,6 +387,19 @@ export function genomePalette(genome: CreatureGenome): CreaturePalette {
       ];
     }
     if (look.eyes === "red") ramps = [ramps[0], ramps[1], RED_EYES];
+  }
+  if (genome.shiny) {
+    // After any other colour variant, so a Shiny Albino or Frost still reads
+    // Shiny (their overlays stay). Markings and accent swing round the wheel and
+    // the coat lands on a safe hue of its own (ADR-0060); spots are capped so
+    // they never shout over the coat.
+    ramps = [
+      shinyCoat(ramps[0], shinySeed(genome)),
+      maxChroma(scaleChroma(shiftRamp(ramps[1], 150), 1.2), SHINY_MARK_MAX_CHROMA),
+      looks.some((l) => l.eyes === "red")
+        ? ramps[2]
+        : maxChroma(scaleChroma(shiftRamp(ramps[2], 120), 1.25), 0.16),
+    ];
   }
   const fx = glowRamp(fxHex);
   const aura = looks.some((l) => l.overlay === "aura");
@@ -2769,9 +2779,9 @@ export function renderCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
     pixels[i * 4 + 2] = rgb[2];
     pixels[i * 4 + 3] = alphaAt(c, y);
   }
-  const frame = recipe.looks.some((l) => l.overlay === "sparkle-frame")
-    ? drawSparkleFrame(pixels, outCodes)
-    : 0;
+  const shiny = recipe.looks.some((l) => l.overlay === "sparkle-frame");
+  if (shiny) drawShinyHalo(pixels, outCodes);
+  const frame = shiny ? drawSparkleFrame(pixels, outCodes) : 0;
   const puddle =
     bodyBase !== undefined && getBase(bodyBase).type === "aquatic"
       ? drawPuddle(pixels, outCodes, ghost ? 0.6 : 1)
@@ -2852,6 +2862,51 @@ function drawPuddle(pixels: Uint8ClampedArray, codes: Int16Array, alphaK: number
  * so none is ever detached from it (the old corner frame floated in empty
  * space). Drawn into the pixels only; codes and the silhouette are unchanged.
  */
+/** Warm pale glow of a Shiny's halo, and its opacity (ADR-0060). */
+export const SHINY_HALO: readonly [number, number, number, number] = [255, 250, 228, 96];
+
+/**
+ * A Shiny's halo (ADR-0060): a soft one-pixel glow on the empty pixels that
+ * touch the creature's outline, above the ground row, so a Shiny stands out at
+ * a glance even in a grid and never sinks into a dark panel. Pixels only;
+ * codes and the silhouette are unchanged.
+ */
+function drawShinyHalo(pixels: Uint8ClampedArray, codes: Int16Array): void {
+  const [r, g, b, a] = SHINY_HALO;
+  const solid = (x: number, y: number) =>
+    x >= 0 && y >= 0 && x < OUT && y < OUT && codes[y * OUT + x] !== EMPTY;
+  const halo: number[] = [];
+  for (let y = 0; y < GROUND_ROW; y++) {
+    for (let x = 0; x < OUT; x++) {
+      if (solid(x, y)) continue;
+      if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1)) {
+        halo.push(y * OUT + x);
+      }
+    }
+  }
+  for (const i of halo) {
+    if ((pixels[i * 4 + 3] as number) !== 0) continue;
+    pixels.set([r, g, b, a], i * 4);
+  }
+  // A fainter second ring softens the edge into a glow.
+  const ring = new Set(halo);
+  for (const i of halo) {
+    const x = i % OUT;
+    const y = Math.floor(i / OUT);
+    for (const [nx, ny] of [
+      [x - 1, y],
+      [x + 1, y],
+      [x, y - 1],
+      [x, y + 1],
+    ] as const) {
+      if (nx < 0 || ny < 0 || nx >= OUT || ny >= GROUND_ROW) continue;
+      const j = ny * OUT + nx;
+      if (ring.has(j) || solid(nx, ny) || (pixels[j * 4 + 3] as number) !== 0) continue;
+      pixels.set([r, g, b, Math.round(a * 0.3)], j * 4);
+    }
+  }
+}
+
 function drawSparkleFrame(pixels: Uint8ClampedArray, codes: Int16Array): number {
   let x0 = OUT;
   let x1 = -1;

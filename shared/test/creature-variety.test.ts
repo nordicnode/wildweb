@@ -22,6 +22,7 @@ import {
   randomGenome,
   renderCreature,
   resolveGenome,
+  SHINY_HALO,
   spikeTip,
   spriteHash,
   validateGenome,
@@ -245,7 +246,12 @@ describe("Titanborn gold and shiny glints (ADR-0050)", () => {
       glints += r.frame;
       for (let i = 0; i < 48 * 48; i++) {
         if ((r.pixels[i * 4 + 3] as number) === 0) continue;
-        expect(r.codes[i] as number, `shiny ${n} pixel ${i}`).toBeGreaterThanOrEqual(0);
+        if ((r.codes[i] as number) >= 0) continue;
+        // Off the creature only the soft halo (ADR-0060), never a glint.
+        expect([...r.pixels.slice(i * 4, i * 4 + 3)], `shiny ${n} pixel ${i}`).toEqual([
+          ...SHINY_HALO.slice(0, 3),
+        ]);
+        expect(r.pixels[i * 4 + 3] as number).toBeLessThanOrEqual(SHINY_HALO[3]);
       }
     }
     expect(glints).toBeGreaterThan(200);
