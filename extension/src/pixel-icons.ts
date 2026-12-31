@@ -8,6 +8,8 @@ export interface PixelIcon {
   height: number;
   /** One string per row; "." is transparent, other characters index PALETTE. */
   rows: string[];
+  /** Colours that replace the shared palette's, by character (ADR-0055 eggs). */
+  palette?: Record<string, string>;
 }
 
 const PALETTE: Record<string, string> = {
@@ -20,6 +22,11 @@ const PALETTE: Record<string, string> = {
   p: "#f08fa8", // pearl blush
   g: "#7fcf6a", // check green
   s: "#7fd3e6", // sparkle
+  f: "#d9c9a4", // egg mid shade
+  h: "#a8956c", // egg deep shade
+  m: "#c9a46a", // egg spot
+  n: "#e0bf86", // egg small spot
+  y: "#ffe27a", // hatch glow
 };
 
 /** The Shells currency: a scallop shell with a ridged fan and a bright rim. */
@@ -58,13 +65,57 @@ export const TICK_ICON: PixelIcon = {
   ],
 };
 
+/** An egg: speckled shell, outlined and shaded like the creature sprites. */
+export const EGG_ICON: PixelIcon = {
+  width: 12,
+  height: 14,
+  rows: [
+    "....kkkk....",
+    "..kkwwaakk..",
+    ".kwwaaaaaak.",
+    ".kwaamaaaak.",
+    "kwaammaaaafk",
+    "kwaaaaaanaak",
+    "kaaaaaaaaafk",
+    "kaaannaaaafk",
+    "kaaannaamafk",
+    "kafaaaaammfk",
+    ".kffaaaaffk.",
+    ".kfffffffhk.",
+    "..kkhhhhkk..",
+    "....kkkk....",
+  ],
+};
+
+/** The same egg, cracked open with the light inside showing (ready to hatch). */
+export const EGG_CRACKED_ICON: PixelIcon = {
+  width: 12,
+  height: 14,
+  rows: [
+    "....kkkk....",
+    "..kkwwaakk..",
+    ".kwwaaakaak.",
+    ".kwaamkyaak.",
+    "kwaammkkyafk",
+    "kwaaaaakkyak",
+    "kaaaakkkyafk",
+    "kaaannkyaafk",
+    "kaaakkyamafk",
+    "kafaakyaamfk",
+    ".kffaaaaffk.",
+    ".kfffffffhk.",
+    "..kkhhhhkk..",
+    "....kkkk....",
+  ],
+};
+
 export function paintIcon(icon: PixelIcon, canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   for (let y = 0; y < icon.height; y++) {
     const row = icon.rows[y] ?? "";
     for (let x = 0; x < icon.width; x++) {
-      const colour = PALETTE[row[x] ?? "."];
+      const colour = icon.palette?.[row[x] ?? "."] ?? PALETTE[row[x] ?? "."];
       if (colour) {
         ctx.fillStyle = colour;
         ctx.fillRect(x, y, 1, 1);

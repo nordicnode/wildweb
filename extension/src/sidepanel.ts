@@ -57,7 +57,7 @@ import {
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "./creature-art";
 import { badgeFor, loadDenSnapshot } from "./dens";
-import { eggRows } from "./eggs";
+import { eggPalette, eggRows } from "./eggs";
 import {
   type AttemptOutcome,
   applyCatchToDex,
@@ -99,7 +99,14 @@ import {
   settlingText,
   WHILE_THEY_REST,
 } from "./panel-state";
-import { barSegments, iconCanvas, SHELL_ICON, TICK_ICON } from "./pixel-icons";
+import {
+  barSegments,
+  EGG_CRACKED_ICON,
+  EGG_ICON,
+  iconCanvas,
+  SHELL_ICON,
+  TICK_ICON,
+} from "./pixel-icons";
 import { type QuestRow, questClaimNotice, questSectionModel } from "./quests";
 import { writeRoster } from "./roster";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
@@ -469,6 +476,9 @@ function hatchStarter(): void {
     state.nudge = null;
   });
 }
+
+/** How long the shake plays before the hatch request goes out. */
+const HATCH_ANIMATION_MS = 650;
 
 function hatchEgg(eggId: string): void {
   void withBusy(async () => {
@@ -1341,7 +1351,7 @@ function renderQuests(): HTMLElement | null {
   return card;
 }
 
-/** Unhatched eggs as plain text with a Hatch button once ready (ADR-0102). */
+/** Unhatched eggs as pixel-egg tiles with a Hatch button once ready (ADR-0102, ADR-0055). */
 function renderEggs(): HTMLElement | null {
   const eggs = state.me?.eggs ?? [];
   if (eggs.length === 0) {
@@ -1349,15 +1359,29 @@ function renderEggs(): HTMLElement | null {
   }
   const card = el("div", { className: "site-card", data: { eggs: "" } });
   card.append(el("h2", { text: "Eggs" }));
-  const list = el("ul", { className: "rest-list", data: { eggList: "" } });
+  const list = el("ul", { className: "rest-list egg-list", data: { eggList: "" } });
   for (const row of eggRows(eggs, Date.now())) {
-    const item = el("li", { data: { egg: row.id } });
-    item.append(el("p", { text: row.text, data: { eggText: "" } }));
+    const item = el("li", {
+      className: `egg-tile${row.canHatch ? " is-ready" : ""}`,
+      data: { egg: row.id },
+    });
+    const icon = row.canHatch ? EGG_CRACKED_ICON : EGG_ICON;
+    const art = iconCanvas(
+      { ...icon, palette: eggPalette(row.speciesId, row.bred) },
+      3,
+      row.canHatch ? "egg-ready" : "egg",
+    );
+    const body = el("div", { className: "egg-body" });
+    body.append(el("p", { text: row.text, data: { eggText: "" } }));
     if (row.canHatch) {
-      item.append(
-        actionButton("Hatch", { action: "hatch-egg", eggId: row.id }, () => hatchEgg(row.id)),
+      body.append(
+        actionButton("Hatch", { action: "hatch-egg", eggId: row.id }, () => {
+          item.classList.add("is-hatching");
+          window.setTimeout(() => hatchEgg(row.id), HATCH_ANIMATION_MS);
+        }),
       );
     }
+    item.append(art, body);
     list.append(item);
   }
   card.append(list);
