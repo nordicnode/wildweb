@@ -156,8 +156,13 @@ describe("Supabase repository", () => {
           energy: 10,
           energy_updated_at: "2027-01-01T00:00:00.000Z",
         };
-      } else if (String(url).endsWith("/rpc/den_snapshot")) {
-        payload = [{ domain: "youtube.com", owner_tribe: "mossborn", tier: 2 }];
+      } else if (String(url).endsWith("/rpc/den_snapshot_capped")) {
+        payload = {
+          total: 1,
+          limit: 1000,
+          capped: false,
+          dens: [{ domain: "youtube.com", owner_tribe: "mossborn", tier: 2 }],
+        };
       } else if (String(url).endsWith("/rpc/decay_dens")) {
         payload = { expired_guards: 1, dens_updated: 3, dens_cleared: 1, dens_pruned: 2 };
       }
@@ -205,9 +210,12 @@ describe("Supabase repository", () => {
     });
     expect(guarded.outcome).toBe("guarded");
 
-    expect(await repo.listDenSnapshot(now)).toEqual([
-      { domain: "youtube.com", ownerTribe: "mossborn", tier: 2 },
-    ]);
+    expect(await repo.listDenSnapshot(now)).toEqual({
+      dens: [{ domain: "youtube.com", ownerTribe: "mossborn", tier: 2 }],
+      total: 1,
+      limit: 1000,
+      capped: false,
+    });
     expect(await repo.decayDens(now)).toEqual({
       expiredGuards: 1,
       densUpdated: 3,
@@ -217,7 +225,7 @@ describe("Supabase repository", () => {
     expect(requests.map((r) => r.url.split("/rpc/")[1])).toEqual([
       "scout_den",
       "guard_den",
-      "den_snapshot",
+      "den_snapshot_capped",
       "decay_dens",
     ]);
     expect(requests[0]?.body).toMatchObject({ p_egg_species_id: "canopy-howler", p_cost: 1 });

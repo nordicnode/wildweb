@@ -63,6 +63,9 @@ export type DenTier = 0 | 1 | 2 | 3;
  */
 export const DEN_TIER_THRESHOLDS = [4, 9, 15] as const;
 
+/** Explicit cap for GET /dens/snapshot (ADR-0121): top dens by strength, never silent. */
+export const DEN_SNAPSHOT_LIMIT = 1000;
+
 export function denTierAt(strength: number): DenTier {
   if (!Number.isFinite(strength) || strength < DEN_TIER_THRESHOLDS[0]) {
     return 0;
