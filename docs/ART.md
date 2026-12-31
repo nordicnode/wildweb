@@ -132,6 +132,17 @@ node scripts/art/world-icons.ts
 `WEATHER_ICONS` from `shared/`, so a weather in `data/world.json` naming a new icon fails
 the schema test until the icon is drawn. They are shown at 2× (32 px) beside text.
 
+## Battle status icons (ADR-0065)
+
+The 21 battle status icons are 16 × 16 like the type icons and are **drawn in code** at
+runtime by `extension/src/status-icons.ts` (four-tone ramps, auto top-left light, shared
+`#1a1626` outline). `STATUS_ICONS` is keyed by `STATUS_IDS` from `shared/`; draw one with
+`iconCanvas` from `extension/src/pixel-icons.ts`. Preview every icon at 1x and 4x with:
+
+```sh
+node --import ./scripts/art/ts-hooks.mjs scripts/art/preview-status-icons.ts out.png
+```
+
 ## Procedural creatures (ADR-0033)
 
 Beyond the hand-made founders, creatures can carry a **genome** that is drawn by
