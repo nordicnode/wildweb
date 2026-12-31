@@ -9,7 +9,7 @@ A browser-extension MMO (Chrome, Edge, Firefox; MV3). Every website is a place i
 - **Make the best game possible.** Design, balance and merge calls are delegated to the developer; use good judgment.
 - **Ask Mikey first** before spending money, adding paid services, or submitting to any store.
 - **$0 budget until March 2027**, and real people must be able to play before then. Target about 100 players first; free tiers only (Cloudflare Workers free, Supabase free; no per-action KV writes).
-- Non-negotiables (see `docs/design/contributor-brief.md`): no perma-death (KO + recovery, creatures never deleted or stolen); server-authoritative; browsing processed on-device only (curated domains or peppered hashes sent only on a player action); no remote code; cosmetic-only monetisation; fixed permission list.
+- Non-negotiables (see `docs/design/contributor-brief.md`): no perma-death (KO + recovery, creatures never deleted or stolen); server-authoritative; browsing processed on-device only (the current site's domain sent only on a player action, verified and keyed with a secret pepper by the Worker, never logged or stored; ADR-0043); no remote code; cosmetic-only monetisation; fixed permission list.
 
 ## Where things are
 - `docs/PLAN.md`: milestones. `docs/DECISIONS.md`: every ADR (0001 onward). `docs/DEPLOY.md`: free-tier deploy steps. `docs/TESTERS.md`, `docs/store/`: distribution. `docs/ART.md`: art pipeline.
@@ -21,9 +21,9 @@ A browser-extension MMO (Chrome, Edge, Firefox; MV3). Every website is a place i
   - `contributor-brief.md`: how parallel contributors work (own clone, one PR each, ADR per PR, all checks green, coordinator merges).
 
 ## Status (2026-12-30)
-Merged to main: sign-in, tribes, starter hatch; on-device site classifier and tab badge; dens on any site (hashed keys); scout/guard; pixel-art set; Hub page with PixiJS world map and fog of war; wild encounters, catching and dex; challenge battles with KO and den flips; rate limiting in Postgres; release kit (packaging for Edge, Chrome testers, Firefox); Firefox support; World Pulse, biome clock and weather (ADR-0034, migration 0009); procedural creatures from 50 bases (ADR-0033); D1 types (ADR-0035); alpha polish (ADR-0036, migration 0010); the Blight, Hearts and Cleanse (L3, ADR-0037, migration 0011); live genomes and the RNG seed mixer (ADR-0038, migration 0012); creature parts fix, quality gate and 20 variants (ADR-0039); D2 creature stats (ADR-0040, migration 0014).
+Merged to main: sign-in, tribes, starter hatch; on-device site classifier and tab badge; dens on any site (hashed keys); scout/guard; pixel-art set; Hub page with PixiJS world map and fog of war; wild encounters, catching and dex; challenge battles with KO and den flips; rate limiting in Postgres; release kit (packaging for Edge, Chrome testers, Firefox); Firefox support; World Pulse, biome clock and weather (ADR-0034, migration 0009); procedural creatures from 50 bases (ADR-0033); D1 types (ADR-0035); alpha polish (ADR-0036, migration 0010); the Blight, Hearts and Cleanse (L3, ADR-0037, migration 0011); live genomes and the RNG seed mixer (ADR-0038, migration 0012); creature parts fix, quality gate and 20 variants (ADR-0039); D2 creature stats (ADR-0040, migration 0014); verified wild dens, secret pepper, real-visit rule and soft daily cap (ADR-0043, migration 0016).
 
-Numbering: check `docs/DECISIONS.md` and `supabase/migrations/` before taking a number. The next free ADR is 0043 (0041 is taken by `wip/l4-quests`, 0042 is creature polish) and the next free migration 0016 (0015 is taken by `wip/l4-quests`; 0013 is reserved and unused, renumber freely).
+Numbering: check `docs/DECISIONS.md` and `supabase/migrations/` before taking a number. The next free ADR is 0044 (0041 is taken by `wip/l4-quests`, 0042 is creature polish, 0043 is verified wild dens) and the next free migration 0017 (0015 is taken by `wip/l4-quests`, 0016 by verified wild dens; 0013 is reserved and unused, renumber freely).
 
 ## Handoff snapshot (2026-12-30 evening PST)
 Merged to main since the last snapshot:
@@ -49,7 +49,7 @@ How work was run: a coordinator dispatched parallel specialists, each with its o
    Client-side only, $0 budget. Make a mockup and get Mikey's sign-off before building.
 3. **Art-direction pass:** bring the side panel to the Hub's dark pixel theme; hide the dev env-var note for the alpha; exploration label as "% of the map", smaller reveals, and landmark discovery.
 4. Finish and merge `wip/l4-quests` (Living world L4, ADR-0041, migration 0015).
-5. Deploy the closed alpha per `docs/DEPLOY.md` (Mikey creates the free Supabase, Cloudflare and Edge/AMO accounts; never submit to a store without asking him).
+5. Deploy the closed alpha per `docs/DEPLOY.md` (Mikey creates the free Supabase, Cloudflare and Edge/AMO accounts; never submit to a store without asking him). Set the Worker secret `WILDS_SECRET_PEPPER` (ADR-0043) or deep-wilds actions answer 503.
 6. Living world L5 (and L3 follow-ups in ADR-0037), creature depth D3-D11, then titans T1-T5 and clans (M5).
 7. Not yet verified in a real Firefox; run the Firefox smoke test in DEPLOY.md.
 

@@ -16,7 +16,7 @@ docs/PLAN.md, docs/DECISIONS.md (ADRs 0001-0024), README, and the code near your
 ## Non-negotiables
 1. No perma-death: KO + 8h recovery; creatures never killed, deleted or stolen.
 2. Server-authoritative: clients send intents only; validate and rate-limit every action.
-3. Privacy: tab URLs are classified on-device only (shared/src/classify.ts). Only curated domain names or peppered hashes of long-tail domains go to the server, and only on a player action. No history, no page content, no content scripts, no host permissions, incognito excluded. Permissions are fixed: activeTab, tabs, identity, storage, sidePanel, alarms, notifications.
+3. Privacy: tab URLs are classified on-device only (shared/src/classify.ts); plain browsing never leaves the device. Only on a player action may the client send the current site's registrable domain; the Worker may verify it (syntax, shared classifier, DNS-over-HTTPS) and turn it into a den key with the secret pepper, but must never log, store, echo or persist the domain, and nothing stored may identify where a player has been (ADR-0043). No history, no page content, no content scripts, no host permissions, incognito excluded. Permissions are fixed: activeTab, tabs, identity, storage, sidePanel, alarms, notifications.
 4. No remote code: everything bundled (MV3).
 5. Cosmetic-only monetisation.
 6. $0 budget until March 2027: Cloudflare Workers free (100k req/day; KV only 1,000 writes/day, so no per-action KV writes), Supabase free (500 MB). Target ~100 players, headroom for thousands.

@@ -43,6 +43,7 @@ Order matters in one place: **apply the database migrations (step 1) before depl
 | **EDGE_ID** | Partner Center, step 8 | Worker `EXTENSION_ORIGIN`, Supabase redirect URLs |
 | **FIREFOX_ID** = `wildweb@nordicnode` (fixed in `extension/build/firefox-manifest.ts`) and **FIREFOX_REDIRECT_HOST** = `73441118ccf85890cd13400f9d9d8e1fc715c8b3.extensions.allizom.org` | the repo (printed again by `pnpm package:extension`) | Worker `FIREFOX_EXTENSION_ID`, Supabase redirect URLs |
 | **GAME_SEED** | a random string you generate, step 6 | Worker secret `GAME_SEED` |
+| **WILDS_SECRET_PEPPER** | a random string you generate (at least 32 characters), step 6 | Worker secret `WILDS_SECRET_PEPPER` only. **Never** in `.env.production` or the extension |
 
 Two env files, two different jobs:
 
@@ -163,6 +164,8 @@ https://<ref>.supabase.co/auth/v1/callback
    node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
    ```
 
+   Run the same command once more for **WILDS_SECRET_PEPPER** (a second, different value). It keys every deep-wilds den (ADR-0043): keep it secret, and do not change it once players have dens, because a new pepper re-keys (empties) every wild den.
+
 2. ⌨️ Set the Worker secrets. Each command asks you to paste the value (it is not echoed and never stored in the repo):
 
    ```bash
@@ -172,6 +175,7 @@ https://<ref>.supabase.co/auth/v1/callback
    pnpm exec wrangler secret put TURNSTILE_SECRET_KEY
    pnpm exec wrangler secret put TURNSTILE_SITE_KEY
    pnpm exec wrangler secret put GAME_SEED
+   pnpm exec wrangler secret put WILDS_SECRET_PEPPER         # second random value from step 6.1 (ADR-0043)
    pnpm exec wrangler secret put EXTENSION_ORIGIN            # chrome-extension://<CHROME_ID>  (Edge added in step 8)
    pnpm exec wrangler secret put FIREFOX_EXTENSION_ID        # wildweb@nordicnode
    # only if jwks.json showed "keys":[] in step 1.5:
@@ -192,6 +196,7 @@ https://<ref>.supabase.co/auth/v1/callback
    | `EXTENSION_ORIGIN` | yes | Comma-separated extension origins allowed by CORS and as Turnstile redirect targets. Unset means the side panel is refused |
    | `FIREFOX_EXTENSION_ID` | for Firefox players | Firefox add-on id(s), comma-separated (`wildweb@nordicnode`). Lets Firefox's per-install `moz-extension://` origins through CORS and allows the Turnstile redirect to `https://<sha1 of the id>.extensions.allizom.org/`. Unset means Firefox is refused (ADR-0032) |
    | `GAME_SEED` | yes for real players | Seed for starter hatch rolls; without it a public dev seed is used |
+   | `WILDS_SECRET_PEPPER` | yes for deep-wilds play | At least 32 characters. HMAC key for wild den keys (ADR-0043). Without it every action on a long-tail site answers `503 wilds_unavailable` (curated sites still work). Changing it re-keys every wild den |
    | `SUPABASE_JWT_SECRET` | only for legacy-secret projects | Verifies tokens with the shared secret instead of the public keys |
 
    `EXTENSION_ORIGIN` is set as a secret here only to keep `server/wrangler.toml` free of per-deployment values. It is not sensitive. Do not also add it under `[vars]` in `wrangler.toml`, or wrangler reports a clash.

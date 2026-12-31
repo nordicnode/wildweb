@@ -3,6 +3,7 @@
 Static game data bundled with the extension.
 
 - `domains.json` — top ~1,000 domains mapped to one of 6 biomes (M2)
+- `public-suffix.json` — compact ICANN section of the Public Suffix List (MPL-2.0) for registrable domains on the device and in the Worker; rebuilt by `scripts/build-public-suffix.ts` (ADR-0043)
 - `world.json` — living-world tuning (ADR-0034): phase names and effects, each biome's weather table (three common weathers by weight plus a rare signature weather with its own chance), spawn multipliers and documented battle hooks
 - `species.json` — the 6 v0.1 species, one native per biome (M1-2)
 - `types.json` — the 12 creature types (two per biome), Plain and Blight, the even effectiveness chart, colours and signature statuses; validated by `shared/src/type-chart.ts` (ADR-0035)
