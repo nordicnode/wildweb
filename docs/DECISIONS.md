@@ -58,6 +58,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0060 — Shiny turns the coat too: a safe, rare-looking hue spread round the wheel, applied after other colour variants, with a soft halo and glints
 - ADR-0061 — Quality gate catches floating hips and box heads: foreign legs whose bare hip bar hangs in the air, and foreign heads cut square
 - ADR-0062 — Gilded facets on the finished sprite: one-pixel gold lattice at a fixed 6 px pitch, brighter gold tint, so Gilded reads cleanly at every size
+- ADR-0063 — Pebble Golem gets a face: a heavy lit brow over its eye and a jaw line with a lit chin, so it reads as a creature rather than a rock pile
 - ADR-0100 — Daily and weekly quests (L4): server-trusted quest counters, Shells, streaks, XP through grantXp, site-less quest eggs (migration 0017)
 - ADR-0101 — Quests in the extension: text-only daily/weekly quest card with Claim and Reroll in the side panel, pure view helpers and error copy
 - ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card (migration 0018)
@@ -1018,6 +1019,16 @@ The usual repair applies (shape first, then the part swapped for a nearer one). 
 **Decision.** `gildedFacets` draws the lattice on the finished 48 px sprite (like Moonspots): one-pixel diagonal lines every `GILDED_PITCH` = 6 px, crossings brightest, the facet just below each crossing in shadow, one pixel clear of the outline, on body, tail and wings only (the face stays clean). The tint is stronger and lighter (hue 88°, chroma 0.12, lightness +0.18, mix 0.75) so the coat itself reads gold.
 
 **Consequences.** Gilded looks the same at every size. `shared/test/gilded.test.ts` checks that no two bright facet pixels sit side by side on 40 creatures at all four sizes.
+
+## ADR-0063 — Pebble Golem gets a face
+
+**Status (2026-12-31, merged under Mikey's standing merge permission of 10:45).**
+
+**Context.** The outside review relayed by Mikey (2026-12-31) said the boulder family reads as rock piles. The Pebble Golem's head was one more boulder with a glowing eye, the same grey as every stone below it.
+
+**Decision.** The base sprite `scripts/art/creature-bases/pebble-golem.png` gets a heavy brow over the eye (darkest shade, lit stone above it) and a jaw: a dark mouth line under the eye with a lit chin. Only colours already in the sprite are used, so the slicer keeps its palette split; the parts atlas and `data/creature-parts.json` are rebuilt with `scripts/art/build-creature-parts.ts`. Body, arms and legs are unchanged (the legs already stand apart).
+
+**Consequences.** Every Pebble Golem, and any creature wearing its head, shows a brow and a mouth. Lighter or recoloured heads were tried first and rejected: they flipped the slicer's primary and secondary ramps for the whole base.
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
