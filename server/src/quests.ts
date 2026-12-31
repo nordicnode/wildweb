@@ -1,0 +1,480 @@
+import {
+  BIOMES,
+  type CreatureSpeciesId,
+  DAY_MS,
+  dailyResetAt,
+  ENERGY,
+  generateQuests,
+  type ProgressUpdate,
+  QUEST,
+  type Quest,
+  type QuestCounters,
+  type QuestEvent,
+  type QuestPeriod,
+  type QuestStreak,
+  questDay,
+  questProgress,
+  questTags,
+  questWeek,
+  streakView,
+  WORLD_BIOMES,
+  type WorldPulse,
+  weeklyResetAt,
+  weekStartDay,
+} from "@wildweb/shared";
+import type { Context, Hono, MiddlewareHandler } from "hono";
+import type { AppEnv } from "./app";
+import { errorResponse } from "./errors";
+import { grantXpSafely } from "./progress";
+import type { GameRepository } from "./repository";
+import type { PulseSource } from "./world";
+
+// Daily and weekly quests on the Worker (living world L4, ADR-0100).
+//
+// Nothing about a quest is stored: GET /quests regenerates the player's sets
+// with the shared generator from the current pulse's day seed (and the week
+// seed Postgres recorded) and reads progress from counters only the server
+// writes. Trust model: every quest is server-trusted. The Worker adds counter
+// tags after an action the database already accepted (`noteQuest`, below), and
+// Postgres derives dex, challenge and guard-hold readings from its own tables.
+// A claim is checked against those counters; a client cannot raise them. There
+// are no browsing quests: the device never uploads what the player visited.
+// Every grant is idempotent per (player, period, slot) in Postgres; XP goes to
+// the player's partner through grantXp (best effort, never undoes a claim).
+
+export interface QuestClaimRecord {
+  periodKind: QuestPeriod;
+  period: number;
+  slot: number;
+  templateId: string;
+  reward: { shells: number; energy: number; xp: number; eggSpecies: string | null };
+  claimedAt: string;
+}
+
+export interface QuestStateRecord {
+  weekSeed: string | null;
+  shells: number;
+  rerollSlot: number | null;
+  dayCounters: Record<string, number>;
+  weekCounters: Record<string, number>;
+  claims: QuestClaimRecord[];
+  streak: QuestStreak | null;
+}
+
+export interface QuestStateInput {
+  userId: string;
+  day: number;
+  week: number;
+  weekStartDay: number;
+  /** Recorded as the week seed when the week has none yet (the current pulse day seed). */
+  weekSeed: string;
+  now: number;
+}
+
+export interface ClaimQuestInput {
+  userId: string;
+  periodKind: QuestPeriod;
+  period: number;
+  slot: number;
+  templateId: string;
+  shells: number;
+  energy: number;
+  xp: number;
+  eggSpecies: CreatureSpeciesId | null;
+  day: number;
+  now: number;
+  bonusShells: number;
+  bonusEggSpecies: CreatureSpeciesId | null;
+}
+
+export type ClaimQuestResult =
+  | {
+      outcome: "claimed" | "already_claimed";
+      reward: { shells: number; energy: number; xp: number; eggSpecies: string | null };
+      bonus: { days: number; shells: number; eggSpecies: string | null } | null;
+      shells: number;
+      energy: number;
+      energyUpdatedAt: string;
+      streak: QuestStreak | null;
+    }
+  | { outcome: "profile_missing" | "invalid" };
+
+export type RerollQuestResult = "rerolled" | "already_rerolled" | "claimed" | "profile_missing";
+
+export interface QuestRepository {
+  /** +1 on each tag for the player's UTC day (quest_note, migration 0017). */
+  noteQuestActivity(
+    userId: string,
+    day: number,
+    tags: readonly string[],
+    now: number,
+  ): Promise<void>;
+  /** Null when the player has no profile. */
+  questState(input: QuestStateInput): Promise<QuestStateRecord | null>;
+  rerollQuest(userId: string, day: number, slot: number, now: number): Promise<RerollQuestResult>;
+  claimQuest(input: ClaimQuestInput): Promise<ClaimQuestResult>;
+}
+
+/**
+ * Records a verified action's quest tags. Best effort: the action already
+ * happened, so a failure here is logged and never fails the request.
+ */
+export async function noteQuest(
+  repository: Pick<QuestRepository, "noteQuestActivity">,
+  userId: string,
+  nowMs: number,
+  event: QuestEvent,
+): Promise<void> {
+  const tags = questTags(event);
+  if (tags.length === 0) {
+    return;
+  }
+  try {
+    await repository.noteQuestActivity(userId, questDay(nowMs), tags, nowMs);
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        level: "error",
+        event: "quest_note_failed",
+        name: error instanceof Error ? error.name : "UnknownError",
+      }),
+    );
+  }
+}
+
+export interface QuestRouteContext {
+  requireAuth: MiddlewareHandler<AppEnv>;
+  enforceRateLimit: MiddlewareHandler<AppEnv>;
+  resolveRepository: (env: AppEnv["Bindings"]) => GameRepository | null;
+  pulses: PulseSource;
+  now: () => number;
+}
+
+export interface QuestView extends Quest {
+  /** Server-verified progress toward the goal. */
+  progress: number;
+  complete: boolean;
+  claimed: boolean;
+}
+
+/** The streak bonus egg: a native of a biome chosen by the day (everyone's varies daily). */
+export function streakBonusEgg(day: number): CreatureSpeciesId {
+  const n = WORLD_BIOMES.length;
+  const biome = WORLD_BIOMES[((day % n) + n) % n] ?? "swamp";
+  return BIOMES[biome].nativeSpecies as CreatureSpeciesId;
+}
+
+interface Periods {
+  day: number;
+  week: number;
+  weekStart: number;
+  daySeed: string;
+}
+
+function periodsFor(pulse: WorldPulse | null, nowMs: number): Periods | null {
+  const day = questDay(nowMs);
+  if (!pulse || pulse.state.day.index !== day) {
+    return null;
+  }
+  const week = questWeek(day);
+  return { day, week, weekStart: weekStartDay(week), daySeed: pulse.state.day.seed };
+}
+
+function buildSets(
+  userId: string,
+  periods: Periods,
+  state: QuestStateRecord,
+): { daily: Quest[]; weekly: Quest[] } {
+  const daily = generateQuests({
+    period: "daily",
+    seed: periods.daySeed,
+    playerId: userId,
+    periodIndex: periods.day,
+    rerolledSlot: state.rerollSlot,
+  });
+  const weekly = generateQuests({
+    period: "weekly",
+    seed: state.weekSeed ?? periods.daySeed,
+    playerId: userId,
+    periodIndex: periods.week,
+  });
+  return { daily, weekly };
+}
+
+function claimFor(
+  state: QuestStateRecord,
+  quest: Pick<Quest, "period" | "periodIndex" | "slot">,
+): QuestClaimRecord | undefined {
+  return state.claims.find(
+    (c) => c.periodKind === quest.period && c.period === quest.periodIndex && c.slot === quest.slot,
+  );
+}
+
+function viewOf(quest: Quest, counters: QuestCounters, state: QuestStateRecord): QuestView {
+  const claimed = claimFor(state, quest) !== undefined;
+  const progress = questProgress(quest, counters);
+  return { ...quest, progress, complete: progress >= quest.goal, claimed };
+}
+
+async function readBody(c: Context<AppEnv>): Promise<Record<string, unknown> | null> {
+  try {
+    const body = await c.req.json();
+    return typeof body === "object" && body !== null && !Array.isArray(body)
+      ? (body as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function isSlot(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) < 3;
+}
+
+function logAwardFailure(): void {
+  console.error(JSON.stringify({ level: "error", event: "award_progress_failed" }));
+}
+
+/**
+ * Grants a claimed quest's XP to the partner (and the streak bonus XP on every
+ * 7th streak day). Best effort: a failed award is logged and never undoes the
+ * claim, and answers the latest progress update (or null).
+ */
+async function grantClaimXp(
+  repository: GameRepository,
+  userId: string,
+  quest: Quest,
+  bonus: boolean,
+): Promise<ProgressUpdate | null> {
+  let progress = await grantXpSafely(
+    repository,
+    userId,
+    { partner: true },
+    "quest",
+    quest.reward.xp,
+    logAwardFailure,
+  );
+  if (bonus) {
+    const bonusProgress = await grantXpSafely(
+      repository,
+      userId,
+      { partner: true },
+      "quest",
+      QUEST.streakBonus.xp,
+      logAwardFailure,
+    );
+    if (bonusProgress !== null) {
+      progress = bonusProgress;
+    }
+  }
+  return progress;
+}
+
+export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): void {
+  /** Loads the pulse, the periods and the player's quest state, or answers with an error. */
+  const load = async (
+    c: Context<AppEnv>,
+    userId: string,
+    nowMs: number,
+  ): Promise<
+    | { ok: true; repository: GameRepository; periods: Periods; state: QuestStateRecord }
+    | { ok: false; response: Response }
+  > => {
+    const repository = ctx.resolveRepository(c.env);
+    if (!repository) {
+      return {
+        ok: false,
+        response: errorResponse(c, 500, "internal_error", "Repository unavailable"),
+      };
+    }
+    const periods = periodsFor(await ctx.pulses.current(repository, nowMs), nowMs);
+    if (!periods) {
+      return {
+        ok: false,
+        response: errorResponse(c, 503, "world_unavailable", "Today's World Pulse is not ready"),
+      };
+    }
+    const state = await repository.questState({
+      userId,
+      day: periods.day,
+      week: periods.week,
+      weekStartDay: periods.weekStart,
+      weekSeed: periods.daySeed,
+      now: nowMs,
+    });
+    if (!state) {
+      return {
+        ok: false,
+        response: errorResponse(c, 409, "profile_required", "Complete signup first"),
+      };
+    }
+    return { ok: true, repository, periods, state };
+  };
+
+  const listing = (userId: string, nowMs: number, periods: Periods, state: QuestStateRecord) => {
+    const sets = buildSets(userId, periods, state);
+    const daily = sets.daily.map((q) => viewOf(q, state.dayCounters, state));
+    const weekly = sets.weekly.map((q) => viewOf(q, state.weekCounters, state));
+    return {
+      day: periods.day,
+      week: periods.week,
+      now: nowMs,
+      resetsAt: dailyResetAt(nowMs),
+      weekResetsAt: weeklyResetAt(nowMs),
+      daily,
+      weekly,
+      rerolledSlot: state.rerollSlot,
+      rerollAvailable:
+        state.rerollSlot === null && daily.some((q) => !q.claimed) && QUEST.rerollsPerDay > 0,
+      shells: state.shells,
+      streak: { ...streakView(state.streak, periods.day), lastDay: state.streak?.lastDay ?? null },
+      rules: {
+        streakDays: QUEST.streakDays,
+        streakBonusShells: QUEST.streakBonus.shells,
+        streakBonusXp: QUEST.streakBonus.xp,
+      },
+    };
+  };
+
+  app.get("/quests", ctx.requireAuth, ctx.enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const nowMs = ctx.now();
+    const loaded = await load(c, userId, nowMs);
+    if (!loaded.ok) {
+      return loaded.response;
+    }
+    c.header("Cache-Control", "no-store");
+    return c.json(listing(userId, nowMs, loaded.periods, loaded.state));
+  });
+
+  app.post("/quests/claim", ctx.requireAuth, ctx.enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const body = await readBody(c);
+    const period = body?.period;
+    const slot = body?.slot;
+    if ((period !== "daily" && period !== "weekly") || !isSlot(slot)) {
+      return errorResponse(c, 400, "bad_request", "Send period (daily or weekly) and slot (0-2)");
+    }
+    const nowMs = ctx.now();
+    const loaded = await load(c, userId, nowMs);
+    if (!loaded.ok) {
+      return loaded.response;
+    }
+    const { repository, periods, state } = loaded;
+    const sets = buildSets(userId, periods, state);
+    const quest = (period === "daily" ? sets.daily : sets.weekly)[slot];
+    if (!quest) {
+      return errorResponse(c, 404, "quest_not_found", "No such quest");
+    }
+    // A client may only claim the quest of the period it is in (`period` is
+    // checked against the server's own day/week, never taken from the body).
+    const counters = period === "daily" ? state.dayCounters : state.weekCounters;
+    const alreadyClaimed = claimFor(state, quest) !== undefined;
+    if (!alreadyClaimed) {
+      const progress = questProgress(quest, counters);
+      if (progress < quest.goal) {
+        return c.json(
+          {
+            error: { code: "quest_incomplete", message: "That quest is not done yet" },
+            progress,
+            goal: quest.goal,
+          },
+          409,
+        );
+      }
+    }
+
+    const result = await repository.claimQuest({
+      userId,
+      periodKind: period,
+      period: quest.periodIndex,
+      slot,
+      templateId: quest.templateId,
+      shells: quest.reward.shells,
+      energy: Math.min(quest.reward.energy, ENERGY.cap),
+      xp: quest.reward.xp,
+      eggSpecies: quest.reward.eggSpecies,
+      day: periods.day,
+      now: nowMs,
+      bonusShells: QUEST.streakBonus.shells,
+      bonusEggSpecies: QUEST.streakBonus.egg ? streakBonusEgg(periods.day) : null,
+    });
+    switch (result.outcome) {
+      case "claimed":
+      case "already_claimed": {
+        // XP is granted only when this request actually wrote the claim; a
+        // retry of a claimed quest answers the original reward and grants nothing.
+        const progress =
+          result.outcome === "claimed"
+            ? await grantClaimXp(repository, userId, quest, result.bonus !== null)
+            : null;
+        return c.json({
+          outcome: result.outcome,
+          alreadyClaimed: result.outcome === "already_claimed",
+          quest: viewOf(quest, counters, {
+            ...state,
+            claims: [
+              ...state.claims,
+              {
+                periodKind: period,
+                period: quest.periodIndex,
+                slot,
+                templateId: quest.templateId,
+                reward: result.reward,
+                claimedAt: new Date(nowMs).toISOString(),
+              },
+            ],
+          }),
+          reward: result.reward,
+          bonus: result.bonus,
+          progress,
+          shells: result.shells,
+          energy: result.energy,
+          energyUpdatedAt: result.energyUpdatedAt,
+          streak: {
+            ...streakView(result.streak, periods.day),
+            lastDay: result.streak?.lastDay ?? null,
+          },
+        });
+      }
+      case "profile_missing":
+        return errorResponse(c, 409, "profile_required", "Complete signup first");
+      case "invalid":
+        return errorResponse(c, 400, "bad_request", "Invalid quest claim");
+    }
+  });
+
+  app.post("/quests/reroll", ctx.requireAuth, ctx.enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const body = await readBody(c);
+    const slot = body?.slot;
+    if (!isSlot(slot)) {
+      return errorResponse(c, 400, "bad_request", "slot must be 0, 1 or 2");
+    }
+    const nowMs = ctx.now();
+    const loaded = await load(c, userId, nowMs);
+    if (!loaded.ok) {
+      return loaded.response;
+    }
+    const outcome = await loaded.repository.rerollQuest(userId, loaded.periods.day, slot, nowMs);
+    switch (outcome) {
+      case "already_rerolled":
+        return errorResponse(c, 409, "quest_reroll_used", "You already rerolled a quest today");
+      case "claimed":
+        return errorResponse(c, 409, "quest_claimed", "That quest is already claimed");
+      case "profile_missing":
+        return errorResponse(c, 409, "profile_required", "Complete signup first");
+      case "rerolled": {
+        c.header("Cache-Control", "no-store");
+        return c.json(
+          listing(userId, nowMs, loaded.periods, { ...loaded.state, rerollSlot: slot }),
+        );
+      }
+    }
+  });
+}
+
+/** Days of quest counters the hourly cleanup keeps. */
+export function questCleanupBeforeDay(nowMs: number): number {
+  return Math.floor(nowMs / DAY_MS) - QUEST.activityRetentionDays;
+}

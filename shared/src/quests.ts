@@ -1,0 +1,646 @@
+import questsJson from "../../data/quests.json";
+import { BIOMES } from "./constants";
+import type { CreatureSpeciesId } from "./creature-species";
+import type { RarityTier } from "./encounter";
+import { createRng, type Rng } from "./rng";
+import { TYPE_CHART, TYPE_IDS, type TypeId } from "./type-chart";
+import type { BiomeId } from "./types";
+import type { PhaseId } from "./world/clock";
+import { WEATHER_TABLES } from "./world/weather";
+import { WORLD_BIOMES } from "./worldmap";
+
+// Daily and weekly quests (living world L4, ADR-0100).
+//
+// Quests are a pure function of (period seed, player id): the daily set comes
+// from the World Pulse day seed (drawn by Postgres at the day's first tick, so
+// nobody knows tomorrow's quests), the weekly set from the week seed the server
+// records from the first day seed it sees in a week. Templates live in
+// data/quests.json and are validated here.
+//
+// Progress is a set of counters keyed by tag ("catch.phase.night"). Every quest
+// is server-trusted: it counts tags the Worker records after an action it has
+// already verified (catches, scouts, guards, cleanses, tends) plus readings
+// Postgres derives from its own tables (dex entries, challenge wins, guard hold
+// time). There are no browsing quests: a quest is never "visit N sites".
+
+export type QuestPeriod = "daily" | "weekly";
+export type QuestTrust = "server";
+export type QuestMode = "count" | "distinct" | "gauge";
+export type QuestParamKind = "biome" | "type" | "weather";
+export type QuestFamily =
+  "explore" | "scout" | "catch" | "collect" | "cleanse" | "guard" | "care" | "battle";
+
+export const QUEST_FAMILIES: readonly QuestFamily[] = [
+  "explore",
+  "scout",
+  "catch",
+  "collect",
+  "cleanse",
+  "guard",
+  "care",
+  "battle",
+];
+
+export interface QuestReward {
+  shells: number;
+  energy: number;
+  /** XP granted to the player's partner on claim (through grantXp, at most 200). */
+  xp: number;
+  egg: boolean;
+}
+
+export interface QuestTemplate {
+  id: string;
+  period: QuestPeriod;
+  family: QuestFamily;
+  trust: QuestTrust;
+  metric: string;
+  mode: QuestMode;
+  goal: readonly [number, number];
+  title: string;
+  hint: string;
+  reward: QuestReward;
+  weight: number;
+  param?: QuestParamKind;
+}
+
+export interface Quest {
+  /** `d<day>-<slot>` or `w<week>-<slot>`: unique per player per period. */
+  id: string;
+  period: QuestPeriod;
+  /** UTC day index (daily) or quest week index (weekly). */
+  periodIndex: number;
+  slot: number;
+  templateId: string;
+  family: QuestFamily;
+  trust: QuestTrust;
+  /** The resolved counter tag (or tag prefix for distinct). */
+  metric: string;
+  mode: QuestMode;
+  goal: number;
+  title: string;
+  hint: string;
+  reward: QuestReward & { eggSpecies: CreatureSpeciesId | null };
+  /** The filled parameter, when the template has one (a biome, a type or `biome.weather`). */
+  param: string | null;
+  /** True when this slot was rerolled today. */
+  rerolled: boolean;
+}
+
+export const QUEST = {
+  dailySlots: 3,
+  weeklySlots: 3,
+  /** Rerolls per player per UTC day (one daily slot, before it is claimed). */
+  rerollsPerDay: 1,
+  /** A streak day is a UTC day with all three daily quests claimed. */
+  streakDays: 7,
+  /** Extra reward on every 7th streak day. */
+  streakBonus: { shells: 100, energy: 0, xp: 150, egg: true } satisfies QuestReward,
+  /** Upper bounds on a server-verified reward (all XP stays under the 200 per-award clamp). */
+  serverRewardCap: {
+    daily: { shells: 40, energy: 3, xp: 60 },
+    weekly: { shells: 100, energy: 4, xp: 150 },
+  },
+  /** Days of activity counters the server keeps (a week plus slack). */
+  activityRetentionDays: 14,
+  /** Tags one action may add; counters are capped so a counter row stays small. */
+  maxTagsPerNote: 16,
+  counterCap: 1000,
+} as const;
+
+export const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** UTC day index: the same day as the World Pulse's `state.day.index`. */
+export function questDay(nowMs: number): number {
+  return Math.floor(nowMs / DAY_MS);
+}
+
+/** Quest week index; weeks start on Monday 00:00 UTC (day 0, 1970-01-01, was a Thursday). */
+export function questWeek(day: number): number {
+  return Math.floor((day + 3) / 7);
+}
+
+export function weekStartDay(week: number): number {
+  return week * 7 - 3;
+}
+
+/** When today's daily quests are replaced (next UTC midnight, aligned with the pulse day). */
+export function dailyResetAt(nowMs: number): number {
+  return (questDay(nowMs) + 1) * DAY_MS;
+}
+
+/** When this week's quests are replaced (next Monday 00:00 UTC). */
+export function weeklyResetAt(nowMs: number): number {
+  return weekStartDay(questWeek(questDay(nowMs)) + 1) * DAY_MS;
+}
+
+// ---------------------------------------------------------------------------
+// Templates
+
+const FAMILY_SET = new Set<string>(QUEST_FAMILIES);
+const METRIC_RE = /^[a-z0-9._-]+(\{(biome|type|weather)\})?[a-z0-9._-]*$/;
+const PLACEHOLDER_RE = /\{(biome|type|weather)\}/;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestTemplate {
+  const fail = (why: string): never => {
+    throw new Error(`data/quests.json ${where}: ${why}`);
+  };
+  if (!isRecord(raw)) {
+    return fail("not an object");
+  }
+  const id = raw.id;
+  if (typeof id !== "string" || !/^[a-z0-9-]{2,40}$/.test(id)) {
+    return fail("bad id");
+  }
+  const family = raw.family;
+  if (typeof family !== "string" || !FAMILY_SET.has(family)) {
+    return fail(`${id}: unknown family`);
+  }
+  const trust = raw.trust;
+  if (trust !== "server") {
+    return fail(`${id}: trust must be server`);
+  }
+  const mode = raw.mode;
+  if (mode !== "count" && mode !== "distinct" && mode !== "gauge") {
+    return fail(`${id}: bad mode`);
+  }
+  const metric = raw.metric;
+  if (typeof metric !== "string" || !METRIC_RE.test(metric)) {
+    return fail(`${id}: bad metric`);
+  }
+  const param = raw.param;
+  if (param !== undefined && param !== "biome" && param !== "type" && param !== "weather") {
+    return fail(`${id}: bad param`);
+  }
+  const placeholder = PLACEHOLDER_RE.exec(metric)?.[1];
+  if (placeholder !== param) {
+    return fail(`${id}: metric placeholder and param disagree`);
+  }
+  if (mode === "distinct" && !metric.endsWith(".")) {
+    return fail(`${id}: a distinct metric is a tag prefix ending in "."`);
+  }
+  if (mode === "gauge" && metric !== "hold.hours") {
+    return fail(`${id}: the only gauge is hold.hours`);
+  }
+  if (metric.startsWith("visit.")) {
+    return fail(`${id}: quests never read visit.* browsing counters`);
+  }
+  const goal = raw.goal;
+  if (
+    !Array.isArray(goal) ||
+    goal.length !== 2 ||
+    !isCount(goal[0]) ||
+    !isCount(goal[1]) ||
+    goal[0] < 1 ||
+    goal[1] < goal[0]
+  ) {
+    return fail(`${id}: goal must be [min, max] with 1 <= min <= max`);
+  }
+  if (mode === "distinct" && goal[1] > WORLD_BIOMES.length && metric.includes("biome")) {
+    return fail(`${id}: there are only ${WORLD_BIOMES.length} biomes`);
+  }
+  const title = raw.title;
+  const hint = raw.hint;
+  if (typeof title !== "string" || title.length < 3 || title.length > 60) {
+    return fail(`${id}: title must be 3-60 characters`);
+  }
+  if (typeof hint !== "string" || hint.length < 3 || hint.length > 140) {
+    return fail(`${id}: hint must be 3-140 characters`);
+  }
+  const reward = raw.reward;
+  if (
+    !isRecord(reward) ||
+    !isCount(reward.shells) ||
+    !isCount(reward.energy) ||
+    !isCount(reward.xp) ||
+    typeof reward.egg !== "boolean"
+  ) {
+    return fail(`${id}: bad reward`);
+  }
+  const cap = QUEST.serverRewardCap[period];
+  if (reward.shells > cap.shells || reward.energy > cap.energy || reward.xp > cap.xp) {
+    return fail(`${id}: reward over the ${period} cap`);
+  }
+  const weight = raw.weight;
+  if (typeof weight !== "number" || !(weight > 0) || weight > 10) {
+    return fail(`${id}: weight must be in (0, 10]`);
+  }
+  const template: QuestTemplate = {
+    id,
+    period,
+    family: family as QuestFamily,
+    trust,
+    metric,
+    mode,
+    goal: [goal[0], goal[1]],
+    title,
+    hint,
+    reward: { shells: reward.shells, energy: reward.energy, xp: reward.xp, egg: reward.egg },
+    weight,
+  };
+  if (param !== undefined) {
+    template.param = param;
+  }
+  return template;
+}
+
+export interface QuestPool {
+  daily: readonly QuestTemplate[];
+  weekly: readonly QuestTemplate[];
+}
+
+/** Validates the template file; throws naming the first problem. */
+export function parseQuestPool(raw: unknown): QuestPool {
+  if (!isRecord(raw) || raw.version !== 1) {
+    throw new Error("data/quests.json: version must be 1");
+  }
+  const out: Record<QuestPeriod, QuestTemplate[]> = { daily: [], weekly: [] };
+  const ids = new Set<string>();
+  for (const period of ["daily", "weekly"] as const) {
+    const list = raw[period];
+    if (!Array.isArray(list)) {
+      throw new Error(`data/quests.json: ${period} must be a list`);
+    }
+    list.forEach((entry, i) => {
+      const template = parseTemplate(entry, period, `${period}[${i}]`);
+      if (ids.has(template.id)) {
+        throw new Error(`data/quests.json: duplicate id ${template.id}`);
+      }
+      ids.add(template.id);
+      out[period].push(template);
+    });
+    const families = new Set(out[period].map((t) => t.family));
+    if (families.size < QUEST.dailySlots + QUEST.rerollsPerDay) {
+      throw new Error(`data/quests.json: ${period} needs quests in at least 4 families`);
+    }
+  }
+  return out;
+}
+
+export const QUEST_POOL: QuestPool = parseQuestPool(questsJson);
+
+export function questTemplate(id: string): QuestTemplate | undefined {
+  return QUEST_POOL.daily.find((t) => t.id === id) ?? QUEST_POOL.weekly.find((t) => t.id === id);
+}
+
+// ---------------------------------------------------------------------------
+// Generation
+
+/** Common (non-signature) weathers of each biome, as `biome.weather` params. */
+export const QUEST_WEATHERS: readonly string[] = WORLD_BIOMES.flatMap((biome) =>
+  WEATHER_TABLES[biome].filter((w) => !w.signature).map((w) => `${biome}.${w.id}`),
+);
+
+function weatherDef(param: string): { biome: BiomeId; name: string } | null {
+  const [biome, id] = param.split(".") as [BiomeId, string];
+  const def = WEATHER_TABLES[biome]?.find((w) => w.id === id);
+  return def ? { biome, name: def.name } : null;
+}
+
+function pickWeighted<T extends { weight: number }>(rng: Rng, items: readonly T[]): T | null {
+  const total = items.reduce((sum, item) => sum + item.weight, 0);
+  if (items.length === 0 || total <= 0) {
+    return null;
+  }
+  let roll = rng.nextFloat() * total;
+  for (const item of items) {
+    roll -= item.weight;
+    if (roll < 0) {
+      return item;
+    }
+  }
+  return items[items.length - 1] ?? null;
+}
+
+function pickOne<T>(rng: Rng, items: readonly T[]): T {
+  return items[rng.nextInt(0, items.length)] as T;
+}
+
+function fill(text: string, values: Record<string, string>): string {
+  return text.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match);
+}
+
+function instantiate(
+  template: QuestTemplate,
+  rng: Rng,
+  period: QuestPeriod,
+  periodIndex: number,
+  slot: number,
+  rerolled: boolean,
+): Quest {
+  const goal = rng.nextInt(template.goal[0], template.goal[1] + 1);
+  let param: string | null = null;
+  let eggBiome: BiomeId = pickOne(rng, WORLD_BIOMES);
+  const values: Record<string, string> = { n: String(goal) };
+  if (template.param === "biome") {
+    const biome = pickOne(rng, WORLD_BIOMES);
+    param = biome;
+    eggBiome = biome;
+    values.biome = biome;
+    values.biomeName = BIOMES[biome].name;
+  } else if (template.param === "type") {
+    const type = pickOne(rng, TYPE_IDS) as TypeId;
+    const info = TYPE_CHART.types[type];
+    param = type;
+    eggBiome = info.biome;
+    values.type = type;
+    values.typeName = info.name;
+    values.typeBiomeName = BIOMES[info.biome].name;
+  } else if (template.param === "weather") {
+    const weather = pickOne(rng, QUEST_WEATHERS);
+    const def = weatherDef(weather) as { biome: BiomeId; name: string };
+    param = weather;
+    eggBiome = def.biome;
+    values.weather = weather;
+    values.weatherName = def.name;
+    values.biomeName = BIOMES[def.biome].name;
+  }
+  const prefix = period === "daily" ? "d" : "w";
+  return {
+    id: `${prefix}${periodIndex}-${slot}`,
+    period,
+    periodIndex,
+    slot,
+    templateId: template.id,
+    family: template.family,
+    trust: template.trust,
+    metric: fill(template.metric, values),
+    mode: template.mode,
+    goal,
+    title: fill(template.title, values),
+    hint: fill(template.hint, values),
+    reward: {
+      ...template.reward,
+      eggSpecies: template.reward.egg
+        ? (BIOMES[eggBiome].nativeSpecies as CreatureSpeciesId)
+        : null,
+    },
+    param,
+    rerolled,
+  };
+}
+
+/** Chooses a template whose family is not used yet. */
+function chooseTemplate(
+  rng: Rng,
+  pool: readonly QuestTemplate[],
+  usedFamilies: ReadonlySet<QuestFamily>,
+  excludeIds: ReadonlySet<string> = new Set(),
+): QuestTemplate {
+  const candidates = pool.filter((t) => !usedFamilies.has(t.family) && !excludeIds.has(t.id));
+  const pick = pickWeighted(rng, candidates);
+  if (!pick) {
+    throw new Error("quest pool cannot fill a set");
+  }
+  return pick;
+}
+
+export function questSeed(
+  period: QuestPeriod,
+  seed: string,
+  playerId: string,
+  reroll: number | null,
+): string {
+  return `quests:v1:${period}:${seed}:${playerId}${reroll === null ? "" : `:reroll:${reroll}`}`;
+}
+
+export interface GenerateQuestsInput {
+  period: QuestPeriod;
+  /** The pulse day seed (daily) or the recorded week seed (weekly). */
+  seed: string;
+  playerId: string;
+  /** UTC day index (daily) or quest week index (weekly). */
+  periodIndex: number;
+  /** The daily slot rerolled today, if any (weekly sets cannot be rerolled). */
+  rerolledSlot?: number | null;
+  pool?: QuestPool;
+}
+
+/**
+ * The player's quests for one period: three quests from three different
+ * families (no duplicate quest types in a set). A rerolled slot is drawn again
+ * from its own seed, from families the other two slots do not use and never
+ * the template it replaced.
+ */
+export function generateQuests(input: GenerateQuestsInput): Quest[] {
+  const pool = (input.pool ?? QUEST_POOL)[input.period];
+  const slots = input.period === "daily" ? QUEST.dailySlots : QUEST.weeklySlots;
+  const rng = createRng(questSeed(input.period, input.seed, input.playerId, null));
+  const used = new Set<QuestFamily>();
+  const quests: Quest[] = [];
+  for (let slot = 0; slot < slots; slot++) {
+    const template = chooseTemplate(rng, pool, used);
+    used.add(template.family);
+    quests.push(instantiate(template, rng, input.period, input.periodIndex, slot, false));
+  }
+  const rerolled = input.period === "daily" ? (input.rerolledSlot ?? null) : null;
+  if (rerolled !== null && rerolled >= 0 && rerolled < slots) {
+    const old = quests[rerolled] as Quest;
+    const others = quests.filter((q) => q.slot !== rerolled);
+    const reRng = createRng(questSeed(input.period, input.seed, input.playerId, rerolled));
+    const template = chooseTemplate(
+      reRng,
+      pool,
+      new Set([...others.map((q) => q.family), old.family]),
+      new Set([old.templateId]),
+    );
+    quests[rerolled] = instantiate(
+      template,
+      reRng,
+      input.period,
+      input.periodIndex,
+      rerolled,
+      true,
+    );
+  }
+  return quests;
+}
+
+// ---------------------------------------------------------------------------
+// Counters and progress
+
+export type QuestCounters = Readonly<Record<string, number>>;
+
+/** Progress toward the goal (0..goal) from a set of counters. */
+export function questProgress(
+  quest: Pick<Quest, "metric" | "mode" | "goal">,
+  counters: QuestCounters,
+): number {
+  let value = 0;
+  if (quest.mode === "distinct") {
+    for (const [tag, count] of Object.entries(counters)) {
+      if (tag.startsWith(quest.metric) && tag.length > quest.metric.length && count > 0) {
+        value += 1;
+      }
+    }
+  } else {
+    const raw = counters[quest.metric];
+    value = typeof raw === "number" && Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
+  }
+  return Math.min(quest.goal, value);
+}
+
+export function isQuestComplete(
+  quest: Pick<Quest, "metric" | "mode" | "goal">,
+  counters: QuestCounters,
+): boolean {
+  return questProgress(quest, counters) >= quest.goal;
+}
+
+/** Sums several days of counters (a week). */
+export function mergeCounters(rows: readonly QuestCounters[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const row of rows) {
+    for (const [tag, count] of Object.entries(row)) {
+      if (typeof count === "number" && Number.isFinite(count)) {
+        out[tag] = (out[tag] ?? 0) + count;
+      }
+    }
+  }
+  return out;
+}
+
+/** A server-verified action, as the Worker saw it after the database accepted it. */
+export type QuestEvent =
+  | {
+      kind: "catch";
+      caught: boolean;
+      biome: BiomeId;
+      wilds: boolean;
+      phase: PhaseId;
+      /** The biome's weather id for the slot (null without a pulse). */
+      weather: string | null;
+      types: readonly TypeId[];
+      rarity: RarityTier;
+      shiny: boolean;
+      blighted: boolean;
+    }
+  | { kind: "scout" | "guard"; biome: BiomeId; wilds: boolean }
+  | { kind: "cleanse"; biome: BiomeId | null; heart: boolean }
+  | { kind: "tend" };
+
+const TAG_RE = /^[a-z0-9._-]{1,64}$/;
+
+export function isQuestTag(tag: unknown): tag is string {
+  return typeof tag === "string" && TAG_RE.test(tag);
+}
+
+/** The counter tags one verified action adds (each by one). */
+export function questTags(event: QuestEvent): string[] {
+  const tags: string[] = [];
+  switch (event.kind) {
+    case "catch": {
+      if (event.rarity === "rare") {
+        tags.push("spot.rare");
+      }
+      if (event.shiny) {
+        tags.push("spot.shiny");
+      }
+      if (!event.caught) {
+        break;
+      }
+      tags.push("catch", `catch.biome.${event.biome}`, `catch.phase.${event.phase}`);
+      tags.push(event.wilds ? "catch.wilds" : "catch.curated");
+      if (event.phase === "dawn" || event.phase === "dusk") {
+        tags.push("catch.phase.twilight");
+      }
+      if (event.weather) {
+        tags.push(`catch.weather.${event.biome}.${event.weather}`);
+      }
+      for (const type of event.types) {
+        tags.push(`catch.type.${type}`);
+      }
+      tags.push(`catch.rarity.${event.rarity}`);
+      if (event.rarity !== "common") {
+        tags.push("catch.uncommon");
+      }
+      if (event.rarity === "rare") {
+        tags.push("catch.rare");
+      }
+      if (event.blighted) {
+        tags.push("catch.blighted");
+      }
+      if (event.shiny) {
+        tags.push("catch.shiny");
+      }
+      break;
+    }
+    case "scout":
+    case "guard":
+      tags.push(event.kind, `${event.kind}.biome.${event.biome}`);
+      if (event.wilds) {
+        tags.push(`${event.kind}.wilds`);
+      }
+      break;
+    case "cleanse":
+      tags.push("cleanse");
+      if (event.biome) {
+        tags.push(`cleanse.biome.${event.biome}`);
+      }
+      if (event.heart) {
+        tags.push("cleanse.heart");
+      }
+      break;
+    case "tend":
+      tags.push("tend");
+      break;
+  }
+  return [...new Set(tags)].filter(isQuestTag).slice(0, QUEST.maxTagsPerNote);
+}
+
+// ---------------------------------------------------------------------------
+// Streaks
+
+export interface QuestStreak {
+  current: number;
+  best: number;
+  /** UTC day of the last completed streak day, or null. */
+  lastDay: number | null;
+}
+
+/** The streak after `day` is completed (mirrors quest_claim in migration 0017). */
+export function advanceStreak(
+  prev: QuestStreak | null,
+  day: number,
+): QuestStreak & { bonus: boolean } {
+  if (prev && prev.lastDay === day) {
+    return { ...prev, bonus: false };
+  }
+  const current = prev && prev.lastDay === day - 1 ? prev.current + 1 : 1;
+  return {
+    current,
+    best: Math.max(prev?.best ?? 0, current),
+    lastDay: day,
+    bonus: current % QUEST.streakDays === 0,
+  };
+}
+
+export interface StreakView {
+  /** The live streak: 0 when the last streak day was before yesterday. */
+  current: number;
+  best: number;
+  doneToday: boolean;
+  /** Streak days until the next bonus, counting today if it is not done yet. */
+  toBonus: number;
+}
+
+export function streakView(streak: QuestStreak | null, today: number): StreakView {
+  const live =
+    streak && streak.lastDay !== null && streak.lastDay >= today - 1 ? streak.current : 0;
+  const doneToday = streak?.lastDay === today;
+  const next = live % QUEST.streakDays;
+  return {
+    current: live,
+    best: streak?.best ?? 0,
+    doneToday,
+    toBonus: QUEST.streakDays - next,
+  };
+}

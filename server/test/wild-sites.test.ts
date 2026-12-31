@@ -284,11 +284,16 @@ describe("a wild site is never logged or stored (ADR-0043)", () => {
       );
       return { status: res.status, text: await res.text() };
     };
+    const get = async (path: string) => {
+      const res = await app.request(path, { headers: { Authorization: "Bearer t" } }, env);
+      return { status: res.status, text: await res.text() };
+    };
     return {
       repository,
       records,
       resolved,
       post,
+      get,
       setNow: (ms: number) => {
         nowMs = ms;
       },
@@ -310,6 +315,11 @@ describe("a wild site is never logged or stored (ADR-0043)", () => {
       attempts: repo.encounterAttempts,
       dex: [...repo.dex.entries()],
       wildActions: [...repo.wildActions.entries()],
+      questActivity: [...repo.questActivity.entries()],
+      questWeeks: [...repo.questWeeks.entries()],
+      questRerolls: [...repo.questRerolls.entries()],
+      questClaims: repo.questClaims,
+      questStreaks: [...repo.questStreaks.entries()],
     });
   }
 
@@ -346,6 +356,17 @@ describe("a wild site is never logged or stored (ADR-0043)", () => {
       ["/cleanse", { site: SITE, cell: 0 }],
     ] as const) {
       const res = await ctx.post(path, body);
+      responses.push(res.text);
+    }
+    // Quest paths record counters only and never echo the site either.
+    for (const path of ["/quests", "/quests/claim", "/quests/reroll"]) {
+      const res =
+        path === "/quests"
+          ? await ctx.get(path)
+          : await ctx.post(
+              path,
+              path.endsWith("claim") ? { period: "daily", slot: 0 } : { slot: 0 },
+            );
       responses.push(res.text);
     }
     expect(JSON.parse(responses[0] as string)).toMatchObject({

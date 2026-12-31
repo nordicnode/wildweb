@@ -1,0 +1,333 @@
+import { describe, expect, it } from "vitest";
+import questsJson from "../../data/quests.json";
+import {
+  advanceStreak,
+  BIOMES,
+  DAY_MS,
+  dailyResetAt,
+  generateQuests,
+  isQuestComplete,
+  mergeCounters,
+  parseQuestPool,
+  QUEST,
+  QUEST_POOL,
+  QUEST_WEATHERS,
+  questDay,
+  questProgress,
+  questTags,
+  questWeek,
+  streakView,
+  TYPE_IDS,
+  WORLD_BIOMES,
+  weeklyResetAt,
+  weekStartDay,
+  XP_AWARDS,
+} from "../src/index";
+
+const SEED = "0123456789abcdef0123456789abcdef";
+const PLAYER = "11111111-1111-4111-8111-111111111111";
+
+function seedFor(i: number): string {
+  return (i * 2654435761).toString(16).padStart(32, "0").slice(-32);
+}
+
+function clone(): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(questsJson)) as Record<string, unknown>;
+}
+
+describe("quest templates (data/quests.json)", () => {
+  it("has 40+ valid templates across daily and weekly pools", () => {
+    expect(QUEST_POOL.daily.length + QUEST_POOL.weekly.length).toBeGreaterThanOrEqual(40);
+    expect(QUEST_POOL.daily.length).toBeGreaterThanOrEqual(25);
+    expect(QUEST_POOL.weekly.length).toBeGreaterThanOrEqual(12);
+  });
+
+  it("covers every kind of goal the design asks for", () => {
+    const metrics = [...QUEST_POOL.daily, ...QUEST_POOL.weekly].map((t) => t.metric);
+    for (const needle of [
+      "catch.biome.",
+      "scout.biome.",
+      "catch.type.",
+      "catch.phase.night",
+      "catch.weather.",
+      "cleanse",
+      "guard",
+      "hold.hours",
+      "tend",
+      "spot.rare",
+      "dex.new",
+    ]) {
+      expect(
+        metrics.some((m) => m.startsWith(needle)),
+        needle,
+      ).toBe(true);
+    }
+  });
+
+  it("has no device-trust quests and never reads visit.* browsing counters", () => {
+    for (const t of [...QUEST_POOL.daily, ...QUEST_POOL.weekly]) {
+      expect(t.trust).toBe("server");
+      expect(t.metric.startsWith("visit.")).toBe(false);
+    }
+  });
+
+  it("pays XP within the period range and never above the per-award clamp", () => {
+    for (const t of QUEST_POOL.daily) {
+      expect(t.reward.xp).toBeGreaterThanOrEqual(30);
+      expect(t.reward.xp).toBeLessThanOrEqual(60);
+    }
+    for (const t of QUEST_POOL.weekly) {
+      expect(t.reward.xp).toBeGreaterThanOrEqual(120);
+      expect(t.reward.xp).toBeLessThanOrEqual(150);
+    }
+    const xps = [...QUEST_POOL.daily, ...QUEST_POOL.weekly].map((t) => t.reward.xp);
+    expect(QUEST.streakBonus.xp).toBe(150);
+    expect(Math.max(...xps, QUEST.streakBonus.xp)).toBeLessThanOrEqual(XP_AWARDS.maxXp);
+    expect(XP_AWARDS.maxXp).toBe(200);
+  });
+
+  it("rejects bad templates with a clear error", () => {
+    const device = clone();
+    (device.daily as Array<{ trust: string }>)[0]!.trust = "device";
+    expect(() => parseQuestPool(device)).toThrow(/trust must be server/);
+
+    const browsing = clone();
+    (browsing.daily as Array<{ metric: string }>)[0]!.metric = "visit.biome.";
+    expect(() => parseQuestPool(browsing)).toThrow(/visit/);
+
+    const greedy = clone();
+    (greedy.daily as Array<{ reward: { shells: number } }>)[0]!.reward.shells = 500;
+    expect(() => parseQuestPool(greedy)).toThrow(/cap/);
+
+    const greedyXp = clone();
+    (greedyXp.daily as Array<{ reward: { xp: number } }>)[0]!.reward.xp = 201;
+    expect(() => parseQuestPool(greedyXp)).toThrow(/cap/);
+
+    const noXp = clone();
+    delete (noXp.daily as Array<{ reward: Record<string, unknown> }>)[0]!.reward.xp;
+    expect(() => parseQuestPool(noXp)).toThrow(/bad reward/);
+
+    const dupe = clone();
+    const daily = dupe.daily as Array<{ id: string }>;
+    daily[1]!.id = daily[0]!.id;
+    expect(() => parseQuestPool(dupe)).toThrow(/duplicate/);
+
+    const mismatch = clone();
+    const withBiome = (mismatch.daily as Array<{ metric: string; param?: string }>).find(
+      (t) => t.param === "biome",
+    )!;
+    withBiome.metric = withBiome.metric.replace("{biome}", "{type}");
+    expect(() => parseQuestPool(mismatch)).toThrow(/placeholder/);
+  });
+});
+
+describe("generateQuests", () => {
+  it("is deterministic for (seed, player) and differs across players and days", () => {
+    const a = generateQuests({ period: "daily", seed: SEED, playerId: PLAYER, periodIndex: 20000 });
+    const b = generateQuests({ period: "daily", seed: SEED, playerId: PLAYER, periodIndex: 20000 });
+    expect(a).toEqual(b);
+    const sets = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const day = generateQuests({
+        period: "daily",
+        seed: seedFor(i + 1),
+        playerId: PLAYER,
+        periodIndex: 20000 + i,
+      });
+      sets.add(day.map((q) => `${q.templateId}:${q.param}:${q.goal}`).join("|"));
+      const other = generateQuests({
+        period: "daily",
+        seed: seedFor(i + 1),
+        playerId: `${PLAYER.slice(0, -1)}2`,
+        periodIndex: 20000 + i,
+      });
+      sets.add(other.map((q) => `${q.templateId}:${q.param}:${q.goal}`).join("|"));
+    }
+    // 80 sets, nearly all different: the pool is big enough for near-infinite play.
+    expect(sets.size).toBeGreaterThan(70);
+  });
+
+  it("never repeats a quest family in a set and only draws server quests", () => {
+    for (let i = 0; i < 2000; i++) {
+      for (const period of ["daily", "weekly"] as const) {
+        const quests = generateQuests({
+          period,
+          seed: seedFor(i + 7),
+          playerId: `p${i}`,
+          periodIndex: i,
+          rerolledSlot: i % 4 === 3 ? null : i % 3,
+        });
+        expect(quests).toHaveLength(3);
+        expect(new Set(quests.map((q) => q.family)).size).toBe(3);
+        expect(quests.every((q) => q.trust === "server")).toBe(true);
+        expect(quests.map((q) => q.slot)).toEqual([0, 1, 2]);
+        for (const q of quests) {
+          expect(q.goal).toBeGreaterThanOrEqual(1);
+          expect(q.title).not.toMatch(/[{}]/);
+          expect(q.hint).not.toMatch(/[{}]/);
+          expect(q.metric).not.toMatch(/[{}]/);
+        }
+      }
+    }
+  });
+
+  it("uses most of the pool over time (variety)", () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 500; i++) {
+      for (const q of generateQuests({
+        period: "daily",
+        seed: seedFor(i + 3),
+        playerId: PLAYER,
+        periodIndex: i,
+      })) {
+        seen.add(q.templateId);
+      }
+    }
+    expect(seen.size).toBe(QUEST_POOL.daily.length);
+  });
+
+  it("fills parameters from real game data", () => {
+    for (let i = 0; i < 400; i++) {
+      for (const q of generateQuests({
+        period: "daily",
+        seed: seedFor(i + 11),
+        playerId: PLAYER,
+        periodIndex: i,
+      })) {
+        const template = QUEST_POOL.daily.find((t) => t.id === q.templateId)!;
+        if (template.param === "biome") expect(WORLD_BIOMES).toContain(q.param);
+        if (template.param === "type") expect(TYPE_IDS).toContain(q.param);
+        if (template.param === "weather") expect(QUEST_WEATHERS).toContain(q.param);
+        expect(q.reward.xp).toBeGreaterThan(0);
+        if (q.reward.egg) {
+          expect(Object.values(BIOMES).map((b) => b.nativeSpecies)).toContain(q.reward.eggSpecies);
+        } else {
+          expect(q.reward.eggSpecies).toBeNull();
+        }
+      }
+    }
+  });
+
+  it("rerolls one slot into a new family, keeping the other two", () => {
+    for (let i = 0; i < 300; i++) {
+      const input = {
+        period: "daily" as const,
+        seed: seedFor(i + 5),
+        playerId: PLAYER,
+        periodIndex: i,
+      };
+      const before = generateQuests(input);
+      const slot = i % 3;
+      const after = generateQuests({ ...input, rerolledSlot: slot });
+      for (const s of [0, 1, 2]) {
+        if (s === slot) {
+          expect(after[s]!.templateId).not.toBe(before[s]!.templateId);
+          expect(after[s]!.family).not.toBe(before[s]!.family);
+          expect(after[s]!.rerolled).toBe(true);
+          expect(after[s]!.id).toBe(before[s]!.id);
+        } else {
+          expect(after[s]).toEqual(before[s]);
+        }
+      }
+      expect(generateQuests({ ...input, rerolledSlot: slot })).toEqual(after);
+    }
+  });
+
+  it("ignores rerolls on weekly sets", () => {
+    const input = { period: "weekly" as const, seed: SEED, playerId: PLAYER, periodIndex: 2900 };
+    expect(generateQuests({ ...input, rerolledSlot: 1 })).toEqual(generateQuests(input));
+  });
+});
+
+describe("progress and tags", () => {
+  const nightCatch = {
+    kind: "catch" as const,
+    caught: true,
+    biome: "caverns" as const,
+    wilds: false,
+    phase: "dusk" as const,
+    weather: "echo",
+    types: ["crystal", "mind"] as const,
+    rarity: "rare" as const,
+    shiny: false,
+    blighted: true,
+  };
+
+  it("tags a catch with everything a quest may ask about", () => {
+    expect(questTags(nightCatch)).toEqual(
+      expect.arrayContaining([
+        "spot.rare",
+        "catch",
+        "catch.biome.caverns",
+        "catch.phase.dusk",
+        "catch.phase.twilight",
+        "catch.curated",
+        "catch.weather.caverns.echo",
+        "catch.type.crystal",
+        "catch.type.mind",
+        "catch.rarity.rare",
+        "catch.uncommon",
+        "catch.rare",
+        "catch.blighted",
+      ]),
+    );
+    expect(questTags({ ...nightCatch, caught: false })).toEqual(["spot.rare"]);
+    expect(questTags({ kind: "scout", biome: "reef", wilds: true })).toEqual([
+      "scout",
+      "scout.biome.reef",
+      "scout.wilds",
+    ]);
+    expect(questTags({ kind: "cleanse", biome: "swamp", heart: true })).toEqual([
+      "cleanse",
+      "cleanse.biome.swamp",
+      "cleanse.heart",
+    ]);
+    expect(questTags({ kind: "tend" })).toEqual(["tend"]);
+    for (const tag of questTags(nightCatch)) expect(tag).toMatch(/^[a-z0-9._-]+$/);
+  });
+
+  it("counts, counts distinct tags and reads gauges, capped at the goal", () => {
+    const counters = mergeCounters([
+      { catch: 2, "scout.biome.reef": 1, "scout.biome.swamp": 3, "hold.hours": 5 },
+      { catch: 1, "scout.biome.reef": 2, "scout.biome.jungle": 0 },
+    ]);
+    expect(questProgress({ metric: "catch", mode: "count", goal: 10 }, counters)).toBe(3);
+    expect(questProgress({ metric: "catch", mode: "count", goal: 2 }, counters)).toBe(2);
+    expect(questProgress({ metric: "scout.biome.", mode: "distinct", goal: 6 }, counters)).toBe(2);
+    expect(questProgress({ metric: "hold.hours", mode: "gauge", goal: 8 }, counters)).toBe(5);
+    expect(isQuestComplete({ metric: "missing", mode: "count", goal: 1 }, counters)).toBe(false);
+  });
+});
+
+describe("days, weeks and streaks", () => {
+  it("aligns days with the pulse day and weeks with Monday 00:00 UTC", () => {
+    const now = Date.UTC(2027, 0, 6, 15, 30); // a Wednesday
+    expect(questDay(now)).toBe(Math.floor(now / DAY_MS));
+    expect(dailyResetAt(now)).toBe(Date.UTC(2027, 0, 7));
+    expect(weeklyResetAt(now)).toBe(Date.UTC(2027, 0, 11));
+    expect(new Date(weekStartDay(questWeek(questDay(now))) * DAY_MS).getUTCDay()).toBe(1);
+    expect(questWeek(questDay(Date.UTC(2027, 0, 10, 23)))).toBe(questWeek(questDay(now)));
+    expect(questWeek(questDay(Date.UTC(2027, 0, 11)))).toBe(questWeek(questDay(now)) + 1);
+  });
+
+  it("counts consecutive full days and pays a bonus every 7th", () => {
+    let streak = null as ReturnType<typeof advanceStreak> | null;
+    const bonuses: number[] = [];
+    for (let day = 100; day < 115; day++) {
+      streak = advanceStreak(streak, day);
+      if (streak.bonus) bonuses.push(streak.current);
+    }
+    expect(bonuses).toEqual([7, 14]);
+    expect(advanceStreak(streak, 114)).toMatchObject({ current: 15, bonus: false });
+    const broken = advanceStreak(streak, 117);
+    expect(broken).toMatchObject({ current: 1, best: 15, lastDay: 117 });
+  });
+
+  it("shows a broken streak as 0 and counts down to the bonus", () => {
+    const s = { current: 5, best: 9, lastDay: 200 };
+    expect(streakView(s, 200)).toEqual({ current: 5, best: 9, doneToday: true, toBonus: 2 });
+    expect(streakView(s, 201)).toEqual({ current: 5, best: 9, doneToday: false, toBonus: 2 });
+    expect(streakView(s, 202)).toEqual({ current: 0, best: 9, doneToday: false, toBonus: 7 });
+    expect(streakView(null, 5)).toEqual({ current: 0, best: 0, doneToday: false, toBonus: 7 });
+  });
+});

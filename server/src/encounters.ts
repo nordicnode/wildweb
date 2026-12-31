@@ -5,12 +5,16 @@ import {
   claimableSlot,
   ENCOUNTER,
   encodeGenes,
+  genomeTypes,
   isCreatureSpeciesId,
+  isWildDenKey,
+  phaseAtHour,
   rollCatch,
   rollCaughtStats,
   rollWorldSpawn,
   slotStartMs,
   validateGenome,
+  weatherAt,
   wildGenomeSeed,
   wildTraining,
 } from "@wildweb/shared";
@@ -18,6 +22,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { errorResponse } from "./errors";
 import { grantXpSafely } from "./progress";
+import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
 import { attemptBucketKey, type DenTargets, denTargetError } from "./wild-sites";
 import type { PulseSource } from "./world";
@@ -155,6 +160,20 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
       case "insufficient_energy":
         return errorResponse(c, 409, "insufficient_energy", "Not enough energy");
       default:
+        // Quest counters (ADR-0100): the spawn the Worker itself recomputed, after
+        // the database accepted the attempt.
+        await noteQuest(repository, userId, nowMs, {
+          kind: "catch",
+          caught: result.outcome === "caught",
+          biome: den.biome,
+          wilds: isWildDenKey(den.key),
+          phase: phaseAtHour(den.biome, slot),
+          weather: weatherAt(pulse, den.biome).id,
+          types: genomeTypes(spawn.genome) ?? [],
+          rarity: spawn.rarity,
+          shiny: spawn.genome.shiny === true,
+          blighted: spawn.blighted === true,
+        });
         // The partner earns XP for every attempt (ADR-0040); best effort.
         await grantXpSafely(
           repository,

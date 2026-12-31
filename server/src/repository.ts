@@ -15,6 +15,7 @@ import type {
   WorldPulse,
 } from "@wildweb/shared";
 import type { BlightRepository } from "./blight";
+import type { QuestRepository } from "./quests";
 import type { TendRepository } from "./tend";
 
 export interface ProfileRecord {
@@ -27,6 +28,8 @@ export interface ProfileRecord {
   hatchedAt: string | null;
   createdAt: string;
   smallestTribeBonus: boolean;
+  /** Soft currency from quests (ADR-0100); absent before migration 0017. */
+  shells?: number;
 }
 
 export interface CreatureRecord {
@@ -162,7 +165,8 @@ export interface GameRepository
     ProgressRepository,
     WorldRepository,
     TendRepository,
-    BlightRepository {
+    BlightRepository,
+    QuestRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
