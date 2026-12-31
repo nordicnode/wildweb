@@ -3,6 +3,7 @@ import {
   type BiomeId,
   BLIGHT_WEEK_HOURS,
   blightedCount,
+  blightGuardShiftMs,
   CREATURE_STATS,
   type CreatureGenome,
   type CreatureProgressFields,
@@ -15,6 +16,7 @@ import {
   ENERGY,
   encodeBlightGrid,
   energyAt,
+  isDenBlighted,
   isGuardExpired,
   levelForXp,
   MAX_POSTED_CREATURES,
@@ -1583,6 +1585,23 @@ export class MemoryGameRepository implements GameRepository {
     const next = (this.wildActions.get(key) ?? 0) + 1;
     this.wildActions.set(key, next);
     return next;
+  }
+
+  /** Mirrors 0023 age_den_guards + the Worker's Blighted-den filter (ADR-0110). */
+  async ageBlightedGuards(now: number): Promise<number> {
+    const pulse = this.pulses.get(worldHour(now)) ?? null;
+    if (!pulse?.state.blight) {
+      return 0;
+    }
+    const shift = blightGuardShiftMs(3_600_000);
+    let aged = 0;
+    for (const guard of this.denGuards) {
+      if (isDenBlighted(pulse, guard.denDomain)) {
+        guard.postedAt = new Date(Date.parse(guard.postedAt) - shift).toISOString();
+        aged += 1;
+      }
+    }
+    return aged;
   }
 
   async decayDens(now: number): Promise<DecayResult> {

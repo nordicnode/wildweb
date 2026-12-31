@@ -36,6 +36,18 @@ export function denStrengthAt(posts: readonly GuardPost[], now: number): number 
   return total;
 }
 
+/** Guards fade this many times faster in a Blighted den (ADR-0110). */
+export const BLIGHT_GUARD_DECAY_MULT = 1.5;
+
+/** Extra fade, as milliseconds of posted-time to take off every guard post of a
+ * Blighted den, for `elapsedMs` of real time: (1.5 - 1) x elapsed. */
+export function blightGuardShiftMs(elapsedMs: number): number {
+  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) {
+    return 0;
+  }
+  return Math.round(elapsedMs * (BLIGHT_GUARD_DECAY_MULT - 1));
+}
+
 export function isGuardExpired(postedAt: number, now: number): boolean {
   return now - postedAt >= DEN_DECAY_MS;
 }

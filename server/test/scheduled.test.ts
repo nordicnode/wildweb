@@ -105,7 +105,7 @@ describe("scheduled database maintenance", () => {
     await runScheduledTask(
       "season",
       {
-        repository: { decayDens, worldTick },
+        repository: { decayDens, worldTick, ageBlightedGuards: async () => 0 },
         rpc,
       },
       NOW,
@@ -127,7 +127,7 @@ describe("scheduled database maintenance", () => {
     await runScheduledTask(
       "decay",
       {
-        repository: { decayDens, worldTick },
+        repository: { decayDens, worldTick, ageBlightedGuards: async () => 0 },
         rpc,
       },
       NOW,
@@ -172,6 +172,7 @@ describe("scheduled database maintenance", () => {
         task,
         {
           repository: {
+            ageBlightedGuards: async () => 0,
             decayDens: async () => {
               throw new Error("should not run");
             },
@@ -195,6 +196,7 @@ describe("scheduled database maintenance", () => {
       "decay",
       {
         repository: {
+          ageBlightedGuards: async () => 0,
           decayDens: async () => {
             throw new Error("boom");
           },
@@ -227,6 +229,7 @@ describe("scheduled database maintenance", () => {
         "season",
         {
           repository: {
+            ageBlightedGuards: async () => 0,
             decayDens: async () => ({
               expiredGuards: 0,
               densUpdated: 0,
@@ -271,6 +274,7 @@ describe("world tick on the hourly cron", () => {
               },
             };
           },
+          ageBlightedGuards: async () => 0,
           decayDens: async () => {
             order.push("decay");
             return { expiredGuards: 0, densUpdated: 0, densCleared: 0, densPruned: 0 };
@@ -299,6 +303,7 @@ describe("world tick on the hourly cron", () => {
           worldTick: async () => {
             throw new Error("db down");
           },
+          ageBlightedGuards: async () => 0,
           decayDens: async () => {
             decayed = true;
             return { expiredGuards: 0, densUpdated: 0, densCleared: 0, densPruned: 0 };

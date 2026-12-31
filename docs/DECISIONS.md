@@ -1078,3 +1078,21 @@ Decision:
 Consequences:
 - Tests: `shared/test/abundance.test.ts` (step maths, clamps, recovery to base, levels, parsing, spawn weighting and tags, size budget); `supabase/test/abundance.test.ts` (SQL vs TypeScript on the same hunts, 30 hours of recovery, floor at 0.1, no member when idle); `server/test/encounters.test.ts` (Scarce halves partner XP); `extension/test/encounter.test.ts` (tags and hint).
 - Deploy order: apply 0022 before the Worker; an old Worker ignores `state.abundance`.
+
+## ADR-0110 — Guard decay in Blighted dens: guards fade 1.5x faster where the Blight sits, applied hourly by the Worker through `age_den_guards` (migration 0023)
+
+Status: Accepted.
+
+Context: living-world.md §1.5 says that in Blighted cells guards decay 1.5x faster. Den strength is computed in SQL (`current_den_strength`, 72 h linear fade from `posted_at`), but the Blight grid lives in the pulse and a den's cell is a hash of its key (`denBlightCell`), which only TypeScript knows. Porting the position hash to plpgsql just for this would be a second parity surface for a small balance change.
+
+Decision:
+- **Model** (`shared/src/den.ts`): `BLIGHT_GUARD_DECAY_MULT = 1.5` and `blightGuardShiftMs(elapsed) = elapsed x 0.5`.
+- **Mechanism**: once an hour, after `world_tick()` and before `decay_dens`, the Worker reads the hour's pulse; with a Blight in it, asks the database for the keys of dens that hold guards (`den_guard_keys()`), keeps those where `isDenBlighted(pulse, key)`, and calls `age_den_guards(keys, 1800)`, which moves every guard post of those dens 30 minutes back (`posted_at - 30 min`). Each hour in a Blighted cell then costs 1.5 hours of fade; a guard left there for its whole life lasts 48 h instead of 72 h. `current_den_strength`, `expire_den_guards`, `decay_dens` and the den tier are untouched and keep reading `posted_at`.
+- **Migration `0023_blight_guard_decay.sql`**: the two functions only (service_role only). No table or column.
+- **Privacy**: the Worker handles den keys already stored server-side (ADR-0043); nothing new is stored or sent to clients.
+- Out of scope: guards cannot be posted at Blight level 7 (the doc's "cells at 7") and the 4-or-higher threshold; this model is binary like the rest of the Blight grid.
+
+Consequences:
+- Tests: `shared/test/den.test.ts` (shift maths, 48 h expiry), `server/test/blight-guard-decay.test.ts` (only Blighted dens age; no pulse, no change; 48 h vs 72 h through `decayDens`), `supabase/test/blight-guard-decay.test.ts` (SQL vs shared maths), `scheduled.test.ts` (new cron step).
+- Not idempotent per hour: a repeated hourly cron run would age twice. The cron fires once an hour; a retry is rare and costs a guard half an hour.
+- Deploy order: apply 0023 before the Worker; an old Worker simply never calls the functions.

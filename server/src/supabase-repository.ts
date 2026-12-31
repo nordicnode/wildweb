@@ -1,10 +1,12 @@
 import {
   type BattleSide,
   type BiomeId,
+  blightGuardShiftMs,
   type CreatureSpeciesId,
   type CreatureStatus,
   HOUR_MS,
   isCreatureGenome,
+  isDenBlighted,
   isDenTier,
   levelForXp,
   normaliseTraining,
@@ -803,6 +805,25 @@ export function createSupabaseRepository(
         densCleared: Number(result.dens_cleared),
         densPruned: Number(result.dens_pruned ?? 0),
       };
+    },
+
+    async ageBlightedGuards(now): Promise<number> {
+      const pulse = parsePulse(
+        await rpc<unknown>("world_pulse_at", { p_hour: iso(Math.floor(now / HOUR_MS) * HOUR_MS) }),
+      );
+      if (!pulse?.state.blight) {
+        return 0;
+      }
+      const keys = await rpc<string[] | null>("den_guard_keys", {});
+      const blighted = (keys ?? []).filter((key) => isDenBlighted(pulse, key));
+      if (blighted.length === 0) {
+        return 0;
+      }
+      const aged = await rpc<number>("age_den_guards", {
+        p_den_keys: blighted,
+        p_shift_s: Math.round(blightGuardShiftMs(HOUR_MS) / 1000),
+      });
+      return Number(aged) || 0;
     },
 
     async tendCreature(input): Promise<TendCreatureResult> {

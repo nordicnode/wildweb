@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  BLIGHT_GUARD_DECAY_MULT,
+  blightGuardShiftMs,
   DEN_DECAY_MS,
   DEN_TIER_THRESHOLDS,
   denStrengthAt,
@@ -71,5 +73,25 @@ describe("SCOUT_EGG", () => {
     expect(SCOUT_EGG.dailyCapPerPlayer).toBe(1);
     expect(SCOUT_EGG.chance).toBeGreaterThan(0);
     expect(SCOUT_EGG.chance).toBeLessThan(1);
+  });
+});
+
+describe("Blight guard decay (ADR-0110)", () => {
+  it("shifts half the elapsed time, so the fade runs at 1.5x", () => {
+    expect(BLIGHT_GUARD_DECAY_MULT).toBe(1.5);
+    expect(blightGuardShiftMs(HOUR)).toBe(HOUR / 2);
+    expect(blightGuardShiftMs(0)).toBe(0);
+    expect(blightGuardShiftMs(-5)).toBe(0);
+    expect(blightGuardShiftMs(Number.NaN)).toBe(0);
+  });
+
+  it("a guard shifted every hour expires after 48h instead of 72h", () => {
+    let postedAt = T0;
+    let hours = 0;
+    while (!isGuardExpired(postedAt, T0 + hours * HOUR)) {
+      hours += 1;
+      postedAt -= blightGuardShiftMs(HOUR);
+    }
+    expect(hours).toBe(48);
   });
 });
