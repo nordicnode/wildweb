@@ -57,6 +57,8 @@ export type FaultKind =
   | "crest" // a foreign crest draped over the back instead of on the head
   | "neck" // a head joined to its body by a hair-thin neck
   | "tail-low" // a foreign tail hanging to the ground among the legs, read as a leg
+  | "hip-bar" // a bare stretch of leg top hanging in the air, not under the body (ADR-0061)
+  | "box-head" // a foreign head cut square: a long flat underside and a long flat wall (ADR-0061)
   | "seam" // a foreign head or tail split from the body by an empty slit (a dark bar)
   | "family" // a part from an animal family the body does not take (ADR-0047)
   | "split" // a code-drawn part that reads as a separate blob on the 48 px sprite
@@ -207,6 +209,11 @@ export function creatureFaults(
   else if (headPx > 0 && headTouch < NECK_MIN_CONTACT && !founderHead(genome, render)) {
     faults.push({ kind: "neck", slot: "head" });
   }
+  // Only foreign legs: a body's own legs are drawn for it (a frog's arm lies flat).
+  const bar = hipBar(render);
+  const limbBase = render.layout.parts.find((p) => p.slot === bar)?.base;
+  const ownBody = render.layout.parts.find((p) => p.slot === "body")?.base;
+  if (bar && limbBase !== ownBody) faults.push({ kind: "hip-bar", slot: bar });
   const bodyPart = render.layout.parts.find((p) => p.slot === "body");
   const headPart = render.layout.parts.find((p) => p.slot === "head");
   if (
@@ -217,6 +224,14 @@ export function creatureFaults(
     headOnTop(headPart, bodyPart) > SHELL_HEAD_MAX_ON_TOP
   ) {
     faults.push({ kind: "shell-head", slot: "head" });
+  }
+  if (
+    headPart &&
+    bodyPart &&
+    headPart.base !== bodyPart.base &&
+    boxHead(render) >= BOX_HEAD_MIN_EDGE
+  ) {
+    faults.push({ kind: "box-head", slot: "head" });
   }
   const crestPart = render.layout.parts.find((p) => p.slot === "crest");
   if (
@@ -946,3 +961,84 @@ export function founderRenders(atlas: RgbaImage): Map<string, CreatureRender> {
 }
 
 void GENOME_SLOTS;
+
+// --- floating hips and box heads (ADR-0061) ------------------------------------------------
+
+/** A bare leg-top run this long, joined to nothing at either end, is a fault. */
+export const HIP_BAR_MIN_RUN = 5;
+/** A foreign head whose flat underside and flat wall both reach this is cut square. */
+export const BOX_HEAD_MIN_EDGE = 7;
+
+/**
+ * A limb slot whose top shows a bare horizontal bar: at least `HIP_BAR_MIN_RUN`
+ * limb pixels in one row with two empty rows above them, whose ends meet
+ * neither body nor head. A leg drawn from the body has its top under the
+ * body; a thigh joins the body at its end. A bar like this is the hip of a
+ * leg hanging in the air under a smaller head (a beetle on dragonfly legs).
+ * Only the upper half of the legs is searched: toes and a kicked-back hoof lie flat.
+ */
+export function hipBar(render: CreatureRender): PartSlot | null {
+  const front = PART_SLOTS.indexOf("frontLimbs");
+  const back = PART_SLOTS.indexOf("backLimbs");
+  const slotAt = (x: number, y: number) =>
+    x < 0 || y < 0 || x >= 48 || y >= 48 ? -1 : (render.slots[y * 48 + x] as number);
+  const solid = (x: number, y: number) => slotAt(x, y) >= 0;
+  const limb = (x: number, y: number) => {
+    const s = slotAt(x, y);
+    return s === front || s === back;
+  };
+  const other = (x: number, y: number) => solid(x, y) && !limb(x, y);
+  // Only the upper half of the legs, where the hips are: a lower leg kicked
+  // back (a pony's hind hoof) lies flat by design.
+  let top = 48;
+  for (let i = 0; i < 48 * 48; i++)
+    if (limb(i % 48, Math.floor(i / 48))) top = Math.min(top, Math.floor(i / 48));
+  const hipLimit = top + Math.floor((render.ground - top) / 2);
+  for (let y = 2; y < Math.min(render.ground - 2, hipLimit); y++) {
+    let x0 = -1;
+    for (let x = 0; x <= 48; x++) {
+      const bare = x < 48 && limb(x, y) && !solid(x, y - 1) && !solid(x, y - 2);
+      if (bare && x0 < 0) x0 = x;
+      if (bare || x0 < 0) continue;
+      const x1 = x - 1;
+      const joined =
+        other(x0 - 1, y) || other(x0 - 1, y - 1) || other(x1 + 1, y) || other(x1 + 1, y - 1);
+      if (x1 - x0 + 1 >= HIP_BAR_MIN_RUN && !joined) {
+        return slotAt(x0, y) === front ? "frontLimbs" : "backLimbs";
+      }
+      x0 = -1;
+    }
+  }
+  return null;
+}
+
+/**
+ * How square the head is cut: the shorter of its longest flat bare underside
+ * (head pixels with nothing below) and its longest flat bare side wall (head
+ * pixels with nothing beside them), in pixels.
+ */
+export function boxHead(render: CreatureRender): number {
+  const head = PART_SLOTS.indexOf("head");
+  const at = (x: number, y: number) =>
+    x < 0 || y < 0 || x >= 48 || y >= 48 ? -1 : (render.slots[y * 48 + x] as number);
+  const isHead = (x: number, y: number) => at(x, y) === head;
+  let under = 0;
+  for (let y = 0; y < 48; y++) {
+    let run = 0;
+    for (let x = 0; x < 48; x++) {
+      run = isHead(x, y) && at(x, y + 1) < 0 ? run + 1 : 0;
+      under = Math.max(under, run);
+    }
+  }
+  let wall = 0;
+  for (let x = 0; x < 48; x++) {
+    let right = 0;
+    let left = 0;
+    for (let y = 0; y < 48; y++) {
+      right = isHead(x, y) && at(x + 1, y) < 0 ? right + 1 : 0;
+      left = isHead(x, y) && at(x - 1, y) < 0 ? left + 1 : 0;
+      wall = Math.max(wall, right, left);
+    }
+  }
+  return Math.min(under, wall);
+}
