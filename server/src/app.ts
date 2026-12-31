@@ -18,6 +18,7 @@ import {
 import { Hono, type MiddlewareHandler } from "hono";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
 import { registerBlightRoutes } from "./blight";
+import { registerBreedRoutes } from "./breeding";
 import { registerChallengeRoutes } from "./challenge";
 import {
   configuredExtensionIds,
@@ -665,6 +666,15 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   registerQuestRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, pulses, now });
+
+  registerBreedRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    resolveRepository,
+    resolveGameSeed: (env) => deps.gameSeed ?? env.GAME_SEED ?? DEFAULT_GAME_SEED,
+    now,
+    logger,
+  });
 
   registerChallengeRoutes(app, {
     requireAuth,

@@ -25,6 +25,9 @@ import type {
   ApplyChallengeResult,
   AttemptCatchResult,
   BattleRecord,
+  BreedCreaturesInput,
+  BreedCreaturesResult,
+  BreedEggRecord,
   ChallengeRefusal,
   CreatureRecord,
   DecayResult,
@@ -79,6 +82,7 @@ interface DbCreature {
   xp?: number;
   tp?: unknown;
   tp_unspent?: number;
+  bred_at?: string | null;
 }
 
 interface DbEgg {
@@ -331,6 +335,7 @@ function mapCreature(row: DbCreature): CreatureRecord {
     ...(row.xp !== undefined ? { xp: Number(row.xp) } : {}),
     ...(row.tp !== undefined ? { tp: normaliseTraining(row.tp) } : {}),
     ...(row.tp_unspent !== undefined ? { tpUnspent: Number(row.tp_unspent) } : {}),
+    ...(row.bred_at !== undefined ? { bredAt: row.bred_at } : {}),
   };
 }
 
@@ -410,6 +415,53 @@ export function createSupabaseRepository(
         hatchAt: row.hatch_at,
         bred: row.genome != null || row.training != null,
       }));
+    },
+
+    async getCreature(userId, creatureId): Promise<CreatureRecord | null> {
+      const rows = await selectRows<DbCreature>(
+        `creatures?id=eq.${encodeURIComponent(creatureId)}&owner_id=eq.${encodeURIComponent(userId)}&limit=1`,
+      );
+      return rows[0] ? mapCreature(rows[0]) : null;
+    },
+
+    async breedCreatures(input: BreedCreaturesInput): Promise<BreedCreaturesResult> {
+      const result = await rpc<{
+        outcome: string;
+        egg?: { id: string; species_id: CreatureSpeciesId; hatch_at: string };
+        retry_at?: string;
+      }>("breed_creatures", {
+        p_user_id: input.userId,
+        p_parent_a: input.parentA,
+        p_parent_b: input.parentB,
+        p_request_id: input.requestId,
+        p_genome: input.genome,
+        p_training: input.training,
+        p_now: iso(input.now),
+        p_daily_cap: input.dailyCap,
+        p_cooldown_hours: input.cooldownHours,
+      });
+      const mapEgg = (egg: NonNullable<typeof result.egg>): BreedEggRecord => ({
+        id: egg.id,
+        speciesId: egg.species_id,
+        hatchAt: egg.hatch_at,
+      });
+      if ((result.outcome === "bred" || result.outcome === "already_bred") && result.egg) {
+        return { outcome: result.outcome, egg: mapEgg(result.egg) };
+      }
+      if (result.outcome === "parent_cooldown") {
+        return { outcome: "parent_cooldown", retryAt: result.retry_at ?? iso(input.now) };
+      }
+      switch (result.outcome) {
+        case "profile_missing":
+        case "invalid":
+        case "same_parent":
+        case "creature_not_found":
+        case "parent_ko":
+        case "daily_cap":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "invalid" };
+      }
     },
 
     async hatchEgg(input: HatchEggInput): Promise<HatchEggResult> {

@@ -55,6 +55,8 @@ import type {
   AttemptCatchInput,
   AttemptCatchResult,
   BattleRecord,
+  BreedCreaturesInput,
+  BreedCreaturesResult,
   ChallengeDefender,
   ChallengeRefusal,
   CreatureRecord,
@@ -119,6 +121,7 @@ export class MemoryGameRepository implements GameRepository {
     genome?: unknown;
     training?: { genes?: string; temperament?: string; xp?: number } | null;
     hatchedAt: string | null;
+    requestId?: string | null;
   }> = [];
   readonly battles: BattleRecord[] = [];
   /** Test hook: runs between prepare and apply (e.g. to make the den change). */
@@ -504,9 +507,10 @@ export class MemoryGameRepository implements GameRepository {
       hatchAt?: string;
       genome?: unknown;
       training?: { genes?: string; temperament?: string; xp?: number } | null;
+      requestId?: string | null;
     } = {},
-  ): void {
-    this.eggs.push({
+  ) {
+    const egg = {
       id: crypto.randomUUID(),
       ownerId,
       speciesId,
@@ -516,7 +520,82 @@ export class MemoryGameRepository implements GameRepository {
       genome: extra.genome ?? null,
       training: extra.training ?? null,
       hatchedAt: null,
+      requestId: extra.requestId ?? null,
+    };
+    this.eggs.push(egg);
+    return egg;
+  }
+
+  async getCreature(userId: string, creatureId: string): Promise<CreatureRecord | null> {
+    return this.creatures.find((c) => c.id === creatureId && c.ownerId === userId) ?? null;
+  }
+
+  async breedCreatures(input: BreedCreaturesInput): Promise<BreedCreaturesResult> {
+    if (!this.profiles.has(input.userId)) {
+      return { outcome: "profile_missing" };
+    }
+    const existing = this.eggs.find(
+      (e) => e.ownerId === input.userId && e.requestId === input.requestId,
+    );
+    if (existing) {
+      return {
+        outcome: "already_bred",
+        egg: {
+          id: existing.id,
+          speciesId: existing.speciesId as CreatureSpeciesId,
+          hatchAt: existing.hatchAt,
+        },
+      };
+    }
+    if (input.parentA === input.parentB) {
+      return { outcome: "same_parent" };
+    }
+    const a = this.creatures.find((c) => c.id === input.parentA && c.ownerId === input.userId);
+    const b = this.creatures.find((c) => c.id === input.parentB && c.ownerId === input.userId);
+    if (!a || !b) {
+      return { outcome: "creature_not_found" };
+    }
+    for (const parent of [a, b]) {
+      if (
+        parent.status === "ko" &&
+        parent.koUntil !== null &&
+        Date.parse(parent.koUntil) > input.now
+      ) {
+        return { outcome: "parent_ko" };
+      }
+    }
+    const cooldownMs = input.cooldownHours * 3_600_000;
+    const cooling = [a, b].filter(
+      (p) => p.bredAt != null && Date.parse(p.bredAt) > input.now - cooldownMs,
+    );
+    if (cooling.length > 0) {
+      const retry = Math.min(...cooling.map((p) => Date.parse(p.bredAt as string) + cooldownMs));
+      return { outcome: "parent_cooldown", retryAt: new Date(retry).toISOString() };
+    }
+    const dayStart = Math.floor(input.now / 86_400_000) * 86_400_000;
+    const bredToday = this.eggs.filter(
+      (e) => e.ownerId === input.userId && e.requestId != null && e.foundAt >= dayStart,
+    ).length;
+    if (bredToday >= input.dailyCap) {
+      return { outcome: "daily_cap" };
+    }
+    const egg = this.addEgg(input.userId, input.genome.body, "breed", input.now, {
+      hatchAt: new Date(input.now + 24 * 3_600_000).toISOString(),
+      genome: input.genome,
+      training: input.training,
+      requestId: input.requestId,
     });
+    const bredAt = new Date(input.now).toISOString();
+    a.bredAt = bredAt;
+    b.bredAt = bredAt;
+    return {
+      outcome: "bred",
+      egg: {
+        id: egg.id,
+        speciesId: egg.speciesId as CreatureSpeciesId,
+        hatchAt: egg.hatchAt,
+      },
+    };
   }
 
   async listEggs(userId: string): Promise<EggRecord[]> {

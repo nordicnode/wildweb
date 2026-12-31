@@ -133,6 +133,33 @@ describe("Worker API client", () => {
     expect(JSON.parse(String(hatchCall[1].body))).toEqual({ eggId: "egg-1" });
   });
 
+  it("breeds two parents via POST /breed", async () => {
+    const egg = {
+      id: "egg-1",
+      speciesId: "bognewt",
+      hatchAt: "2027-01-04T12:00:00.000Z",
+      bred: true,
+    };
+    const fetchMock = vi.fn(async () => jsonResponse({ egg, replayed: false }));
+    const { client } = setup({
+      token: "access-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+
+    await expect(client.breed("parent-a", "parent-b", "req-12345678")).resolves.toEqual({
+      egg,
+      replayed: false,
+    });
+    const call = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(call[0]).toBe("https://api.wildweb.example/breed");
+    expect(call[1].method).toBe("POST");
+    expect(JSON.parse(String(call[1].body))).toEqual({
+      parentA: "parent-a",
+      parentB: "parent-b",
+      requestId: "req-12345678",
+    });
+  });
+
   it("refreshes once on 401 and retries with the new token", async () => {
     let token = "old-token";
     const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
