@@ -17,6 +17,7 @@ Vite). Nothing is fetched at runtime (ADR-0008, ADR-0029).
 | Biome    | `art/biomes/<biomeId>.png`            | 192 × 64    | ≤ 32 colours        | opaque 3:1  |
 | World icon | `art/world/<phase-id or icon>.png`  | 16 × 16     | small fixed palette | transparent |
 | Type     | `art/types/<typeId>.png`              | 16 × 16     | ≤ 8 colours         | transparent |
+| Material | `art/materials/<materialId>.png`      | 16 × 16     | four-tone ramps     | transparent |
 
 Ids are exactly the ids in `shared/` (`SPECIES_IDS`, `BIOMES`, `TRIBE_IDS`, and for types
 `TYPE_IDS` plus `plain` and `blight`, ADR-0035).
@@ -108,6 +109,14 @@ set stays coherent:
   marks; Gale pale feather; Frost six-armed snowflake; Plain beige token; Blight jagged
   purple-black blot. Chips sit on the type's colour, so the icons are shown at 1× next to
   the type name.
+
+## Material icons
+
+The 16 × 16 forage material icons (ADR-0068) are drawn in code by
+`scripts/art/material-icons.ts` for every id in `data/materials.json`: four-tone ramps lit
+from the top left and a 1 px outline tinted from the colour it touches. Re-run after
+editing: `node scripts/art/material-icons.ts`. Lookup: `MATERIAL_ART` / `materialArt(id)`
+in `extension/src/art.ts`.
 
 ## World icons (phases and weather)
 

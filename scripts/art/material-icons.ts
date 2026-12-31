@@ -529,9 +529,9 @@ const ICONS: Record<string, (c: Canvas) => void> = {
       c,
       path2(
         [
-          [11, 11],
-          [13, 13],
-          [14, 12],
+          [8, 12],
+          [9, 14],
+          [13, 14],
         ],
         1,
       ),
@@ -715,19 +715,33 @@ const ICONS: Record<string, (c: Canvas) => void> = {
       AMBER,
       "sphere",
     );
+    // A small winged fly trapped inside: pale wings, dark body, head and legs.
     dots(
       c,
       [
+        [6, 7],
+        [7, 7],
+        [9, 7],
+        [10, 7],
+        [6, 8],
+        [7, 8],
+        [9, 8],
+        [10, 8],
+      ],
+      "#fff0c0",
+      AMBER[0],
+    );
+    dots(
+      c,
+      [
+        [8, 6],
         [8, 7],
         [8, 8],
-        [9, 9],
-        [7, 9],
-        [9, 7],
-        [7, 7],
-        [10, 8],
-        [6, 8],
+        [8, 9],
+        [7, 10],
+        [9, 10],
       ],
-      "#5a2a06",
+      "#4a2204",
     );
     dots(
       c,
@@ -800,19 +814,19 @@ const ICONS: Record<string, (c: Canvas) => void> = {
   },
   // A ball of highland wool with a loose strand.
   wool: (c) => {
+    paint(c, disc(7.5, 7.5, 5.6), WOOL, "sphere");
     paint(
       c,
       path2(
         [
-          [11, 12],
-          [13, 14],
-          [14, 13],
+          [11, 11],
+          [12, 13],
+          [14, 14],
         ],
         1,
       ),
       WOOL,
     );
-    paint(c, disc(7.5, 7.5, 5.6), WOOL, "sphere");
     for (const [x, y] of [
       [4, 6],
       [5, 5],

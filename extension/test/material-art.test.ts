@@ -84,9 +84,10 @@ describe("material icons", () => {
         minY = Math.min(minY, y);
         maxY = Math.max(maxY, y);
         // never pure black
-        expect(rgba[i * 4] + rgba[i * 4 + 1] + rgba[i * 4 + 2], `${id} pure black`).toBeGreaterThan(
-          0,
-        );
+        expect(
+          rgba.readUInt8(i * 4) + rgba.readUInt8(i * 4 + 1) + rgba.readUInt8(i * 4 + 2),
+          `${id} pure black`,
+        ).toBeGreaterThan(0);
       }
       expect(maxX - minX + 1, `${id} width`).toBeGreaterThanOrEqual(12);
       expect(maxY - minY + 1, `${id} height`).toBeGreaterThanOrEqual(12);
