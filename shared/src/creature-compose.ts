@@ -1,3 +1,5 @@
+import { drawFeatures, drawWhiskers, FEATURE_CHANNEL } from "./creature-feature-art";
+import { type CreatureFeatures, FEATURE_SLOTS, type FeatureSlot } from "./creature-features";
 import {
   type CreatureGenome,
   creatureVariants,
@@ -8,6 +10,17 @@ import {
   rampForId,
   type ShapeGene,
 } from "./creature-genome";
+import {
+  abyssalLights,
+  blightVeins,
+  emberMarks,
+  frostCrystals,
+  type MarkCanvas,
+  rimLight,
+  runeGlyphs,
+  titanPlating,
+  verdantSprouts,
+} from "./creature-marks";
 import {
   hexToRgb,
   oklchToRgb,
@@ -42,10 +55,15 @@ export const GROUND_ROW = 45;
  */
 export const NORMAL_FIT: readonly [number, number] = [40, 38];
 export const GIANT_FIT: readonly [number, number] = [46, 45];
+/** A size multiplier at or above this is a giant; between 1 and this, Titanborn's box. */
+export const GIANT_SCALE_MIN = 1.3;
+export const TITAN_FIT: readonly [number, number] = [44, 40];
 
 /** The fit box for a size multiplier (1 ordinary, above 1 giant, below 1 tiny). */
 function sizeFit(k: number): [number, number] {
-  if (k > 1) return [GIANT_FIT[0], GIANT_FIT[1]];
+  if (k >= GIANT_SCALE_MIN) return [GIANT_FIT[0], GIANT_FIT[1]];
+  // Titanborn (ADR-0045): bigger than ordinary, with headroom for its crown.
+  if (k > 1) return [TITAN_FIT[0], TITAN_FIT[1]];
   return [Math.round(NORMAL_FIT[0] * k), Math.round(NORMAL_FIT[1] * k)];
 }
 
@@ -65,6 +83,21 @@ const shadeOf = (c: number) => c % SHADES;
 
 /** Slot index of procedural appendages (after the PART_SLOTS indices). */
 export const EXTRA_SLOT_INDEX = PART_SLOTS.length;
+
+/** Slot index of each feature anchor (ADR-0045), after the appendage index. */
+export const FEATURE_SLOT_INDEX: Readonly<Record<FeatureSlot, number>> = Object.fromEntries(
+  FEATURE_SLOTS.map((slot, i) => [slot, EXTRA_SLOT_INDEX + 1 + i]),
+) as Record<FeatureSlot, number>;
+const FEATURE_INDICES: ReadonlySet<number> = new Set(Object.values(FEATURE_SLOT_INDEX));
+/** The feature anchor a slot index belongs to, if it is one. */
+export function featureSlotOf(index: number): FeatureSlot | null {
+  const i = index - EXTRA_SLOT_INDEX - 1;
+  return i >= 0 && i < FEATURE_SLOTS.length ? (FEATURE_SLOTS[i] as FeatureSlot) : null;
+}
+/** Horns, tusks, claws and antlers: an ivory ramp of their own (ADR-0045). */
+const HORN_CHANNEL = FEATURE_CHANNEL.horn;
+/** Slot index of pixels added by variant marks (crystals, sprouts, a crown; ADR-0045). */
+export const MARK_SLOT_INDEX = EXTRA_SLOT_INDEX + 1 + FEATURE_SLOTS.length;
 
 export type RenderLayer = {
   slot: PartSlot;
@@ -91,6 +124,10 @@ export type CreaturePalette = {
    * part. Equal to the primary ramp on every other creature.
    */
   alt: Ramp;
+  /** Horn and bone (ADR-0045): ivory, warm in the light and violet in the shadow. */
+  horn?: Ramp;
+  /** A dark coat (ADR-0045): lifted outline and a light rim so it reads on the navy panel. */
+  dark?: boolean;
 };
 
 export type RenderRecipe = {
@@ -106,6 +143,8 @@ export type RenderRecipe = {
   morph: Morph;
   /** Variant looks to draw (overlays, alpha, eyes), resolved from the data file. */
   looks: VariantShow[];
+  /** Code-drawn features (ADR-0045). */
+  features?: CreatureFeatures;
   /** Slots holding a Chimera part (from `chimera-<slot>` mutations); a split two-tone coat when non-empty. */
   chimeraSlots?: PartSlot[];
 };
@@ -165,6 +204,41 @@ export function chimeraRamp(primary: Ramp): Ramp {
   );
 }
 
+/**
+ * Horn and bone (ADR-0045): an ivory ramp whose shadows drift to violet and
+ * whose lights warm to cream, leaning a little to the creature's main colour
+ * so horns on a red drake and on a grey yak are both of their animal.
+ */
+export function hornRamp(primary: Ramp): Ramp {
+  const p = rgbToOklch(primary[4] as Rgb);
+  // Deep shadows purple-brown, mids tan, lights warm ivory.
+  const hues = [320, 345, 20, 45, 62, 74, 84, 92];
+  const chroma = [0.035, 0.04, 0.045, 0.05, 0.052, 0.048, 0.042, 0.03];
+  const light = [0.26, 0.35, 0.45, 0.56, 0.67, 0.78, 0.87, 0.95];
+  return light.map((l, i) => {
+    const h = hues[i] as number;
+    const dh = ((p.h - h + 540) % 360) - 180;
+    return oklchToRgb({ l, c: chroma[i] as number, h: (h + dh * 0.15 + 360) % 360 });
+  });
+}
+
+/** Mean OKLab lightness of a ramp's middle shades below this is a dark coat (ADR-0045). */
+export const DARK_COAT_L = 0.42;
+
+export function isDarkRamp(ramp: Ramp): boolean {
+  const mids = ramp.slice(2, 6).map((c) => rgbToOklch(c).l);
+  return mids.reduce((a, b) => a + b, 0) / mids.length < DARK_COAT_L;
+}
+
+/**
+ * A dark coat's outline, lifted off the navy panel: lighter than the usual
+ * 0.2 and tinted with the coat's hue, so the silhouette edge stays visible.
+ */
+export function liftedOutline(primary: Ramp): Rgb {
+  const mid = rgbToOklch(primary[4] as Rgb);
+  return oklchToRgb({ l: 0.33, c: Math.max(0.03, Math.min(0.07, mid.c * 0.8)), h: mid.h });
+}
+
 export function genomePalette(genome: CreatureGenome): CreaturePalette {
   const degrees = genome.hue * 30;
   let ramps = genome.palette.map((id) => shiftRamp(rampForId(id), degrees)) as unknown as [
@@ -198,12 +272,25 @@ export function genomePalette(genome: CreatureGenome): CreaturePalette {
   const aura = looks.some((l) => l.overlay === "aura");
   const ghost = looks.some((l) => l.overlay === "ghost");
   const chimera = genome.mutations.some((m) => m.startsWith("chimera-"));
+  const dark = !ghost && !aura && isDarkRamp(ramps[0]);
   return {
-    // Spectral wears a glowing outline; Titanborn a golden one.
-    outline: ghost ? (fx[6] as Rgb) : aura ? (fx[1] as Rgb) : outlineFor(ramps[0]),
+    // Spectral wears a glowing outline; Titanborn a golden one; a dark coat a lifted one.
+    outline: ghost
+      ? (fx[6] as Rgb)
+      : aura
+        ? (fx[1] as Rgb)
+        : dark
+          ? liftedOutline(ramps[0])
+          : outlineFor(ramps[0]),
+    dark,
     ramps,
     fx,
     alt: chimera ? chimeraRamp(ramps[0]) : ramps[0],
+    horn: looks.reduce(
+      (ramp, look) =>
+        look.tint ? tintRamp(ramp, { ...look.tint, mix: look.tint.mix * 0.7 }) : ramp,
+      hornRamp(ramps[0]),
+    ),
   };
 }
 
@@ -276,6 +363,7 @@ export function genomeToRecipe(genome: CreatureGenome): RenderRecipe {
     chimeraSlots: PART_SLOTS.filter((slot) =>
       genome.mutations.some((m) => m === `chimera-${slot}`),
     ),
+    ...(genome.features ? { features: genome.features } : {}),
   };
 }
 
@@ -300,6 +388,10 @@ export function genomeKey(g: CreatureGenome): string {
     [...g.mutations].sort().join("+"),
     m ? `${m.posture}:${Object.values(m.shape).join(",")}:${m.extra ?? "-"}${m.extraSize}` : "-",
     (g.variants ?? []).join("+"),
+    FEATURE_SLOTS.map((s) => {
+      const f = g.features?.[s];
+      return f ? `${f.kind}${f.size}` : "-";
+    }).join(","),
   ].join("|");
 }
 
@@ -1514,25 +1606,10 @@ function drawOverlay(g: Grid, overlay: VariantOverlay, box: Box): void {
     case "ghost":
       // Drawn on the 48 px sprite instead (finishSprite), so they keep their weight.
       return;
-    case "veins": {
-      for (let n = 0; n < 7; n++) {
-        let x = box.x0 + (hash(n, 1) % Math.max(1, box.x1 - box.x0));
-        let y = box.y0 + (hash(n, 2) % Math.max(1, box.y1 - box.y0));
-        for (let step = 0; step < 18; step++) {
-          for (const [dx, dy] of [
-            [0, 0],
-            [1, 0],
-          ] as const) {
-            const i = at(x + dx, y + dy);
-            if (inWork(x + dx, y + dy) && interior(i)) codes[i] = fx(dx === 0 ? 4 : 2);
-          }
-          const h = hash(n * 31 + step, 7);
-          x += (h % 3) - 1;
-          y += ((h >>> 3) % 3) - 1;
-        }
-      }
+    case "veins":
+    case "runes":
+      // Drawn on the 48 px sprite instead (creature-marks.ts, ADR-0045).
       return;
-    }
     case "tiger":
       // Bold near-black bands (3 of every 7 work pixels, about two output
       // pixels) slanting down the coat, so they read on any palette.
@@ -1558,19 +1635,6 @@ function drawOverlay(g: Grid, overlay: VariantOverlay, box: Box): void {
         const d2 = (x - cx * 8 - 4) ** 2 + (y - cy * 8 - 4) ** 2;
         if (d2 >= 3 && d2 <= 8) codes[i] = OUTLINE;
         else if (d2 < 3) codes[i] = code(3, 6);
-      }
-      return;
-    case "runes":
-      for (let i = 0; i < codes.length; i++) {
-        if (!interior(i) || (slots[i] as number) !== SLOT_INDEX.body) continue;
-        const x = i % WORK;
-        const y = Math.floor(i / WORK);
-        const cx = Math.floor(x / 7);
-        const cy = Math.floor(y / 7);
-        const glyph = RUNE_GLYPHS[hash(cx + 3, cy) % RUNE_GLYPHS.length] as readonly string[];
-        const gx = x - cx * 7 - 2;
-        const gy = y - cy * 7 - 2;
-        if (gx >= 0 && gy >= 0 && gx < 3 && gy < 3 && glyph[gy]?.[gx] === "#") codes[i] = fx(7);
       }
       return;
     default:
@@ -1613,8 +1677,13 @@ const coatCode = (c: number) => c > 0 && c < EYE_WHITE && channelOf(c) >= 1 && c
  * old one, a 2 px stalk with a rounded read. Only adds pixels that touch
  * the stalk, inside the frame margin and above the ground line.
  */
-export function thickenStalks(codes: Int16Array, slots: Int8Array): number {
-  const stalky = new Set([SLOT_INDEX.crest, SLOT_INDEX.tail, EXTRA_SLOT_INDEX]);
+export function thickenStalks(codes: Int16Array, slots: Int8Array, maxX = OUT_MAX_X): number {
+  const stalky = new Set([
+    SLOT_INDEX.crest,
+    SLOT_INDEX.tail,
+    EXTRA_SLOT_INDEX,
+    ...[...FEATURE_INDICES].filter((i) => i !== FEATURE_SLOT_INDEX.face),
+  ]);
   const filled = (x: number, y: number) => inOut(x, y) && codes[oi(x, y)] !== EMPTY;
   const isOutline = (x: number, y: number) => inOut(x, y) && codes[oi(x, y)] === OUTLINE;
   // 1: a one-pixel line running up/down; 2: running sideways; 3: a one-pixel
@@ -1648,7 +1717,11 @@ export function thickenStalks(codes: Int16Array, slots: Int8Array): number {
     return false;
   };
   const free = (x: number, y: number) =>
-    x <= OUT_MAX_X && y <= GROUND_ROW && y >= FRAME_MARGIN && inOut(x, y) && !filled(x, y);
+    x <= Math.min(OUT_MAX_X, maxX) &&
+    y <= GROUND_ROW &&
+    y >= FRAME_MARGIN &&
+    inOut(x, y) &&
+    !filled(x, y);
   // Planned writes: [index, code, slot]; applied after the scan so nothing cascades.
   const writes: Array<[number, number, number]> = [];
   let widened = 0;
@@ -1819,14 +1892,66 @@ function ghostRim(codes: Int16Array): void {
  * stalk thickening adds pixels; the variant marks recolour the silhouette.
  */
 export function finishSprite(codes: Int16Array, slots: Int8Array, recipe: RenderRecipe): void {
-  thickenStalks(codes, slots);
+  // Nothing drawn here may widen the creature past its fit box (ADR-0045).
+  let minX = OUT;
+  for (let i = 0; i < OUT * OUT; i++) if (codes[i] !== EMPTY) minX = Math.min(minX, i % OUT);
+  const fitW = Math.min(OUT - 2 * FRAME_MARGIN, recipe.fit?.[0] ?? OUT);
+  const maxX = minX + fitW - 1;
+  thickenStalks(codes, slots, maxX);
   if (recipe.chimeraSlots && recipe.chimeraSlots.length > 0) {
     chimeraSplit(codes, slots, recipe.chimeraSlots);
+  }
+  const marks: MarkCanvas = {
+    codes,
+    slots,
+    size: OUT,
+    empty: EMPTY,
+    outline: OUTLINE,
+    fx: (shade) => code(FX_CHANNEL, shade),
+    isCoat: (c) => coatCode(c) || (c > 0 && c < EYE_WHITE && channelOf(c) === ALT_CHANNEL),
+    body: SLOT_INDEX.body,
+    tail: SLOT_INDEX.tail,
+    head: SLOT_INDEX.head,
+    crest: SLOT_INDEX.crest,
+    wings: SLOT_INDEX.wings,
+    tops: new Set([FEATURE_SLOT_INDEX.top]),
+    markIndex: MARK_SLOT_INDEX,
+    ground: GROUND_ROW,
+    margin: FRAME_MARGIN,
+    maxX,
+  };
+  if (recipe.palette.dark) {
+    rimLight(marks, (c) => code(channelOf(c), Math.min(7, shadeOf(c) + 2)));
   }
   for (const look of recipe.looks) {
     if (look.overlay === "sparks") chargedBolts(codes, slots);
     if (look.overlay === "moonspots") moonspots(codes, slots);
     if (look.overlay === "ghost") ghostRim(codes);
+    if (look.overlay === "runes") runeGlyphs(marks);
+    if (look.overlay === "veins") blightVeins(marks);
+    if (look.overlay === "aura") titanPlating(marks);
+    if (look.overlay === "snowcap") frostCrystals(marks);
+    if (look.overlay === "cracks") emberMarks(marks);
+    if (look.overlay === "biolum") abyssalLights(marks);
+    if (look.overlay === "moss") verdantSprouts(marks);
+  }
+  const face = recipe.features?.face;
+  if (face?.kind.startsWith("whiskers")) {
+    drawWhiskers(
+      {
+        codes,
+        slots,
+        size: OUT,
+        empty: EMPTY,
+        outline: OUTLINE,
+        shades: SHADES,
+        head: SLOT_INDEX.head,
+        index: FEATURE_SLOT_INDEX.face,
+        ground: GROUND_ROW,
+        maxX,
+      },
+      face.kind,
+    );
   }
 }
 
@@ -1937,6 +2062,8 @@ function seal(codes: Int16Array, width: number, height: number): Int16Array {
 
 /** Everything the composer knows about a finished sprite (used by QA, scoring and debug sheets). */
 export type CreatureRender = {
+  /** Water pixels drawn under an aquatic creature (ADR-0045), outside the silhouette. */
+  puddle?: number;
   /** 48x48 RGBA, row-major. */
   pixels: Uint8ClampedArray;
   /** 48x48 palette codes (-1 empty, 0 outline, channel*8+shade, eye codes). */
@@ -2040,6 +2167,29 @@ export function renderCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
     recipe.morph.extraSize,
     bodyBase !== undefined && isUprightBody(bodyBase),
   );
+  if (recipe.features) {
+    drawFeatures(
+      {
+        width: WORK,
+        codes,
+        slots,
+        empty: EMPTY,
+        outline: OUTLINE,
+        shades: SHADES,
+        ground: layout.ground,
+        head: SLOT_INDEX.head,
+        body: SLOT_INDEX.body,
+        tail: SLOT_INDEX.tail,
+        crest: SLOT_INDEX.crest,
+        wings: SLOT_INDEX.wings,
+        frontLimbs: SLOT_INDEX.frontLimbs,
+        backLimbs: SLOT_INDEX.backLimbs,
+        featureIndex: (slot) => FEATURE_SLOT_INDEX[slot],
+        eye: layout.eye,
+      },
+      recipe.features,
+    );
+  }
   if (recipe.pattern !== "none") {
     for (let i = 0; i < WORK * WORK; i++) {
       const c = codes[i] as number;
@@ -2157,6 +2307,7 @@ export function renderCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
   const pixels = new Uint8ClampedArray(OUT * OUT * 4);
   const { outline, ramps, fx } = recipe.palette;
   const alt = recipe.palette.alt ?? ramps[0];
+  const horn = recipe.palette.horn ?? hornRamp(ramps[0]);
   const white: Rgb = [244, 240, 230];
   const shine: Rgb = [255, 255, 255];
   const alpha = recipe.looks.find((l) => l.alpha !== undefined)?.alpha ?? 255;
@@ -2203,7 +2354,9 @@ export function renderCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
               ? (fx[shadeOf(c)] as Rgb)
               : ch === ALT_CHANNEL
                 ? (alt[shadeOf(c)] as Rgb)
-                : ((ramps[ch - 1] as Ramp)[shadeOf(c)] as Rgb);
+                : ch === HORN_CHANNEL
+                  ? (horn[shadeOf(c)] as Rgb)
+                  : ((ramps[ch - 1] as Ramp)[shadeOf(c)] as Rgb);
     pixels[i * 4] = rgb[0];
     pixels[i * 4 + 1] = rgb[1];
     pixels[i * 4 + 2] = rgb[2];
@@ -2212,7 +2365,12 @@ export function renderCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
   const frame = recipe.looks.some((l) => l.overlay === "sparkle-frame")
     ? drawSparkleFrame(pixels, outCodes)
     : 0;
+  const puddle =
+    bodyBase !== undefined && getBase(bodyBase).type === "aquatic"
+      ? drawPuddle(pixels, outCodes, ghost ? 0.6 : 1)
+      : 0;
   return {
+    puddle,
     pixels,
     codes: outCodes,
     slots: outSlots,
@@ -2229,6 +2387,55 @@ export function renderCreature(recipe: RenderRecipe, atlas: RgbaImage): Creature
     overlap,
     overlapSlot,
   };
+}
+
+/** Water under an aquatic creature (ADR-0045): pixels only, never part of the silhouette. */
+const WATER_DEEP: Rgb = [38, 104, 168];
+const WATER_MID: Rgb = [58, 150, 214];
+const WATER_FOAM: Rgb = [170, 232, 255];
+
+/**
+ * An aquatic creature (a fish, a ray, a seal) rests in a small pool of water
+ * instead of lying stranded on the ground line (ADR-0045): a shallow oval of
+ * water on the ground row and the row below it, wider than the creature,
+ * with a foam rim and two ripple arcs beside it. It is drawn into the pixels
+ * only, behind the creature (empty pixels), so the silhouette, its bounds and
+ * the ground line are unchanged. Returns the pixels drawn.
+ */
+function drawPuddle(pixels: Uint8ClampedArray, codes: Int16Array, alphaK: number): number {
+  let x0 = OUT;
+  let x1 = -1;
+  for (let y = GROUND_ROW - 2; y <= GROUND_ROW; y++) {
+    for (let x = 0; x < OUT; x++) {
+      if (codes[oi(x, y)] === EMPTY) continue;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+    }
+  }
+  if (x1 < 0) return 0;
+  let n = 0;
+  const put = (x: number, y: number, rgb: Rgb, a: number) => {
+    if (x < 1 || x > OUT - 2 || y < 1 || y > OUT - 1) return;
+    if (codes[oi(x, y)] !== EMPTY) return;
+    const i = oi(x, y) * 4;
+    pixels[i] = rgb[0];
+    pixels[i + 1] = rgb[1];
+    pixels[i + 2] = rgb[2];
+    pixels[i + 3] = Math.round(a * alphaK);
+    n++;
+  };
+  const a = x0 - 4;
+  const b = x1 + 4;
+  for (let x = a; x <= b; x++) {
+    const edge = x <= a + 1 || x >= b - 1;
+    // Ground row: water around the body, foam at the rim.
+    put(x, GROUND_ROW, edge ? WATER_FOAM : WATER_MID, edge ? 210 : 170);
+    // The row below: a narrower, deeper band.
+    if (x > a + 1 && x < b - 1) put(x, GROUND_ROW + 1, WATER_DEEP, 190);
+  }
+  // Ripple arcs beside the creature, one row above the water.
+  for (const x of [a - 1, a, b, b + 1]) put(x, GROUND_ROW - 1, WATER_FOAM, 150);
+  return n;
 }
 
 /** A subtle frame of four-point sparkles in free corners of the frame (shiny), never touching the creature. */

@@ -4,6 +4,8 @@
 // <out-dir>/procedural-breeding.png  three parent pairs, each A + B -> 4 children
 // <out-dir>/procedural-founders.png  every base as a founder genome
 // <out-dir>/procedural-variants.png  a plain row, then every variant on the same five creatures, labelled
+// <out-dir>/procedural-new-parts.png one row per feature kind (ADR-0045) on five creatures, labelled
+// <out-dir>/procedural-review.png   aquatic creatures in water, dark coats, Chimeras, on #0b1329 (ADR-0045)
 // <out-dir>/procedural-debug.png     layout debug sheet (debug-creatures.ts) for 16 wild creatures
 // Every sprite goes through the quality gate (resolveGenome), as in the game.
 // Requires ImageMagick 7 (`magick`).
@@ -13,17 +15,22 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import {
   addChimeraPart,
-  breed,
+  breedClutch,
   CREATURE_BASE_IDS,
   CREATURE_VARIANTS,
   type CreatureGenome,
   composeCreature,
   creatureDisplayName,
   creatureRng,
+  FEATURE_KINDS,
+  FEATURE_RULES,
+  featureAllowed,
   founderGenome,
   genomeSpace,
   normalizeVariants,
   randomGenome,
+  resolveGenome,
+  setFeature,
 } from "../../shared/src/index.ts";
 import { debugSheet, loadAtlas } from "./debug-creatures.ts";
 
@@ -34,7 +41,7 @@ mkdirSync(outDir, { recursive: true });
 const atlas = loadAtlas();
 const CELL = 48;
 const SCALE = 4;
-const BG = [26, 34, 56] as const;
+let BG: readonly [number, number, number] = [26, 34, 56];
 
 // Tiny pixel glyphs for the breeding strip.
 const GLYPHS: Record<string, string[]> = {
@@ -151,7 +158,7 @@ const pairs: Array<[CreatureGenome, CreatureGenome]> = [
 (pairs[1] as [CreatureGenome, CreatureGenome])[1].carriers = ["striped"];
 const strip: Cell[] = [];
 for (const [i, [a, b]] of pairs.entries()) {
-  const kids = [0, 1, 2, 3].map((k) => breed(a, b, `${seed}:egg:${i}:${k}`).child);
+  const kids = breedClutch(a, b, `${seed}:egg:${i}`, 4).map((r) => r.child);
   strip.push(a, "+", b, ">", ...kids);
   console.log(
     "pair",
@@ -191,6 +198,60 @@ for (const v of CREATURE_VARIANTS) {
   );
 }
 sheet(path.join(outDir, "procedural-variants.png"), 5, variantCells, variantLabels);
+
+// New parts (ADR-0045): every feature kind on five different creatures, sizes 0-2.
+const partCells: Cell[] = [];
+const partLabels: string[] = [];
+let partsShown = 0;
+let partsTried = 0;
+for (const kind of FEATURE_KINDS) {
+  const rule = FEATURE_RULES[kind];
+  const row: CreatureGenome[] = [];
+  const bodies = new Set<string>();
+  for (let j = 0; j < 400 && row.length < 5; j++) {
+    const g = randomGenome(`${seed}:np:${kind}:${j}`);
+    delete g.features;
+    if (bodies.has(g.body) || !featureAllowed(g, kind)) continue;
+    setFeature(g, rule.slot, { kind, size: [1, 2, 0, 1, 2][row.length] as number });
+    partsTried++;
+    const r = resolveGenome(g, atlas);
+    if (r.genome.features?.[rule.slot]?.kind !== kind) continue;
+    partsShown++;
+    bodies.add(g.body);
+    row.push(g);
+  }
+  while (row.length < 5) row.push(null as never);
+  partCells.push(...row);
+  partLabels.push(rule.label);
+}
+console.log(`new parts: ${partsShown} of ${partsTried} tried kept their feature through the gate`);
+sheet(path.join(outDir, "procedural-new-parts.png"), 5, partCells, partLabels);
+
+// Review sheet (ADR-0045) on the darkest panel colour: aquatic creatures in
+// their water, dark coats with the lifted rim, and Chimeras that keep head and legs.
+{
+  const aquatic: CreatureGenome[] = [];
+  for (let j = 0; aquatic.length < 5 && j < 200; j++) {
+    const g = randomGenome(`${seed}:aq:${j}`, { biome: "reef" });
+    if (["reef-puffer", "anemone-fish", "lagoon-ray", "seal-pup", "tide-turtle"].includes(g.body))
+      aquatic.push(g);
+  }
+  const dark = wild.slice(20, 25).map((g) => ({ ...g, variants: ["melanistic"] }));
+  const night = wild.slice(25, 30).map((g) => ({ ...g, variants: ["nocturnal"] }));
+  const chimeras = wild.slice(30, 35).map((g) => {
+    const c = { ...g, mutations: [...g.mutations] };
+    addChimeraPart(c, creatureRng(`${seed}:review-chimera:${g.body}`));
+    return c;
+  });
+  BG = [11, 19, 41];
+  sheet(
+    path.join(outDir, "procedural-review.png"),
+    5,
+    [...aquatic, ...dark, ...night, ...chimeras],
+    ["Aquatic", "Melanistic", "Nocturnal", "Chimera"],
+  );
+  BG = [26, 34, 56];
+}
 
 debugSheet(path.join(outDir, "procedural-debug.png"), wild.slice(0, 16), atlas);
 

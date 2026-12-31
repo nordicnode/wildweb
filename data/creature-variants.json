@@ -122,7 +122,7 @@
       "odds": 1,
       "when": { "source": "blighted-den" },
       "show": {
-        "tint": { "h": 300, "c": 0.02, "l": -0.05, "mix": 0.25 },
+        "tint": { "h": 300, "c": 0.04, "l": -0.08, "mix": 0.4 },
         "overlay": "veins",
         "fx": "#b14cff"
       }
@@ -246,7 +246,7 @@
       "inherit": "none",
       "odds": 0,
       "when": { "source": "titan" },
-      "show": { "overlay": "aura", "fx": "#ffd54a" }
+      "show": { "overlay": "aura", "fx": "#ffd54a", "scale": 1.2 }
     }
   ]
 }

@@ -1,0 +1,474 @@
+// Variant signature marks on the finished 48 px sprite (ADR-0045). Like the
+// Charged bolts (ADR-0042) they are drawn after scaling so they keep a fixed
+// pixel weight, and each variant gets a mark beyond its colour that reads at
+// 48 px: Runed glowing rune glyphs; Blighted dark patches with purple veins;
+// Titanborn golden plating and a crown; Frost ice crystals and frosted tips;
+// Ember glowing embers and smoke-dark tips; Abyssal a bioluminescent lateral
+// line and a glowing fin edge; Verdant leaf sprouts. Marks recolour the coat,
+// except crystals, sprouts and the crown, which add a few pixels above the
+// back or head with their own outline, inside the frame and above the ground.
+
+export type MarkCanvas = {
+  codes: Int16Array;
+  slots: Int8Array;
+  size: number;
+  empty: number;
+  outline: number;
+  /** Code of a glow (fx) shade 0-7. */
+  fx: (shade: number) => number;
+  /** Whether a code is a coat colour (primary, secondary, accent or the Chimera coat). */
+  isCoat: (code: number) => boolean;
+  /** Slot indices. */
+  body: number;
+  tail: number;
+  head: number;
+  crest: number;
+  wings: number;
+  /** Feature slot indices on the head top (ears, horns). */
+  tops: ReadonlySet<number>;
+  /** The slot index added pixels take. */
+  markIndex: number;
+  ground: number;
+  margin: number;
+  /** Rightmost column added pixels may use (the fit box). */
+  maxX: number;
+};
+
+type Box = { x0: number; y0: number; x1: number; y1: number };
+
+function boxOf(cv: MarkCanvas, wanted: ReadonlySet<number>): Box | null {
+  let b: Box | null = null;
+  const N = cv.size;
+  for (let i = 0; i < N * N; i++) {
+    if (cv.codes[i] === cv.empty || !wanted.has(cv.slots[i] as number)) continue;
+    const x = i % N;
+    const y = Math.floor(i / N);
+    if (!b) b = { x0: x, y0: y, x1: x, y1: y };
+    else {
+      b.x0 = Math.min(b.x0, x);
+      b.y0 = Math.min(b.y0, y);
+      b.x1 = Math.max(b.x1, x);
+      b.y1 = Math.max(b.y1, y);
+    }
+  }
+  return b;
+}
+
+const inside = (cv: MarkCanvas, x: number, y: number) =>
+  x >= 0 && y >= 0 && x < cv.size && y < cv.size;
+
+function coatAt(cv: MarkCanvas, x: number, y: number, wanted: ReadonlySet<number>): boolean {
+  if (!inside(cv, x, y)) return false;
+  const i = y * cv.size + x;
+  return wanted.has(cv.slots[i] as number) && cv.isCoat(cv.codes[i] as number);
+}
+
+/** Topmost coat pixel of `wanted` in column x, or -1. */
+function topCoat(cv: MarkCanvas, x: number, wanted: ReadonlySet<number>): number {
+  for (let y = 0; y < cv.size; y++) if (coatAt(cv, x, y, wanted)) return y;
+  return -1;
+}
+
+function topAny(cv: MarkCanvas, x: number, wanted: ReadonlySet<number>): number {
+  for (let y = 0; y < cv.size; y++) {
+    const i = y * cv.size + x;
+    if (cv.codes[i] !== cv.empty && wanted.has(cv.slots[i] as number)) return y;
+  }
+  return -1;
+}
+
+/**
+ * Paints a glyph over the coat: `#` core, `+` second tone, and a one-pixel
+ * rim of `rim` around the core where it lies on coat. Returns painted count.
+ */
+function paintGlyph(
+  cv: MarkCanvas,
+  glyph: readonly string[],
+  ox: number,
+  oy: number,
+  core: number,
+  rim: number | null,
+  wanted: ReadonlySet<number>,
+  second = core,
+): number {
+  const N = cv.size;
+  const mark = new Map<number, number>();
+  glyph.forEach((row, gy) => {
+    [...row].forEach((ch, gx) => {
+      const x = ox + gx;
+      const y = oy + gy;
+      if (ch === "." || !coatAt(cv, x, y, wanted)) return;
+      mark.set(y * N + x, ch === "+" ? second : core);
+    });
+  });
+  if (rim !== null) {
+    for (const i of [...mark.keys()]) {
+      const x = i % N;
+      const y = Math.floor(i / N);
+      for (const [nx, ny] of [
+        [x - 1, y],
+        [x + 1, y],
+        [x, y - 1],
+        [x, y + 1],
+      ] as const) {
+        const j = ny * N + nx;
+        if (!mark.has(j) && coatAt(cv, nx, ny, wanted)) cv.codes[j] = rim;
+      }
+    }
+  }
+  for (const [i, c] of mark) cv.codes[i] = c;
+  return mark.size;
+}
+
+/**
+ * Adds a small shape above the silhouette (`#` core, `+` second tone): only
+ * into empty pixels inside the frame, it must touch the creature, and every
+ * added pixel next to empty space gets an outline rim.
+ */
+function addShape(
+  cv: MarkCanvas,
+  glyph: readonly string[],
+  ox: number,
+  oy: number,
+  core: number,
+  second: number,
+): number {
+  const N = cv.size;
+  const free = (x: number, y: number) =>
+    x >= cv.margin &&
+    y >= cv.margin &&
+    x <= Math.min(N - 1 - cv.margin, cv.maxX) &&
+    y <= cv.ground - 1 &&
+    cv.codes[y * N + x] === cv.empty;
+  const add = new Map<number, number>();
+  glyph.forEach((row, gy) => {
+    [...row].forEach((ch, gx) => {
+      const x = ox + gx;
+      const y = oy + gy;
+      if (ch === "." || !inside(cv, x, y)) return;
+      if (!free(x, y)) return;
+      add.set(y * N + x, ch === "+" ? second : core);
+    });
+  });
+  if (add.size === 0) return 0;
+  // It must touch the creature (never float).
+  const touches = [...add.keys()].some((i) => {
+    const x = i % N;
+    const y = Math.floor(i / N);
+    return [
+      [x - 1, y],
+      [x + 1, y],
+      [x, y - 1],
+      [x, y + 1],
+    ].some(
+      ([nx, ny]) =>
+        inside(cv, nx as number, ny as number) &&
+        !add.has((ny as number) * N + (nx as number)) &&
+        cv.codes[(ny as number) * N + (nx as number)] !== cv.empty,
+    );
+  });
+  if (!touches) return 0;
+  for (const [i, c] of add) {
+    cv.codes[i] = c;
+    cv.slots[i] = cv.markIndex;
+  }
+  // Rim: empty 4-neighbours of added pixels become outline where room allows.
+  for (const i of [...add.keys()]) {
+    const x = i % N;
+    const y = Math.floor(i / N);
+    for (const [nx, ny] of [
+      [x - 1, y],
+      [x + 1, y],
+      [x, y - 1],
+    ] as const) {
+      if (free(nx, ny)) {
+        cv.codes[ny * N + nx] = cv.outline;
+        cv.slots[ny * N + nx] = cv.markIndex;
+      }
+    }
+  }
+  return add.size;
+}
+
+/** A small deterministic hash of a creature's silhouette (so marks differ per creature). */
+function silhouetteSeed(cv: MarkCanvas): number {
+  let h = 2166136261;
+  for (let i = 0; i < cv.size * cv.size; i++) {
+    if (cv.codes[i] === cv.empty) continue;
+    h = Math.imul(h ^ i, 16777619) >>> 0;
+  }
+  return h;
+}
+
+const RUNES: readonly (readonly string[])[] = [
+  [".#.", "##.", ".##", ".#.", ".#."],
+  ["#..", "##.", "#.#", "#..", "#.."],
+  ["#.#", ".#.", "###", ".#.", ".#."],
+  [".#.", "###", ".#.", "#.#", "#.#"],
+];
+
+/** Runed: two or three bright rune glyphs, each with a dark rim, along the flank. */
+export function runeGlyphs(cv: MarkCanvas): number {
+  const coat = new Set([cv.body]);
+  const b = boxOf(cv, coat);
+  if (!b) return 0;
+  const w = b.x1 - b.x0;
+  const seed = silhouetteSeed(cv);
+  const count = w >= 18 ? 3 : 2;
+  const cy = Math.round((b.y0 + b.y1) / 2) - 2;
+  let n = 0;
+  for (let k = 0; k < count; k++) {
+    const glyph = RUNES[(seed >>> (k * 3)) % RUNES.length] as readonly string[];
+    const cx = b.x0 + Math.round((w * (k + 1)) / (count + 1)) - 1;
+    n += paintGlyph(cv, glyph, cx, cy + (k % 2), cv.fx(7), cv.fx(0), coat);
+  }
+  return n;
+}
+
+/** Blighted: dark corruption patches with bright purple veins branching out of them. */
+export function blightVeins(cv: MarkCanvas): number {
+  const coat = new Set([cv.body, cv.tail, cv.head]);
+  const b = boxOf(cv, new Set([cv.body]));
+  if (!b) return 0;
+  const N = cv.size;
+  let seed = silhouetteSeed(cv) | 1;
+  const rand = () => {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) / 4294967296;
+  };
+  let n = 0;
+  const w = b.x1 - b.x0;
+  const h = b.y1 - b.y0;
+  for (const fx of [0.3, 0.68]) {
+    const px = b.x0 + Math.round(w * fx);
+    const py = b.y0 + Math.round(h * (0.35 + rand() * 0.3));
+    // Patch: a dark blot of radius 2-3.
+    const r = 2 + (rand() < 0.5 ? 0.6 : 0);
+    for (let y = -3; y <= 3; y++) {
+      for (let x = -3; x <= 3; x++) {
+        if (x * x + y * y > r * r) continue;
+        if (!coatAt(cv, px + x, py + y, coat)) continue;
+        cv.codes[(py + y) * N + px + x] = x * x + y * y <= 1 ? cv.fx(0) : cv.fx(1);
+        n++;
+      }
+    }
+    // Veins: three bright branching lines walking out of the patch.
+    for (let v = 0; v < 3; v++) {
+      const a = rand() * Math.PI * 2;
+      let x = px + Math.round(Math.cos(a) * r);
+      let y = py + Math.round(Math.sin(a) * r);
+      for (let step = 0; step < 6; step++) {
+        x += Math.round(Math.cos(a) + (rand() - 0.5));
+        y += Math.round(Math.sin(a) + (rand() - 0.5));
+        if (!coatAt(cv, x, y, coat)) break;
+        cv.codes[y * N + x] = cv.fx(step < 3 ? 6 : 5);
+        n++;
+      }
+    }
+  }
+  return n;
+}
+
+const CROWN: readonly string[] = ["#..#..#", "##.#.##", "#######", "+++++++"];
+
+/**
+ * Titanborn: golden armour plates across the upper back (dark seams, a
+ * bright top edge on each plate) and a crown on the head when there is room.
+ */
+export function titanPlating(cv: MarkCanvas): number {
+  const N = cv.size;
+  const back = new Set([cv.body]);
+  const b = boxOf(cv, back);
+  let n = 0;
+  if (b) {
+    const depth = Math.max(3, Math.round((b.y1 - b.y0) * 0.3));
+    const w = b.x1 - b.x0;
+    for (let x = b.x0 + Math.round(w * 0.15); x <= b.x1 - Math.round(w * 0.12); x++) {
+      const top = topCoat(cv, x, back);
+      if (top < 0) continue;
+      for (let d = 0; d < depth; d++) {
+        const y = top + d;
+        if (!coatAt(cv, x, y, back)) continue;
+        const px = (x - b.x0 + (Math.floor(d / 3) % 2) * 2) % 5;
+        const seam = d % 3 === 2 || px === 0;
+        cv.codes[y * N + x] = seam ? cv.outline : d % 3 === 0 ? cv.fx(6) : cv.fx(3);
+        n++;
+      }
+    }
+  }
+  const head = boxOf(cv, new Set([cv.head]));
+  if (head) {
+    const cx = Math.round((head.x0 + head.x1) / 2) - 3;
+    let top = cv.size;
+    for (let x = cx; x < cx + 7; x++) {
+      const t = topAny(cv, x, new Set([cv.head]));
+      if (t >= 0) top = Math.min(top, t);
+    }
+    if (top < cv.size) n += addShape(cv, CROWN, cx, top - 4, cv.fx(6), cv.fx(4));
+  }
+  return n;
+}
+
+/** The tail's far end and the tops of ears, horns and crests: where tips get frost or soot. */
+function tipPixels(cv: MarkCanvas): number[] {
+  const N = cv.size;
+  const out: number[] = [];
+  const body = boxOf(cv, new Set([cv.body]));
+  const tail = boxOf(cv, new Set([cv.tail]));
+  if (body && tail) {
+    const cx = (body.x0 + body.x1) / 2;
+    const cy = (body.y0 + body.y1) / 2;
+    const px: Array<[number, number]> = [];
+    for (let i = 0; i < N * N; i++) {
+      if (cv.slots[i] !== cv.tail || !cv.isCoat(cv.codes[i] as number)) continue;
+      const x = i % N;
+      const y = Math.floor(i / N);
+      px.push([i, Math.hypot(x - cx, y - cy)]);
+    }
+    px.sort((a, b) => b[1] - a[1]);
+    out.push(...px.slice(0, 5).map(([i]) => i));
+  }
+  const tops = new Set([cv.crest, ...cv.tops]);
+  const crest = boxOf(cv, tops);
+  if (crest) {
+    for (let x = crest.x0; x <= crest.x1; x++) {
+      for (let y = crest.y0; y <= crest.y0 + 2 && y <= crest.y1; y++) {
+        const i = y * N + x;
+        if (tops.has(cv.slots[i] as number) && cv.isCoat(cv.codes[i] as number)) out.push(i);
+      }
+    }
+  }
+  return out;
+}
+
+const FROST_SHARD: readonly string[] = [".#.", ".#.", "#+#", ".#."];
+
+/** Frost: frosted (white) tips and two small ice crystals standing on the back. */
+export function frostCrystals(cv: MarkCanvas): number {
+  let n = 0;
+  for (const i of tipPixels(cv)) {
+    cv.codes[i] = cv.fx(7);
+    n++;
+  }
+  const back = new Set([cv.body]);
+  const b = boxOf(cv, back);
+  if (!b) return n;
+  for (const f of [0.35, 0.68]) {
+    const x = b.x0 + Math.round((b.x1 - b.x0) * f);
+    const t = topAny(cv, x, back);
+    if (t < 0) continue;
+    n += addShape(cv, FROST_SHARD, x - 1, t - FROST_SHARD.length, cv.fx(7), cv.fx(5));
+  }
+  return n;
+}
+
+/** Ember: glowing embers on the coat and smoke-dark tips. */
+export function emberMarks(cv: MarkCanvas): number {
+  const N = cv.size;
+  let n = 0;
+  for (const i of tipPixels(cv)) {
+    cv.codes[i] = cv.outline;
+    n++;
+  }
+  const coat = new Set([cv.body, cv.tail]);
+  const b = boxOf(cv, new Set([cv.body]));
+  if (!b) return n;
+  let seed = silhouetteSeed(cv) | 1;
+  const rand = () => {
+    seed = Math.imul(seed ^ (seed >>> 15), 2246822507) >>> 0;
+    seed = (seed ^ (seed >>> 13)) >>> 0;
+    return seed / 4294967296;
+  };
+  // Five embers: a bright 1-2 px core with an orange glow pixel below it.
+  for (let k = 0; k < 5; k++) {
+    const x = b.x0 + 1 + Math.floor(rand() * Math.max(1, b.x1 - b.x0 - 1));
+    const top = topCoat(cv, x, coat);
+    if (top < 0) continue;
+    const y = top + 1 + Math.floor(rand() * 3);
+    if (!coatAt(cv, x, y, coat)) continue;
+    cv.codes[y * N + x] = cv.fx(7);
+    if (coatAt(cv, x, y + 1, coat)) cv.codes[(y + 1) * N + x] = cv.fx(4);
+    if (coatAt(cv, x + 1, y, coat) && k % 2 === 0) cv.codes[y * N + x + 1] = cv.fx(6);
+    n++;
+  }
+  return n;
+}
+
+/** Abyssal: a bioluminescent lateral line of glowing spots and a glowing edge along the back and tail. */
+export function abyssalLights(cv: MarkCanvas): number {
+  const N = cv.size;
+  const coat = new Set([cv.body, cv.tail]);
+  const b = boxOf(cv, new Set([cv.body]));
+  if (!b) return 0;
+  let n = 0;
+  // Fin edge: the first coat pixel under the outline along the top.
+  const all = boxOf(cv, coat);
+  if (all) {
+    for (let x = all.x0; x <= all.x1; x++) {
+      const t = topCoat(cv, x, coat);
+      if (t < 0) continue;
+      cv.codes[t * N + x] = cv.fx(5);
+      n++;
+    }
+  }
+  // Lateral line: a spot every 4 columns at 60% of the body's height.
+  const y = b.y0 + Math.round((b.y1 - b.y0) * 0.6);
+  for (let x = b.x0 + 2; x <= b.x1 - 2; x += 4) {
+    if (!coatAt(cv, x, y, coat)) continue;
+    cv.codes[y * N + x] = cv.fx(7);
+    for (const [dx, dy] of [
+      [1, 0],
+      [0, 1],
+    ] as const) {
+      if (coatAt(cv, x + dx, y + dy, coat)) cv.codes[(y + dy) * N + x + dx] = cv.fx(4);
+    }
+    n++;
+  }
+  return n;
+}
+
+const SPROUTS: readonly (readonly string[])[] = [
+  ["##.+", ".#+.", "..+."],
+  ["#+.##", ".#+#.", "..+.."],
+];
+
+/** Verdant: two or three leaf sprouts growing out of the back (and head). */
+export function verdantSprouts(cv: MarkCanvas): number {
+  const back = new Set([cv.body]);
+  const b = boxOf(cv, back);
+  if (!b) return 0;
+  let n = 0;
+  const fracs = b.x1 - b.x0 >= 18 ? [0.25, 0.55, 0.82] : [0.35, 0.72];
+  fracs.forEach((f, k) => {
+    const x = b.x0 + Math.round((b.x1 - b.x0) * f);
+    const t = topAny(cv, x, back);
+    if (t < 0) return;
+    const glyph = SPROUTS[k % SPROUTS.length] as readonly string[];
+    const w = (glyph[0] as string).length;
+    n += addShape(cv, glyph, x - Math.floor(w / 2), t - glyph.length, cv.fx(5), cv.fx(3));
+  });
+  return n;
+}
+
+/**
+ * Dark creatures on the navy panel (ADR-0045): a light rim along the top and
+ * left edges, one pixel inside the outline, so the silhouette separates from
+ * a #0b1329-ish background. `lift` maps a coat code to a lighter one.
+ */
+export function rimLight(cv: MarkCanvas, lift: (code: number) => number): number {
+  const N = cv.size;
+  const writes: number[] = [];
+  for (let i = 0; i < N * N; i++) {
+    const c = cv.codes[i] as number;
+    if (!cv.isCoat(c)) continue;
+    const x = i % N;
+    const y = Math.floor(i / N);
+    const up = y > 0 ? (cv.codes[i - N] as number) : cv.empty;
+    const left = x > 0 ? (cv.codes[i - 1] as number) : cv.empty;
+    if (up === cv.outline || left === cv.outline) writes.push(i);
+  }
+  for (const i of writes) cv.codes[i] = lift(cv.codes[i] as number);
+  return writes.length;
+}
