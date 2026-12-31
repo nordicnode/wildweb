@@ -79,6 +79,21 @@ export const FEATURE_SIZES = [0, 1, 2] as const;
 export type Feature = { kind: FeatureKind; size: number };
 export type CreatureFeatures = Partial<Record<FeatureSlot, Feature>>;
 
+/**
+ * Feature kinds that wild creatures may grow, breeding may pass on and the
+ * composer draws (ADR-0046). Every ADR-0045 kind is switched off until it is
+ * redrawn to the quality of the cut base parts and passes its own review
+ * sheet; a kind is re-enabled by adding it here. Stored genomes that carry a
+ * disabled kind stay valid and simply draw without it. Previews and tests can
+ * still draw every kind (`genomeToRecipe(g, { features: "all" })`).
+ */
+export const ENABLED_FEATURE_KINDS: ReadonlySet<FeatureKind> = new Set<FeatureKind>([]);
+
+/** Whether a feature kind is switched on (ADR-0046). */
+export function featureEnabled(kind: string): boolean {
+  return ENABLED_FEATURE_KINDS.has(kind as FeatureKind);
+}
+
 export function featureRule(kind: string): FeatureRule | undefined {
   return (FEATURE_RULES as Record<string, FeatureRule>)[kind];
 }

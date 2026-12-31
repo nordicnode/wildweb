@@ -24,11 +24,15 @@ import {
   creatureRng,
   FEATURE_KINDS,
   FEATURE_RULES,
+  type FeatureKind,
   featureAllowed,
+  featureEnabled,
   founderGenome,
   genomeSpace,
+  genomeToRecipe,
   normalizeVariants,
   randomGenome,
+  renderCreature,
   resolveGenome,
   setFeature,
 } from "../../shared/src/index.ts";
@@ -51,7 +55,13 @@ const GLYPHS: Record<string, string[]> = {
 
 type Cell = CreatureGenome | string | null;
 
-function sheet(file: string, cols: number, cells: Cell[], labels?: string[]): void {
+function sheet(
+  file: string,
+  cols: number,
+  cells: Cell[],
+  labels?: string[],
+  allFeatures = false,
+): void {
   const rows = Math.ceil(cells.length / cols);
   const w = cols * CELL;
   const h = rows * CELL;
@@ -76,7 +86,10 @@ function sheet(file: string, cols: number, cells: Cell[], labels?: string[]): vo
       return;
     }
     if (!genome) return;
-    const px = composeCreature(genome, atlas);
+    // Switched-off feature kinds (ADR-0046) are drawn only on the review sheet.
+    const px = allFeatures
+      ? renderCreature(genomeToRecipe(genome, { features: "all" }), atlas).pixels
+      : composeCreature(genome, atlas);
     const ox = (n % cols) * CELL;
     const oy = Math.floor(n / cols) * CELL;
     for (let y = 0; y < CELL; y++) {
@@ -218,14 +231,24 @@ for (const kind of FEATURE_KINDS) {
     if (r.genome.features?.[rule.slot]?.kind !== kind) continue;
     partsShown++;
     bodies.add(g.body);
-    row.push(g);
+    row.push(r.genome);
   }
   while (row.length < 5) row.push(null as never);
   partCells.push(...row);
   partLabels.push(rule.label);
 }
 console.log(`new parts: ${partsShown} of ${partsTried} tried kept their feature through the gate`);
-sheet(path.join(outDir, "procedural-new-parts.png"), 5, partCells, partLabels);
+// Every kind is drawn here, switched on or not; "(off)" marks kinds wild
+// creatures and breeding do not use (ADR-0046).
+sheet(
+  path.join(outDir, "procedural-new-parts.png"),
+  5,
+  partCells,
+  partLabels.map((label, i) =>
+    featureEnabled(FEATURE_KINDS[i] as FeatureKind) ? label : `${label} (off)`,
+  ),
+  true,
+);
 
 // Review sheet (ADR-0045) on the darkest panel colour: aquatic creatures in
 // their water, dark coats with the lifted rim, and Chimeras that keep head and legs.
