@@ -32,8 +32,11 @@ import type {
   DenRecord,
   DenSnapshotEntry,
   DexRecord,
+  EggRecord,
   GameRepository,
   GuardDenResult,
+  HatchEggInput,
+  HatchEggResult,
   HatchResult,
   PickTribeResult,
   PrepareChallengeInput,
@@ -76,6 +79,15 @@ interface DbCreature {
   xp?: number;
   tp?: unknown;
   tp_unspent?: number;
+}
+
+interface DbEgg {
+  id: string;
+  species_id: CreatureSpeciesId;
+  hatch_at: string;
+  genome?: unknown;
+  training?: unknown;
+  hatched_at?: string | null;
 }
 
 interface DbTribeCount {
@@ -386,6 +398,45 @@ export function createSupabaseRepository(
         `creatures?owner_id=eq.${encodeURIComponent(userId)}&order=created_at.asc`,
       );
       return rows.map(mapCreature);
+    },
+
+    async listEggs(userId): Promise<EggRecord[]> {
+      const rows = await selectRows<DbEgg>(
+        `eggs?owner_id=eq.${encodeURIComponent(userId)}&hatched_at=is.null&order=found_at.asc`,
+      );
+      return rows.map((row) => ({
+        id: row.id,
+        speciesId: row.species_id,
+        hatchAt: row.hatch_at,
+        bred: row.genome != null || row.training != null,
+      }));
+    },
+
+    async hatchEgg(input: HatchEggInput): Promise<HatchEggResult> {
+      const result = await rpc<{
+        outcome: string;
+        creature?: DbCreature;
+        hatch_at?: string | null;
+      }>("hatch_egg", {
+        p_user_id: input.userId,
+        p_egg_id: input.eggId,
+        p_now: iso(input.now),
+        p_roster_cap: input.rosterCap,
+      });
+      if (result.outcome === "hatched" && result.creature) {
+        return { outcome: "hatched", creature: mapCreature(result.creature) };
+      }
+      switch (result.outcome) {
+        case "not_ready":
+          return { outcome: "not_ready", hatchAt: result.hatch_at ?? null };
+        case "egg_not_found":
+        case "already_hatched":
+        case "roster_full":
+        case "profile_missing":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "egg_not_found" };
+      }
     },
 
     async createProfileIfMissing(userId, displayName) {

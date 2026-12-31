@@ -20,6 +20,9 @@ const REFILL_MIN = Math.round(ENERGY.regenMs / 60_000);
 /** Copy for known game refusals, by server error code. */
 export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   already_hatched: "Your starter has already hatched.",
+  egg_hatched: "That egg has already hatched.",
+  egg_not_found: "That egg isn't in your clutch any more. Reopen the panel.",
+  egg_not_ready: "That egg isn't ready to hatch yet.",
   tribe_locked: "Your tribe is locked in for the season.",
   tribe_required: "Pick a tribe first.",
   profile_required: "Finish signing up first.",

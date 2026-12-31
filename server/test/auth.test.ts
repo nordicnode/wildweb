@@ -53,7 +53,12 @@ describe("auth middleware", () => {
     const app = stubApp();
     const res = await app.request("/me", { headers: { Authorization: "Bearer good-token" } }, env);
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ userId: "user-1", profile: null, creatures: [] });
+    expect(await res.json()).toEqual({
+      userId: "user-1",
+      profile: null,
+      creatures: [],
+      eggs: [],
+    });
   });
 
   it("returns 401 when the verifier throws", async () => {
@@ -144,7 +149,12 @@ describe("HS256 verifier", () => {
       },
     );
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ userId: "user-1", profile: null, creatures: [] });
+    expect(await res.json()).toEqual({
+      userId: "user-1",
+      profile: null,
+      creatures: [],
+      eggs: [],
+    });
   });
 });
 

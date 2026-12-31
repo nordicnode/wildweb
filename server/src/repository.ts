@@ -86,6 +86,31 @@ export interface DenRecord {
   flippedAt?: string | null;
 }
 
+// Eggs (ADR-0102).
+
+/** One unhatched egg as GET /me lists it. */
+export interface EggRecord {
+  id: string;
+  speciesId: CreatureSpeciesId;
+  /** ISO time the egg can hatch (found_at + 24 h). */
+  hatchAt: string;
+  /** True when the egg carries a genome or training (a bred egg, ADR-0103). */
+  bred: boolean;
+}
+
+export interface HatchEggInput {
+  userId: string;
+  eggId: string;
+  now: number;
+  /** The shared ENCOUNTER.rosterCap, the same cap attempt_catch enforces. */
+  rosterCap: number;
+}
+
+export type HatchEggResult =
+  | { outcome: "hatched"; creature: CreatureRecord }
+  | { outcome: "not_ready"; hatchAt: string | null }
+  | { outcome: "egg_not_found" | "already_hatched" | "roster_full" | "profile_missing" };
+
 export interface DenGuardRecord {
   denDomain: string;
   creatureId: string;
@@ -180,6 +205,9 @@ export interface GameRepository
   ): Promise<HatchResult>;
   scoutDen(input: ScoutDenInput): Promise<ScoutDenResult>;
   guardDen(input: GuardDenInput): Promise<GuardDenResult>;
+  /** Unhatched eggs in the order they were found (ADR-0102). */
+  listEggs(userId: string): Promise<EggRecord[]>;
+  hatchEgg(input: HatchEggInput): Promise<HatchEggResult>;
   listDenSnapshot(now: number): Promise<DenSnapshotEntry[]>;
   decayDens(now: number): Promise<DecayResult>;
   /**
