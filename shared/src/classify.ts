@@ -1,5 +1,6 @@
 import { BIOMES } from "./constants";
 import { DOMAIN_BIOMES, type DomainBiomeMap, findListedDomain, normalizeHostname } from "./domains";
+import { publicSuffix, registrableDomainOf } from "./public-suffix";
 import { createRng } from "./rng";
 import type { BiomeId } from "./types";
 
@@ -11,56 +12,11 @@ import type { BiomeId } from "./types";
 export type SiteTier = "curated" | "wilds";
 
 export type SiteInfo = {
-  /** Registrable domain (approximate for long-tail sites): the den's identity. */
+  /** Registrable domain (by the bundled Public Suffix List, ADR-0043): the site's identity. */
   domain: string;
   biome: BiomeId;
   tier: SiteTier;
 };
-
-/** Common two-part public suffixes, so `shop.example.co.uk` resolves to `example.co.uk`. */
-export const SECOND_LEVEL_SUFFIXES: ReadonlySet<string> = new Set([
-  "ac.jp",
-  "ac.kr",
-  "ac.nz",
-  "ac.uk",
-  "ac.za",
-  "co.id",
-  "co.in",
-  "co.jp",
-  "co.ke",
-  "co.kr",
-  "co.nz",
-  "co.th",
-  "co.uk",
-  "co.za",
-  "com.ar",
-  "com.au",
-  "com.br",
-  "com.cn",
-  "com.co",
-  "com.hk",
-  "com.mx",
-  "com.my",
-  "com.ph",
-  "com.sg",
-  "com.tr",
-  "com.tw",
-  "com.ua",
-  "com.vn",
-  "edu.au",
-  "edu.cn",
-  "edu.hk",
-  "edu.in",
-  "edu.sg",
-  "gov.uk",
-  "ne.jp",
-  "net.au",
-  "or.jp",
-  "or.kr",
-  "org.au",
-  "org.nz",
-  "org.uk",
-]);
 
 /**
  * Sites that are never part of the game, whatever they are called: money, health,
@@ -276,23 +232,18 @@ const TLD_BIOMES: Readonly<Record<string, BiomeId>> = {
 
 const BIOME_IDS = Object.keys(BIOMES) as BiomeId[];
 
-/** Approximate registrable domain from a normalized hostname. */
+/**
+ * Registrable domain ("eTLD+1") from a normalized hostname, by the bundled Public
+ * Suffix List (ADR-0043). A hostname that is itself a public suffix is returned as is.
+ */
 export function registrableDomain(hostname: string): string {
-  const labels = hostname.split(".");
-  if (labels.length <= 2) {
-    return hostname;
-  }
-  const lastTwo = labels.slice(-2).join(".");
-  if (SECOND_LEVEL_SUFFIXES.has(lastTwo)) {
-    return labels.slice(-3).join(".");
-  }
-  return lastTwo;
+  return registrableDomainOf(hostname) ?? hostname;
 }
 
 function words(domain: string): string[] {
   // Labels without the public suffix, split on dashes and digits.
   const labels = domain.split(".");
-  const suffixLength = SECOND_LEVEL_SUFFIXES.has(labels.slice(-2).join(".")) ? 2 : 1;
+  const suffixLength = publicSuffix(domain).split(".").length;
   return labels
     .slice(0, labels.length - suffixLength)
     .flatMap((label) => label.split(/[-0-9]+/))
@@ -348,7 +299,10 @@ export function classifySite(
   if (hostname === null) {
     return null;
   }
-  const domain = registrableDomain(hostname);
+  const domain = registrableDomainOf(hostname);
+  if (domain === null) {
+    return null;
+  }
   // Check the full hostname, so login.example.com or bank.example.co.uk stay out too.
   if (isSensitiveDomain(hostname)) {
     return null;

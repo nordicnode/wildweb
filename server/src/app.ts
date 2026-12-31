@@ -24,7 +24,6 @@ import {
   isAllowedExtensionOrigin,
   type ServerEnv,
 } from "./config";
-import { type ResolvedDen, resolveDenKey } from "./domains";
 import { registerEncounterRoutes } from "./encounters";
 import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
@@ -41,6 +40,12 @@ import {
   renderTurnstilePage,
   turnstilePageCsp,
 } from "./turnstile-page";
+import {
+  createDenTargets,
+  createDohResolver,
+  type DomainResolver,
+  denTargetError,
+} from "./wild-sites";
 import { createPulseSource, registerWorldRoutes } from "./world";
 
 export interface AppVariables {
@@ -65,6 +70,8 @@ export interface AppDeps {
   battleSeed?: () => string;
   now?: () => number;
   rateLimit?: number;
+  /** DNS check for wild sites (ADR-0043); defaults to Cloudflare DNS-over-HTTPS. Tests inject one. */
+  domainResolver?: DomainResolver;
   extend?: (app: Hono<AppEnv>) => void;
 }
 
@@ -111,6 +118,12 @@ export function createApp(deps: AppDeps = {}) {
   const logger = deps.logger ?? createJsonLogger();
   const now = deps.now ?? Date.now;
   const verifierCache = new Map<string, TokenVerifier>();
+  // Verified wild dens and the soft daily cap (ADR-0043). The site a player action
+  // names is checked and turned into a den key here; it is never logged or stored.
+  const denTargets = createDenTargets({
+    resolver: deps.domainResolver ?? createDohResolver(),
+    logger,
+  });
 
   const resolveVerifier = (env: ServerEnv): TokenVerifier => {
     if (deps.tokenVerifier) {
@@ -403,27 +416,16 @@ export function createApp(deps: AppDeps = {}) {
   const logAwardFailure = (userId: string) => () =>
     logger.error("award_progress_failed", { userId });
 
-  // Scout and guard take `denKey` (ADR-0027): a listed domain or a wild key hashed on
-  // the device. `domain` is still accepted as an alias for pre-0027 clients.
-  function readDenKey(
-    body: Record<string, unknown> | null,
-  ): { ok: true; den: ResolvedDen } | { ok: false; message: string } {
-    const raw = body?.denKey ?? body?.domain;
-    if (typeof raw !== "string" || raw.trim().length === 0) {
-      return { ok: false, message: "denKey is required" };
-    }
-    const den = resolveDenKey(raw);
-    return den ? { ok: true, den } : { ok: false, message: "Unknown den key" };
-  }
-
   app.post("/scout", requireAuth, enforceRateLimit, async (c) => {
     const userId = c.get("userId") as string;
     const body = await readJsonObject(c);
-    const den = readDenKey(body);
-    if (!den.ok) {
-      return errorResponse(c, 400, "invalid_domain", den.message);
+    // Scout, guard and every other den action name the den by `site` (ADR-0043):
+    // curated domains as before, wild sites verified and keyed here.
+    const target = await denTargets.resolve(c.env, body);
+    if (!target.ok) {
+      return denTargetError(c, target);
     }
-    const { key: domain, biome } = den.den;
+    const { key: domain, biome } = target.den;
 
     const repository = resolveRepository(c.env);
     if (!repository) {
@@ -432,8 +434,10 @@ export function createApp(deps: AppDeps = {}) {
 
     const nowMs = now();
     const gameSeed = deps.gameSeed ?? c.env.GAME_SEED ?? DEFAULT_GAME_SEED;
+    // Past the day's full-odds wild actions the egg chance tapers (never zero).
+    const factor = await denTargets.rewardFactor(repository, userId, target.den, nowMs);
     const eggRoll = createRng(`scout:${gameSeed}:${userId}:${domain}:${nowMs}`).nextFloat();
-    const eggSpeciesId = eggRoll < SCOUT_EGG.chance ? BIOMES[biome].nativeSpecies : null;
+    const eggSpeciesId = eggRoll < SCOUT_EGG.chance * factor ? BIOMES[biome].nativeSpecies : null;
 
     const result = await repository.scoutDen({
       userId,
@@ -459,6 +463,7 @@ export function createApp(deps: AppDeps = {}) {
     );
     return c.json({
       domain: result.den.domain,
+      denKey: result.den.domain,
       biome: result.den.biome,
       ownerTribe: result.den.ownerTribe,
       strength: result.den.strength,
@@ -477,20 +482,21 @@ export function createApp(deps: AppDeps = {}) {
   app.post("/guard", requireAuth, enforceRateLimit, async (c) => {
     const userId = c.get("userId") as string;
     const body = await readJsonObject(c);
-    const den = readDenKey(body);
     const creatureId = body?.creatureId;
-    if (!den.ok) {
-      return errorResponse(c, 400, "invalid_domain", den.message);
-    }
     if (typeof creatureId !== "string" || !UUID_RE.test(creatureId)) {
       return errorResponse(c, 400, "bad_request", "creatureId must be a creature id");
     }
-    const { key: domain, biome } = den.den;
+    const target = await denTargets.resolve(c.env, body);
+    if (!target.ok) {
+      return denTargetError(c, target);
+    }
+    const { key: domain, biome } = target.den;
 
     const repository = resolveRepository(c.env);
     if (!repository) {
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
+    await denTargets.rewardFactor(repository, userId, target.den, now());
 
     const result = await repository.guardDen({
       userId,
@@ -542,6 +548,7 @@ export function createApp(deps: AppDeps = {}) {
     );
     return c.json({
       domain: result.den.domain,
+      denKey: result.den.domain,
       biome: result.den.biome,
       ownerTribe: result.den.ownerTribe,
       strength: result.den.strength,
@@ -624,18 +631,27 @@ export function createApp(deps: AppDeps = {}) {
     enforceRateLimit,
     resolveRepository,
     resolveGameSeed: (env) => deps.gameSeed ?? env.GAME_SEED ?? DEFAULT_GAME_SEED,
+    denTargets,
     pulses,
     now,
   });
 
   registerTendRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
-  registerBlightRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, pulses, now });
+  registerBlightRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    resolveRepository,
+    denTargets,
+    pulses,
+    now,
+  });
 
   registerChallengeRoutes(app, {
     requireAuth,
     enforceRateLimit,
     resolveRepository,
+    denTargets,
     battleSeed: deps.battleSeed,
     logger,
     now,

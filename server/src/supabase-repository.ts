@@ -390,6 +390,15 @@ export function createSupabaseRepository(
       return { outcome: "already_hatched" };
     },
 
+    async countWildAction(userId, day): Promise<number> {
+      const count = await rpc<unknown>("wild_action_hit", { p_user_id: userId, p_day: day });
+      const value = Number(count);
+      if (!Number.isFinite(value)) {
+        throw new Error("wild_action_hit returned no count");
+      }
+      return value;
+    },
+
     async scoutDen(input): Promise<ScoutDenResult> {
       const result = await rpc<{
         outcome: string;

@@ -16,6 +16,13 @@ export interface ServerEnv {
   TURNSTILE_SECRET_KEY?: string;
   TURNSTILE_SITE_KEY?: string;
   GAME_SEED?: string;
+  /**
+   * Secret pepper for wild den keys (ADR-0043): HMAC-SHA256 key, at least 32
+   * characters, set with `wrangler secret put WILDS_SECRET_PEPPER`. Without it the
+   * Worker refuses wild-site actions (503 wilds_unavailable); curated sites still
+   * work. Changing it re-keys every wild den.
+   */
+  WILDS_SECRET_PEPPER?: string;
 }
 
 export const EXTENSION_ORIGIN_PREFIX = "chrome-extension://";

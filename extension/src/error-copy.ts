@@ -58,6 +58,11 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   training_stat_cap: "That stat is fully trained (40 points).",
   training_total_cap: "All 120 training points are assigned.",
   invalid_stat: "That isn't a stat that can be trained.",
+  site_unverified: "This site couldn't be found on the web, so it isn't part of the wilds.",
+  site_not_playable: "This site isn't part of the game.",
+  wild_site_required: "Wildweb needs an update to act on this site. Reload the extension.",
+  wilds_unavailable: "The deep wilds are closed for maintenance. Popular sites still work.",
+  site_check_unavailable: "Couldn't check this site just now. Try again in a moment.",
 };
 
 function waitText(seconds: number | null): string {
@@ -98,6 +103,14 @@ export function friendlyError(error: unknown): FriendlyError {
         text: `You tended that creature recently. Try again ${waitText(error.retryAfterSeconds)}.`,
         kind: "game",
         retry: false,
+      };
+    }
+    if (error.code === "site_check_unavailable") {
+      // The site check (ADR-0043) failed closed; trying again usually works.
+      return {
+        text: GAME_ERROR_COPY.site_check_unavailable as string,
+        kind: "server",
+        retry: true,
       };
     }
     const copy = Object.hasOwn(GAME_ERROR_COPY, error.code) ? GAME_ERROR_COPY[error.code] : null;

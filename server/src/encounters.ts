@@ -16,15 +16,16 @@ import {
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
-import { resolveDenKey } from "./domains";
 import { errorResponse } from "./errors";
 import { grantXpSafely } from "./progress";
 import type { GameRepository } from "./repository";
+import { attemptBucketKey, type DenTargets, denTargetError } from "./wild-sites";
 import type { PulseSource } from "./world";
 
 // Wild encounters (M3-3, ADR-0030). The extension shows a spawn it computed on the
-// device; a catch sends only the den key (and optionally the slot it saw). The
-// Worker recomputes the spawn from the authenticated player id, the key, its own
+// device; a catch sends only the site (ADR-0043: verified, then keyed and dropped)
+// and optionally the slot it saw. The Worker recomputes the spawn from the
+// authenticated player id, the site key, its own
 // clock and the stored World Pulse of that hour (ADR-0034: the pulse seed and the
 // biome's phase and weather), so a client cannot conjure a creature that did not
 // spawn for it. The catch itself is rolled from GAME_SEED, which the client never has.
@@ -34,6 +35,7 @@ export interface EncounterRouteContext {
   enforceRateLimit: MiddlewareHandler<AppEnv>;
   resolveRepository: (env: AppEnv["Bindings"]) => GameRepository | null;
   resolveGameSeed: (env: AppEnv["Bindings"]) => string;
+  denTargets: DenTargets;
   pulses: PulseSource;
   now: () => number;
 }
@@ -56,10 +58,6 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
   app.post("/encounter/catch", ctx.requireAuth, ctx.enforceRateLimit, async (c) => {
     const userId = c.get("userId") as string;
     const body = await readBody(c);
-    const den = resolveDenKey(body?.denKey);
-    if (!den) {
-      return errorResponse(c, 400, "invalid_domain", "Unknown den key");
-    }
     const requestedSlot = body?.slot;
     if (requestedSlot !== undefined && !Number.isSafeInteger(requestedSlot)) {
       return errorResponse(c, 400, "bad_request", "slot must be an integer");
@@ -70,6 +68,12 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     if (slot === null) {
       return errorResponse(c, 404, "no_spawn", "That encounter has moved on");
     }
+
+    const target = await ctx.denTargets.resolve(c.env, body);
+    if (!target.ok) {
+      return denTargetError(c, target);
+    }
+    const den = target.den;
 
     const repository = ctx.resolveRepository(c.env);
     if (!repository) {
@@ -82,7 +86,14 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     if (!pulse) {
       return errorResponse(c, 404, "no_spawn", "The wilds are still stirring");
     }
-    const spawn = rollWorldSpawn({ playerId: userId, denKey: den.key, biome: den.biome, pulse });
+    // Spawns are seeded by the site key (ADR-0043), which the device can compute
+    // for a wild site before any action; the den key is the server's own.
+    const spawn = rollWorldSpawn({
+      playerId: userId,
+      denKey: den.siteKey,
+      biome: den.biome,
+      pulse,
+    });
     if (!spawn) {
       return errorResponse(c, 404, "no_spawn", "No creature here right now");
     }
@@ -100,18 +111,26 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
       return errorResponse(c, 500, "internal_error", "That creature could not be created");
     }
 
-    const seed = catchSeed(ctx.resolveGameSeed(c.env), userId, den.key, slot);
+    const gameSeed = ctx.resolveGameSeed(c.env);
+    const seed = catchSeed(gameSeed, userId, den.key, slot);
     // Genes, temperament and level come from the same seed as the genome
     // (ADR-0040), so everyone who meets this animal meets the same one.
-    const training = wildTraining(wildGenomeSeed(pulse.seed, den.key, spawn.slot), spawn.rarity);
+    const training = wildTraining(
+      wildGenomeSeed(pulse.seed, den.siteKey, spawn.slot),
+      spawn.rarity,
+    );
+    // Past the day's full-odds wild actions, catch odds taper (never zero).
+    const factor = await ctx.denTargets.rewardFactor(repository, userId, den, nowMs);
+    const blightFactor = spawn.blighted ? BLIGHT.catchChanceFactor : 1;
     const result = await repository.attemptCatch({
       userId,
-      denKey: den.key,
+      // The attempt row names a biome and a 16-bit bucket, never the site (ADR-0043).
+      denKey: await attemptBucketKey(gameSeed, den.key, den.biome),
       slotStart: slotStartMs(slot),
       speciesId: spawn.speciesId,
       rarity: spawn.rarity,
       genome: spawn.genome,
-      caught: rollCatch(seed, spawn.rarity, spawn.blighted ? BLIGHT.catchChanceFactor : 1),
+      caught: rollCatch(seed, spawn.rarity, blightFactor * factor),
       stats: rollCaughtStats(seed, spawn.speciesId),
       training: {
         genes: encodeGenes(training.genes),
@@ -147,6 +166,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         );
         return c.json({
           outcome: result.outcome,
+          denKey: den.key,
           speciesId: spawn.speciesId,
           rarity: spawn.rarity,
           genome: spawn.genome,

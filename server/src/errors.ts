@@ -32,6 +32,9 @@ export type ErrorCode =
   | "post_cap"
   | "profile_required"
   | "rate_limited"
+  | "site_check_unavailable"
+  | "site_not_playable"
+  | "site_unverified"
   | "roster_full"
   | "tend_cap"
   | "tend_cooldown"
@@ -42,6 +45,8 @@ export type ErrorCode =
   | "turnstile_failed"
   | "turnstile_unavailable"
   | "unauthorized"
+  | "wild_site_required"
+  | "wilds_unavailable"
   | "world_unavailable"
   | "wrong_biome";
 
@@ -58,7 +63,7 @@ export function errorEnvelope(code: ErrorCode, message: string): ErrorEnvelope {
 
 export function errorResponse(
   c: Context,
-  status: 400 | 401 | 403 | 404 | 409 | 429 | 500 | 503,
+  status: 400 | 401 | 403 | 404 | 409 | 422 | 429 | 500 | 503,
   code: ErrorCode,
   message: string,
 ): Response {

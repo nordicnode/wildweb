@@ -11,12 +11,16 @@ import {
   resolvePanelHost,
 } from "./platform";
 import { createChromeKeyValueStore } from "./session";
+import { createDwellTracker, creditVisit, type TabSnapshot } from "./visits";
 
 const HEARTBEAT_ALARM = "wildweb-heartbeat";
 const WELCOME_NOTIFICATION = "wildweb-welcome";
 const BADGE_PLACEHOLDER_TEXT = "WW";
 const BADGE_PLACEHOLDER_COLOR = "#4b5563";
 const DEN_SNAPSHOT_ALARM = "wildweb-den-snapshot";
+const VISIT_ALARM = "wildweb-visit-check";
+/** The current foreground stay, kept in session storage so a restarted worker can finish it. */
+const STAY_KEY = "wildweb.stay";
 
 const config = readExtensionConfig();
 
@@ -65,17 +69,101 @@ async function handleRecoveryAlarm(): Promise<void> {
   }
 }
 // Fog of war for the Hub map (ADR-0028): a visit reveals a patch around the
-// site's den spot, kept only in chrome.storage.local as a bitset of map cells.
+// site's spot, kept only in chrome.storage.local as a bitset of map cells.
 const recordVisit = createVisitRecorder(snapshotStore);
 
-// Sets a tab's badge from its URL, classified on the device (ADR-0024); wild sites
-// are hashed to their den key locally (ADR-0027). Only the public den snapshot is
-// ever fetched; the URL itself never leaves the browser.
+// Real visits (ADR-0043): a site counts (spawns can show, the fog lifts) only after
+// its page fully loaded and stayed the focused tab for ~20 s. The stay is timed
+// here on the device; nothing about it is sent anywhere.
+const sessionArea: chrome.storage.StorageArea | undefined = chrome.storage.session;
+const stayStore = sessionArea ? createChromeKeyValueStore(sessionArea) : null;
+
+const dwell = createDwellTracker({
+  now: () => Date.now(),
+  onCredit: async (url) => {
+    await persistStay();
+    const site = classifySite(url);
+    if (!site) {
+      return;
+    }
+    await creditVisit(snapshotStore, site, Date.now());
+    await recordVisit(site);
+  },
+});
+
+function persistStay(): Promise<void> {
+  if (!stayStore) {
+    return Promise.resolve();
+  }
+  const stay = dwell.current();
+  return stay ? stayStore.set(STAY_KEY, stay) : stayStore.remove(STAY_KEY);
+}
+
+// Focus is unknown until the first focus event; until then the active tab counts.
+let focusedWindowId: number | null = null;
+let restored: Promise<void> | null = null;
+
+function restoreStay(): Promise<void> {
+  restored ??= (async () => {
+    const saved = (await stayStore?.get(STAY_KEY)) as ReturnType<typeof dwell.current> | undefined;
+    if (saved && typeof saved.tabId === "number" && typeof saved.url === "string") {
+      dwell.restore(saved);
+    }
+  })().catch(() => undefined);
+  return restored;
+}
+
+function snapshotOf(tab: chrome.tabs.Tab): TabSnapshot | null {
+  if (typeof tab.id !== "number") {
+    return null;
+  }
+  return {
+    tabId: tab.id,
+    windowId: tab.windowId,
+    url: tab.url,
+    status: tab.status,
+    title: tab.title,
+    active: tab.active,
+    incognito: tab.incognito,
+  };
+}
+
+async function observeTab(tab: chrome.tabs.Tab): Promise<void> {
+  await restoreStay();
+  if (!tab.active || (focusedWindowId !== null && tab.windowId !== focusedWindowId)) {
+    return;
+  }
+  dwell.focus(snapshotOf(tab));
+  await persistStay();
+  // A backup wake-up in case this worker is suspended before the timer fires.
+  if (dwell.current() && !dwell.current()?.credited) {
+    await chrome.alarms.create(VISIT_ALARM, { when: Date.now() + 30_000 });
+  }
+}
+
+async function observeFocusedWindow(windowId: number): Promise<void> {
+  await restoreStay();
+  focusedWindowId = windowId === chrome.windows.WINDOW_ID_NONE ? -1 : windowId;
+  if (focusedWindowId === -1) {
+    dwell.focus(null);
+    await persistStay();
+    return;
+  }
+  const [tab] = await chrome.tabs.query({ active: true, windowId });
+  if (tab) {
+    await observeTab(tab);
+  }
+}
+
+chrome.windows.onFocusChanged.addListener((windowId) => {
+  void observeFocusedWindow(windowId).catch(() => undefined);
+});
+
+// Sets a tab's badge from its URL, classified on the device (ADR-0024). A wild
+// site's den key is looked up in the device's own cache (ADR-0043). Only the
+// public den snapshot is ever fetched; the URL itself never leaves the browser.
 async function updateTabBadge(tabId: number, url: string | undefined): Promise<void> {
   const site = url ? classifySite(url) : null;
-  if (site) {
-    void recordVisit(site).catch(() => undefined);
-  }
   const snapshot =
     site && config.apiUrl
       ? await loadDenSnapshot({
@@ -90,7 +178,7 @@ async function updateTabBadge(tabId: number, url: string | undefined): Promise<v
           now: () => Date.now(),
         })
       : null;
-  const badge = await siteBadge(site, snapshot);
+  const badge = await siteBadge(snapshotStore, site, snapshot);
   await Promise.all([
     chrome.action.setBadgeText({ tabId, text: badge.text }),
     chrome.action.setBadgeBackgroundColor({ tabId, color: badge.color }),
@@ -100,12 +188,29 @@ async function updateTabBadge(tabId: number, url: string | undefined): Promise<v
 chrome.tabs.onActivated.addListener(({ tabId }) => {
   void chrome.tabs
     .get(tabId)
-    .then((tab) => (tab.incognito ? undefined : updateTabBadge(tabId, tab.url)))
+    .then(async (tab) => {
+      if (tab.incognito) {
+        return;
+      }
+      await observeTab(tab);
+      await updateTabBadge(tabId, tab.url);
+    })
     .catch(() => undefined);
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (tab.incognito || (changeInfo.url === undefined && changeInfo.status !== "complete")) {
+  if (tab.incognito) {
+    return;
+  }
+  // Title changes matter too: an error page is told apart by its title.
+  if (
+    changeInfo.url !== undefined ||
+    changeInfo.status !== undefined ||
+    changeInfo.title !== undefined
+  ) {
+    void observeTab(tab).catch(() => undefined);
+  }
+  if (changeInfo.url === undefined && changeInfo.status !== "complete") {
     return;
   }
   void updateTabBadge(tabId, tab.url).catch(() => undefined);
@@ -152,6 +257,12 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === DEN_SNAPSHOT_ALARM) {
     void refreshDenSnapshot()
       .then(() => checkDenFlips(notifyDeps))
+      .catch(() => undefined);
+    return;
+  }
+  if (alarm.name === VISIT_ALARM) {
+    void restoreStay()
+      .then(() => dwell.check())
       .catch(() => undefined);
     return;
   }

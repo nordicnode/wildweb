@@ -6,8 +6,12 @@ import { pgcrypto } from "@electric-sql/pglite/contrib/pgcrypto";
 
 const migrationsDir = fileURLToPath(new URL("../migrations/", import.meta.url));
 
-export async function applyMigrations(db: PGlite): Promise<string[]> {
-  const files = (await readdir(migrationsDir)).filter((f) => f.endsWith(".sql")).sort();
+/** Applies every migration, or only those whose file name sorts before `before`. */
+export async function applyMigrations(db: PGlite, before?: string): Promise<string[]> {
+  const files = (await readdir(migrationsDir))
+    .filter((f) => f.endsWith(".sql"))
+    .filter((f) => before === undefined || f < before)
+    .sort();
   if (files.length === 0) {
     throw new Error(`no migrations found in ${migrationsDir}`);
   }
@@ -18,8 +22,16 @@ export async function applyMigrations(db: PGlite): Promise<string[]> {
   return files;
 }
 
-/** A fresh in-process Postgres with the Supabase auth stubs the migration expects. */
-export async function createTestDb(): Promise<PGlite> {
+/** Applies one migration file by name, e.g. after seeding data an older schema allowed. */
+export async function applyMigrationFile(db: PGlite, file: string): Promise<void> {
+  await db.exec(await readFile(join(migrationsDir, file), "utf8"));
+}
+
+/**
+ * A fresh in-process Postgres with the Supabase auth stubs the migration expects.
+ * `before` stops short of a migration (file name prefix), to test what it does to old data.
+ */
+export async function createTestDb(options: { before?: string } = {}): Promise<PGlite> {
   // pgcrypto lives in the `extensions` schema on Supabase (gen_random_bytes, 0009).
   const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(`
@@ -42,7 +54,7 @@ export async function createTestDb(): Promise<PGlite> {
     alter default privileges in schema public
       grant all on functions to anon, authenticated, service_role;
   `);
-  await applyMigrations(db);
+  await applyMigrations(db, options.before);
   return db;
 }
 

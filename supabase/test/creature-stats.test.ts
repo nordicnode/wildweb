@@ -178,7 +178,7 @@ describe("creature stats (0014)", () => {
   it("stores the Worker's wild training on a catch, and still accepts older callers", async () => {
     await db.query("update public.profiles set energy_updated_at = $2 where id = $1", [USER, T0]);
     const res = await db.query<{ r: { outcome: string; creature: CreatureRow } }>(
-      `select public.attempt_catch($1, 'github.com', $2::timestamptz, 'glowmoth', 'rare', true,
+      `select public.attempt_catch($1, 'wilds:caverns:1234', $2::timestamptz, 'glowmoth', 'rare', true,
          $3::jsonb, 1, $4::timestamptz, 30, 200, null, $5::jsonb) as r`,
       [USER, SLOT, STATS, T0, JSON.stringify({ genes: "f0f0f0f", temperament: "bold", xp: 300 })],
     );
@@ -188,7 +188,7 @@ describe("creature stats (0014)", () => {
       xp: 300,
     });
     const legacy = await db.query<{ r: { creature: CreatureRow } }>(
-      `select public.attempt_catch($1, 'example.com', $2::timestamptz, 'glowmoth', 'common', true,
+      `select public.attempt_catch($1, 'wilds:reef:5678', $2::timestamptz, 'glowmoth', 'common', true,
          $3::jsonb, 1, $4::timestamptz, 30, 200) as r`,
       [USER, SLOT, STATS, T0],
     );

@@ -17,11 +17,13 @@ import {
   type WorldPulse,
   weatherBlock,
   wildGenomeSeed,
+  wildSiteKey,
   wildTraining,
   XP_AWARDS,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
+import { secretWildDenKey } from "../src/wild-sites";
 import { MemoryGameRepository, TEST_EXTENSION_ORIGIN } from "./helpers";
 
 const HOUR = 60 * 60 * 1000;
@@ -30,9 +32,16 @@ const GAME_SEED = "test-game-seed";
 const USER = "user-1";
 const CURATED = Object.keys(DOMAIN_BIOMES).sort();
 
-function wildKey(i: number): string {
-  return `wilds:jungle:${i.toString(16).padStart(64, "0")}`;
-}
+const PEPPER = "test-wilds-secret-pepper-0123456789abcdef";
+
+/** Long-tail sites (all classify as jungle) and the site keys that seed their spawns. */
+const WILD_SITES = await Promise.all(
+  Array.from({ length: 4000 }, async (_, i) => {
+    const site = `retro-games-${i}.net`;
+    return { site, siteKey: await wildSiteKey(site, "jungle") };
+  }),
+);
+const SITE_BY_KEY = new Map(WILD_SITES.map((entry) => [entry.siteKey, entry.site]));
 
 /** Deterministic stored pulses for the test hours (as world_tick would write them). */
 function fixturePulse(hour: number): WorldPulse {
@@ -76,7 +85,7 @@ function findDen(
   nowMs: number,
   want: { spawn: boolean; caught?: boolean; wild?: boolean },
 ): { denKey: string; spawn: Spawn | null } {
-  const candidates = want.wild ? Array.from({ length: 4000 }, (_, i) => wildKey(i)) : CURATED;
+  const candidates = want.wild ? WILD_SITES.map((entry) => entry.siteKey) : CURATED;
   for (const denKey of candidates) {
     const spawn = spawnAt(denKey, nowMs);
     if (Boolean(spawn) !== want.spawn) {
@@ -112,6 +121,9 @@ function setup(options: { rateLimited?: boolean } = {}) {
     logger: { info: () => {}, warn: () => {}, error: () => {} },
     gameSeed: GAME_SEED,
     now,
+    // Mocked DNS-over-HTTPS (ADR-0043): every retro-games site exists.
+    domainResolver: async (domain) =>
+      domain.startsWith("retro-games-") ? "resolves" : "no_records",
     rateLimiter: {
       consume: async () => {
         limiterCalls += 1;
@@ -121,7 +133,7 @@ function setup(options: { rateLimited?: boolean } = {}) {
       },
     },
   });
-  const env = { EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN };
+  const env = { EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN, WILDS_SECRET_PEPPER: PEPPER };
 
   function request(path: string, init: RequestInit = {}, token: string | null = "token-user") {
     const headers = new Headers(init.headers);
@@ -211,11 +223,17 @@ describe("POST /encounter/catch", () => {
     const ctx = setup();
     await signedUp(ctx);
     expect((await ctx.catchAt({ denKey: "github.com" }, null)).status).toBe(401);
-    for (const denKey of [undefined, "", "not-listed-site.example", "wilds:jungle:xyz", 42]) {
+    for (const denKey of [undefined, "", "not-listed-site.example", 42]) {
       const res = await ctx.catchAt({ denKey });
       expect(res.status, String(denKey)).toBe(400);
       expect(((await res.json()) as { error: { code: string } }).error.code).toBe("invalid_domain");
     }
+    // A wild den is named by its site now; a bare wild key is refused (ADR-0043).
+    const ghost = await ctx.catchAt({ denKey: WILD_SITES[0]?.siteKey });
+    expect(ghost.status).toBe(400);
+    expect(((await ghost.json()) as { error: { code: string } }).error.code).toBe(
+      "wild_site_required",
+    );
     expect((await ctx.catchAt({ denKey: "github.com", slot: "1" })).status).toBe(400);
   });
 
@@ -400,30 +418,48 @@ describe("POST /encounter/catch", () => {
     expect((await ctx.catchAt({ denKey }, "token-other")).status).toBe(200);
   });
 
-  it("catches on a wild den by hashed key", async () => {
+  it("catches on a verified wild site; the attempt row keeps only a biome and a 16-bit bucket", async () => {
     const ctx = setup();
     await signedUp(ctx);
-    const { denKey, spawn } = findDen(START, { spawn: true, caught: true, wild: true });
-    const res = await ctx.catchAt({ denKey });
+    const { denKey: siteKey, spawn } = findDen(START, { spawn: true, wild: true });
+    const site = SITE_BY_KEY.get(siteKey) as string;
+    const res = await ctx.catchAt({ site });
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ outcome: "caught", speciesId: spawn?.speciesId });
-    expect(ctx.repository.encounterAttempts[0]?.denKey).toBe(denKey);
+    const body = (await res.json()) as { outcome: string; speciesId: string; denKey: string };
+    expect(["caught", "escaped"]).toContain(body.outcome);
+    expect(body.speciesId).toBe(spawn?.speciesId);
+    // The response carries the secret-peppered den key for the device to cache.
+    expect(body.denKey).toBe(await secretWildDenKey(PEPPER, site, "jungle"));
+    const stored = ctx.repository.encounterAttempts[0]?.denKey ?? "";
+    expect(stored).toMatch(/^wilds:jungle:[0-9a-f]{4}$/);
+    expect(stored).not.toContain("retro");
+    expect(body.denKey).not.toContain("retro");
+  });
+
+  it("refuses a wild site that does not resolve, spending nothing", async () => {
+    const ctx = setup();
+    const profile = await signedUp(ctx);
+    const res = await ctx.catchAt({ site: "no-such-site-farm.net" });
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("site_unverified");
+    expect(profile?.energy).toBe(12);
+    expect(ctx.repository.encounterAttempts).toHaveLength(0);
   });
 
   it("enforces the daily attempt cap", async () => {
     const ctx = setup();
     const profile = await signedUp(ctx);
-    const dens = Array.from({ length: 4000 }, (_, i) => wildKey(i)).filter((k) =>
-      spawnAt(k, START),
+    const dens = WILD_SITES.filter((entry) => spawnAt(entry.siteKey, START)).map(
+      (entry) => entry.site,
     );
     expect(dens.length).toBeGreaterThan(ENCOUNTER.dailyAttemptCap);
     for (let i = 0; i < ENCOUNTER.dailyAttemptCap; i++) {
       if (profile) {
         profile.energy = 12;
       }
-      expect((await ctx.catchAt({ denKey: dens[i] })).status).toBe(200);
+      expect((await ctx.catchAt({ site: dens[i] })).status).toBe(200);
     }
-    const res = await ctx.catchAt({ denKey: dens[ENCOUNTER.dailyAttemptCap] });
+    const res = await ctx.catchAt({ site: dens[ENCOUNTER.dailyAttemptCap] });
     expect(res.status).toBe(409);
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe("catch_cap");
   });

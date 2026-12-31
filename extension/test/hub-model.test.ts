@@ -4,7 +4,7 @@ import {
   landmarkFor,
   mapPositionFor,
   TRIBES,
-  wildDenKey,
+  wildSiteKey,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import type { StoredDenSnapshot } from "../src/dens";
@@ -63,7 +63,7 @@ describe("den markers", () => {
   });
 
   it("shows wild dens at the spot their key places them, in the key's biome", async () => {
-    const key = await wildDenKey("tiny-blog.example", "reef");
+    const key = await wildSiteKey("tiny-blog.example", "reef");
     const [marker] = denMarkers(snapshot({ [key]: "tidewalkers" }));
     expect(marker?.biome).toBe("reef");
     expect(marker?.landmark).toBeNull();

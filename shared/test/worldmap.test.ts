@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BIOMES } from "../src/constants";
-import { wildDenKey } from "../src/den-key";
+import { wildSiteKey } from "../src/den-key";
 import { DOMAIN_BIOMES } from "../src/domains";
 import type { BiomeId } from "../src/types";
 import {
@@ -138,7 +138,7 @@ describe("placeDen", () => {
   it("places wild den keys inside the biome carried in the key", async () => {
     for (const biome of biomeIds) {
       for (let i = 0; i < 25; i++) {
-        const key = await wildDenKey(`tiny-site-${i}.example`, biome);
+        const key = await wildSiteKey(`tiny-site-${i}.example`, biome);
         expect(biomeOfDenKey(key)).toBe(biome);
         const point = denKeyPosition(key);
         expect(point, key).not.toBeNull();

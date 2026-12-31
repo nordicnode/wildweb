@@ -3,7 +3,7 @@ import {
   denKeyPosition,
   mapPositionFor,
   type SiteInfo,
-  wildDenKey,
+  wildSiteKey,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import {
@@ -23,6 +23,7 @@ import {
   revealAround,
   revealedCount,
 } from "../src/fog";
+import { rememberDenKey } from "../src/wild-keys";
 import { MemoryKeyValueStore } from "./fakes";
 
 function cellOf(x: number, y: number): [number, number] {
@@ -114,7 +115,7 @@ describe("recordVisit", () => {
     const store = new MemoryKeyValueStore();
     const site: SiteInfo = { domain: "tiny-blog.example", biome: "highlands", tier: "wilds" };
     expect(await recordVisit(store, site)).toBe(true);
-    const key = await wildDenKey(site.domain, site.biome);
+    const key = await wildSiteKey(site.domain, site.biome);
     const point = denKeyPosition(key);
     expect(point).not.toBeNull();
     const fog = await readFog(store);
@@ -125,6 +126,19 @@ describe("recordVisit", () => {
     const json = JSON.stringify(store.data.get(FOG_KEY));
     expect(json).not.toContain("tiny-blog");
     expect(json).not.toContain(key.slice(-64));
+  });
+
+  it("reveals around the den key the server returned once the device has cached it (ADR-0043)", async () => {
+    const store = new MemoryKeyValueStore();
+    const site: SiteInfo = { domain: "tiny-blog.example", biome: "highlands", tier: "wilds" };
+    const serverKey = `wilds:highlands:${"7c".repeat(32)}`;
+    await rememberDenKey(store, site, serverKey, 1);
+    expect(await recordVisit(store, site)).toBe(true);
+    const point = denKeyPosition(serverKey);
+    const fog = await readFog(store);
+    const [col, row] = cellOf(point?.x ?? 0, point?.y ?? 0);
+    expect(isRevealed(fog, col, row)).toBe(true);
+    expect(JSON.stringify(store.data.get(FOG_KEY))).not.toContain("7c7c");
   });
 
   it("ignores keys that are not den keys", async () => {

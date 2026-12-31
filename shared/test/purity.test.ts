@@ -15,6 +15,7 @@ import domainsSource from "../src/domains.ts?raw";
 import encounterSource from "../src/encounter.ts?raw";
 import energySource from "../src/energy.ts?raw";
 import indexSource from "../src/index.ts?raw";
+import publicSuffixSource from "../src/public-suffix.ts?raw";
 import rngSource from "../src/rng.ts?raw";
 import speciesSource from "../src/species.ts?raw";
 import speciesStatsSource from "../src/species-stats.ts?raw";
@@ -23,6 +24,7 @@ import starterSource from "../src/starter.ts?raw";
 import statsBridgeSource from "../src/stats-bridge.ts?raw";
 import tendSource from "../src/tend.ts?raw";
 import typesSource from "../src/types.ts?raw";
+import wildDailySource from "../src/wild-daily.ts?raw";
 import blightSource from "../src/world/blight.ts?raw";
 import clockSource from "../src/world/clock.ts?raw";
 import worldIndexSource from "../src/world/index.ts?raw";
@@ -48,6 +50,7 @@ const sources: Record<string, string> = {
   "encounter.ts": encounterSource,
   "energy.ts": energySource,
   "index.ts": indexSource,
+  "public-suffix.ts": publicSuffixSource,
   "rng.ts": rngSource,
   "species.ts": speciesSource,
   "species-stats.ts": speciesStatsSource,
@@ -56,6 +59,7 @@ const sources: Record<string, string> = {
   "stats-bridge.ts": statsBridgeSource,
   "tend.ts": tendSource,
   "types.ts": typesSource,
+  "wild-daily.ts": wildDailySource,
   "worldmap.ts": worldmapSource,
   "world/blight.ts": blightSource,
   "world/clock.ts": clockSource,
@@ -108,7 +112,9 @@ describe("shared/ stays portable", () => {
       "./species-stats",
       "./species-stats-rules",
       "./stats-bridge",
+      "./public-suffix",
       "./types",
+      "./wild-daily",
       "./world",
     ]) {
       expect(indexSource).toContain(`export * from "${moduleName}"`);

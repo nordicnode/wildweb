@@ -37,7 +37,7 @@ async function attempt(
 ): Promise<CatchRow> {
   const args = [
     USER,
-    "github.com",
+    "wilds:caverns:1234",
     options.slot ?? SLOT,
     options.species ?? "echo-bat",
     "common",

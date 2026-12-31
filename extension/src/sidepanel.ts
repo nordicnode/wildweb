@@ -3,12 +3,12 @@ import {
   ACTION_COSTS,
   BIOMES,
   classifySite,
-  denKeyFor,
   ENCOUNTER,
   encounterSlot,
   formatKoRemaining,
   type SiteInfo,
   type Stat7Key,
+  siteKeyFor,
   speciesName,
   TEND,
   TRIBE_IDS,
@@ -52,13 +52,14 @@ import {
   attemptKey,
   catchErrorMessage,
   catchMessage,
-  currentSpawn,
   dexRows,
   dexSummary,
+  encounterState,
   encounterView,
 } from "./encounter";
 import { friendlyError } from "./error-copy";
 import { applyHatch, guardChoices, type PanelStep, resolveStep } from "./flow";
+import { recordDenVisit } from "./fog";
 import { KO_RECOVERY_ALARM, rememberDen, setKoWatch } from "./notify";
 import {
   closeOnboarding,
@@ -80,7 +81,9 @@ import {
   koWatchFrom,
   noSpawnText,
   pulseWaitingText,
+  quietWildsText,
   restingCreatures,
+  settlingText,
   WHILE_THEY_REST,
 } from "./panel-state";
 import { writeRoster } from "./roster";
@@ -89,7 +92,9 @@ import { DEFAULT_SETTINGS, loadSettings, type Settings, updateSettings } from ".
 import { renderStatPanel, statPanelModel } from "./stat-panel";
 import { obtainTurnstileToken } from "./turnstile";
 import { creatureTypeChips, renderTypeChips } from "./type-chips";
-import { currentPulse, loadWorldPulse, skyView } from "./world";
+import { VISITS_KEY, type VisitStatus, visitStatus } from "./visits";
+import { cachedDenKey, clearWildKeys, rememberDenKey } from "./wild-keys";
+import { loadWorldPulse, skyView } from "./world";
 
 const config = readExtensionConfig();
 const signInConfigured = isSignInConfigured(config);
@@ -140,8 +145,15 @@ interface UiState {
   hostname: string | null;
   tabId: number | null;
   site: SiteInfo | null;
-  /** The site's den key, computed on the device (hashed for wild sites, ADR-0027). */
+  /**
+   * The site's den key as far as this device knows it (ADR-0043): the domain for a
+   * curated site, the cached key for a wild site, null for a wild site not acted on yet.
+   */
   denKey: string | null;
+  /** The on-device site key that seeds spawns (never sent). */
+  siteKey: string | null;
+  /** Whether this site had a real visit today, and its spawn odds (ADR-0043). */
+  visit: VisitStatus | null;
   scout: ScoutResult | null;
   busy: boolean;
   message: string | null;
@@ -181,6 +193,8 @@ const state: UiState = {
   tabId: null,
   site: null,
   denKey: null,
+  siteKey: null,
+  visit: null,
   scout: null,
   busy: false,
   message: null,
@@ -313,15 +327,17 @@ async function loadDex(): Promise<void> {
 }
 
 function catchSpawn(slot: number): void {
-  const denKey = state.denKey;
-  if (!denKey) {
+  const site = state.site;
+  const siteKey = state.siteKey;
+  if (!site || !siteKey) {
     return;
   }
-  const key = attemptKey(denKey, slot);
+  const key = attemptKey(siteKey, slot);
   state.catchAnim = "throw";
   void withBusy(async () => {
     try {
-      const result = await api.catchEncounter(denKey, slot);
+      const result = await api.catchEncounter(site.domain, slot);
+      await learnDenKey(site, result.denKey);
       state.attempts.set(key, result.outcome);
       applyEnergy(result.energy, result.energyUpdatedAt);
       state.dex = applyCatchToDex(state.dex, result);
@@ -419,6 +435,10 @@ async function updateBadge(force = false): Promise<void> {
 }
 
 // The World Pulse is public (no token, no URL). Cached for its hour in storage.
+async function refreshVisit(): Promise<void> {
+  state.visit = state.site ? await visitStatus(localStore, state.site, Date.now()) : null;
+}
+
 async function refreshPulse(): Promise<void> {
   if (!config.apiUrl) {
     return;
@@ -444,13 +464,33 @@ function applyEnergy(energy: number, energyUpdatedAt: string): void {
   }
 }
 
+/**
+ * Keeps the den key the server returned for this site (ADR-0043): cached on this
+ * device only (wild sites), shown on the map, and used for the badge from now on.
+ */
+async function learnDenKey(site: SiteInfo, denKey: string | undefined): Promise<void> {
+  if (typeof denKey !== "string" || state.site !== site) {
+    return;
+  }
+  const known = state.denKey;
+  state.denKey = denKey;
+  if (site.tier === "wilds") {
+    await rememberDenKey(localStore, site, denKey, Date.now()).catch(() => false);
+  }
+  if (known !== denKey) {
+    await recordDenVisit(localStore, denKey).catch(() => false);
+    await updateBadge().catch(() => undefined);
+  }
+}
+
 function scoutSite(): void {
-  const denKey = state.denKey;
-  if (!state.site || !denKey) {
+  const site = state.site;
+  if (!site) {
     return;
   }
   void withBusy(async () => {
-    const result = await api.scout(denKey);
+    const result = await api.scout(site.domain);
+    await learnDenKey(site, result.denKey ?? result.domain);
     state.scout = result;
     applyEnergy(result.energy, result.energyUpdatedAt);
     if (result.egg) {
@@ -461,12 +501,13 @@ function scoutSite(): void {
 
 function guardSite(creature: Creature): void {
   const site = state.site;
-  const denKey = state.denKey;
-  if (!site || !denKey) {
+  if (!site) {
     return;
   }
   void withBusy(async () => {
-    const result = await api.guard(denKey, creature.id);
+    const result = await api.guard(site.domain, creature.id);
+    const denKey = result.denKey ?? result.domain;
+    await learnDenKey(site, denKey);
     applyEnergy(result.energy, result.energyUpdatedAt);
     state.notice = result.refreshed
       ? `${creatureDisplayName(creature)}'s post here is refreshed.`
@@ -482,7 +523,7 @@ function guardSite(creature: Creature): void {
       }).catch(() => undefined);
     }
     await refreshMe();
-    state.scout = await api.scout(denKey).catch(() => state.scout);
+    state.scout = await api.scout(site.domain).catch(() => state.scout);
     await updateBadge(true).catch(() => undefined);
   });
 }
@@ -517,8 +558,8 @@ function togglePickerCreature(id: string): void {
 
 function startChallenge(): void {
   const picker = state.picker;
-  const denKey = state.denKey;
-  if (!picker || picker.selected.length === 0 || !denKey) {
+  const site = state.site;
+  if (!picker || picker.selected.length === 0 || !site) {
     return;
   }
   const requestId = picker.requestId ?? newRequestId();
@@ -527,7 +568,7 @@ function startChallenge(): void {
   void withBusy(async () => {
     let result: ChallengeResult;
     try {
-      result = await api.challenge(denKey, creatureIds, requestId);
+      result = await api.challenge(site.domain, creatureIds, requestId);
     } catch (error) {
       // A definite refusal ends this attempt; a network error keeps the id so a
       // retry cannot fight twice.
@@ -537,6 +578,7 @@ function startChallenge(): void {
       throw error;
     }
     state.picker = null;
+    await learnDenKey(site, result.denKey);
     if (result.energy !== null && result.energyUpdatedAt !== null) {
       applyEnergy(result.energy, result.energyUpdatedAt);
     }
@@ -616,6 +658,7 @@ function signOut(): void {
       localStore.remove(POSTED_GUARDS_KEY),
       setKoWatch(localStore, []),
       localStore.remove("wildweb.myDens"),
+      clearWildKeys(localStore),
       chrome.alarms.clear(KO_RECOVERY_ALARM),
     ]).catch(() => undefined);
   });
@@ -998,26 +1041,40 @@ function renderResting(creatures: Creature[], now: number): HTMLElement {
 
 function renderEncounter(energy: number): HTMLElement | null {
   const now = Date.now();
-  if (!state.site || !state.denKey) {
-    return null;
+  const encounter = encounterState({
+    playerId: state.me?.userId,
+    site: state.site,
+    siteKey: state.siteKey,
+    nowMs: now,
+    pulse: state.pulse,
+    visit: state.visit,
+  });
+  const emptyCard = (kind: string, text: string) => {
+    const box = el("div", { className: "encounter-card is-empty", data: { empty: kind } });
+    box.append(el("p", { text }));
+    return box;
+  };
+  switch (encounter.kind) {
+    case "none":
+      return null;
+    case "settling":
+      // Real visits only (ADR-0043): a page must load and stay in view ~20 s.
+      return emptyCard("settling", settlingText());
+    case "pulse":
+      // Spawns come from this hour's World Pulse (ADR-0034); until it arrives, say so.
+      return emptyCard("pulse", pulseWaitingText());
+    case "empty":
+      return emptyCard("no-spawn", noSpawnText(now));
+    case "quiet":
+      return emptyCard("quiet", quietWildsText(now));
   }
-  if (!currentPulse(state.pulse, now)) {
-    // Spawns come from this hour's World Pulse (ADR-0034); until it arrives, say so.
-    const waiting = el("div", { className: "encounter-card is-empty", data: { empty: "pulse" } });
-    waiting.append(el("p", { text: pulseWaitingText() }));
-    return waiting;
-  }
-  const spawn = currentSpawn(state.me?.userId, state.site, state.denKey, now, state.pulse);
-  if (!spawn) {
-    const empty = el("div", { className: "encounter-card is-empty", data: { empty: "no-spawn" } });
-    empty.append(el("p", { text: noSpawnText(now) }));
-    return empty;
-  }
+  const spawn = encounter.spawn;
+  const siteKey = state.siteKey as string;
   const rosterFull = (state.me?.creatures.length ?? 0) >= ENCOUNTER.rosterCap;
   const view = encounterView({
     spawn,
     energy,
-    outcome: state.attempts.get(attemptKey(state.denKey, spawn.slot)) ?? null,
+    outcome: state.attempts.get(attemptKey(siteKey, spawn.slot)) ?? null,
     busy: state.busy,
   });
   const card = el("div", {
@@ -1187,7 +1244,8 @@ function renderSiteCard(energy: number): HTMLElement {
 function renderBlight(energy: number): HTMLElement | null {
   const view = siteBlightView({
     pulse: state.pulse,
-    denKey: state.denKey,
+    // The spot the device places this site at, the same one its spawns use.
+    denKey: state.siteKey,
     energy,
     nowMs: Date.now(),
     busy: state.busy,
@@ -1216,12 +1274,14 @@ function renderBlight(energy: number): HTMLElement | null {
 }
 
 function cleanseSite(cell: number, heartId: number | null): void {
-  const denKey = state.denKey;
-  if (!denKey) {
+  const site = state.site;
+  if (!site) {
     return;
   }
   void withBusy(async () => {
-    const result = await api.cleanse(heartId === null ? { cell, denKey } : { heart: heartId });
+    const result = await api.cleanse(
+      heartId === null ? { cell, site: site.domain } : { heart: heartId },
+    );
     applyEnergy(result.energy, result.energyUpdatedAt);
     state.notice = cleanseMessage(result);
   });
@@ -1624,8 +1684,22 @@ async function init(): Promise<void> {
   state.tabId = tab.tabId;
   state.hostname = tab.hostname;
   state.site = tab.hostname ? classifySite(tab.hostname) : null;
-  state.denKey = state.site ? await denKeyFor(state.site) : null;
+  state.siteKey = state.site ? await siteKeyFor(state.site) : null;
+  state.denKey = await cachedDenKey(localStore, state.site);
+  await refreshVisit();
   render();
+  // The service worker credits a real visit after ~20 s on the page (ADR-0043).
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && Object.hasOwn(changes, VISITS_KEY)) {
+      void refreshVisit()
+        .then(() => {
+          if (!state.busy) {
+            render();
+          }
+        })
+        .catch(() => undefined);
+    }
+  });
   void updateBadge().catch(() => undefined);
   void refreshPulse().catch(() => undefined);
   // Spawns re-roll on the UTC hour; redraw when the slot turns over.

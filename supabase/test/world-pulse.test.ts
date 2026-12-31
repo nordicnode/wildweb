@@ -151,10 +151,10 @@ describe("world pulse (0009)", () => {
          values ($1, $2, $3::timestamptz, 'glowmoth', 'common', $4, $3::timestamptz)`,
         [USER_A, denKey, iso(at), caught],
       );
-    await insert("github.com", BASE - 30 * 60 * 1000, true);
-    await insert("gitlab.com", BASE - 10 * 60 * 1000, false);
-    await insert("npmjs.com", BASE - 2 * HOUR_MS, true); // too old
-    await insert("stackoverflow.com", BASE + 60 * 1000, true); // this hour
+    await insert("wilds:caverns:0001", BASE - 30 * 60 * 1000, true);
+    await insert("wilds:caverns:0002", BASE - 10 * 60 * 1000, false);
+    await insert("wilds:caverns:0003", BASE - 2 * HOUR_MS, true); // too old
+    await insert("wilds:caverns:0004", BASE + 60 * 1000, true); // this hour
     const pulse = await tick(db, BASE + 5 * 60 * 1000);
     expect(pulse?.state.activity).toEqual({ attempts: 2, catches: 1 });
   });

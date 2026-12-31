@@ -5,16 +5,25 @@ import {
   SCOUT_EGG,
   type SpeciesId,
   type TribeId,
-  wildDenKey,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import type { CreatureRecord } from "../src/repository";
+import { secretWildDenKey } from "../src/wild-sites";
 import { MemoryGameRepository, TEST_EXTENSION_ORIGIN } from "./helpers";
 
 const DAY = Date.UTC(2027, 0, 1);
 const HOUR = 60 * 60 * 1000;
 const GAME_SEED = "test-game-seed";
+const PEPPER = "test-wilds-secret-pepper-0123456789abcdef";
+/** Sites the mocked DNS knows; everything else is NXDOMAIN. */
+const REAL_SITES = new Set([
+  "knitting-supply-shop.co.uk",
+  "tiny-rust-docs.dev",
+  "example-site.org",
+  "birdwatchers-forum.org",
+  "retro-arcade-games.net",
+]);
 
 function creature(
   repository: MemoryGameRepository,
@@ -51,6 +60,7 @@ function setup(options: { rateLimited?: boolean } = {}) {
     logger: { info: () => {}, warn: () => {}, error: () => {} },
     gameSeed: GAME_SEED,
     now,
+    domainResolver: async (domain) => (REAL_SITES.has(domain) ? "resolves" : "no_records"),
     rateLimiter: {
       consume: async () =>
         options.rateLimited
@@ -60,6 +70,7 @@ function setup(options: { rateLimited?: boolean } = {}) {
   });
   const env = {
     EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN,
+    WILDS_SECRET_PEPPER: PEPPER,
   };
 
   async function seedPlayer(userId: string, tribe: TribeId = "mossborn"): Promise<CreatureRecord> {
@@ -429,26 +440,30 @@ describe("den decay", () => {
   });
 });
 
-describe("wild dens (ADR-0027)", () => {
-  it("scouts and guards a wild den by its hashed key, taking the biome from the key", async () => {
+describe("verified wild dens (ADR-0027, ADR-0043)", () => {
+  it("scouts and guards a wild site by name, keyed with the secret pepper, biome from the classifier", async () => {
     const ctx = setup();
     const mine = await ctx.seedPlayer("user-1", "mossborn");
-    const key = await wildDenKey("knitting-supply-shop.co.uk", "bazaar");
+    const key = await secretWildDenKey(PEPPER, "knitting-supply-shop.co.uk", "bazaar");
 
-    const scouted = await ctx.postJson("/scout", { denKey: key });
+    const scouted = await ctx.postJson("/scout", { site: "knitting-supply-shop.co.uk" });
     expect(scouted.status).toBe(200);
     expect(await scouted.json()).toMatchObject({
       domain: key,
+      denKey: key,
       biome: "bazaar",
       ownerTribe: null,
       strength: 0,
       energy: 11,
     });
 
-    const guarded = await ctx.postJson("/guard", { denKey: key, creatureId: mine.id });
+    const guarded = await ctx.postJson("/guard", {
+      site: "knitting-supply-shop.co.uk",
+      creatureId: mine.id,
+    });
     expect(guarded.status).toBe(200);
     expect(await guarded.json()).toMatchObject({
-      domain: key,
+      denKey: key,
       biome: "bazaar",
       ownerTribe: "mossborn",
       strength: 4,
@@ -457,51 +472,66 @@ describe("wild dens (ADR-0027)", () => {
     expect(ctx.repository.dens.get(key)).toMatchObject({ biome: "bazaar", ownerTribe: "mossborn" });
     // The server never stores anything that names the site.
     expect(JSON.stringify([...ctx.repository.dens.keys()])).not.toContain("knitting");
+    // Two verified wild actions were counted for today, as a number only.
+    expect([...ctx.repository.wildActions.values()]).toEqual([2]);
   });
 
-  it("finds the egg native to the key's biome on a wild den", async () => {
+  it("finds the egg native to the site's biome on a wild den", async () => {
     const ctx = setup();
     await ctx.seedPlayer("user-1");
-    const key = await wildDenKey("tiny-rust-docs.dev", "caverns");
+    const key = await secretWildDenKey(PEPPER, "tiny-rust-docs.dev", "caverns");
     ctx.advanceToEggHit("user-1", key);
-    const res = await ctx.postJson("/scout", { denKey: key });
+    const res = await ctx.postJson("/scout", { site: "tiny-rust-docs.dev" });
     expect(((await res.json()) as { egg: unknown }).egg).toEqual({
       speciesId: BIOMES.caverns.nativeSpecies,
     });
   });
 
-  it("rejects malformed wild keys and unlisted plain domains without spending energy", async () => {
+  it("refuses bare wild keys, malformed names and sites that do not exist, spending nothing", async () => {
     const ctx = setup();
     await ctx.seedPlayer("user-1");
-    const key = await wildDenKey("example-site.org", "reef");
-    const hash = key.split(":")[2] as string;
-    for (const bad of [
-      `wilds:${hash}`,
-      `wilds:desert:${hash}`,
-      `wilds:reef:${hash.toUpperCase()}`,
-      `wilds:reef:${hash.slice(1)}`,
-      ` ${key}`,
-      `${key} `,
-      "wilds:reef:example-site.org",
-      "example-site.org",
-      42,
-    ]) {
-      const res = await ctx.postJson("/scout", { denKey: bad });
-      expect(res.status, String(bad)).toBe(400);
-      expect(((await res.json()) as { error: { code: string } }).error.code).toBe("invalid_domain");
+    const key = await secretWildDenKey(PEPPER, "example-site.org", "reef");
+    const cases: Array<[Record<string, unknown>, number, string]> = [
+      // A client can no longer address a wild den by key: no ghost dens.
+      [{ denKey: key }, 400, "wild_site_required"],
+      [{ denKey: `wilds:desert:${"a".repeat(64)}` }, 400, "wild_site_required"],
+      [{ domain: key }, 400, "wild_site_required"],
+      [{ site: "www.example-site.org" }, 400, "invalid_domain"],
+      [{ site: "Example-Site.org" }, 400, "invalid_domain"],
+      [{ site: " example-site.org" }, 400, "invalid_domain"],
+      [{ site: "co.uk" }, 400, "invalid_domain"],
+      [{ site: 42 }, 400, "invalid_domain"],
+      [{ site: "mycitybank.com" }, 400, "site_not_playable"],
+      [{ site: "made-up-farm-site-123.com" }, 422, "site_unverified"],
+      [{ denKey: "example-site.org" }, 400, "invalid_domain"],
+    ];
+    for (const [body, status, code] of cases) {
+      const res = await ctx.postJson("/scout", body);
+      expect(res.status, JSON.stringify(body)).toBe(status);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe(code);
     }
     expect(ctx.repository.dens.size).toBe(0);
     expect(ctx.repository.profiles.get("user-1")?.energy).toBe(12);
+    expect(ctx.repository.wildActions.size).toBe(0);
+  });
+
+  it("accepts curated sites by name without a DNS check", async () => {
+    const ctx = setup();
+    await ctx.seedPlayer("user-1");
+    const res = await ctx.postJson("/scout", { site: "youtube.com" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ denKey: "youtube.com" });
+    expect(ctx.repository.wildActions.size).toBe(0);
   });
 
   it("includes owned wild dens in the snapshot by key, and prunes empty ones on decay", async () => {
     const ctx = setup();
     const mine = await ctx.seedPlayer("user-1", "mossborn");
-    const owned = await wildDenKey("birdwatchers-forum.org", "reef");
-    const scoutedOnly = await wildDenKey("retro-arcade-games.net", "jungle");
+    const owned = await secretWildDenKey(PEPPER, "birdwatchers-forum.org", "reef");
+    const scoutedOnly = await secretWildDenKey(PEPPER, "retro-arcade-games.net", "jungle");
 
-    await ctx.postJson("/guard", { denKey: owned, creatureId: mine.id });
-    await ctx.postJson("/scout", { denKey: scoutedOnly });
+    await ctx.postJson("/guard", { site: "birdwatchers-forum.org", creatureId: mine.id });
+    await ctx.postJson("/scout", { site: "retro-arcade-games.net" });
     await ctx.postJson("/scout", { denKey: "bbc.com" });
 
     const res = await ctx.request("/dens/snapshot", {}, null);
