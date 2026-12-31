@@ -23,10 +23,8 @@ import {
   territoryAt,
 } from "../src/hub/atlas/datasource";
 import { buildFeatures, mst, PLACES_PER_BIOME } from "../src/hub/atlas/features";
-import { type LabelReq, placeLabels } from "../src/hub/atlas/labels";
 import { composeLair, LAIR_BASES, lairTierOf, tierFor } from "../src/hub/atlas/lairs/kit";
 import { type LabelReq, placeGlyphs, placeLabels } from "../src/hub/atlas/labels";
-import { composeLair, LAIR_BASES, tierFor } from "../src/hub/atlas/lairs/kit";
 import { composeLandmark } from "../src/hub/atlas/lairs/landmarks";
 import {
   ART_PX,
@@ -616,6 +614,8 @@ describe("map data source", () => {
     expect(lairTierOf(d)).toBe(2);
     src.setOwners({ [key]: "mossborn" });
     expect(src.getRegion(bounds, 2).dens.find((p) => p.key === key)!.hasTier).toBe(false);
+  });
+
   it("moves weather glyphs off placed labels, nearest free spot first (ADR-0059)", () => {
     const title = [100, 100, 200, 30] as const;
     const groups = [[260, 100, 66, 32] as const, [500, 500, 32, 32] as const];
