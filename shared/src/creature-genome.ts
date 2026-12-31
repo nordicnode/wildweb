@@ -1187,9 +1187,10 @@ export function randomGenome(
     ];
   }
   genome.morph = randomMorph(rng, genome);
-  // Features (ADR-0045) replace the legacy appendages on wild creatures, except
-  // the back fin and spines of upright bodies, drawn along their back edge.
-  if (genome.morph.extra && !uprightBody(getBase(genome.body))) {
+  // Features (ADR-0045) replace the legacy appendages on wild creatures. The
+  // upright bodies' back fin and spines went too (ADR-0047): at 48 px they
+  // break into crumbs along the seahorse's back (the gate's split check).
+  if (genome.morph.extra) {
     genome.morph = { ...genome.morph, extra: null, extraSize: 0 };
   }
   if (rng.nextFloat() < (options.mutationRate ?? MUTATION_RATE)) {

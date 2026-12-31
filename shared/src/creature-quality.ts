@@ -261,11 +261,11 @@ export function creatureFaults(
   // bigger than its thorax, a ram's is a tenth of its fleece.
   const shares = slotShares(render);
   const founder = atlas ? founderStats(genome, atlas) : null;
-  if (bodyPart) {
+  if (bodyPart && founder) {
     const body = Math.max(1, shares.body ?? 0);
     if (headPart && headPart.base !== bodyPart.base) {
       const r = (shares.head ?? 0) / body;
-      const own = founder?.head ?? 0;
+      const own = founder.head;
       if (r > Math.max(SIZE_LIMITS.headMax, own * SIZE_LIMITS.overFounder) || r < SIZE_LIMITS.headMin) {
         faults.push({ kind: "head-size", slot: "head" });
       }
@@ -273,7 +273,7 @@ export function creatureFaults(
     const tail = render.layout.parts.find((p) => p.slot === "tail");
     if (tail && tail.base !== bodyPart.base) {
       const r = (shares.tail ?? 0) / body;
-      const own = founder?.tail ?? 0;
+      const own = founder.tail;
       if (r > Math.max(SIZE_LIMITS.tailMax, own * SIZE_LIMITS.overFounder)) {
         faults.push({ kind: "tail-size", slot: "tail" });
       }

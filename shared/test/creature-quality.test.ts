@@ -13,6 +13,7 @@ import {
   creatureFaults,
   crestOffHead,
   founderGenome,
+  foreignSlots,
   founderRenders,
   GENOME_SLOTS,
   GROUND_ROW,
@@ -49,7 +50,7 @@ const atlas: RgbaImage = decodePng(path.join(ROOT, "extension/public", CREATURE_
 
 const render = (g: CreatureGenome) => renderCreature(genomeToRecipe(g), atlas);
 const describeFaults = (g: CreatureGenome, r: CreatureRender) =>
-  creatureFaults(g, r).map((f) => `${f.kind}:${f.slot}`);
+  creatureFaults(g, r, atlas).map((f) => `${f.kind}:${f.slot}`);
 
 describe("composer quality gate: exhaustive pairs", () => {
   it("draws every allowed head x body and body x crest/wings/tail/limb pair cleanly", () => {
@@ -69,7 +70,8 @@ describe("composer quality gate: exhaustive pairs", () => {
         }
       }
     }
-    expect(tried).toBeGreaterThan(2000);
+    // ADR-0047: animal families refuse most cross-family pairs (2,000+ before).
+    expect(tried).toBeGreaterThan(400);
     expect(failures).toEqual([]);
   }, 60_000);
 
@@ -199,10 +201,12 @@ describe("composer quality gate: 10,000 random wild genomes", () => {
     }
   });
 
-  it("repairs rarely: under 3% of genomes need a part or shape swapped, under 0.5% fall back to founder parts", () => {
+  it("repairs rarely: under 10% of genomes need a part or shape swapped, under 0.5% fall back to founder parts", () => {
     const repaired = results.filter((r) => r.repairs.length > 0).length;
     const founder = results.filter((r) => r.repairs.includes("founder parts")).length;
-    expect(repaired / N).toBeLessThan(0.03);
+    // ADR-0047's seam and size checks soften a lifted neck or a stretched tail
+    // more often than the older checks did (about 8%, 2-3% before).
+    expect(repaired / N).toBeLessThan(0.1);
     expect(founder / N).toBeLessThan(0.005);
   });
 
@@ -218,12 +222,14 @@ describe("composer quality gate: 10,000 random wild genomes", () => {
 
   it("mixes parts: non-purebred wild creatures take most slots from other bases", () => {
     // Bodies that take no foreign part at all (the seahorse keeps its own S)
-    // are always purebred; every other body is purebred only by choice (4%).
+    // are always purebred; every other body is purebred by choice (4%), or
+    // because a slot with one or two foreign options kept its own part
+    // (ADR-0047, about 15% together).
     const mixable = results.filter((r) =>
       GENOME_SLOTS.some((s) => compatibleParts(r.input.body, s).some((id) => id !== r.input.body)),
     );
     const pure = mixable.filter((r) => isPurebred(r.input)).length;
-    expect(pure / mixable.length).toBeLessThan(0.06);
+    expect(pure / mixable.length).toBeLessThan(0.2);
     const foreign = results
       .filter((r) => !isPurebred(r.input))
       .map(
@@ -231,7 +237,7 @@ describe("composer quality gate: 10,000 random wild genomes", () => {
           GENOME_SLOTS.filter((s) => r.input[s] !== null && r.input[s] !== r.input.body).length,
       );
     const avg = foreign.reduce((a, b) => a + b, 0) / foreign.length;
-    expect(avg).toBeGreaterThan(2.5);
+    expect(avg).toBeGreaterThan(1.8); // ADR-0047: about 2.0 (2.9 before)
   });
 });
 
@@ -242,7 +248,7 @@ describe("variety", () => {
     return { genome: r.genome, render: r.render, hash: spriteHash(r.render) };
   });
 
-  it("has under 1% near-duplicates (silhouette and colour) across 2,000 wild creatures", () => {
+  it("has under 2.5% near-duplicates (silhouette and colour) across 2,000 wild creatures", () => {
     const dup = new Set<number>();
     for (let i = 0; i < N; i++) {
       for (let j = i + 1; j < N; j++) {
@@ -254,14 +260,16 @@ describe("variety", () => {
         }
       }
     }
-    expect(dup.size / N).toBeLessThan(0.01);
+    // ADR-0047: one animal per creature leaves few-option bodies (moths,
+    // turtles, golems, bats) less varied: about 1.9% (0.7% before).
+    expect(dup.size / N).toBeLessThan(0.025);
   }, 60_000);
 
-  it("never looks like a plain recolour of a base unless it is a purebred", () => {
+  it("never looks like a plain recolour of a base unless it keeps most of its own parts", () => {
     const founders = founderRenders(atlas);
     const offenders: string[] = [];
     for (const s of sample) {
-      if (isPurebred(s.genome)) continue;
+      if (isPurebred(s.genome) || foreignSlots(s.genome) < 3) continue;
       for (const [id, f] of founders) {
         const iou = silhouetteIoU(s.render, f);
         if (iou > MAX_BASE_SIMILARITY) offenders.push(`${s.genome.body} ~ ${id} ${iou.toFixed(3)}`);

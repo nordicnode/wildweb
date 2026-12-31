@@ -51,7 +51,7 @@ describe("creature bases", () => {
 });
 
 describe("compatibility rules", () => {
-  it("keeps fins off land bodies unless a chimera mutation allows them", () => {
+  it("keeps fins off land bodies, Chimera included (legs never cross families, ADR-0047)", () => {
     const finDonors = CREATURE_PARTS.bases.filter((b) => b.parts.frontLimbs?.kind === "fin");
     expect(finDonors.length).toBeGreaterThan(0);
     const quadrupeds = CREATURE_PARTS.bases.filter((b) => b.type === "quadruped");
@@ -63,7 +63,7 @@ describe("compatibility rules", () => {
         if (checkSlot(body.id, "frontLimbs", donor.id, true).ok) lifted++;
       }
     }
-    expect(lifted).toBeGreaterThan(0);
+    expect(lifted).toBe(0);
     for (const body of CREATURE_PARTS.bases.filter(
       (b) => b.type === "aquatic" && b.parts.frontLimbs,
     )) {
@@ -179,8 +179,11 @@ describe("breeding", () => {
     expect(bodyA / N).toBeGreaterThan(0.44);
     expect(bodyA / N).toBeLessThan(0.56);
     for (const slot of ["head", "frontLimbs", "backLimbs", "tail"] as const) {
+      // Legs must share the body's stance (ADR-0047), so a parent's legs that
+      // do not suit the other parent's body fall back a little more often.
+      const high = slot === "frontLimbs" || slot === "backLimbs" ? 0.68 : 0.6;
       expect((fromA[slot] ?? 0) / N, slot).toBeGreaterThan(0.4);
-      expect((fromA[slot] ?? 0) / N, slot).toBeLessThan(0.6);
+      expect((fromA[slot] ?? 0) / N, slot).toBeLessThan(high);
     }
   });
 
@@ -248,8 +251,12 @@ describe("names and the combinatorial space", () => {
   it("reports a practically unlimited space of creatures", () => {
     const space = genomeSpace();
     expect(space.bodies).toBe(50);
-    // Stricter fit rules (ADR-0039) trade some raw combinations for clean drawings.
-    expect(space.partCombinations).toBeGreaterThan(5e6);
+    // Stricter fit rules (ADR-0039) trade some raw combinations for clean
+    // drawings, and one animal per creature (ADR-0047: heads, legs and tails
+    // from the body's family and stance) many more: about 8,500 part
+    // combinations (5.4M before); colours, shapes and sizes still multiply it
+    // past 1e18.
+    expect(space.partCombinations).toBeGreaterThan(5e3);
     expect(space.shapes).toBeGreaterThan(1e4);
     expect(space.total).toBeGreaterThan(1e18);
   });
