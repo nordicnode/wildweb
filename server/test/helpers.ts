@@ -20,10 +20,12 @@ import {
   isGuardExpired,
   levelForXp,
   MAX_POSTED_CREATURES,
+  maxOrderSlots,
   normaliseTraining,
   type ProgressAward,
   type ProgressUpdate,
   parseLoadout,
+  parseOrders,
   placeHearts,
   type QuestStreak,
   SCOUT_EGG,
@@ -86,6 +88,8 @@ import type {
   SetItemResult,
   SetLoadoutInput,
   SetLoadoutResult,
+  SetOrdersInput,
+  SetOrdersResult,
   TrainCreatureInput,
   TrainCreatureResult,
   TribeCounts,
@@ -1027,6 +1031,22 @@ export class MemoryGameRepository implements GameRepository {
     }
     creature.heldItem = input.item;
     return { outcome: "updated", creature: { ...creature, heldItem: input.item } };
+  }
+
+  async setCreatureOrders(input: SetOrdersInput): Promise<SetOrdersResult> {
+    const creature = this.creatures.find(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (!creature) {
+      return { outcome: "creature_not_found" };
+    }
+    const maxRules = maxOrderSlots({ level: levelForXp(creature.xp ?? 0), bond: 0 });
+    const parsed = parseOrders(input.orders, { maxRules });
+    if (!parsed.ok) {
+      return { outcome: "invalid_orders" };
+    }
+    creature.orders = parsed.orders;
+    return { outcome: "updated", creature: { ...creature, orders: parsed.orders } };
   }
 
   /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */

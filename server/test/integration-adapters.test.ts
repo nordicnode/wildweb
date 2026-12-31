@@ -662,6 +662,49 @@ describe("Supabase repository: creature progress (ADR-0040)", () => {
     }
   });
 
+  it("calls set_creature_orders and maps orders back onto the creature", async () => {
+    const requests: Array<{ url: string; body: unknown }> = [];
+    const saved = {
+      overexert: "never",
+      rules: [{ if: [{ "self.hp.below": 25 }], do: "withdraw" }],
+    };
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      requests.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return new Response(
+        JSON.stringify({
+          outcome: "updated",
+          creature: {
+            id: "c1",
+            owner_id: "user-1",
+            species_id: "bognewt",
+            stats: { vigor: 5, bite: 5, guard: 5, wits: 5 },
+            care: 0,
+            care_day: null,
+            status: "home",
+            ko_until: null,
+            created_at: "2027-01-01T00:00:00.000Z",
+            orders: saved,
+          },
+        }),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const result = await repo.setCreatureOrders({
+      userId: "user-1",
+      creatureId: "c1",
+      orders: saved,
+    });
+    expect(requests[0]).toEqual({
+      url: "https://example.supabase.co/rest/v1/rpc/set_creature_orders",
+      body: { p_user_id: "user-1", p_creature_id: "c1", p_orders: saved },
+    });
+    expect(result.outcome).toBe("updated");
+    if (result.outcome === "updated") {
+      expect(result.creature.orders).toEqual(saved);
+    }
+  });
+
   it("throws when award_progress refuses the batch, so callers can log it", async () => {
     const fakeFetch = (async () =>
       new Response(JSON.stringify({ outcome: "invalid" }), { status: 200 })) as typeof fetch;

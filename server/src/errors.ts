@@ -28,6 +28,7 @@ export type ErrorCode =
   | "invalid_domain"
   | "invalid_item"
   | "invalid_loadout"
+  | "invalid_orders"
   | "invalid_stat"
   | "invalid_tribe"
   | "no_battle"

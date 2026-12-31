@@ -13,6 +13,14 @@ import {
   terrainDamageBp,
   weatherDamageBp,
 } from "./field";
+import {
+  maxOrderSlots,
+  type OrderCondition,
+  type OrderRule,
+  type Orders,
+  type OrderTargetId,
+  parseOrders,
+} from "./orders";
 import type { PassiveEffect } from "./passives";
 import {
   applyDamageModifiers,
@@ -74,7 +82,7 @@ export interface CombatantV2 {
   trait?: string;
   quirk?: string;
   item?: string;
-  /** Orders (B3); ignored by the B1/B2 default AI. */
+  /** Saved orders (B3, ADR-0117); omitted or empty rules falls back to the default AI. */
   orders?: unknown;
   postStrength?: number;
   bond?: number;
@@ -153,6 +161,7 @@ export type BattleEventV2 =
       hpAfter: number,
     ]
   | [turn: number, kind: "taunt", actor: number, turns: number, hpAfter: number]
+  | [turn: number, kind: "withdraw", actor: number]
   | [turn: number, kind: "brace", actor: number]
   | [turn: number, kind: "cover", actor: number, target: number, tech: number]
   | [turn: number, kind: "recoil", actor: number, damage: number, hpAfter: number]
@@ -238,6 +247,14 @@ interface FighterState {
   buffs: BuffInstance[];
   tauntTurns: number;
   tauntAppliedTurn: number;
+  orders?: Orders;
+  bond: number;
+  /** Turn the fighter entered the field; 0 for the initial active creatures. */
+  enteredTurn: number;
+  /** Index of the fighter that last landed a hit on this one, or -1. */
+  lastHitBy: number;
+  /** Last turn (>= 1) this fighter gained a positive stat stage, or -1. */
+  gainedStageTurn: number;
   brace: boolean;
   cover: boolean;
   /** Tech index -> first turn it can be used again (turn + cooldown + 1). */
@@ -299,6 +316,7 @@ interface BattleState {
 
 type Action =
   | { kind: "rest"; actor: number; priority: PriorityTier; tie: number }
+  | { kind: "withdraw"; actor: number; priority: PriorityTier; tie: number }
   | {
       kind: "tech";
       actor: number;
@@ -360,6 +378,18 @@ function parseCombatant(
   ) {
     fail(`${where}.level must be an integer 1-50`);
   }
+  let bond = 0;
+  if (raw.bond !== undefined && raw.bond !== null) {
+    if (
+      typeof raw.bond !== "number" ||
+      !Number.isInteger(raw.bond) ||
+      raw.bond < 0 ||
+      raw.bond > 100
+    ) {
+      fail(`${where}.bond must be an integer 0-100`);
+    }
+    bond = raw.bond;
+  }
   const statsRaw = raw.stats;
   if (!isRecord(statsRaw)) {
     fail(`${where}.stats must be an object`);
@@ -412,6 +442,10 @@ function parseCombatant(
     buffs: [],
     tauntTurns: 0,
     tauntAppliedTurn: 0,
+    bond,
+    enteredTurn: 0,
+    lastHitBy: -1,
+    gainedStageTurn: -1,
     brace: false,
     cover: false,
     cooldowns: new Map(),
@@ -438,6 +472,16 @@ function parseCombatant(
       fail(`${where}.item is unknown: ${String(raw.item)}`);
     }
     fighter.item = raw.item;
+  }
+  if (raw.orders !== undefined && raw.orders !== null) {
+    const parsedOrders = parseOrders(raw.orders, {
+      catalogue: content.orders,
+      maxRules: content.orders.slots.max,
+    });
+    if (!parsedOrders.ok) {
+      fail(`${where}.orders: ${parsedOrders.error}`);
+    }
+    fighter.orders = parsedOrders.orders;
   }
   return fighter;
 }
@@ -1064,8 +1108,12 @@ function applyStage(
     }
   }
   target.stages[stat] = after;
-  events.push([turn, "stage", target.idx, stat, after - before, after, target.hp]);
-  return after - before;
+  const applied = after - before;
+  if (applied > 0 && turn >= 1) {
+    target.gainedStageTurn = turn;
+  }
+  events.push([turn, "stage", target.idx, stat, applied, after, target.hp]);
+  return applied;
 }
 
 function buffProductBp(
@@ -2204,6 +2252,507 @@ function effectListScore(
   return value;
 }
 
+function activePartner(
+  actor: FighterState,
+  fighters: readonly FighterState[],
+): FighterState | null {
+  return (
+    fighters.find((f) => f.side === actor.side && f.active && !f.ko && f.idx !== actor.idx) ?? null
+  );
+}
+
+function orderConditionHolds(
+  condition: OrderCondition,
+  actor: FighterState,
+  fighters: readonly FighterState[],
+  state: BattleState,
+  content: BattleContent,
+  turn: number,
+): boolean {
+  const key = Object.keys(condition)[0];
+  if (!key) {
+    return false;
+  }
+  const value = condition[key];
+  const foes = livingFoes(fighters, actor);
+  const partner = activePartner(actor, fighters);
+  switch (key) {
+    case "self.hp.below":
+      return typeof value === "number" && actor.hp * 100 < actor.maxHp * value;
+    case "self.stamina.below":
+      return typeof value === "number" && actor.stamina < value;
+    case "self.status.negative": {
+      const actual = actor.statuses.some((status) => isNegativeStatus(status.id, content));
+      return typeof value === "boolean" && actual === value;
+    }
+    case "self.status.noPositive": {
+      const actual = !actor.statuses.some(
+        (status) => content.statuses.get(status.id)?.kind === "positive",
+      );
+      return typeof value === "boolean" && actual === value;
+    }
+    case "self.firstTurn": {
+      const actual = turn === actor.enteredTurn + 1;
+      return typeof value === "boolean" && actual === value;
+    }
+    case "self.partnerKo": {
+      const actual = fighters.some((f) => f.side === actor.side && f.idx !== actor.idx && f.ko);
+      return typeof value === "boolean" && actual === value;
+    }
+    case "partner.hp.below":
+      return (
+        partner !== null && typeof value === "number" && partner.hp * 100 < partner.maxHp * value
+      );
+    case "partner.status.negative": {
+      if (!partner || typeof value !== "boolean") {
+        return false;
+      }
+      const actual = partner.statuses.some((status) => isNegativeStatus(status.id, content));
+      return actual === value;
+    }
+    case "partner.isType":
+      return (
+        partner !== null && typeof value === "string" && partner.types.includes(value as TypeId)
+      );
+    case "partner.status.is":
+      return partner !== null && typeof value === "string" && hasStatus(partner, value as StatusId);
+    case "foe.weakTo": {
+      if (typeof value !== "string") {
+        return false;
+      }
+      const tech = content.techniques.get(value);
+      if (!tech) {
+        return false;
+      }
+      return foes.some((foe) => effectivenessBp(tech.type, foe.types) > BP);
+    }
+    case "foe.resistsMyTypes": {
+      if (typeof value !== "boolean") {
+        return false;
+      }
+      const actual = foes.some((foe) =>
+        actor.types.some((type) => effectivenessBp(type, foe.types) < BP),
+      );
+      return actual === value;
+    }
+    case "foe.hp.below":
+      return typeof value === "number" && foes.some((foe) => foe.hp * 100 < foe.maxHp * value);
+    case "foe.status.is":
+      return typeof value === "string" && foes.some((foe) => hasStatus(foe, value as StatusId));
+    case "foe.status.none":
+      if (typeof value !== "boolean") {
+        return false;
+      }
+      return foes.some((foe) => foe.statuses.length === 0) === value;
+    case "foe.isSettingUp":
+      if (typeof value !== "boolean" || turn < 2) {
+        return false;
+      }
+      return foes.some((foe) => foe.gainedStageTurn === turn - 1) === value;
+    case "foe.isEvading":
+      return typeof value === "boolean" && foes.some((foe) => hasStatus(foe, "evading")) === value;
+    case "field.weather.is":
+      return typeof value === "string" && (weatherIdOf(state) ?? "clear") === value;
+    case "field.weather.not":
+      return typeof value === "string" && (weatherIdOf(state) ?? "clear") !== value;
+    case "field.terrain.is":
+      return typeof value === "string" && (state.field.terrain?.id ?? "none") === value;
+    case "field.turn.atLeast":
+      return typeof value === "number" && turn >= value;
+    case "field.dusk":
+      return typeof value === "boolean" && turn >= BATTLE_V2.duskStartTurn === value;
+    case "field.defending":
+      return typeof value === "boolean" && state.sides[actor.side].defending === value;
+    case "field.attacking":
+      return typeof value === "boolean" && !state.sides[actor.side].defending === value;
+    default:
+      return false;
+  }
+}
+
+function orderConditionsHold(
+  rule: OrderRule,
+  actor: FighterState,
+  fighters: readonly FighterState[],
+  state: BattleState,
+  content: BattleContent,
+  turn: number,
+): boolean {
+  if (!rule.if || rule.if.length === 0) {
+    return true;
+  }
+  return rule.if.every((condition) =>
+    orderConditionHolds(condition, actor, fighters, state, content, turn),
+  );
+}
+
+function orderFoeTarget(
+  target: OrderTargetId,
+  actor: FighterState,
+  fighters: readonly FighterState[],
+  tech: Technique,
+  state: BattleState,
+  content: BattleContent,
+): FighterState | null {
+  const foes = livingFoes(fighters, actor);
+  if (foes.length === 0) {
+    return null;
+  }
+  switch (target) {
+    case "foe.lowestHp":
+      return [...foes].sort((a, b) => a.hp - b.hp || a.idx - b.idx)[0] ?? null;
+    case "foe.weakestToThisTechnique":
+      return (
+        [...foes].sort(
+          (a, b) =>
+            effectivenessBp(tech.type, b.types) - effectivenessBp(tech.type, a.types) ||
+            a.hp - b.hp ||
+            a.idx - b.idx,
+        )[0] ?? null
+      );
+    case "foe.highestOffense":
+      return (
+        [...foes].sort((a, b) => {
+          const offenseA = Math.max(
+            effectiveStat(a, "bite", "normal", state, content),
+            effectiveStat(a, "spark", "normal", state, content),
+          );
+          const offenseB = Math.max(
+            effectiveStat(b, "bite", "normal", state, content),
+            effectiveStat(b, "spark", "normal", state, content),
+          );
+          return offenseB - offenseA || a.idx - b.idx;
+        })[0] ?? null
+      );
+    case "foe.thatHitMeLast":
+      return foes.find((foe) => foe.idx === actor.lastHitBy) ?? null;
+    default:
+      return null;
+  }
+}
+
+interface OrderTargetSelection {
+  targetIdx: number;
+  techniqueTargets: FighterState[];
+}
+
+function resolveOrderTechniqueTarget(
+  ruleTarget: OrderTargetId | undefined,
+  actor: FighterState,
+  tech: Technique,
+  fighters: readonly FighterState[],
+  state: BattleState,
+  content: BattleContent,
+): OrderTargetSelection | null {
+  const foes = livingFoes(fighters, actor);
+  const partner = activePartner(actor, fighters);
+  if (tech.target === "SELF") {
+    if (ruleTarget !== undefined && ruleTarget !== "self") {
+      return null;
+    }
+    return { targetIdx: actor.idx, techniqueTargets: [actor] };
+  }
+  if (tech.target === "ALLY") {
+    if (ruleTarget === "partner") {
+      if (!partner) {
+        return null;
+      }
+      return { targetIdx: partner.idx, techniqueTargets: [partner] };
+    }
+    if (ruleTarget === "self") {
+      return { targetIdx: actor.idx, techniqueTargets: [actor] };
+    }
+    if (ruleTarget !== undefined) {
+      return null;
+    }
+    const chosen = chooseAllyTarget(actor, fighters);
+    return { targetIdx: chosen.idx, techniqueTargets: [chosen] };
+  }
+  if (tech.target === "SIDE" || tech.target === "FSIDE" || tech.target === "FLD") {
+    return { targetIdx: -1, techniqueTargets: [] };
+  }
+  if (ruleTarget === "self" || ruleTarget === "partner") {
+    return null;
+  }
+  if (foes.length === 0) {
+    return null;
+  }
+  if (tech.target === "2F") {
+    return { targetIdx: -1, techniqueTargets: [...foes] };
+  }
+  const selector: OrderTargetId =
+    ruleTarget ?? (tech.class === "status" ? "foe.lowestHp" : "foe.weakestToThisTechnique");
+  const chosen = orderFoeTarget(selector, actor, fighters, tech, state, content);
+  if (!chosen) {
+    return null;
+  }
+  return { targetIdx: chosen.idx, techniqueTargets: [chosen] };
+}
+
+function orderEffectRedundant(
+  actor: FighterState,
+  effect: TechniqueEffect,
+  techniqueTargets: readonly FighterState[],
+  fighters: readonly FighterState[],
+  state: BattleState,
+  content: BattleContent,
+): boolean {
+  switch (effect.kind) {
+    case "status": {
+      const targets = effectTargets(effect.target, actor, techniqueTargets, fighters);
+      if (targets.length === 0) {
+        return true;
+      }
+      const def = content.statuses.get(effect.status);
+      return targets.every((target) => {
+        if (effect.ifTargetHasStatus && !hasStatus(target, effect.ifTargetHasStatus)) {
+          return true;
+        }
+        if (def?.kind === "positive" && def.tick?.kind === "heal" && target.hp === target.maxHp) {
+          return true;
+        }
+        return !statusWouldApply(target, effect.status, state, content);
+      });
+    }
+    case "stage": {
+      const targets = effectTargets(effect.target, actor, techniqueTargets, fighters);
+      if (targets.length === 0) {
+        return true;
+      }
+      return targets.every((target) => {
+        if (
+          effect.delta > 0 &&
+          (effect.stat === "guard" || effect.stat === "ward") &&
+          hasStatusFlag(target, "blockStatRise", content)
+        ) {
+          return true;
+        }
+        return clampStage(target.stages[effect.stat] + effect.delta) === target.stages[effect.stat];
+      });
+    }
+    case "weather":
+      return state.field.weather?.id === effect.set;
+    case "terrain":
+      return state.field.terrain?.id === effect.set;
+    case "veil":
+      return hasVeil(state.sides[actor.side], effect.name);
+    case "hazard":
+      return state.sides[actor.side === 0 ? 1 : 0].hazards.some(
+        (hazard) => hazard.name === effect.name,
+      );
+    case "heal": {
+      const targets = effectTargets(effect.target, actor, techniqueTargets, fighters);
+      return targets.length === 0 || targets.every((target) => target.hp >= target.maxHp);
+    }
+    case "cleanse": {
+      const targets = effectTargets(effect.target, actor, techniqueTargets, fighters);
+      return (
+        targets.length === 0 ||
+        targets.every(
+          (target) => !target.statuses.some((status) => isNegativeStatus(status.id, content)),
+        )
+      );
+    }
+    case "buff": {
+      const targets = effectTargets(effect.target, actor, techniqueTargets, fighters);
+      return (
+        targets.length === 0 ||
+        targets.every((target) => target.buffs.some((buff) => buff.name === effect.name))
+      );
+    }
+    case "steal-stage": {
+      const targets = effectTargets("target", actor, techniqueTargets, fighters);
+      return (
+        targets.length === 0 ||
+        targets.every((target) => !BATTLE_STAT_KEYS.some((stat) => target.stages[stat] > 0))
+      );
+    }
+    case "brace":
+      return actor.brace;
+    case "cover":
+      return actor.cover;
+    case "taunt": {
+      const targets = effectTargets("target", actor, techniqueTargets, fighters);
+      return targets.length === 0 || targets.every((target) => target.tauntTurns > 0);
+    }
+    case "reset-field": {
+      const hasStages = fighters.some((fighter) =>
+        BATTLE_STAT_KEYS.some((stat) => fighter.stages[stat] !== 0),
+      );
+      const hasField =
+        (state.field.weather !== null && !state.field.weather.ambient) ||
+        (state.field.terrain !== null && !state.field.terrain.homeground) ||
+        state.sides[0].veils.length > 0 ||
+        state.sides[1].veils.length > 0 ||
+        state.sides[0].hazards.length > 0 ||
+        state.sides[1].hazards.length > 0;
+      return !hasStages && !hasField;
+    }
+    case "restore-stamina":
+      return actor.stamina >= actor.maxStamina;
+    case "break": {
+      const targets = effectTargets("target", actor, techniqueTargets, fighters);
+      return (
+        targets.length === 0 ||
+        targets.every(
+          (target) =>
+            !(effect.removes.includes("brace") && target.brace) &&
+            !(effect.removes.includes("evading") && hasStatus(target, "evading")),
+        )
+      );
+    }
+    case "drain":
+    case "high-crit":
+    case "recoil":
+    case "multi-hit":
+    case "conditional-power":
+      return false;
+  }
+}
+
+function statusTechniqueRedundant(
+  actor: FighterState,
+  tech: Technique,
+  techniqueTargets: readonly FighterState[],
+  fighters: readonly FighterState[],
+  state: BattleState,
+  content: BattleContent,
+): boolean {
+  if (tech.class !== "status" || tech.effects.length === 0) {
+    return false;
+  }
+  return tech.effects.every((effect) =>
+    orderEffectRedundant(actor, effect, techniqueTargets, fighters, state, content),
+  );
+}
+
+function withdrawReserve(
+  actor: FighterState,
+  fighters: readonly FighterState[],
+  content: BattleContent,
+): FighterState | null {
+  if (hasStatusFlag(actor, "forbidWithdraw", content)) {
+    return null;
+  }
+  return fighters.find((f) => f.side === actor.side && !f.active && !f.ko) ?? null;
+}
+
+function chooseOrderAction(
+  actor: FighterState,
+  fighters: readonly FighterState[],
+  state: BattleState,
+  content: BattleContent,
+  turn: number,
+  turnHits: Map<number, Set<number>>,
+): Action | null {
+  const orders = actor.orders;
+  if (!orders || orders.rules.length === 0) {
+    return null;
+  }
+  const slotOptions: { level: number; bond: number; trait?: string } = {
+    level: actor.level,
+    bond: actor.bond,
+  };
+  if (actor.trait !== undefined) {
+    slotOptions.trait = actor.trait;
+  }
+  const slots = maxOrderSlots(slotOptions, content.orders);
+  const tie = actor.tie;
+  for (const rule of orders.rules.slice(0, slots)) {
+    if (!orderConditionsHold(rule, actor, fighters, state, content, turn)) {
+      continue;
+    }
+    if (rule.do === "rest") {
+      if (actor.stamina >= actor.maxStamina && !hasStatus(actor, "winded")) {
+        continue;
+      }
+      return { kind: "rest", actor: actor.idx, priority: "normal", tie };
+    }
+    if (rule.do === "withdraw") {
+      if (!withdrawReserve(actor, fighters, content)) {
+        continue;
+      }
+      return { kind: "withdraw", actor: actor.idx, priority: "normal", tie };
+    }
+    const techIdx = actor.techIds.indexOf(rule.do);
+    if (techIdx < 0) {
+      continue;
+    }
+    const tech = actor.techs[techIdx] as Technique;
+    if (turn < (actor.cooldowns.get(techIdx) ?? 0)) {
+      continue;
+    }
+    if (actor.tauntTurns > 0 && tech.class === "status") {
+      continue;
+    }
+    if (
+      hasStatusFlag(actor, "forbidPriority", content) &&
+      (tech.priority === "quick" || tech.priority === "swift")
+    ) {
+      continue;
+    }
+    const selection = resolveOrderTechniqueTarget(
+      rule.target,
+      actor,
+      tech,
+      fighters,
+      state,
+      content,
+    );
+    if (!selection) {
+      continue;
+    }
+    if (
+      tech.class === "status" &&
+      statusTechniqueRedundant(actor, tech, selection.techniqueTargets, fighters, state, content)
+    ) {
+      continue;
+    }
+    const cost = techniqueCost(actor, tech, content);
+    if (actor.stamina < cost) {
+      if (tech.class === "status") {
+        continue;
+      }
+      const policy = rule.overexert ?? orders.overexert ?? "if-ko";
+      if (policy === "never") {
+        continue;
+      }
+      const hpCost = (cost - actor.stamina) * overexertHpPerPoint(actor.level);
+      if (actor.hp - hpCost < 1) {
+        continue;
+      }
+      const spreadBp =
+        tech.target === "2F" && selection.techniqueTargets.length >= 2 ? BATTLE_V2.spreadBp : BP;
+      const multiHit = hasEffectKind(tech, "multi-hit")?.hits ?? 1;
+      const securesKo = selection.techniqueTargets.some((target) => {
+        const minPerHit = computeDamage(
+          actor,
+          target,
+          tech,
+          { crit: false, rollBp: BATTLE_V2.rollMinBp, spreadBp },
+          state,
+          content,
+          turnHits,
+        ).damage;
+        return minPerHit * multiHit >= target.hp;
+      });
+      if (!securesKo) {
+        continue;
+      }
+    }
+    const priority = effectivePriority(actor, tech.priority, state);
+    return {
+      kind: "tech",
+      actor: actor.idx,
+      techIdx,
+      targetIdx: selection.targetIdx,
+      priority,
+      tie,
+    };
+  }
+  return null;
+}
+
 function chooseAction(
   actor: FighterState,
   fighters: readonly FighterState[],
@@ -2216,6 +2765,10 @@ function chooseAction(
   const tie = actor.tie;
   if (hasStatusFlag(actor, "cannotAct", content) || hasStatusFlag(actor, "restOnly", content)) {
     return { kind: "rest", actor: actor.idx, priority: "normal", tie };
+  }
+  const ordered = chooseOrderAction(actor, fighters, state, content, turn, turnHits);
+  if (ordered) {
+    return ordered;
   }
   const taunted = actor.tauntTurns > 0;
   const candidates: Array<{ action: Action; score: number }> = [];
@@ -2395,7 +2948,7 @@ function chooseAction(
         }
       }
       if (!affordable) {
-        if (!securesKo) {
+        if (!securesKo || actor.orders?.overexert === "never") {
           continue;
         }
         const hpCost = (cost - actor.stamina) * overexertHpPerPoint(actor.level);
@@ -2443,6 +2996,34 @@ function resolveRest(actor: FighterState, turn: number, events: BattleEventV2[])
     removeStatus(actor, "winded", turn, events);
   }
   events.push([turn, "rest", actor.idx, actor.stamina, actor.hp]);
+}
+
+function resolveWithdraw(
+  action: Extract<Action, { kind: "withdraw" }>,
+  fighters: readonly FighterState[],
+  state: BattleState,
+  content: BattleContent,
+  turn: number,
+  events: BattleEventV2[],
+  knockedOut: string[],
+): void {
+  const actor = fighters[action.actor] as FighterState;
+  const reserve = withdrawReserve(actor, fighters, content);
+  if (!reserve) {
+    return;
+  }
+  actor.active = false;
+  actor.brace = false;
+  actor.cover = false;
+  events.push([turn, "withdraw", actor.idx]);
+  for (const stat of BATTLE_STAT_KEYS) {
+    const before = actor.stages[stat];
+    if (before !== 0) {
+      actor.stages[stat] = 0;
+      events.push([turn, "stage", actor.idx, stat, -before, 0, actor.hp]);
+    }
+  }
+  enterField(reserve, turn, state, content, events, knockedOut);
 }
 
 function setWeather(
@@ -2969,6 +3550,7 @@ function resolveTechnique(
         turnHits,
       );
       const applied = applyDamageTo(target, damage, turn, content, events);
+      target.lastHitBy = actor.idx;
       targetDamage += applied.damage;
       totalDamage += applied.damage;
       events.push([
@@ -3207,6 +3789,7 @@ function enterField(
   knockedOut: string[],
 ): void {
   fighter.active = true;
+  fighter.enteredTurn = turn;
   events.push([turn, "enter", fighter.idx, fighter.hp, fighter.stamina]);
   applyStartPassives(fighter, state, content, turn, events);
   const hazards = state.sides[fighter.side].hazards;
@@ -3345,6 +3928,8 @@ export function simulateBattleV2(
       }
       if (action.kind === "rest") {
         resolveRest(actor, turn, events);
+      } else if (action.kind === "withdraw") {
+        resolveWithdraw(action, fighters, state, content, turn, events, knockedOut);
       } else {
         const chosen = actor.techs[action.techIdx] as Technique;
         if (actor.tauntTurns > 0 && chosen.class === "status") {

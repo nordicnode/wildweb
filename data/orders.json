@@ -1,0 +1,241 @@
+{
+  "version": 1,
+  "$comment": "Orders (gambits) catalogue (creature-depth 10.2, D5/B3, ADR-0117). Rules are checked top-down each turn; the first rule whose conditions hold and whose action is usable runs, otherwise the default AI acts. Presets use @ tokens resolved from the creature's loadout; saved orders always store concrete technique ids.",
+  "slots": {
+    "base": 2,
+    "levelUnlocks": [10, 20, 30],
+    "bondUnlock": 60,
+    "tacticianBonus": 1,
+    "max": 7
+  },
+  "conditions": [
+    {
+      "id": "self.hp.below",
+      "group": "self",
+      "kind": "number",
+      "values": [25, 50, 75],
+      "label": "My HP is below"
+    },
+    {
+      "id": "self.stamina.below",
+      "group": "self",
+      "kind": "integer",
+      "min": 1,
+      "max": 999,
+      "label": "My stamina is below"
+    },
+    {
+      "id": "self.status.negative",
+      "group": "self",
+      "kind": "boolean",
+      "label": "I have a negative status"
+    },
+    {
+      "id": "self.status.noPositive",
+      "group": "self",
+      "kind": "boolean",
+      "label": "I have no positive status"
+    },
+    {
+      "id": "self.firstTurn",
+      "group": "self",
+      "kind": "boolean",
+      "label": "My first turn on the field"
+    },
+    {
+      "id": "self.partnerKo",
+      "group": "self",
+      "kind": "boolean",
+      "label": "My partner is KO'd"
+    },
+    {
+      "id": "partner.hp.below",
+      "group": "partner",
+      "kind": "number",
+      "values": [25, 50],
+      "label": "Partner HP is below"
+    },
+    {
+      "id": "partner.status.negative",
+      "group": "partner",
+      "kind": "boolean",
+      "label": "Partner has a negative status"
+    },
+    {
+      "id": "partner.isType",
+      "group": "partner",
+      "kind": "type",
+      "label": "Partner is type"
+    },
+    {
+      "id": "partner.status.is",
+      "group": "partner",
+      "kind": "status",
+      "label": "Partner has status"
+    },
+    {
+      "id": "foe.weakTo",
+      "group": "foe",
+      "kind": "technique",
+      "label": "A foe is weak to technique"
+    },
+    {
+      "id": "foe.resistsMyTypes",
+      "group": "foe",
+      "kind": "boolean",
+      "label": "A foe resists my types"
+    },
+    {
+      "id": "foe.hp.below",
+      "group": "foe",
+      "kind": "number",
+      "values": [25, 50],
+      "label": "A foe's HP is below"
+    },
+    {
+      "id": "foe.status.is",
+      "group": "foe",
+      "kind": "status",
+      "label": "A foe has status"
+    },
+    {
+      "id": "foe.status.none",
+      "group": "foe",
+      "kind": "boolean",
+      "label": "A foe has no status"
+    },
+    {
+      "id": "foe.isSettingUp",
+      "group": "foe",
+      "kind": "boolean",
+      "label": "A foe is setting up"
+    },
+    {
+      "id": "foe.isEvading",
+      "group": "foe",
+      "kind": "boolean",
+      "label": "A foe is Evading"
+    },
+    {
+      "id": "field.weather.is",
+      "group": "field",
+      "kind": "weather",
+      "label": "Weather is"
+    },
+    {
+      "id": "field.weather.not",
+      "group": "field",
+      "kind": "weather",
+      "label": "Weather is not"
+    },
+    {
+      "id": "field.terrain.is",
+      "group": "field",
+      "kind": "terrain",
+      "allowNone": true,
+      "label": "Terrain is"
+    },
+    {
+      "id": "field.turn.atLeast",
+      "group": "field",
+      "kind": "integer",
+      "min": 1,
+      "max": 12,
+      "label": "Turn is at least"
+    },
+    {
+      "id": "field.dusk",
+      "group": "field",
+      "kind": "boolean",
+      "label": "Dusk has fallen"
+    },
+    {
+      "id": "field.defending",
+      "group": "field",
+      "kind": "boolean",
+      "label": "I am defending"
+    },
+    {
+      "id": "field.attacking",
+      "group": "field",
+      "kind": "boolean",
+      "label": "I am attacking"
+    }
+  ],
+  "targets": [
+    { "id": "foe.lowestHp", "label": "Foe with lowest HP" },
+    { "id": "foe.weakestToThisTechnique", "label": "Foe weakest to this technique" },
+    { "id": "foe.highestOffense", "label": "Foe with highest Bite or Spark" },
+    { "id": "foe.thatHitMeLast", "label": "Foe that hit me last" },
+    { "id": "partner", "label": "Partner" },
+    { "id": "self", "label": "Self" }
+  ],
+  "specialActions": ["rest", "withdraw"],
+  "presets": [
+    {
+      "id": "brawler",
+      "name": "Brawler",
+      "description": "Strongest affordable hit on the weakest foe.",
+      "rules": [
+        {
+          "if": [{ "foe.hp.below": 50 }],
+          "do": "@strongest-hit",
+          "target": "foe.lowestHp"
+        },
+        {
+          "do": "@strongest-hit",
+          "target": "foe.weakestToThisTechnique"
+        }
+      ]
+    },
+    {
+      "id": "guardian",
+      "name": "Guardian",
+      "description": "Heal a hurt partner, then buff or shield.",
+      "rules": [
+        {
+          "if": [{ "partner.hp.below": 50 }],
+          "do": "@best-heal",
+          "target": "partner"
+        },
+        {
+          "if": [{ "self.status.noPositive": true }],
+          "do": "@best-support",
+          "target": "self"
+        }
+      ]
+    },
+    {
+      "id": "trickster",
+      "name": "Trickster",
+      "description": "Status first, then damage.",
+      "rules": [
+        {
+          "if": [{ "foe.status.none": true }],
+          "do": "@best-status",
+          "target": "foe.lowestHp"
+        },
+        {
+          "do": "@strongest-hit",
+          "target": "foe.weakestToThisTechnique"
+        }
+      ]
+    },
+    {
+      "id": "cautious",
+      "name": "Cautious",
+      "description": "Withdraw at 25% HP, Rest when low.",
+      "overexert": "never",
+      "rules": [
+        {
+          "if": [{ "self.hp.below": 25 }],
+          "do": "withdraw"
+        },
+        {
+          "if": [{ "self.stamina.below": 20 }],
+          "do": "rest"
+        }
+      ]
+    }
+  ]
+}

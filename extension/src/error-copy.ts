@@ -67,6 +67,7 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   invalid_stat: "That isn't a stat that can be trained.",
   invalid_loadout: "Pick 1 to 4 different techniques that exist.",
   invalid_item: "Pick a held item that exists.",
+  invalid_orders: "Check the orders: use valid conditions, targets and rules for this creature.",
   site_unverified: "This site couldn't be found on the web, so it isn't part of the wilds.",
   site_not_playable: "This site isn't part of the game.",
   wild_site_required: "Wildweb needs an update to act on this site. Reload the extension.",
