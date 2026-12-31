@@ -628,7 +628,14 @@ describe("map data source", () => {
     // A glyph already clear stays put.
     expect(b).toEqual([500, 500]);
     // Two glyphs never stack on each other.
-    const [c, d] = placeGlyphs([[10, 10, 32, 32], [10, 10, 32, 32]], [], { w: 800, h: 600 });
+    const [c, d] = placeGlyphs(
+      [
+        [10, 10, 32, 32],
+        [10, 10, 32, 32],
+      ],
+      [],
+      { w: 800, h: 600 },
+    );
     expect(c).toEqual([10, 10]);
     expect(d).not.toEqual([10, 10]);
   });
