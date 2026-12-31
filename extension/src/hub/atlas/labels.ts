@@ -81,3 +81,36 @@ export function placeLabels(
   }
   return out;
 }
+
+/**
+ * Places the World view's weather glyph groups (ADR-0059) so they never sit on
+ * a placed label: the default spot first, then nudges around it, nearest first.
+ * `groups` are boxes at their default spot; `taken` are placed label boxes.
+ * Returns each group's top-left, in order. A group with no free spot keeps its
+ * default. Pure, so it is unit tested.
+ */
+export function placeGlyphs(
+  groups: readonly Box[],
+  taken: readonly Box[],
+  view: { w: number; h: number },
+): [number, number][] {
+  const boxes: Box[] = [...taken];
+  const out: [number, number][] = [];
+  const steps: [number, number][] = [[0, 0]];
+  for (let d = 12; d <= 96; d += 12)
+    steps.push([0, -d], [d, 0], [-d, 0], [0, d], [d, -d], [-d, -d], [d, d], [-d, d]);
+  for (const g of groups) {
+    let at: [number, number] = [g[0], g[1]];
+    for (const [dx, dy] of steps) {
+      const b: Box = [g[0] + dx, g[1] + dy, g[2], g[3]];
+      if (b[0] < 0 || b[1] < 0 || b[0] + b[2] > view.w || b[1] + b[3] > view.h) continue;
+      if (!boxes.some((o) => overlaps(o, b))) {
+        at = [b[0], b[1]];
+        break;
+      }
+    }
+    boxes.push([at[0], at[1], g[2], g[3]]);
+    out.push(at);
+  }
+  return out;
+}
