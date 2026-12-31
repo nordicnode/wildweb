@@ -476,11 +476,16 @@ export function frostCrystals(cv: MarkCanvas): number {
   const back = new Set([cv.body]);
   const b = boxOf(cv, back);
   if (!b) return n;
-  for (const f of [0.35, 0.68]) {
+  // Two shards; where one cannot rest on the back (ADR-0048), try further along.
+  let placed = 0;
+  for (const f of [0.35, 0.68, 0.52, 0.22, 0.82]) {
+    if (placed >= 2) break;
     const x = b.x0 + Math.round((b.x1 - b.x0) * f);
     const t = topAny(cv, x, back);
     if (t < 0) continue;
-    n += addShape(cv, FROST_SHARD, x - 1, t - FROST_SHARD.length, cv.fx(7), cv.fx(5));
+    const added = addShape(cv, FROST_SHARD, x - 1, t - FROST_SHARD.length, cv.fx(7), cv.fx(5));
+    if (added > 0) placed++;
+    n += added;
   }
   return n;
 }

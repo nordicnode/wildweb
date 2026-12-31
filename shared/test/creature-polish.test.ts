@@ -58,7 +58,11 @@ const withVariant = (g: CreatureGenome, id: string): CreatureGenome => ({
   mutations: [...g.mutations],
   variants: [id],
 });
-const wild = Array.from({ length: 60 }, (_, i) => shown(randomGenome(`polish:${i}`)).genome);
+// Without their own wild variants (a Melanistic model is already dark, ADR-0048).
+const wild = Array.from({ length: 60 }, (_, i) => {
+  const { variants: _own, ...g } = shown(randomGenome(`polish:${i}`)).genome;
+  return g as CreatureGenome;
+});
 
 /** 4-connected components of the pixels `pick` selects, by size. */
 function components(r: CreatureRender, pick: (i: number) => boolean): number[] {

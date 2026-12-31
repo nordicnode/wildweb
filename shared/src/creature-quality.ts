@@ -10,15 +10,16 @@ import {
   headOnTop,
   islands,
   isUprightBody,
+  MARK_SLOT_INDEX,
   type RgbaImage,
   renderCreature,
   SHELL_BODIES,
   SHELL_HEAD_MAX_ON_TOP,
-  MARK_SLOT_INDEX,
 } from "./creature-compose";
 import { familyCheck, limbStanceMatch } from "./creature-families";
 import { FEATURE_SLOTS, type FeatureSlot } from "./creature-features";
 import {
+  type AnyShapeGene,
   type CreatureGenome,
   checkLimbPair,
   checkSlot,
@@ -31,7 +32,6 @@ import {
   keepsOwnPart,
   paletteHarmony,
   repairGenome,
-  type AnyShapeGene,
   setFeature,
   slotRequired,
 } from "./creature-genome";

@@ -190,6 +190,7 @@ describe("wild genomes (ADR-0038)", () => {
 
 // Pinned output of the shared generator: the extension and the Worker both run
 // this code, so a change here means every client must update with the server.
+// Updated for ADR-0048 (length/span/curl genes, new swatches).
 const PINNED = {
   v: 1,
   body: "crystal-mole",
@@ -200,7 +201,7 @@ const PINNED = {
   frontLimbs: "crystal-mole",
   backLimbs: "crystal-mole",
   eyes: "big",
-  palette: ["caverns-glow", "caverns-amethyst", "accent-tangerine"],
+  palette: ["caverns-onyx", "caverns-amethyst", "accent-tangerine"],
   hue: 0,
   pattern: "runes",
   size: 0,
@@ -208,7 +209,7 @@ const PINNED = {
   mutations: [],
   morph: {
     posture: "tall",
-    shape: { neck: 0, tail: 1, legs: -1, girth: 0, crest: -2 },
+    shape: { neck: 0, tail: 1, legs: -1, girth: 0, crest: -2, length: 0, span: 0, curl: 0 },
     extra: null,
     extraSize: 0,
   },

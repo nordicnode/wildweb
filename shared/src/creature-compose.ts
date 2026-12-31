@@ -10,11 +10,11 @@ import {
   creatureVariants,
   type EyeStyle,
   genomeMorph,
+  keepsOwnPart,
   type Morph,
   type Pattern,
   rampForId,
   type ShapeGene,
-  keepsOwnPart,
 } from "./creature-genome";
 import {
   abyssalLights,
