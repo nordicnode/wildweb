@@ -31,3 +31,11 @@ Every change that touches anything a player sees (map at any zoom, Hub tabs, sid
 - **Performance is part of the game:** report p50/p95 frame time while panning and zooming, chunk settle time per level, and heap growth over three zoom cycles, against `main`. No regressions. Never trade away game features for speed; find the faster way.
 - Once `pnpm playtest` exists on main (ADR-0075), run `pnpm playtest --quick` before every visual merge and paste its numbers in the PR body. Full `pnpm playtest` before releases.
 - Post finished screenshots to Mikey as FYI.
+
+## Working with Mikey: setup and dashboards (Mikey, 2026-12-31)
+
+Mikey finds dashboard and account setup overwhelming (technical terms, buried settings, too many options). Do this work for him:
+- Do every account, dashboard, token, OAuth, secret and deploy step yourself (browser tasks, APIs, CLIs, his saved logins and connected Gmail for codes). Never hand him click-by-click instructions.
+- When something truly needs him, ask for one plain action only (e.g. "tap yes on your phone", "is it OK if I reset the Cloudflare password?"). No jargon.
+- Still ask before money, store submission and anything irreversible; his yes is the only step he takes.
+- Cloudflare: his account signs in with Google via cfapi.net, which the Hark browser refuses; a Hark-set password for dash.cloudflare.com (nordicnode@gmail.com) is in the vault since 2026-12-31.
