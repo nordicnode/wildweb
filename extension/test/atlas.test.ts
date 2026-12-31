@@ -23,8 +23,8 @@ import {
   territoryAt,
 } from "../src/hub/atlas/datasource";
 import { buildFeatures, mst, PLACES_PER_BIOME } from "../src/hub/atlas/features";
-import { composeLair, LAIR_BASES, lairTierOf, tierFor } from "../src/hub/atlas/lairs/kit";
 import { type LabelReq, placeGlyphs, placeLabels } from "../src/hub/atlas/labels";
+import { composeLair, LAIR_BASES, lairTierOf, tierFor } from "../src/hub/atlas/lairs/kit";
 import { composeLandmark } from "../src/hub/atlas/lairs/landmarks";
 import {
   ART_PX,
