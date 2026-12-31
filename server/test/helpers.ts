@@ -126,7 +126,6 @@ import type {
   DecayResult,
   DenGuardRecord,
   DenRecord,
-  DenSnapshotEntry,
   DenSnapshotResult,
   DexRecord,
   EggRecord,
