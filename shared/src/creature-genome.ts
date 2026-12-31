@@ -9,6 +9,7 @@ import {
   type Feature,
   type FeatureKind,
   type FeatureSlot,
+  featureEnabled,
   featureKindsFor,
   isFeatureKind,
   LOW_HEADS,
@@ -985,7 +986,11 @@ export function randomFeatures(genome: CreatureGenome, rng: Rng): void {
     const kind = rng.nextFloat();
     const size = rng.nextInt(0, FEATURE_SIZES.length);
     if (n >= MAX_WILD_FEATURES || genome.features?.[slot]) continue;
-    const kinds = featureKindsFor(slot).filter((k) => featureAllowed(genome, k));
+    // Only switched-on kinds grow (ADR-0046); the rolls are drawn either way,
+    // so re-enabling a kind changes no other anchor's roll.
+    const kinds = featureKindsFor(slot).filter(
+      (k) => featureEnabled(k) && featureAllowed(genome, k),
+    );
     if (kinds.length === 0 || roll >= FEATURE_CHANCE[slot]) continue;
     setFeature(genome, slot, {
       kind: kinds[Math.floor(kind * kinds.length)] as FeatureKind,
@@ -1023,13 +1028,15 @@ function breedFeatures(
     const step = rng.nextInt(0, 2) === 0 ? -1 : 1;
     const from = fa && fb ? (which === 0 ? fa : fb) : (fa ?? fb);
     if (!from || (!(fa && fb) && pass >= FEATURE_INHERIT)) continue;
-    if (!featureAllowed(child, from.kind)) continue;
+    // A switched-off kind (ADR-0046) is not passed on.
+    if (!featureEnabled(from.kind) || !featureAllowed(child, from.kind)) continue;
     const size = drift < 0.15 ? Math.max(0, Math.min(2, from.size + step)) : from.size;
     setFeature(child, slot, { kind: from.kind, size });
   }
   if (rng.nextFloat() < FEATURE_MUTATION_RATE) {
     const free = FEATURE_KINDS.filter(
-      (k) => !child.features?.[FEATURE_RULES[k].slot] && featureAllowed(child, k),
+      (k) =>
+        featureEnabled(k) && !child.features?.[FEATURE_RULES[k].slot] && featureAllowed(child, k),
     );
     if (free.length > 0) {
       const kind = pick(rng, free);
@@ -1736,7 +1743,8 @@ export function genomeSpace(): GenomeSpace {
   const paletteTriples = swatches ** 3;
   const shapes = POSTURES.length * 5 ** SHAPE_GENES.length * (1 + APPENDAGES.length * 3);
   const features = FEATURE_SLOTS.reduce(
-    (product, slot) => product * (1 + featureKindsFor(slot).length * FEATURE_SIZES.length),
+    (product, slot) =>
+      product * (1 + featureKindsFor(slot).filter(featureEnabled).length * FEATURE_SIZES.length),
     1,
   );
   const total =

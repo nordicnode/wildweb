@@ -11,6 +11,7 @@ import {
   type CreatureRender,
   creatureFaults,
   creatureRng,
+  ENABLED_FEATURE_KINDS,
   EXTRA_SLOT_INDEX,
   FEATURE_KINDS,
   FEATURE_RULES,
@@ -18,6 +19,7 @@ import {
   FEATURE_SLOTS,
   type FeatureKind,
   featureAllowed,
+  featureEnabled,
   founderGenome,
   GROUND_ROW,
   genomeKey,
@@ -48,6 +50,9 @@ import { decodePng } from "./helpers/png";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const atlas: RgbaImage = decodePng(path.join(ROOT, "extension/public", CREATURE_PARTS.atlas.src));
 const render = (g: CreatureGenome) => renderCreature(genomeToRecipe(g), atlas);
+/** Draws every feature kind, switched on or not (ADR-0046 keeps the art behind a flag). */
+const renderAll = (g: CreatureGenome) =>
+  renderCreature(genomeToRecipe(g, { features: "all" }), atlas);
 const shown = (g: CreatureGenome) => resolveGenome(g, atlas);
 const FX = 4;
 const channel = (c: number) => (c >= 0 && c < 100 ? Math.floor(c / 8) : -1);
@@ -122,7 +127,7 @@ describe("features: new part kinds on fixed anchors", () => {
         for (const size of [0, 1, 2]) {
           const g = wearing(base, kind, size);
           if (!g) continue;
-          const r = render(g);
+          const r = renderAll(g);
           const px = slotPixels(r, index);
           if (px === 0) continue;
           drawn++;
@@ -156,33 +161,49 @@ describe("features: new part kinds on fixed anchors", () => {
     }
   }, 120_000);
 
-  it("never shows a feature that breaks the gate: every wild creature passes, features included", () => {
-    let withFeatures = 0;
+  it("grows and draws only switched-on kinds (ADR-0046): none while every kind is off", () => {
+    expect(ENABLED_FEATURE_KINDS.size).toBe(0);
     for (let i = 0; i < 400; i++) {
       const r = shown(randomGenome(`features:gate:${i}`));
       expect(creatureFaults(r.genome, r.render)).toEqual([]);
-      if (r.genome.features) {
-        withFeatures++;
-        // Every feature pixel touches the creature (no island of feature pixels).
-        expect(r.render.specks.kept.length).toBe(0);
+      for (const f of Object.values(r.genome.features ?? {})) {
+        expect(featureEnabled(f.kind), f.kind).toBe(true);
       }
     }
-    expect(withFeatures).toBeGreaterThan(150);
-  }, 120_000);
-
-  it("gives wild creatures at most two features, and a good share at least one", () => {
-    let some = 0;
     for (let i = 0; i < 2000; i++) {
       const g = randomGenome(`features:wild:${i}`);
       const n = Object.keys(g.features ?? {}).length;
       expect(n).toBeLessThanOrEqual(MAX_WILD_FEATURES);
-      if (n > 0) some++;
+      expect(n).toBe(0);
       expect(validateGenome(g), JSON.stringify(g.features)).toEqual([]);
       // Legacy appendages stay only on upright bodies (seahorses).
       if (g.morph?.extra) expect(g.body).toBe("coral-seahorse");
     }
-    expect(some / 2000).toBeGreaterThan(0.45);
-  });
+  }, 120_000);
+
+  it("ignores a switched-off feature in a stored genome: valid, drawn exactly as without it", () => {
+    let checked = 0;
+    for (const kind of FEATURE_KINDS) {
+      for (const base of BASES) {
+        const g = wearing(base, kind, 2);
+        if (!g) continue;
+        // The art is still there behind the flag.
+        const index = FEATURE_SLOT_INDEX[FEATURE_RULES[kind].slot];
+        if (slotPixels(renderAll(g), index) === 0) continue;
+        expect(validateGenome(g)).toEqual([]);
+        const plain: CreatureGenome = { ...g };
+        delete plain.features;
+        const a = render(g);
+        const b = render(plain);
+        expect(Buffer.from(a.pixels).equals(Buffer.from(b.pixels)), `${kind} on ${base}`).toBe(
+          true,
+        );
+        checked++;
+        break;
+      }
+    }
+    expect(checked).toBe(FEATURE_KINDS.length);
+  }, 120_000);
 
   it("keeps stored genomes valid and drawn exactly as before (features are optional)", () => {
     for (const base of BASES) {
@@ -230,31 +251,22 @@ describe("features: new part kinds on fixed anchors", () => {
     expect(validateGenome({ ...g, features: [] as never })).toContain("unknown features");
   });
 
-  it("inherits features in breeding: both parents' horns pass on, one parent's often", () => {
+  it("does not pass switched-off features on in breeding, nor grow new ones", () => {
     const a = wearing("heather-pony", "horns-bull") as CreatureGenome;
     const b = wearing("jaguar-cub", "horns-bull") as CreatureGenome;
-    const lone = founderGenome("jaguar-cub");
-    let both = 0;
-    let one = 0;
-    const N = 300;
-    for (let i = 0; i < N; i++) {
-      const c1 = breed(a, b, `feat:both:${i}`).child;
-      if (c1.crest === null && c1.features?.top?.kind === "horns-bull") both++;
-      else if (c1.crest !== null) both++; // a crest took the head top: nothing to inherit onto
-      const c2 = breed(a, lone, `feat:one:${i}`).child;
-      if (c2.features?.top?.kind === "horns-bull") one++;
-      expect(validateGenome(c1)).toEqual([]);
-      expect(validateGenome(c2)).toEqual([]);
+    for (let i = 0; i < 300; i++) {
+      const c = breed(a, b, `feat:both:${i}`).child;
+      expect(c.features).toBeUndefined();
+      expect(validateGenome(c)).toEqual([]);
     }
-    expect(both / N).toBeGreaterThan(0.95);
-    expect(one / N).toBeGreaterThan(0.4);
-    expect(one / N).toBeLessThan(0.75);
+    for (const egg of breedClutch(a, b, "feat:clutch", 4))
+      expect(egg.child.features).toBeUndefined();
   });
 
-  it("counts features in the genome space", () => {
+  it("counts only switched-on features in the genome space", () => {
     const space = genomeSpace();
-    expect(space.features).toBeGreaterThan(1e7);
-    expect(space.total).toBeGreaterThan(1e27);
+    expect(space.features).toBe(1);
+    expect(space.total).toBeGreaterThan(1e20);
   });
 
   it("paints horns, tusks and antlers in their own ivory ramp, lighter in the light", () => {
@@ -266,7 +278,7 @@ describe("features: new part kinds on fixed anchors", () => {
     const h0 = rgbToOklch(horn[1] as [number, number, number]).h;
     const h7 = rgbToOklch(horn[7] as [number, number, number]).h;
     expect(Math.abs(((h7 - h0 + 540) % 360) - 180)).toBeGreaterThan(40);
-    const r = render(g);
+    const r = renderAll(g);
     expect(count(r, (i) => channel(r.codes[i] as number) === 6)).toBeGreaterThan(8);
   });
 });

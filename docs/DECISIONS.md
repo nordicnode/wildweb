@@ -47,6 +47,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0042 — Creature polish: bolder Chimera, Spectral, Nocturnal and Charged, no hair-thin stalks, tighter fit and morph rules, visible mixing in breeding, seahorse shape variety
 - ADR-0043 — Verified wild dens: server-checked sites, a secret den-key pepper, the real-visit rule and a soft daily cap (anti-farming)
 - ADR-0045 — More creature parts: horns, ears, fins, frills, antlers, tusks, whiskers, plates, tail tips and code tails on fixed anchors; bolder variant marks, water under aquatic creatures, lifted rims on dark coats, readable Chimeras and varied clutches
+- ADR-0046 — Code-drawn features switched off: no wild, starter or bred creature grows or shows an ADR-0045 feature until each kind is redrawn to base-part quality
 
 New ADRs take the next free number and are added by the PRs that own them.
 
@@ -670,3 +671,25 @@ Consequences:
 - Tests: `shared/test/creature-features.test.ts` (every kind at every size on suitable founders, attached and on its anchor; the gate over 400 wild creatures; wild counts; backward compatibility and legacy appendages; validation; inheritance rates; genome space; the horn ramp; Chimera head and legs; Runed, Blighted and Titanborn marks; Frost, Ember, Abyssal and Verdant marks; water; dark-coat contrast; clutch variety). The overlay test now allows Frost shards and Verdant sprouts to add marked pixels while keeping every plain pixel; the extension composer test measures the silhouette (codes) rather than alpha, because water lies below the ground row.
 - Known weaknesses: features are drawn in code, not cut from art, so they are simpler than the base parts; no new heads or legs (the tail slot gains three code tails; wings only a stub-wing back feature); a back feature behind a tall head can be mostly hidden; tail tips on hair-thin whip tails read as a knob on a stick; whiskers are drawn after the fit, so a whiskered creature can sit up to 4 px right of centre; the crown only appears where the head has four free rows above it.
 
+## ADR-0046 — Code-drawn features switched off until each kind reaches base-part quality
+
+Status: Accepted. Amends ADR-0045 (its feature decision only).
+
+Context: after ADR-0045 merged, the 100-creature preview and Mikey's review of the new-parts sheet showed the code-drawn features breaking the first rule of creature art (no floating or stray parts) and not matching the cut base parts: tail clubs, tufts and spades sat as round blobs behind the rump, joined by a one-pixel thread or by outline only; unicorn horns read as sticks with a ball on top at odd angles; long ears were rectangular slabs and round ears read as goggles; antlers floated above the head or landed on the back; sabre fangs showed as red blobs at the chest or white blocks; whiskers and barbels floated in front of the face or in mid-air. The gate measured islands on the work canvas and missed visual islands on the 48 px sprite. Shipping fewer, better parts beats shipping these.
+
+Decision:
+- **A switch per kind** (`ENABLED_FEATURE_KINDS`, `featureEnabled` in `shared/src/creature-features.ts`), empty for now: all 29 ADR-0045 kinds, tail tips included, are off.
+- **Wild creatures** (`randomFeatures`) grow only switched-on kinds. The `features:<seed>` stream still draws every roll, so re-enabling a kind changes no other gene or anchor of a seed. Purebreds and starters never had features.
+- **Breeding** (`breedFeatures`) passes on only switched-on kinds and mutates only into them, so a child never inherits a stored switched-off feature.
+- **Drawing** (`genomeToRecipe`) draws only switched-on kinds by default; `genomeToRecipe(g, { features: "all" })` draws every kind, for the review sheet and the art tests, so the code stays in place behind the flag.
+- **Stored genomes** that carry a switched-off feature stay valid (validation, the 1 KB check and `genomeKey` are unchanged) and render exactly as the same genome without features.
+- **Kept from ADR-0045**: bolder variant marks (Runed, Blighted, Titanborn, Frost, Ember, Abyssal, Verdant), water under aquatic creatures, lifted rims on dark coats, the Chimera rules and varied clutches.
+- **Coming back**: a kind is re-enabled one at a time, only after it is redrawn to the quality of the cut base parts and shown with no defects on its own sheet across 20 bodies, under a gate check on the final 48 px sprite.
+
+Consequences:
+- QA over 10,000 wild genomes (`qa-creatures.ts`): 0 faults after the gate, 2.33% repaired (2.90% under ADR-0045), 0.02% founder-parts fallback, 0 off the ground line, near-duplicates 0.70% of 2,000 (0.20% with features: features were adding variety).
+- `genomeSpace().features` is 1 while no kind is on; the total falls from about 1.85e30 to about 6.1e22 (what ADR-0042 had).
+- Rule change: wild creatures look as they did before ADR-0045 apart from the kept review fixes; creatures already caught or bred with features lose them on screen (nothing in their stored genome changes, rule 1).
+- The legacy appendages (ADR-0039) stay off on wild creatures, as ADR-0045 decided, except an upright body's back fin and spines.
+- `procedural-new-parts.png` still draws every kind, labelled "(off)", for review.
+- Tests (`shared/test/creature-features.test.ts`): wild creatures grow none and pass the gate; a stored switched-off feature renders pixel-identical to none while its art still draws behind the flag; breeding and clutches pass none on; the genome space counts only switched-on kinds; the art tests draw with `features: "all"`.

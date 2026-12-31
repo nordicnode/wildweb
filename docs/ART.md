@@ -243,6 +243,11 @@ What the composer does so a creature reads clearly at 48 px:
 
 ### Features and variant marks (ADR-0045)
 
+**Switched off (ADR-0046).** Every feature kind below is off: wild creatures and
+breeding do not use them and the composer does not draw them, until a kind is
+redrawn to base-part quality and passes its own 20-body sheet; then add it to
+`ENABLED_FEATURE_KINDS`. `procedural-new-parts.png` still draws them all, marked "(off)".
+
 Extra body parts are **drawn in code** and snapped to fixed anchors on the
 composed creature (`shared/src/creature-features.ts` lists the kinds and
 rules, `creature-feature-art.ts` draws them):

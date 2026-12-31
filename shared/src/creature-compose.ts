@@ -1,5 +1,10 @@
 import { drawFeatures, drawWhiskers, FEATURE_CHANNEL } from "./creature-feature-art";
-import { type CreatureFeatures, FEATURE_SLOTS, type FeatureSlot } from "./creature-features";
+import {
+  type CreatureFeatures,
+  FEATURE_SLOTS,
+  type FeatureSlot,
+  featureEnabled,
+} from "./creature-features";
 import {
   type CreatureGenome,
   creatureVariants,
@@ -312,7 +317,16 @@ function layer(slot: PartSlot, base: string, part: CreaturePart, at: Point): Ren
 }
 
 /** Where each part goes before reshaping, from the genome alone. Assumes a valid genome. */
-export function genomeToRecipe(genome: CreatureGenome): RenderRecipe {
+export type RecipeOptions = {
+  /**
+   * Which features to draw: only the switched-on kinds (the default, what
+   * players see, ADR-0046), or every kind the genome carries (review sheets
+   * and art tests of kinds that are still off).
+   */
+  features?: "enabled" | "all";
+};
+
+export function genomeToRecipe(genome: CreatureGenome, options: RecipeOptions = {}): RenderRecipe {
   const bodyPart = getBase(genome.body).parts.body;
   const bodyAt: Point = [bodyPart.ox + WORK_PAD, bodyPart.oy + WORK_PAD];
   const placed = new Map<PartSlot, RenderLayer>();
@@ -363,8 +377,24 @@ export function genomeToRecipe(genome: CreatureGenome): RenderRecipe {
     chimeraSlots: PART_SLOTS.filter((slot) =>
       genome.mutations.some((m) => m === `chimera-${slot}`),
     ),
-    ...(genome.features ? { features: genome.features } : {}),
+    ...drawnFeatures(genome, options.features ?? "enabled"),
   };
+}
+
+/** The features a recipe draws: switched-on kinds only unless every kind is asked for (ADR-0046). */
+function drawnFeatures(
+  genome: CreatureGenome,
+  which: "enabled" | "all",
+): { features?: CreatureFeatures } {
+  const f = genome.features;
+  if (!f) return {};
+  if (which === "all") return { features: f };
+  const kept: CreatureFeatures = {};
+  for (const slot of FEATURE_SLOTS) {
+    const feature = f[slot];
+    if (feature && featureEnabled(feature.kind)) kept[slot] = feature;
+  }
+  return Object.keys(kept).length > 0 ? { features: kept } : {};
 }
 
 /** Stable cache key for a genome (field order fixed). */
