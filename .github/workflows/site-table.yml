@@ -1,0 +1,72 @@
+name: Site table
+
+# Weekly build of the site category table (site sorting v2, ADR-0130), approved
+# by Mikey 2026-12-31. Kept cheap on Actions minutes: one Ubuntu job, no matrix,
+# no pnpm install (the builder only uses Node 24 and the repo's shared/ code),
+# Radar asked for at most RADAR_BUDGET_MINUTES. Publishes a single force-pushed
+# commit on the `site-table` branch (no growing history):
+#   https://raw.githubusercontent.com/nordicnode/wildweb/site-table/site-table.bin
+# The Radar cache (radar-cache.tsv) lives on the same branch so each run only
+# asks Radar about new domains and ones last checked 8+ weeks ago.
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays 06:17 UTC
+  workflow_dispatch:
+    inputs:
+      radar_minutes:
+        description: "Minutes to spend asking Cloudflare Radar (max 50)"
+        required: false
+        default: "40"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: site-table
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Previous Radar cache
+        run: |
+          mkdir -p out
+          if git fetch --depth 1 origin site-table; then
+            git show FETCH_HEAD:radar-cache.tsv > out/radar-cache.tsv || rm -f out/radar-cache.tsv
+          fi
+      - name: Build table
+        env:
+          RADAR_API_TOKEN: ${{ secrets.RADAR_API_TOKEN }}
+          RADAR_BUDGET_MINUTES: ${{ github.event.inputs.radar_minutes || '40' }}
+        run: |
+          if [ "${RADAR_BUDGET_MINUTES}" -gt 50 ]; then RADAR_BUDGET_MINUTES=50; fi
+          export RADAR_BUDGET_MINUTES
+          node --import ./scripts/art/ts-hooks.mjs scripts/site-table/build.ts \
+            --out out --work "${RUNNER_TEMP}/site-table" --radar-cache out/radar-cache.tsv
+      - name: Publish to the site-table branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          cat > README.md <<'MD'
+          # Wildweb site table (generated weekly, ADR-0130)
+
+          site-table.bin: category table for site sorting. Data: Tranco list; UT1 blacklists
+          (Université Toulouse Capitole, CC BY-SA 4.0); Wikidata (CC0); Cloudflare Radar
+          content categories (CC BY-NC 4.0) when available. The table is CC BY-SA 4.0.
+          site-table.json: build stats. radar-cache.tsv: Radar answers (CC BY-NC 4.0).
+          MD
+          git init -q -b site-table
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit -q -m "site table $(date -u +%F) from ${GITHUB_SHA::7}"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:site-table

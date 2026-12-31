@@ -26,6 +26,7 @@ export * from "./energy";
 export * from "./public-suffix";
 export * from "./quests";
 export * from "./rng";
+export * from "./site-table";
 export * from "./species";
 export * from "./species-stats";
 export * from "./species-stats-rules";
