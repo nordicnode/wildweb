@@ -39,6 +39,13 @@ const CHROME_ONLY_PERMISSIONS = new Set(["sidePanel"]);
 /** Chrome/Edge-only top-level keys that Firefox ignores with a warning. */
 const CHROME_ONLY_KEYS = ["minimum_chrome_version", "side_panel", "key", "update_url"];
 
+/**
+ * Optional "Sharper sorting" permissions (ADR-0131), left out of the Firefox build
+ * until site sorting S3 adds the opt-in there too: nothing requests them yet, and
+ * Firefox lists optional host access in its own install flow.
+ */
+const CHROME_ONLY_OPTIONAL_KEYS = ["optional_permissions", "optional_host_permissions"];
+
 type Json = Record<string, unknown>;
 
 function asRecord(value: unknown, what: string): Json {
@@ -75,7 +82,7 @@ export function toFirefoxManifest(base: Json): Json {
 
   const out: Json = {};
   for (const [key, value] of Object.entries(base)) {
-    if (!CHROME_ONLY_KEYS.includes(key)) {
+    if (!CHROME_ONLY_KEYS.includes(key) && !CHROME_ONLY_OPTIONAL_KEYS.includes(key)) {
       out[key] = structuredClone(value);
     }
   }

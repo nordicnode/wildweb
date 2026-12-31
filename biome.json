@@ -11,7 +11,9 @@
       "!**/pnpm-lock.yaml",
       "!**/*.md",
       "!**/test-results",
-      "!**/playwright-report"
+      "!**/playwright-report",
+      "!**/test/fixtures/pages",
+      "!**/.cache"
     ]
   },
   "formatter": {
