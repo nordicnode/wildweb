@@ -12,7 +12,7 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from "@wildweb/shared";
-import { paintCloseTerrain } from "./close/ground";
+import { type DenFoot, paintCloseTerrain } from "./close/ground";
 import { paintCloseRoads } from "./close/roads";
 import { type InfluenceGrid, territoryAt } from "./datasource";
 import type { AtlasFeatures, Pt, Road } from "./features";
@@ -93,7 +93,7 @@ const ROOF: Record<BiomeId, RGB> = {
 export type Layer = "terrain" | "roads" | "territory" | "fog";
 
 /** Bump when the painters change so cached chunks are repainted. */
-export const PAINT_VERSION = 2;
+export const PAINT_VERSION = 3;
 
 interface Frame {
   lod: Lod;
@@ -155,9 +155,18 @@ function hamletLairArt(key: string, biome: BiomeId, tier: 0 | 1 | 2) {
   return art;
 }
 
-export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: number): PixBuf {
-  // The Close view has its own painter at the creature sprites' density (ADR-0049).
-  return lod === 2 ? paintCloseTerrain(features, cx, cy) : paintFarTerrain(features, lod, cx, cy);
+export function paintTerrain(
+  features: AtlasFeatures,
+  lod: Lod,
+  cx: number,
+  cy: number,
+  dens: readonly DenFoot[] = [],
+): PixBuf {
+  // The Close view has its own painter at the creature sprites' density (ADR-0049),
+  // which clears the ground under the page's den lairs.
+  return lod === 2
+    ? paintCloseTerrain(features, cx, cy, dens)
+    : paintFarTerrain(features, lod, cx, cy);
 }
 
 function paintFarTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: number): PixBuf {

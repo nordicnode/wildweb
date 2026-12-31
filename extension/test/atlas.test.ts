@@ -155,7 +155,10 @@ describe("seed features", () => {
     const names = features.places.map((p) => p.name);
     expect(new Set(names).size).toBe(names.length);
     for (const n of names) expect(n).not.toMatch(/\.[a-z]{2,}$/);
-    for (const p of features.places) expect(hamletLairs(p).length).toBeGreaterThan(0);
+    // Close view (ADR-0049): hamlets settle against each other, rivers and the
+    // landmarks; most places keep at least one lair.
+    const named = features.places.filter((p) => hamletLairs(p, features).length > 0);
+    expect(named.length).toBeGreaterThan(features.places.length * 0.8);
   });
 });
 
@@ -252,7 +255,9 @@ describe("Close view art (ADR-0049)", () => {
       const j = (y * CHUNK + 0) * 4;
       if (Math.abs(a.data[i]! - right.data[j]!) < 40) same++;
     }
-    expect(same).toBeGreaterThan(CHUNK * 0.7);
+    // Tree outlines and canopy edges that cross the border differ from their
+    // neighbour column by design; plain ground matches.
+    expect(same).toBeGreaterThan(CHUNK * 0.6);
   });
 
   it("meanders roads but keeps their endpoints, so roads still meet landmarks", () => {

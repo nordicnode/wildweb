@@ -2,8 +2,8 @@
 // unclaimed lairs in the Close view, and sometimes a wild creature nearby.
 // Pure and seed-derived, shared by the painter (which bakes the lairs) and the
 // page (which hit-tests and labels them).
-import type { BiomeId } from "@wildweb/shared";
-import type { Place } from "./features";
+import { type BiomeId, LANDMARKS } from "@wildweb/shared";
+import type { Place, River } from "./features";
 import type { LairTier } from "./lairs/kit";
 import { hashString, mulberry } from "./noise";
 import { sample } from "./terrain";
@@ -15,28 +15,226 @@ export interface HamletLair {
   tier: LairTier;
 }
 
-export function hamletLairs(place: Place): HamletLair[] {
+/**
+ * How much ground a Close-view lair covers, in world tiles from its anchor
+ * (ADR-0049, measured on the kit at its Close scale over every biome): half
+ * its width, how far it rises (top growths and banner included) and how far
+ * its skirt reaches below the ground line. Hamlets, den markers and the
+ * flora clearings all use it, so lairs keep clear of each other and of trees.
+ */
+export const LAIR_FOOT: Readonly<Record<LairTier, { hw: number; up: number; down: number }>> = {
+  0: { hw: 1.45, up: 2.5, down: 0.25 },
+  1: { hw: 1.8, up: 3.05, down: 0.3 },
+  2: { hw: 2.2, up: 3.65, down: 0.35 },
+};
+
+/** Air kept between two lairs (tiles). */
+export const LAIR_GAP = 0.25;
+
+/**
+ * Whether two Close-view lairs would overlap on screen: side by side they need
+ * their half widths apart; one in front of the other needs the front one's
+ * top to clear the back one's skirt.
+ */
+export function lairsClash(
+  a: { x: number; y: number; tier: LairTier },
+  b: { x: number; y: number; tier: LairTier },
+  gap = LAIR_GAP,
+): boolean {
+  const fa = LAIR_FOOT[a.tier];
+  const fb = LAIR_FOOT[b.tier];
+  if (Math.abs(a.x - b.x) >= fa.hw + fb.hw + gap) return false;
+  const [front, back, ff, fk] = a.y >= b.y ? [a, b, fa, fb] : [b, a, fb, fa];
+  return front.y - back.y < ff.up + fk.down + gap;
+}
+
+/** The ground a lair clears of trees and rocks (tiles), so nothing grows through it. */
+export function lairClearing(l: { x: number; y: number; tier: LairTier }): {
+  x: number;
+  y: number;
+  rx: number;
+  up: number;
+  down: number;
+} {
+  const f = LAIR_FOOT[l.tier];
+  // The page draws lairs over the terrain, so a tree standing in front of a
+  // lair (trunk below its ground line) would be painted under it: those go,
+  // as far down as a canopy reaches (about two tiles), and so do trunks in
+  // the lair's lower half, which would seem to grow through it. Trees behind
+  // the lair stay: it stands in front of the forest edge.
+  return { x: l.x, y: l.y, rx: f.hw + 0.45, up: f.up * 0.45, down: f.down + 2.1 };
+}
+
+/**
+ * A hamlet's unclaimed lairs: the biggest in the middle, the others side by
+ * side in a loose row, each kept clear of the ones already placed (never
+ * stacked), on dry land.
+ */
+/** What the lair layout needs of the seed features. */
+export interface LairWorld {
+  places: readonly Place[];
+  rivers: readonly River[];
+}
+
+export function hamletLairs(place: Place, world?: LairWorld): HamletLair[] {
+  if (!world) return ownHamlet(place);
+  let all = settled.get(world);
+  if (!all) {
+    all = settleHamlets(world);
+    settled.set(world, all);
+  }
+  return all.get(place.id) ?? [];
+}
+
+/**
+ * Whether a lair's ground (its width along the ground line) would sit on a
+ * river or its banks: a lair never straddles water.
+ */
+export function lairWet(world: LairWorld, x: number, y: number, tier: LairTier): boolean {
+  const hw = LAIR_FOOT[tier].hw + 0.15;
+  if (!sample(x, y, 1).land || !sample(x - hw, y, 1).land || !sample(x + hw, y, 1).land)
+    return true;
+  for (const rv of world.rivers) {
+    const pts = rv.pts;
+    const n = pts.length;
+    for (let i = 0; i < n; i += 2) {
+      const pt = pts[i] as { x: number; y: number };
+      // River half width plus its bank, in tiles (at most about 0.45).
+      const r = ((rv.biome === "swamp" ? 6 : 5) + (i / Math.max(1, n - 1)) * 9 + 4) / 40;
+      if (Math.abs(pt.x - x) < hw + r && pt.y > y - 1.1 - r && pt.y < y + 0.45 + r) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Where a den's lair stands in the Close view: its own spot, or the nearest
+ * small nudge onto dry ground, or nowhere (null) when there is none.
+ */
+export function lairSpot(
+  world: LairWorld,
+  x: number,
+  y: number,
+  tier: LairTier,
+): { x: number; y: number } | null {
+  for (const [dx, dy] of CENTRE_NUDGES) {
+    if (!lairWet(world, x + dx, y + dy, tier)) return { x: x + dx, y: y + dy };
+  }
+  return null;
+}
+
+/**
+ * Hamlets a few tiles apart would overlap: settle the whole world once, every
+ * place's central lair first (highest rank first), then the side lairs, each
+ * kept only when it clears every lair already standing.
+ */
+const CENTRE_NUDGES: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [0, 1.6],
+  [1.8, 0.8],
+  [-1.8, 0.8],
+  [0, -1.6],
+  [2.6, 1.8],
+  [-2.6, 1.8],
+  [0, 2.8],
+  [3.4, -0.4],
+  [-3.4, -0.4],
+  [0, -2.8],
+];
+
+const SIDE_NUDGES: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [0, 1.2],
+  [0, -1.2],
+];
+
+function settleHamlets(world: LairWorld): Map<string, HamletLair[]> {
+  const { places } = world;
+  const own = new Map(places.map((p) => [p.id, ownHamlet(p)] as const));
+  const byRank = [...places].sort((a, b) => b.rank - a.rank || (a.id < b.id ? -1 : 1));
+  const standing: HamletLair[] = [];
+  const out = new Map<string, HamletLair[]>(places.map((p) => [p.id, []]));
+  const grid = new Map<string, HamletLair[]>();
+  const cell = (x: number, y: number) => `${Math.floor(x / 8)},${Math.floor(y / 8)}`;
+  const clear = (l: HamletLair) => {
+    const cx = Math.floor(l.x / 8);
+    const cy = Math.floor(l.y / 8);
+    for (let j = cy - 1; j <= cy + 1; j++)
+      for (let i = cx - 1; i <= cx + 1; i++)
+        for (const o of grid.get(`${i},${j}`) ?? []) if (lairsClash(o, l)) return false;
+    return true;
+  };
+  for (const pass of [0, 1]) {
+    for (const p of byRank) {
+      const lairs = own.get(p.id) ?? [];
+      for (const [k, l0] of lairs.entries()) {
+        if ((k === 0) !== (pass === 0)) continue;
+        // The central lair may shift to find dry, free ground; side lairs only a step.
+        const nudges = k === 0 ? CENTRE_NUDGES : SIDE_NUDGES;
+        let l: HamletLair | null = null;
+        for (const [dx, dy] of nudges) {
+          const c = { ...l0, x: l0.x + dx, y: l0.y + dy };
+          const f = LAIR_FOOT[c.tier];
+          const moved = dx !== 0 || dy !== 0;
+          if (lairWet(world, c.x, c.y, c.tier)) continue;
+          if (clear(c) && (!moved || !nearLandmark(c.x, c.y, f.hw, f.up))) {
+            l = c;
+            break;
+          }
+        }
+        if (!l) continue;
+        standing.push(l);
+        const key = cell(l.x, l.y);
+        grid.set(key, [...(grid.get(key) ?? []), l]);
+        out.get(p.id)?.push(l);
+      }
+    }
+  }
+  for (const list of out.values()) list.sort((a, b) => (a.key < b.key ? -1 : 1));
+  return out;
+}
+
+/** Whether a footprint (half width hw, rising up) would touch a landmark's grand lair. */
+export function nearLandmark(x: number, y: number, hw: number, up: number): boolean {
+  return LANDMARKS.some((l) => {
+    const lx = l.x + 0.5;
+    const ly = l.y + 0.5;
+    // In front of the grand lair a lair would cover it; behind it, it would
+    // poke out around the canopy or tower: keep the whole silhouette clear.
+    return Math.abs(lx - x) < 3.4 + hw && y - ly > -5.5 && y - ly < up + 0.6;
+  });
+}
+
+const settled = new WeakMap<LairWorld, Map<string, HamletLair[]>>();
+
+function ownHamlet(place: Place): HamletLair[] {
   const r = mulberry(hashString(`hamlet:${place.id}`));
   const n = 2 + Math.floor(place.rank * 2.5);
   const out: HamletLair[] = [];
-  const offsets: [number, number][] = [
-    [0, 0],
-    [-2.8, 0.6],
-    [2.7, 0.9],
-    [0.3, -2.0],
-  ];
-  for (let k = 0; k < n && k < offsets.length; k++) {
-    const [dx, dy] = offsets[k]!;
-    const x = place.x + dx + (r() - 0.5) * 0.4;
-    const y = place.y + dy + (r() - 0.5) * 0.3;
-    if (k > 0 && !sample(x, y, 1).land) continue;
+  let left = place.x;
+  let right = place.x;
+  for (let k = 0; k < n && k < 4; k++) {
     const roll = r();
-    out.push({
-      key: `${place.id}#${k}`,
-      x,
-      y,
-      tier: (k === 0 ? (place.rank > 0.6 ? 2 : 1) : roll < 0.6 ? 0 : 1) as LairTier,
-    });
+    const jy = (r() - 0.5) * 0.9;
+    const jx = r() * 0.35;
+    const tier = (k === 0 ? (place.rank > 0.6 ? 2 : 1) : roll < 0.6 ? 0 : 1) as LairTier;
+    const f = LAIR_FOOT[tier];
+    let x = place.x;
+    let y = place.y;
+    if (k > 0) {
+      // Alternate sides of the row, just clear of the outermost lair there.
+      const toLeft = k % 2 === 1;
+      const edge = toLeft ? left : right;
+      x = toLeft ? edge - f.hw - LAIR_GAP - jx : edge + f.hw + LAIR_GAP + jx;
+      y = place.y + 0.35 + jy;
+      const cand = { x, y, tier };
+      if (out.some((o) => lairsClash(o, cand))) continue;
+      if (!sample(x, y, 1).land) continue;
+    }
+    if (nearLandmark(x, y, f.hw, f.up)) continue;
+    if (x - f.hw < left) left = x - f.hw;
+    if (x + f.hw > right) right = x + f.hw;
+    out.push({ key: `${place.id}#${k}`, x, y, tier });
   }
   return out;
 }
@@ -64,8 +262,19 @@ export function wildlifeAt(place: Place): Wildlife | null {
   const r = mulberry(hashString(`wildlife:${place.id}`));
   if (r() > 0.38) return null;
   const a = r() * Math.PI * 2;
-  const x = place.x + Math.cos(a) * 4.4;
-  const y = place.y + Math.sin(a) * 2.6 + 0.8;
-  if (!sample(x, y, 1).land) return null;
-  return { ...BIOME_WILDLIFE[place.biome], x, y, flip: r() < 0.5 };
+  const flip = r() < 0.5;
+  // Out past the hamlet's lairs (a creature never stands on one).
+  const lairs = hamletLairs(place);
+  for (const reach of [1, 1.35, 1.7]) {
+    const x = place.x + Math.cos(a) * 4.4 * reach;
+    const y = place.y + Math.sin(a) * 2.6 * reach + 0.8;
+    const onLair = lairs.some((l) => {
+      const c = lairClearing(l);
+      return Math.abs(x - c.x) < c.rx && y > c.y - c.up && y < c.y + c.down;
+    });
+    if (onLair || nearLandmark(x, y, 0.8, 1.4)) continue;
+    if (!sample(x, y, 1).land) return null;
+    return { ...BIOME_WILDLIFE[place.biome], x, y, flip };
+  }
+  return null;
 }

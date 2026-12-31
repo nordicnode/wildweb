@@ -93,7 +93,7 @@ scope.onmessage = (event) => {
       if (!features) throw new Error("atlas worker is not initialised");
       const t0 = performance.now();
       let buf: { w: number; h: number; data: Uint8ClampedArray };
-      if (msg.layer === "terrain") buf = paintTerrain(features, msg.lod, msg.cx, msg.cy);
+      if (msg.layer === "terrain") buf = paintTerrain(features, msg.lod, msg.cx, msg.cy, msg.dens);
       else if (msg.layer === "roads") buf = paintRoads(features, msg.lod, msg.cx, msg.cy);
       else if (msg.layer === "territory") {
         if (!territory) throw new Error("no territory yet");

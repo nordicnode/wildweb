@@ -17,7 +17,7 @@ import { composeLair, type LairArt, type LairTier } from "../lairs/kit";
 import { ART_PX, CHUNK } from "../lod";
 import { clamp, fbm, hash2, hashString, valueNoise } from "../noise";
 import { hex, mix, PixBuf, type RGB } from "../pix";
-import { hamletLairs, wildlifeAt } from "../places";
+import { hamletLairs, lairClearing, wildlifeAt } from "../places";
 import type { Ramp } from "../style";
 import { BEACH_EDGE, LAND_EDGE, sample } from "../terrain";
 import { type FloraKind, flora } from "./flora";
@@ -152,19 +152,35 @@ function hamletLairArt(key: string, biome: BiomeId, tier: LairTier): LairArt {
   return art;
 }
 
-/** Where hamlets, landmarks and wildlife stand (world tiles): scenery keeps clear. */
-function clearings(features: AtlasFeatures) {
+/** A den the page draws as a lair at this spot (world tiles): its ground is cleared. */
+export interface DenFoot {
+  x: number;
+  y: number;
+  tier: LairTier;
+}
+
+/**
+ * Where hamlets, landmarks, wildlife and the page's den lairs stand (world
+ * tiles): scenery keeps clear, so no tree or rock grows through a lair.
+ */
+function clearings(features: AtlasFeatures, dens: readonly DenFoot[]) {
   const out: { x: number; y: number; rx: number; up: number; down: number }[] = [];
   for (const l of LANDMARKS) out.push({ x: l.x + 0.5, y: l.y + 0.5, rx: 4.2, up: 6.8, down: 2.2 });
+  for (const d of dens) out.push(lairClearing(d));
   for (const p of features.places) {
-    for (const h of hamletLairs(p)) out.push({ x: h.x, y: h.y, rx: 1.9, up: 2.8, down: 1.7 });
+    for (const h of hamletLairs(p, features)) out.push(lairClearing(h));
     const w = wildlifeAt(p);
     if (w) out.push({ x: w.x, y: w.y, rx: 1.1, up: 1.5, down: 1.5 });
   }
   return out;
 }
 
-export function paintCloseTerrain(features: AtlasFeatures, cx: number, cy: number): PixBuf {
+export function paintCloseTerrain(
+  features: AtlasFeatures,
+  cx: number,
+  cy: number,
+  dens: readonly DenFoot[] = [],
+): PixBuf {
   const A = ART_PX[2];
   const tpp = 1 / A;
   const ox = cx * CHUNK;
@@ -557,7 +573,7 @@ export function paintCloseTerrain(features: AtlasFeatures, cx: number, cy: numbe
       markBox(p.x * A - R0, p.y * A - R0, p.x * A + R0, p.y * A + R0 + 4);
     }
   }
-  for (const c of clearings(features)) {
+  for (const c of clearings(features, dens)) {
     if (c.x + c.rx < wx0 || c.x - c.rx > wx1 || c.y + c.down < wy0 || c.y - c.up > wy1) continue;
     markBox((c.x - c.rx) * A, (c.y - c.up) * A, (c.x + c.rx) * A, (c.y + c.down) * A);
   }
@@ -761,8 +777,10 @@ export function paintCloseTerrain(features: AtlasFeatures, cx: number, cy: numbe
 
   // Hamlets: unclaimed lairs baked into the terrain.
   for (const pl of features.places) {
-    if (pl.x < wx0 - 3 || pl.x > wx1 + 3 || pl.y < wy0 - 3 || pl.y > wy1 + 4) continue;
-    for (const h of hamletLairs(pl)) {
+    if (pl.x < wx0 - 12 || pl.x > wx1 + 12 || pl.y < wy0 - 8 || pl.y > wy1 + 8) continue;
+    for (const h of hamletLairs(pl, features)) {
+      // A lair reaches about 2.5 tiles to either side and 4 above its anchor.
+      if (h.x < wx0 - 3 || h.x > wx1 + 3 || h.y < wy0 - 1 || h.y > wy1 + 4.5) continue;
       const ax = Math.round(h.x * A);
       const ay = Math.round(h.y * A);
       sprites.push({

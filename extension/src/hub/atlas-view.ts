@@ -34,6 +34,7 @@ import {
 import { type FogCell, fogAlpha, type HeartMarker } from "../blight";
 import { FOG_CELL_TILES, type FogState, isRevealed } from "../fog";
 import { AtlasCache } from "./atlas/cache";
+import type { DenFoot } from "./atlas/close/ground";
 import { type DenPoint, influenceFrom, type MapDataSource } from "./atlas/datasource";
 import { type AtlasFeatures, FEATURES_VERSION, type Place, placeName } from "./atlas/features";
 import { type Box, type LabelKind, type LabelReq, placeLabels } from "./atlas/labels";
@@ -55,7 +56,15 @@ import {
   type TileRect,
 } from "./atlas/lod";
 import { fogField, type Layer, PAINT_VERSION } from "./atlas/paint";
-import { hamletLairs, wildlifeAt } from "./atlas/places";
+import {
+  type HamletLair,
+  hamletLairs,
+  LAIR_FOOT,
+  lairSpot,
+  lairsClash,
+  nearLandmark,
+  wildlifeAt,
+} from "./atlas/places";
 import { AtlasPool, type ImageResult } from "./atlas/pool";
 import {
   type Camera,
@@ -447,6 +456,8 @@ interface ChunkEntry {
   state: "loading" | "ready" | "empty";
   version: number;
   used: number;
+  /** Close terrain: the den lairs whose ground this chunk clears (ADR-0049). */
+  dens?: DenFoot[] | undefined;
 }
 
 interface Marker {
@@ -686,6 +697,33 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     return layer === "fog" ? fogVersion : layer === "territory" ? territoryVersion : 0;
   }
 
+  /** The dens drawn as lairs whose clearing reaches Close chunk (cx, cy), in a stable order. */
+  function closeDens(cx: number, cy: number): DenFoot[] {
+    if (!source) return [];
+    const t = CHUNK / ART_PX[2];
+    const m = 4; // a lair's clearing reaches at most about this far (tiles)
+    const rect = { x0: cx * t - m, y0: cy * t - m, x1: (cx + 1) * t + m, y1: (cy + 1) * t + m };
+    const out: DenFoot[] = [];
+    for (const d of source.getRegion(rect, 2).dens) {
+      if (d.landmark) continue;
+      const tier = tierFor(d.weight, true);
+      const at = lairSpot(features, d.x, d.y, tier);
+      if (!at) continue;
+      out.push({ x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100, tier });
+    }
+    return out.sort((a, b) => a.y - b.y || a.x - b.x);
+  }
+  function densSig(dens: readonly DenFoot[]): string {
+    let h = 2166136261;
+    for (const d of dens) {
+      for (const v of [d.x * 100, d.y * 100, d.tier]) {
+        h ^= Math.round(v) & 0xffffffff;
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+    }
+    return h.toString(36);
+  }
+
   function updateChunks(): void {
     const next = new Set<string>();
     const lods: Lod[] = fadeFrom !== null ? [shownLod, fadeFrom] : [shownLod];
@@ -708,7 +746,10 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     }
     for (const [lod, { cx, cy }, layer] of order) {
       if (!layerOn(layer, lod)) continue;
-      const key = chunkKey(layer, lod, cx, cy);
+      // Close terrain clears the ground under the den lairs drawn on it, so its
+      // key carries those dens: a chunk repaints (and caches) per den layout.
+      const dens = layer === "terrain" && lod === 2 ? closeDens(cx, cy) : undefined;
+      const key = chunkKey(layer, lod, cx, cy) + (dens?.length ? `:d${densSig(dens)}` : "");
       next.add(key);
       let e = chunks.get(key);
       const ver = versionOf(layer);
@@ -723,6 +764,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
           state: "loading",
           version: ver,
           used: ++useTick,
+          dens,
         };
         chunks.set(key, e);
         request(e);
@@ -755,7 +797,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         if (bitmap) return { bitmap, pixels: null, w: CHUNK, h: CHUNK, ms: 0 };
       }
     }
-    const r = await pool.paint(e.layer, e.lod, e.cx, e.cy, wanted, cacheable(e.layer));
+    const r = await pool.paint(e.layer, e.lod, e.cx, e.cy, wanted, cacheable(e.layer), e.dens);
     if (r && cacheable(e.layer)) {
       if (r.blob) void cache.put(e.key, r.blob);
       else if (!r.bitmap && !r.pixels) void cache.put(e.key, new Blob([]));
@@ -1002,19 +1044,33 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       // Hamlets are baked into the terrain; they still answer clicks and carry names.
       for (const pl of features.places) {
         if (pl.x < rect.x0 || pl.x > rect.x1 || pl.y < rect.y0 || pl.y > rect.y1) continue;
-        const ghost = new Sprite(Texture.EMPTY);
-        add({
-          id: `pl:${pl.id}`,
-          sprite: ghost,
-          wx: pl.x,
-          wy: pl.y,
-          anchorX: 0,
-          anchorY: 0,
-          mode: "art",
-          select: { kind: "hamlet", place: pl, x: pl.x, y: pl.y },
-          label: { text: pl.name, kind: "village", prio: 55 + pl.rank * 5 },
-          body: { x0: -48, y0: -80, x1: 48, y1: 6 },
-        });
+        // The name sits on the hamlet's biggest lair; a place whose lairs found
+        // no dry, free ground has nothing to name up close.
+        const head = hamletLairs(pl, features).reduce<HamletLair | null>(
+          (a, h) => (!a || h.tier > a.tier ? h : a),
+          null,
+        );
+        if (head) {
+          const f = LAIR_FOOT[head.tier];
+          const A = ART_PX[2];
+          add({
+            id: `pl:${pl.id}`,
+            sprite: new Sprite(Texture.EMPTY),
+            wx: head.x,
+            wy: head.y,
+            anchorX: 0,
+            anchorY: 0,
+            mode: "art",
+            select: { kind: "hamlet", place: pl, x: head.x, y: head.y },
+            label: { text: pl.name, kind: "village", prio: 55 + pl.rank * 5 },
+            body: {
+              x0: Math.round(-f.hw * A * 0.8),
+              y0: Math.round(-f.up * A * 0.6),
+              x1: Math.round(f.hw * A * 0.8),
+              y1: 6,
+            },
+          });
+        }
         const wl = wildlifeAt(pl);
         if (wl) {
           const s = new Sprite();
@@ -1040,33 +1096,46 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       if (source) {
         // Individual dens, spaced so lairs never overlap; crowded ones fold into a badge.
         const region = source.getRegion(rect, 2);
+        const hamlets = features.places
+          .flatMap((p) => hamletLairs(p, features))
+          .filter(
+            (h) => h.x > rect.x0 - 5 && h.x < rect.x1 + 5 && h.y > rect.y0 - 5 && h.y < rect.y1 + 5,
+          );
+        const hamletCount = hamlets.length;
         const taken: { x: number; y: number }[] = [
-          ...features.places
-            .flatMap((p) => hamletLairs(p))
-            .filter(
-              (h) =>
-                h.x > rect.x0 - 2 && h.x < rect.x1 + 2 && h.y > rect.y0 - 2 && h.y < rect.y1 + 2,
-            ),
+          ...hamlets,
           ...features.places.flatMap((p) => {
             const w = wildlifeAt(p);
             return w ? [{ x: w.x, y: w.y }] : [];
           }),
           ...LANDMARKS.map((l) => ({ x: l.x + 0.5, y: l.y + 0.5 })),
         ];
-        const placed: { m: Marker; extra: number }[] = [];
+        const placed: { m: Marker; extra: number; tier: LairTier }[] = [];
         for (const d of region.dens) {
           if (d.landmark) continue;
-          const clash = (p: { x: number; y: number }, big: boolean) =>
-            Math.abs(p.x - d.x) < (big ? 4.6 : 2.7) && Math.abs(p.y - d.y) < (big ? 3.4 : 1.7);
-          const near = placed.find((p) => clash({ x: p.m.wx, y: p.m.wy }, false));
+          // Lairs keep their own footprints apart (ADR-0049); a landmark's grand
+          // lair and a wild creature keep a fixed box clear.
+          const tier = tierFor(d.weight, true);
+          // Off rivers and shores: the same spot the terrain cleared for it.
+          const at = lairSpot(features, d.x, d.y, tier);
+          if (!at) continue;
+          const me = { x: at.x, y: at.y, tier };
+          const near = placed.find((p) => lairsClash({ x: p.m.wx, y: p.m.wy, tier: p.tier }, me));
           if (near) {
             near.extra++;
             continue;
           }
-          if (taken.some((t, i) => clash(t, i >= taken.length - LANDMARKS.length))) continue;
-          const m = denMarker(d, gen);
+          const blocked = taken.some((t, i) =>
+            i < hamletCount
+              ? lairsClash(t as { x: number; y: number; tier: LairTier }, me)
+              : i >= taken.length - LANDMARKS.length
+                ? nearLandmark(me.x, me.y, LAIR_FOOT[tier].hw, LAIR_FOOT[tier].up)
+                : Math.abs(t.x - me.x) < 0.9 + LAIR_FOOT[tier].hw && Math.abs(t.y - me.y) < 1.4,
+          );
+          if (blocked) continue;
+          const m = denMarker({ ...d, x: me.x, y: me.y }, gen);
           add(m);
-          placed.push({ m, extra: 0 });
+          placed.push({ m, extra: 0, tier });
         }
         for (const p of placed)
           if (p.extra > 0) {
@@ -1310,7 +1379,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       // and only the dens nearest the middle of the screen get a name (ADR-0049).
       const s = cam.scale / ART_PX[2];
       for (const pl of features.places) {
-        for (const h of hamletLairs(pl)) {
+        for (const h of hamletLairs(pl, features)) {
           const p = screenOf(h.x, h.y);
           if (p.x < -200 || p.y < -200 || p.x > v.width + 200 || p.y > v.height + 200) continue;
           const hw = [36, 46, 56][h.tier]! * s;
