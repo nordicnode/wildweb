@@ -16,3 +16,4 @@ playwright-report/
 # Chrome tester signing key (pnpm extension:key); back it up, never commit it
 .keys/
 *.pem
+.cache/

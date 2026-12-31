@@ -1,0 +1,37 @@
+{
+  "_comment": "Label sources for the page-signal Naive Bayes (ADR-0131, scripts/train-page-nb.ts). Replace with data/site-categories.json once site sorting S1 lands. UT1: CC BY-SA 4.0 (https://dsi.ut-capitole.fr/blacklists/). Wikidata: CC0 (official website P856 + instance of P31). Curated: data/domains.json.",
+  "ut1": {
+    "press": "swamp",
+    "shopping": "bazaar",
+    "download": "caverns",
+    "webhosting": "caverns",
+    "social_networks": "reef",
+    "forums": "reef",
+    "blog": "reef",
+    "audio-video": "jungle",
+    "games": "jungle",
+    "sports": "jungle",
+    "radio": "jungle",
+    "translation": "highlands",
+    "bank": "sensitive",
+    "gambling": "sensitive",
+    "dating": "sensitive"
+  },
+  "wikidata": {
+    "Q11032": "swamp",
+    "Q1153191": "swamp",
+    "Q7397": "caverns",
+    "Q9143": "caverns",
+    "Q271680": "caverns",
+    "Q341": "caverns",
+    "Q2715623": "reef",
+    "Q3918": "highlands",
+    "Q5292": "highlands",
+    "Q7075": "highlands",
+    "Q33506": "highlands",
+    "Q875538": "highlands",
+    "Q7889": "jungle",
+    "Q22687": "sensitive",
+    "Q16917": "sensitive"
+  }
+}

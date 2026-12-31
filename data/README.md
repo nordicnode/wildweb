@@ -6,6 +6,8 @@ Static game data bundled with the extension.
 - `public-suffix.json` — compact ICANN section of the Public Suffix List (MPL-2.0) for registrable domains on the device and in the Worker; rebuilt by `scripts/build-public-suffix.ts` (ADR-0043)
 - `site-categories.json` — source category → biome/sensitive mapping for the site table (UT1 categories, Wikidata classes, Cloudflare Radar categories; ADR-0130)
 - `site-table.bin` — bundled snapshot of the weekly site category table (Rice-coded hashes, read by `shared/src/site-table.ts`; CC BY-SA 4.0 from UT1/Wikidata/Tranco; ADR-0130)
+- `page-nb.bin` — Naive Bayes weights for the on-device page-signal scorer (ADR-0131), trained by `scripts/train-page-nb.ts` from the label sources in `page-nb-sources.json` (UT1 CC BY-SA 4.0, Wikidata CC0, the curated list)
+- `eval-domains.csv`, `eval-signals.json` — hand-labelled eval set for the page-signal scorer and the signals saved from those homepages; never used for training (`scripts/eval-page-classify.ts`)
 - `world.json` — living-world tuning (ADR-0034): phase names and effects, each biome's weather table (three common weathers by weight plus a rare signature weather with its own chance), spawn multipliers and documented battle hooks
 - `species.json` — the 6 v0.1 species, one native per biome (M1-2)
 - `types.json` — the 12 creature types (two per biome), Plain and Blight, the even effectiveness chart, colours and signature statuses; validated by `shared/src/type-chart.ts` (ADR-0035)

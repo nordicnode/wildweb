@@ -23,6 +23,7 @@ export * from "./den-key";
 export * from "./domains";
 export * from "./encounter";
 export * from "./energy";
+export * from "./page-classify";
 export * from "./public-suffix";
 export * from "./quests";
 export * from "./rng";
