@@ -21,6 +21,8 @@ export interface LabelReq {
   icon?: Box;
   /** Centred on the anchor, never moved or dropped (biome titles, the pin). */
   fixed?: boolean;
+  /** Try centred under the icon first (Close-view names under lairs). */
+  below?: boolean;
 }
 
 export interface Placement {
@@ -52,14 +54,21 @@ export function placeLabels(
     const ic: Box = r.icon ?? [r.x, r.y, 0, 0];
     const cands: [number, number][] = r.fixed
       ? [[r.x - w / 2, r.y - h / 2]]
-      : [
-          [ic[0] + ic[2] + 2, r.y - h / 2],
-          [ic[0] - w - 2, r.y - h / 2],
-          [r.x - w / 2, ic[1] + ic[3] + 2],
-          [r.x - w / 2, ic[1] - h - 2],
-          [ic[0] + ic[2] + 2, ic[1] - h + 4],
-          [ic[0] - w - 2, ic[1] - h + 4],
-        ];
+      : r.below
+        ? [
+            [r.x - w / 2, ic[1] + ic[3] + 2],
+            [ic[0] + ic[2] + 2, ic[1] + ic[3] - h],
+            [ic[0] - w - 2, ic[1] + ic[3] - h],
+            [r.x - w / 2, ic[1] - h - 2],
+          ]
+        : [
+            [ic[0] + ic[2] + 2, r.y - h / 2],
+            [ic[0] - w - 2, r.y - h / 2],
+            [r.x - w / 2, ic[1] + ic[3] + 2],
+            [r.x - w / 2, ic[1] - h - 2],
+            [ic[0] + ic[2] + 2, ic[1] - h + 4],
+            [ic[0] - w - 2, ic[1] - h + 4],
+          ];
     for (const [cx, cy] of cands) {
       const b: Box = [Math.round(cx), Math.round(cy), w, h];
       const inView = b[0] >= 2 && b[1] >= 2 && b[0] + w <= view.w - 2 && b[1] + h <= view.h - 2;

@@ -12,6 +12,8 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from "@wildweb/shared";
+import { paintCloseTerrain } from "./close/ground";
+import { paintCloseRoads } from "./close/roads";
 import { type InfluenceGrid, territoryAt } from "./datasource";
 import type { AtlasFeatures, Pt, Road } from "./features";
 import { composeLair } from "./lairs/kit";
@@ -91,7 +93,7 @@ const ROOF: Record<BiomeId, RGB> = {
 export type Layer = "terrain" | "roads" | "territory" | "fog";
 
 /** Bump when the painters change so cached chunks are repainted. */
-export const PAINT_VERSION = 1;
+export const PAINT_VERSION = 2;
 
 interface Frame {
   lod: Lod;
@@ -154,6 +156,11 @@ function hamletLairArt(key: string, biome: BiomeId, tier: 0 | 1 | 2) {
 }
 
 export function paintTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: number): PixBuf {
+  // The Close view has its own painter at the creature sprites' density (ADR-0049).
+  return lod === 2 ? paintCloseTerrain(features, cx, cy) : paintFarTerrain(features, lod, cx, cy);
+}
+
+function paintFarTerrain(features: AtlasFeatures, lod: Lod, cx: number, cy: number): PixBuf {
   const f = frame(lod, cx, cy);
   const { A, tpp } = f;
   const buf = new PixBuf(CHUNK, CHUNK, f.ox, f.oy);
@@ -643,6 +650,10 @@ function fern(b: PixBuf, x: number, y: number): void {
 
 /** Roads, tracks, ferries and sea lanes on a transparent layer (toggled by the Roads chip). */
 export function paintRoads(features: AtlasFeatures, lod: Lod, cx: number, cy: number): PixBuf {
+  return lod === 2 ? paintCloseRoads(features, cx, cy) : paintFarRoads(features, lod, cx, cy);
+}
+
+function paintFarRoads(features: AtlasFeatures, lod: Lod, cx: number, cy: number): PixBuf {
   const f = frame(lod, cx, cy);
   const buf = new PixBuf(CHUNK, CHUNK, f.ox, f.oy);
   const m = 12;

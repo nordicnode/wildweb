@@ -152,6 +152,8 @@ export interface AtlasOptions {
 
 const WORLD: WorldSize = { width: WORLD_WIDTH, height: WORLD_HEIGHT, maxScale: MAX_ZOOM };
 const LABEL_SCALE = 2;
+/** Most den names shown at once in the Close view (the nearest the middle win). */
+const CLOSE_DEN_LABELS = 8;
 /** Most chunk textures kept on the GPU before the least recently used go. */
 const CHUNK_CAP = 220;
 const FADE_MS = 220;
@@ -983,7 +985,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
           mode: "art",
           select: { kind: "hamlet", place: pl, x: pl.x, y: pl.y },
           label: { text: pl.name, kind: "village", prio: 55 + pl.rank * 5 },
-          body: { x0: -26, y0: -44, x1: 26, y1: 4 },
+          body: { x0: -48, y0: -80, x1: 48, y1: 6 },
         });
         const wl = wildlifeAt(pl);
         if (wl) {
@@ -997,7 +999,6 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
             anchorY: 46,
             mode: "art",
             select: null,
-            label: { text: `Wild ${wl.name}`, kind: "wild", prio: 45 },
           };
           if (wl.flip) s.scale.x = -1;
           add(m);
@@ -1018,13 +1019,17 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
               (h) =>
                 h.x > rect.x0 - 2 && h.x < rect.x1 + 2 && h.y > rect.y0 - 2 && h.y < rect.y1 + 2,
             ),
+          ...features.places.flatMap((p) => {
+            const w = wildlifeAt(p);
+            return w ? [{ x: w.x, y: w.y }] : [];
+          }),
           ...LANDMARKS.map((l) => ({ x: l.x + 0.5, y: l.y + 0.5 })),
         ];
         const placed: { m: Marker; extra: number }[] = [];
         for (const d of region.dens) {
           if (d.landmark) continue;
           const clash = (p: { x: number; y: number }, big: boolean) =>
-            Math.abs(p.x - d.x) < (big ? 3.4 : 1.4) && Math.abs(p.y - d.y) < (big ? 2.4 : 1.0);
+            Math.abs(p.x - d.x) < (big ? 4.6 : 2.7) && Math.abs(p.y - d.y) < (big ? 3.4 : 1.7);
           const near = placed.find((p) => clash({ x: p.m.wx, y: p.m.wy }, false));
           if (near) {
             near.extra++;
@@ -1213,6 +1218,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
             y: p.y + 4,
             prio: m.label.prio,
             icon: [p.x - iconW / 2, p.y - iconH, iconW, iconH],
+            below: true,
           });
         else
           reqs.push({
@@ -1270,16 +1276,41 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         });
       }
     }
+    const obstacles: Box[] = [...(options.blocked?.() ?? [])];
+    if (lod === 2) {
+      // Close view: labels keep off every lair and creature, not only their own,
+      // and only the dens nearest the middle of the screen get a name (ADR-0049).
+      const s = cam.scale / ART_PX[2];
+      for (const pl of features.places) {
+        for (const h of hamletLairs(pl)) {
+          const p = screenOf(h.x, h.y);
+          if (p.x < -200 || p.y < -200 || p.x > v.width + 200 || p.y > v.height + 200) continue;
+          const hw = [36, 46, 56][h.tier]! * s;
+          const hh = [54, 68, 84][h.tier]! * s;
+          obstacles.push([p.x - hw, p.y - hh, hw * 2, hh + 6 * s]);
+        }
+        const wl = wildlifeAt(pl);
+        if (wl) {
+          const p = screenOf(wl.x, wl.y);
+          obstacles.push([p.x - 22 * s, p.y - 44 * s, 44 * s, 46 * s]);
+        }
+      }
+      const dens = reqs
+        .filter((r) => r.kind === "den")
+        .sort(
+          (a, b) =>
+            Math.hypot(a.x - v.width / 2, a.y - v.height / 2) -
+            Math.hypot(b.x - v.width / 2, b.y - v.height / 2),
+        );
+      const keep = new Set(dens.slice(0, CLOSE_DEN_LABELS).map((r) => r.id));
+      for (let i = reqs.length - 1; i >= 0; i--)
+        if (reqs[i]!.kind === "den" && !keep.has(reqs[i]!.id)) reqs.splice(i, 1);
+    }
     const measure = (r: LabelReq) => {
       const t = labelTex(r.text, r.kind, r.sub);
       return { w: t.w * LABEL_SCALE, h: t.h * LABEL_SCALE };
     };
-    const placed = placeLabels(
-      reqs,
-      measure,
-      { w: v.width, h: v.height },
-      options.blocked?.() ?? [],
-    );
+    const placed = placeLabels(reqs, measure, { w: v.width, h: v.height }, obstacles);
     labelC.removeChildren();
     const byId = new Map(reqs.map((r) => [r.id, r]));
     for (const p of placed) {

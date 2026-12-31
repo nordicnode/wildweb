@@ -21,9 +21,9 @@ export function hamletLairs(place: Place): HamletLair[] {
   const out: HamletLair[] = [];
   const offsets: [number, number][] = [
     [0, 0],
-    [-1.7, 0.5],
-    [1.6, 0.8],
-    [0.2, -1.3],
+    [-2.8, 0.6],
+    [2.7, 0.9],
+    [0.3, -2.0],
   ];
   for (let k = 0; k < n && k < offsets.length; k++) {
     const [dx, dy] = offsets[k]!;
@@ -64,8 +64,8 @@ export function wildlifeAt(place: Place): Wildlife | null {
   const r = mulberry(hashString(`wildlife:${place.id}`));
   if (r() > 0.38) return null;
   const a = r() * Math.PI * 2;
-  const x = place.x + Math.cos(a) * 2.6;
-  const y = place.y + Math.sin(a) * 1.8 + 0.6;
+  const x = place.x + Math.cos(a) * 4.4;
+  const y = place.y + Math.sin(a) * 2.6 + 0.8;
   if (!sample(x, y, 1).land) return null;
   return { ...BIOME_WILDLIFE[place.biome], x, y, flip: r() < 0.5 };
 }

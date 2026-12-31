@@ -29,11 +29,15 @@ export interface LairArt {
   body: { x0: number; y0: number; x1: number; y1: number };
 }
 
-export const LAIR_KIT_VERSION = 1;
-let W = 144;
-let H = 136;
-let GROUND = 120;
-let CX = 72;
+/** Den lair canvas: lairs are 64-112 px wide next to 48 px creatures (ADR-0049). */
+const LAIR_W = 260;
+const LAIR_H = 240;
+const LAIR_GROUND = 214;
+export const LAIR_KIT_VERSION = 2;
+let W = LAIR_W;
+let H = LAIR_H;
+let GROUND = LAIR_GROUND;
+let CX = LAIR_W / 2;
 
 interface Materials {
   main: Ramp;
@@ -258,15 +262,24 @@ const swampNest: Base = (c) => {
       if (band === 0) c.sk.dot(x, y, c.m.alt[2]!);
       if (band === 1 && (x + y) % 3 === 0) c.sk.dot(x, y, c.m.alt[0]!);
     }
-  // Dark hollow at the rim (the nest's bowl).
+  // The nest's bowl, seen from the front: a shaded hollow inside the woven rim.
+  const bowlCy = mask.y0 + 1.6 * c.S + 1;
   const bowl = c.sk.mask(
     CX - rx * 0.75,
     mask.y0,
     CX + rx * 0.75,
-    mask.y0 + 3 * c.S,
-    ellipseFn(CX, mask.y0 + 1.5, rx * 0.72, 2.2 * c.S),
+    bowlCy + 2 * c.S,
+    (x, y) =>
+      mask.has(x, y) && mask.has(x, y - 2) && ellipseFn(CX, bowlCy, rx * 0.68, 1.6 * c.S)(x, y),
   );
-  c.sk.fill("nest-bowl", bowl, ramp4(c.m.main[3]), { flat: 2 });
+  const inside = ramp4(c.m.main[2]);
+  for (let y = bowl.y0; y <= bowl.y1; y++)
+    for (let x = bowl.x0; x <= bowl.x1; x++) {
+      if (!bowl.has(x, y)) continue;
+      const top = !bowl.has(x, y - 1);
+      const shade = top ? 3 : y > bowlCy ? 1 : 2;
+      c.sk.dot(x, y, inside[shade]!);
+    }
   setExtents(c, mask);
   c.ex = CX + (c.rng() - 0.5) * rx * 0.6;
   c.ey = GROUND - 1;
@@ -815,7 +828,7 @@ export const LAIR_BASES: Readonly<Record<BiomeId, readonly string[]>> = Object.f
 
 // ----- entrance -----
 
-const HOLE = ramp4(hex("#2a1c26"));
+const HOLE: Ramp = [hex("#6a4a46"), hex("#47303a"), hex("#2a1c26"), hex("#120c12")];
 
 export function ownHole(c: Ctx, x: number, y: number, rx: number, ry: number): void {
   const m = c.sk.mask(x - rx, y - ry, x + rx, y + ry, ellipseFn(x, y, rx, ry));
@@ -845,12 +858,16 @@ export function entrance(c: Ctx): void {
     return;
   }
   c.sk.fill("entrance", m, HOLE, { flat: 3 });
-  // Inner rim: lit lip on the bottom right, shadow at the top.
+  // Depth: a lit inner rim, a second shadow ring, black only deep inside;
+  // the floor catches a little light.
+  const ring = (x: number, y: number, r: number): boolean =>
+    !m.has(x - r, y) || !m.has(x + r, y) || !m.has(x, y - r);
   for (let y = m.y0; y <= m.y1; y++)
     for (let x = m.x0; x <= m.x1; x++) {
       if (!m.has(x, y)) continue;
-      if (!m.has(x, y - 1)) c.sk.dot(x, y, HOLE[3]!);
-      else if (!m.has(x + 1, y) && y > m.y0 + 2) c.sk.dot(x, y, HOLE[1]!);
+      if (ring(x, y, 1)) c.sk.dot(x, y, x > ex + 1 && y > m.y0 + 2 ? HOLE[1]! : HOLE[2]!);
+      else if (ew > 6 && ring(x, y, 2)) c.sk.dot(x, y, HOLE[2]!);
+      else if (y >= bottom - 1 && Math.abs(x - ex) < ew * 0.6) c.sk.dot(x, y, HOLE[2]!);
     }
 }
 
@@ -1188,7 +1205,7 @@ export function banner(c: Ctx, tribe: TribeId): void {
 // ----- compose -----
 
 function tierScale(tier: LairTier): number {
-  return [1.0, 1.3, 1.62][tier]!;
+  return [1.9, 2.4, 2.95][tier]!;
 }
 
 /** Size tier from den strength (0-100) or, without it, from a stable weight in [0, 1). */
@@ -1204,7 +1221,7 @@ export function composeLair(
   tier: LairTier,
   tribe: TribeId | null,
 ): LairArt {
-  useCanvas(144, 136, 120);
+  useCanvas(LAIR_W, LAIR_H, LAIR_GROUND);
   const rng = mulberry(hashString(`lair:v${LAIR_KIT_VERSION}:${biome}:${denKey}`));
   const sk = new Sketch(W, H, GROUND);
   const S = tierScale(tier) * (0.94 + rng() * 0.12);
@@ -1257,6 +1274,21 @@ export function composeLair(
 }
 
 export function finish(sk: Sketch, parts: string[], c: Ctx): LairArt {
+  // A soft-edged contact shadow on the ground, offset away from the light.
+  const srx = (c.bx1 - c.bx0) / 2 + 6;
+  const sry = 3 + c.S * 1.6;
+  const scx = (c.bx0 + c.bx1) / 2 + 4;
+  for (let y = Math.floor(GROUND - sry); y <= GROUND + sry; y++)
+    for (let x = Math.floor(scx - srx); x <= scx + srx; x++) {
+      if (x < 0 || y < 0 || x >= W || y >= H) continue;
+      const i = (y * W + x) * 4;
+      if (sk.col[i + 3]! > 0) continue;
+      if (((x + 0.5 - scx) / srx) ** 2 + ((y + 0.5 - GROUND) / sry) ** 2 > 1) continue;
+      sk.col[i] = 14;
+      sk.col[i + 1] = 18;
+      sk.col[i + 2] = 26;
+      sk.col[i + 3] = 72;
+    }
   // Trim to the opaque bounding box.
   let x0 = W;
   let y0 = H;
@@ -1290,6 +1322,11 @@ export function finish(sk: Sketch, parts: string[], c: Ctx): LairArt {
 /** Outline colour used around lair art (exported for the map's own markers). */
 export const LAIR_OUTLINE = outlineOf(hex("#6e5c3c"));
 export { lighten };
+
+/** Back to the den lair canvas. */
+export function resetCanvas(): void {
+  useCanvas(LAIR_W, LAIR_H, LAIR_GROUND);
+}
 
 /** Sets the canvas used by the next compose (landmarks use a bigger one). */
 export function useCanvas(w: number, h: number, ground: number): { cx: number; ground: number } {

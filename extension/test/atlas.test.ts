@@ -439,11 +439,12 @@ describe("lair kit", () => {
           const a = arts[i]!;
           const b = arts[j]!;
           pairs++;
-          // Align on the anchor and count differing pixels over the union box.
+          // Align on the anchor and count differing pixels over the union box
+          // (lairs are 64-112 px wide next to 48 px creatures, ADR-0049).
           let diff = 0;
           let area = 0;
-          for (let y = -60; y < 8; y++)
-            for (let x = -50; x < 50; x++) {
+          for (let y = -130; y < 14; y++)
+            for (let x = -100; x < 100; x++) {
               const pa = pixel(a, a.anchorX + x, a.anchorY + y);
               const pb = pixel(b, b.anchorX + x, b.anchorY + y);
               if (!pa && !pb) continue;
