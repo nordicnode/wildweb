@@ -216,3 +216,10 @@ Everything Mikey (the owner) has said about the art, as of **2026-12-30**. Image
 - `scripts/art/diag/` — text-mode creature scans (ASCII dump of a genome, seam scan, floating-feature scan, new-parts sheet tracer). See [scripts/art/diag/README.md](../scripts/art/diag/README.md).
 - `scripts/art/preview-creatures.ts`, `debug-creatures.ts`, `qa-creatures.ts` — preview sheets, per-slot debug sheet, 10k QA (section 5).
 - [docs/art-reference/](art-reference/README.md) — approved and rejected reference images.
+
+
+## Status at end of session (2026-12-30 19:35 PT)
+- Merged today: #45 variety (ADR-0048), #47 graphics handoff, #48 Titanborn gold edge + Shiny glints (ADR-0050). Next free graphics ADR: 0051.
+- Open: PR #46 close-view map art (ADR-0049, `feat/closeview-art`) - not merge-ready, conflicts with main; see its ADR status block and the review list above.
+- Check first on the Titanborn sheet (`titanborn-all-bodies`): some cells appear to show TWO crowns (e.g. tortoises, and some bodies with a borrowed head) - verify only one crown is ever drawn, on the head that faces forward. Pale coats get a very bright gold edge; consider a softer ramp.
+- Nothing has been shown to Mikey since the variety merge except the 100-random sheet; get his yes on Titanborn and the close view.
