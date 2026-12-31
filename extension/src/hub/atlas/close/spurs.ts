@@ -10,7 +10,7 @@
 // footpath found by a least-cost search over the terrain (uphill and ridges
 // cost more, sea and lakes are closed, a river is crossed only straight over,
 // where the roads layer draws planks), from the door to the nearest road or
-// hamlet path. It depends only on the map and the lair, so every chunk and
+// hamlet door path. It depends only on the map and the lair, so every chunk and
 // every worker draws the same trail.
 import { LANDMARKS } from "@wildweb/shared";
 import type { AtlasFeatures, Pt } from "../features";
@@ -41,6 +41,8 @@ interface Index {
   segs: Map<number, Seg[]>;
   rivers: Map<number, RiverPt[]>;
   hamlets: Pt[][];
+  /** Hamlet lairs with no short door path: their trails are laid on first use. */
+  remote: { x: number; y: number; tier: LairTier }[];
   /** Hamlet paths as trail targets, by index cell. */
   hamletSegs: Map<number, Seg[]>;
   /** Where ferries land: an island's trail may end at its landing. */
@@ -100,19 +102,24 @@ function indexOf(f: AtlasFeatures): Index {
         : p,
     )
     .filter((p) => sample(p.x, p.y, 1).land);
-  ix = { segs, rivers, hamlets: [], hamletSegs: new Map(), dens: new Map(), lairs, landings };
+  ix = {
+    segs,
+    rivers,
+    hamlets: [],
+    remote: [],
+    hamletSegs: new Map(),
+    dens: new Map(),
+    lairs,
+    landings,
+  };
   cache.set(f, ix);
-  // Short door paths first, then trails for the hamlet lairs left without one
-  // (a trail may end on a hamlet path), all in a fixed order.
-  const left: typeof lairs = [];
+  // Short door paths now (cheap; trails may end on them); the hamlet lairs
+  // left without one get a trail when a chunk near them is painted. A trail
+  // never ends on another trail, so each depends only on the map and its lair.
   for (const h of lairs) {
     const s = spurFor(f, ix, h.x, h.y, h.tier);
     if (s) addHamlet(ix, s);
-    else left.push(h);
-  }
-  for (const h of left) {
-    const s = trailFor(ix, h.x, h.y, h.tier, lairs);
-    if (s) addHamlet(ix, s);
+    else ix.remote.push(h);
   }
   return ix;
 }
@@ -485,7 +492,7 @@ export function lairSpurs(
   const inBox = (s: readonly Pt[]) =>
     s.some((p) => p.x > box.x0 - 1 && p.x < box.x1 + 1 && p.y > box.y0 - 1 && p.y < box.y1 + 1);
   const out = c.hamlets.filter(inBox);
-  for (const d of dens) {
+  for (const d of [...c.remote, ...dens]) {
     if (d.x < box.x0 - m || d.x > box.x1 + m || d.y < box.y0 - m || d.y > box.y1 + m) continue;
     const s = denPath(f, c, d);
     if (s && inBox(s)) out.push(s);

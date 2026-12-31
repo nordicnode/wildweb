@@ -63,6 +63,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0068 — Forage material icons: twelve code-drawn 16 px icons (two per biome) with four-tone ramps and tinted outlines, ids in data/materials.json, `MATERIAL_ART` lookup; no gameplay wired
 - ADR-0065 — Battle status icons: 21 procedural 16 px pixel-art icons, one per battle status id, drawn in code in the type-icon style and exported as `STATUS_ICONS` for battle UI
 - ADR-0064 — Jersey 10 body font: sentences in the side panel and Hub use bundled Jersey 10 (OFL) instead of Pixelify Sans; Silkscreen keeps headings, labels and buttons
+- ADR-0066 — Roads reach doors: terrain-following trails from remote den and hamlet lairs to the nearest road, hamlet path or ferry landing in the Close view
 - ADR-0100 — Daily and weekly quests (L4): server-trusted quest counters, Shells, streaks, XP through grantXp, site-less quest eggs (migration 0017)
 - ADR-0101 — Quests in the extension: text-only daily/weekly quest card with Claim and Reroll in the side panel, pure view helpers and error copy
 - ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card (migration 0018)
@@ -1078,6 +1079,21 @@ The usual repair applies (shape first, then the part swapped for a nearer one). 
 **Decision.** Bundle Jersey 10 (SIL OFL 1.1, Soft Type Project Authors, unmodified) as `extension/public/fonts/Jersey10-Regular.ttf`, credited in `public/fonts/OFL.txt` beside Silkscreen and Pixelify. Both sheets declare `@font-face Jersey10` and use it for all body and paragraph text (sentences, descriptions, list items, logs); every former Pixelify use switches to it. Silkscreen stays for headings, labels and buttons. Jersey is drawn on a 10-pixel cap grid and sets small, so the side panel goes from 15px to 18px (`:root` and `body`, rem sizes scale with it; it matches Pixelify's cap height and is near Jersey's 1:1 pixel size of 18.67px), line-height stays 1.3. The Hub's `body` now states `16px / 1.3 Jersey10` itself and its `:root` is 18px; explicit Pixelify sizes go up by 1.2×. `font-synthesis-weight: none` sits next to the universal ligature rule: Jersey ships one weight and a faux bold smears its pixels. The Hub roster's stat rows take tighter em columns so the narrower font's grades stay inside the 140px cards. Silkscreen-set rem rules that would have grown (`.resting-card h3`, the panel's train button) are pinned in px.
 
 **Consequences.** Sentences read clearly ("Zoom" no longer reads "2oom"); panel pages are about 4% taller. `PixelifySans.ttf` stays bundled and credited but is no longer referenced by either sheet; it can be removed in a later cleanup once no open branch uses it. Tests: `extension/test/body-font.test.ts` (bundled file, OFL credit, @font-face and body font on both sheets, Silkscreen headings), `sidepanel-theme.test.ts` updated, ligature test unchanged. Shots: `pnpm shots <dir> panel,home,den,creatures`.
+## ADR-0066 — Roads reach doors: trails from remote lairs
+
+**Status (2026-12-31, branch `feat/den-trails`):** done, tests; Close shots inspected.
+
+**Context.** Mikey's rule: roads reach doors. ADR-0049's door paths (`close/spurs.ts`) only joined a lair to a road within 5 tiles in front of or beside it; remote dens (the demo snapshot has dens up to ~19 tiles from a road) and lairs whose short curve crossed water stood with no way to their door.
+
+**Decision.**
+- A lair without a short door path gets a **trail**: a least-cost search on a quarter-tile grid from a step outside the door (straight ahead, else round a front corner) to the nearest road, hamlet path or ferry landing (a landmark's ferry leaves from its front step) within `TRAIL_REACH` = 24 tiles. Cost follows the terrain: ridges (`mtn`) and climbs cost more, a little seeded unevenness makes it wander; sea and lakes are closed; a river is crossed only straight over (the roads layer already draws plank bridges wherever a path meets a river); the lair's own body, other hamlet lairs and grand landmarks are closed. Targets no farther than 1.5x the nearest (+4 tiles) are tried first, all of them when the near ones are across water. The grid path is smoothed (Chaikin, less where full smoothing would cut over the shore) and densified to 0.15 tiles.
+- Trails depend only on the map and the lair (never on which other dens are on the page), are cached per map in each worker, and are the same in every chunk. Hamlet trails are laid out once with the index; den trails on first use. `closeDens` takes dens within `SPUR_REACH` (27 tiles) of a chunk so a trail crossing it is drawn there too.
+- Drawing: trails are stamped into the road field with their own tag, narrower than door paths (half 2 px vs 3) and lighter (ramp tones 0/1 with a mid-tone edge, no ruts); trees keep off them like any path. `PAINT_VERSION` 4.
+- Dens on land with no road or landing in reach (two reef islets in the demo set) keep no trail.
+
+**Tests** (`extension/test/atlas.test.ts`, "den trails"): every den of the demo set is joined unless a flood fill finds no road over land in reach (>95% joined, remote dens included); every trail is on land, unbroken (<0.3 tile steps), never back through its lair, ends on a road, path or landing; identical across map rebuilds and independent of the other dens; painted on the Close roads layer. The ADR-0049 footpath test now allows a trail to pass behind its lair (still never through the body).
+
+**Consequences.** The first Close chunk in a worker lays out ~60 hamlet trails once (about 1-2 s on a busy machine); den trails cost ~25 ms each on first use. Close chunk keys carry more dens (wider margin), so a den change repaints a wider ring of chunks.
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
