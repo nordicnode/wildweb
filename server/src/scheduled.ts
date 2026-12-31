@@ -54,6 +54,17 @@ export async function runDecayTick(
   });
 }
 
+/** Hourly, between the pulse and den decay: guards in Blighted dens fade 1.5x
+ * faster (ADR-0110). */
+export async function runBlightGuardDecay(
+  repository: Pick<GameRepository, "ageBlightedGuards">,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const aged = await repository.ageBlightedGuards(nowMs);
+  logger.info("blight_guard_decay", { aged });
+}
+
 /** Hourly, first: write this hour's World Pulse (idempotent; ADR-0034). */
 export async function runWorldTick(
   repository: Pick<GameRepository, "worldTick">,
@@ -134,7 +145,7 @@ export async function runKeepAlive(rpc: SupabaseRpc, logger: Logger): Promise<vo
 }
 
 export interface ScheduledDeps {
-  repository: Pick<GameRepository, "decayDens" | "worldTick">;
+  repository: Pick<GameRepository, "decayDens" | "worldTick" | "ageBlightedGuards">;
   rpc: SupabaseRpc;
 }
 
@@ -149,6 +160,7 @@ export async function runScheduledTask(
   const steps: Array<[string, () => Promise<void>]> = [];
   if (task === "decay") {
     steps.push(["world_tick", () => runWorldTick(deps.repository, nowMs, logger)]);
+    steps.push(["blight_guard_decay", () => runBlightGuardDecay(deps.repository, nowMs, logger)]);
     steps.push(["den_decay", () => runDecayTick(deps.repository, nowMs, logger)]);
     steps.push(["rate_limit_cleanup", () => runRateLimitCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["encounter_cleanup", () => runEncounterCleanup(deps.rpc, nowMs, logger)]);

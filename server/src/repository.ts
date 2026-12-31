@@ -257,6 +257,12 @@ export interface GameRepository
   listDenSnapshot(now: number): Promise<DenSnapshotEntry[]>;
   decayDens(now: number): Promise<DecayResult>;
   /**
+   * Hourly, before decayDens: moves the guard posts of every den that sits in a
+   * Blighted cell of the current pulse back by half an hour, so guards fade 1.5x
+   * faster there (ADR-0110). Returns the number of guard posts aged.
+   */
+  ageBlightedGuards(now: number): Promise<number>;
+  /**
    * Counts one verified wild-site action for a player on a UTC day (YYYY-MM-DD)
    * and returns the day's count including it (ADR-0043). Only a number is kept:
    * no site, den key or time.
