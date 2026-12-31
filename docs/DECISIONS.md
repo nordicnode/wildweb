@@ -62,6 +62,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0067 — Swamp nest lair: a reed-and-mud mound with a tunnel mouth shaded in receding mud rings (dark, never a black hole); Blighted/Cleansed and winter lair variants wait on den state and a season value
 - ADR-0068 — Forage material icons: twelve code-drawn 16 px icons (two per biome) with four-tone ramps and tinted outlines, ids in data/materials.json, `MATERIAL_ART` lookup; no gameplay wired
 - ADR-0070 — Held item icons: 31 code-drawn 16 px icons, one per id in data/items.json (12 type totems share a carved post crowned with the type emblem), material-icon style with tinted outlines, `ITEM_ICONS` / `itemIcon(id)` PixelIcon lookup; no UI wired
+- ADR-0071 — Shiny wings and markings stay clean: trim hues kept out of olive and khaki, a chroma floor on coloured trim, and every ramp's steps held near its middle hue
 - ADR-0065 — Battle status icons: 21 procedural 16 px pixel-art icons, one per battle status id, drawn in code in the type-icon style and exported as `STATUS_ICONS` for battle UI
 - ADR-0064 — Jersey 10 body font: sentences in the side panel and Hub use bundled Jersey 10 (OFL) instead of Pixelify Sans; Silkscreen keeps headings, labels and buttons
 - ADR-0066 — Roads reach doors: terrain-following trails from remote den and hamlet lairs to the nearest road, hamlet path or ferry landing in the Close view
@@ -1112,6 +1113,19 @@ The usual repair applies (shape first, then the part swapped for a nearer one). 
 - Tests (`extension/test/item-icons.test.ts`): exactly one icon per id in `data/items.json`; 16 × 16 with palette colours only and body pixels inside the cell; the outline ring is dark, tinted and never `#000000`, with at least 15 outline tints across the set; at least 30 body pixels and three body tones per icon; every pair differs in at least 60 of 256 pixels (closest pair today: 113).
 
 **Consequences.** No asset bytes. Inspected at 1×, 2× and 4×; the tide, mire, gale and gilt totems, silk veil, mirror shard and training weights were redrawn after the first passes (a wizard hat, a bush, an anvil, a gold blob, a party hat, a sword then a chess knight, a mace).
+## ADR-0071 — Shiny wings and markings stay clean
+
+**Status (2026-12-31, branch `fix/shiny-wings`):** merged under the standing rule, with before/after sheets of every winged base at every coat hue.
+
+**Context.** After ADR-0060 some winged Shinies (echo bat, glowmoth, fen dragonfly, crag eagle, saffron macaw and others) came out with muddy brown or olive wings and bodies. Rendering every winged base Shiny at every start in `SHINY_COAT_HUES` showed why: the coat lands on a safe hue, but markings and accent were still turned a fixed 150° and 120° from their plain hue, blind to where the coat went, so they could land in olive (echo bat markings at hue 116, glowmoth accent at 90); their chroma could stay grey-olive (0.04); and ramps sampled from art swing up to 30° between shadow and highlight, so a turned step could drift into khaki or lime even when the middle step was clean (fen dragonfly marking shadows at 58°, coat highlights at 121°).
+
+**Decision.** `shinyRamps` (now exported, used by `genomePalette`) builds a Shiny's three ramps:
+- **Coat:** as ADR-0060, then every step's hue is held within 12° of the middle step's (`tightenHue`), keeping lightness and chroma.
+- **Markings and accent (`shinyTrim`):** a black, white or grey channel (plain mid chroma under `SHINY_TRIM_NEUTRAL` 0.03, such as the magpie's pied patches) stays neutral as before. A coloured one keeps its 150°/120° turn and caps (0.11, 0.16), gets a floor of `SHINY_TRIM_MIN_CHROMA` 0.08, holds its steps within 12° of its middle hue, and never lands in `SHINY_TRIM_MUDDY` (35° to 125°): a turn that lands there moves to the nearest Shiny coat hue at least 30° from the coat, and a stray step goes to the band's nearer edge.
+
+Only Shiny colours change; plain creatures are untouched.
+
+**Consequences.** `shared/test/shiny-wings.test.ts`: every winged base (birds, insect and membrane wings) as a founder and about 300 wild winged creatures, at all eight coat starts, has no visible step (1 to 6) of any channel at hue 50° to 110° unless the coat is there, coloured trim at or above the chroma floor, and neutral trim still neutral; it fails on the old rule. Checked by eye on the founder sheet (9 bases × 8 hues) and a 20-pair wild plain/Shiny sheet.
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
