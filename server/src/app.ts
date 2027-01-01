@@ -57,6 +57,7 @@ import { registerMaterialRoutes } from "./materials";
 import { grantSquadXpSafely, grantXpSafely } from "./progress";
 import { noteQuest, registerQuestRoutes } from "./quests";
 import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
+import { registerReleaseRoutes } from "./release";
 import type { CreatureRecord, GameRepository, TribeCounts } from "./repository";
 import { noteRenown, registerSeasonRoutes } from "./seasons";
 import { createSupabaseRepository } from "./supabase-repository";
@@ -372,6 +373,12 @@ export function createApp(deps: AppDeps = {}) {
     const guardedDens = profile ? await repository.listGuardedDens(userId, nowMs) : [];
     const inventory = profile ? await repository.listMaterials(userId) : [];
     const titles = profile ? await repository.listTitles(userId) : [];
+    // How many of each species the player owns: the client says why a creature
+    // cannot be released before the player taps (ADR-0167).
+    const speciesCounts = new Map<string, number>();
+    for (const creature of creatures) {
+      speciesCounts.set(creature.speciesId, (speciesCounts.get(creature.speciesId) ?? 0) + 1);
+    }
     return c.json({
       userId,
       profile,
@@ -392,6 +399,7 @@ export function createApp(deps: AppDeps = {}) {
           ...creature,
           ...koStateAt(creature.status, creature.koUntil, nowMs),
           loadout,
+          sameSpeciesCount: speciesCounts.get(creature.speciesId) ?? 1,
           known,
           taught: creature.knownTechniques ?? [],
           heldItem: creature.heldItem ?? null,
@@ -1040,6 +1048,14 @@ export function createApp(deps: AppDeps = {}) {
   });
   registerBondRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
   registerEggRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+  registerReleaseRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    resolveRepository,
+    denTargets,
+    pulses,
+    now,
+  });
 
   registerTraderRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 

@@ -141,6 +141,8 @@ import type {
   PrepareChallengeInput,
   PrepareChallengeResult,
   ProfileRecord,
+  ReleaseCreatureInput,
+  ReleaseCreatureResult,
   ScoutDenResult,
   TitleRecord,
   TradeBuyResult,
@@ -228,6 +230,7 @@ interface DbCreature {
   loadout?: unknown;
   held_item?: string | null;
   orders?: unknown;
+  is_starter?: boolean;
   known_techniques?: unknown;
   bond?: number;
   bond_tier?: number;
@@ -967,6 +970,7 @@ function mapCreature(row: DbCreature): CreatureRecord {
       : {}),
     ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
     ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
+    ...(row.is_starter !== undefined ? { isStarter: row.is_starter === true } : {}),
     ...(Array.isArray(row.known_techniques)
       ? {
           knownTechniques: row.known_techniques.filter(
@@ -3201,6 +3205,58 @@ export function createSupabaseRepository(
         p_bred: input.bred === true,
         p_now: iso(input.now),
       });
+    },
+
+    async releaseCreature(input: ReleaseCreatureInput): Promise<ReleaseCreatureResult> {
+      const result = await rpc<{
+        outcome: string;
+        species_id?: CreatureSpeciesId;
+        biome?: BiomeId;
+        shells_awarded?: number;
+        shells?: number;
+        abundance_before?: number | null;
+        abundance_after?: number | null;
+        retry_at?: string;
+      }>("release_creature", {
+        p_user_id: input.userId,
+        p_creature_id: input.creatureId,
+        p_biome: input.biome,
+        p_now: iso(input.now),
+        p_daily_cap: input.dailyCap,
+        p_shells: input.shells,
+        p_gain: input.gain,
+      });
+      if (result.outcome === "released" && result.species_id && result.biome) {
+        return {
+          outcome: "released",
+          speciesId: result.species_id,
+          biome: result.biome,
+          shellsAwarded: Number(result.shells_awarded ?? 0),
+          shells: Number(result.shells ?? 0),
+          abundanceBefore:
+            result.abundance_before === null || result.abundance_before === undefined
+              ? null
+              : Number(result.abundance_before),
+          abundanceAfter:
+            result.abundance_after === null || result.abundance_after === undefined
+              ? null
+              : Number(result.abundance_after),
+        };
+      }
+      if (result.outcome === "release_cap") {
+        return { outcome: "release_cap", retryAt: result.retry_at ?? iso(input.now) };
+      }
+      switch (result.outcome) {
+        case "profile_missing":
+        case "creature_not_found":
+        case "starter_protected":
+        case "creature_posted":
+        case "last_of_species":
+        case "invalid":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "invalid" };
+      }
     },
   };
 }
