@@ -8,9 +8,7 @@ export function applyQuestClaim(me: MeResponse, result: QuestClaimResult): MeRes
   const progress = result.progress;
   const creatures = progress
     ? me.creatures.map((c) =>
-        c.id === progress.creatureId
-          ? { ...c, xp: progress.xp, tpUnspent: progress.tpUnspent }
-          : c,
+        c.id === progress.creatureId ? { ...c, xp: progress.xp, tpUnspent: progress.tpUnspent } : c,
       )
     : me.creatures;
   return { ...me, profile, creatures };
