@@ -134,12 +134,23 @@ describe("built extension output", () => {
     // join a first-paint set.
     // Caps ~6% above that baseline: side panel 680,000, Hub 590,000, worker
     // 535,000. Raise one only with a new measurement in the ADR and PR.
+    // ADR-0542 loads the Hub den card on the first site selection: on 9a5b7f55
+    // (after this branch's build) the side panel is 666,099 bytes, the Hub
+    // 569,226 (from 582,807 before) and the worker 527,507.
     const side = firstPaint("sidepanel.js");
     expect(side.total).toBeLessThan(680_000);
     expect(side.files.some((file) => file.includes("atlas-view"))).toBe(false);
     const hub = firstPaint("hub.js");
     expect(hub.total).toBeLessThan(590_000);
     expect(hub.files.some((file) => file.includes("atlas-view"))).toBe(false);
+    // The den card and the Dex grid load on demand and never join first paint.
+    expect(hub.files.some((file) => file.includes("den-card"))).toBe(false);
+    expect(hub.files.some((file) => path.basename(file).startsWith("dex"))).toBe(false);
+    expect(
+      byExtension(listFiles(distDir), ".js").some((file) =>
+        path.basename(file).startsWith("den-card-"),
+      ),
+    ).toBe(true);
     expect(firstPaint("background.js").total).toBeLessThan(535_000);
     expect(readFileSync(path.join(distDir, "sidepanel.html"), "utf8")).toContain("/sidepanel.js");
   });

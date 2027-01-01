@@ -2967,3 +2967,25 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+
+## ADR-0542 — First paint: the Hub den card loads on demand, and the Dex grid stays out of first paint
+
+Status: Accepted 2027-01-01 (code agent, WILA-35). No migration. Performance and load-contract change only; no player-visible markup or copy changes.
+
+Context: ADR-0440 bounds each page's first-paint JS (the entry plus its static imports) at side panel 680,000, Hub 590,000 and service worker 535,000 bytes. Measured on main `9a5b7f55` with `extension/test/build-safety.test.ts` (`firstPaint`): side panel 666,073 bytes, Hub 582,807 bytes (only 7,193 under the cap), service worker 527,507 bytes. The 507,166-byte shared chunk is most of every page (creature compose and art, the battle v2 engine, world calendar and events, map scale), and the Hub also carries its 27.7 kB `hub/den-card.ts` module in first paint even though the card is only shown after the player selects a site.
+
+Decision:
+- **The Hub den card is a lazy chunk.** `extension/src/hub/main.ts` no longer imports `createDenCard` statically: it loads `./den-card` on the first site selection (search result, map click or "you are here") and remembers the promise. A selection cleared before the chunk arrives is not opened; the camera placement uses the loaded card when there is one.
+- **The Dex grid never joins first paint.** The Hub Dex grid code (`extension/src/hub/dex-tab.ts`, `dex-view.ts`) is only imported by the Hub tab that asks for it; the side-panel Team tab's Dex fold stays inline because its unique code is about 1 kB and moving it to a dynamic chunk measured *up* (the chunk split adds ~1.4 kB of shared wrapper to the side-panel first paint against the 0.95 kB saved), so a lazy split would be a net loss today. `build-safety.test.ts` now asserts the Hub first-paint closure contains no `den-card` or `dex*` chunk, and that a `den-card-*.js` chunk is built.
+- **No headroom was taken away from the map.** The Vite modulepreload default is unchanged, so the lazy atlas keeps its parallel chunk preloading.
+
+Numbers before/after (same `firstPaint` helper, `pnpm --filter @wildweb/extension build`, on main `9a5b7f55` and this branch):
+- Hub: 582,807 → 569,226 bytes (−13,581; headroom 7,193 → 20,774 under the 590,000 cap).
+- Side panel: 666,073 → 666,099 bytes (+26, the shared `battle-replay` chunk split).
+- Service worker: 527,507 → 527,507 bytes (unchanged).
+- New lazy chunks: `chunks/den-card-*.js` 6.71 kB, `chunks/battle-replay-*.js` 7.30 kB; total built JS stays under the 1.7 MB budget (ADR-0082).
+
+Consequences:
+- Selecting a den on the Hub loads one small chunk the first time; after that the card opens synchronously.
+- The Hub regains 13.6 kB of headroom under the 590,000-byte cap for the Hub Dex grid UI (PR #176) and later Hub work.
+- **Needs UI**: none — the Hub Dex grid (PR #176) already loads its module on first open; the new assertion guards that boundary.
