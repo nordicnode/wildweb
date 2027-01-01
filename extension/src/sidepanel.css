@@ -260,6 +260,17 @@ li::marker {
   color: var(--good);
 }
 
+/* First wild catch: an accent-framed card so the celebration stands out
+   from the green event banner and routine notices above it. */
+.first-catch {
+  color: var(--accent-hi);
+  background: var(--panel-hi);
+  border: 2px solid var(--accent);
+  box-shadow: var(--frame);
+  padding: 10px 12px;
+  margin: 14px 0;
+}
+
 .creature-card {
   padding: 10px 12px;
   margin: 14px 0;
@@ -534,6 +545,43 @@ li::marker {
   margin: 0;
   font-size: 17px;
   letter-spacing: 1px;
+}
+
+/* Logo (ADR-0081): the lockup is pixel art at integer scales; the name stays as
+   hidden text so the heading still reads "Wildweb" to screen readers. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.header-bar h1.brand {
+  display: flex;
+  align-items: center;
+  line-height: 0;
+  text-shadow: none;
+}
+
+.onboarding-logo {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 10px;
+}
+
+.onboarding-logo .pixel-art {
+  max-width: 100%;
+  height: auto;
+}
+
+.about-logo {
+  margin: 2px 0 8px;
+  line-height: 0;
 }
 
 .header-tools button {
@@ -1197,4 +1245,757 @@ li::marker {
   .art-creature.is-blight-sick {
     animation: none;
   }
+}
+
+/* Side-panel tabs and header (ADR-0082, onboarding-v2 O5/O6). One bottom tab
+   bar with 16 px code-drawn icons; energy pips and Shells pinned in the header
+   so every tab shows them. Only the shared palette, frames and fonts. */
+#app.has-tabs {
+  padding-bottom: 64px;
+}
+
+.header-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin-top: -12px;
+}
+
+.header-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.header-trainer {
+  margin: 0;
+  gap: 6px;
+  font-size: 15px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header-trainer .art-tribe {
+  width: 16px;
+  height: 16px;
+}
+
+.header-tools {
+  display: flex;
+  align-items: center;
+}
+
+.header-tools .gear {
+  display: inline-flex;
+  padding: 3px 4px;
+}
+
+.header-tools .gear.is-current,
+.header-tools .gear:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.header-status {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.header-status .energy-line {
+  margin: 0;
+  gap: 6px;
+  min-width: 0;
+  font-size: 15px;
+}
+
+.header-status [data-energy-text] {
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shells-chip,
+.price-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shells-chip {
+  flex: none;
+  margin: 0;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: var(--accent-hi);
+}
+
+.price-chip {
+  margin-left: auto;
+  padding: 1px 6px;
+  font:
+    12px Silkscreen,
+    monospace;
+  color: var(--accent-hi);
+  background: #060b19;
+  border: 2px solid var(--edge-hi);
+}
+
+/* "36 was 40": the old price in the body font, labelled and struck, so it
+   never reads as a second price next to the real one. */
+.price-was {
+  margin-left: 4px;
+  font:
+    15px / 1 Jersey10,
+    system-ui,
+    sans-serif;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.price-was s {
+  text-decoration: line-through 1px;
+}
+
+.price-chip.is-short {
+  color: var(--muted);
+}
+
+/* Keep the last card clear of the fixed tab bar on long tabs. */
+body:has(.tab-bar) {
+  padding-bottom: calc(52px + env(safe-area-inset-bottom, 0px));
+}
+
+.tab-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: var(--panel);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-top: 2px solid var(--edge-hi);
+  box-shadow: 0 -3px 0 #060b19;
+}
+
+.tab-bar .tab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 6px 2px 5px;
+  font-size: 11px;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-top: 3px solid transparent;
+  box-shadow: none;
+}
+
+.tab-bar .tab:hover:not(:disabled) {
+  background: var(--panel-hi);
+  border-color: transparent;
+  border-top-color: var(--edge-hi);
+}
+
+.tab-bar .tab.is-current {
+  color: var(--accent);
+  background: var(--panel-hi);
+  border-top-color: var(--accent);
+}
+
+.tab-bar .tab:not(.is-current) .art-icon {
+  filter: grayscale(0.7) brightness(0.8);
+}
+
+.tab-dot {
+  position: absolute;
+  top: 2px;
+  left: calc(50% + 6px);
+  min-width: 14px;
+  padding: 0 3px;
+  font:
+    10px / 12px Silkscreen,
+    monospace;
+  color: #1a1020;
+  background: var(--good);
+  border: 1px solid #060b19;
+}
+
+/* Energy costs drawn as pips after a button label, never "(2 energy)". */
+button.has-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cost-pips {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.cost-pips .pip {
+  width: 5px;
+  height: 9px;
+  background: var(--accent);
+  border: 1px solid #3a2410;
+}
+
+button[data-action="catch"] .cost-pips .pip {
+  background: #1b1208;
+  border-color: #1b1208;
+}
+
+button:disabled .cost-pips .pip {
+  background: var(--edge-hi);
+  border-color: var(--edge);
+}
+
+.den-actions {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.yield-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+}
+
+.yield-row .with-art {
+  gap: 4px;
+  color: var(--accent-hi);
+}
+
+.forage-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  background: var(--panel-hi);
+  border: 2px solid var(--edge);
+}
+
+.forage-icons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.forage-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.forage-body p {
+  margin: 0;
+}
+
+.forage-title {
+  font:
+    13px Silkscreen,
+    monospace;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+
+.forage-row button {
+  margin: 0;
+}
+
+.forage-burst,
+.price-chip.is-bought {
+  animation: pixel-pop 0.45s steps(3);
+}
+
+/* Team tab: a compact roster, each row opening into the creature's detail. */
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.roster-row {
+  margin: 6px 0;
+  padding: 0;
+  background: var(--panel-hi);
+  box-shadow: 2px 2px 0 #060b19;
+}
+
+.roster-row.is-open {
+  border-color: var(--edge-hi);
+}
+
+.roster-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 4px 8px;
+  text-align: left;
+  font-family: Jersey10, system-ui, sans-serif;
+  font-size: 18px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.roster-head:hover:not(:disabled) {
+  background: #26315a;
+}
+
+.creature-card .roster-head .art-creature {
+  margin: 0;
+}
+
+.roster-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.roster-name strong {
+  font-weight: normal;
+  color: #fff3d6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.roster-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.roster-caret {
+  font:
+    bold 16px Silkscreen,
+    monospace;
+  color: var(--accent);
+}
+
+.roster-detail {
+  padding: 4px 10px 10px;
+  border-top: 2px solid var(--edge);
+}
+
+.roster-row > .tend-row {
+  padding: 0 8px 6px;
+}
+
+.status-chip,
+.tp-pip {
+  padding: 0 5px;
+  font:
+    11px / 15px Silkscreen,
+    monospace;
+  text-transform: uppercase;
+  border: 1px solid var(--edge-hi);
+  background: #060b19;
+}
+
+.status-chip.is-home {
+  color: var(--good);
+}
+
+.status-chip.is-guarding {
+  color: var(--accent-hi);
+}
+
+.status-chip.is-resting {
+  color: var(--warn);
+}
+
+.status-chip.is-underdog {
+  margin-left: 6px;
+  color: var(--blight);
+}
+
+.tp-pip {
+  color: var(--muted);
+}
+
+.tp-pip.is-ready {
+  color: #1a1020;
+  background: var(--accent);
+  border-color: #3a2410;
+}
+
+.train-spot {
+  margin: 8px 0;
+  padding: 6px 8px;
+  background: #0e1529;
+  border: 2px solid var(--edge);
+}
+
+.train-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.train-title {
+  font:
+    13px Silkscreen,
+    monospace;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.train-rows {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+
+.train-rows li {
+  display: grid;
+  grid-template-columns: 56px 1fr 30px;
+  align-items: center;
+  gap: 6px;
+}
+
+.train-rows .pixel-bar {
+  height: 12px;
+  margin: 2px 0;
+}
+
+.train-points {
+  text-align: right;
+  color: var(--accent-hi);
+}
+
+.train-spot p {
+  margin: 2px 0;
+}
+
+.fold.battle-prep {
+  margin: 8px 0 0;
+  padding: 2px 10px 6px;
+  box-shadow: none;
+}
+
+.fold.battle-prep summary {
+  font-size: 12px;
+}
+
+/* Bag: Shells, materials and held items as pixel slots. */
+.purse-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.purse-row p {
+  margin: 0;
+}
+
+.purse {
+  color: var(--accent-hi);
+}
+
+.bag-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 6px;
+}
+
+.bag-slot {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 6px;
+  align-items: center;
+  padding: 4px 6px;
+  background: var(--panel-hi);
+  border: 2px solid var(--edge);
+  box-shadow: 2px 2px 0 #060b19;
+}
+
+.bag-slot .pixel-art {
+  grid-row: span 2;
+}
+
+.bag-name {
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bag-count {
+  font:
+    11px Silkscreen,
+    monospace;
+  color: var(--accent-hi);
+}
+
+/* Trader rows: item icon, name, owned pip and a Shells price chip. */
+.trader-card .rest-list {
+  list-style: none;
+  padding: 0;
+}
+
+.trade-row {
+  margin: 6px 0;
+  padding: 6px 8px;
+  background: var(--panel-hi);
+  border: 2px solid var(--edge);
+}
+
+.trade-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.trade-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #fff3d6;
+}
+
+.trade-head .price-chip,
+.trade-head .tp-pip {
+  flex: none;
+  white-space: nowrap;
+}
+
+.trade-row select,
+.trade-row input {
+  max-width: 100%;
+  margin: 4px 6px 0 0;
+  font: inherit;
+  color: var(--ink);
+  background: #060b19;
+  border: 2px solid var(--edge-hi);
+  border-radius: 0;
+}
+
+/* Tribe tab: standing bars and the six-biome control grid. */
+.standing-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.standing-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 4px 8px;
+  border: 2px solid transparent;
+}
+
+.standing-row.is-mine {
+  background: var(--panel-hi);
+  border-color: var(--edge-hi);
+}
+
+.standing-rank {
+  width: 14px;
+  font:
+    bold 14px Silkscreen,
+    monospace;
+  color: var(--accent);
+}
+
+.standing-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.standing-body p {
+  margin: 0;
+  display: flex;
+  align-items: center;
+}
+
+.standing-body .pixel-bar {
+  height: 12px;
+  margin: 3px 0 0;
+}
+
+.standing-share {
+  width: 38px;
+  text-align: right;
+  color: var(--accent-hi);
+}
+
+.biome-control {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.biome-cell {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 6px;
+  align-items: center;
+  padding: 4px 6px;
+  background: var(--panel-hi);
+  border: 2px solid var(--edge);
+}
+
+.biome-cell .biome-name {
+  grid-column: 1 / -1;
+  font:
+    12px Silkscreen,
+    monospace;
+  text-transform: uppercase;
+  color: #fff3d6;
+}
+
+.biome-cell .art-tribe {
+  width: 16px;
+  height: 16px;
+}
+
+.biome-cell .biome-holder {
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.biome-cell.is-open .biome-holder {
+  grid-column: 1 / -1;
+}
+
+.biome-cell.is-home {
+  border-color: var(--accent);
+}
+
+.biome-cell.is-home .biome-holder {
+  color: var(--accent-hi);
+}
+
+/* The Log: one small icon per row kind. */
+.log-card .quest-list li.log-row {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  align-items: center;
+  gap: 2px 8px;
+  padding-bottom: 6px;
+  border-bottom: 2px solid var(--edge);
+}
+
+.log-card .quest-list li.log-row:last-child {
+  border-bottom: 0;
+}
+
+.log-row .art-icon {
+  justify-self: center;
+}
+
+.log-row p {
+  margin: 0;
+}
+
+.log-row button {
+  grid-column: 2;
+  justify-self: start;
+  margin: 2px 0 0;
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.site-card.is-empty h2 {
+  margin-top: 0;
+}
+
+.trader-view > button[data-action="trader-back"] {
+  margin-top: 0;
+}
+
+/* Season card (ADR-0161) and den matchup hints (ADR-0171). */
+.season-card {
+  border-color: var(--accent-lo);
+}
+
+.season-clock {
+  color: var(--accent-hi);
+}
+
+.title-plates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.title-plate {
+  padding: 1px 8px;
+  font:
+    11px / 16px Silkscreen,
+    monospace;
+  text-transform: uppercase;
+  color: #1a1020;
+  background: var(--accent);
+  border: 2px solid #3a2410;
+  box-shadow: inset 0 -2px 0 var(--accent-lo);
+}
+
+.matchup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.matchup-row p {
+  margin: 0;
+}
+
+/* One grid for every guard row: names in column 1, chips in column 2,
+   so chips line up from row to row whatever the name lengths. */
+.matchup-defenders {
+  flex-basis: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) 1fr;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.matchup-defender {
+  display: contents;
+}
+
+/* .type-chips centres its chips by default; in the shared grid column
+   that makes a one-chip row start further right than a two-chip row. */
+.matchup-defenders .type-chips {
+  justify-content: flex-start;
+  margin: 0;
+}
+
+.matchup-defender-name {
+  overflow-wrap: anywhere;
 }

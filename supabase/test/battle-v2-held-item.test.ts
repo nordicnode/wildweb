@@ -86,6 +86,11 @@ describe("migration 0025 (ADR-0116)", () => {
     const mine = await insertCreature(db, USER);
     const theirs = await insertCreature(db, OTHER);
 
+    // Item ownership (ADR-0150, migration 0048): the item must be owned first.
+    const unowned = await setItem(db, USER, mine, "storm-totem");
+    expect(unowned.outcome).toBe("item_not_owned");
+    await db.query("select public.grant_item($1, 'storm-totem', 1)", [USER]);
+
     const ok = await setItem(db, USER, mine, "storm-totem");
     expect(ok.outcome).toBe("updated");
     expect(ok.creature?.held_item).toBe("storm-totem");

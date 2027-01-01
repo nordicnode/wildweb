@@ -1,11 +1,12 @@
-import { CHALLENGE, utcDay } from "@wildweb/shared";
+import { CHALLENGE, denCell, mapBits, utcDay } from "@wildweb/shared";
 import { type BustleRepository, runBustleBatch, runBustleDaily } from "./bustle";
 import { ENCOUNTER_ATTEMPT_RETENTION_MS } from "./encounters";
 import type { Logger } from "./logging";
 import { questCleanupBeforeDay } from "./quests";
 import { RATE_LIMIT_RETENTION_MS } from "./rate-limit";
-import type { GameRepository } from "./repository";
+import type { GameRepository, MapRepository, WorldEventsRepository } from "./repository";
 import type { SupabaseRpc } from "./supabase-rpc";
+import { runWorldEventsSync } from "./world-events";
 
 export const CRON_SCHEDULES = {
   energy: "*/20 * * * *",
@@ -53,6 +54,40 @@ export async function runDecayTick(
     densCleared: result.densCleared,
     densPruned: result.densPruned,
   });
+}
+
+/** Hourly, before den decay: position up to 1,000 existing dens that predate
+ * the map cell columns (ADR-0132). Positions come from shared placeDen. */
+export async function runMapBackfill(
+  repository: Pick<MapRepository, "listUnpositionedDens" | "mapBackfill">,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const rows = await repository.listUnpositionedDens(1000);
+  if (rows.length === 0) {
+    logger.info("map_backfill", { seen: 0, updated: 0, cells: 0 });
+    return;
+  }
+  const positioned = rows.flatMap((row) => {
+    const cell = denCell(row.domain, row.biome);
+    return cell === null ? [] : [{ domain: row.domain, cell, mapBits: mapBits(row.domain) }];
+  });
+  const result = await repository.mapBackfill(positioned, nowMs);
+  logger.info("map_backfill", {
+    seen: rows.length,
+    updated: result.updated,
+    cells: result.cells,
+  });
+}
+
+/** Hourly, after den decay: recompute map cells and versions (ADR-0132). */
+export async function runMapReconcile(
+  repository: Pick<MapRepository, "mapReconcile">,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const result = await repository.mapReconcile(nowMs);
+  logger.info("map_reconcile", { cells: result.cells });
 }
 
 /** Hourly, between the pulse and den decay: guards in Blighted dens fade 1.5x
@@ -137,6 +172,51 @@ export async function runWildActionCleanup(
   logger.info("wild_action_cleanup", { deleted: Number(deleted) || 0 });
 }
 
+/** Hourly: activity Log rows older than 14 days (ADR-0156, ADR-0185). */
+export async function runActivityCleanup(
+  rpc: SupabaseRpc,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const before = new Date(nowMs - 14 * 24 * 60 * 60 * 1000).toISOString();
+  const deleted = await rpc<number>("activity_events_prune", { p_before: before });
+  logger.info("activity_cleanup", { deleted: Number(deleted) || 0 });
+}
+
+/** Daily: on Sunday UTC the weekly tally writes next week's biome control
+ * from the standings at that moment (ADR-0160); no-op on other days. */
+export async function runBiomeControlTally(
+  rpc: SupabaseRpc,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const result = await rpc<{ weekStart?: string; written?: number }>("biome_control_tally", {
+    p_now: new Date(nowMs).toISOString(),
+  });
+  logger.info("biome_control_tally", {
+    weekStart: String(result?.weekStart ?? ""),
+    written: Number(result?.written) || 0,
+  });
+}
+
+/** Daily: archive finished seasons and open the next with the land-rush
+ * reset (ADR-0161); idempotent. */
+export async function runSeasonTick(
+  rpc: SupabaseRpc,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const result = await rpc<{ season?: number; started?: boolean; archived?: number[] }>(
+    "season_apply_tick",
+    { p_now: new Date(nowMs).toISOString() },
+  );
+  logger.info("season_tick", {
+    season: Number(result?.season) || 0,
+    started: result?.started === true,
+    archived: Array.isArray(result?.archived) ? result.archived.length : 0,
+  });
+}
+
 /** Daily: one real write so the free Supabase project never pauses for
  * inactivity, independent of whether any player or other cron touched it
  * (ADR-0025). */
@@ -146,7 +226,8 @@ export async function runKeepAlive(rpc: SupabaseRpc, logger: Logger): Promise<vo
 }
 
 export interface ScheduledDeps {
-  repository: Pick<GameRepository, "decayDens" | "worldTick" | "ageBlightedGuards">;
+  repository: Pick<GameRepository, "decayDens" | "worldTick" | "ageBlightedGuards"> &
+    Partial<Pick<MapRepository, "listUnpositionedDens" | "mapBackfill" | "mapReconcile">>;
   rpc: SupabaseRpc;
   /** Bustle pipeline storage (migration 0029); omitted by older tests that only exercise maintenance. */
   bustle?: Pick<
@@ -162,6 +243,10 @@ export interface ScheduledDeps {
   fetchImpl?: typeof fetch;
   /** Optional Cloudflare Radar token; unset until Mikey adds RADAR_API_TOKEN. */
   radarToken?: string;
+  /** Real-world event storage (E1, ADR-0122); omitted by older tests. */
+  events?: Pick<WorldEventsRepository, "worldEventsReplaceSource">;
+  /** Raw EVENT_SOURCES_OFF value for the event sync. */
+  eventSourcesOff?: string | undefined;
 }
 
 /** Runs the database work for a cron task. Each step is isolated so one
@@ -175,14 +260,50 @@ export async function runScheduledTask(
   const steps: Array<[string, () => Promise<void>]> = [];
   const bustle = deps.bustle;
   if (task === "decay") {
+    const events = deps.events;
+    if (events) {
+      steps.push([
+        "world_events_sync",
+        async () => {
+          await runWorldEventsSync(events, nowMs, logger, {
+            fetchImpl: deps.fetchImpl,
+            sourcesOff: deps.eventSourcesOff,
+          });
+        },
+      ]);
+    }
     steps.push(["world_tick", () => runWorldTick(deps.repository, nowMs, logger)]);
     steps.push(["blight_guard_decay", () => runBlightGuardDecay(deps.repository, nowMs, logger)]);
+    const backfill = deps.repository.listUnpositionedDens;
+    const mapBackfill = deps.repository.mapBackfill;
+    if (backfill && mapBackfill) {
+      steps.push([
+        "map_backfill",
+        () =>
+          runMapBackfill(
+            {
+              listUnpositionedDens: backfill.bind(deps.repository),
+              mapBackfill: mapBackfill.bind(deps.repository),
+            },
+            nowMs,
+            logger,
+          ),
+      ]);
+    }
     steps.push(["den_decay", () => runDecayTick(deps.repository, nowMs, logger)]);
+    const reconcile = deps.repository.mapReconcile;
+    if (reconcile) {
+      steps.push([
+        "map_reconcile",
+        () => runMapReconcile({ mapReconcile: reconcile.bind(deps.repository) }, nowMs, logger),
+      ]);
+    }
     steps.push(["rate_limit_cleanup", () => runRateLimitCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["encounter_cleanup", () => runEncounterCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["battle_cleanup", () => runBattleCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["wild_action_cleanup", () => runWildActionCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["quest_cleanup", () => runQuestCleanup(deps.rpc, nowMs, logger)]);
+    steps.push(["activity_cleanup", () => runActivityCleanup(deps.rpc, nowMs, logger)]);
     if (bustle) {
       steps.push([
         "bustle_batch",
@@ -194,6 +315,8 @@ export async function runScheduledTask(
   }
   if (task === "season") {
     steps.push(["supabase_keep_alive", () => runKeepAlive(deps.rpc, logger)]);
+    steps.push(["biome_control_tally", () => runBiomeControlTally(deps.rpc, nowMs, logger)]);
+    steps.push(["season_tick", () => runSeasonTick(deps.rpc, nowMs, logger)]);
     if (bustle) {
       steps.push([
         "bustle_fetch",

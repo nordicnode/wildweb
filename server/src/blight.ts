@@ -3,6 +3,7 @@ import {
   type BiomeId,
   BLIGHT,
   BLIGHT_CELL_COUNT,
+  BLIGHT_SHARDS,
   blightBounds,
   cellBiome,
   HOUR_MS,
@@ -16,6 +17,7 @@ import { noteClan } from "./clans";
 import { errorResponse } from "./errors";
 import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
+import { noteRenown } from "./seasons";
 import { type DenTargets, denTargetError, type VerifiedDen } from "./wild-sites";
 import type { PulseSource } from "./world";
 
@@ -244,10 +246,67 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
           nowMs,
           result.outcome === "struck" ? "heart" : "cleanse",
         );
+        await noteRenown(
+          repository,
+          userId,
+          nowMs,
+          result.outcome === "struck" ? "heartStrike" : "cleanse",
+        );
         const reward =
           result.rewarded > 0 && result.heart
             ? { eggSpeciesId: HEART_REWARD_SPECIES[result.heart.biome], energyRefill: true }
             : null;
+        if (result.rewarded > 0 && result.heart) {
+          // The activity Log (ADR-0156) and the Chronicle (ADR-0185) record a broken Heart.
+          try {
+            await repository.activityEventAdd({
+              playerId: null,
+              kind: "heart_broken",
+              tribe: null,
+              data: { biome: result.heart.biome },
+              now: nowMs,
+            });
+          } catch {
+            // Best effort: a missing Log line never fails the strike.
+          }
+          try {
+            await repository.chronicleAdd({
+              kind: "heart_broken",
+              text: `A Blight Heart in the ${BIOMES[result.heart.biome].name} broke.`,
+              biome: result.heart.biome,
+              tribe: null,
+              now: nowMs,
+            });
+          } catch {
+            // Best effort: a failed Chronicle line never drops the Log row either.
+          }
+        }
+        // Blightshards (ADR-0145): cleansing is the one way to get them. Best
+        // effort like the quest counters: a failed grant never undoes the cleanse.
+        const shards =
+          result.outcome === "struck" ? BLIGHT_SHARDS.perHeartStrike : BLIGHT_SHARDS.perCleanse;
+        let materials: Array<{ material: string; granted: number; count: number }> = [];
+        try {
+          const granted = await repository.grantMaterial(userId, "blightshard", shards, nowMs);
+          if (granted.outcome === "granted") {
+            materials = [{ material: "blightshard", granted: shards, count: granted.count }];
+          }
+        } catch {
+          console.error(JSON.stringify({ level: "error", event: "grant_material_failed" }));
+        }
+        if (result.namedRegion) {
+          try {
+            await repository.chronicleAdd({
+              kind: "region_named",
+              text: `The ${BIOMES[result.namedRegion.biome].name} has a name: ${result.namedRegion.name}.`,
+              biome: result.namedRegion.biome,
+              tribe: null,
+              now: nowMs,
+            });
+          } catch {
+            // Best effort: the naming itself already succeeded.
+          }
+        }
         return c.json({
           outcome: result.outcome,
           cell: result.cell,
@@ -260,6 +319,7 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
           clanCredit: result.clanCredit ?? [],
           namedRegion: result.namedRegion ?? null,
           reward,
+          materials,
           energy: result.energy,
           energyUpdatedAt: result.energyUpdatedAt,
         });

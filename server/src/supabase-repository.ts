@@ -1,33 +1,50 @@
 import {
+  type ActivityEventKind,
+  type ActivityEventRecord,
   type BattleSide,
   type BiomeId,
+  BLIGHT,
+  BLIGHT_WEEK_HOURS,
   type BustleHistoryEntry,
   type BustleTrendSource,
   blightGuardShiftMs,
+  type ChronicleKind,
   type ClanBracketId,
   type ClanGoalKind,
   type CreatureSpeciesId,
   type CreatureStatus,
   DEN_SNAPSHOT_LIMIT,
+  denCell,
   effectiveLoadout,
+  type HeartPhase,
   HOUR_MS,
   isBiomeId,
   isCreatureGenome,
   isDenBlighted,
   isDenTier,
   levelForXp,
+  mapBits,
+  normaliseBond,
   normaliseTraining,
   type ProgressAward,
+  parseBiomeControlState,
+  parseMapCloseTile,
+  parseMapCuratedOwners,
+  parseMapVillagePage,
+  parseMapWorldFile,
   parseOrders,
   parsePulse,
+  parseSeasonState,
   type QuestPeriod,
   type QuestStreak,
   type StatBlock,
   type StoredBattleInput,
   type StoredBattleInputV2,
   TRIBE_IDS,
+  type TrailRecord,
   type TribeId,
   WORLD_BIOMES,
+  type WorldEventRecord,
   type WorldPulse,
 } from "@wildweb/shared";
 import type {
@@ -38,6 +55,7 @@ import type {
   HeartRecord,
   NamedRegion,
 } from "./blight";
+import type { SetNicknameResult } from "./bond";
 import type {
   BustleApplyBatchInput,
   BustleApplyBatchResult,
@@ -65,6 +83,9 @@ import type {
   ClanRosterResult,
   ClanSummaryInput,
   ClanSummaryResult,
+  ClanWarbandClaimInput,
+  ClanWarbandClaimResult,
+  ClanWarbandGoalRecord,
   CreateClanInput,
   CreateClanResult,
   JoinClanInput,
@@ -78,8 +99,18 @@ import type {
   NoteClanResult,
 } from "./clans";
 import type { ServerEnv } from "./config";
+import type { ActiveLureRecord, CraftEffect, CraftResult } from "./crafting";
+import type {
+  ApplyHeartStrikeInput,
+  ApplyHeartStrikeResult,
+  HeartForStrike,
+  HeartStrikeOutcome,
+  HeartStrikeStoredRecord,
+} from "./heart-strike";
+import type { ForageResult, GrantMaterialResult, InventoryRecord } from "./materials";
 import type { ClaimQuestResult, QuestStateRecord, RerollQuestResult } from "./quests";
 import type {
+  ActivityEventInput,
   ApplyChallengeInput,
   ApplyChallengeResult,
   AttemptCatchResult,
@@ -88,6 +119,8 @@ import type {
   BreedCreaturesResult,
   BreedEggRecord,
   ChallengeRefusal,
+  ChronicleEntryRecord,
+  ChronicleInput,
   CreatureRecord,
   DecayResult,
   DenGuardRecord,
@@ -95,20 +128,31 @@ import type {
   DenSnapshotResult,
   DexRecord,
   EggRecord,
+  EventMaterialRecord,
+  EventRewardGrantResult,
   GameRepository,
   GuardDenResult,
+  GuardedDenRecord,
   HatchEggInput,
   HatchEggResult,
   HatchResult,
+  InventoryItemRecord,
+  MapBackfillRow,
+  MapUnpositionedDen,
   PickTribeResult,
   PrepareChallengeInput,
   PrepareChallengeResult,
   ProfileRecord,
+  ReleaseCreatureInput,
+  ReleaseCreatureResult,
   ScoutDenResult,
+  TitleRecord,
+  TradeBuyResult,
   TribeCounts,
 } from "./repository";
 import { supabaseServiceHeaders } from "./supabase-rpc";
 import type { TendCreatureResult } from "./tend";
+import type { SaveTrailResult } from "./trail";
 
 interface DbProfile {
   id: string;
@@ -120,7 +164,47 @@ interface DbProfile {
   hatched_at: string | null;
   created_at: string;
   smallest_tribe_bonus: boolean;
+  renown?: number | null;
+  prestige?: number | null;
   shells?: number;
+  materials?: unknown;
+  title?: string | null;
+  scrolls?: unknown;
+  trail_done?: number;
+  trail_steps?: number;
+  trail_skipped_at?: string | null;
+  trail_show_everything?: boolean;
+  first_catch_at?: string | null;
+}
+
+interface DbTrail {
+  done?: number;
+  steps?: number;
+  skipped_at?: string | null;
+  show_everything?: boolean;
+}
+
+/** The trail record from a trail_save / quest_state answer (migration 0061). */
+function mapTrail(row: DbTrail | null | undefined): TrailRecord {
+  return {
+    done: Number(row?.done ?? 0),
+    steps: Number(row?.steps ?? 0),
+    skippedAt: isoOrNull(row?.skipped_at),
+    showEverything: row?.show_everything === true,
+  };
+}
+
+/** Postgres writes "2027-01-03T12:00:00+00:00" in jsonb; the API answers ISO with Z. */
+function isoOrNull(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+function optionalMask(value: unknown): number | null {
+  return value === null || value === undefined ? null : Number(value);
 }
 
 interface DbCreature {
@@ -148,6 +232,11 @@ interface DbCreature {
   loadout?: unknown;
   held_item?: string | null;
   orders?: unknown;
+  is_starter?: boolean;
+  known_techniques?: unknown;
+  bond?: number;
+  bond_tier?: number;
+  nickname?: string | null;
 }
 
 interface DbEgg {
@@ -171,6 +260,7 @@ interface DbDen {
   strength: number | string;
   updated_at: string;
   flipped_at?: string | null;
+  flip_count?: number;
 }
 
 interface DbBattle {
@@ -212,6 +302,7 @@ interface DbChallengeResult {
   retry_at?: string;
   energy?: number;
   energy_updated_at?: string;
+  stayed_home?: string | null;
 }
 
 function mapBattle(row: DbBattle): BattleRecord {
@@ -285,6 +376,9 @@ function mapDen(row: DbDen): DenRecord {
   if (row.flipped_at !== undefined) {
     den.flippedAt = row.flipped_at;
   }
+  if (row.flip_count !== undefined) {
+    den.flipCount = Number(row.flip_count);
+  }
   return den;
 }
 
@@ -327,6 +421,15 @@ interface DbClanGoal {
   tiers_claimed?: number[];
 }
 
+interface DbClanWarbandGoal {
+  week?: number;
+  warband?: number;
+  kind?: string;
+  progress?: number;
+  target?: number;
+  claimed?: boolean;
+}
+
 interface DbClanForPlayer {
   clan?: {
     id: string;
@@ -342,6 +445,7 @@ interface DbClanForPlayer {
     week_points?: number;
     total_points?: number;
     goal?: DbClanGoal;
+    warband_goal?: DbClanWarbandGoal;
   } | null;
   cooldown_until?: string | null;
 }
@@ -461,6 +565,20 @@ function mapClanGoal(raw: DbClanGoal | undefined): ClanGoalRecord {
   };
 }
 
+function mapClanWarbandGoal(
+  raw: DbClanWarbandGoal | undefined,
+  warband: number,
+): ClanWarbandGoalRecord {
+  return {
+    week: Number(raw?.week ?? 0),
+    warband: Number(raw?.warband ?? warband),
+    kind: (raw?.kind ?? "catch") as ClanGoalKind,
+    progress: Number(raw?.progress ?? 0),
+    target: Number(raw?.target ?? 1),
+    claimed: raw?.claimed === true,
+  };
+}
+
 function mapClanForPlayer(row: DbClanForPlayer): ClanPlayerViewRecord {
   const c = row.clan;
   if (!c) {
@@ -480,6 +598,7 @@ function mapClanForPlayer(row: DbClanForPlayer): ClanPlayerViewRecord {
     weekPoints: Number(c.week_points ?? 0),
     totalPoints: Number(c.total_points ?? 0),
     goal: mapClanGoal(c.goal),
+    warbandGoal: mapClanWarbandGoal(c.warband_goal, Number(c.warband ?? 1)),
   };
   return { clan, cooldownUntil: row.cooldown_until ?? null };
 }
@@ -496,6 +615,37 @@ function mapClanCredit(row: DbClanCredit): BlightClanCredit {
     bracketRank: Number(row.bracket_rank),
     rank: Number(row.rank),
     rateBp: Number(row.rate_bp),
+  };
+}
+
+function mapStrikeOutcome(raw: {
+  heart: DbHeart;
+  damage: number;
+  hp_before: number;
+  phase_before: number;
+  phase_after: number;
+  broke: boolean;
+  rewarded?: number;
+  chapter?: number;
+  clan_credit?: DbClanCredit[];
+  named_region?: DbNamedRegion | null;
+  energy: number;
+  energy_updated_at: string;
+}): HeartStrikeOutcome {
+  return {
+    outcome: "struck",
+    heart: mapHeart(raw.heart),
+    damage: Number(raw.damage),
+    hpBefore: Number(raw.hp_before),
+    phaseBefore: Number(raw.phase_before) as HeartPhase,
+    phaseAfter: Number(raw.phase_after) as HeartPhase,
+    broke: raw.broke === true,
+    rewarded: Number(raw.rewarded ?? 0),
+    chapter: Number(raw.chapter ?? 0),
+    clanCredit: (raw.clan_credit ?? []).map(mapClanCredit),
+    namedRegion: mapNamedRegion(raw.named_region),
+    energy: Number(raw.energy),
+    energyUpdatedAt: String(raw.energy_updated_at),
   };
 }
 
@@ -592,6 +742,81 @@ function iso(now: number): string {
   return new Date(now).toISOString();
 }
 
+interface DbLure {
+  den_key: string;
+  biome: string;
+  tiers: unknown;
+  expires_at: string;
+}
+
+function mapLure(row: DbLure): ActiveLureRecord {
+  const tiers: Record<string, number> = {};
+  if (typeof row.tiers === "object" && row.tiers !== null && !Array.isArray(row.tiers)) {
+    for (const [tier, weight] of Object.entries(row.tiers as Record<string, unknown>)) {
+      if (typeof weight === "number" && Number.isFinite(weight)) {
+        tiers[tier] = weight;
+      }
+    }
+  }
+  return { denKey: row.den_key, biome: row.biome, tiers, expiresAt: row.expires_at };
+}
+
+/** Builds the crafted effect from the RPC's flat jsonb answer (ADR-0146). */
+function mapCraftEffect(result: {
+  kind?: string;
+  den_key?: string;
+  tiers?: unknown;
+  expires_at?: string;
+  strength?: number;
+  creature_id?: string;
+  blight_care_days?: number;
+  egg_id?: string;
+  hatch_at?: string;
+}): CraftEffect | null {
+  switch (result.kind) {
+    case "lure": {
+      const tiers: Record<string, number> = {};
+      if (
+        typeof result.tiers === "object" &&
+        result.tiers !== null &&
+        !Array.isArray(result.tiers)
+      ) {
+        for (const [tier, weight] of Object.entries(result.tiers as Record<string, unknown>)) {
+          if (typeof weight === "number" && Number.isFinite(weight)) {
+            tiers[tier] = weight;
+          }
+        }
+      }
+      return result.den_key && result.expires_at
+        ? { kind: "lure", denKey: result.den_key, tiers, expiresAt: result.expires_at }
+        : null;
+    }
+    case "fixture":
+      return result.den_key && result.expires_at
+        ? {
+            kind: "fixture",
+            denKey: result.den_key,
+            strength: Number(result.strength ?? 0),
+            expiresAt: result.expires_at,
+          }
+        : null;
+    case "purifier":
+      return result.creature_id
+        ? {
+            kind: "purifier",
+            creatureId: result.creature_id,
+            blightCareDays: Number(result.blight_care_days ?? 0),
+          }
+        : null;
+    case "incubator":
+      return result.egg_id && result.hatch_at
+        ? { kind: "incubator", eggId: result.egg_id, hatchAt: result.hatch_at }
+        : null;
+    default:
+      return null;
+  }
+}
+
 function mapProfile(row: DbProfile): ProfileRecord {
   return {
     id: row.id,
@@ -603,15 +828,139 @@ function mapProfile(row: DbProfile): ProfileRecord {
     hatchedAt: row.hatched_at,
     createdAt: row.created_at,
     smallestTribeBonus: row.smallest_tribe_bonus,
+    ...(row.renown !== undefined ? { renown: Number(row.renown ?? 0) } : {}),
+    ...(row.prestige !== undefined ? { prestige: Number(row.prestige ?? 0) } : {}),
     ...(row.shells !== undefined ? { shells: Number(row.shells) } : {}),
+    ...(row.materials !== undefined ? { materials: mapMaterials(row.materials) } : {}),
+    ...(row.title !== undefined ? { title: row.title } : {}),
+    ...(Array.isArray(row.scrolls)
+      ? { scrolls: row.scrolls.filter((entry): entry is string => typeof entry === "string") }
+      : {}),
+    ...(row.trail_done !== undefined
+      ? {
+          trail: mapTrail({
+            done: row.trail_done,
+            steps: row.trail_steps ?? 0,
+            skipped_at: row.trail_skipped_at ?? null,
+            show_everything: row.trail_show_everything ?? false,
+          }),
+        }
+      : {}),
+    ...(row.first_catch_at !== undefined ? { firstCatchAt: row.first_catch_at } : {}),
   };
+}
+
+const ACTIVITY_KINDS_LOCAL = new Set<ActivityEventKind>([
+  "den_held",
+  "den_taken",
+  "den_yield",
+  "heart_broken",
+  "control_changed",
+  "event_start",
+]);
+
+export function parseChronicleRows(raw: unknown): ChronicleEntryRecord[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const out: ChronicleEntryRecord[] = [];
+  for (const row of raw) {
+    if (typeof row !== "object" || row === null) continue;
+    const r = row as Record<string, unknown>;
+    const id = Number(r.id);
+    const createdAt = Number(r.createdAt);
+    if (!Number.isFinite(id) || !Number.isFinite(createdAt)) continue;
+    if (typeof r.kind !== "string" || typeof r.text !== "string") continue;
+    if (!(CHRONICLE_KINDS_LOCAL as readonly string[]).includes(r.kind)) continue;
+    const biome = typeof r.biome === "string" && isBiomeId(r.biome) ? r.biome : null;
+    const tribe =
+      typeof r.tribe === "string" && (TRIBE_IDS as readonly string[]).includes(r.tribe)
+        ? (r.tribe as TribeId)
+        : null;
+    out.push({
+      id,
+      kind: r.kind as ChronicleKind,
+      text: r.text.slice(0, 240),
+      biome,
+      tribe,
+      createdAt,
+    });
+  }
+  return out;
+}
+
+const CHRONICLE_KINDS_LOCAL: readonly ChronicleKind[] = [
+  "heart_broken",
+  "region_named",
+  "den_flip",
+  "herd",
+  "first",
+  "record",
+];
+
+export function parseActivityEvents(raw: unknown): ActivityEventRecord[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const out: ActivityEventRecord[] = [];
+  for (const row of raw) {
+    if (typeof row !== "object" || row === null) continue;
+    const r = row as Record<string, unknown>;
+    const id = Number(r.id);
+    const kind = r.kind;
+    const createdAt = Number(r.createdAt);
+    const tribe = r.tribe;
+    const data = r.data;
+    if (
+      !Number.isFinite(id) ||
+      typeof kind !== "string" ||
+      !ACTIVITY_KINDS_LOCAL.has(kind as ActivityEventKind)
+    ) {
+      continue;
+    }
+    if (!Number.isFinite(createdAt)) continue;
+    if (
+      tribe !== null &&
+      tribe !== undefined &&
+      !(TRIBE_IDS as readonly string[]).includes(String(tribe))
+    ) {
+      continue;
+    }
+    out.push({
+      id,
+      kind: kind as ActivityEventKind,
+      tribe: (tribe ?? null) as TribeId | null,
+      data:
+        typeof data === "object" && data !== null && !Array.isArray(data)
+          ? (data as Record<string, unknown>)
+          : {},
+      createdAt,
+    });
+  }
+  return out;
+}
+
+function mapMaterials(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return out;
+  }
+  for (const [id, count] of Object.entries(value as Record<string, unknown>)) {
+    const n = Number(count);
+    if (Number.isFinite(n) && n > 0) {
+      out[id] = Math.floor(n);
+    }
+  }
+  return out;
 }
 
 interface DbQuestReward {
   shells?: number;
   energy?: number;
   xp?: number;
+  tp?: number;
   egg_species?: string | null;
+  material?: { id?: unknown; count?: unknown } | null;
 }
 
 interface DbStreak {
@@ -621,11 +970,18 @@ interface DbStreak {
 }
 
 function mapQuestReward(row: DbQuestReward | null | undefined) {
+  const rawMaterial = row?.material;
+  const material =
+    rawMaterial && typeof rawMaterial.id === "string" && typeof rawMaterial.count === "number"
+      ? { id: rawMaterial.id, count: rawMaterial.count }
+      : null;
   return {
     shells: Number(row?.shells ?? 0),
     energy: Number(row?.energy ?? 0),
     xp: Number(row?.xp ?? 0),
+    tp: Number(row?.tp ?? 0),
     eggSpecies: row?.egg_species ?? null,
+    material,
   };
 }
 
@@ -691,6 +1047,17 @@ function mapCreature(row: DbCreature): CreatureRecord {
       : {}),
     ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
     ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
+    ...(row.is_starter !== undefined ? { isStarter: row.is_starter === true } : {}),
+    ...(Array.isArray(row.known_techniques)
+      ? {
+          knownTechniques: row.known_techniques.filter(
+            (entry): entry is string => typeof entry === "string",
+          ),
+        }
+      : {}),
+    ...(row.bond !== undefined ? { bond: normaliseBond(row.bond) } : {}),
+    ...(row.bond_tier !== undefined ? { bondTier: Number(row.bond_tier) } : {}),
+    ...(row.nickname !== undefined ? { nickname: row.nickname } : {}),
   };
 }
 
@@ -703,10 +1070,15 @@ interface DbProgressRow {
   tp_unspent?: number;
   /** genome->size, for the size lean (ADR-0040); null for a creature without a genome. */
   size?: unknown;
+  /** Genome and scroll-taught techniques: what the battle loadout may hold (ADR-0195). */
+  genome?: unknown;
+  known_techniques?: unknown;
   /** Loadout, held item and saved orders for v2 challenge combatants (ADR-0118). */
   loadout?: unknown;
   held_item?: string | null;
   orders?: unknown;
+  /** Bond 0-100 (ADR-0175). */
+  bond?: number;
 }
 
 function awardBody(award: ProgressAward): Record<string, unknown> {
@@ -911,6 +1283,66 @@ export function createSupabaseRepository(
       return value;
     },
 
+    async grantShells(userId, amount, now): Promise<number | null> {
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return null;
+      }
+      const result = await rpc<{ outcome?: string; shells?: number }>("grant_shells", {
+        p_user_id: userId,
+        p_amount: Math.floor(amount),
+        p_now: iso(now),
+      });
+      if (result.outcome === "granted") {
+        return Number(result.shells ?? 0);
+      }
+      return null;
+    },
+
+    async activityFeed(
+      userId,
+      options: { limit?: number; sinceId?: number } = {},
+    ): Promise<ActivityEventRecord[]> {
+      const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 30)));
+      const sinceId = Math.max(0, Math.floor(options.sinceId ?? 0));
+      const raw = await rpc<unknown>("activity_feed", {
+        p_player_id: userId,
+        p_limit: limit,
+        p_since_id: sinceId,
+      });
+      return parseActivityEvents(raw);
+    },
+
+    async activityEventAdd(input: ActivityEventInput): Promise<number> {
+      const id = await rpc<number | string>("activity_event_add", {
+        p_player_id: input.playerId,
+        p_kind: input.kind,
+        p_tribe: input.tribe,
+        p_data: input.data,
+        p_created_at: iso(input.now),
+      });
+      return Number(id);
+    },
+
+    async chronicleAdd(input: ChronicleInput): Promise<number> {
+      const id = await rpc<number | string>("chronicle_add", {
+        p_kind: input.kind,
+        p_text: input.text,
+        p_biome: input.biome,
+        p_tribe: input.tribe,
+        p_created_at: iso(input.now),
+      });
+      return Number(id);
+    },
+
+    async chroniclePage(
+      options: { before?: number; limit?: number } = {},
+    ): Promise<ChronicleEntryRecord[]> {
+      const before = Math.max(0, Math.floor(options.before ?? 0));
+      const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 20)));
+      const raw = await rpc<unknown>("chronicle_page", { p_before: before, p_limit: limit });
+      return parseChronicleRows(raw);
+    },
+
     async scoutDen(input): Promise<ScoutDenResult> {
       const result = await rpc<{
         outcome: string;
@@ -926,6 +1358,8 @@ export function createSupabaseRepository(
         p_cost: input.cost,
         p_now: iso(input.now),
         p_egg_species_id: input.eggSpeciesId,
+        p_cell: denCell(input.domain, input.biome),
+        p_map_bits: mapBits(input.domain),
       });
       if (result.outcome === "scouted" && result.den) {
         return {
@@ -962,6 +1396,8 @@ export function createSupabaseRepository(
         p_biome: input.biome,
         p_cost: input.cost,
         p_now: iso(input.now),
+        p_cell: denCell(input.domain, input.biome),
+        p_map_bits: mapBits(input.domain),
       });
       if (
         (result.outcome === "guarded" || result.outcome === "refreshed") &&
@@ -1047,6 +1483,122 @@ export function createSupabaseRepository(
       return isBiomeId(biome) ? biome : null;
     },
 
+    async mapWorld() {
+      const raw = await rpc<unknown>("map_world", {});
+      const parsed = parseMapWorldFile(raw);
+      if (!parsed) {
+        throw new Error("map_world returned invalid data");
+      }
+      return parsed;
+    },
+
+    async mapCloseTile(tx, ty) {
+      const raw = await rpc<unknown>("map_close_tile", { p_tx: tx, p_ty: ty });
+      if (raw === null || raw === undefined) {
+        return null;
+      }
+      const parsed = parseMapCloseTile(raw);
+      if (!parsed) {
+        throw new Error("map_close_tile returned invalid data");
+      }
+      return parsed;
+    },
+
+    async mapVillage(cell, ward) {
+      const raw = await rpc<unknown>("map_village", { p_cell: cell, p_ward: ward });
+      if (raw === null || raw === undefined) {
+        return null;
+      }
+      const parsed = parseMapVillagePage(raw);
+      if (!parsed) {
+        throw new Error("map_village returned invalid data");
+      }
+      return parsed;
+    },
+
+    async mapCuratedOwners(now) {
+      const raw = await rpc<unknown>("map_curated_owners", { p_now: iso(now) });
+      const parsed = parseMapCuratedOwners(raw);
+      if (!parsed) {
+        throw new Error("map_curated_owners returned invalid data");
+      }
+      return parsed;
+    },
+
+    async listUnpositionedDens(limit): Promise<MapUnpositionedDen[]> {
+      const raw = await rpc<unknown>("map_unpositioned_dens", { p_limit: limit });
+      if (!Array.isArray(raw)) {
+        return [];
+      }
+      const rows: MapUnpositionedDen[] = [];
+      for (const row of raw) {
+        if (
+          Array.isArray(row) &&
+          typeof row[0] === "string" &&
+          row[0].length > 0 &&
+          isBiomeId(row[1])
+        ) {
+          rows.push({ domain: row[0], biome: row[1] });
+        }
+      }
+      return rows;
+    },
+
+    async mapBackfill(rows: readonly MapBackfillRow[], now) {
+      const result = await rpc<{ updated?: number; cells?: number }>("map_backfill_dens", {
+        p_rows: rows.map((row) => ({
+          domain: row.domain,
+          cell: row.cell,
+          map_bits: row.mapBits,
+        })),
+        p_now: iso(now),
+      });
+      return {
+        updated: Math.max(0, Number(result?.updated) || 0),
+        cells: Math.max(0, Number(result?.cells) || 0),
+      };
+    },
+
+    async mapReconcile(now) {
+      const result = await rpc<{ cells?: number }>("map_reconcile", { p_now: iso(now) });
+      return { cells: Math.max(0, Number(result?.cells) || 0) };
+    },
+
+    async listGuardedDens(userId, now): Promise<GuardedDenRecord[]> {
+      const raw = await rpc<unknown>("player_guarded_dens", {
+        p_user_id: userId,
+        p_now: iso(now),
+      });
+      if (!Array.isArray(raw)) {
+        return [];
+      }
+      const rows: GuardedDenRecord[] = [];
+      for (const row of raw) {
+        if (typeof row !== "object" || row === null) {
+          continue;
+        }
+        const entry = row as Record<string, unknown>;
+        const tribe = entry.owner_tribe;
+        const tier = Number(entry.tier);
+        if (
+          typeof entry.domain === "string" &&
+          entry.domain.length > 0 &&
+          isBiomeId(entry.biome) &&
+          typeof tribe === "string" &&
+          (TRIBE_IDS as readonly string[]).includes(tribe) &&
+          isDenTier(tier)
+        ) {
+          rows.push({
+            domain: entry.domain,
+            biome: entry.biome,
+            ownerTribe: tribe as TribeId,
+            tier,
+          });
+        }
+      }
+      return rows;
+    },
+
     async prepareChallenge(input): Promise<PrepareChallengeResult> {
       const result = await rpc<DbChallengeResult>("challenge_prepare", {
         p_user_id: input.userId,
@@ -1069,7 +1621,7 @@ export function createSupabaseRepository(
         const progressRows =
           ids.length > 0
             ? await selectRows<DbProgressRow>(
-                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,loadout,held_item,orders`,
+                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,genome,known_techniques,loadout,held_item,orders,bond`,
               )
             : [];
         const progress = new Map(
@@ -1089,8 +1641,22 @@ export function createSupabaseRepository(
                 ...(Array.isArray(row.loadout)
                   ? { loadout: row.loadout.filter((id): id is string => typeof id === "string") }
                   : {}),
+                ...(row.genome !== undefined
+                  ? {
+                      genome:
+                        row.genome !== null && isCreatureGenome(row.genome) ? row.genome : null,
+                    }
+                  : {}),
+                ...(Array.isArray(row.known_techniques)
+                  ? {
+                      knownTechniques: row.known_techniques.filter(
+                        (id): id is string => typeof id === "string",
+                      ),
+                    }
+                  : {}),
                 ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
                 ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
+                ...(row.bond !== undefined ? { bond: Number(row.bond) } : {}),
               },
             ] as const;
           }),
@@ -1153,6 +1719,7 @@ export function createSupabaseRepository(
           den: mapDen(result.den),
           energy: Number(result.energy),
           energyUpdatedAt: result.energy_updated_at ?? iso(input.now),
+          stayedHome: result.stayed_home ? [result.stayed_home] : [],
         };
       }
       if (result.outcome === "duplicate" && result.battle) {
@@ -1259,6 +1826,59 @@ export function createSupabaseRepository(
       return { outcome: "profile_missing" };
     },
 
+    async awardBond(userId, awards, now) {
+      if (awards.length === 0) {
+        return [];
+      }
+      const result = await rpc<{
+        outcome: string;
+        creatures?: Array<{
+          creature_id: string;
+          bond: number;
+          bond_tier: number;
+          added: number;
+        }>;
+      }>("award_bond", {
+        p_user_id: userId,
+        p_awards: awards.map((award) =>
+          "partner" in award
+            ? { partner: true, amount: award.amount }
+            : { creature_id: award.creatureId, amount: award.amount },
+        ),
+        p_now: iso(now),
+      });
+      if (result.outcome !== "ok" || !Array.isArray(result.creatures)) {
+        return [];
+      }
+      return result.creatures.map((row) => ({
+        creatureId: row.creature_id,
+        bond: Number(row.bond),
+        bondTier: Number(row.bond_tier),
+        added: Number(row.added),
+      }));
+    },
+
+    async setCreatureNickname(input): Promise<SetNicknameResult> {
+      const result = await rpc<{ outcome: string; creature?: DbCreature }>(
+        "set_creature_nickname",
+        {
+          p_user_id: input.userId,
+          p_creature_id: input.creatureId,
+          p_nickname: input.nickname,
+        },
+      );
+      if (result.outcome === "updated" && result.creature) {
+        return { outcome: "updated", creature: mapCreature(result.creature) };
+      }
+      if (result.outcome === "bond_low") {
+        return { outcome: "bond_low" };
+      }
+      if (result.outcome === "invalid_nickname") {
+        return { outcome: "invalid_nickname" };
+      }
+      return { outcome: "creature_not_found" };
+    },
+
     async awardProgress(userId, awards) {
       if (awards.length === 0) {
         return [];
@@ -1331,7 +1951,148 @@ export function createSupabaseRepository(
       if (result.outcome === "invalid_item") {
         return { outcome: "invalid_item" };
       }
+      if (result.outcome === "item_not_owned") {
+        return { outcome: "item_not_owned" };
+      }
       return { outcome: "creature_not_found" };
+    },
+
+    async listInventory(userId): Promise<InventoryItemRecord[]> {
+      const rows = await selectRows<{ item_id: string; quantity: number }>(
+        `player_items?user_id=eq.${encodeURIComponent(userId)}&select=item_id,quantity&order=item_id.asc`,
+      );
+      return rows.map((row) => ({ itemId: row.item_id, quantity: Number(row.quantity) }));
+    },
+
+    async grantItem(userId, itemId, quantity = 1): Promise<InventoryItemRecord> {
+      const result = await rpc<{ outcome: string; quantity?: number }>("grant_item", {
+        p_user_id: userId,
+        p_item_id: itemId,
+        p_quantity: quantity,
+      });
+      if (result.outcome !== "granted") {
+        return { itemId, quantity: 0 };
+      }
+      return { itemId, quantity: Number(result.quantity ?? quantity) };
+    },
+
+    async grantEventReward(input): Promise<EventRewardGrantResult> {
+      const result = await rpc<{
+        outcome: string;
+        item_id?: string;
+        quantity?: number;
+        balance?: number;
+        capped?: boolean;
+      }>("grant_event_reward", {
+        p_user_id: input.userId,
+        p_grant_key: input.grantKey,
+        p_event_id: input.eventId,
+        p_kind: "material",
+        p_item_id: input.itemId,
+        p_quantity: input.quantity,
+        p_now: iso(input.now),
+      });
+      if (result.outcome === "granted" || result.outcome === "already_granted") {
+        return {
+          outcome: result.outcome,
+          itemId: result.item_id ?? input.itemId,
+          quantity: Number(result.quantity ?? input.quantity),
+          balance: Number(result.balance ?? 0),
+          capped: result.capped === true,
+        };
+      }
+      if (result.outcome === "profile_missing") {
+        return { outcome: "profile_missing" };
+      }
+      return { outcome: "invalid_reward" };
+    },
+
+    async listEventMaterials(userId): Promise<EventMaterialRecord[]> {
+      // Event materials live in the one materials purse (profiles.materials, ADR-0155).
+      const rows = await selectRows<{ materials: unknown }>(
+        `profiles?id=eq.${encodeURIComponent(userId)}&select=materials`,
+      );
+      const materials = mapMaterials(rows[0]?.materials);
+      return Object.entries(materials)
+        .map(([materialId, quantity]) => ({ materialId, quantity }))
+        .sort((a, b) => a.materialId.localeCompare(b.materialId));
+    },
+
+    async tradeBuy(input): Promise<TradeBuyResult> {
+      const result = await rpc<Record<string, unknown>>("trade_buy", {
+        p_user_id: input.userId,
+        p_request_id: input.requestId,
+        p_sku: input.sku,
+        p_kind: input.kind,
+        p_price: input.price,
+        p_item_id: input.itemId ?? null,
+        p_creature_id: input.creatureId ?? null,
+        p_egg_id: input.eggId ?? null,
+        p_text: input.text ?? null,
+        p_amount: input.amount,
+        p_now: iso(input.now),
+      });
+      const outcome = String(result.outcome ?? "");
+      if (outcome === "purchased" || outcome === "replayed") {
+        return {
+          outcome,
+          shells: Number(result.shells ?? 0),
+          price: Number(result.price ?? input.price),
+          ...(typeof result.item_id === "string" ? { itemId: result.item_id } : {}),
+          ...(typeof result.quantity === "number" ? { quantity: result.quantity } : {}),
+          ...(typeof result.creature_id === "string" ? { creatureId: result.creature_id } : {}),
+          ...(typeof result.tp_unspent === "number" ? { tpUnspent: result.tp_unspent } : {}),
+          ...(typeof result.egg_id === "string" ? { eggId: result.egg_id } : {}),
+          ...(typeof result.hatch_at === "string" ? { hatchAt: result.hatch_at } : {}),
+          ...(typeof result.display_name === "string" ? { displayName: result.display_name } : {}),
+          ...(typeof result.title === "string" ? { title: result.title } : {}),
+        };
+      }
+      if (outcome === "insufficient_shells") {
+        return {
+          outcome: "insufficient_shells",
+          shells: Number(result.shells ?? 0),
+          price: Number(result.price ?? input.price),
+        };
+      }
+      if (
+        outcome === "profile_missing" ||
+        outcome === "creature_not_found" ||
+        outcome === "egg_not_found" ||
+        outcome === "egg_ready" ||
+        outcome === "egg_hatched" ||
+        outcome === "tp_full" ||
+        outcome === "tp_overflow" ||
+        outcome === "inventory_full" ||
+        outcome === "trainer_name_taken" ||
+        outcome === "invalid_trainer_name" ||
+        outcome === "invalid_request"
+      ) {
+        return { outcome };
+      }
+      return { outcome: "invalid_trade" };
+    },
+
+    async teachCreatureScroll(input) {
+      const result = await rpc<{ outcome: string; creature?: DbCreature }>(
+        "teach_creature_scroll",
+        {
+          p_user_id: input.userId,
+          p_creature_id: input.creatureId,
+          p_scroll_id: input.scrollId,
+          p_technique: input.technique,
+        },
+      );
+      if ((result.outcome === "taught" || result.outcome === "already_known") && result.creature) {
+        return { outcome: result.outcome, creature: mapCreature(result.creature) };
+      }
+      switch (result.outcome) {
+        case "missing_scroll":
+        case "invalid_technique":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "creature_not_found" };
+      }
     },
 
     async setCreatureOrders(input) {
@@ -1370,6 +2131,8 @@ export function createSupabaseRepository(
         p_genome: input.genome,
         p_training: input.training ?? null,
         p_blighted: input.blighted === true,
+        // Sent only when set, so a database before 0060 keeps taking every other catch.
+        ...(input.firstWild === true ? { p_first_wild: true } : {}),
       });
       switch (result.outcome) {
         case "caught":
@@ -1389,6 +2152,7 @@ export function createSupabaseRepository(
         case "already_attempted":
         case "daily_cap":
         case "roster_full":
+        case "first_wild_claimed":
           return { outcome: result.outcome };
         default:
           return { outcome: "profile_missing" };
@@ -1454,6 +2218,78 @@ export function createSupabaseRepository(
           return { outcome: result.outcome };
       }
       throw new Error(`blight_cleanse returned ${result.outcome}`);
+    },
+
+    async heartForStrike(heartId, now): Promise<HeartForStrike | null> {
+      const week = Math.floor(now / 3_600_000 / BLIGHT_WEEK_HOURS);
+      const rows = await selectRows<DbHeart & { week: number }>(
+        `blight_hearts?id=eq.${encodeURIComponent(String(heartId))}&week=eq.${week}&select=id,cell,biome,hp,max_hp,defeated_at,week&limit=1`,
+      );
+      const row = rows[0];
+      return row ? { ...mapHeart(row), week: Number(row.week) } : null;
+    },
+
+    async applyHeartStrike(input: ApplyHeartStrikeInput): Promise<ApplyHeartStrikeResult> {
+      type StrikeRaw = Parameters<typeof mapStrikeOutcome>[0];
+      const result = await rpc<
+        {
+          outcome: string;
+          stored?: {
+            heart_id: number;
+            seed: string;
+            input: StoredBattleInputV2;
+            result: StrikeRaw;
+          };
+          retry_at?: string;
+          energy?: number;
+          energy_updated_at?: string;
+        } & Partial<StrikeRaw>
+      >("heart_strike_apply", {
+        p_user_id: input.userId,
+        p_heart_id: input.heartId,
+        p_request_id: input.requestId,
+        p_damage: input.damage,
+        p_seed: input.seed,
+        p_input: input.input,
+        p_cost: input.cost,
+        p_now: iso(input.now),
+        p_interval_ms: input.intervalMs,
+        p_daily_cap: input.dailyCap,
+        p_blightshards: input.blightshards,
+        p_reward_species: input.rewardSpecies,
+      });
+      switch (result.outcome) {
+        case "struck":
+          return mapStrikeOutcome(result as StrikeRaw);
+        case "duplicate": {
+          const stored = result.stored as {
+            heart_id: number;
+            seed: string;
+            input: StoredBattleInputV2;
+            result: StrikeRaw;
+          };
+          const record: HeartStrikeStoredRecord = {
+            heartId: Number(stored.heart_id),
+            seed: stored.seed,
+            input: stored.input,
+            result: mapStrikeOutcome(stored.result),
+          };
+          return { outcome: "duplicate", stored: record };
+        }
+        case "insufficient_energy":
+          return {
+            outcome: "insufficient_energy",
+            energy: Number(result.energy),
+            energyUpdatedAt: String(result.energy_updated_at),
+          };
+        case "throttled":
+          return { outcome: "throttled", retryAt: result.retry_at ?? iso(input.now) };
+        case "profile_missing":
+        case "daily_cap":
+        case "heart_gone":
+          return { outcome: result.outcome };
+      }
+      throw new Error(`heart_strike_apply returned ${result.outcome}`);
     },
 
     async blightStatus(userId, now): Promise<BlightStatusRecord> {
@@ -1649,6 +2485,8 @@ export function createSupabaseRepository(
         outcome: string;
         tier?: number;
         shells?: number;
+        material?: string;
+        material_count?: number;
         egg_species?: string | null;
         total_shells?: number;
         progress?: number;
@@ -1667,6 +2505,8 @@ export function createSupabaseRepository(
             outcome: result.outcome,
             tier: Number(result.tier ?? input.tier),
             shells: Number(result.shells ?? 0),
+            material: result.material ?? "",
+            materialCount: Number(result.material_count ?? 0),
             eggSpecies: result.egg_species ?? null,
             totalShells: Number(result.total_shells ?? 0),
           };
@@ -1686,6 +2526,51 @@ export function createSupabaseRepository(
           return { outcome: result.outcome };
         default:
           throw new Error(`clan_goal_claim returned ${result.outcome}`);
+      }
+    },
+
+    async claimClanWarbandGoal(input: ClanWarbandClaimInput): Promise<ClanWarbandClaimResult> {
+      const result = await rpc<{
+        outcome: string;
+        warband?: number;
+        shells?: number;
+        material?: string;
+        material_count?: number;
+        total_shells?: number;
+        progress?: number;
+        target?: number;
+        week?: number;
+      }>("clan_warband_claim", {
+        p_user_id: input.userId,
+        p_week: input.week,
+        p_now: iso(input.now),
+      });
+      switch (result.outcome) {
+        case "claimed":
+        case "already_claimed":
+          return {
+            outcome: result.outcome,
+            warband: Number(result.warband ?? 1),
+            shells: Number(result.shells ?? 0),
+            material: result.material ?? "",
+            materialCount: Number(result.material_count ?? 0),
+            totalShells: Number(result.total_shells ?? 0),
+          };
+        case "incomplete":
+          return {
+            outcome: "incomplete",
+            warband: Number(result.warband ?? 1),
+            progress: Number(result.progress ?? 0),
+            target: Number(result.target ?? 1),
+          };
+        case "wrong_week":
+          return { outcome: "wrong_week", week: Number(result.week ?? input.week) };
+        case "profile_missing":
+        case "not_in_clan":
+        case "too_new":
+          return { outcome: result.outcome };
+        default:
+          throw new Error(`clan_warband_claim returned ${result.outcome}`);
       }
     },
 
@@ -1863,6 +2748,10 @@ export function createSupabaseRepository(
           claimed_at: string;
         }>;
         streak?: DbStreak | null;
+        hatched_at?: string | null;
+        trail?: DbTrail;
+        daily_systems?: number | null;
+        weekly_systems?: number | null;
       }>("quest_state", {
         p_user_id: input.userId,
         p_day: input.day,
@@ -1875,6 +2764,17 @@ export function createSupabaseRepository(
         return null;
       }
       return {
+        // Migration 0061 adds these; an older database answers without them.
+        ...(result.trail !== undefined
+          ? {
+              onboarding: {
+                hatchedAt: result.hatched_at ?? null,
+                trail: mapTrail(result.trail),
+                dailySystems: optionalMask(result.daily_systems),
+                weeklySystems: optionalMask(result.weekly_systems),
+              },
+            }
+          : {}),
         weekSeed: result.week_seed ?? null,
         shells: Number(result.shells ?? 0),
         rerollSlot:
@@ -1893,6 +2793,47 @@ export function createSupabaseRepository(
         })),
         streak: mapStreak(result.streak),
       };
+    },
+
+    async pinQuestSystems(input) {
+      const result = await rpc<{
+        outcome: string;
+        daily_systems?: number | null;
+        weekly_systems?: number | null;
+      }>("quest_pin_systems", {
+        p_user_id: input.userId,
+        p_day: input.day,
+        p_week: input.week,
+        p_daily: input.daily,
+        p_weekly: input.weekly,
+        p_now: iso(input.now),
+      });
+      if (result.outcome !== "pinned") {
+        return null;
+      }
+      return {
+        daily: optionalMask(result.daily_systems),
+        weekly: optionalMask(result.weekly_systems),
+      };
+    },
+
+    async saveTrail(input): Promise<SaveTrailResult> {
+      const result = await rpc<{ outcome: string; trail?: DbTrail }>("trail_save", {
+        p_user_id: input.userId,
+        p_done: input.done,
+        p_steps: input.steps,
+        p_skipped: input.skipped,
+        p_show_everything: input.showEverything,
+        p_now: iso(input.now),
+      });
+      switch (result.outcome) {
+        case "saved":
+          return { outcome: "saved", trail: mapTrail(result.trail) };
+        case "invalid":
+          return { outcome: "invalid" };
+        default:
+          return { outcome: "profile_missing" };
+      }
     },
 
     async rerollQuest(userId, day, slot, now): Promise<RerollQuestResult> {
@@ -1930,7 +2871,10 @@ export function createSupabaseRepository(
         p_shells: input.shells,
         p_energy: input.energy,
         p_xp: input.xp,
+        p_tp: input.tp,
         p_egg_species: input.eggSpecies,
+        p_material: input.material ?? null,
+        p_material_count: input.materialCount ?? 0,
         p_day: input.day,
         p_now: iso(input.now),
         p_bonus_shells: input.bonusShells,
@@ -2141,6 +3085,65 @@ export function createSupabaseRepository(
       return parsePulse(await rpc<unknown>("world_pulse_at", { p_hour: iso(hour * HOUR_MS) }));
     },
 
+    async listTitles(userId: string) {
+      const raw = await rpc<unknown>("trainer_titles_list", { p_user_id: userId });
+      return Array.isArray(raw) ? raw.filter((t): t is string => typeof t === "string") : [];
+    },
+
+    async seasonState(now: number) {
+      const raw = await rpc<unknown>("season_state", { p_now: iso(now) });
+      const parsed = parseSeasonState(raw);
+      if (!parsed) {
+        throw new Error("season_state returned invalid data");
+      }
+      return parsed;
+    },
+
+    async seasonApplyTick(now: number) {
+      const raw = await rpc<{ season?: number; started?: boolean; archived?: number[] }>(
+        "season_apply_tick",
+        { p_now: iso(now) },
+      );
+      return {
+        season: Number(raw?.season) || 0,
+        started: raw?.started === true,
+        archived: Array.isArray(raw?.archived)
+          ? raw.archived.map(Number).filter(Number.isFinite)
+          : [],
+      };
+    },
+
+    async seasonAddRenown(userId: string, amount: number, now: number) {
+      const granted = await rpc<number>("season_add_renown", {
+        p_user_id: userId,
+        p_amount: amount,
+        p_now: iso(now),
+      });
+      return Number(granted) || 0;
+    },
+
+    async biomeControl(now: number) {
+      const raw = await rpc<unknown>("biome_control_state", { p_now: iso(now) });
+      const parsed = parseBiomeControlState(raw);
+      if (!parsed) {
+        throw new Error("biome_control_state returned invalid data");
+      }
+      return parsed;
+    },
+
+    async worldEventsReplaceSource(
+      source: string,
+      events: readonly WorldEventRecord[],
+      now: number,
+    ): Promise<number> {
+      const result = await rpc<number>("world_events_replace_source", {
+        p_source: source,
+        p_events: events,
+        p_now: iso(now),
+      });
+      return Number(result) || 0;
+    },
+
     async listDex(userId): Promise<DexRecord[]> {
       const rows = await rpc<
         Array<{
@@ -2150,6 +3153,10 @@ export function createSupabaseRepository(
           first_seen_at: string | null;
           first_caught_at: string | null;
           owned: number;
+          variant?: boolean;
+          night?: boolean;
+          weathers?: string[] | null;
+          bred?: boolean;
         }>
       >("player_dex_list", { p_user_id: userId });
       return rows.map((row) => ({
@@ -2159,9 +3166,260 @@ export function createSupabaseRepository(
         firstSeenAt: row.first_seen_at,
         firstCaughtAt: row.first_caught_at,
         owned: Number(row.owned),
+        variant: row.variant === true,
+        night: row.night === true,
+        weathers: Array.isArray(row.weathers) ? row.weathers : [],
+        bred: row.bred === true,
       }));
     },
+
+    async forageMaterial(input): Promise<ForageResult> {
+      const result = await rpc<{
+        outcome: string;
+        material?: string;
+        count?: number;
+        forages_today?: number;
+      }>("forage_material", {
+        p_user_id: input.userId,
+        p_den_key: input.denKey,
+        p_material: input.material,
+        p_day: input.day,
+        p_daily_cap: input.dailyCap,
+        p_now: iso(input.now),
+      });
+      if (result.outcome === "foraged") {
+        return {
+          outcome: "foraged",
+          material: result.material ?? input.material,
+          count: Number(result.count ?? 0),
+          foragesToday: Number(result.forages_today ?? 0),
+        };
+      }
+      return {
+        outcome: result.outcome as "already_foraged" | "daily_cap" | "invalid" | "profile_missing",
+      };
+    },
+
+    async grantMaterial(userId, material, count, now): Promise<GrantMaterialResult> {
+      const result = await rpc<{ outcome: string; count?: number }>("grant_material", {
+        p_user_id: userId,
+        p_material: material,
+        p_count: count,
+        p_now: iso(now),
+      });
+      if (result.outcome === "granted") {
+        return { outcome: "granted", material, count: Number(result.count ?? 0) };
+      }
+      return { outcome: result.outcome === "profile_missing" ? "profile_missing" : "invalid" };
+    },
+
+    async notePlayerTitles(userId, titleIds, now): Promise<string[]> {
+      const added = await rpc<string[] | null>("note_trainer_titles", {
+        p_user_id: userId,
+        p_title_ids: [...titleIds],
+        p_now: iso(now),
+      });
+      return Array.isArray(added) ? added.map(String) : [];
+    },
+    async listPlayerTitles(userId): Promise<TitleRecord[]> {
+      const rows = await rpc<Array<{ title_id: string; earned_at: string }> | null>(
+        "trainer_titles_list",
+        { p_user_id: userId },
+      );
+      return (rows ?? []).map((row) => ({ titleId: row.title_id, earnedAt: row.earned_at }));
+    },
+    async countDenWins(userId): Promise<number> {
+      const rows = await selectRows<{ id: string }>(
+        `battles?attacker_id=eq.${encodeURIComponent(userId)}&winner=eq.attacker&select=id`,
+      );
+      return rows.length;
+    },
+    async listOwnedTitles(userId): Promise<string[]> {
+      const rows = await selectRows<{ sku: string }>(
+        `trades?user_id=eq.${encodeURIComponent(userId)}&sku=like.title:*&select=sku`,
+      );
+      const slugs = new Set<string>();
+      for (const row of rows) {
+        const slug = row.sku.startsWith("title:") ? row.sku.slice("title:".length) : "";
+        if (slug) {
+          slugs.add(slug);
+        }
+      }
+      return [...slugs].sort();
+    },
+    async setProfileTitle(userId, slug): Promise<ProfileRecord | null> {
+      const response = await fetchImpl(
+        `${baseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`,
+        {
+          method: "PATCH",
+          headers: {
+            ...headers,
+            "Content-Type": "application/json",
+            Prefer: "return=representation",
+          },
+          body: JSON.stringify({ title: slug }),
+        },
+      );
+      if (!response.ok) {
+        throw new Error(`Supabase update failed with status ${response.status}`);
+      }
+      const rows = (await response.json()) as DbProfile[];
+      return rows[0] ? mapProfile(rows[0]) : null;
+    },
+    async listMaterials(userId): Promise<InventoryRecord[]> {
+      const rows = await selectRows<{ materials: Record<string, number> | null }>(
+        `profiles?id=eq.${encodeURIComponent(userId)}&select=materials&limit=1`,
+      );
+      return materialRows(rows[0]?.materials ?? null);
+    },
+
+    async craftRecipe(input): Promise<CraftResult> {
+      const result = await rpc<{
+        outcome: string;
+        kind?: string;
+        den_key?: string;
+        tiers?: unknown;
+        expires_at?: string;
+        strength?: number;
+        creature_id?: string;
+        blight_care_days?: number;
+        egg_id?: string;
+        hatch_at?: string;
+        missing?: Array<{ material: string; short: number }>;
+      }>("craft_recipe", {
+        p_user_id: input.userId,
+        p_recipe: input.recipe,
+        p_kind: input.kind,
+        p_inputs: input.inputs.map((entry) => ({ material: entry.material, count: entry.count })),
+        p_target: input.target,
+        p_now: iso(input.now),
+        p_care_days: BLIGHT.careDays,
+      });
+      switch (result.outcome) {
+        case "crafted": {
+          const effect = mapCraftEffect(result);
+          if (!effect) {
+            throw new Error(`craft_recipe returned an unreadable ${result.kind} effect`);
+          }
+          const inventory = await selectRows<{ materials: Record<string, number> | null }>(
+            `profiles?id=eq.${encodeURIComponent(input.userId)}&select=materials&limit=1`,
+          );
+          return {
+            outcome: "crafted",
+            effect,
+            inventory: materialRows(inventory[0]?.materials ?? null),
+          };
+        }
+        case "insufficient_materials":
+          return {
+            outcome: "insufficient_materials",
+            missing: (result.missing ?? []).map((entry) => ({
+              material: entry.material,
+              count: Number(entry.short),
+            })),
+          };
+        case "den_not_owned":
+        case "not_blighted":
+        case "lure_active":
+        case "egg_already_warmed":
+        case "invalid":
+        case "profile_missing":
+        case "creature_not_found":
+        case "egg_not_found":
+          return { outcome: result.outcome };
+        default:
+          throw new Error(`craft_recipe returned ${result.outcome}`);
+      }
+    },
+
+    async getLure(denKey, now): Promise<ActiveLureRecord | null> {
+      const rows = await selectRows<DbLure>(
+        `site_lures?den_key=eq.${encodeURIComponent(denKey)}&expires_at=gt.${iso(now)}&limit=1`,
+      );
+      return rows[0] ? mapLure(rows[0]) : null;
+    },
+
+    async listLures(now): Promise<ActiveLureRecord[]> {
+      const rows = await selectRows<DbLure>(
+        `site_lures?expires_at=gt.${iso(now)}&order=expires_at.desc&limit=50`,
+      );
+      return rows.map(mapLure);
+    },
+    async noteDexTier(input): Promise<void> {
+      await rpc<unknown>("note_dex_tier", {
+        p_user_id: input.userId,
+        p_species_id: input.speciesId,
+        p_variant: input.variant === true,
+        p_night: input.night === true,
+        p_weather: input.weather ?? null,
+        p_bred: input.bred === true,
+        p_now: iso(input.now),
+      });
+    },
+
+    async releaseCreature(input: ReleaseCreatureInput): Promise<ReleaseCreatureResult> {
+      const result = await rpc<{
+        outcome: string;
+        species_id?: CreatureSpeciesId;
+        biome?: BiomeId;
+        shells_awarded?: number;
+        shells?: number;
+        abundance_before?: number | null;
+        abundance_after?: number | null;
+        retry_at?: string;
+      }>("release_creature", {
+        p_user_id: input.userId,
+        p_creature_id: input.creatureId,
+        p_biome: input.biome,
+        p_now: iso(input.now),
+        p_daily_cap: input.dailyCap,
+        p_shells: input.shells,
+        p_gain: input.gain,
+      });
+      if (result.outcome === "released" && result.species_id && result.biome) {
+        return {
+          outcome: "released",
+          speciesId: result.species_id,
+          biome: result.biome,
+          shellsAwarded: Number(result.shells_awarded ?? 0),
+          shells: Number(result.shells ?? 0),
+          abundanceBefore:
+            result.abundance_before === null || result.abundance_before === undefined
+              ? null
+              : Number(result.abundance_before),
+          abundanceAfter:
+            result.abundance_after === null || result.abundance_after === undefined
+              ? null
+              : Number(result.abundance_after),
+        };
+      }
+      if (result.outcome === "release_cap") {
+        return { outcome: "release_cap", retryAt: result.retry_at ?? iso(input.now) };
+      }
+      switch (result.outcome) {
+        case "profile_missing":
+        case "creature_not_found":
+        case "starter_protected":
+        case "creature_posted":
+        case "last_of_species":
+        case "invalid":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "invalid" };
+      }
+    },
   };
+}
+
+/** The materials wallet (profiles.materials, shared with the den yield) as a sorted list. */
+function materialRows(materials: Record<string, number> | null): InventoryRecord[] {
+  if (!materials) {
+    return [];
+  }
+  return Object.entries(materials)
+    .filter(([, count]) => Number(count) > 0)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([material, count]) => ({ material, count: Number(count) }));
 }
 
 export type { PickTribeResult };

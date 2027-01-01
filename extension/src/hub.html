@@ -3,17 +3,18 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Wildweb Hub</title>
+    <title>Wildweb Map</title>
+    <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/icon-16.png" />
   </head>
   <body>
     <div class="hub" data-hub>
       <header class="hub-header">
-        <h1 class="hub-logo">Wildweb</h1>
-        <div class="hub-tabs" role="tablist" aria-label="Hub sections">
+        <h1 class="hub-logo"><img class="pixel-art" src="/art/logo/lockup.png" width="114" height="32" alt="" aria-hidden="true" data-logo /><span class="sr-only">Wildweb</span></h1>
+        <div class="hub-tabs" role="tablist" aria-label="Map sections">
           <button type="button" role="tab" data-tab="map" aria-selected="true">Map</button>
-          <button type="button" role="tab" data-tab="creatures" aria-selected="false">Creatures</button>
-          <button type="button" role="tab" data-tab="dex" aria-selected="false">Dex</button>
-          <button type="button" role="tab" data-tab="clan" aria-selected="false">Clan</button>
+          <button type="button" role="tab" data-tab="team" aria-selected="false">Team<span class="tab-count" data-tab-count="team"></span></button>
+          <button type="button" role="tab" data-tab="dex" aria-selected="false">Dex<span class="tab-count" data-tab-count="dex"></span></button>
           <button type="button" role="tab" data-tab="blight" aria-selected="false">Blight</button>
         </div>
       </header>
@@ -53,6 +54,7 @@
               <summary>World clock</summary>
               <ul class="world-clock" data-world-clock></ul>
             </details>
+            <p class="map-status event-banner" data-event-banner hidden></p>
             <p class="map-status" data-map-status>Drawing the world…</p>
             <p class="map-hover" data-map-hover></p>
             <div class="biome-banner" data-biome-banner hidden></div>
@@ -63,25 +65,14 @@
           </div>
           <div class="den-card" data-den-card hidden></div>
         </section>
-        <section class="hub-panel" role="tabpanel" data-panel="creatures" hidden>
-          <h2>Creatures</h2>
-          <p data-roster-status>Open the side panel and sign in to see your creatures here.</p>
-          <ul class="roster" data-roster></ul>
-        </section>
-        <section class="hub-panel placeholder" role="tabpanel" data-panel="dex" hidden>
-          <h2>Dex</h2>
-          <p>Every species you have met across the six biomes. Coming soon.</p>
-        </section>
-        <section class="hub-panel placeholder" role="tabpanel" data-panel="clan" hidden>
-          <h2>Clan</h2>
-          <p>Manage your clan, weekly goal and roster in the side panel's Clan card.</p>
-        </section>
+        <section class="hub-panel team-panel" role="tabpanel" data-panel="team" data-team-host hidden></section>
+        <section class="hub-panel dex-panel" role="tabpanel" data-panel="dex" data-dex-host hidden></section>
         <section class="hub-panel blight-panel" role="tabpanel" data-panel="blight" hidden>
           <h2>The Blight</h2>
           <p data-blight-coverage>The Blight's reach arrives with the World Pulse.</p>
           <p class="blight-help">
-            Cleanse Blighted sites from the side panel (2 energy, 3 cleanses clear a spot at the
-            next pulse). Each week 1-3 Blight Hearts take root; strike them from here. When a Heart
+            Cleanse Blighted sites from the side panel (3 cleanses clear a spot at the top of
+            the next hour). Each week 1-3 Blight Hearts take root; strike them from here. When a Heart
             breaks, everyone who struck it gets an egg and a full energy bar.
           </p>
           <p data-blight-me></p>

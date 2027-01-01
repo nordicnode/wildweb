@@ -23,6 +23,28 @@ export interface ServerEnv {
    * work. Changing it re-keys every wild den.
    */
   WILDS_SECRET_PEPPER?: string;
+  /**
+   * Comma-separated real-world event sources to switch off (E1, ADR-0122):
+   * "sky", "imo", "noaa-swpc", "festival". Unset means all four are on.
+   */
+  EVENT_SOURCES_OFF?: string;
+}
+
+export const EVENT_SOURCE_NAMES = ["sky", "imo", "noaa-swpc", "festival"] as const;
+export type EventSourceName = (typeof EVENT_SOURCE_NAMES)[number];
+
+/** Parses EVENT_SOURCES_OFF into the set of sources to skip. */
+export function configuredEventSourcesOff(env?: {
+  EVENT_SOURCES_OFF?: string;
+}): Set<EventSourceName> {
+  const out = new Set<EventSourceName>();
+  for (const part of (env?.EVENT_SOURCES_OFF ?? "").split(",")) {
+    const name = part.trim().toLowerCase();
+    if ((EVENT_SOURCE_NAMES as readonly string[]).includes(name)) {
+      out.add(name as EventSourceName);
+    }
+  }
+  return out;
 }
 
 /** Named rule flag that flips /challenge to engine v2 doubles (ADR-0118). */

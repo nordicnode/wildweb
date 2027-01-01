@@ -1,5 +1,6 @@
 import {
   bridgeBattleStats,
+  campXpFor,
   readProgress,
   STATS_BRIDGE,
   type StoredBattleInput,
@@ -128,16 +129,63 @@ describe("POST /creatures/train", () => {
 });
 
 describe("XP from play", () => {
-  it("gives the partner XP for a scout and the guard XP for a post", async () => {
+  it("gives the partner full scout XP, camp XP to the healthy team, and guard XP to the guard", async () => {
     const ctx = setup();
     await ctx.player("attacker", "mossborn");
     const partner = ctx.creature("attacker", "bognewt", { xp: 0 });
     const second = ctx.creature("attacker", "glowmoth", { xp: 0 });
+    const resting = ctx.creature("attacker", "bognewt", {
+      xp: 0,
+      status: "ko",
+      koUntil: new Date(T0 + 60 * 60 * 1000).toISOString(),
+    });
     expect((await ctx.post("/scout", { denKey: DEN })).res.status).toBe(200);
     expect(partner.xp).toBe(XP_AWARDS.scout.xp);
-    expect((await ctx.post("/guard", { denKey: DEN, creatureId: second.id })).res.status).toBe(200);
-    expect(second.xp).toBe(XP_AWARDS.guardPosted.xp);
+    // Camp XP (ADR-0140): 40% of the partner's award, rounded, for every healthy teammate.
+    expect(second.xp).toBe(campXpFor(XP_AWARDS.scout.xp));
+    expect(second.xp).toBe(4);
+    // A KO'd member earns nothing while it rests, and the partner is never paid twice.
+    expect(resting.xp).toBe(0);
     expect(partner.xp).toBe(XP_AWARDS.scout.xp);
+    expect((await ctx.post("/guard", { denKey: DEN, creatureId: second.id })).res.status).toBe(200);
+    expect(second.xp).toBe(campXpFor(XP_AWARDS.scout.xp) + XP_AWARDS.guardPosted.xp);
+    expect(partner.xp).toBe(XP_AWARDS.scout.xp);
+    expect(resting.xp).toBe(0);
+  });
+
+  it("pays camp XP to a squad of three once the KO has passed", async () => {
+    const ctx = setup();
+    await ctx.player("attacker", "mossborn");
+    const partner = ctx.creature("attacker", "bognewt", { xp: 0 });
+    const second = ctx.creature("attacker", "glowmoth", { xp: 0 });
+    const third = ctx.creature("attacker", "bognewt", { xp: 0 });
+    // A KO whose time has passed counts as recovered without any write.
+    const rested = ctx.creature("attacker", "bognewt", {
+      xp: 0,
+      status: "ko",
+      koUntil: new Date(T0 - 1000).toISOString(),
+    });
+    expect((await ctx.post("/scout", { denKey: DEN })).res.status).toBe(200);
+    for (const member of [second, third, rested]) {
+      expect(member.xp).toBe(4);
+    }
+    expect(partner.xp).toBe(XP_AWARDS.scout.xp);
+    // Partner 10 + three camp awards 4 each: one partner award, no repeat grants.
+    expect(ctx.repository.awards).toEqual([
+      {
+        userId: "attacker",
+        awards: [{ target: { partner: true }, source: "scout", xp: 10, tp: 0 }],
+      },
+      {
+        userId: "attacker",
+        awards: [second, third, rested].map((member) => ({
+          target: { creatureId: member.id },
+          source: "camp",
+          xp: 4,
+          tp: 0,
+        })),
+      },
+    ]);
   });
 
   it("never fails the action when awarding fails", async () => {
@@ -218,7 +266,8 @@ describe("challenges through the stats bridge", () => {
     expect(attacker.xp).toBe(xpForLevel(50) - 1000 + XP_AWARDS.battleWin.xp);
     expect(attacker.tpUnspent).toBe(1);
     expect(guard.xp).toBe(XP_AWARDS.battleLoss.xp);
-    expect(guard.tpUnspent).toBe(1);
+    // The guard went 0 -> 24 XP: level 1 -> 3, so 1 battle TP + 2 x 2 level TP (ADR-0141).
+    expect(guard.tpUnspent).toBe(5);
     expect(ctx.repository.awards).toHaveLength(1);
   });
 

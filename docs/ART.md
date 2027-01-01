@@ -110,6 +110,33 @@ set stays coherent:
   purple-black blot. Chips sit on the type's colour, so the icons are shown at 1× next to
   the type name.
 
+## Logo (ADR-0081)
+
+The logo is **drawn in code** by `scripts/art/logo.ts` from hand-placed pixel grids, in
+the creature sprites' style (four-tone ramps lit from the top left, dark tinted outline):
+
+- **Emblem: the Sprout.** A small forest critter with two leaf ears and a seedling tuft,
+  so its silhouette is a W. Otter-brown fur (no tribe colour, so no tribe owns the
+  brand), cream muzzle, leaf greens. Two drawings, never a downscale: `EMBLEM_16`
+  (toolbar) and `EMBLEM_32` (everything larger). Edit the grids directly: one
+  character is one pixel, `EMBLEM_PALETTE` maps characters to colours.
+- **Wordmark.** `WILDWEB` in a custom pixel font: 12 px caps, 3 px stems, chiselled stem
+  tops, the panel gold ramp (`--accent-lo` → `#fff3c4`) shaded by row, a 1 px `#1a1626`
+  outline and a 2 px `#060b19` drop. The I grows the same two-leaf seedling as the emblem.
+- **Lockup.** Emblem 32 + 3 px + wordmark, 114 × 32: `art/logo/lockup.png` (`LOGO_ART`).
+- **Sizes.** `icon-16` = emblem 16; `icon-32` = emblem 32; `icon-48` = emblem 16 × 3;
+  `icon-128` = emblem 32 × 3 with the store's 16 px margin; `docs/logo/store-300.png` =
+  emblem 32 × 9. README banner `docs/logo/banner.png` is 276 × 116 art × 3 (lockup,
+  tagline in a 3 × 5 caption font, the six founders on one pixel grid). `docs/logo/*.svg`
+  are the same pixels as rects.
+- **Display.** Integer scales only, `image-rendering: pixelated`: 1x in the side panel
+  and Hub headers and the About section, 2x on the welcome step. Never place the logo
+  at a different pixel scale from art beside it in one image (no mixels). The heading
+  keeps "Wildweb" as hidden text for screen readers.
+
+Re-run after editing: `node scripts/art/logo.ts`. `extension/test/logo.test.ts` fails if
+the committed PNGs and the grids drift apart.
+
 ## Material icons
 
 The 16 × 16 forage material icons (ADR-0068) are drawn in code by

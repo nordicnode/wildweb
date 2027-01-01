@@ -3,6 +3,7 @@ import {
   BIOMES,
   type BiomeId,
   BLIGHT,
+  type CreatureSpeciesId,
   cellBiome,
   denPosition,
   LANDMARKS,
@@ -28,31 +29,34 @@ import {
 } from "../blight";
 import { bustleBiomeValues } from "../bustle";
 import { readExtensionConfig } from "../config";
-import { creatureArt, creatureDisplayName, variantBadgeElement } from "../creature-art";
-import { DEN_SNAPSHOT_KEY, loadDenSnapshot, readStoredSnapshot } from "../dens";
+import { withCost } from "../cost-pips";
 import { friendlyError } from "../error-copy";
 import { FOG_CELL_TILES, FOG_KEY, type FogState, isRevealed, readFog } from "../fog";
+import { IndexedDbTileCache } from "../map-tile-cache";
 import { ROSTER_KEY, readRoster } from "../roster";
 import { createAuthStore, createChromeKeyValueStore } from "../session";
 import { classifySiteOnDevice } from "../site-sorting";
 import { renderStatPanel, statPanelModel } from "../stat-panel";
 import { creatureTypeChips, renderTypeChips } from "../type-chips";
-import { cachedDenKey } from "../wild-keys";
+import { readVisitedPlaces, VISITED_PLACES_KEY } from "../visited-places";
+import { cachedDenInfos, cachedDenKey, listCachedDenKeys, WILD_KEYS_KEY } from "../wild-keys";
 import {
   continentSkies,
   currentPulse,
+  eventBannerFor,
   loadWorldPulse,
   readStoredPulse,
   skyLegendLine,
   WORLD_PULSE_KEY,
 } from "../world";
-import { SnapshotDataSource } from "./atlas/datasource";
+import { type MapDataSource, SnapshotDataSource, type VisitedPlace } from "./atlas/datasource";
 import type { Box } from "./atlas/labels";
 import { LEVEL_ZOOM, type LodName } from "./atlas/lod";
 import { resolveTypedSite, type SearchResult, searchNames } from "./atlas/search";
 import type { AtlasSelection, AtlasView, HerePin, LayerToggles, MapHover } from "./atlas-view";
-import { createDenCard } from "./den-card";
+import type { DexTab } from "./dex";
 import { exploredPercent } from "./model";
+import { TileDataSource } from "./tile-source";
 
 // The full-page Hub (ADR-0028, ADR-0044). The Map tab is the painted atlas:
 // World, Region and Close views with roads, names, search, a "you are here"
@@ -61,7 +65,7 @@ import { exploredPercent } from "./model";
 // hashed here, never sent). When the API is configured it may refresh the
 // public den snapshot, which carries no browsing data (ADR-0021).
 
-const TABS = ["map", "creatures", "dex", "clan", "blight"] as const;
+const TABS = ["map", "team", "dex", "blight"] as const;
 type Tab = (typeof TABS)[number];
 
 const store = createChromeKeyValueStore(chrome.storage.local);
@@ -78,15 +82,120 @@ function query<T extends HTMLElement>(selector: string): T {
 let activeTab: Tab = "map";
 let lastPulse: WorldPulse | null = null;
 
+function isTab(value: string): value is Tab {
+  return (TABS as readonly string[]).includes(value);
+}
+
 function selectTab(tab: Tab): void {
   activeTab = tab;
   if (tab === "blight") {
     void renderBlightPanel();
   }
+  if (tab === "dex") {
+    void loadDex();
+  }
+  if (tab === "team") {
+    void renderRoster();
+  }
   for (const name of TABS) {
-    query(`[data-tab='${name}']`).setAttribute("aria-selected", String(name === tab));
+    const button = query(`[data-tab='${name}']`);
+    button.setAttribute("aria-selected", String(name === tab));
+    button.tabIndex = name === tab ? 0 : -1;
     query(`[data-panel='${name}']`).hidden = name !== tab;
   }
+  // Tabs are linkable (hub.html#dex); other hashes (#here, #welcome) are left alone.
+  const hash = location.hash.slice(1);
+  if (hash === "" || isTab(hash)) {
+    history.replaceState(null, "", tab === "map" ? location.pathname : `#${tab}`);
+  }
+}
+
+function setTabCount(tab: Tab, text: string): void {
+  const slot = document.querySelector<HTMLElement>(`[data-tab-count='${tab}']`);
+  if (slot) slot.textContent = text;
+}
+
+// The side panel (Chrome) or sidebar (Firefox) opens from a click here; the
+// call runs before any await so the click still counts as the user's gesture.
+let hubWindowId: number | undefined;
+function openSidePanel(): Promise<string> {
+  const fallback = "Click the Wildweb button in your browser toolbar to open the side panel.";
+  const side = (
+    chrome as unknown as { sidePanel?: { open?: (o: { windowId: number }) => Promise<void> } }
+  ).sidePanel;
+  const sidebar = (
+    globalThis as unknown as { browser?: { sidebarAction?: { open?: () => Promise<void> } } }
+  ).browser?.sidebarAction;
+  try {
+    if (side?.open && hubWindowId !== undefined) {
+      return side
+        .open({ windowId: hubWindowId })
+        .then(() => "The side panel is open on the right.")
+        .catch(() => fallback);
+    }
+    if (sidebar?.open) {
+      return sidebar
+        .open()
+        .then(() => "The sidebar is open.")
+        .catch(() => fallback);
+    }
+  } catch {
+    // Fall through to the plain hint.
+  }
+  return Promise.resolve(fallback);
+}
+
+// Dex tab (O11, ADR-0083): GET /me/dex when signed in, at most once a minute.
+// The Dex grid module is loaded the first time the tab opens so it stays out of
+// the Hub's first paint (ADR-0440).
+let dexTab: DexTab | null = null;
+let dexLoadedAt = 0;
+let dexLoading: Promise<void> | null = null;
+let dexModule: Promise<typeof import("./dex")> | null = null;
+
+function dexTabModule(): Promise<typeof import("./dex")> {
+  dexModule ??= import("./dex");
+  return dexModule;
+}
+
+async function createDexTabOnce(): Promise<DexTab> {
+  if (dexTab) return dexTab;
+  const { createDexTab } = await dexTabModule();
+  dexTab ??= createDexTab(query("[data-dex-host]"), {
+    openPanel: openSidePanel,
+    retry: () => void loadDex(true),
+    showOnTeam: (speciesId) => {
+      teamHighlight = speciesId;
+      selectTab("team");
+    },
+  });
+  return dexTab;
+}
+
+function loadDex(force = false): Promise<void> {
+  if (!force && dexTab?.model?.loaded && Date.now() - dexLoadedAt < 60_000)
+    return Promise.resolve();
+  dexLoading ??= (async () => {
+    const tab = await createDexTabOnce();
+    const { dexTabBadge } = await dexTabModule();
+    const signedIn = config.apiUrl ? await auth.hasSession().catch(() => false) : false;
+    if (!signedIn) {
+      tab.show(null);
+      setTabCount("dex", "");
+      return;
+    }
+    if (!tab.model?.loaded) tab.loading();
+    try {
+      tab.show(await signedInApi.getDex());
+      dexLoadedAt = Date.now();
+      setTabCount("dex", dexTabBadge(tab.model));
+    } catch (error) {
+      tab.error(friendlyError(error).text);
+    }
+  })().finally(() => {
+    dexLoading = null;
+  });
+  return dexLoading;
 }
 
 function renderLegend(shares: readonly number[] = [0, 0, 0]): void {
@@ -148,6 +257,24 @@ async function loadPulse(fetch: boolean): Promise<WorldPulse | null> {
   return loadWorldPulse({ store, fetchWorld: () => api.getWorld(), now: () => Date.now() });
 }
 
+function renderEventBanner(pulse: WorldPulse | null): void {
+  const slot = query("[data-event-banner]");
+  const banner = eventBannerFor(Date.now(), pulse);
+  if (!banner) {
+    slot.hidden = true;
+    slot.textContent = "";
+    slot.dataset.eventId = "";
+    slot.dataset.eventState = "";
+    slot.dataset.eventAmbient = "";
+    return;
+  }
+  slot.hidden = false;
+  slot.textContent = banner.text;
+  slot.dataset.eventId = banner.id;
+  slot.dataset.eventState = banner.state;
+  slot.dataset.eventAmbient = banner.ambient ?? "";
+}
+
 function renderWorldClock(pulse: WorldPulse | null): ReturnType<typeof continentSkies> {
   const skies = continentSkies(Date.now(), pulse);
   const list = query("[data-world-clock]");
@@ -167,18 +294,6 @@ function renderWorldClock(pulse: WorldPulse | null): ReturnType<typeof continent
     }),
   );
   return skies;
-}
-
-async function loadSnapshot() {
-  if (!config.apiUrl) {
-    return readStoredSnapshot(store);
-  }
-  const api = publicApi();
-  return loadDenSnapshot({
-    store,
-    fetchSnapshot: async () => (await api.getDenSnapshot()).dens,
-    now: () => Date.now(),
-  });
 }
 
 /** A site's map key as the fog uses it (ADR-0043): the cached den key, else the on-device site key. */
@@ -230,12 +345,38 @@ async function startMap(): Promise<void> {
   const panel = query("[data-panel='map']");
   let here: HerePin | null = null;
   let fog: FogState | null = null;
-  const source = new SnapshotDataSource();
-  const card = createDenCard(cardRoot, {
-    api: () => (config.apiUrl ? signedInApi : null),
-    signedIn: async () => (config.apiUrl ? auth.hasSession().catch(() => false) : false),
-    onChanged: () => void refreshDens(true),
+  const source = new TileDataSource({
+    apiUrl: config.apiUrl || null,
+    cache: new IndexedDbTileCache(),
+    now: () => Date.now(),
   });
+  // The den card loads the first time a site is selected, so its code stays out
+  // of the Hub's first paint (ADR-0440, ADR-0542).
+  type DenCard = ReturnType<typeof import("./den-card").createDenCard>;
+  let card: DenCard | null = null;
+  let cardLoading: Promise<DenCard> | null = null;
+  let pendingSelection: AtlasSelection | null = null;
+  const denCard = (): Promise<DenCard> => {
+    cardLoading ??= import("./den-card").then(({ createDenCard }) => {
+      card = createDenCard(cardRoot, {
+        api: () => (config.apiUrl ? signedInApi : null),
+        signedIn: async () => (config.apiUrl ? auth.hasSession().catch(() => false) : false),
+        onChanged: () => void refreshDens(true),
+      });
+      return card;
+    });
+    return cardLoading;
+  };
+  function openDenCard(sel: AtlasSelection, hereDomain: string | null = null): void {
+    pendingSelection = sel;
+    void denCard().then((it) => {
+      if (pendingSelection === sel) it.open(sel, hereDomain);
+    });
+  }
+  function closeDenCard(): void {
+    pendingSelection = null;
+    card?.close();
+  }
   let map!: AtlasView;
   let started = false;
 
@@ -252,8 +393,39 @@ async function startMap(): Promise<void> {
       .map((sel) => relBox(panel.querySelector(sel), host))
       .filter((b): b is Box => b !== null);
 
+  let viewTimer: number | null = null;
+  function scheduleViewRefresh(): void {
+    if (!config.apiUrl || !started) return;
+    if (viewTimer !== null) window.clearTimeout(viewTimer);
+    viewTimer = window.setTimeout(() => {
+      viewTimer = null;
+      void syncView().catch(() => undefined);
+    }, 120);
+  }
+  async function syncView(): Promise<void> {
+    const cam = map.camera();
+    const detail = map.detail();
+    const lod = detail === "close" ? 2 : detail === "region" ? 1 : 0;
+    const changed = await source.ensureView(
+      { x0: cam.x0, y0: cam.y0, x1: cam.x0 + cam.width, y1: cam.y0 + cam.height },
+      lod,
+    );
+    if (changed) {
+      map.setData(source);
+      renderLegend(source.tribeShares());
+      renderMapStatus();
+    }
+  }
+  function renderMapStatus(): void {
+    const held = source.heldCount();
+    status.textContent =
+      held === 0
+        ? "No dens claimed yet. Zoom in to explore."
+        : `${held} dens held. Zoom in to see each den.`;
+  }
   function onCamera(): void {
     if (!started) return;
+    scheduleViewRefresh();
     const cam = map.camera();
     const v = { width: host.clientWidth, height: host.clientHeight };
     // Minimap viewport.
@@ -263,7 +435,8 @@ async function startMap(): Promise<void> {
     mmView.style.width = `${Math.max(3, Math.min(200, cam.width * k))}px`;
     mmView.style.height = `${Math.max(3, Math.min(125, cam.height * k))}px`;
     // Scale bar: leagues (one league per tile).
-    const leagues = niceLeagues(110 / cam.zoom);
+    // At most ~140 px of bar, so "20 leagues" never wraps under it (ADR-0075).
+    const leagues = niceLeagues(56 / cam.zoom);
     scaleBar.style.width = `${Math.round(leagues * cam.zoom)}px`;
     scaleText.textContent = `${leagues} league${leagues === 1 ? "" : "s"}`;
     // Breadcrumbs: World > continent > nearest landmark.
@@ -299,8 +472,8 @@ async function startMap(): Promise<void> {
         return [sep, span];
       }),
     );
-    const sel = card.selection();
-    if (sel) {
+    const sel = card?.selection();
+    if (sel && card) {
       const p = map.project(sel.x, sel.y);
       card.place(p.x, p.y, v);
     }
@@ -329,10 +502,10 @@ async function startMap(): Promise<void> {
       onCamera,
       onSelect: (sel: AtlasSelection | null) => {
         if (!sel) {
-          card.close();
+          closeDenCard();
           return;
         }
-        card.open(sel, sel.kind === "here" ? (here?.domain ?? null) : null);
+        openDenCard(sel, sel.kind === "here" ? (here?.domain ?? null) : null);
         onCamera();
       },
     });
@@ -357,21 +530,69 @@ async function startMap(): Promise<void> {
     map.setFog(fog);
     explored.textContent = `Explored: ${exploredPercent(fog)}% of the map. Browse to reveal more.`;
   };
-  async function refreshDens(fetch: boolean): Promise<void> {
-    const snapshot = fetch ? await loadSnapshot() : await readStoredSnapshot(store);
-    source.setOwners(snapshot?.owners ?? {}, snapshot?.tiers ?? {}, snapshot?.biomes ?? {});
+  async function refreshDens(force = false): Promise<void> {
+    if (config.apiUrl) {
+      await source.ensureWorld(force);
+      await syncView();
+    }
     map.setData(source);
     renderLegend(source.tribeShares());
-    const held = Object.keys(snapshot?.owners ?? {}).length;
-    status.textContent =
-      held === 0
-        ? "No dens claimed yet. Zoom in to explore."
-        : `${held} dens held. Zoom in to see each den.`;
+    renderMapStatus();
+  }
+  async function refreshPromotion(): Promise<void> {
+    const acted = (await listCachedDenKeys(store)).map(({ key, biome }) => ({ key, biome }));
+    let guarded: Array<{
+      key: string;
+      biome: BiomeId;
+      tribe: "mossborn" | "emberclaw" | "tidewalkers";
+      tier: 0 | 1 | 2 | 3;
+    }> = [];
+    let myClanId: string | null = null;
+    if (config.apiUrl && (await auth.hasSession().catch(() => false))) {
+      try {
+        const me = await signedInApi.getMe();
+        guarded = (me.guardedDens ?? []).map((den) => ({
+          key: den.domain,
+          biome: den.biome,
+          tribe: den.ownerTribe,
+          tier: den.tier,
+        }));
+        myClanId = me.clan?.id ?? null;
+      } catch {
+        guarded = [];
+      }
+    }
+    source.setPromotion({ guarded, acted, myClanId });
+    map.setData(source);
+  }
+  // The player's visited places (ADR-0077): on-device only, re-keyed here so a den
+  // key learned since the visit moves the place to its real den spot. The current
+  // site always counts, even before its visit is credited.
+  let visitedSig = "";
+  async function refreshVisited(): Promise<void> {
+    const entries = await readVisitedPlaces(store).catch(() => []);
+    const places: VisitedPlace[] = here
+      ? [{ key: here.key, name: here.domain, biome: here.biome }]
+      : [];
+    const cachedKeys = entries.some((e) => e.key.includes(":"))
+      ? await cachedDenInfos(store).catch(() => new Map())
+      : new Map();
+    for (const e of entries) {
+      const cached = e.key.includes(":") ? (cachedKeys.get(e.name) ?? null) : null;
+      places.push({ key: cached?.key ?? e.key, name: e.name, biome: cached?.biome ?? e.biome });
+    }
+    const sig = places.map((p) => `${p.key}|${p.name}|${p.biome}`).join(",");
+    if (sig === visitedSig) return;
+    visitedSig = sig;
+    source.setVisited(places);
+    map.setData(source);
+    host.dataset.visitedPlaces = String(source.visitedPlaces().length);
   }
   const refreshHere = async () => {
     here = await currentSite().catch(() => null);
     map.setHere(here);
     host.dataset.here = here ? "1" : "0";
+    await refreshVisited();
   };
 
   // Day/night tint and weather glyphs per continent; the clock needs no server.
@@ -400,16 +621,17 @@ async function startMap(): Promise<void> {
       heartMarkers(pulse?.state.blight?.hearts ?? []),
     );
     lastPulse = pulse;
+    renderEventBanner(pulse);
+    const banner = eventBannerFor(Date.now(), pulse);
+    host.dataset.eventId = banner?.id ?? "";
+    host.dataset.eventAmbient = banner?.ambient ?? "";
     if (activeTab === "blight") void renderBlightPanel();
     host.dataset.skyPhases = Object.values(phasesAt(Date.now())).join(",");
   };
 
-  await Promise.all([
-    refreshFog(),
-    refreshDens(true).catch(() => refreshDens(false)),
-    refreshSky(true),
-    refreshHere(),
-  ]);
+  await Promise.all([refreshFog(), refreshSky(true), refreshHere()]);
+  await refreshPromotion().catch(() => undefined);
+  await refreshDens(true).catch(() => refreshDens(false));
   host.dataset.mapState = "ready";
   onDetail(map.detail());
   onCamera();
@@ -420,14 +642,21 @@ async function startMap(): Promise<void> {
     if (hour !== shownHour || skyHour !== hour) {
       shownHour = hour;
       void refreshSky(true);
+    } else {
+      renderEventBanner(lastPulse);
     }
+  }, 60_000);
+
+  setInterval(() => {
+    if (config.apiUrl) void refreshDens(true).catch(() => undefined);
   }, 60_000);
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     if (FOG_KEY in changes) void refreshFog();
-    if (DEN_SNAPSHOT_KEY in changes) void refreshDens(false);
+    if (WILD_KEYS_KEY in changes) void refreshPromotion().catch(() => undefined);
     if (WORLD_PULSE_KEY in changes) void refreshSky(false);
+    if (VISITED_PLACES_KEY in changes || WILD_KEYS_KEY in changes) void refreshVisited();
   });
   chrome.tabs.onActivated?.addListener(() => void refreshHere());
   chrome.tabs.onUpdated?.addListener((_id, info) => {
@@ -437,11 +666,14 @@ async function startMap(): Promise<void> {
   query("[data-zoom='in']").addEventListener("click", () => map.zoomStep(1));
   query("[data-zoom='out']").addEventListener("click", () => map.zoomStep(-1));
   query("[data-zoom='reset']").addEventListener("click", () => {
-    card.close();
+    closeDenCard();
     map.reset();
   });
   query("[data-zoom='here']").addEventListener("click", () => {
-    if (here) map.flyTo(here.x, here.y, LEVEL_ZOOM.region);
+    if (!here) return;
+    // The same spot the pin marks: the anchor of the current site's own lair.
+    const at = map.placeOf(here.key, here.biome);
+    map.flyTo(at.x, at.y, LEVEL_ZOOM.region);
   });
   for (const b of panel.querySelectorAll<HTMLElement>("[data-zoom-level]"))
     b.addEventListener("click", () => map.zoomToLevel(b.dataset.zoomLevel as LodName));
@@ -455,7 +687,7 @@ async function startMap(): Promise<void> {
     map,
     () => fog,
     (sel) => {
-      card.open(sel, null);
+      openDenCard(sel);
       onCamera();
     },
     source,
@@ -467,7 +699,7 @@ function setupSearch(
   map: AtlasView,
   fogNow: () => FogState | null,
   open: (sel: AtlasSelection) => void,
-  source: SnapshotDataSource,
+  source: MapDataSource,
 ): void {
   const input = query<HTMLInputElement>("[data-search-input]");
   const list = query<HTMLUListElement>("[data-search-results]");
@@ -506,11 +738,9 @@ function setupSearch(
     if (Number.isNaN(r.x)) return;
     list.hidden = true;
     input.blur();
-    map.flyTo(
-      r.x,
-      r.y,
-      r.kind === "landmark" || r.kind === "place" ? LEVEL_ZOOM.close : LEVEL_ZOOM.close,
-    );
+    // A site jumps to where its lair (and the pin, for the current site) really stands.
+    const at = r.denKey && r.biome ? map.placeOf(r.denKey, r.biome) : { x: r.x, y: r.y };
+    map.flyTo(at.x, at.y, LEVEL_ZOOM.close);
     if (r.denKey && r.biome) {
       const landmark = LANDMARKS.find((l) => l.domain === r.denKey) ?? null;
       window.setTimeout(
@@ -521,8 +751,8 @@ function setupSearch(
             biome: r.biome as BiomeId,
             tribe: source.ownerOf(r.denKey as string),
             name: landmark?.name ?? r.title,
-            x: r.x,
-            y: r.y,
+            x: at.x,
+            y: at.y,
             landmark,
             weight: 0.5,
             ...(r.kind === "visited" ? { domain: r.title } : {}),
@@ -534,7 +764,10 @@ function setupSearch(
   input.addEventListener("input", () => {
     const q = input.value;
     const mine = ++seq;
-    results = searchNames({ places: map.features.places }, q);
+    results = searchNames(
+      { places: map.features.places, visited: source.visitedPlaces?.() ?? [] },
+      q,
+    );
     active = 0;
     show();
     void resolveTypedSite(q, explored, mapKeyFor, (typed) =>
@@ -676,7 +909,8 @@ async function renderBlightPanel(message: string | null = null): Promise<void> {
         const button = document.createElement("button");
         button.type = "button";
         button.dataset.action = "strike";
-        button.textContent = `Strike (${BLIGHT.cleanseCost} energy)`;
+        button.textContent = "Strike";
+        withCost(button, BLIGHT.cleanseCost);
         button.disabled = striking;
         button.addEventListener("click", () => void strikeHeart(row.id));
         item.append(button);
@@ -701,54 +935,54 @@ async function strikeHeart(id: number): Promise<void> {
   await renderBlightPanel(message);
 }
 
-// Creatures tab: the roster the side panel cached on this device (ADR-0033).
-// A creature with a genome is drawn procedurally; others keep founder art.
+// Team tab: the roster the side panel cached on this device (ADR-0033). The
+// team module loads the first time the tab opens (ADR-0440) and again whenever
+// the roster changes after that.
+let teamHighlight: CreatureSpeciesId | null = null;
+let teamModule: Promise<typeof import("./team")> | null = null;
+let teamShown = false;
+
 async function renderRoster(): Promise<void> {
-  const list = query("[data-roster]");
-  const status = query("[data-roster-status]");
   const roster = await readRoster(store);
-  status.textContent =
-    roster.length === 0
-      ? "Open the side panel and sign in to see your creatures here."
-      : `${roster.length} creature${roster.length === 1 ? "" : "s"}.`;
-  list.replaceChildren(
-    ...roster.map((creature) => {
-      const item = document.createElement("li");
-      item.className = "roster-card";
-      item.dataset.creature = creature.id;
-      const name = document.createElement("h3");
-      name.textContent = creatureDisplayName(creature);
-      const badges = variantBadgeElement(creature);
-      if (badges) name.append(" ", badges);
-      const line = document.createElement("p");
-      line.textContent = `Care ${creature.care} · ${creature.status}`;
-      item.append(
-        creatureArt(creature, 2),
-        name,
-        renderTypeChips(creatureTypeChips(creature)),
-        line,
-      );
-      // Read-only stat panel (ADR-0040); training happens in the side panel.
-      const model = statPanelModel(creature);
-      if (model) {
-        item.append(renderStatPanel(model));
-      }
-      return item;
-    }),
-  );
+  setTabCount("team", roster.length > 0 ? String(roster.length) : "");
+  if (activeTab !== "team" && !teamShown) return;
+  teamModule ??= import("./team");
+  const { renderTeam } = await teamModule;
+  renderTeam(query("[data-team-host]"), roster, { openPanel: openSidePanel }, teamHighlight);
+  teamShown = true;
+  teamHighlight = null;
 }
 
 function init(): void {
-  for (const tab of TABS) {
-    query(`[data-tab='${tab}']`).addEventListener("click", () => selectTab(tab));
+  const tabButtons = TABS.map((tab) => query(`[data-tab='${tab}']`));
+  for (const [i, tab] of TABS.entries()) {
+    const button = tabButtons[i] as HTMLElement;
+    button.addEventListener("click", () => selectTab(tab));
+    button.addEventListener("keydown", (event) => {
+      const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      const next = TABS[(i + step + TABS.length) % TABS.length] as Tab;
+      selectTab(next);
+      query(`[data-tab='${next}']`).focus();
+    });
   }
+  chrome.windows
+    ?.getCurrent?.()
+    .then((win) => {
+      hubWindowId = win.id;
+    })
+    .catch(() => undefined);
   renderLegend();
-  selectTab("map");
+  const start = location.hash.slice(1);
+  selectTab(isTab(start) ? start : "map");
   void startMap();
   void renderRoster();
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && ROSTER_KEY in changes) {
       void renderRoster();
+      // A catch changes the dex too; refresh it if the player is looking.
+      if (activeTab === "dex") void loadDex(true);
     }
   });
 }

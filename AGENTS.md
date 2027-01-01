@@ -2,26 +2,17 @@
 
 Start with `docs/HANDOFF.md`, then your brief (`docs/CODE-AGENT-BRIEF.md` or `docs/GRAPHICS-AGENT-BRIEF.md`).
 
-## Standing merge rule (Mikey, 2026-12-31)
+## Merge rule (Mikey, 2026-12-31 23:39 — replaces the earlier self-merge rule)
 
-Agents squash-merge their **own** pull requests as soon as they are green. Do not wait for a person or for Hark (the lead) to merge, and do not wait for a merge to "clear": once you have merged, pull `main` and start your next task straight away.
+**Agents never merge and never enable auto-merge.** Hark (the lead) reviews every pull request and is the only one who arms auto-merge.
 
-A pull request is green when either:
+- Code crews (Capy/DeepSeek): open one focused PR per crew, with an ADR and tests, rebased on `main`, marked ready. Then keep coding locally on your next task; do not wait. While 15 or more PRs are open, open no new PRs.
+- Muse (graphics/UI): opens **draft** PRs on `ui/muse-*` branches titled `muse: ...`. Code crews never touch `ui/muse-*` branches, UI, CSS, art or markup.
+- Hark posts a COMMENT review starting "Reviewed by Hark (lead): LGTM" or "Reviewed by Hark (lead): Changes requested (blocking)". Fix blocking findings on the same branch and push; Hark re-reviews. Never re-arm or merge around a blocking review.
+- `main` is protected: `ci` and `extension-e2e` must pass on an up-to-date branch. Anything players can see merges only after Mikey approves Hark's screenshots.
+- Before pushing, rebase onto `main` (keep both sides of `docs/HANDOFF.md` and `docs/DECISIONS.md` append conflicts). Locally run only the unit tests you touched, under `flock /tmp/wildweb-heavy.lock nice -n 19` with `vitest --maxWorkers=2`; full checks run on Actions.
 
-- GitHub checks `ci` and `extension-e2e` (when it runs) pass on the head commit, or
-- GitHub Actions minutes are exhausted (checks never start), and on a branch rebased onto the current `main` you ran `pnpm lint`, `pnpm -r typecheck`, `pnpm test`, `pnpm build`, and `pnpm --filter @wildweb/extension e2e` when `extension/` or `shared/` changed, all passing, with the results pasted in the PR body.
-
-Before merging, rebase onto `main` (keep both sides of `docs/HANDOFF.md` and `docs/DECISIONS.md` append conflicts) and re-run anything the rebase touched.
-
-**Never merge on this rule — ask Mikey in the PR instead — when the PR:**
-
-- touches `.github/workflows/`, secrets, deploy config, `wrangler` environments, or anything that costs money;
-- deploys, applies migrations to a live database, or submits to a browser store;
-- reuses an ADR or migration number already on `main`;
-- sends or stores site domains or URLs (ADR-0043 privacy rule);
-- would leave `main` red.
-
-Visual changes by the graphics lead (Hark) follow the same rule; Hark posts screenshots to Mikey as it goes. Hark reviews every merged PR after the fact and opens fixes where needed.
+**Never, in any PR, without Mikey:** changes to `.github/workflows/`, secrets, deploy config, `wrangler` environments, anything that costs money, deploys, migrations applied to a live database, store submissions. Never reuse an ADR or migration number already on `main`. Never send or store site domains or URLs (ADR-0043).
 
 ## Quality standard: real-browser playtest and performance (Mikey, 2026-12-31)
 Every change that touches anything a player sees (map at any zoom, Hub tabs, side panel, cards, creatures, animations) must be checked **in the real built extension in Chromium**, not only by unit tests or static screenshots:
@@ -32,10 +23,21 @@ Every change that touches anything a player sees (map at any zoom, Hub tabs, sid
 - Once `pnpm playtest` exists on main (ADR-0075), run `pnpm playtest --quick` before every visual merge and paste its numbers in the PR body. Full `pnpm playtest` before releases.
 - Post finished screenshots to Mikey as FYI.
 
+## Quality bar: cohesion, depth, fun (Mikey, 2026-12-31)
+
+Mikey: "Every system must be cohesive, everything must integrate nicely, and the player flow must be intuitive and fun." The full standard and the current scores are in `docs/design/cohesion-audit.md` (ADR-0125). Every PR must meet all of these, and its description says how:
+
+- **Integrates.** The change takes input from at least one other system and feeds at least one other (a reward that can be spent, an action that moves the map, quests or the Log). No islands: no new currency without a sink, no item without a source, no stat nothing raises, no Hub tab that only points elsewhere.
+- **Closes its loop.** A way in, a reward that matters, and a reason to come back today, this week and this season. If part of the loop is missing, the PR names the follow-up that closes it.
+- **Has feedback and polish.** Every action shows a visible result (burst, number, plain-words line); every empty state says what to do next; copy follows the onboarding-v2 glossary (no ids, JSON, UTC or internal names).
+- **Is intuitive for a new player.** A fresh profile can find it, understand it in two short sentences, and see why it matters. Power-user controls sit behind presets or "Advanced".
+- **Is checked in the real built extension** with a fresh and a veteran profile (the playtest standard above), with screenshots in the PR.
+- **Keeps the docs honest.** README and in-game copy match what is live (e.g. do not list live features as "coming").
+
 ## Working with Mikey: setup and dashboards (Mikey, 2026-12-31)
 
 Mikey finds dashboard and account setup overwhelming (technical terms, buried settings, too many options). Do this work for him:
-- Do every account, dashboard, token, OAuth, secret and deploy step yourself (browser tasks, APIs, CLIs, his saved logins and connected Gmail for codes). Never hand him click-by-click instructions.
+- Do every account, dashboard, token, OAuth, secret and deploy step yourself (browser tasks, APIs, CLIs). Never hand him click-by-click instructions.
 - When something truly needs him, ask for one plain action only (e.g. "tap yes on your phone", "is it OK if I reset the Cloudflare password?"). No jargon.
 - Still ask before money, store submission and anything irreversible; his yes is the only step he takes.
-- Cloudflare: his account signs in with Google via cfapi.net, which the Hark browser refuses; a Hark-set password for dash.cloudflare.com (nordicnode@gmail.com) is in the vault since 2026-12-31.
+- Cloudflare: the account belongs to the maintainer; ask him for access when a task needs it. Do not write sign-in methods, account details or credentials into the repo.

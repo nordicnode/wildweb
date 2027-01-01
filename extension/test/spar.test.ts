@@ -32,6 +32,8 @@ function creature(over: Partial<Creature> = {}): Creature {
     tp: { vigor: 0, stamina: 0, bite: 0, guard: 0, spark: 0, ward: 0, wits: 0 },
     tpUnspent: 0,
     loadout: ["maul", "tackle", "brace"],
+    // Taught by scrolls so the fixture knows them (loadouts are known-only, ADR-0195).
+    taught: ["maul", "tackle", "brace"],
     ...over,
   };
 }
@@ -89,11 +91,11 @@ describe("client-side sparring vs den ghosts (ADR-0117)", () => {
   it("returns friendly errors when there is no squad or no scouted guards", () => {
     expect(sparAgainstGuards([], [guard()], { seed: "s", field: FIELD })).toMatchObject({
       ok: false,
-      text: "Spar: you need a healthy creature first.",
+      text: "Practice fight: you need a healthy creature first.",
     });
     expect(sparAgainstGuards([creature()], [], { seed: "s", field: FIELD })).toMatchObject({
       ok: false,
-      text: "Spar: scout the den first to spar its guards.",
+      text: "Practice fight: scout the den first.",
     });
   });
 
@@ -111,14 +113,14 @@ describe("client-side sparring vs den ghosts (ADR-0117)", () => {
       expect(first.turns).toBeGreaterThanOrEqual(1);
       expect(first.turns).toBeLessThanOrEqual(12);
       expect(first.winner === "attacker" || first.winner === "defender").toBe(true);
-      expect(first.text).toContain("Spar vs 2 guards:");
+      expect(first.text).toContain("Practice fight vs 2 guards:");
       expect(first.text).toMatch(/turn(s)?\./);
     }
 
     const one = sparAgainstGuards([creature()], [guard()], { seed: "spar-one", field: FIELD });
     expect(one.ok).toBe(true);
     if (one.ok) {
-      expect(one.text).toContain("Spar vs the guard:");
+      expect(one.text).toContain("Practice fight vs the guard:");
     }
   });
 
@@ -130,7 +132,7 @@ describe("client-side sparring vs den ghosts (ADR-0117)", () => {
     const result = sparAgainstGuards(attackers, guards, { seed: "spar-cap", field: FIELD });
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.text).toContain("Spar vs 3 guards:");
+      expect(result.text).toContain("Practice fight vs 3 guards:");
       expect(result.knockedOut.length).toBeLessThanOrEqual(6);
     }
   });

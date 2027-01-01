@@ -28,6 +28,19 @@ export const CELL_COLS = Math.ceil(WORLD_WIDTH / CELL_TILES);
 export const CELL_ROWS = Math.ceil(WORLD_HEIGHT / CELL_TILES);
 /** Most individual dens returned for one Close-view request. */
 export const MAX_CLOSE_DENS = 160;
+/** Most unclaimed visited places (ADR-0077) in one Close request, on top of the dens. */
+export const MAX_CLOSE_PLACES = 60;
+/** Most unclaimed visited places marked in one Region request. */
+export const MAX_REGION_PLACES = 120;
+
+/** A site the player visited, from the on-device list (ADR-0077): never sent anywhere. */
+export interface VisitedPlace {
+  key: string;
+  /** Domain-derived name, as the den card shows it. */
+  name: string;
+  /** Its biome, for stable den keys that do not name one (ADR-0135). */
+  biome?: BiomeId;
+}
 
 export interface TribeCell {
   col: number;
@@ -38,6 +51,11 @@ export interface TribeCell {
   /** Mean den position in the cell, for the cluster marker. */
   x: number;
   y: number;
+  /** Settlement class 0-4 and cell flags (ADR-0132); used by the settlement art later. */
+  settlementClass?: number;
+  flags?: number;
+  topClanId?: string | null;
+  topClanCount?: number;
 }
 
 export interface DenPoint {
@@ -53,12 +71,21 @@ export interface DenPoint {
   tier: DenTier;
   /** True when the snapshot carried a real tier for this den (ADR-0058); false falls back to `weight`. */
   hasTier?: boolean;
+  /** Majority clan id and map flags from the close tile (ADR-0132). */
+  clanId?: string | null;
+  flags?: number;
+  /** A site the player visited that nobody holds: drawn as its unclaimed lair (ADR-0077). */
+  unclaimed?: boolean;
+  /** The visited site's name (on-device only), when the player has been there. */
+  name?: string;
 }
 
 export interface RegionData {
   lod: Lod;
   cells: TribeCell[];
   dens: DenPoint[];
+  /** Unclaimed visited places in the bounds, for the Region view's small markers (ADR-0077). */
+  places: DenPoint[];
   /** True when the Close view had more dens than MAX_CLOSE_DENS in the bounds. */
   truncated: boolean;
 }
@@ -71,10 +98,48 @@ export interface MapDataSource {
   tribeShares(): [number, number, number];
   /** Owner of one den (used for the 24 landmarks and the selected den's card). */
   ownerOf(key: string): TribeId | null;
+  /** The player's visited places with their names, for search (ADR-0077). */
+  visitedPlaces?(): readonly DenPoint[];
+  /** The player's visited sites, from the on-device list (ADR-0077). */
+  setVisited?(places: readonly VisitedPlace[]): void;
+  /** One held den's point (after spreading), or null when nobody holds it. */
+  denPoint?(key: string): DenPoint | null;
 }
 
 function hash01(text: string): number {
   return hashString(text) / 4294967296;
+}
+
+/** Sites nobody holds as unclaimed map points (ADR-0077), spread so they never stack. */
+export function visitedPointsFor(
+  visited: readonly VisitedPlace[],
+  ownerOf: (key: string) => TribeId | null,
+): DenPoint[] {
+  const points: DenPoint[] = [];
+  const seen = new Set<string>();
+  for (const v of visited) {
+    if (seen.has(v.key)) continue;
+    seen.add(v.key);
+    const biome = v.biome ?? biomeOfDenKey(v.key);
+    if (!biome) continue;
+    const p = mapPositionFor(v.key, biome);
+    const tribe = ownerOf(v.key);
+    if (tribe !== null) continue;
+    points.push({
+      key: v.key,
+      biome,
+      tribe,
+      x: p.x,
+      y: p.y,
+      landmark: landmarkFor(v.key),
+      weight: hash01(`w:${v.key}`),
+      tier: 1,
+      hasTier: true,
+      unclaimed: true,
+      name: v.name,
+    });
+  }
+  return spreadDens(points);
 }
 
 /**
@@ -115,6 +180,10 @@ export class SnapshotDataSource implements MapDataSource {
   private shares: [number, number, number] = [0, 0, 0];
   private owners: Readonly<Record<string, TribeId>> = {};
   private tiers: Readonly<Record<string, DenTier>> = {};
+  private visited: readonly VisitedPlace[] = [];
+  private visitedPoints: DenPoint[] = [];
+  private placeBuckets: DenPoint[][] = [];
+  private heldByKey = new Map<string, DenPoint>();
 
   constructor(
     owners: Readonly<Record<string, TribeId>> = {},
@@ -150,6 +219,7 @@ export class SnapshotDataSource implements MapDataSource {
       });
     }
     const spread = spreadDens(points);
+    this.heldByKey = new Map(spread.map((p) => [p.key, p]));
     this.buckets = Array.from({ length: CELL_COLS * CELL_ROWS }, () => []);
     this.cells = new Array(CELL_COLS * CELL_ROWS).fill(null);
     const totals: [number, number, number] = [0, 0, 0];
@@ -179,7 +249,67 @@ export class SnapshotDataSource implements MapDataSource {
           100 - Math.round((totals[0] / sum) * 100) - Math.round((totals[1] / sum) * 100),
         ]
       : [0, 0, 0];
+    this.indexVisited();
     this.version++;
+  }
+
+  /**
+   * The player's visited sites (ADR-0077), from the on-device list. Sites nobody
+   * holds become unclaimed places, bucketed once here like the dens.
+   */
+  setVisited(places: readonly VisitedPlace[]): void {
+    this.visited = places;
+    this.indexVisited();
+    this.version++;
+  }
+
+  visitedPlaces(): readonly DenPoint[] {
+    return this.visitedPoints;
+  }
+
+  denPoint(key: string): DenPoint | null {
+    return this.heldByKey.get(key) ?? null;
+  }
+
+  private indexVisited(): void {
+    const points: DenPoint[] = [];
+    const seen = new Set<string>();
+    for (const v of this.visited) {
+      if (seen.has(v.key)) continue;
+      seen.add(v.key);
+      const biome = v.biome ?? biomeOfDenKey(v.key);
+      if (!biome) continue;
+      const p = mapPositionFor(v.key, biome);
+      const tribe = this.ownerOf(v.key);
+      points.push({
+        key: v.key,
+        biome,
+        tribe,
+        x: p.x,
+        y: p.y,
+        landmark: landmarkFor(v.key),
+        weight: hash01(`w:${v.key}`),
+        // A site nobody holds draws its future lair at the established size (tier 1,
+        // ADR-0058), big enough to read next to hamlet lairs. A held one falls back to its weight.
+        tier: tribe === null ? 1 : 0,
+        hasTier: tribe === null,
+        unclaimed: tribe === null,
+        name: v.name,
+      });
+    }
+    // Held dens keep their own spread; unclaimed places spread among themselves.
+    const open = spreadDens(points.filter((p) => p.unclaimed));
+    const moved = new Map(open.map((p) => [p.key, p]));
+    this.visitedPoints = points.map((p) => moved.get(p.key) ?? p);
+    this.placeBuckets = Array.from({ length: CELL_COLS * CELL_ROWS }, () => []);
+    for (const p of open) {
+      if (p.landmark) continue;
+      const col = Math.min(CELL_COLS - 1, Math.max(0, Math.floor(p.x / CELL_TILES)));
+      const row = Math.min(CELL_ROWS - 1, Math.max(0, Math.floor(p.y / CELL_TILES)));
+      this.placeBuckets[row * CELL_COLS + col]!.push(p);
+    }
+    for (const b of this.placeBuckets)
+      b.sort((a, c) => (a.key < c.key ? -1 : a.key > c.key ? 1 : 0));
   }
 
   tribeShares(): [number, number, number] {
@@ -202,10 +332,16 @@ export class SnapshotDataSource implements MapDataSource {
     const r1 = Math.min(CELL_ROWS - 1, Math.floor(bounds.y1 / CELL_TILES));
     const cells: TribeCell[] = [];
     const dens: DenPoint[] = [];
+    const places: DenPoint[] = [];
     let truncated = false;
     for (let r = r0; r <= r1; r++)
       for (let c = c0; c <= c1; c++) {
         const i = r * CELL_COLS + c;
+        if (lod >= 1)
+          for (const p of this.placeBuckets[i] ?? []) {
+            if (p.x < bounds.x0 || p.y < bounds.y0 || p.x > bounds.x1 || p.y > bounds.y1) continue;
+            places.push(p);
+          }
         if (lod < 2) {
           const cell = this.cells[i];
           if (cell) cells.push(cell);
@@ -222,7 +358,14 @@ export class SnapshotDataSource implements MapDataSource {
       dens.length = MAX_CLOSE_DENS;
       truncated = true;
     }
-    return { lod, cells, dens, truncated };
+    const cap = lod >= 2 ? MAX_CLOSE_PLACES : MAX_REGION_PLACES;
+    if (places.length > cap) {
+      places.sort((a, b) => a.weight - b.weight);
+      places.length = cap;
+    }
+    // Up close the unclaimed places are drawn as lairs alongside the dens.
+    if (lod >= 2) dens.push(...places);
+    return { lod, cells, dens, places: lod === 1 ? places : [], truncated };
   }
 }
 

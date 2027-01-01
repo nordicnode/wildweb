@@ -1,4 +1,4 @@
-import { clanGoalView } from "@wildweb/shared";
+import { clanGoalView, clanWarbandGoalView } from "@wildweb/shared";
 import { describe, expect, it, vi } from "vitest";
 import {
   ApiError,
@@ -28,6 +28,9 @@ import {
   namedRegionLine,
   regionLines,
   rosterLines,
+  warbandClaimNotice,
+  warbandGoalLine,
+  warbandRewardLine,
 } from "../src/clans";
 import { friendlyError } from "../src/error-copy";
 import { jsonResponse } from "./fakes";
@@ -58,6 +61,12 @@ const clan: ClanSummaryForMe = {
   weekPoints: 4,
   totalPoints: 10,
   goal: goal(),
+  warbandGoal: clanWarbandGoalView({
+    week: 2975,
+    warband: 1,
+    progress: 5,
+    activeMembers: 2,
+  }),
 };
 
 describe("clan text helpers", () => {
@@ -76,26 +85,26 @@ describe("clan text helpers", () => {
     expect(bracketLabel("unknown")).toBe("unknown");
     expect(clanRoleLine(clan)).toBe("Leader · Warband 1 · 3 members (2 active)");
     const g = goal(15, [1]);
-    expect(clanGoalLine(g)).toBe("Weekly goal: Tend resting creatures · 15 / 30");
+    expect(clanGoalLine(g)).toBe("Weekly goal: Cleanse Blighted land · 15 / 60");
     const rows = clanTierRows(g);
     expect(rows).toHaveLength(3);
     expect(rows[0]).toMatchObject({
       tier: 1,
       claimed: true,
       claimable: false,
-      text: `Tier 1: 8 / 8 · 30 Shells`,
+      text: `Tier 1: 15 / 15 · 30 Shells + 2 Slate`,
     });
     expect(rows[1]).toMatchObject({
       tier: 2,
       claimed: false,
       claimable: false,
-      text: `Tier 2: 15 / 18 · 60 Shells`,
+      text: `Tier 2: 15 / 36 · 60 Shells + 4 Slate`,
     });
     expect(rows[2]).toMatchObject({
       tier: 3,
       claimed: false,
       claimable: false,
-      text: `Tier 3: 15 / 30 · 100 Shells + Highland Ibex egg`,
+      text: `Tier 3: 15 / 60 · 100 Shells + 6 Slate + Highland Ibex egg`,
     });
   });
 
@@ -197,7 +206,7 @@ describe("clan text helpers", () => {
       goal: goal(),
     };
     expect(clanListLines([entry])).toEqual([
-      "Amber Wardens · 3 members (2 active) · Small (1-30) #1 · goal 15/30",
+      "Amber Wardens · 3 members (2 active) · Small (1-30) #1 · goal 15/60",
     ]);
     expect(clanListLines([])).toEqual(["No clans in your tribe match that search yet."]);
   });
@@ -212,20 +221,37 @@ describe("clan text helpers", () => {
       clanGoalClaimNotice({
         outcome: "claimed",
         tier: 3,
-        reward: { shells: 100, eggSpecies: "bognewt" },
+        reward: { shells: 100, material: "peat", materialCount: 6, eggSpecies: "bognewt" },
         shells: 130,
         eggSpecies: "bognewt",
       }),
-    ).toBe("Clan reward: +100 Shells and a Bognewt egg. Shells: 130.");
+    ).toBe("Clan reward: +100 Shells + 6 Bog Peat and a Bognewt egg. Shells: 130.");
     expect(
       clanGoalClaimNotice({
         outcome: "already_claimed",
         tier: 1,
-        reward: { shells: 30, eggSpecies: null },
+        reward: { shells: 30, material: "peat", materialCount: 2, eggSpecies: null },
         shells: 30,
         eggSpecies: null,
       }),
-    ).toBe("Already claimed: +30 Shells. Shells: 30.");
+    ).toBe("Already claimed: +30 Shells + 2 Bog Peat. Shells: 30.");
+    const wb = clanWarbandGoalView({
+      week: 2975,
+      warband: 1,
+      progress: 0,
+      activeMembers: 2,
+    });
+    expect(warbandGoalLine(wb)).toContain("Warband 1 goal:");
+    expect(warbandRewardLine(wb)).toContain("25 Shells");
+    expect(warbandRewardLine(wb)).toContain("Slate");
+    expect(
+      warbandClaimNotice({
+        outcome: "claimed",
+        warband: 1,
+        reward: { shells: 25, material: "brass", materialCount: 3 },
+        shells: 55,
+      }),
+    ).toBe("Warband reward: +25 Shells + 3 Brass Cog. Shells: 55.");
     expect(clanLeaveNotice(true)).toContain("disbanded");
     expect(clanLeaveNotice(false)).toContain("24 hours");
     expect(namedRegionLine({ name: "Amber Reach", clanName: "Amber Wardens" })).toBe(

@@ -56,10 +56,14 @@ describe("auth middleware", () => {
     expect(await res.json()).toEqual({
       userId: "user-1",
       profile: null,
+      firstWildReady: false,
       creatures: [],
       eggs: [],
+      scrolls: [],
       clan: null,
       clanCooldownUntil: null,
+      guardedDens: [],
+      inventory: [],
     });
   });
 
@@ -154,10 +158,14 @@ describe("HS256 verifier", () => {
     expect(await res.json()).toEqual({
       userId: "user-1",
       profile: null,
+      firstWildReady: false,
       creatures: [],
       eggs: [],
+      scrolls: [],
       clan: null,
       clanCooldownUntil: null,
+      guardedDens: [],
+      inventory: [],
     });
   });
 });

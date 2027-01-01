@@ -1,15 +1,19 @@
 import type {
+  ActivityEventRecord,
   BattleLog,
   BattleLogV2,
   BattleSide,
   BiomeId,
+  ChronicleEntry,
   ClanBracketId,
   ClanGoalView,
   ClanRank,
+  ClanWarbandGoalView,
   CreatureGenome,
   CreatureSpeciesId,
   CreatureStatus,
   DenTier,
+  HeartPhase,
   Orders,
   Quest,
   QuestPeriod,
@@ -17,6 +21,12 @@ import type {
   StatBlock,
   TribeId,
   WorldPulse,
+} from "@wildweb/shared";
+import {
+  type BiomeControlState,
+  parseBiomeControlState,
+  parseSeasonState,
+  type SeasonState,
 } from "@wildweb/shared";
 import type { AuthManager } from "./auth";
 
@@ -30,6 +40,17 @@ export interface Profile {
   hatchedAt: string | null;
   createdAt: string;
   smallestTribeBonus: boolean;
+  /** When the first wild catch happened (onboarding O3, ADR-0127); null while owed. */
+  firstCatchAt?: string | null;
+  /** Soft currency from quests, clan goals and dens (ADR-0100); absent from older servers. */
+  shells?: number;
+  /** Material counts by id (ADR-0155); absent from older servers. */
+  materials?: Record<string, number>;
+  /** Cosmetic title slug bought at the Trader (ADR-0151); absent from older servers. */
+  title?: string | null;
+  /** Season Renown this season and lifetime prestige stars (ADR-0161); absent from older servers. */
+  renown?: number;
+  prestige?: number;
 }
 
 export interface Creature {
@@ -60,6 +81,9 @@ export interface Creature {
   tpUnspent?: number;
   /** When the creature last bred (ADR-0103); absent from older servers. */
   bredAt?: string | null;
+  /** True for the player's starter creature (ADR-0167); absent from older servers. */
+  isStarter?: boolean;
+  sameSpeciesCount?: number;
   /** Blight purification (ADR-0108); absent from older servers. */
   blighted?: boolean;
   cleansed?: boolean;
@@ -70,6 +94,133 @@ export interface Creature {
   heldItem?: string | null;
   /** Effective orders (ADR-0117); absent from older servers. */
   orders?: Orders;
+  /** Techniques this creature knows (ADR-0195); absent from older servers. */
+  known?: string[];
+  /** Technique ids taught by scrolls (ADR-0195); absent from older servers. */
+  taught?: string[];
+  /** Bond 0-100 and its highest tier (ADR-0175); absent from older servers. */
+  bond?: number;
+  bondTier?: number;
+  /** Player-given name, unlocks at bond 30 (ADR-0175); absent from older servers. */
+  nickname?: string | null;
+}
+
+/** One owned held item from GET /inventory (ADR-0150). */
+export interface InventoryItem {
+  id: string;
+  name: string;
+  description: string;
+  quantity: number;
+}
+
+/** One forage on a site from POST /forage (ADR-0145): free, once per site a day. */
+export interface ForageResult {
+  outcome: "foraged";
+  material: string;
+  name: string;
+  biome: BiomeId;
+  denKey: string;
+  count: number;
+  foragesToday: number;
+  dailyCap: number;
+}
+
+export interface InventoryResponse {
+  items: InventoryItem[];
+  /** Every player owns this item from signup and keeps it. */
+  starterItemId: string;
+}
+
+/** One Trader good as GET /trader lists it (ADR-0151). */
+export interface TraderGoodView {
+  sku: string;
+  kind: "item" | "tonic" | "warmth" | "rename" | "title";
+  group: "items" | "training" | "trainer";
+  name: string;
+  description: string;
+  /** Price in Shells now (Bazaar discount applied). */
+  price: number;
+  /** Price in Shells before the Bazaar discount. */
+  basePrice: number;
+  itemId?: string;
+  title?: string;
+  /** For kind "title": the trainer already paid for this title (ADR-0541). */
+  owned?: boolean;
+}
+
+export interface TraderResponse {
+  shells: number;
+  atBazaar: boolean;
+  discountBp: number;
+  tonicTp: number;
+  warmthHours: number;
+  renameMaxLength: number;
+  goods: TraderGoodView[];
+}
+
+/** One title in the trainer's milestones ledger (ADR-0260). */
+export interface TitleView {
+  id: string;
+  name: string;
+  category: "levels" | "den" | "tribe" | "bond" | "season";
+  hint: string;
+  progress: number;
+  goal: number;
+  earned: boolean;
+  earnedAt: string | null;
+}
+
+/** GET /me/titles (ADR-0260): the ledger, the plain-words line and what is equipped. */
+export interface TitlesResponse {
+  facts: {
+    topLevel: number;
+    densTaken: number;
+    tribePicked: number;
+    topBond: number;
+    seasonsFinished: number;
+  };
+  titles: TitleView[];
+  earned: number;
+  total: number;
+  next: TitleView | null;
+  line: string;
+  equipped: string | null;
+  equippedName: string | null;
+  /** Trader title slugs the trainer may equip (already bought). */
+  owned: string[];
+}
+
+/** POST /me/titles/equip (ADR-0260). */
+export interface EquipTitleResult {
+  equipped: string | null;
+  equippedName: string | null;
+  line: string;
+}
+
+/** The Trader's answer to POST /trade. */
+export interface TradeResult {
+  outcome: "purchased" | "replayed";
+  sku: string;
+  kind: TraderGoodView["kind"];
+  name: string;
+  price: number;
+  shells: number;
+  item?: { id: string; quantity: number };
+  creatureId?: string;
+  tpUnspent?: number;
+  eggId?: string;
+  hatchAt?: string;
+  displayName?: string;
+  title?: string;
+}
+
+export interface TradeRequest {
+  sku: string;
+  requestId: string;
+  creatureId?: string;
+  eggId?: string;
+  name?: string;
+  at?: string;
 }
 
 /** `POST /breed` (ADR-0103): the egg laid by two parents. */
@@ -105,10 +256,23 @@ export interface MeResponse {
   creatures: Creature[];
   /** Unhatched eggs; absent from older servers. */
   eggs?: Egg[];
+  /** Reusable technique scrolls the player owns (ADR-0195); absent from older servers. */
+  scrolls?: string[];
   /** The player's clan (ADR-0119); null when none or from older servers. */
   clan?: ClanSummaryForMe | null;
   /** When the 24 h leave cooldown ends, if the player recently left a clan. */
   clanCooldownUntil?: string | null;
+  /** Title plates earned in past seasons (ADR-0161), newest first. */
+  titles?: string[];
+  /** The guaranteed first wild creature is still owed (onboarding O3, ADR-0127). */
+  firstWildReady?: boolean;
+  /** Dens the player currently guards (ADR-0132 personal map promotion). */
+  guardedDens?: Array<{
+    domain: string;
+    biome: BiomeId;
+    ownerTribe: TribeId;
+    tier: DenTier;
+  }>;
 }
 
 export interface ClanSummaryForMe {
@@ -126,6 +290,7 @@ export interface ClanSummaryForMe {
   weekPoints: number;
   totalPoints: number;
   goal: ClanGoalView;
+  warbandGoal: ClanWarbandGoalView;
 }
 
 export interface ClanListEntry {
@@ -212,9 +377,21 @@ export interface ClanPlayerResponse {
 export interface ClanGoalClaimResponse {
   outcome: "claimed" | "already_claimed";
   tier: number;
-  reward: { shells: number; eggSpecies: CreatureSpeciesId | null };
+  reward: {
+    shells: number;
+    material: string;
+    materialCount: number;
+    eggSpecies: CreatureSpeciesId | null;
+  };
   shells: number;
   eggSpecies: CreatureSpeciesId | null;
+}
+
+export interface ClanWarbandClaimResponse {
+  outcome: "claimed" | "already_claimed";
+  warband: number;
+  reward: { shells: number; material: string; materialCount: number };
+  shells: number;
 }
 
 export interface ClanManageResponse {
@@ -305,10 +482,16 @@ export interface ChallengeResult {
   defenderTribe: TribeId;
   ownerTribe: TribeId;
   strength: number | null;
+  /** How many times the den has changed hands (ADR-0155); absent from older servers. */
+  flipCount?: number | null;
   knockedOut: string[];
+  /** The creature that stayed home on a first loss (ADR-0142); absent from older servers. */
+  stayedHome?: string[];
   koUntil: string | null;
   cooldownUntil: string | null;
   log: BattleLog | BattleLogV2;
+  /** Three plain-words lines from the v2 log (ADR-0172); null for v1 or older servers. */
+  summary?: string[] | null;
   /** Null when this is a replay of an attempt already applied. */
   energy: number | null;
   energyUpdatedAt: string | null;
@@ -334,6 +517,8 @@ export interface DenBattleResult {
   defenderTribe: TribeId;
   createdAt: string;
   log: BattleLog | BattleLogV2;
+  /** Three plain-words lines from the v2 log (ADR-0172); null for v1 or older servers. */
+  summary?: string[] | null;
 }
 
 /** `GET /world` (ADR-0034): the current World Pulse, public and cached until the hour ends. */
@@ -374,6 +559,43 @@ export interface CleanseResult {
   energyUpdatedAt: string;
 }
 
+/** `POST /hearts/strike`: one strike battle on a Blight Heart (ADR-0215). */
+export interface HeartStrikeRequest {
+  heartId: number;
+  creatureIds: string[];
+  active?: string[];
+  requestId: string;
+}
+
+/** `POST /hearts/strike` answer: the battle, its damage and the Heart after it. */
+export interface HeartStrikeResult {
+  outcome: "struck";
+  heartId: number;
+  biome: BiomeId;
+  damage: number;
+  hpBefore: number;
+  heart: BlightHeartView;
+  phaseBefore: HeartPhase;
+  phaseAfter: HeartPhase;
+  phaseChanged: boolean;
+  broke: boolean;
+  rewarded: number;
+  /** Blightshards paid to you for the break, else 0. */
+  blightshards: number;
+  /** How many Hearts have broken this season (the story chapter). */
+  chapter: number;
+  clanCredit: BlightClanCredit[];
+  namedRegion: NamedRegion | null;
+  reward: { eggSpeciesId: CreatureSpeciesId; energyRefill: boolean } | null;
+  winner: BattleSide;
+  turns: number;
+  knockedOut: string[];
+  log: BattleLogV2;
+  energy: number;
+  energyUpdatedAt: string;
+  replayed: boolean;
+}
+
 /** `POST /cleanse` target: a cell with the site the player is on (ADR-0043), or a heart id. */
 export type CleanseTarget = { cell: number; site: string; biome?: BiomeId } | { heart: number };
 
@@ -409,6 +631,8 @@ export interface CatchResult {
   slot: number;
   /** The genome the server recomputed for the spawn (ADR-0038); absent from older servers. */
   genome?: CreatureGenome;
+  /** This catch was the guaranteed first wild creature (onboarding O3, ADR-0127). */
+  firstWild?: boolean;
   creature: Creature | null;
   energy: number;
   energyUpdatedAt: string;
@@ -422,13 +646,43 @@ export interface DexResponse {
     timesSeen: number;
     timesCaught: number;
     owned: number;
+    /** Dex tier facts (ADR-0165); absent from older servers. */
+    variant?: boolean;
+    night?: boolean;
+    weathers?: string[];
+    bred?: boolean;
+    /** Where to find it now, in plain words (ADR-0166); absent from older servers. */
+    where?: string;
   }>;
   seen: number;
   caught: number;
   total: number;
+  /** Biome-completion titles (ADR-0166); absent from older servers. */
+  titles?: DexTitleView[];
+}
+
+export interface DexTitleView {
+  biome: BiomeId;
+  title: string;
+  description: string;
+  species: CreatureSpeciesId[];
+  caught: CreatureSpeciesId[];
+  total: number;
+  earned: boolean;
 }
 
 /** One quest as `GET /quests` lists it (ADR-0100): the generated quest plus server progress. */
+/** `POST /creatures/release` result (ADR-0167). */
+export interface ReleaseResult {
+  outcome: "released";
+  speciesId: CreatureSpeciesId;
+  biome: BiomeId;
+  shellsAwarded: number;
+  shells: number;
+  abundanceBefore: number | null;
+  abundanceAfter: number | null;
+}
+
 export interface QuestView extends Quest {
   progress: number;
   complete: boolean;
@@ -464,7 +718,15 @@ export interface QuestClaimResult {
   outcome: "claimed" | "already_claimed";
   alreadyClaimed: boolean;
   quest: QuestView;
-  reward: { shells: number; energy: number; xp: number; eggSpecies: CreatureSpeciesId | null };
+  reward: {
+    shells: number;
+    energy: number;
+    xp: number;
+    tp: number;
+    eggSpecies: CreatureSpeciesId | null;
+    /** Material paid with the claim (ADR-0255); null or absent when none. */
+    material?: { id: string; count: number } | null;
+  };
   bonus: { days: number; shells: number; eggSpecies: CreatureSpeciesId | null } | null;
   progress: { creatureId: string; xp: number; tpUnspent: number; level: number } | null;
   shells: number;
@@ -526,9 +788,15 @@ export interface ApiClient {
   getDenBattle(denKey: string): Promise<DenBattleResult>;
   /** Sends only the site, the slot and an optional biome hint (ADR-0030, ADR-0043, ADR-0135). */
   catchEncounter(site: string, slot: number, biome?: BiomeId): Promise<CatchResult>;
+  /** Release one duplicate creature to the wild (ADR-0167). */
+  releaseCreature(creatureId: string, site: string, biome?: BiomeId): Promise<ReleaseResult>;
   getDex(): Promise<DexResponse>;
   /** Public; carries no URL, no token and nothing about the player. */
   getWorld(): Promise<WorldResponse>;
+  /** Public weekly biome control and tribal standings (ADR-0160). */
+  getControl(): Promise<BiomeControlState>;
+  /** Public season clock, territory scores, top 10 and archive (ADR-0161). */
+  getSeason(): Promise<SeasonState>;
   /**
    * Fixed public URL for the compact sites tier table (ADR-0120): no query, no
    * hash, no domain and no auth. The client looks its own site up on device.
@@ -538,16 +806,46 @@ export interface ApiClient {
   tend(creatureId: string): Promise<TendResult>;
   /** 2 energy: a cell (with the current site) or a heart (ADR-0037). */
   cleanse(target: CleanseTarget): Promise<CleanseResult>;
+  /** 2 energy: fight a Blight Heart's defenders; the damage feeds its shared HP (ADR-0215). */
+  strikeHeart(input: HeartStrikeRequest): Promise<HeartStrikeResult>;
   getBlight(): Promise<BlightStatusResponse>;
   /** Spend training points on one stat (ADR-0040). */
   train(creatureId: string, stat: Stat7Key, points?: number): Promise<{ creature: Creature }>;
   /** Equip 1-4 technique ids on a creature (ADR-0113). */
   setLoadout(creatureId: string, loadout: string[]): Promise<{ creature: Creature }>;
+  teachScroll(
+    creatureId: string,
+    scrollId: string,
+  ): Promise<{ creature: Creature; taught: boolean }>;
   setItem(creatureId: string, item: string | null): Promise<{ creature: Creature }>;
+  /** Owned held items (ADR-0150). */
+  getInventory(): Promise<InventoryResponse>;
+  /** Forage one material on a site (ADR-0145): free, once per site a day. */
+  forage(site: string, biome?: BiomeId): Promise<ForageResult>;
+  /** The Trader's goods and prices (ADR-0151); `at` is a curated Bazaar den key. */
+  getTrader(at?: string | null): Promise<TraderResponse>;
+  /** One Trader purchase; `requestId` makes a resubmit safe. */
+  trade(input: TradeRequest): Promise<TradeResult>;
+  /** The trainer's titles and milestones ledger (ADR-0260). */
+  getTitles(): Promise<TitlesResponse>;
+  /** Equip an earned title (or a bought Trader one), or clear it with null. */
+  equipTitle(titleId: string | null): Promise<EquipTitleResult>;
   /** Save or clear a creature's orders (ADR-0117). */
   setOrders(creatureId: string, orders: Orders): Promise<{ creature: Creature }>;
+  /** Give a creature a nickname, or clear it with null (ADR-0175; unlocks at bond 30). */
+  setNickname(creatureId: string, nickname: string | null): Promise<{ creature: Creature }>;
   /** Daily and weekly quests with progress, Shells and streak (ADR-0100). */
   getQuests(): Promise<QuestsResponse>;
+  /** The activity Log events for this player plus world events (ADR-0156). */
+  getActivity(options?: {
+    limit?: number;
+    since?: number;
+  }): Promise<{ events: ActivityEventRecord[] }>;
+  /** One page of the Chronicle, newest first (ADR-0185). */
+  getChronicle(options?: {
+    before?: number;
+    limit?: number;
+  }): Promise<{ entries: ChronicleEntry[]; nextBefore: number | null }>;
   claimQuest(period: QuestPeriod, slot: number): Promise<QuestClaimResult>;
   rerollQuest(slot: number): Promise<QuestsResponse>;
   /** Clans v0 (ADR-0119). */
@@ -564,6 +862,7 @@ export interface ApiClient {
   getClan(clanId: string): Promise<ClanSummaryResponse>;
   getClanRoster(clanId: string, page?: number, q?: string): Promise<ClanRosterResponse>;
   claimClanGoal(tier: number): Promise<ClanGoalClaimResponse>;
+  claimClanWarbandGoal(): Promise<ClanWarbandClaimResponse>;
   manageClanMember(
     playerId: string,
     change: { rank?: ClanRank; warband?: number },
@@ -681,6 +980,11 @@ export function createApiClient(options: {
         method: "POST",
         body: biome ? { site, slot, biome } : { site, slot },
       }),
+    releaseCreature: (creatureId, site, biome) =>
+      request<ReleaseResult>("/creatures/release", {
+        method: "POST",
+        body: biome ? { creatureId, site, biome } : { creatureId, site },
+      }),
     getDex: () => request<DexResponse>("/me/dex"),
     tend: (creatureId) => request<TendResult>("/tend", { method: "POST", body: { creatureId } }),
     train: (creatureId, stat, points = 1) =>
@@ -693,17 +997,41 @@ export function createApiClient(options: {
         method: "POST",
         body: { creatureId, loadout },
       }),
+    teachScroll: (creatureId, scrollId) =>
+      request<{ creature: Creature; taught: boolean }>("/creatures/teach", {
+        method: "POST",
+        body: { creatureId, scrollId },
+      }),
     setItem: (creatureId, item) =>
       request<{ creature: Creature }>("/creatures/item", {
         method: "POST",
         body: { creatureId, item },
       }),
+    getInventory: () => request<InventoryResponse>("/inventory"),
+    forage: (site, biome) =>
+      request<ForageResult>("/forage", {
+        method: "POST",
+        body: biome ? { site, biome } : { site },
+      }),
+    getTrader: (at) =>
+      request<TraderResponse>(at ? `/trader?at=${encodeURIComponent(at)}` : "/trader"),
+    trade: (input) => request<TradeResult>("/trade", { method: "POST", body: input }),
+    getTitles: () => request<TitlesResponse>("/me/titles"),
+    equipTitle: (titleId) =>
+      request<EquipTitleResult>("/me/titles/equip", { method: "POST", body: { titleId } }),
     setOrders: (creatureId, orders) =>
       request<{ creature: Creature }>("/creatures/orders", {
         method: "POST",
         body: { creatureId, orders },
       }),
+    setNickname: (creatureId, nickname) =>
+      request<{ creature: Creature }>("/creatures/nickname", {
+        method: "POST",
+        body: { creatureId, nickname },
+      }),
     cleanse: (target) => request<CleanseResult>("/cleanse", { method: "POST", body: target }),
+    strikeHeart: (input) =>
+      request<HeartStrikeResult>("/hearts/strike", { method: "POST", body: input }),
     getBlight: () => request<BlightStatusResponse>("/blight"),
     getClans: (q = "", page = 1) =>
       request<ClanListResponse>(
@@ -731,6 +1059,8 @@ export function createApiClient(options: {
       ),
     claimClanGoal: (tier) =>
       request<ClanGoalClaimResponse>("/clans/goal/claim", { method: "POST", body: { tier } }),
+    claimClanWarbandGoal: () =>
+      request<ClanWarbandClaimResponse>("/clans/warband/claim", { method: "POST" }),
     manageClanMember: (playerId, change) =>
       request<ClanManageResponse>("/clans/members", {
         method: "POST",
@@ -738,6 +1068,22 @@ export function createApiClient(options: {
       }),
     getLandmarks: () => request<LandmarkResponse>("/landmarks"),
     getQuests: () => request<QuestsResponse>("/quests"),
+    getChronicle: (options) => {
+      const query = new URLSearchParams();
+      if (options?.before !== undefined) query.set("before", String(options.before));
+      if (options?.limit !== undefined) query.set("limit", String(options.limit));
+      const suffix = query.toString();
+      return request<{ entries: ChronicleEntry[]; nextBefore: number | null }>(
+        `/chronicle${suffix ? `?${suffix}` : ""}`,
+      );
+    },
+    getActivity: (options) => {
+      const query = new URLSearchParams();
+      if (options?.limit !== undefined) query.set("limit", String(options.limit));
+      if (options?.since !== undefined) query.set("since", String(options.since));
+      const suffix = query.toString();
+      return request<{ events: ActivityEventRecord[] }>(`/activity${suffix ? `?${suffix}` : ""}`);
+    },
     claimQuest: (period, slot) =>
       request<QuestClaimResult>("/quests/claim", { method: "POST", body: { period, slot } }),
     rerollQuest: (slot) =>
@@ -769,6 +1115,28 @@ export function createApiClient(options: {
         throw await errorFromResponse(response);
       }
       return (await response.json()) as WorldResponse;
+    },
+    getSeason: async () => {
+      const response = await fetchImpl(`${baseUrl}/season`, { method: "GET" });
+      if (!response.ok) {
+        throw await errorFromResponse(response);
+      }
+      const parsed = parseSeasonState(await response.json());
+      if (!parsed) {
+        throw new ApiError(500, "bad_season_state", "Unexpected season answer");
+      }
+      return parsed;
+    },
+    getControl: async () => {
+      const response = await fetchImpl(`${baseUrl}/tribes/control`, { method: "GET" });
+      if (!response.ok) {
+        throw await errorFromResponse(response);
+      }
+      const parsed = parseBiomeControlState(await response.json());
+      if (!parsed) {
+        throw new ApiError(500, "bad_control_state", "Unexpected control answer");
+      }
+      return parsed;
     },
     getBustleSites: async () => {
       const response = await fetchImpl(`${baseUrl}/sites`, {

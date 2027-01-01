@@ -2,6 +2,9 @@ import {
   BIOMES,
   type BiomeId,
   CONTINENTS,
+  type EventBanner,
+  eventBanner,
+  forecastBiome,
   PHASES,
   type PhaseId,
   parseBustleRegions,
@@ -11,6 +14,7 @@ import {
   type WeatherDef,
   type WeatherIcon,
   WORLD_BIOMES,
+  WORLD_EVENT_CREDITS,
   type WorldPulse,
   weatherAt,
   worldHour,
@@ -24,6 +28,8 @@ import type { KeyValueStore } from "./session";
 // server; weather needs the pulse. This module is DOM-free so it is testable.
 
 export const WORLD_PULSE_KEY = "wildweb.worldPulse";
+/** Curated credit line for the About panel (E1, ADR-0122). */
+export const EVENT_CREDITS = WORLD_EVENT_CREDITS;
 /** After a fetch that did not give this hour's pulse, wait this long before asking again. */
 export const WORLD_RETRY_MS = 60 * 1000;
 
@@ -187,9 +193,73 @@ export function continentSkies(nowMs: number, pulse: WorldPulse | null): Contine
   });
 }
 
+/** The real-world event banner for the side panel and Hub (active pulse event or announced calendar event). */
+export function eventBannerFor(nowMs: number, pulse: WorldPulse | null): EventBanner | null {
+  return eventBanner(nowMs, currentPulse(pulse, nowMs));
+}
+
 /** One line per continent for the Hub legend. */
 export function skyLegendLine(sky: ContinentSky): string {
   return sky.weather
     ? `${sky.name} · ${sky.phaseName} · ${sky.weather.name}`
     : `${sky.name} · ${sky.phaseName}`;
+}
+
+export interface ForecastBlockView {
+  block: number;
+  /** First hour index of the block. */
+  startHour: number;
+  name: string;
+  weather: WeatherView;
+  /** Plain words for when the block starts, e.g. "in 2 h". */
+  when: string;
+}
+
+export interface ForecastView {
+  biome: BiomeId;
+  name: string;
+  /** The weather right now, null while this hour's pulse is not known. */
+  now: WeatherView | null;
+  /** The next two weather blocks, in order (ADR-0220). */
+  next: ForecastBlockView[];
+}
+
+function forecastWhen(currentHour: number, startHour: number): string {
+  const hours = Math.max(1, startHour - currentHour);
+  return hours === 1 ? "in 1 h" : `in ${hours} h`;
+}
+
+/** The forecast ribbon data for every continent: now plus the next two weather blocks. */
+export function forecastRibbon(nowMs: number, pulse: WorldPulse | null): ForecastView[] {
+  const live = currentPulse(pulse, nowMs);
+  const hour = worldHour(nowMs);
+  return WORLD_BIOMES.map((biome) => {
+    if (!live) {
+      return { biome, name: BIOMES[biome].name, now: null, next: [] };
+    }
+    const forecast = forecastBiome(live, biome);
+    return {
+      biome,
+      name: BIOMES[biome].name,
+      now: weatherView(forecast.current.weather),
+      next: forecast.next.map((block) => ({
+        block: block.block,
+        startHour: block.startHour,
+        name: block.weather.name,
+        weather: weatherView(block.weather),
+        when: forecastWhen(hour, block.startHour),
+      })),
+    };
+  });
+}
+
+/** One plain-words line for a continent, e.g. "Highlands: Mist now, then Rain in 1 h". */
+export function forecastLine(view: ForecastView): string {
+  if (!view.now) {
+    return `${view.name}: weather shows once this hour's update arrives.`;
+  }
+  const rest = view.next.map((block) => `${block.name} ${block.when}`);
+  return rest.length > 0
+    ? `${view.name}: ${view.now.name} now, then ${rest.join(", then ")}`
+    : `${view.name}: ${view.now.name} now`;
 }

@@ -1,4 +1,4 @@
-import { QUEST, speciesName } from "@wildweb/shared";
+import { materialName, QUEST, speciesName } from "@wildweb/shared";
 import type { QuestClaimResult, QuestStreakView, QuestsResponse, QuestView } from "./api";
 
 // Quest view model for the side panel (ADR-0101). Pure and DOM-free so the
@@ -8,19 +8,29 @@ export interface QuestRewardLike {
   shells: number;
   energy: number;
   xp: number;
+  /** Training points for the partner (weekly quests, ADR-0141). */
+  tp?: number;
   egg?: boolean;
   eggSpecies?: string | null;
+  /** Material paid on claim (ADR-0255). */
+  material?: { id: string; count: number } | null;
 }
 
-/** "+20 Shells, +1 energy, +40 XP" (plus the egg on quests that give one). */
+/** "+20 Shells, +1 energy, +40 XP" (plus TP and the egg on quests that give one). */
 export function questRewardLine(reward: QuestRewardLike): string {
   const parts = [`+${reward.shells} Shells`];
   if (reward.energy > 0) {
     parts.push(`+${reward.energy} energy`);
   }
   parts.push(`+${reward.xp} XP`);
+  if ((reward.tp ?? 0) > 0) {
+    parts.push(`+${reward.tp} training point${reward.tp === 1 ? "" : "s"}`);
+  }
   if (reward.egg === true || reward.eggSpecies != null) {
     parts.push(reward.eggSpecies ? `+1 ${speciesName(reward.eggSpecies)} egg` : "+1 egg");
+  }
+  if (reward.material && reward.material.count > 0) {
+    parts.push(`+${reward.material.count} ${materialName(reward.material.id)}`);
   }
   return parts.join(", ");
 }

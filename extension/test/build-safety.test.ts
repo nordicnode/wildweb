@@ -18,6 +18,27 @@ function byExtension(files: string[], extension: string): string[] {
   return files.filter((file) => file.endsWith(extension));
 }
 
+/** The JS a page loads before its first frame: the entry and its static imports (ADR-0440). */
+function firstPaint(entry: string): { total: number; files: string[] } {
+  const seen = new Set<string>();
+  const queue = [entry];
+  while (queue.length > 0) {
+    const file = queue.pop() as string;
+    if (seen.has(file)) {
+      continue;
+    }
+    seen.add(file);
+    const source = readFileSync(path.join(distDir, file), "utf8");
+    const imports = /(?:from|import)\s*["'](\.\.?\/[^"']+\.js)["']/g;
+    for (let match = imports.exec(source); match; match = imports.exec(source)) {
+      queue.push(path.normalize(path.join(path.dirname(file), match[1] as string)));
+    }
+  }
+  const files = [...seen];
+  const total = files.reduce((sum, file) => sum + statSync(path.join(distDir, file)).size, 0);
+  return { total, files };
+}
+
 beforeAll(() => {
   execSync("pnpm build", { cwd: extensionRoot, stdio: "pipe" });
 }, 60_000);
@@ -87,12 +108,63 @@ describe("built extension output", () => {
     // 1.6 MB since ADR-0120: the shared bustle scorer, Wikimedia classifier and
     // site-tier lookup join the side panel (the bundled sites table is a separate
     // non-JS asset; 1,501,886 bytes built).
-    expect(total).toBeLessThan(1_600_000);
+    // 1.62 MB since ADR-0161: the season clock, state parser and plain-words
+    // season helpers join the side panel bundle (1,601,613 bytes built).
+    // 1.7 MB since ADR-0082: the panel tabs draw held items and materials with
+    // the shared item-icon generators in the side panel.
+    // 1.7 MB since ADR-0225: the site-of-the-day landmark list and picker ship in
+    // the side panel (the spawn roll reads the day's featured site; 1,601,593
+    // bytes built).
+    // 1.7 MB since ADR-0220: the shared weather forecast (block seed chain) and
+    // the forecast ribbon view model join the extension bundle.
+    // ADR-0270 stops bundling Pixi's WebGPU renderer (the map runs on WebGL),
+    // freeing about 60 kB under this cap.
+    // ADR-0083 adds the Map page's Dex grid and Team tab (~18 KB in hub.js)
+    // under the same line (1,655,134 bytes built with both).
+    expect(total).toBeLessThan(1_700_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.
     expect(all).toContain("pixi.js/unsafe-eval must be loaded");
     const background = readFileSync(path.join(distDir, "background.js"), "utf8");
     expect(background.length).toBeLessThan(20_000);
+  });
+
+  it("keeps each page's first-paint JS within its budget (ADR-0440)", () => {
+    // Measured on 87f60c2: side panel 602,218 bytes, Hub 552,836, service
+    // worker 498,836; re-measured on 10bd2501 after ADR-0082's panel tabs,
+    // ADR-0270's WebGPU trim, ADR-0225's landmark list and ADR-0255's quest
+    // templates: side panel 640,646, Hub 559,566, worker 505,505. The Hub map
+    // (atlas-view, PixiJS and its workers) is loaded on demand and must never
+    // join a first-paint set.
+    // Caps ~6% above that baseline: side panel 680,000, Hub 590,000, worker
+    // 535,000. Raise one only with a new measurement in the ADR and PR.
+    // ADR-0083 loads the Dex grid and Team tab on first open, so the Hub first
+    // paint stays at 575,189 bytes (below the 577,298 measured on main).
+    // ADR-0542 loads the Hub den card on the first site selection: on 9a5b7f55
+    // (after this branch's build) the side panel is 666,099 bytes, the Hub
+    // 569,226 (from 582,807 before) and the worker 527,507.
+    const side = firstPaint("sidepanel.js");
+    expect(side.total).toBeLessThan(680_000);
+    expect(side.files.some((file) => file.includes("atlas-view"))).toBe(false);
+    const hub = firstPaint("hub.js");
+    expect(hub.total).toBeLessThan(590_000);
+    expect(hub.files.some((file) => file.includes("atlas-view"))).toBe(false);
+    // The den card and the Dex grid load on demand and never join first paint.
+    expect(hub.files.some((file) => file.includes("den-card"))).toBe(false);
+    expect(hub.files.some((file) => path.basename(file).startsWith("dex"))).toBe(false);
+    expect(
+      byExtension(listFiles(distDir), ".js").some((file) =>
+        path.basename(file).startsWith("den-card-"),
+      ),
+    ).toBe(true);
+    expect(firstPaint("background.js").total).toBeLessThan(535_000);
+    expect(readFileSync(path.join(distDir, "sidepanel.html"), "utf8")).toContain("/sidepanel.js");
+  });
+
+  it("ships no WebGPU renderer chunk (the map runs on WebGL, ADR-0270)", () => {
+    const names = byExtension(listFiles(distDir), ".js").map((file) => path.basename(file));
+    expect(names.some((name) => name.startsWith("WebGPURenderer-"))).toBe(false);
+    expect(names.some((name) => name.startsWith("WebGLRenderer-"))).toBe(true);
   });
 
   it("copies the source manifest verbatim", () => {

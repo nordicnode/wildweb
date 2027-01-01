@@ -51,7 +51,6 @@ import {
   type StatusId,
   type Technique,
   type TechniqueEffect,
-  type TechniqueSynergy,
   type TerrainId,
   type VeilId,
 } from "./techniques";
@@ -97,6 +96,8 @@ export interface SideInputV2 {
   active: readonly string[];
   reserve?: readonly string[];
   defending: boolean;
+  /** Home advantage in a den in a biome this side's tribe controls (ADR-0160). */
+  home?: boolean;
 }
 
 export interface BattleInputV2 {
@@ -288,6 +289,7 @@ interface SideState {
   veils: VeilState[];
   hazards: HazardState[];
   defending: boolean;
+  home: boolean;
 }
 
 interface WeatherState {
@@ -637,14 +639,6 @@ function passivesOfKind<K extends PassiveEffect["kind"]>(
     }
   }
   return out;
-}
-
-function hasPassiveEffect(
-  fighter: FighterState,
-  content: BattleContent,
-  kind: PassiveEffect["kind"],
-): boolean {
-  return sourcedPassives(fighter, content).some(({ effect }) => effect.kind === kind);
 }
 
 function hasPassiveStatusImmunity(
@@ -1263,14 +1257,14 @@ function synergyPartner(
   actor: FighterState,
   tech: Technique,
   state: BattleState,
-  content: BattleContent,
+  _content: BattleContent,
 ): FighterState | null {
   const synergy = tech.synergy;
   if (!synergy || hasStatus(actor, "glitched")) {
     return null;
   }
   const partner = activePartner(actor, state.fighters);
-  if (!partner || !partner.types.includes(synergy.partnerType)) {
+  if (!partner?.types.includes(synergy.partnerType)) {
     return null;
   }
   return partner;
@@ -1523,6 +1517,7 @@ function computeDamage(
   const traitBp = traitDamageBp(actor, target, tech, content);
   const itemBp = itemDamageBp(actor, target, tech, content);
   const timedBuffBp = buffProductBp(actor, { type: tech.type });
+  const homeBp = state.sides[actor.side].home ? BATTLE_V2.homeDamageBp : BP;
   const preDuskDamage = applyDamageModifiers(base, [
     stab ? BATTLE_V2.stabBp : BP,
     typeBp,
@@ -1536,6 +1531,7 @@ function computeDamage(
     traitBp,
     itemBp,
     timedBuffBp,
+    homeBp,
     options.rollBp,
   ]);
   const duskBp = duskDamageBp(options.turn);
@@ -1548,10 +1544,11 @@ function computeDamage(
   if (options.spreadBp < BP) flags |= HIT_FLAGS.spread;
   if (synergyOn) flags |= HIT_FLAGS.synergy;
   if (duskBp !== BP) flags |= HIT_FLAGS.dusk;
+  if (homeBp !== BP) flags |= HIT_FLAGS.home;
   return { damage, flags, typeBp };
 }
 
-function accuracyBpFor(actor: FighterState, tech: Technique, state: BattleState): number {
+function accuracyBpFor(_actor: FighterState, tech: Technique, state: BattleState): number {
   if (weatherIdOf(state) === "thunderhead" && tech.type === "storm") {
     return BP;
   }
@@ -2128,7 +2125,7 @@ function stageValue(
   actor: FighterState,
   target: FighterState,
   effect: Extract<TechniqueEffect, { kind: "stage" }>,
-  state: BattleState,
+  _state: BattleState,
   content: BattleContent,
 ): number {
   const before = target.stages[effect.stat];
@@ -2153,7 +2150,7 @@ function stageValue(
 
 function effectScore(
   actor: FighterState,
-  tech: Technique,
+  _tech: Technique,
   effect: TechniqueEffect,
   techniqueTargets: readonly FighterState[],
   fighters: readonly FighterState[],
@@ -2901,7 +2898,7 @@ function chooseAction(
       if (!affordable) {
         continue;
       }
-      const scoreStatus = (targetIdx: number, techniqueTargets: FighterState[]): number => {
+      const scoreStatus = (_targetIdx: number, techniqueTargets: FighterState[]): number => {
         const value = effectListScore(
           actor,
           tech,
@@ -3948,8 +3945,18 @@ export function simulateBattleV2(
       phase: input.field.phase,
     },
     sides: [
-      { veils: [], hazards: [], defending: input.sides[0].defending === true },
-      { veils: [], hazards: [], defending: input.sides[1].defending === true },
+      {
+        veils: [],
+        hazards: [],
+        defending: input.sides[0].defending === true,
+        home: input.sides[0].home === true,
+      },
+      {
+        veils: [],
+        hazards: [],
+        defending: input.sides[1].defending === true,
+        home: input.sides[1].home === true,
+      },
     ],
     fighters,
   };

@@ -31,6 +31,7 @@ export interface SiteBlightView {
   title: string;
   note: string;
   cleanseLabel: string;
+  cleanseCost: number;
   canCleanse: boolean;
 }
 
@@ -63,7 +64,8 @@ export function siteBlightView(options: {
       heart,
       title: "A Blight Heart beats here",
       note: `${heart.hp} / ${heart.maxHp} HP. Every strike counts for everyone who joins in.`,
-      cleanseLabel: `Strike the Heart (${BLIGHT.cleanseCost} energy)`,
+      cleanseLabel: "Strike the Heart",
+      cleanseCost: BLIGHT.cleanseCost,
       canCleanse: affordable && !options.busy,
     };
   }
@@ -73,9 +75,10 @@ export function siteBlightView(options: {
     heart: null,
     title: blighted ? "This site is Blighted" : "Clear of the Blight",
     note: blighted
-      ? `Blighted creatures spawn here and are harder to catch. ${BLIGHT.cellClearPoints} cleanses clear it at the next pulse.`
+      ? `Blighted creatures turn up here and are harder to catch. ${BLIGHT.cellClearPoints} cleanses clear it at the top of the next hour.`
       : "The Blight has not reached this part of the map.",
-    cleanseLabel: `Cleanse (${BLIGHT.cleanseCost} energy)`,
+    cleanseLabel: "Cleanse",
+    cleanseCost: BLIGHT.cleanseCost,
     canCleanse: blighted && affordable && !options.busy,
   };
 }
@@ -89,13 +92,13 @@ export function cleanseMessage(result: CleanseResult): string {
       const credit = result.clanCredit?.length
         ? ` Top clan: ${result.clanCredit[0]?.clanName}.`
         : "";
-      return `The Blight Heart breaks!${egg}${named ? ` ${named}` : ""}${credit} The land around it clears at the next pulse.`;
+      return `The Blight Heart breaks!${egg}${named ? ` ${named}` : ""}${credit} The land around it clears at the top of the next hour.`;
     }
     return `You struck the Heart for ${result.damage}. ${result.heart.hp} / ${result.heart.maxHp} HP left.`;
   }
   const points = result.points ?? 0;
   if (points >= result.needed) {
-    return "Fully cleansed. The Blight lifts here at the next pulse.";
+    return "Fully cleansed. The Blight lifts at the top of the next hour.";
   }
   const left = result.needed - points;
   return `Cleansed ${points} / ${result.needed}. ${left} more cleanse${left === 1 ? "" : "s"} to clear it.`;

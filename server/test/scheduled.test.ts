@@ -111,9 +111,17 @@ describe("scheduled database maintenance", () => {
       NOW,
       createCaptureLogger(records),
     );
-    expect(calls).toEqual([{ name: "keep_alive", body: { p_source: "worker-cron" } }]);
+    expect(calls).toEqual([
+      { name: "keep_alive", body: { p_source: "worker-cron" } },
+      { name: "biome_control_tally", body: { p_now: "2026-12-31T00:00:00.000Z" } },
+      { name: "season_apply_tick", body: { p_now: "2026-12-31T00:00:00.000Z" } },
+    ]);
     expect(decayed).toEqual([]);
-    expect(records.map((r) => r.event)).toEqual(["supabase_keep_alive"]);
+    expect(records.map((r) => r.event)).toEqual([
+      "supabase_keep_alive",
+      "biome_control_tally",
+      "season_tick",
+    ]);
   });
 
   it("runs den decay, rate-limit, encounter and battle cleanup on the hourly tick", async () => {
@@ -155,6 +163,11 @@ describe("scheduled database maintenance", () => {
       {
         name: "quest_cleanup",
         body: { p_before_day: Math.floor(NOW / 86_400_000) - 14 },
+      },
+      // Activity Log rows older than 14 days (ADR-0156, ADR-0185).
+      {
+        name: "activity_events_prune",
+        body: { p_before: new Date(NOW - 14 * 24 * 60 * 60 * 1000).toISOString() },
       },
     ]);
     expect(records.find((r) => r.event === "wild_action_cleanup")?.fields.deleted).toBe(4);
@@ -213,6 +226,7 @@ describe("scheduled database maintenance", () => {
       "battle_cleanup",
       "wild_action_cleanup",
       "quest_cleanup",
+      "activity_events_prune",
     ]);
     expect(records.find((r) => r.event === "cron_step_failed")).toMatchObject({
       level: "error",

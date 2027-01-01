@@ -1,7 +1,7 @@
-import { createApiClient } from "./api";
 import { readExtensionConfig } from "./config";
-import { loadDenSnapshot, siteBadge } from "./dens";
+import { readStoredSnapshot, siteBadge } from "./dens";
 import { createVisitRecorder } from "./fog";
+import { refreshMapFeeds } from "./map-feeds";
 import { checkDenFlips, checkRecoveries, KO_RECOVERY_ALARM, type NotifyEvent } from "./notify";
 import { titleOnlySignals } from "./page-signals";
 import {
@@ -17,6 +17,7 @@ import {
   readFullPageSignals,
   recordVisitVote,
 } from "./site-sorting";
+import { badgeControlTitle, readStoredControl } from "./tribe-control";
 import { createDwellTracker, creditVisit, type TabSnapshot } from "./visits";
 
 const HEARTBEAT_ALARM = "wildweb-heartbeat";
@@ -35,35 +36,94 @@ const config = readExtensionConfig();
 const panelHost = resolvePanelHost();
 const panelKind = registerPanelOpener(panelHost);
 
-// Refreshes the public den-owner snapshot. The request carries no URL, no tab
-// data and no token, so it reveals nothing about browsing (ADR-0021).
+const snapshotStore = createChromeKeyValueStore(chrome.storage.local);
+
+// Alarm refresh of the public map feeds (ADR-0132): the curated owners file
+// every 10 minutes and the Close tiles covering the 50 most recently used wild
+// keys once an hour. Requests carry no URL, no tab data and no token.
 function refreshDenSnapshot(): Promise<void> {
   if (!config.apiUrl) {
     return Promise.resolve();
   }
-  const api = createApiClient({
+  return refreshMapFeeds({
+    store: snapshotStore,
     apiUrl: config.apiUrl,
-    auth: { ensureAccessToken: async () => null, refresh: async () => null },
-  });
-  return loadDenSnapshot({
-    store: createChromeKeyValueStore(chrome.storage.local),
-    fetchSnapshot: async () => (await api.getDenSnapshot()).dens,
     now: () => Date.now(),
-    force: true,
+    forceCurated: true,
   }).then(() => undefined);
 }
 
-const snapshotStore = createChromeKeyValueStore(chrome.storage.local);
-
 // Optional notifications (ADR-0036): only from the snapshot just fetched and the
 // KO end times the panel saved; the settings toggle and caps live in notify.ts.
+// A den-taken notice carries a "Scout and retake" button (ADR-0155); the site
+// to reopen is kept in storage until the click, then dropped.
+const NOTIFY_ACTION_KEY = "wildweb.notifyActions";
+
+async function rememberNotifyAction(id: string, url: string): Promise<void> {
+  const store = await snapshotStore.get(NOTIFY_ACTION_KEY).catch(() => undefined);
+  const map: Record<string, string> =
+    typeof store === "object" && store !== null ? { ...(store as Record<string, string>) } : {};
+  map[id] = url;
+  const kept = Object.entries(map)
+    .slice(-10)
+    .reduce<Record<string, string>>((acc, [k, v]) => {
+      acc[k] = v;
+      return acc;
+    }, {});
+  await snapshotStore.set(NOTIFY_ACTION_KEY, kept).catch(() => undefined);
+}
+
+async function takeNotifyAction(id: string): Promise<string | null> {
+  const store = await snapshotStore.get(NOTIFY_ACTION_KEY).catch(() => undefined);
+  if (typeof store !== "object" || store === null) {
+    return null;
+  }
+  const map = { ...(store as Record<string, string>) };
+  const url = map[id] ?? null;
+  if (url === null) {
+    return null;
+  }
+  delete map[id];
+  await snapshotStore.set(NOTIFY_ACTION_KEY, map).catch(() => undefined);
+  return url;
+}
+
+async function openRetake(id: string): Promise<void> {
+  const url = await takeNotifyAction(id);
+  if (!url) {
+    return;
+  }
+  try {
+    const tabs = await chrome.tabs.query({ url });
+    const tab = tabs[0];
+    if (tab && typeof tab.id === "number") {
+      await chrome.tabs.update(tab.id, { active: true });
+    } else {
+      await chrome.tabs.create({ url });
+    }
+  } catch {
+    // A failed open is harmless; the den stays in the Log.
+  }
+  await chrome.notifications.clear(id).catch(() => undefined);
+}
+
 function showNotification(event: NotifyEvent): Promise<string> {
-  return chrome.notifications.create(`wildweb-${event.kind}-${Date.now()}`, {
-    type: "basic",
-    iconUrl: chrome.runtime.getURL("icon-128.png"),
-    title: event.title,
-    message: event.message,
-  });
+  const id = `wildweb-${event.kind}-${Date.now()}`;
+  const action = event.action;
+  return chrome.notifications
+    .create(id, {
+      type: "basic",
+      iconUrl: chrome.runtime.getURL("icon-128.png"),
+      title: event.title,
+      message: event.message,
+      ...(action ? { buttons: [{ title: action.label }], isClickable: true } : {}),
+    })
+    .then(async (created) => {
+      if (action?.url) {
+        await rememberNotifyAction(created, action.url);
+      }
+      return created;
+    });
 }
 
 const notifyDeps = { store: snapshotStore, now: () => Date.now(), show: showNotification };
@@ -155,6 +215,7 @@ function snapshotOf(tab: chrome.tabs.Tab): TabSnapshot | null {
     tabId: tab.id,
     windowId: tab.windowId,
     url: tab.url,
+    pendingUrl: tab.pendingUrl,
     status: tab.status,
     title: tab.title,
     active: tab.active,
@@ -202,24 +263,16 @@ async function updateTabBadge(
   title?: string | undefined,
 ): Promise<void> {
   const site = url ? await classifySiteOnDevice(url, { store: snapshotStore, title }) : null;
-  const snapshot =
-    site && config.apiUrl
-      ? await loadDenSnapshot({
-          store: snapshotStore,
-          fetchSnapshot: async () =>
-            (
-              await createApiClient({
-                apiUrl: config.apiUrl,
-                auth: { ensureAccessToken: async () => null, refresh: async () => null },
-              }).getDenSnapshot()
-            ).dens,
-          now: () => Date.now(),
-        })
-      : null;
+  // Local cache only: a tab change never fetches map data (ADR-0132 §2.6).
+  const snapshot = site ? await readStoredSnapshot(snapshotStore) : null;
   const badge = await siteBadge(snapshotStore, site, snapshot);
+  const control = site ? await readStoredControl(snapshotStore) : null;
+  const controlTitle = badgeControlTitle(control, site?.biome ?? null);
+  const tooltip = controlTitle ? `Wildweb · ${controlTitle}` : "Wildweb";
   await Promise.all([
     chrome.action.setBadgeText({ tabId, text: badge.text }),
     chrome.action.setBadgeBackgroundColor({ tabId, color: badge.color }),
+    chrome.action.setTitle({ tabId, title: tooltip }),
   ]);
 }
 
@@ -281,6 +334,14 @@ function showPlaceholderNotification(): Promise<string> {
     message: `Wildweb is ready. Open the ${panelLabel(panelKind)} from the toolbar to begin.`,
   });
 }
+
+chrome.notifications.onButtonClicked.addListener((id) => {
+  void openRetake(id);
+});
+
+chrome.notifications.onClicked.addListener((id) => {
+  void openRetake(id);
+});
 
 chrome.runtime.onInstalled.addListener(() => {
   void enablePanelOnActionClick(panelHost).catch(() => undefined);

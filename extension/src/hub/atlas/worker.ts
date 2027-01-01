@@ -81,11 +81,12 @@ scope.onmessage = (event) => {
       const t0 = performance.now();
       const art = msg.landmark
         ? composeLandmark(msg.key, msg.biome, msg.tribe)
-        : composeLair(msg.key, msg.biome, msg.tier, msg.tribe);
+        : composeLair(msg.key, msg.biome, msg.tier, msg.tribe, msg.unclaimed === true);
       void send(msg.id, art.w, art.h, art.data, performance.now() - t0, {
         anchorX: art.anchorX,
         anchorY: art.anchorY,
         body: art.body,
+        ...(art.door ? { door: art.door } : {}),
       });
       return;
     }

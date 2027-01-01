@@ -182,6 +182,9 @@ Everything Mikey (the owner) has said about the art, as of **2026-12-30**. Image
 - 2026-12-30: mushrooms (caverns) far too large: "make sure things are drawn at a decent scale." Props now pinned under shares of tree height (ADR-0052).
 - 2026-12-31 Mikey: roads and trails never overlap water; keep a clear shore band (bridges excepted).
 - 2026-12-31 Mikey: Mirehaven (bbc.co.uk) at Close "looks odd and bugged": flat unshaded grey trunk and pipe-like roots, a stray dashed line over the door, the door floating, a road through the tree. Landmarks must meet the creature/lair standard: shaded material, tapering roots with ground contact, doors set into the structure and reached by a road from the front, no stray 1 px lines (ADR-0078).
+- 2026-12-31 Mikey (freebuff.com at Close: only the pin on empty grass): "There's no village there or anything... Nothing to tell anybody the website is there or exists." Every site a player visited must stand as a place on their map, held or not: unheld ones are drawn as an unclaimed lair (that site's future lair, overgrown and dimmed, signpost, faint sparkle at the door), ADR-0077.
+- 2026-12-31 Mikey: visible chunk seams across mountains ("a visible line and it looks terrible... like they are not properly aligned"). Chunks must meet invisibly: every chunk draws every sprite that reaches into it, chosen the same way on both sides (ADR-0076, seam test).
+- 2026-12-31 Mikey: "some trees seem to have some weird white outline" (pines near Windmoor). Trees keep their dark outline and own leaf shading; snow only on pines up at the Highland snow line (ADR-0076).
 ## 10. Lessons learned
 
 - **Inspect every creature on the sheets at full scale** before showing or merging. Every defect in section 9 passed CI and a summary; all were visible on the sheets at 1:1.
@@ -243,3 +246,26 @@ Every change that touches anything a player sees (map at any zoom, Hub tabs, sid
 - **Performance is part of the game:** report p50/p95 frame time while panning and zooming, chunk settle time per level, and heap growth over three zoom cycles, against `main`. No regressions. Never trade away game features for speed; find the faster way.
 - Once `pnpm playtest` exists on main (ADR-0075), run `pnpm playtest --quick` before every visual merge and paste its numbers in the PR body. Full `pnpm playtest` before releases.
 - Post finished screenshots to Mikey as FYI.
+
+## Hark wind-down handoff (2026-12-31 15:45 PT)
+
+Hark (lead) wound down at ~86% daily usage. A fresh Hark agent picks up from here. Read AGENTS.md (merge rules, playtest standard, "Working with Mikey") first.
+
+**Alpha backend is live (free tiers):** Supabase project `wildweb` (ref `ornsxcnzldztmkilkvit`, us-west-1, migrations 0001-0030 applied), Cloudflare Worker `https://wildweb-server.nordicnode-6d3.workers.dev`, Turnstile widget, GitHub + Google sign-in. Credentials are not kept in the repo: ask the maintainer. New migrations: apply via Supabase Management API `POST /v1/projects/{ref}/database/query`, then `wrangler deploy` from `server/` (the Cloudflare account id is supplied from the deploy environment). Never change `WILDS_SECRET_PEPPER`. Build for testers: `pnpm package:extension` with `.env.production` (kept outside the repo) → the chrome-testers zip (id `emipdcnnlhodlaphmfnbjeodfcbhhife`).
+
+**Draft PRs to verify and merge (full local check incl. e2e + `pnpm playtest`, on a quiet machine, one at a time, rebase each on main):**
+1. #115 qa/playtest (ADR-0075): playtest harness; flicker fixes (pooled lairs/keeps, LOD hysteresis); sticky wheel notch; scale bar; chunk paint retry. Last commit is unverified WIP. Merge first: others should be measured with it.
+2. #110 feat/your-sites (ADR-0077): visited-but-unclaimed sites as lairs with signpost; pin-placement fix (pin tip on the current site's lair at every zoom, never in water) pushed on top.
+3. #111 graphics/landmarks-v2 (ADR-0078): Mirehaven redrawn, 24-landmark audit, roads never through footprints. Follow-up: name labels cover the plank landing.
+4. #99 feat/alive-layer (ADR-0073) and #101 feat/den-battle-replay-anim (ADR-0069): need quiet e2e. Follow-ups: darker night/window glow, readable villagers; 3v3 replay sprites overlap.
+5. fog-close (ADR-0074), chunk-seams (ADR-0076, mountains seam + pine white rim), blight-heart-art (ADR-0079, real Blight Heart sprite + small screen-space HP bar), perf/asset-cache (ADR-0080, measure then cache sprites/icons/lairs/textures): draft PRs pushed at wind-down; read each PR body for done/left. Fog: right-edge giant cloud balls at Close must be gone before merge.
+
+**Bugs queued:** Chrome error pages (auth error, certificate "Privacy error") count as real visits: `visits.ts` title check only matches bare host/URL titles.
+
+**Next graphics ADR: 0081.** Code ADRs below 0130 for non-sorting work; 0130-0139 sorting; migrations 0041-0042 reserved for map scale.
+
+**DeepSeek (Capy code agent):** merged today B3, B4, Clans v0, L1 bustle, #106 snapshot cap, #108 S3 site sorting stable dens. Next: MS1 map tiles + ranking (ADR-0132, migration 0041) → E1 real-world events → B5 → B6. Watchdog scheduled task nudges it every 10 min.
+
+**Owed to Mikey (one plain yes each, no jargon):** rotate the Radar and Capy keys he pasted in chat earlier; About-panel credits (Radar CC BY-NC, UT1 CC BY-SA, Wikidata CC0, IMO, NOAA); Edge/Firefox store uploads when he wants (store submission needs his yes); Cloudflare $5/mo only at scale.
+
+**Wind-down PR numbers (2026-12-31 15:50 PT):** #113 fog (fix/close-fog-mist, ADR-0074), #114 Blight Heart (graphics/blight-heart, ADR-0079), #115 playtest (qa/playtest, ADR-0075), #117 seams + pine rim (fix/chunk-seams, ADR-0076), #118 asset cache (perf/asset-cache, ADR-0080; includes a small server ETag change: deploy Worker after merge), #110 your-sites + pin fix, #111 landmarks. Suggested merge order: #115, #117, #113, #111, #110, #114, #118, #99, #101. **Gotcha:** #113 and #117 both set atlas `PAINT_VERSION = 6`; whichever merges second must bump it to 7.

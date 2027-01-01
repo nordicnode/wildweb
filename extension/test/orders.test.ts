@@ -33,6 +33,8 @@ function creature(over: Partial<Creature> = {}): Creature {
     tp: { vigor: 0, stamina: 0, bite: 0, guard: 0, spark: 0, ward: 0, wits: 0 },
     tpUnspent: 0,
     loadout: ["patch", "cover", "tackle", "zap"],
+    // Taught by scrolls so the fixture knows them (loadouts are known-only, ADR-0195).
+    taught: ["patch", "cover", "tackle", "zap"],
     ...over,
   };
 }
@@ -56,11 +58,11 @@ describe("plain-text orders editor helpers (ADR-0117)", () => {
     });
     expect(parseOrdersText("", 3)).toEqual({
       ok: false,
-      error: "Type orders as JSON, or pick a preset.",
+      error: "Type the battle orders, or pick a preset.",
     });
     expect(parseOrdersText("{nope", 3)).toEqual({
       ok: false,
-      error: "Orders must be valid JSON.",
+      error: "The battle orders couldn't be read. Check the brackets and commas.",
     });
     expect(parseOrdersText('{"rules":[{"do":"nope"}]}', 3)).toEqual({
       ok: false,
@@ -87,6 +89,9 @@ describe("plain-text orders editor helpers (ADR-0117)", () => {
     expect(creatureOrderSlots(creature({ xp: xpForLevel(20) }))).toBe(4);
     expect(creatureOrderSlots(creature({ xp: xpForLevel(30) }))).toBe(5);
     expect(creatureOrderSlots({})).toBe(2);
+    // Devoted (bond 60) earns the extra rule the catalogue promises (ADR-0175).
+    expect(creatureOrderSlots(creature({ xp: xpForLevel(10), bond: 59 }))).toBe(3);
+    expect(creatureOrderSlots(creature({ xp: xpForLevel(10), bond: 60 }))).toBe(4);
   });
 
   it("resolves presets and suggestions from the creature's loadout", () => {
