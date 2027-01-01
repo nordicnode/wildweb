@@ -41,6 +41,7 @@ export * from "./quests";
 export * from "./recipes";
 export * from "./release";
 export * from "./rng";
+export * from "./route-graph";
 export * from "./seasons";
 export * from "./site-table";
 export * from "./species";

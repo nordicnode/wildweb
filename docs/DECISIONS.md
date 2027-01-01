@@ -169,6 +169,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
+- ADR-0524 — Shared route graph (living villages C4): `mst`, `coastToward` and the caravan walk move from the atlas into `shared/src/route-graph.ts`, caravan positions come from the seed and the clock alone, and the features cache version bumps to 2 (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 - ADR-0184 — Clan claims are per player per week (no clan-hopping double claims) and a reached warband target stays fixed (ADR-0180 follow-up)
 
@@ -2967,3 +2968,22 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+
+## ADR-0524 — Shared route graph: the atlas and the server read the same roads and caravans (living villages C4)
+
+Status: Accepted (2027-01-01). Living villages phase 1, slice C4 (ADR-0520, `docs/design/living-villages/trade.md` §3). No migration, no route, no UI.
+
+Context: the roads, harbours and sea lanes were built inside `extension/src/hub/atlas/features.ts` (ADR-0044). The server cannot import the extension, so the hourly trade state could not price a leg the atlas draws: drawing and pricing would drift. The design settles it with one rule — the route graph is shared code, and the atlas is one of its readers.
+
+Decision:
+- **Move the topology primitives into `shared/src/route-graph.ts`** (exported from `@wildweb/shared`): `mst(pts)` (Prim, same edges in the same order every seed), `coastToward(from, to, isLand, step)` (walk from the middle of the strait back toward the starting continent and take the first land tile, centred in its tile) and `routeLandAt(x, y, seed)` as the default land test over `sampleWorldTile`. `features.ts` now imports both and re-exports `mst`, so its public shape is unchanged and the painted roads are byte-for-byte what they were (the atlas still passes its own `isLand`).
+- **Caravans are `f(seed, clock)`**: `caravanPositions(pts, { seed, nowMs, count, speedTilesPerHour })` gives each caravan a phase from the seed and walks it along the polyline at a fixed pace from `nowMs` alone (even caravans travel forward, odd ones back, wrapping at the ends). `polylineLength` and `pointAlong` are exported for the same reason. Nothing per caravan is stored or synced, so every viewer sees the same caravan in the same place and the server pays nothing.
+- **Features cache version 1 → 2** (`FEATURES_VERSION`), because the feature generator now goes through the shared coast search: every cached atlas feature set is rebuilt once.
+- **Privacy:** the route graph holds continents, coast points, legs and seeds; a domain or den key never enters it (ADR-0043).
+
+Consequences:
+- The server's trade legs (trade.md S2+) and the atlas share one code path, so a price and a painted road cannot disagree.
+- The atlas keeps its own A* road planner and Chaikin smoothing for now; only the topology and coast search are shared.
+- No visible change: same roads, same harbours, same lanes; the repaint after the cache bump draws the same map.
+
+Tests: `shared/test/route-graph.test.ts` (11) pins the MST's edge count and total length and its determinism, the coast search landing on real landmarks of each continent and centring in its tile, the polyline walk, and the caravan physics (same seed and clock → same place, an hour moves one hour's pace, both directions, changes with the seed, wraps over a day, nothing on a route with no length).
