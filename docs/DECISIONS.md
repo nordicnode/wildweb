@@ -126,6 +126,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
 - ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
 - ADR-0161 — Seasons v1: four-week season clock, land-rush den reset, Renown track (capped daily), territory score, final-72h underdog boost, end rewards (titles, banner, prestige star) and season archive, `GET /season` (migration 0053)
+- ADR-0162 — Season track view model: `seasonTrack` turns the season state and the player’s Renown, tribe and underdog flag into the exact text and goals for the panel (day of 28, time left, what an action pays today, Explorer/Champion/Victor goals); pure shared helper, no migration
 - ADR-0230 — Seeded economy and battle band simulator: a deterministic day-loop ledger (`shared/src/sim/economy.ts`) over the real energy, quest, den yield, Trader and training point constants for casual/regular/grinder players, a quick seeded win-rate band check with home advantage and bought training (`shared/src/sim/battle-bands.ts`), tests that catch runaway sources and sinks, and `scripts/sim-report.ts` for the numbers (no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0252 — The extension test suite tolerates a loaded CI runner: a 20 s vitest timeout and `--bypass-lock` on the temp-dir Firefox build so the two parallel vite builds stop clashing (no migration)
@@ -2063,10 +2064,6 @@ Consequences:
 - Follow-up: a link from the side-panel dex to the Hub tab and a "next tier" highlight once the layout lands.
 
 
-
-
-
-
 ## ADR-0142 — Fair knockouts: one creature stays home on a first loss
 
 Status: Accepted (2026-12-31). Cohesion audit #7 (ADR-0125), the KO rule. Migration 0069 (`supabase/migrations/0069_fair_knockouts.sql`). No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or art; no UI is changed in this PR (the copy helper `stayedHomeLine` and the `Needs UI:` item in the Code agent log are the hand-off to Hark).
@@ -2392,8 +2389,6 @@ Consequences:
 - Follow-ups: O7 replaces the several "Guard with X" buttons with one Guard button and a picker; O9 adds the Next step bar under the header; O10 unlocks tabs per trail; O11 gives the Hub a real Dex (the panel keeps its Dex fold until then); season standing replaces the weekly one when Seasons v1 lands.
 
 
-
-
 ## ADR-0225 — Site of the day: a daily spotlight in every biome (Task 14)
 
 Status: Accepted (2027-01-01). No migration. Builds on the World Pulse (ADR-0034), live spawns (ADR-0038) and the curated domain list (ADR-0018). Task 14 of `docs/CODE-AGENT-BRIEF.md`, `docs/design/living-world.md` §2.4. (ADR-0116 from the brief's Task 14 header is taken on main by battle engine B2b, so the crew block 0225-0229 is used as the crew numbering table assigns.)
@@ -2413,8 +2408,6 @@ Consequences:
 - Privacy unchanged: only curated domains in the bundled list are ever featured; nothing about the player's browsing is sent, stored or logged, and the Worker never learns which site a player is on until they act.
 - **Needs UI (Hark)**: show the site card line (`featuredHereLine(state.pulse, site)`, plain text row, suggested hook `data-featured-site`) when it is non-null, and a "Site of the day" list in the Hub map legend from `featuredPanelModel(pulse)` (title, six lines, empty state; suggested hooks `data-featured-sites`/`data-featured-biome`). **Needs graphics:** a map banner / spotlight pin for the day's featured site in the Hub (data: `featuredSites(pulse)` in shared).
 - Follow-up: when materials land (Task 15), add the 2× material yield at the featured site through the same `isFeaturedSiteKey` check; a titan day can defer the spotlight by reading `pulse.state.events` here (titans wait on Mikey).
-
-
 
 
 ## ADR-0260 — Titles and milestones ledger: a reason to look back at what you have done
@@ -2499,3 +2492,24 @@ Tests (`shared/test/streak-sim.test.ts`, 6): determinism and every pattern cover
 Consequences:
 - The streak curve is now measured; a future change to `streakDays`, the bonus or the reset rule re-runs in one command (`scripts/sim-report.ts` prints the table).
 - **Needs UI / graphics**: none. Follow-up: the grace rule, if Hark wants it, is a small change in `advanceStreak` and `quest_claim` with a migration (the B-27 block reserves 0122–0123).
+
+
+## ADR-0162 — Season track view model
+
+Status: Accepted (2027-01-01). No migration, no route, no dependency, no CSS, no graphics. Pure shared helper plus tests; UI is Hark’s.
+
+Context: ADR-0161 gave the Worker a season clock and `/season` feed and gave the extension copy lines (`seasonLine`, `seasonStandingsLine`, `seasonArchiveLine`, `titlesLine`). Those lines say where the season stands and who leads, but nothing turns the season and the player’s own numbers into a track the panel can show: how far through the four weeks the player is, what an action pays today with the underdog boost, and which of the season’s three rewards they are on course for. Hark’s panel needs one tested view model rather than re-deriving those rules in markup.
+
+Decision:
+- **`seasonTrack(input)` in `shared/src/seasons.ts`** takes `{state, nowMs, renown, tribe, underdog}` (the `SeasonState` from `/season`, the player’s profile `renown` and tribe, and the cached control `isUnderdog`) and returns a plain object with exact copy:
+  - `headline`: `"Season 1 · day 5 of 28"` in a running season, `"Season 1 · starts soon"` before the anchor.
+  - `clockLine`: `"24d 0h left"` while open, `"Land rush · 12h 0m left"` in the land rush, `"Final 72 hours · 1d 12h left"` in the last 72 hours, `"Starts in 3d 4h"` while upcoming.
+  - `progressBp`: how far through the season, 0..10000.
+  - `rateLine`: the Renown an action pays today from `RENOWN_AWARDS` and `renownFor` — `"A catch pays 5 Renown · challenge win 6 · daily cap 60"`, with `(underdog ×1.25)` or `(×1.5)` in the final 72 hours.
+  - `goals`: the three season rewards as `{key, label, hint, met}` — Explorer (1 Renown), Champion (top 10, with "N more Renown to reach the top 10" against the 10th place when ten are ranked) and Victor (the player’s tribe leads the territory score).
+- **No new route or storage**: the model reads only data that already exists (`GET /season`, `GET /me`, `GET /tribes/control`). The strings in `seasonTrack` are the source of truth for the track copy: if the panel words a goal differently, change it here and in `shared/test/season-track.test.ts` so the two never drift.
+- **Tests**: `shared/test/season-track.test.ts` (5): day count and time left, upcoming/land-rush/final clock lines, the underdog rate line in the final 72 hours, the three goals behind the top 10 and in it, and a state parsed from the wire.
+
+Consequences:
+- The panel can render the season track from one tested helper with no game rules in markup.
+- **Needs UI (Hark)**: season track block in the profile section — headline, clock line, a progress bar driven by `progressBp`, the rate line, and the three goals (check mark plus hint); call `seasonTrack({state, nowMs: Date.now(), renown: profile.renown ?? 0, tribe: profile.tribeId, underdog: isUnderdog(control, profile.tribeId)})` with `state` from `api.getSeason()`. Suggested hooks: `data-season-track`, `data-season-goal="explorer|champion|victor"`.
