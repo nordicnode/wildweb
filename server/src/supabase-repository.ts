@@ -3,6 +3,7 @@ import {
   type ActivityEventRecord,
   type BattleSide,
   type BiomeId,
+  BLIGHT_WEEK_HOURS,
   type BustleHistoryEntry,
   type BustleTrendSource,
   blightGuardShiftMs,
@@ -13,6 +14,7 @@ import {
   DEN_SNAPSHOT_LIMIT,
   denCell,
   effectiveLoadout,
+  type HeartPhase,
   HOUR_MS,
   isBiomeId,
   isCreatureGenome,
@@ -90,6 +92,13 @@ import type {
   NoteClanResult,
 } from "./clans";
 import type { ServerEnv } from "./config";
+import type {
+  ApplyHeartStrikeInput,
+  ApplyHeartStrikeResult,
+  HeartForStrike,
+  HeartStrikeOutcome,
+  HeartStrikeStoredRecord,
+} from "./heart-strike";
 import type { ForageResult, GrantMaterialResult, InventoryRecord } from "./materials";
 import type { ClaimQuestResult, QuestStateRecord, RerollQuestResult } from "./quests";
 import type {
@@ -561,6 +570,37 @@ function mapClanCredit(row: DbClanCredit): BlightClanCredit {
     bracketRank: Number(row.bracket_rank),
     rank: Number(row.rank),
     rateBp: Number(row.rate_bp),
+  };
+}
+
+function mapStrikeOutcome(raw: {
+  heart: DbHeart;
+  damage: number;
+  hp_before: number;
+  phase_before: number;
+  phase_after: number;
+  broke: boolean;
+  rewarded?: number;
+  chapter?: number;
+  clan_credit?: DbClanCredit[];
+  named_region?: DbNamedRegion | null;
+  energy: number;
+  energy_updated_at: string;
+}): HeartStrikeOutcome {
+  return {
+    outcome: "struck",
+    heart: mapHeart(raw.heart),
+    damage: Number(raw.damage),
+    hpBefore: Number(raw.hp_before),
+    phaseBefore: Number(raw.phase_before) as HeartPhase,
+    phaseAfter: Number(raw.phase_after) as HeartPhase,
+    broke: raw.broke === true,
+    rewarded: Number(raw.rewarded ?? 0),
+    chapter: Number(raw.chapter ?? 0),
+    clanCredit: (raw.clan_credit ?? []).map(mapClanCredit),
+    namedRegion: mapNamedRegion(raw.named_region),
+    energy: Number(raw.energy),
+    energyUpdatedAt: String(raw.energy_updated_at),
   };
 }
 
@@ -1851,6 +1891,77 @@ export function createSupabaseRepository(
       throw new Error(`blight_cleanse returned ${result.outcome}`);
     },
 
+    async heartForStrike(heartId, now): Promise<HeartForStrike | null> {
+      const week = Math.floor(now / 3_600_000 / BLIGHT_WEEK_HOURS);
+      const rows = await selectRows<DbHeart & { week: number }>(
+        `blight_hearts?id=eq.${encodeURIComponent(String(heartId))}&week=eq.${week}&select=id,cell,biome,hp,max_hp,defeated_at,week&limit=1`,
+      );
+      const row = rows[0];
+      return row ? { ...mapHeart(row), week: Number(row.week) } : null;
+    },
+
+    async applyHeartStrike(input: ApplyHeartStrikeInput): Promise<ApplyHeartStrikeResult> {
+      const result = await rpc<
+        {
+          outcome: string;
+          stored?: {
+            heart_id: number;
+            seed: string;
+            input: StoredBattleInputV2;
+            result: Parameters<typeof mapStrikeOutcome>[0];
+          };
+          retry_at?: string;
+          energy?: number;
+          energy_updated_at?: string;
+        } & Partial<Parameters<typeof mapStrikeOutcome>[0]>
+      >("heart_strike_apply", {
+        p_user_id: input.userId,
+        p_heart_id: input.heartId,
+        p_request_id: input.requestId,
+        p_damage: input.damage,
+        p_seed: input.seed,
+        p_input: input.input,
+        p_cost: input.cost,
+        p_now: iso(input.now),
+        p_interval_ms: input.intervalMs,
+        p_daily_cap: input.dailyCap,
+        p_blightshards: input.blightshards,
+        p_reward_species: input.rewardSpecies,
+      });
+      switch (result.outcome) {
+        case "struck":
+          return mapStrikeOutcome(result as Parameters<typeof mapStrikeOutcome>[0]);
+        case "duplicate": {
+          const stored = result.stored as {
+            heart_id: number;
+            seed: string;
+            input: StoredBattleInputV2;
+            result: Parameters<typeof mapStrikeOutcome>[0];
+          };
+          const record: HeartStrikeStoredRecord = {
+            heartId: Number(stored.heart_id),
+            seed: stored.seed,
+            input: stored.input,
+            result: mapStrikeOutcome(stored.result),
+          };
+          return { outcome: "duplicate", stored: record };
+        }
+        case "insufficient_energy":
+          return {
+            outcome: "insufficient_energy",
+            energy: Number(result.energy),
+            energyUpdatedAt: String(result.energy_updated_at),
+          };
+        case "throttled":
+          return { outcome: "throttled", retryAt: result.retry_at ?? iso(input.now) };
+        case "profile_missing":
+        case "daily_cap":
+        case "heart_gone":
+          return { outcome: result.outcome };
+      }
+      throw new Error(`heart_strike_apply returned ${result.outcome}`);
+    },
+
     async blightStatus(userId, now): Promise<BlightStatusRecord> {
       const result = await rpc<{
         week: number;
@@ -2663,10 +2774,6 @@ export function createSupabaseRepository(
           first_seen_at: string | null;
           first_caught_at: string | null;
           owned: number;
-          variant?: boolean;
-          night?: boolean;
-          weathers?: string[] | null;
-          bred?: boolean;
         }>
       >("player_dex_list", { p_user_id: userId });
       return rows.map((row) => ({
@@ -2676,10 +2783,6 @@ export function createSupabaseRepository(
         firstSeenAt: row.first_seen_at,
         firstCaughtAt: row.first_caught_at,
         owned: Number(row.owned),
-        variant: row.variant === true,
-        night: row.night === true,
-        weathers: Array.isArray(row.weathers) ? row.weathers : [],
-        bred: row.bred === true,
       }));
     },
 
@@ -2794,17 +2897,6 @@ export function createSupabaseRepository(
       });
     },
   };
-}
-
-/** The materials wallet (profiles.materials, shared with the den yield) as a sorted list. */
-function materialRows(materials: Record<string, number> | null): InventoryRecord[] {
-  if (!materials) {
-    return [];
-  }
-  return Object.entries(materials)
-    .filter(([, count]) => Number(count) > 0)
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-    .map(([material, count]) => ({ material, count: Number(count) }));
 }
 
 export type { PickTribeResult };
