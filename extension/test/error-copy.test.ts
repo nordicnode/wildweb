@@ -24,6 +24,7 @@ const SERVER_GAME_CODES = [
   "egg_not_found",
   "egg_not_ready",
   "enemy_den",
+  "first_wild_claimed",
   "heart_cell",
   "heart_gone",
   "insufficient_energy",

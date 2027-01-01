@@ -1,4 +1,4 @@
-import { rollSpawn, type WildSpawn, withWildGenome } from "../encounter";
+import { firstWildTableSpawn, rollSpawn, type WildSpawn, withWildGenome } from "../encounter";
 import type { BiomeId } from "../types";
 import { abundanceLevel, abundanceOf, abundanceWeights } from "./abundance";
 import { isDenBlighted } from "./blight";
@@ -12,6 +12,11 @@ export interface WorldSpawnInput {
   biome: BiomeId;
   /** The pulse of the slot's hour (`pulse.hour` must equal the slot). */
   pulse: WorldPulse;
+  /**
+   * The player is still owed their guaranteed first wild creature (ADR-0127,
+   * `firstWildReady`). The Worker sets it from its own records only.
+   */
+  firstWild?: boolean;
 }
 
 /**
@@ -39,18 +44,24 @@ export function rollWorldSpawn(input: WorldSpawnInput): WildSpawn | null {
             ),
           },
         };
-  const spawn = rollSpawn({
+  const tableInput = {
     playerId: input.playerId,
     denKey: input.denKey,
     biome: input.biome,
     slot: input.pulse.hour,
     pulseSeed: input.pulse.seed,
     modifiers,
-  });
+  };
+  const rolled = rollSpawn(tableInput);
+  // The guaranteed first wild creature (ADR-0127) never changes a creature that
+  // spawned anyway (so the card a player already sees is the one they catch);
+  // it only fills an empty hour, with the biome's easiest creature, never Blighted.
+  const filled = rolled === null && input.firstWild === true;
+  const spawn = rolled ?? (filled ? firstWildTableSpawn(tableInput) : null);
   // A spawn on a Blighted den is the Blighted variant (ADR-0037): same species,
   // rarity and genome, harder to catch. Which creature spawns is unchanged.
   if (!spawn) return null;
-  const blighted = isDenBlighted(input.pulse, input.denKey);
+  const blighted = !filled && isDenBlighted(input.pulse, input.denKey);
   // The hour's phase and weather and the Blight unlock context variants
   // (ADR-0039): Nocturnal at night, Charged in storms, Blighted on a Blighted den.
   const context = {
@@ -66,5 +77,6 @@ export function rollWorldSpawn(input: WorldSpawnInput): WildSpawn | null {
   });
   const level = abundanceLevel(abundanceOf(input.pulse, input.biome, spawn.speciesId));
   const tagged = level === "normal" ? wild : { ...wild, abundance: level };
-  return blighted ? { ...tagged, blighted: true } : tagged;
+  const marked = blighted ? { ...tagged, blighted: true } : tagged;
+  return input.firstWild === true ? { ...marked, firstWild: true } : marked;
 }
