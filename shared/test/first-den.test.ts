@@ -7,7 +7,9 @@ describe("first-den bonus (ADR-0315)", () => {
       { shells: FIRST_DEN_BONUS.shells, material: "vine", materialCount: FIRST_DEN_BONUS.material },
       "jungle",
     );
-    expect(line).toBe("First den claimed in the Jungle! You earned 40 Shells and 3 Vine for holding it.");
+    expect(line).toBe(
+      "First den claimed in the Jungle! You earned 40 Shells and 3 Jungle Vine for holding it.",
+    );
     expect(line).not.toMatch(/https?:\/\/|wilds:/);
   });
 
