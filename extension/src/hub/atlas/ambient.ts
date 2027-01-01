@@ -375,13 +375,13 @@ function lightDots(s: AmbientScene, grid: AmbientGrid, out: Dot[]): void {
 const TUNIC = ["#b4523a", "#4a6fa0", "#5d8a3c", "#c9963c", "#7a5aa0", "#3e9a8e"];
 const SKIN = ["#e8b98a", "#c98e62", "#9a6a46", "#f0c8a0"];
 const HAIR = ["#3b2a1e", "#6b4a2a", "#d8c070", "#8a3a22", "#2a2430"];
-const OUTLINE = "#2b1d16";
+export const FOLK_OUTLINE = "#2b1d16";
 
 /**
  * Folk sprites, 5 px wide: o outline, h hair, s skin, t tunic, d tunic shade,
  * b basket, r rod, l line. Body 6 px tall inside a 1 px tinted outline.
  */
-const FOLK: Record<string, readonly (readonly string[])[]> = {
+export const FOLK: Record<string, readonly (readonly string[])[]> = {
   walk: [
     [".ooo.", "ohhho", "ossso", "ottto", "otdto", "ottto", ".o.o.", ".o.o."],
     [".ooo.", "ohhho", "ossso", "ottto", "otdto", "ottto", ".o.o.", "o...o"],
@@ -392,7 +392,7 @@ const FOLK: Record<string, readonly (readonly string[])[]> = {
   ],
   stand: [
     [".ooo.", "ohhho", "ossso", "ottto", "otdto", "ottto", ".o.o.", ".o.o."],
-    [".ooo..", "ohhho.", "osssos", "otttoo", "otdto.", "ottto.", ".o.o..", ".o.o.."],
+    [".ooo...", "ohhhoo.", "osssoso", "otttoo.", "otdto..", "ottto..", ".o.o...", ".o.o..."],
   ],
   sit: [
     [".ooo..", "ohhho.", "ossso.", "ottto.", "otdtoo", "otttdo", ".o..o."],
@@ -403,7 +403,7 @@ const FOLK: Record<string, readonly (readonly string[])[]> = {
       ".ooo....",
       "ohhho..r",
       "ossso.rl",
-      "otttsr.l",
+      "otttsrrl",
       "otdto..l",
       "ottto..l",
       ".o.o...l",
@@ -437,7 +437,7 @@ function sprite(
   const ox = Math.round(x * px) - Math.floor(5 / 2) - (flip ? w - 5 : 0);
   const oy = Math.round(y * px) - h + 1;
   const col: Record<string, string> = {
-    o: OUTLINE,
+    o: FOLK_OUTLINE,
     h: look.h,
     s: look.s,
     t: look.t,
@@ -742,13 +742,23 @@ export interface LoopEnv {
 export class AmbientLoop {
   private id = 0;
   private last: number;
+  private readonly tick: () => void;
+  private readonly wants: () => boolean;
+  private readonly env: LoopEnv;
+  private readonly fps: number;
+  private readonly idleMs: number;
   constructor(
-    private readonly tick: () => void,
-    private readonly wants: () => boolean,
-    private readonly env: LoopEnv,
-    private readonly fps = AMBIENT_FPS,
-    private readonly idleMs = AMBIENT_IDLE_MS,
+    tick: () => void,
+    wants: () => boolean,
+    env: LoopEnv,
+    fps = AMBIENT_FPS,
+    idleMs = AMBIENT_IDLE_MS,
   ) {
+    this.tick = tick;
+    this.wants = wants;
+    this.env = env;
+    this.fps = fps;
+    this.idleMs = idleMs;
     this.last = env.now();
   }
   get running(): boolean {

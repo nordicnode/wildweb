@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   type AmbientGrid,
@@ -5,10 +6,14 @@ import {
   type AmbientScene,
   ambientDots,
   ambientEnabled,
+  FOLK,
+  FOLK_OUTLINE,
   folkCount,
   isWater,
   type LoopEnv,
   MAX_FOLK,
+  phaseWash,
+  viewPhase,
   villagers,
   zoneGrid,
 } from "../src/hub/atlas/ambient";
@@ -132,6 +137,101 @@ describe("living-world layer (ADR-0073)", () => {
   it("puts no lights or folk anywhere by day in an empty, still view", () => {
     const s = scene({ lairs: [], paths: [], weather: {}, phases: { swamp: "day" } });
     expect(ambientDots(s, grid)).toEqual([]);
+  });
+});
+
+describe("the living-world layer's pixels", () => {
+  // The view's own composition: a flat ground, the phase wash, then each dot's
+  // integer rect at one art pixel per pixel (atlas-view.ts drawAmbient).
+  function raster(s: AmbientScene, g: AmbientGrid, w = 320, h = 192, px = 40): Uint8Array {
+    const buf = new Uint8Array(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      buf[i * 4] = 108;
+      buf[i * 4 + 1] = 178;
+      buf[i * 4 + 2] = 67;
+      buf[i * 4 + 3] = 255;
+    }
+    const put = (x: number, y: number, dw: number, dh: number, c: string, a: number) => {
+      const r = Number.parseInt(c.slice(1, 3), 16);
+      const gg = Number.parseInt(c.slice(3, 5), 16);
+      const b = Number.parseInt(c.slice(5, 7), 16);
+      for (let yy = Math.max(0, y); yy < Math.min(h, y + dh); yy++)
+        for (let xx = Math.max(0, x); xx < Math.min(w, x + dw); xx++) {
+          const i = (yy * w + xx) * 4;
+          buf[i] = Math.round(buf[i]! * (1 - a) + r * a);
+          buf[i + 1] = Math.round(buf[i + 1]! * (1 - a) + gg * a);
+          buf[i + 2] = Math.round(buf[i + 2]! * (1 - a) + b * a);
+        }
+    };
+    const wash = phaseWash(viewPhase(s, g));
+    if (wash) put(0, 0, w, h, wash.c, wash.a);
+    for (const d of ambientDots(s, g)) {
+      const x = Math.round((d.x - s.rect.x0) * px);
+      const y = Math.round((d.y - s.rect.y0) * px);
+      put(x, y, Math.max(1, Math.round(d.w)), Math.max(1, Math.round(d.h)), d.c, d.a);
+    }
+    return buf;
+  }
+
+  it("draws the same pixels for the same scene and hour (hash pinned)", () => {
+    const s = scene({ bustle: () => 1, phases: { swamp: "dusk" } });
+    const sum = (b: Uint8Array) => createHash("sha256").update(b).digest("hex").slice(0, 16);
+    const first = sum(raster(s, grid));
+    expect(sum(raster(scene({ bustle: () => 1, phases: { swamp: "dusk" } }), grid))).toBe(first);
+    expect(first).toBe("f892618b40a9092d");
+    // A different hour is a different picture.
+    expect(sum(raster({ ...s, hour: s.hour + 1 }, grid))).not.toBe(first);
+  });
+
+  it("keeps the frame's dot budget under the paint cost cap", () => {
+    const s = scene({
+      bustle: () => 1,
+      phases: { swamp: "night" },
+      weather: { swamp: "downpour" },
+    });
+    expect(ambientDots(s, grid).length).toBeLessThanOrEqual(4000);
+  });
+
+  it("every folk sprite is one connected piece inside a closed outline", () => {
+    for (const [name, frames] of Object.entries(FOLK)) {
+      for (const [i, rows] of frames.entries()) {
+        const h = rows.length;
+        const w = Math.max(...rows.map((r) => r.length));
+        const ch = (x: number, y: number) =>
+          y >= 0 && y < h && x >= 0 && x < w ? (rows[y]![x] ?? ".") : ".";
+        const lit = (x: number, y: number) => ch(x, y) !== ".";
+        const seen = new Set<string>();
+        const stack: Array<[number, number]> = [];
+        let total = 0;
+        for (let y = 0; y < h; y++)
+          for (let x = 0; x < w; x++)
+            if (lit(x, y)) {
+              total++;
+              if (stack.length === 0) stack.push([x, y]);
+            }
+        while (stack.length > 0) {
+          const [x, y] = stack.pop()!;
+          const k = `${x},${y}`;
+          if (seen.has(k) || !lit(x, y)) continue;
+          seen.add(k);
+          stack.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+        }
+        expect(seen.size, `${name}[${i}] is one connected piece`).toBe(total);
+        // Every body pixel that touches the background is the outline colour
+        // (the rod and line are deliberate 1 px props, not body).
+        for (let y = 0; y < h; y++)
+          for (let x = 0; x < w; x++) {
+            const c = ch(x, y);
+            if (c === "." || c === "r" || c === "l") continue;
+            const edge = !lit(x + 1, y) || !lit(x - 1, y) || !lit(x, y + 1) || !lit(x, y - 1);
+            if (edge) expect(c, `${name}[${i}] at ${x},${y}`).toBe("o");
+          }
+      }
+    }
+  });
+
+  it("outlines folk in the tinted dark brown, never pure black", () => {
+    expect(FOLK_OUTLINE).toBe("#2b1d16");
   });
 });
 
