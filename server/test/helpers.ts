@@ -235,14 +235,13 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
 
 import type { BondAward, BondChange } from "../src/bond";
 import type { ActiveLureRecord, CraftEffect, CraftInput, CraftResult } from "../src/crafting";
+import type { EvolveCreatureInput, EvolveCreatureResult } from "../src/evolution";
 import type {
   ForageInput,
   ForageResult,
   GrantMaterialResult,
   InventoryRecord,
 } from "../src/materials";
-import type { BondAward, BondChange } from "../src/bond";
-import type { EvolveCreatureInput, EvolveCreatureResult } from "../src/evolution";
 import type { TendCreatureInput, TendCreatureResult } from "../src/tend";
 
 export const TEST_EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";

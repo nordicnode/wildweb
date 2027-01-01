@@ -3,10 +3,10 @@ import { describe, expect, it } from "vitest";
 import type { Creature } from "../src/api";
 import {
   creatureEvolved,
+  evolutionNotice,
+  evolvedDisplayName,
   evolveHeading,
   evolveLines,
-  evolvedDisplayName,
-  evolutionNotice,
 } from "../src/evolve-view";
 
 const BRANCHES = evolutionBranches("bognewt");
@@ -64,7 +64,11 @@ describe("evolution view text (ADR-0176)", () => {
   });
 
   it("writes the plain-words outcome", () => {
-    expect(evolutionNotice("evolved", "Bognewt", "Storm Bognewt")).toContain("evolved into Storm Bognewt");
-    expect(evolutionNotice("already_evolved", "Bognewt", "Storm Bognewt")).toContain("already evolved");
+    expect(evolutionNotice("evolved", "Bognewt", "Storm Bognewt")).toContain(
+      "evolved into Storm Bognewt",
+    );
+    expect(evolutionNotice("already_evolved", "Bognewt", "Storm Bognewt")).toContain(
+      "already evolved",
+    );
   });
 });

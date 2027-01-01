@@ -2,7 +2,13 @@
 // no styling, so the UI side can print them as-is. The world part of each
 // condition comes from the World Pulse on the device (weather and phase of the
 // biome the player stands in) and is re-derived by the Worker on POST /evolve.
-import { evolutionName, evolutionPreview, isEvolved, levelForXp, TECHNIQUES } from "@wildweb/shared";
+import {
+  evolutionName,
+  evolutionPreview,
+  isEvolved,
+  levelForXp,
+  TECHNIQUES,
+} from "@wildweb/shared";
 import type { Creature } from "./api";
 
 export interface EvolutionField {
@@ -71,7 +77,9 @@ export function evolveLines(
 }
 
 /** The heading a card shows above the branch list, or the done line once evolved. */
-export function evolveHeading(creature: Pick<Creature, "stage" | "speciesId" | "evolution">): string {
+export function evolveHeading(
+  creature: Pick<Creature, "stage" | "speciesId" | "evolution">,
+): string {
   return creatureEvolved(creature)
     ? `Evolved: ${evolvedDisplayName(creature)}. Its base form is kept on record.`
     : "Evolution paths:";
