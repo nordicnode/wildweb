@@ -90,4 +90,20 @@ describe("applyHatch", () => {
   it("leaves a missing account untouched", () => {
     expect(applyHatch(null, CREATURE)).toBeNull();
   });
+
+  it("marks the guaranteed first wild creature ready right after the hatch (issue #229)", () => {
+    const picked = me({ tribeId: "mossborn", tribePickedAt: "2026-12-30T00:05:00.000Z" });
+    const hatched = applyHatch(picked, CREATURE);
+    expect(hatched?.firstWildReady).toBe(true);
+    // A player who already caught a wild creature stays off the guarantee.
+    const caught = me({
+      tribeId: "mossborn",
+      hatchedAt: "2026-12-30T00:06:00.000Z",
+    });
+    if (caught.profile) {
+      caught.profile.firstCatchAt = "2026-12-30T00:07:00.000Z";
+    }
+    caught.firstWildReady = false;
+    expect(applyHatch(caught, CREATURE)?.firstWildReady).toBe(false);
+  });
 });

@@ -69,6 +69,7 @@ import {
   turnstileConfigured,
   updateBadge,
   withBusy,
+  refreshMe,
 } from "./core";
 import { renderBattle, renderHereTab } from "./here";
 import { GEAR_ICON, TAB_ICONS, TAB_LABELS } from "./icons";
@@ -131,6 +132,7 @@ export function hatchStarter(): void {
     state.me = applyHatch(state.me, creature);
     state.step = resolveStep(state.me);
     state.nudge = null;
+    void refreshMe().catch(() => undefined);
   });
 }
 
