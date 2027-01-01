@@ -53,6 +53,7 @@ import { LEVEL_ZOOM, type LodName } from "./atlas/lod";
 import { resolveTypedSite, type SearchResult, searchNames } from "./atlas/search";
 import type { AtlasSelection, AtlasView, HerePin, LayerToggles, MapHover } from "./atlas-view";
 import { createDenCard } from "./den-card";
+import { dexTabModel, renderDexTab } from "./dex-tab";
 import { exploredPercent } from "./model";
 import { TileDataSource } from "./tile-source";
 
@@ -84,6 +85,9 @@ function selectTab(tab: Tab): void {
   activeTab = tab;
   if (tab === "blight") {
     void renderBlightPanel();
+  }
+  if (tab === "dex") {
+    void renderDexPanel();
   }
   for (const name of TABS) {
     query(`[data-tab='${name}']`).setAttribute("aria-selected", String(name === tab));
@@ -683,6 +687,19 @@ function statusFromPulse(pulse: WorldPulse | null): BlightStatusResponse | null 
       dailyCap: BLIGHT.dailyCleanseCap,
     },
   };
+}
+
+// Dex tab (ADR-0168): the same GET /me/dex the side panel reads, as plain text.
+async function renderDexPanel(): Promise<void> {
+  const status = query("[data-dex-status]");
+  const root = query("[data-dex-root]");
+  let dex = null;
+  if (config.apiUrl && (await auth.hasSession().catch(() => false))) {
+    dex = await signedInApi.getDex().catch(() => null);
+  }
+  const model = dexTabModel(dex);
+  status.textContent = model.summary;
+  renderDexTab(root, model);
 }
 
 async function renderBlightPanel(message: string | null = null): Promise<void> {
