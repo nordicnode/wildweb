@@ -20,8 +20,8 @@ Wildweb is a game that lives in your browser's side panel. The sites you visit b
 
 ### World and exploration
 - **Six biomes made from the web.** News sites are the Swamp, shopping the Bazaar, dev and tech the Caverns, social the Reef, video and entertainment the Jungle, and reference and learning the Highlands. About a thousand well-known sites are placed by hand; a bundled table of about 79,000 sites sorts most of the rest, and any site it does not know is sorted into a biome on your own computer from its name.
-- **A world that keeps moving.** Each biome has its own day and night and its own weather, which turns every three hours. An hourly world pulse changes what spawns where, and species grow Scarce or Abundant as players catch them.
-- **Real-world sky events.** Wildweb follows the real sky: moon phases, eclipses, solstices and equinoxes, ten meteor-shower peaks a year, curated festival dates and Northern Lights when space weather surges. Each one changes the weather, what spawns and some quests, and is announced in a banner.
+- **A world that keeps moving.** Each biome has its own day and night and its own weather, which turns every three hours. An hourly world pulse changes what spawns where, and species grow Scarce or Abundant as players catch them. Herds migrate to a neighbouring biome each week, which shifts what spawns where.
+- **Real-world sky events.** Wildweb follows the real sky: moon phases, eclipses, solstices and equinoxes, ten meteor-shower peaks a year, curated festival dates and Northern Lights when space weather surges. Each one changes the weather, what spawns and some quests, and is announced in a banner. Some bring a small bundle: extra quests and a material drop.
 - **Bustle from real web traffic.** Regions grow busier or quieter each day from public website traffic rankings, and each site shows its own bustle. Your own browsing is never part of it.
 - **A map you can explore.** The Hub is a painted pixel map with World, Region and Close views: rivers, roads, place names, search, a "you are here" marker, and a lair for every den that grows with the den's strength. Places you visit lift the fog around them.
 
@@ -30,11 +30,12 @@ Wildweb is a game that lives in your browser's side panel. The sites you visit b
 - **Twelve types**, two per biome: Mire, Storm, Gilt, Ember, Crystal, Circuit, Tide, Mind, Verdant, Feral, Gale and Frost.
 - **Seven stats** (Vigor, Stamina, Bite, Guard, Spark, Ward and Wits), shaped by inherited genes, a temperament, levels and the training points you choose where to spend.
 - **Rare variants** such as Shiny, Frost, Ember, Gilded, Nocturnal, Spectral, Crystalline, Runed, Giant and Tiny. Blighted creatures come from the Blight, and Titanborn is kept for titans and special events.
-- **A dex** that fills in as you catch.
+- **A dex** that fills in as you catch: six marks for every species (seen, caught, a variant, at night, in every weather and bred), a hint where to find it, and titles for finishing a biome. A duplicate you do not need can be released to the wild for Shells, which makes that species easier to meet again.
+- **A bond with each creature.** Time together raises a bond that grows as you tend, guard, fight and catch. It never drops below the tier it reached, gives your creature a name at Trusted and an extra order slot at Devoted.
 
 ### Battles
 - **Den fights run on battle engine v2.** Challenge an enemy den and the fight plays out automatically on the server: two creatures on the field and one in reserve on each side. The den card shows the last battle fought there.
-- **The fight:** the 12 types and their matchups, all 7 stats, 80 techniques that run on stamina, 21 status conditions, weather and terrain taken from the live world, 36 traits, quirks and 31 held items, and orders that tell each creature what to do when.
+- **The fight:** the 12 types and their matchups, all 7 stats, 80 techniques that run on stamina, 21 status conditions, weather and terrain taken from the live world, 36 traits, quirks and 31 held items, and orders that tell each creature what to do when. A creature learns techniques as it levels from the learnset of its kind, and scrolls can teach it more.
 - **Your call:** pick each creature's techniques, held item and orders (or one of four presets) in the side panel, then challenge the den or spar against a scouted den's guards. Sparring runs on your own computer, with no knockouts and no rewards.
 - **Home ground:** the controlling tribe of a biome gets home advantage in its dens, and a new player never faces a full-strength veteran team.
 
@@ -45,12 +46,17 @@ Wildweb is a game that lives in your browser's side panel. The sites you visit b
 - **Weekly control of every biome.** Each week the tribe with the strongest dens in a biome controls it: its members catch more easily there and fight with home advantage in its dens. The tribe holding under a quarter of all dens is the underdog and gets one more point of energy.
 - **Clans** live inside a tribe: found or join one, get sorted into a warband of about a dozen, and work on a weekly clan goal that pays Shells and eggs. Clans earn credit for striking Blight Hearts, and the top clan of the week names a region on the map.
 - **Your toolbar badge** shows which tribe holds the site you are on, and the Log tells you when a den you guarded is taken.
-- **Nothing is ever lost.** A creature that loses a fight is knocked out for 8 hours, then comes home. Creatures are never killed, deleted or stolen.
+- **Nothing is ever lost.** A creature that loses a fight is knocked out for 8 hours, then comes home; on a first loss one creature stays home instead of resting, so one bad fight never knocks out your whole team. Creatures are never killed, deleted or stolen.
+
+### Seasons
+- **A new season every four weeks.** Each season opens with a land rush: dens reset, so everyone starts equal. After that the tribe holding the most den strength leads, and players earn Renown each day for what they do in the world.
+- **Rewards and an archive.** The last 72 hours give the underdog a boost. When a season ends every explorer gets a title plate, the victors and the top players a prestige star, and the season goes into the archive. The Tribe tab shows the season, your Renown and who leads.
 
 ### Quests, Shells and the Trader
-- **Daily and weekly quests** pay Shells and XP, with a streak bonus and a reroll when a quest does not suit you. Some quests reward an egg. Weekly quests also pay training points.
+- **Daily and weekly quests** pay Shells, XP and sometimes a material, with a streak bonus and a reroll when a quest does not suit you. Every weekly quest pays an egg, and weekly quests also pay training points. Some quests only appear while a real-world event is on.
 - **The Trader** turns Shells into things you use: held items, training tonics, incubator warmth, a trainer rename and cosmetic titles, with 10% off at curated Bazaar sites.
 - **Owned items.** You start with a Berry Pouch and buy the rest; a creature can only hold an item you own.
+- **Materials.** Twelve of them, two per biome, from a free forage once per site each day (at most 20 a day), from quests, den yields and events; Blightshards come only from cleansing the Blight. They are kept in one purse, ready for crafting (see [Coming soon](#coming-soon)).
 - **Training points** come from battles, level-ups and weekly quests. Spend them in the Train spot on each creature card.
 - **Whole-team progress.** Camp XP: each healthy teammate earns a share of what your active creature earns from scouting, catching and quests.
 - **The Log** gathers what happened while you were away (dens held or taken, yields, Blight Hearts struck), with one button to act on each line, and turns the three most important kinds into notifications.
@@ -72,7 +78,7 @@ Wildweb is a game that lives in your browser's side panel. The sites you visit b
 
 1. **Install** Wildweb in Edge, Chrome or Firefox (see the [tester guide](docs/TESTERS.md)) and sign in.
 2. **Pick a tribe** and **hatch your starter**.
-3. **Browse as usual.** Each site you spend a little time on is a place in one of the six biomes. Open the side panel to see what lives there.
+3. **Browse as usual.** Each site you spend a little time on is a place in one of the six biomes. Open the side panel to see what lives there, and forage the site once a day for its biome's material.
 4. **Meet wild creatures and catch them.** What appears depends on the biome, the time of day, the weather and how plentiful each species is right now.
 5. **Train your team.** Creatures gain XP, and you spend training points on the stats you want. Set techniques, a held item and orders, then spar to test them.
 6. **Guard dens** on the sites you love, or **challenge** dens held by other tribes to take them for yours.
@@ -105,8 +111,7 @@ These are designed and queued, not in the game yet:
 - **A livelier world:** villagers on the roads, lit windows at night and busier markets, alongside the weather that is already there.
 - **A 3v3 ladder** against other players' saved squads, with no knockouts and a weekly rank.
 - **Evolution:** creatures evolve at level and bond milestones, along branches that depend on where and when they evolve.
-- **Foraging and crafting:** gather materials out in the biomes and craft lures and den upgrades with them. Dens already pay materials today.
-- **Seasons:** a four-week season clock with a land-rush reset, a Renown track and a weekly rank for every tribe.
+- **Crafting:** spend the materials you forage and win on lures, den fixtures, a purifier and an incubator.
 - **Deeper clans:** clan wars, clan strongholds, egg and material gifts between clanmates, and pings.
 
 ## Play the closed alpha
