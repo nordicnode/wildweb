@@ -55,6 +55,7 @@ const INTERNAL_HELPERS = new Set([
   "map_tribe_index",
   "quest_grant_energy",
   "quest_readings",
+  "technique_id_list_ok",
   "tribe_biome_strength",
   "tribe_weekly_strength",
   "world_events_active_json",
