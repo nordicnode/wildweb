@@ -543,4 +543,23 @@ describe("POST /trade (ADR-0151)", () => {
     expect(missingBody.status).toBe(400);
     expect(repository.profiles.get("attacker")?.shells).toBe(100);
   });
+
+  it("neither lists nor sells items whose effect is not wired yet (#243)", async () => {
+    const { get, post, player, repository } = setup();
+    await player("attacker", 500);
+    const listed = (await get("/trader")).body as unknown as TraderResponse;
+    for (const id of ["lucky-clover", "stillstone", "bond-ribbon"]) {
+      expect(
+        listed.goods.some((good) => good.sku === `item:${id}`),
+        id,
+      ).toBe(false);
+      const refused = await post("/trade", {
+        sku: `item:${id}`,
+        requestId: `req-unsold-${id}`,
+      });
+      expect(refused.status, id).toBe(400);
+      expect(refused.body.error?.code, id).toBe("invalid_sku");
+    }
+    expect(repository.profiles.get("attacker")?.shells).toBe(500);
+  });
 });

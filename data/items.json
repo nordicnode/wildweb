@@ -363,7 +363,7 @@
           "xpPct": 25
         }
       ],
-      "description": "XP +25% (progression effect wired in a later task)."
+      "description": "XP +25%."
     },
     {
       "id": "stillstone",
@@ -374,7 +374,7 @@
           "blocksEvolution": true
         }
       ],
-      "description": "Prevents evolution while held (wired with evolution in B6)."
+      "description": "Prevents evolution while held."
     },
     {
       "id": "bond-ribbon",
@@ -385,7 +385,7 @@
           "bondPct": 50
         }
       ],
-      "description": "Bond gain +50% (wired with bond in a later task)."
+      "description": "Bond gain +50%."
     }
   ]
 }

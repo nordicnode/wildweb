@@ -185,6 +185,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0530 — Village prosperity: a `villages` table and one hourly step inside `world_tick`, counted from the action logs already kept, decaying with a 33 h half-life (migrations 0127-0128)
 - ADR-0531 — Growth stages ride the pulse as changed entries only: `state.villages` carries `[key, stage, fort]` for the villages whose stage changed that hour
 - ADR-0532 — Blight and siege terms on prosperity from the pulse grid, and pruning keeps the `villages` table to live chartered villages
+- ADR-0561 — Trader cleanup (#209 #243 #244): unwired progression items (Lucky Clover, Stillstone, Bond Ribbon) leave the catalogue and are refused server-side, dev notes leave item descriptions, Incubator Warmth only offers eggs still incubating, and owned titles show "Owned" with no Buy button (no migration)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -3244,3 +3245,22 @@ Tests: `tools/agent-irc/test/tasks.test.mjs` (13, `node --test`, real SQLite via
 Consequences:
 - The module lands ahead of HAL's step-0 split and the #269 source import; it rebases onto step 0, whose router only has to mount `createBoard` and feed `inboxResponse`. Until then it is inert — nothing in the game imports it.
 - No tokens, service URLs or account ids in the repo, per the #263 rules. GitHub #263 and PR threads stay the record for reviews, holds and deploy GOs; the board mirrors them.
+
+## ADR-0561 — Trader cleanup: no unwired items for sale, warmth only for incubating eggs, owned titles not for sale (#209 #243 #244)
+
+Status: Accepted (2027-01-01). No migration. Builds on ADR-0151 (Trader) and ADR-0541 (event cosmetics, `traderRowState`). No new dependency, permission, cron, binding, workflow or art; existing panel classes only.
+
+Context: three playtest reports against the Trader card. #209: the card once listed ~40 goods on the main panel with Buy enabled at 0 Shells and "Earn Shells by completing quests." repeated under every unaffordable row; the Trader has since become its own page (4 rows per group, "Show all N" to expand, Buy disabled while short, the hint once at the top), so this PR verifies that state with a test and finishes the rest. #243: Lucky Clover, Stillstone and Bond Ribbon were sold although their progression effects (XP +25%, blocks evolution, bond +50%) exist only as data descriptors — nothing in shared, server or extension applies them — and their descriptions carried dev notes ("wired with evolution in B6"). #244: the Incubator Warmth egg picker listed eggs already ready to hatch and selected one by default, so Buy always errored `egg_ready`. The HANDOFF "Needs UI" line from ADR-0541 also asked for `traderRowState` to be wired into the card.
+
+Decision:
+- **Unsold until wired (`shared/src/trader.ts`)**: `TRADER_UNSOLD_ITEM_IDS` (`lucky-clover`, `stillstone`, `bond-ribbon`) are skipped by `traderGoods()`. Because the Worker builds both `GET /trader` and the `POST /trade` sku lookup from that catalogue, the server stays the authority: the three items are neither listed nor sellable (`400 invalid_sku`, no charge), with no migration. Their prices stay in `TRADER_ITEM_PRICES` for the task that wires each effect and removes it from the list. Players who already own one keep it; only the sale stops.
+- **Plain descriptions (`data/items.json`)**: the three dev-note parentheticals are gone ("XP +25%.", "Prevents evolution while held.", "Bond gain +50%."); a shared test fails if any item or Trader description regains a dev note.
+- **Warmth picker (`extension/src/trader.ts`, `panel/trader.ts`)**: `warmthEggs(eggs, now)` keeps only eggs with time left to hatch; the picker offers those, and with none incubating the card shows the existing "No eggs waiting…" line with Buy disabled instead of defaulting to a ready egg.
+- **Owned titles (`extension/src/panel/trader.ts`)**: the card now reads `traderRowState(good, equippedTitle)` — `current` shows "Current title", `owned` shows "Owned", neither draws a Buy button (the Worker still refuses a re-buy with `title_owned`, ADR-0541).
+- **Economy gate (ADR-0230/0296)**: removing three one-off goods (160 + 90 + 120 = 370 Shells) shrinks the one-off shelf, so the seeded simulator was run on main and this branch (`node --import ./scripts/art/ts-hooks.mjs scripts/sim-report.ts`, 28 days, seed `sim:report:v1`). Casual is unchanged (spent 1042, end 13); regular spent 2399 → 2366, end 2 → 35; grinder spent 3425 → 3042, end 466 → 849 (the grinder exhausts the smaller shelf sooner and then only buys tonics; the economy-sim bands still pass). No price or reward changed.
+- **Tests**: shared `trader.test.ts` (unsold items absent from the catalogue and `traderGood`, no dev notes in any description), server `trader.test.ts` (the three skus unlisted, refused `invalid_sku`, Shells unchanged), extension `trader.test.ts` (`warmthEggs` keeps only incubating eggs; at 0 Shells nothing is affordable). Each new test fails on main and passes here.
+
+Consequences:
+- Shells can no longer be spent on an item that does nothing; when XP/evolution/bond wiring lands, removing the id from `TRADER_UNSOLD_ITEM_IDS` puts it back on sale at its recorded price.
+- The warmth picker can no longer walk a player into an `egg_ready` refusal, and a paid title is never shown for sale again.
+- **Needs UI**: none. **Needs graphics**: none.

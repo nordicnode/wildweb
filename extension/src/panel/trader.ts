@@ -12,9 +12,11 @@ import {
   traderIntro,
   traderPriceText,
   traderPurseLine,
+  traderRowState,
   traderSections,
   traderShortLine,
   traderVisibleRows,
+  warmthEggs,
 } from "../trader";
 import {
   actionButton,
@@ -119,7 +121,9 @@ export function renderTrader(): HTMLElement | null {
           row.append(select);
         }
       } else if (good.kind === "warmth") {
-        if (eggs.length === 0) {
+        // Only eggs still incubating (#244): a ready egg would be refused.
+        const incubating = warmthEggs(eggs, Date.now());
+        if (incubating.length === 0) {
           hasTarget = false;
           row.append(
             el("p", {
@@ -130,7 +134,7 @@ export function renderTrader(): HTMLElement | null {
         } else {
           const select = document.createElement("select");
           select.setAttribute("aria-label", `Egg for ${good.name}`);
-          for (const egg of eggs) {
+          for (const egg of incubating) {
             const option = document.createElement("option");
             option.value = egg.id;
             option.textContent = `${speciesName(egg.speciesId)} egg (${eggHatchText(egg, Date.now(), { lowercase: true })})`;
@@ -148,8 +152,19 @@ export function renderTrader(): HTMLElement | null {
         input.disabled = state.busy;
         row.append(input);
       }
-      if (good.kind === "title" && state.me?.profile?.title === good.title) {
+      const rowState = traderRowState(good, state.me?.profile?.title ?? null);
+      if (rowState === "current") {
         row.append(el("span", { text: "Current title", className: "tend-note" }));
+      } else if (rowState === "owned") {
+        // Paid for already (ADR-0541): never offered for sale again.
+        row.append(
+          el("span", { text: "Owned", className: "tend-note", data: { traderOwned: "" } }),
+        );
+      } else if (!hasTarget && good.kind === "warmth") {
+        // No egg incubating: Buy stays visible but disabled (#244).
+        row.append(
+          actionButton("Buy", { action: "trade-buy", sku: good.sku }, () => undefined, true),
+        );
       } else if (hasTarget) {
         const short = traderShortLine(trader.shells, good.price);
         row.append(
