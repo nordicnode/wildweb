@@ -72,7 +72,12 @@ export function demoMe(now: number): unknown {
       smallestTribeBonus: false,
       shells: 340,
       title: null,
+      materials: { peat: 4, vine: 2, coral: 1, silk: 3, blightshard: 1 },
     },
+    guardedDens: [
+      { domain: "demo-den-1", biome: "swamp", ownerTribe: "mossborn", tier: 2 },
+      { domain: "demo-den-2", biome: "jungle", ownerTribe: "mossborn", tier: 1 },
+    ],
     creatures: [
       creature("c-starter", "bognewt", "shots:0", {
         care: 5,
@@ -256,10 +261,110 @@ export function demoTrader(atBazaar: boolean): unknown {
   };
 }
 
+/** Weekly biome control (ADR-0160) for the Tribe tab. */
+export function demoControl(): unknown {
+  return {
+    weekStart: "2026-12-28",
+    tallied: true,
+    total: 1200,
+    biomes: [
+      { biome: "swamp", tribe: "mossborn", score: 300, shareBp: 5200 },
+      { biome: "bazaar", tribe: "emberclaw", score: 260, shareBp: 4800 },
+      { biome: "caverns", tribe: "tidewalkers", score: 180, shareBp: 4100 },
+      { biome: "reef", tribe: "tidewalkers", score: 150, shareBp: 6100 },
+      { biome: "jungle", tribe: "mossborn", score: 120, shareBp: 3900 },
+    ],
+    tribes: [
+      { tribe: "mossborn", score: 520, shareBp: 4300, underdog: false },
+      { tribe: "emberclaw", score: 430, shareBp: 3600, underdog: false },
+      { tribe: "tidewalkers", score: 250, shareBp: 2100, underdog: true },
+    ],
+  };
+}
+
+/** A brand-new player's answers: one starter and nothing gathered yet (empty states). */
+function emptyResponse(pathname: string, now: number): DemoResponse | null {
+  if (pathname === "/me") {
+    const me = demoMe(now) as { profile: Record<string, unknown>; creatures: unknown[] };
+    return {
+      status: 200,
+      body: {
+        ...me,
+        profile: { ...me.profile, shells: 0, materials: {} },
+        creatures: me.creatures.slice(0, 1),
+        eggs: [],
+        guardedDens: [],
+      },
+    };
+  }
+  if (pathname === "/activity") return { status: 200, body: { events: [] } };
+  if (pathname === "/quests") {
+    return { status: 200, body: { ...(demoQuests(now) as Record<string, unknown>), shells: 0 } };
+  }
+  if (pathname === "/inventory")
+    return { status: 200, body: { items: [], starterItemId: "berry-pouch" } };
+  if (pathname === "/tribes/control") {
+    return {
+      status: 200,
+      body: { weekStart: "2026-12-28", tallied: false, total: 0, biomes: [], tribes: [] },
+    };
+  }
+  return null;
+}
+
 /** The fixture for one API request, or a 404 the panel treats as "not available". */
-export function demoResponse(method: string, url: string, now: number): DemoResponse {
+export function demoResponse(
+  method: string,
+  url: string,
+  now: number,
+  options: { empty?: boolean; actions?: boolean } = {},
+): DemoResponse {
   const parsed = new URL(url);
   const { pathname } = parsed;
+  if (options.actions && method === "POST" && pathname === "/forage") {
+    return {
+      status: 200,
+      body: {
+        outcome: "foraged",
+        material: "crystal",
+        name: "Glow Crystal",
+        biome: "caverns",
+        denKey: "github.com",
+        count: 1,
+        foragesToday: 3,
+        dailyCap: 20,
+      },
+    };
+  }
+  if (options.actions && method === "POST" && pathname === "/scout") {
+    return {
+      status: 200,
+      body: {
+        domain: "github.com",
+        denKey: "github.com",
+        biome: "caverns",
+        ownerTribe: "tidewalkers",
+        strength: 140,
+        guards: [
+          {
+            creatureId: "g-1",
+            playerId: "p-2",
+            speciesId: "bognewt",
+            postedAt: new Date(now - 3_600_000).toISOString(),
+          },
+        ],
+        egg: null,
+        energy: 6,
+        energyUpdatedAt: new Date(now).toISOString(),
+      },
+    };
+  }
+  if (options.empty && method === "GET") {
+    const empty = emptyResponse(pathname, now);
+    if (empty) return empty;
+  }
+  if (method === "GET" && pathname === "/tribes/control")
+    return { status: 200, body: demoControl() };
   if (method === "GET" && pathname === "/me") return { status: 200, body: demoMe(now) };
   if (method === "GET" && pathname === "/quests") return { status: 200, body: demoQuests(now) };
   if (method === "GET" && pathname === "/activity") return { status: 200, body: demoActivity(now) };
