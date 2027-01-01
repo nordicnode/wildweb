@@ -28,6 +28,7 @@ import {
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { noteClan } from "./clans";
+import { genomeHasVariant, noteDexTierSafely } from "./dex";
 import { errorResponse } from "./errors";
 import { grantSquadXpSafely } from "./progress";
 import { noteQuest } from "./quests";
@@ -200,6 +201,15 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         });
         if (result.outcome === "caught") {
           await noteClan(repository, userId, nowMs, "catch");
+          // Dex tiers (ADR-0165): from the Worker's own genome and pulse.
+          await noteDexTierSafely(repository, {
+            userId,
+            speciesId: spawn.speciesId,
+            variant: genomeHasVariant(genome),
+            night: phaseAtHour(den.biome, slot) === "night",
+            weather: weatherAt(pulse, den.biome).id,
+            now: nowMs,
+          });
         }
         // The partner earns XP for every attempt, and the healthy team at home
         // earns camp XP alongside it (ADR-0040, ADR-0140); best effort. A
@@ -258,6 +268,10 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         timesSeen: row?.timesSeen ?? 0,
         timesCaught: row?.timesCaught ?? 0,
         owned: row?.owned ?? 0,
+        variant: row?.variant ?? false,
+        night: row?.night ?? false,
+        weathers: row?.weathers ?? [],
+        bred: row?.bred ?? false,
       };
     });
     return c.json({

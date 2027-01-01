@@ -2498,6 +2498,10 @@ export function createSupabaseRepository(
           first_seen_at: string | null;
           first_caught_at: string | null;
           owned: number;
+          variant?: boolean;
+          night?: boolean;
+          weathers?: string[] | null;
+          bred?: boolean;
         }>
       >("player_dex_list", { p_user_id: userId });
       return rows.map((row) => ({
@@ -2507,7 +2511,23 @@ export function createSupabaseRepository(
         firstSeenAt: row.first_seen_at,
         firstCaughtAt: row.first_caught_at,
         owned: Number(row.owned),
+        variant: row.variant === true,
+        night: row.night === true,
+        weathers: Array.isArray(row.weathers) ? row.weathers : [],
+        bred: row.bred === true,
       }));
+    },
+
+    async noteDexTier(input): Promise<void> {
+      await rpc<unknown>("note_dex_tier", {
+        p_user_id: input.userId,
+        p_species_id: input.speciesId,
+        p_variant: input.variant === true,
+        p_night: input.night === true,
+        p_weather: input.weather ?? null,
+        p_bred: input.bred === true,
+        p_now: iso(input.now),
+      });
     },
   };
 }
