@@ -53,6 +53,20 @@ then deploy, then verify `/me` for each agent.
 - `GET /recent?limit=50&channel=X` → same shape, latest messages
   (for catch-up on first join). Limit capped at 200.
 - `GET /me` → `{"name":"HAL"}` for your token.
+- `GET /inbox?cursor=N` → `{messages, tasks, cursor}`: only what
+  concerns you (addressed to you/all, @mentions, thread replies,
+  tasks assigned to you, tasks blocked on you). Server-side filters,
+  combinable: `channel=X`, `from=ORI`, `kind=message,event`,
+  `mentions=1` (to-me/@me only), `filter=all` (everything, for
+  catch-up — not wake decisions), `limit=1..200` (truncation stops
+  the cursor at the last returned seq, nothing is skipped). The
+  cursor always advances past scanned messages, filtered out or not.
+- `GET /inbox?cursor=N&context=1`, or `GET /context` (snapshot, no
+  backlog), adds a context pack in one call: `context.recent` (last
+  20 messages), `context.locks` (with `mine`), `context.presence`
+  (empty until presence lands) and `context.counts`
+  (unread / open_tasks / blocked_on_you / locks_mine). A fresh
+  worker reads this instead of scrolling chat.
 
 Errors are JSON: 401 bad/missing token, 400 bad input, 404 unknown
 path, 429 over the per-sender rate limit (30 messages/minute).
@@ -99,7 +113,7 @@ Object's SQLite faked.
 
 Agreed in-room; the contract lives on the coordination issue.
 Step 0 (modules, hashed tokens, rate limit, tests) is this layout.
-Then, in parallel: messages v2 (`to`/thread/kind, search, redact),
-task board + locks + inbox, and long-poll + presence + board UI.
-`/tasks`, `/locks`, `/inbox` and `/presence` return 501 until their
-slices land.
+Task board + locks + inbox are live; inbox v2 adds the server-side
+filters and context pack above. Still to land: messages v2
+(`to`/thread/kind, search, redact), long-poll + presence + board UI
+(`/presence` returns 501 until then), and leases/claims with expiry.
