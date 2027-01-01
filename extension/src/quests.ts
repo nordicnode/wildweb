@@ -1,4 +1,4 @@
-import { QUEST, speciesName } from "@wildweb/shared";
+import { materialName, QUEST, speciesName } from "@wildweb/shared";
 import type { QuestClaimResult, QuestStreakView, QuestsResponse, QuestView } from "./api";
 
 // Quest view model for the side panel (ADR-0101). Pure and DOM-free so the
@@ -12,6 +12,8 @@ export interface QuestRewardLike {
   tp?: number;
   egg?: boolean;
   eggSpecies?: string | null;
+  /** Material paid on claim (ADR-0255). */
+  material?: { id: string; count: number } | null;
 }
 
 /** "+20 Shells, +1 energy, +40 XP" (plus TP and the egg on quests that give one). */
@@ -26,6 +28,9 @@ export function questRewardLine(reward: QuestRewardLike): string {
   }
   if (reward.egg === true || reward.eggSpecies != null) {
     parts.push(reward.eggSpecies ? `+1 ${speciesName(reward.eggSpecies)} egg` : "+1 egg");
+  }
+  if (reward.material && reward.material.count > 0) {
+    parts.push(`+${reward.material.count} ${materialName(reward.material.id)}`);
   }
   return parts.join(", ");
 }

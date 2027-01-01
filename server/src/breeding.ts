@@ -14,6 +14,7 @@ import type { AppEnv } from "./app";
 import { noteDexTierSafely } from "./dex";
 import { errorResponse } from "./errors";
 import type { Logger } from "./logging";
+import { noteQuest } from "./quests";
 import type { CreatureRecord, GameRepository } from "./repository";
 
 // Breeding (ADR-0103): POST /breed turns two of the caller's creatures into an
@@ -137,6 +138,7 @@ export function registerBreedRoutes(app: Hono<AppEnv>, ctx: BreedRouteContext): 
             bred: true,
             now: nowMs,
           });
+          await noteQuest(repository, userId, nowMs, { kind: "breed" });
         }
         return c.json({
           egg: { ...result.egg, bred: true },

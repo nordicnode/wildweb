@@ -44,12 +44,14 @@ function claim(
     xp?: number;
     egg?: string | null;
     hours?: number;
+    material?: string | null;
+    materialCount?: number;
   },
 ) {
   const day = o.day ?? DAY;
   return call(
     db,
-    "public.quest_claim($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, 3, 7, 100, 'bognewt', 12)",
+    "public.quest_claim($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, 3, 7, 100, 'bognewt', 12, 0, $12, $13)",
     [
       user,
       o.kind ?? "daily",
@@ -62,6 +64,8 @@ function claim(
       o.egg ?? null,
       day,
       at(day, o.hours ?? 12),
+      o.material ?? null,
+      o.materialCount ?? 0,
     ],
   );
 }
@@ -186,7 +190,14 @@ describe("quests (0017)", () => {
       egg: "glowmoth",
     });
     expect(first.outcome).toBe("claimed");
-    expect(first.reward).toEqual({ shells: 15, energy: 0, xp: 45, tp: 0, egg_species: "glowmoth" });
+    expect(first.reward).toEqual({
+      shells: 15,
+      energy: 0,
+      xp: 45,
+      tp: 0,
+      egg_species: "glowmoth",
+      material: null,
+    });
     expect(first.shells).toBe(15);
     const again = await claim(db, USER_A, {
       slot: 0,
@@ -207,6 +218,24 @@ describe("quests (0017)", () => {
     expect((await wallet(db, USER_A)).shells).toBe(45);
     const claims = (await state(db, USER_A, DAY)).claims as Json[];
     expect(claims.map((c) => `${c.period_kind}:${c.slot}`)).toEqual(["daily:0", "weekly:0"]);
+  });
+
+  it("pays a quest's material with the claim, once (ADR-0255)", async () => {
+    const first = await claim(db, USER_A, { slot: 0, material: "peat", materialCount: 2 });
+    expect(first.outcome).toBe("claimed");
+    expect(first.reward).toMatchObject({ material: { id: "peat", count: 2 } });
+    const materials = await db.query<{ materials: Record<string, number> }>(
+      "select materials from public.profiles where id = $1",
+      [USER_A],
+    );
+    expect(materials.rows[0]?.materials.peat).toBe(2);
+    const again = await claim(db, USER_A, { slot: 0, material: "peat", materialCount: 2 });
+    expect(again.outcome).toBe("already_claimed");
+    const after = await db.query<{ materials: Record<string, number> }>(
+      "select materials from public.profiles where id = $1",
+      [USER_A],
+    );
+    expect(after.rows[0]?.materials.peat).toBe(2);
   });
 
   it("puts quest eggs under a site-less quest domain", async () => {
