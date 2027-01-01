@@ -102,6 +102,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0141 — Training points from level-ups (2 per level) and weekly quests (2 TP, stored on the claim) alongside 1 TP per battle; a Train spot line on every creature shows where its points went (migration 0044)
 - ADR-0165 — Dex tiers: six pips per species (seen, caught, variant, night, every weather, bred) recorded server-side from catches, hatches and breeds in `player_dex_tiers`, exposed on `GET /me/dex` (migration 0055)
 - ADR-0166 — Dex where-to-find hints from spawn tables and the World Pulse, and biome-completion titles (`GET /me/dex` adds `where` per species and `titles`)
+- ADR-0168 — Hub Dex tab view model: `dexTabModel` over `GET /me/dex` (summary, entries with tiers/hints, titles, signed-out and empty copy); no Hub markup — layout and tier pips are Hark's
 
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
 New ADRs take the next free number and are added by the PRs that own them.
@@ -1989,3 +1990,19 @@ Consequences:
 - O9 wires the bar to `nextStep`, and the panel builds `TrailFacts`/`SiteFacts` from GET /me, the current tab and local counters; O6/O10 read `unlockedFeatures`; O4 stores `completedMask` and `skippedAt`. `onboarding.ts` and `ONBOARDING_STEPS` are untouched until O8.
 - Nothing is player-visible yet, so no screenshots are needed for this PR. The sentences here are first drafts for O9/O12 to refine on real screenshots with Mikey.
 - Tests: `extension/test/trail.test.ts` (35) and `extension/test/next-step.test.ts` (29).
+## ADR-0168 — Hub Dex tab: data source and pure view model
+
+Status: Accepted (2027-01-01, crew 1 — dex with depth). Cohesion audit #8 and §3.12 (the Dex tab said "Coming soon"). No migration, no new route, no graphics/CSS/dependencies/permissions/workflow/deploy changes.
+
+Context: the Hub's Dex tab was a placeholder ("Every species you have met across the six biomes. Coming soon.") while the real dex lived as a collapsed block at the bottom of the side panel. The layout of the Hub tabs belongs to Hark, so this PR brings only the data and the words the tab needs: a pure view model over the existing `GET /me/dex`, with no Hub markup, CSS or layout changes.
+
+Decision:
+- **View model (`extension/src/hub/dex-tab.ts`)**: `dexTabModel(dex)` maps a `DexResponse` to `{ summary, loaded, entries, titles, empty }`: summary "Dex · N caught · M seen of T"; one entry per species in canonical order with `label` ("???" while unseen), `state` (`caught`/`seen`/`unseen`) and `detail` from `dexEntryDetail` (tier count and next tier plus today's where-to-find hint; unseen rows say "Where to look — …" without the name); `titles` from `dexTitleLines` (earned or progress); empty-state copy `DEX_TAB_EMPTY`. A null dex (signed out) returns `DEX_TAB_SIGNED_OUT` with no entries.
+- **No Hub edits in this PR**: per the crew rule all UI and markup are Hark's, so `hub.html` and `hub/main.ts` are untouched and no DOM renderer ships here.
+- **Tests**: `extension/test/hub-dex.test.ts` (3: signed-out model, entries in order with hidden unseen names and tier + hint details, titles and empty state). Existing `dex-view` and payload tests cover the text helpers.
+- **Needs UI (Hark)**: the Dex panel replaces its placeholder with `dexTabModel(await signedInApi.getDex())` — the `summary` line, one row per entry (`label`, `state`, `detail`), the `titles` list (heading "Biome titles"), and the `empty` / signed-out copy — so the data source is `GET /me/dex` via the existing signed-in client. Needs graphics: the Hub Dex tab layout (grid, filter by state/tier, tier pips, title plates, biome grouping).
+
+Consequences:
+- The Dex tab's data and words are ready: the whole dex with tiers, where-to-find hints and biome titles from the same server payload as the side panel, so when Hark wires it the two views cannot disagree.
+- The visual pass can replace the plain list with Hark's layout without touching any game logic.
+- Follow-up: a link from the side-panel dex to the Hub tab and a "next tier" highlight once the layout lands.
