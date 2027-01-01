@@ -3,6 +3,7 @@ import {
   advanceStreak,
   type BiomeControlState,
   type BiomeId,
+  BLIGHT,
   BLIGHT_WEEK_HOURS,
   BUSTLE,
   blightedCount,
@@ -36,6 +37,7 @@ import {
   energyAt,
   HOUR_MS,
   heartPhase,
+  isBiomeId,
   isCuratedClanName,
   isDenBlighted,
   isGuardExpired,
@@ -196,6 +198,8 @@ import type {
   PrepareChallengeInput,
   PrepareChallengeResult,
   ProfileRecord,
+  ReleaseCreatureInput,
+  ReleaseCreatureResult,
   ScoutDenInput,
   ScoutDenResult,
   SetItemInput,
@@ -230,6 +234,7 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
 }
 
 import type { BondAward, BondChange } from "../src/bond";
+import type { ActiveLureRecord, CraftEffect, CraftInput, CraftResult } from "../src/crafting";
 import type {
   ForageInput,
   ForageResult,
@@ -359,6 +364,22 @@ export class MemoryGameRepository implements GameRepository {
   /** Materials (ADR-0145): held counts and the once-a-day-per-site forages. */
   readonly materialInventory = new Map<string, Map<string, number>>();
   readonly materialForages = new Map<string, Set<string>>();
+  /** Crafting (ADR-0146): site lures and den fixtures. */
+  readonly lures = new Map<
+    string,
+    { ownerId: string; biome: string; tiers: Record<string, number>; expiresAt: number }
+  >();
+  readonly fixtures = new Map<
+    string,
+    {
+      ownerId: string;
+      tribeId: string;
+      kind: string;
+      strength: number;
+      placedAt: number;
+      expiresAt: number;
+    }
+  >();
   readonly activityEvents: ActivityEventRecord[] = [];
   private activityId = 0;
   readonly chronicle: ChronicleEntryRecord[] = [];
@@ -413,6 +434,8 @@ export class MemoryGameRepository implements GameRepository {
     genome?: unknown;
     training?: { genes?: string; temperament?: string; xp?: number } | null;
     hatchedAt: string | null;
+    /** Set once a Warm Nest has warmed the egg (ADR-0146 review). */
+    warmNestAt?: string | null;
     requestId?: string | null;
   }> = [];
   readonly battles: BattleRecord[] = [];
@@ -443,6 +466,15 @@ export class MemoryGameRepository implements GameRepository {
     string,
     { variant: boolean; night: boolean; weathers: string[]; bred: boolean }
   >();
+  /** Release-to-the-wild rows (0054, ADR-0167). */
+  readonly creatureReleases: Array<{
+    playerId: string;
+    creatureId: string;
+    speciesId: CreatureSpeciesId;
+    biome: BiomeId;
+    shells: number;
+    releasedAt: number;
+  }> = [];
 
   /** Stored pulses by UTC hour index, like public.world_pulses (0009). */
   readonly pulses = new Map<number, WorldPulse>();
@@ -1220,6 +1252,7 @@ export class MemoryGameRepository implements GameRepository {
       status: "home",
       koUntil: null,
       createdAt: created,
+      isStarter: true,
     };
     this.creatures.push(creature);
     return { outcome: "hatched", creature };
@@ -1609,6 +1642,187 @@ export class MemoryGameRepository implements GameRepository {
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,
     };
+  }
+
+  /** Mirrors 0047 craft_recipe: consume the inputs, then apply the effect. */
+  async craftRecipe(input: CraftInput): Promise<CraftResult> {
+    if (!this.profiles.has(input.userId)) {
+      return { outcome: "profile_missing" };
+    }
+    const held = this.materialInventory.get(input.userId) ?? new Map<string, number>();
+    const missing = input.inputs
+      .filter((entry) => (held.get(entry.material) ?? 0) < entry.count)
+      .map((entry) => ({
+        material: entry.material,
+        count: entry.count - (held.get(entry.material) ?? 0),
+      }));
+    const now = input.now;
+    const target = input.target;
+    let effect: CraftEffect | null = null;
+
+    if (input.kind === "lure") {
+      const denKey = target.denKey;
+      const minutes = target.minutes ?? 0;
+      if (!denKey || minutes < 1 || minutes > 240 || !target.tiers) {
+        return { outcome: "invalid" };
+      }
+      const running = this.lures.get(denKey);
+      if (running && running.expiresAt > now) {
+        const sum = (tiers: Record<string, number>) =>
+          Object.values(tiers).reduce((total, value) => total + value, 0);
+        if (sum(running.tiers) > sum(target.tiers)) {
+          return { outcome: "lure_active" };
+        }
+      }
+    } else if (input.kind === "fixture") {
+      const denKey = target.denKey;
+      const profile = this.profiles.get(input.userId);
+      const den = denKey ? this.dens.get(denKey) : undefined;
+      if (
+        !denKey ||
+        !profile?.tribeId ||
+        !target.tribe ||
+        target.tribe !== profile.tribeId ||
+        !target.strength ||
+        !target.hours
+      ) {
+        return { outcome: "invalid" };
+      }
+      if (!den || den.ownerTribe !== target.tribe) {
+        return { outcome: "den_not_owned" };
+      }
+    } else if (input.kind === "purifier") {
+      const creature = this.creatures.find(
+        (entry) => entry.id === target.creatureId && entry.ownerId === input.userId,
+      );
+      if (!creature) {
+        return { outcome: "creature_not_found" };
+      }
+      if (creature.blighted !== true || creature.cleansed === true) {
+        return { outcome: "not_blighted" };
+      }
+    } else {
+      const egg = this.eggs.find(
+        (entry) =>
+          entry.id === target.eggId && entry.ownerId === input.userId && entry.hatchedAt === null,
+      );
+      if (!egg) {
+        return { outcome: "egg_not_found" };
+      }
+      if (egg.warmNestAt) {
+        return { outcome: "egg_already_warmed" };
+      }
+    }
+    if (missing.length > 0) {
+      return { outcome: "insufficient_materials", missing };
+    }
+    for (const entry of input.inputs) {
+      held.set(entry.material, (held.get(entry.material) ?? 0) - entry.count);
+    }
+    this.materialInventory.set(input.userId, held);
+
+    if (input.kind === "lure") {
+      const denKey = target.denKey as string;
+      const minutes = target.minutes as number;
+      const existing = this.lures.get(denKey);
+      const from = existing && existing.expiresAt > now ? existing.expiresAt : now;
+      const expiresAt = from + minutes * 60_000;
+      const tiers = target.tiers as Record<string, number>;
+      this.lures.set(denKey, {
+        ownerId: input.userId,
+        biome: target.biome ?? "unknown",
+        tiers,
+        expiresAt,
+      });
+      effect = {
+        kind: "lure",
+        denKey,
+        tiers,
+        expiresAt: new Date(expiresAt).toISOString(),
+      };
+    } else if (input.kind === "fixture") {
+      const denKey = target.denKey as string;
+      const hours = target.hours as number;
+      const expiresAt = now + hours * 3_600_000;
+      this.fixtures.set(denKey, {
+        ownerId: input.userId,
+        tribeId: target.tribe as string,
+        kind: input.recipe,
+        strength: target.strength as number,
+        placedAt: now,
+        expiresAt,
+      });
+      effect = {
+        kind: "fixture",
+        denKey,
+        strength: target.strength as number,
+        expiresAt: new Date(expiresAt).toISOString(),
+      };
+    } else if (input.kind === "purifier") {
+      const creature = this.creatures.find((entry) => entry.id === target.creatureId);
+      const careDays = target.careDays ?? 0;
+      if (creature) {
+        creature.blightCareDays = Math.min(
+          BLIGHT.careDays,
+          (creature.blightCareDays ?? 0) + careDays,
+        );
+        if (creature.blightCareDays >= BLIGHT.careDays) {
+          creature.cleansed = true;
+        }
+      }
+      effect = {
+        kind: "purifier",
+        creatureId: target.creatureId as string,
+        blightCareDays: creature?.blightCareDays ?? 0,
+      };
+    } else {
+      const egg = this.eggs.find((entry) => entry.id === target.eggId);
+      const hours = target.hours ?? 0;
+      const next = egg ? Math.max(now, Date.parse(egg.hatchAt) - hours * 3_600_000) : now;
+      if (egg) {
+        egg.hatchAt = new Date(next).toISOString();
+        egg.warmNestAt = new Date(now).toISOString();
+      }
+      effect = {
+        kind: "incubator",
+        eggId: target.eggId as string,
+        hatchAt: new Date(next).toISOString(),
+      };
+    }
+    return {
+      outcome: "crafted",
+      effect,
+      inventory: [...held.entries()]
+        .filter(([, count]) => count > 0)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([material, count]) => ({ material, count })),
+    };
+  }
+
+  async getLure(denKey: string, now: number): Promise<ActiveLureRecord | null> {
+    const lure = this.lures.get(denKey);
+    if (!lure || lure.expiresAt <= now) {
+      return null;
+    }
+    return {
+      denKey,
+      biome: lure.biome,
+      tiers: lure.tiers,
+      expiresAt: new Date(lure.expiresAt).toISOString(),
+    };
+  }
+
+  async listLures(now: number): Promise<ActiveLureRecord[]> {
+    return [...this.lures.entries()]
+      .filter(([, lure]) => lure.expiresAt > now)
+      .sort(([, a], [, b]) => b.expiresAt - a.expiresAt)
+      .slice(0, 50)
+      .map(([denKey, lure]) => ({
+        denKey,
+        biome: lure.biome,
+        tiers: lure.tiers,
+        expiresAt: new Date(lure.expiresAt).toISOString(),
+      }));
   }
 
   /** Mirrors 0046 forage_material: one per den key per UTC day, capped per day. */
@@ -2557,6 +2771,87 @@ export class MemoryGameRepository implements GameRepository {
       bred: prev.bred || input.bred === true,
       weathers: [...weathers].sort(),
     });
+  }
+
+  async releaseCreature(input: ReleaseCreatureInput): Promise<ReleaseCreatureResult> {
+    if (!this.profiles.has(input.userId)) {
+      return { outcome: "profile_missing" };
+    }
+    if (!isBiomeId(input.biome)) {
+      return { outcome: "invalid" };
+    }
+    const index = this.creatures.findIndex(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (index < 0) {
+      return { outcome: "creature_not_found" };
+    }
+    const creature = this.creatures[index] as CreatureRecord;
+    if (creature.isStarter === true) {
+      return { outcome: "starter_protected" };
+    }
+    if (this.denGuards.some((guard) => guard.creatureId === creature.id)) {
+      return { outcome: "creature_posted" };
+    }
+    const same = this.creatures.filter(
+      (c) => c.ownerId === input.userId && c.speciesId === creature.speciesId,
+    ).length;
+    if (same < 2) {
+      return { outcome: "last_of_species" };
+    }
+    const dayStart = Math.floor(input.now / 86_400_000) * 86_400_000;
+    const today = this.creatureReleases.filter(
+      (row) => row.playerId === input.userId && row.releasedAt >= dayStart,
+    ).length;
+    if (today >= input.dailyCap) {
+      return { outcome: "release_cap", retryAt: new Date(dayStart + 86_400_000).toISOString() };
+    }
+    // A creature owned for less than a day pays no Shells (ADR-0167 review).
+    const paid = Date.parse(creature.createdAt) > input.now - 24 * 3_600_000 ? 0 : input.shells;
+    const hourStart = Math.floor(input.now / 3_600_000) * 3_600_000;
+    // One counted abundance raise per player per biome per pulse hour.
+    const counts = !this.creatureReleases.some(
+      (row) =>
+        row.playerId === input.userId &&
+        row.biome === input.biome &&
+        row.releasedAt >= hourStart &&
+        row.releasedAt < hourStart + 3_600_000,
+    );
+    this.creatures.splice(index, 1);
+    this.creatureReleases.push({
+      playerId: input.userId,
+      creatureId: creature.id,
+      speciesId: creature.speciesId,
+      biome: input.biome,
+      shells: paid,
+      releasedAt: input.now,
+    });
+    const profile = this.profiles.get(input.userId) as ProfileRecord;
+    profile.shells = (profile.shells ?? 0) + paid;
+
+    let abundanceBefore: number | null = null;
+    let abundanceAfter: number | null = null;
+    const pulse = this.pulses.get(Math.floor(input.now / 3_600_000));
+    if (pulse) {
+      const abundance = pulse.state.abundance ?? {};
+      const row = abundance[input.biome] ?? {};
+      abundanceBefore = row[creature.speciesId] ?? 1000;
+      const gain = counts ? input.gain : 0;
+      abundanceAfter = Math.min(2000, Math.max(100, abundanceBefore + gain));
+      pulse.state.abundance = {
+        ...abundance,
+        [input.biome]: { ...row, [creature.speciesId]: abundanceAfter },
+      };
+    }
+    return {
+      outcome: "released",
+      speciesId: creature.speciesId,
+      biome: input.biome,
+      shellsAwarded: paid,
+      shells: profile.shells,
+      abundanceBefore,
+      abundanceAfter,
+    };
   }
 
   async listDex(userId: string): Promise<DexRecord[]> {

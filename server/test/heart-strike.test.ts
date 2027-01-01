@@ -1,4 +1,9 @@
-import { HEART_STRIKE, type WorldPulse } from "@wildweb/shared";
+import {
+  founderGenome,
+  HEART_STRIKE,
+  type StoredBattleInputV2,
+  type WorldPulse,
+} from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import type { CreatureRecord } from "../src/repository";
@@ -197,6 +202,26 @@ describe("POST /hearts/strike", () => {
     const secondBody = (await second.json()) as { damage: number; heart: { hp: number } };
     expect(secondBody.heart.hp).toBe(body.heart.hp - secondBody.damage);
     expect(ctx.repository.hearts[0]?.hp).toBe(body.heart.hp - secondBody.damage);
+  });
+
+  it("keeps scroll-taught and part techniques in the heart-strike battle loadout", async () => {
+    const ctx = setup();
+    const strike = await ctx.addCreature(USER, {
+      xp: 5000,
+      genome: { ...founderGenome("bognewt"), wings: "glowmoth" },
+      knownTechniques: ["bog-surge"],
+      loadout: ["bog-surge", "gust", "tackle"],
+    });
+    const heart = await firstHeart(ctx);
+    const res = await ctx.strike({
+      heartId: heart.id,
+      creatureIds: [strike.id],
+      requestId: ctx.nextRequestId(),
+    });
+    expect(res.status).toBe(200);
+    const stored = [...ctx.repository.heartStrikes.values()][0]?.input as StoredBattleInputV2;
+    const mine = stored.sides[0].creatures.find((c) => c.id === strike.id);
+    expect(mine?.techniques).toEqual(["bog-surge", "gust", "tackle"]);
   });
 
   it("moves the Heart's phase as its HP crosses the thresholds", async () => {

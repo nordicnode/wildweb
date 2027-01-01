@@ -33,7 +33,12 @@ import {
   type HeartRecord,
   type NamedRegion,
 } from "./blight";
-import { buildChallengeV2Combatant, denBattleField, randomBattleSeed } from "./challenge";
+import {
+  buildChallengeV2Combatant,
+  challengeAttackerOf,
+  denBattleField,
+  randomBattleSeed,
+} from "./challenge";
 import { errorResponse } from "./errors";
 import type { Logger } from "./logging";
 import { awardSafely } from "./progress";
@@ -310,25 +315,10 @@ export function registerHeartStrikeRoutes(app: Hono<AppEnv>, ctx: HeartStrikeRou
       );
     }
     const attackerCombatants = squad.map((creature) =>
-      buildChallengeV2Combatant(
-        {
-          creatureId: creature.id,
-          speciesId: creature.speciesId,
-          stats: creature.stats,
-          progress: {
-            genes: creature.genes ?? null,
-            temperament: creature.temperament ?? null,
-            xp: creature.xp ?? null,
-            tp: creature.tp,
-            tpUnspent: creature.tpUnspent ?? null,
-            size: creature.genome?.size ?? null,
-          },
-          ...(creature.loadout ? { loadout: creature.loadout } : {}),
-          ...(creature.heldItem !== undefined ? { heldItem: creature.heldItem } : {}),
-          ...(creature.orders ? { orders: creature.orders } : {}),
-        },
-        { nowMs, ownerCreatedAt: profile?.createdAt },
-      ),
+      buildChallengeV2Combatant(challengeAttackerOf(creature), {
+        nowMs,
+        ownerCreatedAt: profile?.createdAt,
+      }),
     );
     const defenderCombatants = heartDefenderCombatants(heart, phase);
     const defenderIds = defenderCombatants.map((d) => d.id);

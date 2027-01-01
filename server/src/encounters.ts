@@ -130,11 +130,14 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     }
     // Spawns are seeded by the site key (ADR-0043), which the device can compute
     // for a wild site before any action; the den key is the server's own.
+    // A site lure (ADR-0146) tilts the rarity bands for as long as it runs.
+    const lure = await repository.getLure(den.key, nowMs);
     const spawn = rollWorldSpawn({
       playerId: userId,
       denKey: den.siteKey,
       biome: den.biome,
       pulse,
+      ...(lure ? { lure: lure.tiers } : {}),
       firstWild,
     });
     if (!spawn) {
