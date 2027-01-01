@@ -347,16 +347,16 @@ describe("formatFunnelReport", () => {
     ];
     const text = formatFunnelReport(rows, { from: "2027-01-01", to: "2027-01-08" });
     expect(text).toContain("signed up from 2027-01-01 to 2027-01-08");
-    expect(text).toMatch(/1. Signed ups+40s+100%/);
-    expect(text).toMatch(/4. Caught a first wild creatures+30s+75%s+83.3%/);
-    expect(text).toMatch(/9. Finished the First Trails+15s+37.5%s+83.3%/);
+    expect(text).toMatch(/1\. Signed up\s+40\s+100%/);
+    expect(text).toMatch(/4\. Caught a first wild creature\s+30\s+75%\s+83\.3%/);
+    expect(text).toMatch(/9\. Finished the First Trail\s+15\s+37\.5%\s+83\.3%/);
     expect(text).toContain("Skipped the tutorial: 4 (10% of sign-ups)");
-    expect(text.split("\n").filter((l) => /^d. /.test(l))).toHaveLength(FUNNEL_STEPS.length);
+    expect(text.split("\n").filter((l) => /^\d\. /.test(l))).toHaveLength(FUNNEL_STEPS.length);
   });
 
   it("shows zeros and dashes for an empty window instead of dividing by zero", () => {
     const text = formatFunnelReport([], { from: "2027-01-01", to: "2027-01-02" });
-    expect(text).toMatch(/1. Signed ups+0s+-/);
+    expect(text).toMatch(/1\. Signed up\s+0\s+-/);
     expect(text).not.toContain("NaN");
     expect(text).not.toContain("Infinity");
   });
