@@ -25,6 +25,7 @@ import type {
   TrainingPoints,
   TrainRefusal,
   TribeId,
+  VillageFavour,
   WorldEventRecord,
   WorldPulse,
 } from "@wildweb/shared";
@@ -147,6 +148,8 @@ export interface DenRecord {
   flippedAt?: string | null;
   /** How many times the den has been taken by a challenge (ADR-0155). */
   flipCount?: number;
+  /** This week's tribe favour at the village (ADR-0546), when read with the den. */
+  favour?: VillageFavour | null;
 }
 
 // Eggs (ADR-0102).
@@ -242,6 +245,8 @@ export type ScoutDenResult =
       egg: { speciesId: CreatureSpeciesId } | null;
       energy: number;
       energyUpdatedAt: string;
+      /** This week's favour at the village after the +1 Scout credit (ADR-0546). */
+      favour: VillageFavour | null;
     }
   | { outcome: "insufficient_energy"; energy: number; energyUpdatedAt: string }
   | { outcome: "profile_missing" };
@@ -355,6 +360,12 @@ export interface WorldEventsRepository {
   ): Promise<number>;
 }
 
+/** Living villages C12: tribe favour per village (ADR-0546, migration 0137). */
+export interface VillageFavourRepository {
+  /** This week's favour at the den, lazily reset when stored in an older week. */
+  villageFavour(denKey: string, now: number): Promise<VillageFavour>;
+}
+
 export interface GameRepository
   extends EncounterRepository,
     ReleaseRepository,
@@ -378,6 +389,7 @@ export interface GameRepository
     ActivityRepository,
     ChronicleRepository,
     TraderRepository,
+    VillageFavourRepository,
     SeasonRepository,
     TitleRepository,
     HeartStrikeRepository,

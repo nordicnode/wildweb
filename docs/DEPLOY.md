@@ -92,6 +92,8 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0132_village_claims.sql` — C9: `village_claims` table and `village_claim` RPC with the daily caps (ADR-0537)
 - `0133_village_donations.sql` — C9: `village_donations` table and `village_donate` RPC with the 50-Shells daily cap (ADR-0538)
 - `0134_village_cleanup.sql` — C9: `village_cleanup` prune for claims and donations (ADR-0537, ADR-0538); apply after 0132/0133
+- `0137_village_favour.sql` — C12: tribe favour with lazy Monday-UTC weekly reset, computed on read/write (no cron sweep)
+- `0138_village_favour_tally.sql` — C12: village favour tally; apply after 0137
 
 `0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0084) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).
 
@@ -99,13 +101,13 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 
 ---
 
-## Deploy order: in-flight migrations 0088–0134
+## Deploy order: in-flight migrations 0088–0138
 
 State on 2027-01-01 (`origin/main` at `9a5b7f55`: `main` ends at `0085_clan_claim_uniqueness.sql`). Apply the crew-wave list above first (it covers 0040–0085, including the prerequisites named below), then apply the files in this block **in this order**, one at a time, before deploying the Worker that ships them.
 
-All in-flight migrations live on unmerged `origin/...` branches, not on `main`. No number in this block has two different files on `origin`, and every dependency in the block is on a lower-numbered migration (the in-block edges are `0128` → `0127`, `0130` → `0126`/`0129` and `0134` → `0132`/`0133`), so this list is a valid apply order.
+All in-flight migrations live on unmerged `origin/...` branches, not on `main`. No number in this block has two different files on `origin`, and every dependency in the block is on a lower-numbered migration (the in-block edges are `0128` → `0127`, `0130` → `0126`/`0129`, `0134` → `0132`/`0133` and `0138` → `0137`/`0089`), so this list is a valid apply order.
 
-### Ordered deploy list (every number 0088–0134)
+### Ordered deploy list (every number 0088–0138)
 
 1. **0088** — gap (no file on `main` or on an `origin` branch at audit time)
 2. `0089_season_rollover.sql` — season rollover resets the weekly track at the season boundary (ADR-0361) — `origin/feat/season-rollover`; builds on 0052 and 0053 (recreates `season_apply_tick`)
@@ -136,6 +138,10 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 27. `0132_village_claims.sql` — C9: `village_claims` table and `village_claim` RPC with the daily caps (ADR-0537) — `origin/feat/villages-memory-claims`; builds on 0001, 0003/0006 (`encounter_attempts`)
 28. `0133_village_donations.sql` — C9: `village_donations` table and `village_donate` RPC with the 50-Shells daily cap (ADR-0538) — `origin/feat/villages-memory-claims`; builds on 0001
 29. `0134_village_cleanup.sql` — C9: `village_cleanup` prune for claims and donations (ADR-0537, ADR-0538) — `origin/feat/villages-memory-claims`; builds on 0132 and 0133
+30. `0135_village_events.sql` — C10: village events on the World Pulse (ADR-0543) — `origin/feat/villages-events`; builds on 0029 (`bustle_region_days`), recreates `world_tick`
+31. **0136** — gap
+32. `0137_village_favour.sql` — C12: tribe favour per village on the den row with a lazy weekly reset, credited by Scout +1 and Cleanse +2 (ADR-0546, ADR-0547) — `origin/muse/c12-tribe-favour`; builds on 0003 (`dens`), 0028 (`blight_cleanse`) and 0041 (`scout_den`), wrapping both
+33. `0138_village_favour_tally.sql` — C12: favour in the season territory score at 0.25 a favoured village, capped at 20% (ADR-0548) — `origin/muse/c12-tribe-favour`; builds on 0137 and recreates `season_apply_tick`/`season_state`, carrying 0089's rollover resets, so it must apply after 0089
 
 ### Number map (gaps included)
 
@@ -170,6 +176,10 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 | 0132 | `0132_village_claims.sql` | `feat/villages-memory-claims` | 0001, 0003, 0006 |
 | 0133 | `0133_village_donations.sql` | `feat/villages-memory-claims` | 0001 |
 | 0134 | `0134_village_cleanup.sql` | `feat/villages-memory-claims` | 0132, 0133 |
+| 0135 | `0135_village_events.sql` | `feat/villages-events` | 0029 |
+| 0136 | gap | — | — |
+| 0137 | `0137_village_favour.sql` | `muse/c12-tribe-favour` | 0003, 0028, 0041 |
+| 0138 | `0138_village_favour_tally.sql` | `muse/c12-tribe-favour` | 0137, 0089 |
 
 ### Outside this block and parked branches
 
