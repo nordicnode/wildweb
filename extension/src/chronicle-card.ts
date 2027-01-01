@@ -1,4 +1,4 @@
-// The Chronicle card (ADR-0170): the lasting record of great moments, plain
+// The Chronicle card (ADR-0185): the lasting record of great moments, plain
 // text in the existing site-card / quest-list classes. No CSS or art; a
 // `Needs graphics:` line asks Hark for the Chronicle history layout.
 import type { ChronicleEntry } from "@wildweb/shared";

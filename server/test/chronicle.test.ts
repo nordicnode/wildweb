@@ -33,7 +33,7 @@ function setup(options: { rateLimited?: boolean } = {}) {
   return { repository, get };
 }
 
-describe("GET /chronicle (ADR-0170)", () => {
+describe("GET /chronicle (ADR-0185)", () => {
   it("requires auth and enforces the rate limit", async () => {
     const ctx = setup();
     expect((await ctx.get("/chronicle", null)).res.status).toBe(401);

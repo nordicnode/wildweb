@@ -28,7 +28,7 @@ export interface PulseState {
   abundance?: PulseAbundance;
   /** Active real-world events copied by world_tick() (E1, ADR-0122). Absent before 0043. */
   events?: WorldEventRecord[];
-  /** Active herd migrations (L5b, ADR-0170). Absent before 0056 and when none are live. */
+  /** Active herd migrations (L5b, ADR-0185). Absent before 0064 and when none are live. */
   migrations?: PulseMigration[];
 }
 

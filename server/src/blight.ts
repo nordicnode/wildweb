@@ -257,7 +257,7 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
             ? { eggSpeciesId: HEART_REWARD_SPECIES[result.heart.biome], energyRefill: true }
             : null;
         if (result.rewarded > 0 && result.heart) {
-          // The activity Log (ADR-0156) and the Chronicle (ADR-0170) record a broken Heart.
+          // The activity Log (ADR-0156) and the Chronicle (ADR-0185) record a broken Heart.
           try {
             await repository.activityEventAdd({
               playerId: null,

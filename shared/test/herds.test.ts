@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 const NOW = Date.UTC(2027, 0, 6, 12); // a Wednesday
 const WEEK_SEED = "0123456789abcdef0123456789abcdef";
 
-describe("herd migrations (ADR-0170)", () => {
+describe("herd migrations (ADR-0185)", () => {
   it("moves a thinned species to its neighbour when the neighbour has less Blight", () => {
     const out = stepHerds({
       prev: [],

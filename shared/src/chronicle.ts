@@ -1,7 +1,7 @@
 import { BIOMES, TRIBES } from "./constants";
 import type { BiomeId, TribeId } from "./types";
 
-// The Chronicle (ADR-0170, living-world L6): the append-only record of great
+// The Chronicle (ADR-0185, living-world L6): the append-only record of great
 // moments. Rows are plain words only - never a den key or a domain (ADR-0043).
 
 export const CHRONICLE_KINDS = [

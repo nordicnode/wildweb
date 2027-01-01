@@ -3,8 +3,8 @@ import { type CreatureSpeciesId, speciesName } from "../creature-species";
 import type { BiomeId } from "../types";
 import type { PulseAbundance } from "./abundance";
 
-// Herd migrations (living world L5b, ADR-0170). Once an hour `world_tick()`
-// (supabase/migrations/0056_world_stories.sql, a port of `stepHerds` below)
+// Herd migrations (living world L5b, ADR-0185). Once an hour `world_tick()`
+// (supabase/migrations/0064_world_stories.sql, a port of `stepHerds` below)
 // moves herds between continents:
 //
 //  - Pressure: a species thinned out in its biome (abundance < 0.4) crosses to

@@ -452,7 +452,7 @@ describe("POST /challenge results", () => {
     expect(body).toMatchObject({ winner: "attacker", flipped: true, flipCount: 1 });
   });
 
-  it("chronicles a den flip with the two tribes (ADR-0170)", async () => {
+  it("chronicles a den flip with the two tribes (ADR-0185)", async () => {
     const ctx = setup();
     const { attackers } = await ctx.standard();
     const { res } = await ctx.challenge({

@@ -1,4 +1,4 @@
--- Wildweb living-world stories: herd migrations and the Chronicle (ADR-0170,
+-- Wildweb living-world stories: herd migrations and the Chronicle (ADR-0185,
 -- cohesion audit #11, living-world L5b and L6).
 --
 -- herd_tick() runs inside world_tick() and ports shared/src/world/herds.ts
@@ -11,7 +11,7 @@
 -- Blight Heart broken, a region named, a den flipped, a herd arriving. Rows
 -- hold plain words only - never a den key or a domain (ADR-0043) - and are
 -- never edited or deleted.
--- Deploy order: apply 0056 before the Worker that ships ADR-0170.
+-- Deploy order: apply 0064 before the Worker that ships ADR-0185.
 
 create table public.chronicle (
   id bigserial primary key,

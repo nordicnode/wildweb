@@ -164,7 +164,7 @@ describe("scheduled database maintenance", () => {
         name: "quest_cleanup",
         body: { p_before_day: Math.floor(NOW / 86_400_000) - 14 },
       },
-      // Activity Log rows older than 14 days (ADR-0156, ADR-0170).
+      // Activity Log rows older than 14 days (ADR-0156, ADR-0185).
       {
         name: "activity_events_prune",
         body: { p_before: new Date(NOW - 14 * 24 * 60 * 60 * 1000).toISOString() },

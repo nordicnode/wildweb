@@ -3,7 +3,7 @@ import type { AppEnv } from "./app";
 import { errorResponse } from "./errors";
 import type { GameRepository } from "./repository";
 
-// The Chronicle (ADR-0170): the append-only record of great moments. One page
+// The Chronicle (ADR-0185): the append-only record of great moments. One page
 // at a time (20 by default, cursor = the oldest id seen) so the response stays
 // small and cacheable. Rows are plain words; never a den key or domain.
 

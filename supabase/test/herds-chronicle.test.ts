@@ -9,7 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb } from "./helpers";
 
-// Migration 0056 (ADR-0170): herd migrations and the Chronicle.
+// Migration 0064 (ADR-0185): herd migrations and the Chronicle.
 
 const HOUR_MS = 60 * 60 * 1000;
 // 2027-01-06T12:00Z, a Wednesday inside a quest week.
@@ -49,7 +49,7 @@ function firstLandCell(biome: string): number {
   return cells.land.find((cell) => cells.biome[cell] === index) as number;
 }
 
-describe("0056 herds and Chronicle (ADR-0170)", () => {
+describe("0064 herds and Chronicle (ADR-0185)", () => {
   let db: PGlite;
 
   beforeEach(async () => {

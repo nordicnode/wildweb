@@ -821,7 +821,7 @@ export interface ApiClient {
     limit?: number;
     since?: number;
   }): Promise<{ events: ActivityEventRecord[] }>;
-  /** One page of the Chronicle, newest first (ADR-0170). */
+  /** One page of the Chronicle, newest first (ADR-0185). */
   getChronicle(options?: {
     before?: number;
     limit?: number;
