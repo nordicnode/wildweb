@@ -9,6 +9,7 @@ import {
   actionButton,
   applySettings,
   auth,
+  brandLockup,
   changeSetting,
   el,
   localStore,
@@ -124,6 +125,9 @@ export function renderSettings(root: HTMLElement): void {
     section.append(signOutButton());
   }
   section.append(el("h2", { text: "About" }));
+  const about = el("div", { className: "about-logo" });
+  about.append(brandLockup());
+  section.append(about);
   section.append(
     el("p", {
       text: "Wildweb is an independent game. It is not affiliated with, endorsed by or sponsored by any website, brand or company whose site appears in the game.",

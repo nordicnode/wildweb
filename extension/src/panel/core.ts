@@ -25,6 +25,7 @@ import {
   type ScoutResult,
   type TraderResponse,
 } from "../api";
+import { LOGO_ART, pixelArt } from "../art";
 import { chromeLaunchWebAuthFlow, createAuthManager } from "../auth";
 import type { Replay } from "../battle-replay";
 import { loadBustleSites } from "../bustle";
@@ -620,4 +621,11 @@ export function render(): void {
 
 export function setRenderer(fn: () => void): void {
   renderer = fn;
+}
+
+/** The logo lockup as art (ADR-0081); the name stays in the text for screen readers. */
+export function brandLockup(scale = 1): HTMLImageElement {
+  const img = pixelArt(LOGO_ART.lockup, "logo", scale);
+  img.dataset.logo = "";
+  return img;
 }

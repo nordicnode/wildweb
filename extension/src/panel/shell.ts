@@ -43,6 +43,7 @@ import {
   api,
   applySettings,
   auth,
+  brandLockup,
   config,
   el,
   handleError,
@@ -383,7 +384,9 @@ function headerStatus(): HTMLElement | null {
 export function headerBar(): HTMLElement {
   const bar = el("div", { className: "header-bar" });
   const brand = el("div", { className: "header-brand" });
-  brand.append(el("h1", { text: "Wildweb" }));
+  const title = el("h1", { className: "brand" });
+  title.append(brandLockup(), el("span", { className: "sr-only", text: "Wildweb" }));
+  brand.append(title);
   const profile = state.me?.profile;
   if (profile && state.step === "home") {
     const title = titleLabel(profile.title);
@@ -435,6 +438,11 @@ export function renderOnboarding(root: HTMLElement): void {
   overlay.setAttribute("aria-modal", "true");
   overlay.setAttribute("aria-label", "How to play Wildweb");
   const card = el("div", { className: "onboarding-card" });
+  if (step === 0) {
+    const welcome = el("div", { className: "onboarding-logo" });
+    welcome.append(brandLockup(2));
+    card.append(welcome);
+  }
   const art = el("div", { className: `onboarding-art art-row-${current.artKind}` });
   for (const src of current.art) {
     art.append(pixelArt(src, current.artKind, current.artKind === "biome" ? 1 : 2));
