@@ -16,7 +16,7 @@ import {
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 
-// Living villages C5: the VillageSpec generator (ADR-0524,
+// Living villages C5: the VillageSpec generator (ADR-0526,
 // docs/design/living-villages/villages.md §4). The same input must always build
 // the same plot, every lot must sit inside the plot on a street, and the plot
 // must grow as the village does.

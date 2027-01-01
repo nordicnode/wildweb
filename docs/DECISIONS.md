@@ -172,7 +172,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 - ADR-0184 — Clan claims are per player per week (no clan-hopping double claims) and a reached warband target stays fixed (ADR-0180 follow-up)
 - ADR-0521 — The living villages Charter: season-sealed chartered sites with rank-band tiers and 25% hysteresis, `data/charter.json`, and wild keys pinned to hamlet ({tier: 0, category: "none"}) (living villages C1; no migration, no route)
-- ADR-0524 — Living villages C5: the `villageSpec()` plot generator — a pure, integer-tile layout per chartered village (main street from the gate, side streets, districts, lots in growth order, walls, services, draw caps) with 90 pinned vectors and a ≤ 3 ms city budget (no migration, no route)
+- ADR-0526 — Living villages C5: the `villageSpec()` plot generator — a pure, integer-tile layout per chartered village (main street from the gate, side streets, districts, lots in growth order, walls, services, draw caps) with 90 pinned vectors and a ≤ 3 ms city budget (no migration, no route)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -2969,7 +2969,7 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
-## ADR-0524 — Living villages C5: the `villageSpec()` plot generator
+## ADR-0526 — Living villages C5: the `villageSpec()` plot generator
 
 Status: Accepted (2027-01-01). Living villages (ADR-0520), slice C5. Stacks on the C1 Charter types (`shared/src/village/tier.ts`, ADR-0521). No migration, no route, no worker call, no UI or art; no new dependency.
 

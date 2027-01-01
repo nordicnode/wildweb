@@ -1,4 +1,4 @@
-// Living villages: the VillageSpec generator (ADR-0524,
+// Living villages: the VillageSpec generator (ADR-0526,
 // docs/design/living-villages/villages.md §4.3). One pure, deterministic
 // function turns a charter lookup (key, biome, tier, category, quarters, geo,
 // world seed) into the plot the atlas worker paints and the server reads for

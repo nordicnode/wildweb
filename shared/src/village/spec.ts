@@ -1,4 +1,4 @@
-// Living villages: the VillageSpec a plot is drawn from (ADR-0524,
+// Living villages: the VillageSpec a plot is drawn from (ADR-0526,
 // docs/design/living-villages/villages.md §4). A spec is one pure, deterministic
 // description of a village plot: streets, districts, lots with a growth order,
 // walls and the services the lots unlock. Nothing here is random at runtime and
