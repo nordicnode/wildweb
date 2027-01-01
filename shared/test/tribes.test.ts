@@ -122,9 +122,9 @@ describe("home advantage in the v2 engine", () => {
       return;
     }
     expect(homeHit[5]).toBeGreaterThan(plainHit[5]);
-    // Damage stacks several basis-point modifiers before flooring, so the
-    // home-advantage hit is within one point of an exact 10% rise.
-    expect(Math.abs(homeHit[5] - (plainHit[5] * 11) / 10)).toBeLessThanOrEqual(1);
+    // Home advantage is +10% damage applied inside the modifier chain, where
+    // each step floors against the running value; allow one point of rounding.
+    expect(Math.abs(homeHit[5] - (plainHit[5] * 11_000) / 10_000)).toBeLessThanOrEqual(1);
     expect(homeHit[7] & 128).toBe(128);
     expect(plainHit[7] & 128).toBe(0);
   });

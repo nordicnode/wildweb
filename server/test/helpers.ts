@@ -1641,6 +1641,9 @@ export class MemoryGameRepository implements GameRepository {
           return { outcome: "invalid_trade" };
         }
         const owned = this.inventory.get(input.userId) ?? new Map<string, number>();
+        if ((owned.get(itemId) ?? 0) >= 99) {
+          return { outcome: "inventory_full" };
+        }
         const quantity = Math.min(99, (owned.get(itemId) ?? 0) + 1);
         owned.set(itemId, quantity);
         this.inventory.set(input.userId, owned);
@@ -1659,7 +1662,10 @@ export class MemoryGameRepository implements GameRepository {
         if (used + unspent >= 120) {
           return { outcome: "tp_full" };
         }
-        const next = Math.min(120 - used, unspent + input.amount);
+        if (used + unspent + input.amount > 120) {
+          return { outcome: "tp_overflow" };
+        }
+        const next = unspent + input.amount;
         creature.tpUnspent = next;
         result = {
           outcome: "purchased",
@@ -1697,6 +1703,11 @@ export class MemoryGameRepository implements GameRepository {
         const name = input.text ?? "";
         if (name.length < 1 || name.length > 20) {
           return { outcome: "invalid_trainer_name" };
+        }
+        for (const [id, other] of this.profiles) {
+          if (id !== input.userId && other.displayName.toLowerCase() === name.toLowerCase()) {
+            return { outcome: "trainer_name_taken" };
+          }
         }
         profile.displayName = name;
         result = { outcome: "purchased", shells: 0, price: input.price, displayName: name };

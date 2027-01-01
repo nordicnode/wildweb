@@ -711,6 +711,9 @@ export type TradeBuyResult =
         | "egg_ready"
         | "egg_hatched"
         | "tp_full"
+        | "tp_overflow"
+        | "inventory_full"
+        | "trainer_name_taken"
         | "invalid_trainer_name"
         | "invalid_trade"
         | "invalid_request";
