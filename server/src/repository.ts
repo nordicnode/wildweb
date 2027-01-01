@@ -357,7 +357,6 @@ export interface GameRepository
     TribeControlRepository,
     ActivityRepository,
     TraderRepository,
-    MaterialsRepository,
     SeasonRepository,
     HeartStrikeRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
