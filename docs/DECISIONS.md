@@ -170,6 +170,11 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
+- ADR-0524 — Shared route graph (living villages C4): `mst`, `coastToward` and the caravan walk move from the atlas into `shared/src/route-graph.ts`, caravan positions come from the seed and the clock alone, and the features cache version bumps to 2 (no migration)
+- ADR-0525 — Trade S2: the hourly trade state (safety per leg, supply per biome and family, prosperity per hub) as pure integer tick maths, its hex encoding and the `trade_states`/`trade_tallies` tables (no migration gap, migration 0126)
+- ADR-0533 — Trade S3 prices: the hub market's fixed rules on the shared trade state (buy ceil(base × m × 4), sell floor(base × m × 0.5), sell ceiling always below the buy floor, 12 sells a day, 20 buys per material per 4 h), the 24 graph hubs and the 36 supply slots (no migration)
+- ADR-0534 — The hub market: `POST /market` with the slippage guard, `profiles.market_day`, `market_trade`, the delivery tallies and the 7-day `trades` prune (migrations 0129-0130)
+- ADR-0535 — Economy gate: the hub market before and after in the ADR-0230/0296 simulator, day-84 hoard ≤ 200 Shells for every lifestyle (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 - ADR-0184 — Clan claims are per player per week (no clan-hopping double claims) and a reached warband target stays fixed (ADR-0180 follow-up)
 - ADR-0530 — Village prosperity: a `villages` table and one hourly step inside `world_tick`, counted from the action logs already kept, decaying with a 33 h half-life (migrations 0127-0128)
@@ -3060,3 +3065,109 @@ Tests: `supabase/test/villages.test.ts` — four Blighted cells in the biome cos
 Consequences:
 - Once a village fades it disappears; a returning player's actions recreate it at 0 and it grows again.
 - `fort` is preserved by the tick and published with the stage; raising and decaying fort belongs to V6 (`/village/donate`), which writes `fort` and can bump `changed_hour` to publish it.
+## ADR-0524 — Shared route graph: the atlas and the server read the same roads and caravans (living villages C4)
+
+Status: Accepted (2027-01-01). Living villages phase 1, slice C4 (ADR-0520, `docs/design/living-villages/trade.md` §3). No migration, no route, no UI.
+
+Context: the roads, harbours and sea lanes were built inside `extension/src/hub/atlas/features.ts` (ADR-0044). The server cannot import the extension, so the hourly trade state could not price a leg the atlas draws: drawing and pricing would drift. The design settles it with one rule — the route graph is shared code, and the atlas is one of its readers.
+
+Decision:
+- **Move the topology primitives into `shared/src/route-graph.ts`** (exported from `@wildweb/shared`): `mst(pts)` (Prim, same edges in the same order every seed), `coastToward(from, to, isLand, step)` (walk from the middle of the strait back toward the starting continent and take the first land tile, centred in its tile) and `routeLandAt(x, y, seed)` as the default land test over `sampleWorldTile`. `features.ts` now imports both and re-exports `mst`, so its public shape is unchanged and the painted roads are byte-for-byte what they were (the atlas still passes its own `isLand`).
+- **Caravans are `f(seed, clock)`**: `caravanPositions(pts, { seed, nowMs, count, speedTilesPerHour })` gives each caravan a phase from the seed and walks it along the polyline at a fixed pace from `nowMs` alone (even caravans travel forward, odd ones back, wrapping at the ends). `polylineLength` and `pointAlong` are exported for the same reason. Nothing per caravan is stored or synced, so every viewer sees the same caravan in the same place and the server pays nothing.
+- **Features cache version 1 → 2** (`FEATURES_VERSION`), because the feature generator now goes through the shared coast search: every cached atlas feature set is rebuilt once.
+- **Privacy:** the route graph holds continents, coast points, legs and seeds; a domain or den key never enters it (ADR-0043).
+- **`tradeGraph(seed)` builds the whole topology once per isolate** (memoised, ~11 ms): 38 nodes — the 24 `LANDMARKS` as `hub:<name-slug>` hub cities plus 14 `port:<own>:<toward>` ports from the 7 sea lanes (`SEA_LANE_PAIRS` moves into shared with the atlas re-exporting it) — and 39 legs: 32 road legs from each continent's own MST over its hubs and ports, and 7 sea legs. A leg carries its `lengthTiles` (straight-line × 1.3) and its corridor `cells` (the segment sampled every 0.5 tile with a one-cell buffer). `routes` are the 30 ordered biome pairs — fewest legs, then shortest, then lowest leg ids — plus 6 home routes over each biome's own road legs, each named from the biome's goods word ("the Pearl Way", "Slate Road", "the Coral Home Road"). `routeLegs(graph)` is the fixed leg-index array per route the hourly tick sums along. Hub ids and names come from landmark names, never from a domain.
+
+Consequences:
+- The server's trade legs (trade.md S2+) and the atlas share one code path, so a price and a painted road cannot disagree.
+- The atlas keeps its own A* road planner and Chaikin smoothing for now; only the topology and coast search are shared.
+- No visible change: same roads, same harbours, same lanes; the repaint after the cache bump draws the same map.
+
+Tests: `shared/test/route-graph.test.ts` (11) pins the MST's edge count and total length and its determinism, the coast search landing on real landmarks of each continent and centring in its tile, the polyline walk, and the caravan physics (same seed and clock → same place, an hour moves one hour's pace, both directions, changes with the seed, wraps over a day, nothing on a route with no length). `shared/test/trade-graph.test.ts` (10) is the 39-leg acceptance test: 24 hubs + 14 ports = 38 nodes, 32 road + 7 sea legs, 30 between-biome routes + 6 home routes, every leg's ends known and cells on the map, every route a connected chain from its biome to the other, home routes road-only on their own continent, no domain in any id or name, and the same graph on every read.
+Tests: `shared/test/route-graph.test.ts` (11) pins the MST's edge count and total length and its determinism, the coast search landing on real landmarks of each continent and centring in its tile, the polyline walk, and the caravan physics (same seed and clock → same place, an hour moves one hour's pace, both directions, changes with the seed, wraps over a day, nothing on a route with no length).
+
+## ADR-0525 — Trade S2: the hourly trade state, its tick and its tables (living villages trade slice S2)
+
+Status: Accepted (2027-01-01). Slice S2 of `docs/design/living-villages/trade.md` §4, stacked on the shared route graph (ADR-0524). Migration 0126 (`supabase/migrations/0126_trade_states.sql`). No route, no dependency, no per-player data.
+
+Context: after the route graph (C4) the world has roads and sea lanes but nothing flows along them. S2 is the small shared state the rest of the trade design reads: how safe each leg is, how much of each good a market holds, how prosperous each hub is. The design fixes the shape — 39 safety bytes, 30 supply slots, 24 hubs, about 93 bytes, written once an hour — and insists the maths is integer so every Worker computes the same bytes.
+
+Decision:
+- **The state and the tick (`shared/src/world/trade.ts`)**: `TradeState { safety[], supply[], prosper[] }`, `defaultTradeState(topology)`, `encodeTradeState`/`parseTradeState` (hex, two characters per byte, strict parse that returns null on junk or a length that does not match the topology), `legTarget` (255 − 96 Blighted − 48 beset + up to 96 escort + up to 64 road clears), `production` (¾ of the bustle byte plus up to 64 from player forage), `pathBasisPoints` (the product of leg safety in basis points with 0.9 per hop) and `priceMultiplierPct` (250% down to 80%, cheapest at home).
+- **`tradeTick(prev, inputs, topology)`**: safety eases halfway to its target, supply a quarter of the way to what the routes can carry plus deliveries, prosperity decays a twenty-fourth and rises by deliveries. Every step is `divRound`/clamp, so the same inputs give the same hex.
+- **The topology is an input, not a constant**: `{ legCount, routeLegs[to][from] }`, so the tick needs no graph of its own; `tradeTopology()` reads it from `tradeGraph()` in the shared route graph (WILA-15, ADR-0524) — 39 legs, 30 routed biome pairs, a biome's own good home-stocked — so no leg id is ever invented here.
+- **Storage (migration 0126)**: `trade_states(hour bigint primary key, state text …)` with the 1 KB and hex checks, `trade_tallies(hour, scope, kind, n)` keyed by numbers only, both RLS-on and service_role-only, plus `trade_tally_add` and `trade_prune(before)`; declared in `docs/DEPLOY.md` and the 0086-0125 block added to the known-gaps list in `scripts/check-deploy.ts`.
+- **Tests**: `shared/test/trade.test.ts` (14) — neutral default, hex round trip, malformed and wrong-length input refused, determinism, an idle world settling at full safety, a blighted corridor leg dropping downstream supply and raising the market multiplier within three ticks, escorts and clears pulling a beset leg up, the own-biome good always cheap, a leg-less route carrying nothing, and deliveries raising prosperity then decaying without them, plus the real-graph topology (39 legs, every foreign pair routed), a full real-world tick inside 300 bytes, the tally-to-inputs mapping and the biome family lookup. `supabase/test/trade-states.test.ts` (6) — the hex and size checks, tally accumulation and negative clamp, the privilege matrix, the prune count, and the tick's read/write round trip. `server/test/trade.test.ts` (3) — the step writes the ticked hour from a stored state and last hour's tallies, starts from neutral when there is none, and ignores junk. `server/test/scheduled.test.ts` proves `trade_tick` rides the hourly cron; `server/test/world.test.ts` proves `GET /world` serves the state and nulls a stale one; `server/test/materials.test.ts` proves one forage tally per successful forage.
+- **The hourly step (`server/src/trade.ts`)**: `trade_tick` runs on the existing hourly `decay` cron right after `world_tick`. It reads the newest state at or above 3 h back (`trade_tick_read`, so a gap eases from a recent state rather than jumping to neutral), ticks, upserts `trade_states` with `trade_state_write` (idempotent per hour) and prunes with `trade_prune(48 h)`. Its inputs come from `tradeInputsFromTallies()` over `trade_tallies` only: scopes are numbers (`leg` for escorts and clears, `100 + biome * 8 + family` for a market delivery, `200 + hub`, `300 + family` for a forage). Bustle, Blight, beset legs and escorts stay zero until the Worker can read them, so the first ticked world eases from neutral on tallies alone.
+- **`GET /world`** now carries `trade: { hour, safety, supply, prosper } | null`, the newest state up to 3 h old (`trade_state_latest`), null when stale or unreadable — the same window the market checks.
+- **The forage tally hook**: a successful `POST /forage` adds one `trade_tally_add` for its biome's family; a refused (already-foraged, capped) forage adds nothing and a failed tally never costs the player the forage.
+- **Follow-up, not in this PR**: feed the step the pulse's Blight grid, the bustle regions and the marauder-beset legs once the Worker can read them, and the delivery/escort/clear tallies from the market and escort routes (slices 3-5).
+
+Consequences:
+- The trade maths is pure and pinned before any caller exists, so the Worker step has nothing to invent: it reads tallies and the pulse and calls `tradeTick`.
+- A Blight on a road now has an arithmetic path to a market price, which is what makes clearing a road worth a player's energy.
+- Privacy: the tallies are numeric scopes and kinds, the state names no domain, and nothing in the state is derived from a site a player visited (ADR-0043).
+
+## ADR-0533 — Trade S3 prices: the hub market's fixed rules on the shared trade state (living villages trade slice S3)
+
+Status: Accepted (2027-01-01). Slice S3 of `docs/design/living-villages/trade.md` §5.1, stacked on the shared route graph (ADR-0524) and the hourly trade state (ADR-0525). No migration (the routes and storage are ADR-0534). No new dependency.
+
+Context: the trade state (S2) says how much of each good a market holds, but nothing could be bought or sold yet. The design fixes the price rules — buy at `ceil(base × m × 4)`, sell at `floor(base × m × 0.5)`, best sell always below cheapest buy, 12 sells a day, 20 buys per material per 4 hours — and wants the prices to come from the same state the hour's tick wrote, so the Trader and the painted roads cannot disagree. The Shells sink is the trade market (ADR-0296); ADR-0420 does not exist and is not cited. There is no PvP theft: raids are against seeded Blight marauders only (living-villages decision 7).
+
+Decision:
+- **`shared/src/world/trade.ts`** gains `TRADE_MARKET` (buy factor 4, sell factor 0.5, sell cap 12 a day, buy limit 20 per material per 4 hours, 1–8 lines, 50 units a line, the SQL price range 10–50 buy and 1–8 sell, 7-day trade retention, 2-minute quoting grace), `TRADE_MATERIALS` (the twelve forage materials — Blightshard is never traded, protecting the purifier loop), the hub list `tradeHubs()` from the shared route graph (24 cities, `hub:<name-slug>`, never a domain), `marketHub(id)`, `marketFamily(material)` (the material's biome index), `marketSlot(biome, family) = biome × 6 + family`, `marketBuyPrice`, `marketSellPrice`, `marketQuote` / `marketQuotes` and `isMarketHubAt(hub, at)` (the ADR-0151 `at=` pattern: a curated landmark key compared and never stored or logged).
+- **The price invariant is a test**: for every traded material and every multiplier 80–250%, the sell price stays at or below 6 (the SQL ceiling is 8) and the buy price at or above 10, and per pair `sell < buy`: buying to sell always loses Shells whatever the state does. Home goods price at the 80% floor (peat 10 buy / 1 sell; pearl 16 / 2), a fully cut-off foreign market at the 250% ceiling (30 / 3 common, 50 / 6 fine).
+- **Supply slots grow 30 → 36** (`TRADE_SUPPLY_SLOTS = TRADE_BIOMES × TRADE_FAMILIES`, ADR-0525 amended): the S2 loop indexed `biome × 6 + family` over 30 slots, which left the sixth market (Highlands) out of the array and priced every highland market at neutral. Storing the six home slots too keeps the index formula unchanged and makes all six hub markets price-responsive; the state is 39 + 36 + 24 = 99 bytes (198 hex characters, still far under the 300-byte budget). The S2 test that hardcoded 30 now reads the shared constant.
+- **Regional prices feed from the same graph**: the multiplier of a good at a hub is `priceMultiplierPct(state, hubBiome × 6 + family)`, and that supply was eased toward what the shared route graph's path carries (ADR-0524/0525), so a Blighted leg upstream raises the price downstream without any extra pricing path.
+
+Consequences:
+- Every price, payout and cap is decided on the Worker from the stored trade state and these constants, and clamped again in SQL (ADR-0534); the client only sends intents and the price it saw.
+- The `/world` payload carries the state (S2), so the extension can price a Trader card from the same shared functions; the panel work is Muse's.
+- Tests: `shared/test/market.test.ts` (8) pins the twelve traded goods (never Blightshard), the 24 hubs and their ids, the sell-below-buy invariant across every material and multiplier, the home/neutral/cut-off prices, the per-hub quotes and slots, the `at` match, and the hex round trip.
+
+## ADR-0534 — The hub market: POST /market, the 12-a-day shelf and one atomic batch (migrations 0129-0130)
+
+Status: Accepted (2027-01-01). Slice S3 of `docs/design/living-villages/trade.md` §5.1. Migrations 0129 (`market_day`, `trades_prune`) and 0130 (`market_trade`), both in this slice's 0129-0131 block; 0131 stays unused. Route `POST /market` with `requireAuth` + `enforceRateLimit`. No new dependency.
+
+Context: the shared price rules (ADR-0533) need a route that enforces them and storage that cannot be talked into an exploit. The design asks for a batch (one request per visit), a slippage guard (`price_changed`), a daily sell cap of 12, a 20-per-material 4-hour buy limit, idempotency on the request id, deliveries that feed the hourly tallies, and `trades` pruned to 7 days.
+
+Decision:
+- **Migration 0129 (`0129_market_day.sql`)**: `profiles.market_day jsonb` (shape: object, ≤ 512 bytes) holds `{day, sold, bucket, buys}` — the UTC day's sold count, the 4-hour buy window and its per-material units. No new table. Adds `trades_prune(p_before timestamptz)` (service_role only), called hourly by the existing decay cron as `trades_cleanup` with a 7-day retention.
+- **Migration 0130 (`0130_market_trade.sql`)**: `market_trade(user, request_id, hub, hub_at, hour, state_hour, lines, buy_limit, sell_cap, now)` locks the profile row `for update`, returns the stored result for a repeated request id (no second charge, no second tally), validates every line (material shape, side, 1–50 units, supply scope 100–145, buy price 10–50, sell price 1–8), refuses the whole batch before any movement on `sell_cap`, `buy_limit`, `insufficient_materials`, `inventory_full` (purse cap 1000) or `insufficient_shells`, then moves Shells and materials in one update, upserts the delivery scope (`100 + market biome × 8 + family`, kind 2) and, for each sell, the hub scope (`200 + hub`, doubled when the player stands on that landmark), and writes the `trades` row (sku `market:batch`). Both tables and the counters are service_role only; SECURITY DEFINER with `SET search_path = public`.
+- **The Worker route (`server/src/market.ts`)**: validates the request (request id, a hub from `tradeHubs()`, 1–8 distinct (side, material) lines), reads the newest trade state within 3 hours (missing or stale → 409 `market_closed`), prices every line from the shared rules, and refuses with 409 `price_changed` (with the new units and state hour) when the client's quote is worse than the real price or its state hour is neither the stored hour nor the previous one within the 2-minute grace. The `at` curated key is compared inside `isMarketHubAt` and dropped; no site, domain or player is logged or stored.
+- **Caps live in the database**: the Worker sends `sellCap = 12` and `buyLimit = 20`; S6 (warden +2, clan charter +4) will pass the larger cap without touching the rules here.
+- **Deploy order**: apply 0129 then 0130 before the Worker that ships the route; `docs/DEPLOY.md` lists both and `scripts/check-deploy.ts` reserves the 0127-0128 gaps (C7 prosperity) beside them.
+
+Consequences:
+- A test proves the 13th sale in a day is refused with nothing taken, a repeat request id makes no second charge or tally, the buy limit resets in the next 4-hour window, a stale quote answers `price_changed` with the new unit, and the market is closed when the state is missing or older than 3 hours.
+- Nothing about a visit is stored: tallies are numeric scopes, `market_day` is counters, and the hub is a curated `hub:<name-slug>`.
+- Tests: `server/test/market.test.ts` (14), `supabase/test/market-trade.test.ts` (12, on a fresh PGlite), `server/test/trade.test.ts` (+1 replay of the hourly write), `server/test/scheduled.test.ts` (+ the `trades_prune` step).
+
+## ADR-0535 — Economy gate: the hub market before and after (ADR-0230/0296 harness)
+
+Status: Accepted (2027-01-01). Environment and speed only: `shared/src/sim/economy.ts` gains a `market` option, `shared/src/sim/sinks.ts` gains `compareMarketLedger`, and `scripts/sim-report.ts` prints the table. No migration, no shipped code path.
+
+Context: the brief and CREW.md require market buy/sell to pass the seeded economy simulator before shipping, with before/after Shells ledgers and anything out of band flagged.
+
+Model: the same three lifestyles (casual, regular, grinder) at 28 and 84 days, seed `sim:market:v1`. With `market: true` the player sells up to the 12-unit daily cap of the materials they hold at the 2.5× ceiling (`marketSellPrice`, 3 common / 6 fine), which adds a `marketSell` Shells source, and buys materials with the rest at the 0.8× home price (`marketBuyPrice`, 10 common), capped by the 20-per-material 4-hour buy limit across six common goods (720 units a day) — the endless sink ADR-0296 recommended.
+
+Before and after (seed `sim:market:v1`):
+
+| lifestyle | variant | earned @28 | spent @28 | hoard @28 | hoard @84 | sat @28 | sat @84 | bought | sold | market spent | market earned |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| casual | none | 1068 | 1042 | 26 | 896 | - | 63 | 0 | 0 | 0 | 0 |
+| casual | market | 1593 | 1586 | 7 | 0 | - | - | 94 | 175 | 940 | 525 |
+| regular | none | 2646 | 2543 | 103 | 5517 | - | 29 | 0 | 0 | 0 | 0 |
+| regular | market | 3603 | 3595 | 8 | 7 | - | 42 | 146 | 319 | 1460 | 957 |
+| grinder | none | 3851 | 2423 | 1428 | 9160 | 21 | 21 | 0 | 0 | 0 | 0 |
+| grinder | market | 4859 | 4857 | 2 | 0 | 28 | 28 | 245 | 336 | 2450 | 1008 |
+
+The ADR-0296 proposal table (`sim:sinks:v1`) is unchanged without the market, apart from a zero `marketSell` key (Trader alone: casual 1,147, regular 4,895, grinder 9,277 sold at day 84).
+
+Findings:
+- **In band**: every lifestyle's day-84 hoard is ≤ 200 Shells with the market (0 / 7 / 0), and no lifestyle's Shells rise faster than the Trader alone — every end-of-day hoard with the market stays below the 10-Shell cheapest buy, and the day-28 and day-84 hoards are lower than without it for all three.
+- **Out of band check**: the new `marketSell` faucet is real (525–1,008 Shells over 28 days, at most 72 a day at the cap) but stays inside the sink: market spend (940–2,450) exceeds market income in every lifestyle, and the spend never exceeds what was earned.
+- Nothing here is off band; no tuning change requested.
+
+Consequences:
+- `shared/test/market-sim.test.ts` (5) asserts determinism, the ≤ 200 day-84 hoard, the never-faster rise, the daily hoard staying under the cheapest buy, the sell cap over a run, and that a run without the market is untouched.

@@ -376,6 +376,7 @@ export interface GameRepository
     ActivityRepository,
     ChronicleRepository,
     TraderRepository,
+    MarketRepository,
     SeasonRepository,
     TitleRepository,
     HeartStrikeRepository,
@@ -684,6 +685,8 @@ export interface WorldRepository {
   worldTick(now: number): Promise<WorldPulse | null>;
   /** The stored pulse for UTC hour index `hour`, or null (never creates one). */
   getPulse(hour: number): Promise<WorldPulse | null>;
+  /** The newest trade state written at or after `sinceHour` (ADR-0525), or null. */
+  tradeStateLatest?(sinceHour: number): Promise<{ hour: number; state: string } | null>;
 }
 
 // Creature progress (creature depth D2, ADR-0040).
@@ -789,6 +792,79 @@ export type TradeBuyResult =
 export interface TraderRepository {
   /** One idempotent Trader purchase under row locks (ADR-0151). */
   tradeBuy(input: TradeBuyInput): Promise<TradeBuyResult>;
+}
+
+// The hub market (living villages trade S3, ADR-0534).
+
+export interface MarketTradeLine {
+  material: string;
+  side: "buy" | "sell";
+  qty: number;
+  /** Unit price in Shells, computed by the Worker from the stored trade state. */
+  unit: number;
+  /** Supply tally scope the line feeds: 100 + market biome * 8 + family. */
+  scope: number;
+}
+
+export interface MarketTradeInput {
+  userId: string;
+  requestId: string;
+  /** Hub index 0-23 in the shared trade graph. */
+  hub: number;
+  /** True when the player stands on that hub's own landmark (doubles hub prosperity). */
+  hubAt: boolean;
+  /** UTC hour index the tallies are recorded under. */
+  hour: number;
+  /** The state hour the prices came from. */
+  stateHour: number;
+  lines: MarketTradeLine[];
+  buyLimit: number;
+  sellCap: number;
+  now: number;
+}
+
+export type MarketTradeResult =
+  | {
+      outcome: "traded" | "replayed";
+      hub: number;
+      stateHour: number;
+      shells: number;
+      spent: number;
+      earned: number;
+      bought: number;
+      sold: number;
+      soldToday: number;
+      sellCap: number;
+    }
+  | { outcome: "sell_cap"; cap: number; sold: number; requested: number; shells: number }
+  | {
+      outcome: "buy_limit";
+      material: string;
+      limit: number;
+      bought: number;
+      requested: number;
+      shells: number;
+    }
+  | {
+      outcome: "insufficient_materials";
+      material: string;
+      have: number;
+      want: number;
+      shells: number;
+    }
+  | {
+      outcome: "inventory_full";
+      material: string;
+      have: number;
+      requested: number;
+      shells: number;
+    }
+  | { outcome: "insufficient_shells"; shells: number; cost: number; earned: number }
+  | { outcome: "profile_missing" | "invalid" | "invalid_request" };
+
+export interface MarketRepository {
+  /** One idempotent market batch (buys and sells at a hub) under the profile lock (ADR-0534). */
+  marketTrade(input: MarketTradeInput): Promise<MarketTradeResult>;
 }
 
 // Titles and milestones (ADR-0260).

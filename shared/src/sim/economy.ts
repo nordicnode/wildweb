@@ -8,6 +8,7 @@ import { createRng, type Rng } from "../rng";
 import { RENOWN_AWARDS, SEASON_RULES } from "../seasons";
 import { TRADER, type TraderGood, traderGoods, traderPrice } from "../trader";
 import { BLIGHT } from "../world/blight";
+import { marketBuyPrice, marketSellPrice, TRADE_MARKET, TRADE_MATERIALS } from "../world/trade";
 
 // Seeded economy simulator (ADR-0230). It drives the real constants — energy
 // regen, action costs, quest pool, den yield tiers, Trader prices, training
@@ -119,7 +120,7 @@ export const SIM_ARCHETYPES: Readonly<Record<ArchetypeId, SimArchetype>> = {
 };
 
 export type ShellSource =
-  "questDaily" | "questWeekly" | "streak" | "denYield" | "denHeld" | "clanGoal";
+  "questDaily" | "questWeekly" | "streak" | "denYield" | "denHeld" | "clanGoal" | "marketSell";
 
 export const SHELL_SOURCES: readonly ShellSource[] = [
   "questDaily",
@@ -128,6 +129,7 @@ export const SHELL_SOURCES: readonly ShellSource[] = [
   "denYield",
   "denHeld",
   "clanGoal",
+  "marketSell",
 ];
 
 export interface EconomyDay {
@@ -175,6 +177,8 @@ export interface EconomySimOptions {
   overrides?: Partial<SimArchetype>;
   /** Extra sinks bought after the Trader policy, in order (proposal runs only). */
   sinkProposals?: readonly SinkProposal[];
+  /** The hub market runs in this ledger (ADR-0535, living villages trade S3). */
+  market?: boolean;
   /** Renown multiplier in basis points (tribe underdog 12,500, final 72 h 15,000). */
   renownMultiplierBp?: number;
 }
@@ -215,6 +219,8 @@ export interface EconomySummary {
     purchases: Record<string, number>;
     ownedItems: number;
   };
+  /** The hub market's own ledger (all zeros when the market is off). */
+  market: { bought: number; sold: number; spent: number; earned: number };
   /** Day after which every one-off good is owned and TP is full, or null. */
   sinkSaturationDay: number | null;
   ledger: EconomyDay[];
@@ -245,8 +251,30 @@ function expectedWhole(value: number, rng: Rng): number {
 }
 
 function emptyBySource(): Record<ShellSource, number> {
-  return { questDaily: 0, questWeekly: 0, streak: 0, denYield: 0, denHeld: 0, clanGoal: 0 };
+  return {
+    questDaily: 0,
+    questWeekly: 0,
+    streak: 0,
+    denYield: 0,
+    denHeld: 0,
+    clanGoal: 0,
+    marketSell: 0,
+  };
 }
+
+/**
+ * The hub market in the simulator (ADR-0535): the player sells up to the daily
+ * cap of the materials they hold at the best market price (the 2.5x ceiling),
+ * and buys materials with whatever Shells are left at the cheapest home price
+ * (0.8x), which is the endless sink ADR-0296 recommended.
+ */
+const MARKET_MODEL = {
+  sellMultiplierPct: 250,
+  buyMultiplierPct: 80,
+  /** Six common materials at the 0.8x home price, for the buy limit capacity. */
+  sellUnitsPerDay: TRADE_MARKET.sellCapPerDay,
+  buyWindowsPerDay: 24 / TRADE_MARKET.buyWindowHours,
+} as const;
 
 /** Runs the day loop for one simulated player. Same seed + options, same ledger. */
 export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary {
@@ -297,6 +325,11 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
   let tpFilledOnDay: number | null = null;
   let materials = 0;
   const materialsByType: Record<string, number> = {};
+  const heldMaterials: Record<string, number> = {};
+  let marketBought = 0;
+  let marketSold = 0;
+  let marketSpent = 0;
+  let marketEarned = 0;
   let streak = 0;
   let ownedItems = 0;
   const ownedTitles = new Set<string>();
@@ -458,6 +491,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
         const amount = foragesLeft * FORAGE.yieldPerForage;
         materials += amount;
         materialsByType[mat] = (materialsByType[mat] ?? 0) + amount;
+        heldMaterials[mat] = (heldMaterials[mat] ?? 0) + amount;
         record.materialsGained += amount;
         record.actions.forage += foragesLeft;
         foragesLeft = 0;
@@ -503,6 +537,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       denShells += pay.shells;
       materials += pay.material;
       materialsByType[mat] = (materialsByType[mat] ?? 0) + pay.material;
+      heldMaterials[mat] = (heldMaterials[mat] ?? 0) + pay.material;
       record.materialsGained += pay.material;
       record.denYieldMaterial += pay.material;
       denMaterial += pay.material;
@@ -628,6 +663,50 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
         }
       }
     }
+    if (archetype.buys && options.market) {
+      // Sell up to the daily cap, dearest unit first.
+      const sellable = Object.entries(heldMaterials)
+        .map(([material, have]) => ({
+          material,
+          have,
+          unit: marketSellPrice(material, MARKET_MODEL.sellMultiplierPct) ?? 0,
+        }))
+        .filter((row) => row.have > 0 && row.unit > 0)
+        .sort((a, b) => b.unit - a.unit || a.material.localeCompare(b.material));
+      let sellLeft = MARKET_MODEL.sellUnitsPerDay;
+      for (const row of sellable) {
+        if (sellLeft <= 0) {
+          break;
+        }
+        const qty = Math.min(row.have, sellLeft);
+        heldMaterials[row.material] = row.have - qty;
+        sellLeft -= qty;
+        shells += qty * row.unit;
+        record.shellsBySource.marketSell += qty * row.unit;
+        marketSold += qty;
+        marketEarned += qty * row.unit;
+      }
+      // Buy the cheap materials with the rest: the endless sink, under the buy limit.
+      const cheap = TRADE_MATERIALS.map((material) => ({
+        material,
+        unit: marketBuyPrice(material, MARKET_MODEL.buyMultiplierPct) ?? 0,
+      }))
+        .filter((row) => row.unit > 0)
+        .sort((a, b) => a.unit - b.unit || a.material.localeCompare(b.material));
+      const cheapestUnit = cheap[0]?.unit ?? 0;
+      const cheapestCount = cheap.filter((row) => row.unit === cheapestUnit).length;
+      let buyLeft = TRADE_MARKET.buyLimitPer4h * MARKET_MODEL.buyWindowsPerDay * cheapestCount;
+      for (const row of cheap) {
+        while (buyLeft > 0 && shells >= row.unit) {
+          shells -= row.unit;
+          buyLeft -= 1;
+          heldMaterials[row.material] = (heldMaterials[row.material] ?? 0) + 1;
+          record.shellsSpent += row.unit;
+          marketBought += 1;
+          marketSpent += row.unit;
+        }
+      }
+    }
     const proposalsExhausted = proposals.every(
       (proposal) =>
         proposal.capacity !== undefined &&
@@ -721,6 +800,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       cappedDays: renownCappedDays,
     },
     trader: { spent: traderSpent, proposalSpent, purchases, ownedItems },
+    market: { bought: marketBought, sold: marketSold, spent: marketSpent, earned: marketEarned },
     sinkSaturationDay,
     ledger,
   };

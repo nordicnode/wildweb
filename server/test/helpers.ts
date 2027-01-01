@@ -193,6 +193,8 @@ import type {
   InventoryItemRecord,
   MapBackfillRow,
   MapUnpositionedDen,
+  MarketTradeInput,
+  MarketTradeResult,
   NoteDexTierInput,
   PickTribeResult,
   PrepareChallengeInput,
@@ -420,6 +422,15 @@ export class MemoryGameRepository implements GameRepository {
   readonly inventory = new Map<string, Map<string, number>>();
   /** Stored Trader purchases by "user:requestId" (ADR-0151). */
   readonly trades = new Map<string, TradeBuyResult>();
+  /** Stored market batches by "user:requestId" (ADR-0534). */
+  readonly marketTrades = new Map<string, MarketTradeResult>();
+  /** The market's per-player counters: day's sold count and the 4-hour buy window (ADR-0534). */
+  readonly marketDays = new Map<
+    string,
+    { day: string; sold: number; bucket: number; buys: Record<string, number> }
+  >();
+  /** Stored hourly trade states by hour (ADR-0525). */
+  readonly tradeStates = new Map<number, string>();
   /** Titles and milestones (ADR-0260): earned title id -> earned_at, per player. */
   readonly titles = new Map<string, Map<string, string>>();
   /** Event grant keys already paid, per player (ADR-0190). */
@@ -2294,6 +2305,152 @@ export class MemoryGameRepository implements GameRepository {
     profile.shells = shells - input.price;
     result.shells = profile.shells;
     this.trades.set(`${input.userId}:${input.requestId}`, result);
+    return result;
+  }
+
+  async tradeStateLatest(sinceHour: number): Promise<{ hour: number; state: string } | null> {
+    let best: { hour: number; state: string } | null = null;
+    for (const [hour, state] of this.tradeStates) {
+      if (hour < sinceHour) {
+        continue;
+      }
+      if (!best || hour > best.hour) {
+        best = { hour, state };
+      }
+    }
+    return best;
+  }
+
+  async marketTrade(input: MarketTradeInput): Promise<MarketTradeResult> {
+    if (!this.profiles.has(input.userId)) {
+      return { outcome: "profile_missing" };
+    }
+    const shellsBefore = this.profiles.get(input.userId)?.shells ?? 0;
+    const key = `${input.userId}:${input.requestId}`;
+    const existing = this.marketTrades.get(key);
+    if (existing) {
+      return { ...existing, outcome: "replayed", shells: shellsBefore } as MarketTradeResult;
+    }
+    if (input.lines.length < 1 || input.lines.length > 8) {
+      return { outcome: "invalid" };
+    }
+    let cost = 0;
+    let earned = 0;
+    let totalBuy = 0;
+    let totalSell = 0;
+    const sells = new Map<string, number>();
+    const buying = new Map<string, number>();
+    for (const line of input.lines) {
+      if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(line.material) || line.material.length > 32) {
+        return { outcome: "invalid" };
+      }
+      if (!Number.isInteger(line.qty) || line.qty < 1 || line.qty > 50) {
+        return { outcome: "invalid" };
+      }
+      if (line.scope < 100 || line.scope > 145) {
+        return { outcome: "invalid" };
+      }
+      if (line.side === "buy") {
+        if (line.unit < 10 || line.unit > 50) {
+          return { outcome: "invalid" };
+        }
+        buying.set(line.material, (buying.get(line.material) ?? 0) + line.qty);
+        cost += line.unit * line.qty;
+        totalBuy += line.qty;
+      } else if (line.side === "sell") {
+        if (line.unit < 1 || line.unit > 8) {
+          return { outcome: "invalid" };
+        }
+        sells.set(line.material, (sells.get(line.material) ?? 0) + line.qty);
+        earned += line.unit * line.qty;
+        totalSell += line.qty;
+      } else {
+        return { outcome: "invalid" };
+      }
+    }
+    const day = new Date(input.now).toISOString().slice(0, 10);
+    const bucket = Math.floor(input.now / 14_400_000);
+    const counter = this.marketDays.get(input.userId);
+    const sold = counter && counter.day === day ? counter.sold : 0;
+    const buys = counter && counter.bucket === bucket ? { ...counter.buys } : {};
+    if (sold + totalSell > input.sellCap) {
+      return {
+        outcome: "sell_cap",
+        cap: input.sellCap,
+        sold,
+        requested: totalSell,
+        shells: shellsBefore,
+      };
+    }
+    for (const [material, qty] of buying) {
+      const have = buys[material] ?? 0;
+      if (have + qty > input.buyLimit) {
+        return {
+          outcome: "buy_limit",
+          material,
+          limit: input.buyLimit,
+          bought: have,
+          requested: qty,
+          shells: shellsBefore,
+        };
+      }
+    }
+    const held = this.materialInventory.get(input.userId) ?? new Map<string, number>();
+    for (const [material, qty] of sells) {
+      const have = held.get(material) ?? 0;
+      if (have < qty) {
+        return {
+          outcome: "insufficient_materials",
+          material,
+          have,
+          want: qty,
+          shells: shellsBefore,
+        };
+      }
+    }
+    for (const [material, qty] of buying) {
+      const have = held.get(material) ?? 0;
+      if (have + qty > 1000) {
+        return {
+          outcome: "inventory_full",
+          material,
+          have,
+          requested: qty,
+          shells: shellsBefore,
+        };
+      }
+    }
+    if (shellsBefore + earned < cost) {
+      return { outcome: "insufficient_shells", shells: shellsBefore, cost, earned };
+    }
+    this.materialInventory.set(input.userId, held);
+    for (const [material, qty] of sells) {
+      held.set(material, (held.get(material) ?? 0) - qty);
+    }
+    for (const [material, qty] of buying) {
+      held.set(material, (held.get(material) ?? 0) + qty);
+      buys[material] = (buys[material] ?? 0) + qty;
+    }
+    const soldToday = sold + totalSell;
+    this.marketDays.set(input.userId, { day, sold: soldToday, bucket, buys });
+    const profile = this.profiles.get(input.userId);
+    const shells = shellsBefore + earned - cost;
+    if (profile) {
+      profile.shells = shells;
+    }
+    const result: MarketTradeResult = {
+      outcome: "traded",
+      hub: input.hub,
+      stateHour: input.stateHour,
+      shells,
+      spent: cost,
+      earned,
+      bought: totalBuy,
+      sold: totalSell,
+      soldToday,
+      sellCap: input.sellCap,
+    };
+    this.marketTrades.set(key, result);
     return result;
   }
 
