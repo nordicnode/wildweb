@@ -128,6 +128,7 @@ export interface EncounterView {
   /** Hint at the odds without a number: rarer is harder. */
   oddsHint: string;
   catchLabel: string;
+  catchCost: number;
   canCatch: boolean;
   /** Shown instead of (or beside) the Catch button. */
   note: string | null;
@@ -216,7 +217,8 @@ export function encounterView(options: {
       (blighted ? `${oddsHint(spawn.rarity, true)} (Blighted)` : oddsHint(spawn.rarity, false)) +
       (spawn.abundance === "scarce" ? ", half catch XP" : ""),
     abundance: spawn.abundance ?? null,
-    catchLabel: `Catch (${ENCOUNTER.catchCost} energy)`,
+    catchLabel: "Catch",
+    catchCost: ENCOUNTER.catchCost,
     canCatch: outcome === null && energy >= ENCOUNTER.catchCost && !options.busy,
     note,
     outcome,
@@ -232,6 +234,11 @@ export function catchMessage(
   return result.outcome === "caught"
     ? `Caught! ${RARITY_LABEL[result.rarity]} ${name} added to your team.`
     : `The ${name} broke free and fled.`;
+}
+
+/** The one-time celebration after the guaranteed first wild catch. */
+export function firstCatchLine(name: string): string {
+  return `Your first wild creature! ${name} joined your team.`;
 }
 
 /** Messages for catch errors the panel explains in its own words. */

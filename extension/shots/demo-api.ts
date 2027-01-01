@@ -71,9 +71,12 @@ export function demoMe(now: number): unknown {
       createdAt: iso(now - 10 * day),
       smallestTribeBonus: false,
       shells: 340,
+      renown: 42,
+      prestige: 1,
       title: null,
       materials: { peat: 4, vine: 2, coral: 1, silk: 3, blightshard: 1 },
     },
+    titles: ["Season 1 Explorer", "Season 1 Victor"],
     guardedDens: [
       { domain: "demo-den-1", biome: "swamp", ownerTribe: "mossborn", tier: 2 },
       { domain: "demo-den-2", biome: "jungle", ownerTribe: "mossborn", tier: 1 },
@@ -286,6 +289,32 @@ export function demoControl(): unknown {
   };
 }
 
+/** The season (ADR-0161) for the Tribe tab: clock, standings, archive. */
+export function demoSeason(now: number): unknown {
+  const day = 24 * 3_600_000;
+  return {
+    number: 2,
+    startsAt: iso(now - 16 * day),
+    endsAt: iso(now + 12 * day),
+    phase: "open",
+    renownDailyCap: 10,
+    tribes: [
+      { tribe: "mossborn", score: 520, shareBp: 4300 },
+      { tribe: "emberclaw", score: 430, shareBp: 3600 },
+      { tribe: "tidewalkers", score: 250, shareBp: 2100 },
+    ],
+    top: [{ name: "Mikey", renown: 42, tribe: "mossborn" }],
+    archive: [
+      {
+        number: 1,
+        winnerTribe: "emberclaw",
+        tribes: [],
+        endedAt: iso(now - 16 * day),
+      },
+    ],
+  };
+}
+
 /** A brand-new player's answers: one starter and nothing gathered yet (empty states). */
 function emptyResponse(pathname: string, now: number): DemoResponse | null {
   if (pathname === "/me") {
@@ -295,6 +324,7 @@ function emptyResponse(pathname: string, now: number): DemoResponse | null {
       body: {
         ...me,
         profile: { ...me.profile, shells: 0, materials: {} },
+        titles: [],
         creatures: me.creatures.slice(0, 1),
         eggs: [],
         guardedDens: [],
@@ -302,6 +332,10 @@ function emptyResponse(pathname: string, now: number): DemoResponse | null {
     };
   }
   if (pathname === "/activity") return { status: 200, body: { events: [] } };
+  if (pathname === "/season") {
+    const season = demoSeason(now) as Record<string, unknown>;
+    return { status: 200, body: { ...season, tribes: [], top: [], archive: [] } };
+  }
   if (pathname === "/quests") {
     return { status: 200, body: { ...(demoQuests(now) as Record<string, unknown>), shells: 0 } };
   }
@@ -378,6 +412,7 @@ export function demoResponse(
   if (method === "GET" && pathname === "/inventory") {
     return { status: 200, body: demoInventory() };
   }
+  if (method === "GET" && pathname === "/season") return { status: 200, body: demoSeason(now) };
   if (method === "GET" && pathname === "/trader") {
     return { status: 200, body: demoTrader(parsed.searchParams.has("at")) };
   }

@@ -58,6 +58,7 @@ import type {
   ChallengeDefender,
   ChallengeRefusal,
   ChallengeRules,
+  CreatureRecord,
   DenRecord,
   GameRepository,
 } from "./repository";
@@ -253,6 +254,34 @@ function accountAgeMs(nowMs: number, createdAt: string | undefined): number {
   }
   const created = Date.parse(createdAt);
   return Number.isFinite(created) ? Math.max(0, nowMs - created) : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * A stored creature as a challenge attacker (ADR-0118, ADR-0195): the one
+ * place that maps a creature row to the combatant input, so a heart strike and
+ * a den challenge both hand the battle the same genome, taught moves and
+ * loadout. A path that forgets one of them silently strips scroll and part
+ * techniques from the loadout.
+ */
+export function challengeAttackerOf(creature: CreatureRecord): ChallengeAttacker {
+  return {
+    creatureId: creature.id,
+    speciesId: creature.speciesId,
+    stats: creature.stats,
+    progress: {
+      genes: creature.genes ?? null,
+      temperament: creature.temperament ?? null,
+      xp: creature.xp ?? null,
+      tp: creature.tp,
+      tpUnspent: creature.tpUnspent ?? null,
+      size: creature.genome?.size ?? null,
+    },
+    genome: creature.genome ?? null,
+    knownTechniques: creature.knownTechniques ?? [],
+    ...(creature.loadout ? { loadout: creature.loadout } : {}),
+    ...(creature.heldItem !== undefined ? { heldItem: creature.heldItem } : {}),
+    ...(creature.orders ? { orders: creature.orders } : {}),
+  };
 }
 
 /**

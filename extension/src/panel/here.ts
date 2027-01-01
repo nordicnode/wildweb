@@ -42,6 +42,7 @@ import {
 } from "../battle-replay";
 import { cleanseMessage, siteBlightView } from "../blight";
 import { bustleForSite, bustleText } from "../bustle";
+import { withCost } from "../cost-pips";
 import { creatureArt, creatureDisplayName } from "../creature-art";
 import {
   applyCatchToDex,
@@ -50,9 +51,11 @@ import {
   catchMessage,
   encounterState,
   encounterView,
+  firstCatchLine,
 } from "../encounter";
 import { guardChoices } from "../flow";
 import { recordDenVisit } from "../fog";
+import { matchupLineWithAlso } from "../matchup-line";
 import { rememberDen } from "../notify";
 import {
   allKnockedOut,
@@ -104,6 +107,12 @@ export function catchSpawn(slot: number): void {
       state.notice = catchMessage(result);
       state.catchAnim = result.outcome;
       if (result.firstWild === true) {
+        if (result.outcome === "caught" && result.creature) {
+          state.firstCatch = result.creature;
+          // The celebration replaces the routine "Caught! ..." notice;
+          // showing both would say the same thing twice. catchAnim stays.
+          state.notice = null;
+        }
         void refreshMe().catch(() => undefined);
       }
       void loadQuests();
@@ -425,11 +434,14 @@ export function renderEncounter(energy: number): HTMLElement | null {
   );
   if (view.outcome === null) {
     card.append(
-      actionButton(
-        view.catchLabel,
-        { action: "catch" },
-        () => catchSpawn(view.slot),
-        !view.canCatch || rosterFull,
+      withCost(
+        actionButton(
+          view.catchLabel,
+          { action: "catch" },
+          () => catchSpawn(view.slot),
+          !view.canCatch || rosterFull,
+        ),
+        view.catchCost,
       ),
     );
     if (rosterFull) {
@@ -613,11 +625,14 @@ export function renderBlight(energy: number): HTMLElement | null {
     box.append(el("p", { text: view.note, className: "sky-next" }));
     const heart = view.heart;
     box.append(
-      actionButton(
-        view.cleanseLabel,
-        { action: heart ? "strike" : "cleanse" },
-        () => cleanseSite(view.cell, heart?.id ?? null),
-        !view.canCleanse,
+      withCost(
+        actionButton(
+          view.cleanseLabel,
+          { action: heart ? "strike" : "cleanse" },
+          () => cleanseSite(view.cell, heart?.id ?? null),
+          !view.canCleanse,
+        ),
+        view.cleanseCost,
       ),
     );
   }
@@ -694,11 +709,14 @@ export function renderPicker(energy: number): HTMLElement {
     );
   }
   box.append(
-    actionButton(
-      `Attack with ${selected.length} (${ACTION_COSTS.challenge} energy)`,
-      { action: "challenge-start" },
-      startChallenge,
-      selected.length === 0 || energy < ACTION_COSTS.challenge,
+    withCost(
+      actionButton(
+        `Attack with ${selected.length}`,
+        { action: "challenge-start" },
+        startChallenge,
+        selected.length === 0 || energy < ACTION_COSTS.challenge,
+      ),
+      ACTION_COSTS.challenge,
     ),
     actionButton("Cancel", { action: "challenge-cancel" }, closePicker),
   );
@@ -825,17 +843,6 @@ export function renderSky(biomeId: SiteInfo["biome"]): HTMLElement {
   return row;
 }
 
-/** Draws an action's energy cost as pips after its label (onboarding-v2 §9). */
-export function withCost(button: HTMLButtonElement, cost: number): HTMLButtonElement {
-  const pips = el("span", { className: "cost-pips" });
-  pips.setAttribute("aria-hidden", "true");
-  for (let i = 0; i < cost; i++) pips.append(el("span", { className: "pip is-full" }));
-  button.append(pips);
-  button.setAttribute("aria-label", `${button.textContent ?? ""}, costs ${cost} energy`);
-  button.classList.add("has-cost");
-  return button;
-}
-
 /** What this den pays each of its guards' owners a day (ADR-0155). */
 function denYieldLine(
   biome: SiteInfo["biome"],
@@ -935,6 +942,19 @@ function renderForage(): HTMLElement | null {
 /** The Here tab: this site's card, its wild creature and its forage. */
 export function renderHereTab(section: HTMLElement, energy: number): void {
   const creatures = state.me?.creatures ?? [];
+  if (state.firstCatch) {
+    const celebration = el("p", {
+      className: "notice with-art",
+      data: { firstCatch: "" },
+    });
+    celebration.append(
+      creatureArt(state.firstCatch, 2),
+      el("span", {
+        text: firstCatchLine(creatureDisplayName(state.firstCatch)),
+      }),
+    );
+    section.append(celebration);
+  }
   const now = Date.now();
   if (allKnockedOut(creatures, now)) {
     section.append(renderResting(creatures, now));
@@ -954,13 +974,27 @@ function renderMatchup(scout: ScoutResult): HTMLElement {
     className: "matchup-row",
     data: { matchup: matchup.bring?.id ?? "none" },
   });
-  if (matchup.defenderTypes.length > 0) {
+  // The per-guard rows below carry each guard's chips, so the aggregate
+  // chip row only shows when no guards are listed (it would repeat them).
+  if (matchup.defenderTypes.length > 0 && matchup.defenders.length === 0) {
     box.append(renderTypeChips(typeChipViews(matchup.defenderTypes.map((type) => type.id))));
+  }
+  if (matchup.defenders.length > 0) {
+    const defenders = el("ul", { className: "matchup-defenders", data: { matchupDefenders: "" } });
+    for (const defender of matchup.defenders) {
+      const row = el("li", { className: "matchup-defender" });
+      row.append(el("span", { text: defender.name, className: "matchup-defender-name" }));
+      if (defender.types.length > 0) {
+        row.append(renderTypeChips(typeChipViews(defender.types.map((type) => type.id))));
+      }
+      defenders.append(row);
+    }
+    box.append(defenders);
   }
   const also = matchup.alsoGood.map((type) => type.name);
   box.append(
     el("p", {
-      text: also.length > 0 ? `${matchup.line} Or ${also.join(" or ")}.` : matchup.line,
+      text: matchupLineWithAlso(matchup.line, also),
       data: { matchupLine: "" },
     }),
   );

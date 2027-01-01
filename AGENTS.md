@@ -2,26 +2,17 @@
 
 Start with `docs/HANDOFF.md`, then your brief (`docs/CODE-AGENT-BRIEF.md` or `docs/GRAPHICS-AGENT-BRIEF.md`).
 
-## Standing merge rule (Mikey, 2026-12-31)
+## Merge rule (Mikey, 2026-12-31 23:39 — replaces the earlier self-merge rule)
 
-Agents squash-merge their **own** pull requests as soon as they are green. Do not wait for a person or for Hark (the lead) to merge, and do not wait for a merge to "clear": once you have merged, pull `main` and start your next task straight away.
+**Agents never merge and never enable auto-merge.** Hark (the lead) reviews every pull request and is the only one who arms auto-merge.
 
-A pull request is green when either:
+- Code crews (Capy/DeepSeek): open one focused PR per crew, with an ADR and tests, rebased on `main`, marked ready. Then keep coding locally on your next task; do not wait. While 15 or more PRs are open, open no new PRs.
+- Muse (graphics/UI): opens **draft** PRs on `ui/muse-*` branches titled `muse: ...`. Code crews never touch `ui/muse-*` branches, UI, CSS, art or markup.
+- Hark posts a COMMENT review starting "Reviewed by Hark (lead): LGTM" or "Reviewed by Hark (lead): Changes requested (blocking)". Fix blocking findings on the same branch and push; Hark re-reviews. Never re-arm or merge around a blocking review.
+- `main` is protected: `ci` and `extension-e2e` must pass on an up-to-date branch. Anything players can see merges only after Mikey approves Hark's screenshots.
+- Before pushing, rebase onto `main` (keep both sides of `docs/HANDOFF.md` and `docs/DECISIONS.md` append conflicts). Locally run only the unit tests you touched, under `flock /tmp/wildweb-heavy.lock nice -n 19` with `vitest --maxWorkers=2`; full checks run on Actions.
 
-- GitHub checks `ci` and `extension-e2e` (when it runs) pass on the head commit, or
-- GitHub Actions minutes are exhausted (checks never start), and on a branch rebased onto the current `main` you ran `pnpm lint`, `pnpm -r typecheck`, `pnpm test`, `pnpm build`, and `pnpm --filter @wildweb/extension e2e` when `extension/` or `shared/` changed, all passing, with the results pasted in the PR body.
-
-Before merging, rebase onto `main` (keep both sides of `docs/HANDOFF.md` and `docs/DECISIONS.md` append conflicts) and re-run anything the rebase touched.
-
-**Never merge on this rule — ask Mikey in the PR instead — when the PR:**
-
-- touches `.github/workflows/`, secrets, deploy config, `wrangler` environments, or anything that costs money;
-- deploys, applies migrations to a live database, or submits to a browser store;
-- reuses an ADR or migration number already on `main`;
-- sends or stores site domains or URLs (ADR-0043 privacy rule);
-- would leave `main` red.
-
-Visual changes by the graphics lead (Hark) follow the same rule; Hark posts screenshots to Mikey as it goes. Hark reviews every merged PR after the fact and opens fixes where needed.
+**Never, in any PR, without Mikey:** changes to `.github/workflows/`, secrets, deploy config, `wrangler` environments, anything that costs money, deploys, migrations applied to a live database, store submissions. Never reuse an ADR or migration number already on `main`. Never send or store site domains or URLs (ADR-0043).
 
 ## Quality standard: real-browser playtest and performance (Mikey, 2026-12-31)
 Every change that touches anything a player sees (map at any zoom, Hub tabs, side panel, cards, creatures, animations) must be checked **in the real built extension in Chromium**, not only by unit tests or static screenshots:

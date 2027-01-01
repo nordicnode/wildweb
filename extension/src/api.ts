@@ -81,6 +81,9 @@ export interface Creature {
   tpUnspent?: number;
   /** When the creature last bred (ADR-0103); absent from older servers. */
   bredAt?: string | null;
+  /** True for the player's starter creature (ADR-0167); absent from older servers. */
+  isStarter?: boolean;
+  sameSpeciesCount?: number;
   /** Blight purification (ADR-0108); absent from older servers. */
   blighted?: boolean;
   cleansed?: boolean;
@@ -667,6 +670,17 @@ export interface DexTitleView {
 }
 
 /** One quest as `GET /quests` lists it (ADR-0100): the generated quest plus server progress. */
+/** `POST /creatures/release` result (ADR-0167). */
+export interface ReleaseResult {
+  outcome: "released";
+  speciesId: CreatureSpeciesId;
+  biome: BiomeId;
+  shellsAwarded: number;
+  shells: number;
+  abundanceBefore: number | null;
+  abundanceAfter: number | null;
+}
+
 export interface QuestView extends Quest {
   progress: number;
   complete: boolean;
@@ -772,6 +786,8 @@ export interface ApiClient {
   getDenBattle(denKey: string): Promise<DenBattleResult>;
   /** Sends only the site, the slot and an optional biome hint (ADR-0030, ADR-0043, ADR-0135). */
   catchEncounter(site: string, slot: number, biome?: BiomeId): Promise<CatchResult>;
+  /** Release one duplicate creature to the wild (ADR-0167). */
+  releaseCreature(creatureId: string, site: string, biome?: BiomeId): Promise<ReleaseResult>;
   getDex(): Promise<DexResponse>;
   /** Public; carries no URL, no token and nothing about the player. */
   getWorld(): Promise<WorldResponse>;
@@ -961,6 +977,11 @@ export function createApiClient(options: {
       request<CatchResult>("/encounter/catch", {
         method: "POST",
         body: biome ? { site, slot, biome } : { site, slot },
+      }),
+    releaseCreature: (creatureId, site, biome) =>
+      request<ReleaseResult>("/creatures/release", {
+        method: "POST",
+        body: biome ? { creatureId, site, biome } : { creatureId, site },
       }),
     getDex: () => request<DexResponse>("/me/dex"),
     tend: (creatureId) => request<TendResult>("/tend", { method: "POST", body: { creatureId } }),

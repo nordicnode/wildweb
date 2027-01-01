@@ -124,6 +124,11 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0166 — Dex where-to-find hints from spawn tables and the World Pulse, and biome-completion titles (`GET /me/dex` adds `where` per species and `titles`)
 - ADR-0260 — Titles and milestones ledger: one ledger of what a trainer has done (levels, dens taken, tribe, bond, seasons) that pays free cosmetic titles, recorded once in `trainer_titles`, equipping earned or bought titles on `profile.title` (migration 0084)
 - ADR-0168 — Hub Dex tab view model: `dexTabModel` over `GET /me/dex` (summary, entries with tiers/hints, titles, signed-out and empty copy); no Hub markup — layout and tier pips are Hark's
+- ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
+- ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
+- ADR-0167 — Release to the wild: an explicit, confirmed choice that lets a duplicate creature go for Shells and raises its abundance in the player's biome (`POST /creatures/release`, migration 0054)
+
+- ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
 - ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
 - ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
 - ADR-0161 — Seasons v1: four-week season clock, land-rush den reset, Renown track (capped daily), territory score, final-72h underdog boost, end rewards (titles, banner, prestige star) and season archive, `GET /season` (migration 0053)
@@ -141,6 +146,10 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0190 — Event packages (audit #15): one curated bundle per real-world event (material drop, quest chain, cosmetic at the Trader); `data/events/packages.json`, shared `world/packages.ts` validation and active-package resolution; `event_grants` + `grant_event_reward` into the one materials purse `profiles.materials` (migration 0066)
 - ADR-0185 — The living world talks: herds that migrate between neighbouring biomes on a weekly route (pulse `migrations`, species weights for spawns, herd-tick arrival lines), an append-only world Chronicle (`chronicle`, `chronicle_add`, `chronicle_page`, `GET /chronicle`) fed by herd arrivals, Heart breaks, region names and den flips, and an hourly `activity_events_prune` in the existing cleanup cron (migration 0064)
 
+- ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `material_forages` over the shared `profiles.materials` wallet, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
+- ADR-0146 — Crafting v0: `data/recipes.json` (lures, den fixture, purifier, incubator), `POST /craft` with `craft_recipe` consuming inputs and applying the effect, site lures tilting a site's rarity bands for 30 minutes, den fixtures adding fading guard strength that stops with the den, purifier (2 more Blight care days toward a cleanse) and incubator (6 hours off a hatch, one per egg) (migration 0047)
+- ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
+- ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
 - ADR-0225 — Site of the day: one curated landmark per biome per day picked from the pulse's day seed (`data/featured-sites.json`), featured spawns (chance ×1.5, rare weight ×1.5) applied identically on the device and the Worker, site card line and Hub list of six (no migration; CODE-AGENT-BRIEF Task 14)
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
 - ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
@@ -157,9 +166,12 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0143 — One displayed stat set per creature: shared `displayStatsFor` is the single stat view model (rows, bar fill, training points, temperament lean, plain-words line) that `statPanelModel` and the hatch card both read, so the Hub and the side panel cannot disagree (issue #210, no migration)
 - ADR-0236 — Schema privilege hardening from the security review: revoke EXECUTE on every function in `public` (nine legacy helpers plus the newer ones such as `profiles_guard_first_catch`) and add a PGlite regression test that no table, sequence or function is reachable by the Supabase client roles (migration 0079)
 
+- ADR-0465 — Server route auth matrix test (Backlog B-34): a table-driven test over the Worker's registered routes proves every protected route answers 401 without an account and 429 when the account is rate limited, and every public route is listed and reachable without an account (no migration)
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
+- ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
+- ADR-0184 — Clan claims are per player per week (no clan-hopping double claims) and a reached warband target stays fixed (ADR-0180 follow-up)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -1963,6 +1975,34 @@ Consequences:
 - **Needs graphics (Hark)**: a Blightshard icon (`art/materials/blightshard.png` + `MATERIAL_ART`/`MATERIAL_IDS` in `extension/src/art.ts`, which the material-art test pins to the twelve forage ids today) so the shard can show its icon; the inventory list is plain text with existing classes for now.
 - Deploy order: apply 0046 before the Worker. Extension UI for forage and the inventory follows in the stream's UI PR.
 - Next in the stream: ADR-0146 (`data/recipes.json`, `POST /craft`: lures, den fixtures, purifier, incubator; migration 0047).
+
+## ADR-0146 — Crafting v0: recipes, lures, den fixtures, purifier and incubator (cohesion #5, Task 15)
+
+Status: accepted (2027-01-01). Stream: Materials, forage and crafting. Migration 0047 (after ADR-0145's 0046). No graphics, CSS, dependencies, permissions, workflows, wrangler environment, cron or KV/R2/DO binding.
+
+Context: ADR-0145 made materials gatherable; nothing spent them, and the audit's row 5 asks for crafting that "adds a decision to catching" and gives the Blight a unique reward. This PR adds the recipes and the one server-authoritative crafting route, wiring materials into catching (lure), dens (fixture), Blight (purifier) and eggs (incubator).
+
+Decision:
+- **Data (`data/recipes.json`)**: five recipes, each one kind and one effect:
+  - `scent-lure` (lure): reed ×2 + amber ×1 → rarity bands uncommon ×2, rare ×2 at the site for 30 minutes.
+  - `grand-lure` (lure): amber ×2 + pearl ×1 + crystal ×1 → uncommon ×2, rare ×4 for 30 minutes.
+  - `ward-stone` (fixture): slate ×3 + brass ×1 → +4 den strength fading over 72 hours, counted only while the player's tribe still holds the den.
+  - `purifier` (purifier): blightshard ×1 + crystal ×2 + vine ×1 → two more Blight care days toward a cleanse on one Blighted creature (care days count progress, so the purifier adds them).
+  - `warm-nest` (incubator): wool ×2 + silk ×1 + coral ×1 → one egg hatches 6 hours sooner (never before now); one nest per egg.
+  Recipes span all six biomes' materials and the cleanonly material, so crafting sends the player across the web and through the Blight.
+- **Shared (`shared/src/recipes.ts`)**: `parseRecipes` validates the file against `data/materials.json` (known material ids, 1–4 inputs, no repeats, kind-specific effects within bounds), the discriminated union `RecipeDefinition` (a recipe's `effect` narrows by `kind`), `RECIPES`, `recipeById`, `isRecipeId`, `recipesOfKind`, `missingInputs`, `canCraft` and `lureTiers`. `shared/src/world/spawn.ts` gains `WorldSpawnInput.lure` (rarity-band multipliers) merged into the spawn modifiers, so the device preview and the Worker's catch recomputation stay identical: a lure changes the band weights only, never the roll seed.
+- **Migration 0047 (`supabase/migrations/0047_recipes_crafting.sql`)**: `site_lures(den_key pk, owner_id, biome, tiers, expires_at, created_at)` and `den_fixtures(den_domain pk, owner_id, tribe_id, kind, strength, placed_at, expires_at)`, RLS on, service_role only. `current_den_strength` is recreated to add fixture strength (the same 72-hour linear fade as a guard post) only while `dens.owner_tribe = den_fixtures.tribe_id`, so a den that changes hands loses the fixture with no extra bookkeeping ("fades with the den"). `craft_recipe(user, recipe, kind, inputs, target, now, care_days)` under the profile row lock (`care_days` is `BLIGHT.careDays`, the same cap `tend_creature` uses): validates the inputs and the target (lure needs a den key and 1–240 minutes; fixture needs the player's own tribe and a den that tribe holds; purifier needs one of the player's Blighted, uncleansed creatures; incubator needs one of the player's unhatched eggs that has not been warmed yet), returns `insufficient_materials` with the shortfall before touching anything, then deducts the inputs and applies the effect. A second lure on the same site extends the running one (`greatest(expires_at, now) + minutes`) and replaces its tiers **only when it is at least as strong** (sum of band multipliers); a stronger lure still running refuses a weaker one with `lure_active` and consumes nothing. A second fixture replaces the old one. The purifier adds its days with `least(care_days, blight_care_days + days)` and sets `cleansed_at` when the cap is reached, mirroring `tend_creature`; `eggs.warm_nest_at` (added here) keeps one Warm Nest per egg. A fixture also refreshes the den's stored strength and its map cell.
+- **Server (`server/src/crafting.ts`)**: `POST /craft` (`requireAuth` + `enforceRateLimit`) takes `{ recipe, site | denKey | creatureId | eggId }`, checks the recipe id, resolves the site through `resolveDenTarget` like every den action (ADR-0043: verified, keyed, domain dropped) for lure and fixture, reads the player's tribe for a fixture, validates ids for creatures and eggs, and calls `repository.craftRecipe`. Refusals: `bad_request` 400, `insufficient_materials` 409 with `missing`, `den_not_owned` 409, `creature_not_blighted` 409, `lure_active` 409, `egg_already_warmed` 409, `creature_not_found` / `egg_not_found` 404, `profile_required` / `tribe_required` 409; every code has player copy in `extension/src/error-copy.ts`. `CraftRepository` (`craftRecipe`, `getLure`, `listLures`) joins `GameRepository` with Supabase and memory parity. `GET /me` includes `lures` only when one is running, so a plain `/me` is unchanged. `POST /encounter/catch` reads the lure on the den and passes its tiers into `rollWorldSpawn`.
+- **Feedback**: the craft response returns the effect (den key, tiers and expiry; creature and care days; egg and hatch time) plus the remaining inventory, so the card can say what happened in plain words.
+- **Tests**: `shared/test/recipes.test.ts` (8: kinds and ids, lookup, per-kind effects, Blightshards only in the purifier, malformed files, `missingInputs`/`canCraft`, `lureTiers`, and a lure tilting a site's rarer bands without changing which slots spawn); `supabase/test/crafting.test.ts` (11: lure consumption and expiry, extension, shortfall leaves everything, fixture strength and fade at 4 → 2 → 0, fixture stops at a flip or unowned den, refuses another tribe's den, purifier adds care days and cleanses at 7 on a Blighted creature only, a weaker lure refused while a stronger runs, incubator −6 h clamped at now with one nest per egg, foreign or hatched eggs, invalid kinds/inputs, service-role-only execute and RLS), `migrations.test.ts` updated; `server/test/crafting.test.ts` (10: auth, recipe and rate limit, refusal with the shortfall, lure + `/me` lures + extension + expiry, weaker lure refused, site needed, fixture on an owned den and refusal on another tribe's, tribe needed, purifier, incubator, client cannot pick inputs or the effect).
+- **Review fixes (Hark, 2027-01-01 05:40Z)**: the purifier had subtracted care days (which count progress toward 7, not days left) and so undid the player's work; it now adds them and cleanses at the cap, reading the cap from `BLIGHT.careDays` passed in as `p_care_days`. A weaker lure could overwrite a stronger running one (and extend its timer); it is now refused with `lure_active`. Warm Nest no longer stacks (`eggs.warm_nest_at`). `not_blighted` answers as `creature_not_blighted`, and the new codes have panel copy.
+
+Consequences:
+- Every material has a use: reeds and amber lure rarer spawns at a site, slate and brass hold a den harder, Blightshard (only from cleansing) purifies a Blighted creature, wool and silk hatch an egg sooner. Catching, dens, the Blight and eggs each gain a material decision.
+- Fixture strength counts in `current_den_strength`, so the map tier (`den_snapshot_capped`), `player_guarded_dens` and the den RPCs all see it without further changes; guards themselves are unchanged (a fixture adds strength, never defenders).
+- **Needs graphics (Hark)**: the crafting card art (a recipe list with material icons beside inputs and the result), and the Blightshard icon noted in ADR-0145. The extension UI for forage, the materials list and the crafting card lands in the stream's next PR (plain text, existing classes).
+- Deploy order: apply 0047 before the Worker that ships `/craft` (and 0046 first, from ADR-0145).
+- Next in the stream: the extension text UI (forage button, materials list, crafting card, lure line) with a real built-extension playtest.
 ## ADR-0141 — Training points from level-ups and weekly quests, and the Train spot
 
 Status: Accepted (2026-12-31). Cohesion audit #3 (ADR-0125), second slice: training points. Migration 0044 (`supabase/migrations/0044_training_points.sql`). No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or player-visible art; the UI reuses existing panel classes.
@@ -2256,6 +2296,32 @@ Consequences:
 - Privacy: four small columns and one pin row per new player per day/week for about three days; no browsing data (privacy policy draft updated). Cost: `quest_state` reads the profile it already read; one extra RPC on a new player's first quest read of a day.
 - Integration: takes input from trails (O2), hatching and the dex; feeds quests (what a new player is asked to do, rewarded in Shells/XP/eggs as before) and the funnel. Follow-ups that close the loop: O9 (panel syncs the record, shows `unlocks`), O10 (Show everything setting, veterans), O13 (on-device counters).
 - Deploy: apply 0061 before this Worker (an older Worker on the new database works unchanged; this Worker on an older database limits nothing). Not applied to any live database in this PR.
+## ADR-0167 — Release to the wild: a non-destructive outlet for duplicates
+
+Status: Accepted (2027-01-01, crew 1 — dex with depth). Cohesion audit #8, §5.2. Migration 0054. No graphics, CSS, dependencies, permissions, `.github/workflows`, deploy or wrangler changes. Numbering: migration 0054 is the other half of this stream's 0054-0055 pair.
+
+Context: the audit found no use for the tenth copy of a species (§3.2, §5.2) and creatures pile up with no outlet. Rule 1 says creatures are never deleted, consumed or taken; the audit explicitly allows one exception — the player choosing to release a duplicate back to the wild. Doing it right means: the Worker decides everything, the database enforces every rule under locks, nothing is automatic, the confirm text is unambiguous, and the reward feeds the world (abundance) and the economy (Shells).
+
+Decision:
+- **Shared rules (`shared/src/release.ts`)**: `RELEASE = { shells: 4, variantShells: 2, abundanceGain: 120, dailyCap: 3, minOwnedHours: 24 }` (the payout was cut from 12/8/5 after Hark's review: five releases a day at 12–20 Shells each out-earned a whole day of quests). `releaseBlock(creature, sameSpeciesCount)` returns the first rule that stops a release (`starter`, `posted`, `last_of_species`) with plain copy in `RELEASE_BLOCK_TEXT`; `releaseShells(variant)` adds the variant bonus; `releaseConfirmText` states exactly what is kept and gained ("Release Bognewt to the wild? You keep your other Bognewt. You get 12 Shells and Bognewt becomes more common in the Swamp."); `releaseDoneText` reports the Shells and the abundance rise.
+- **Migration 0054 (`supabase/migrations/0054_release_to_wild.sql`)**: new `creature_releases(player_id, creature_id, species_id, biome, shells, released_at)` (RLS on, service_role only; the row is the hook for the activity Log crew 5 is building). `release_creature(user, creature, biome, now, dailyCap, shells, gain)` locks the profile and the creature, then refuses a missing profile, a bad biome, a creature that is not the player's (`creature_not_found`), the starter (`starter_protected`), a posted guard (`creature_posted`), the last of a species (`last_of_species`, the player always keeps one) and a player over the UTC-day cap (`release_cap` with `retry_at`). Only then it deletes that one creature row, inserts the release row, adds the Shells to `profiles.shells` and raises the species' abundance in the player's biome in the current hour's `world_pulses.state.abundance` (clamped 100–2000, the same table `abundance_tick` reads next hour, ADR-0109), returning before/after abundance (both null when the hour has no pulse yet — the release still counts).
+- **Worker route (`server/src/release.ts`, registered in `app.ts`)**: `POST /creatures/release` with `requireAuth` + `enforceRateLimit`, body `{ creatureId, site }`. The site is resolved by the existing `denTargets.resolve` (ADR-0043: verified, keyed, dropped; never logged or returned), the biome comes from the resolved den, the Shells come from `releaseShells(genomeHasVariant(creature.genome))` on the stored genome, the gain and cap come from `RELEASE`. The hour's pulse is ensured (`pulses.current`) before the call so the abundance raise lands. Refusals map to `bad_request`, `creature_not_found`, `starter_protected`, `creature_posted`, `last_of_species`, `release_cap` (with `Retry-After`) and `profile_required`.
+- **Repository**: `ReleaseRepository.releaseCreature` on `GameRepository`, Supabase RPC mapping and memory mirror (including the same starter check; `CreatureRecord.isStarter` mapped from `creatures.is_starter` and set on the memory starter so the client can hide the control).
+- **Extension API and view model (`extension/src/api.ts`, `error-copy.ts`)**: `releaseCreature(creatureId, site, biome?)` calls the new route, `Creature.isStarter` marks the starter, and `error-copy.ts` holds plain-words strings for `release_cap`, `starter_protected` and `last_of_species`. `shared/src/release.ts` carries the pure view model: `releaseBlock(...)` (null when a release is allowed, else the reason), `releaseConfirmText(...)` ("Release <name> to the <Biome> (+N Shells)"), `releaseDoneText(...)` ("Bognewt went back to the wild. +12 Shells. Bognewt is more common in the Swamp now."). No panel markup in this PR (all UI is Hark's); the HANDOFF log has the `Needs UI` line.
+- **Activity Log (crew 5)**: each release is a `creature_releases` row (player, species, biome, Shells, time); the Log feed can read it when it lands without a schema change.
+- **Tests**: `shared/test/release.test.ts` (4: constants and Shells, block rules, confirm copy keeps/gains, done copy with and without the abundance rise); `supabase/test/release-to-wild.test.ts` (6 PGlite: delete + Shells + release row + abundance raise, add to existing abundance and clamp at 2000, missing pulse still releases, starter/last/posted/foreign/bad biome refusals, UTC daily cap and next day, RLS and grants); `server/test/release.test.ts` (5: full release through the route with abundance raise and no site echoed in the response, variant bonus, auth/validation/rate-limit with `Retry-After`, starter/last/posted/foreign refusals, daily cap). `migrations.test.ts` lists `creature_releases`.
+
+Review fixes (Hark, 2027-01-01, blocking):
+- **No catch-and-release farm**: `release_creature` pays 0 Shells for a creature owned for less than 24 hours (`created_at > p_now - interval '24 hours'`); the release still happens and the row still records 0. The daily cap is 3 and the pay is 4 Shells (6 with a variant) — at most 18 Shells a day, well under a day of quests. The memory repository mirrors both rules, `releaseDoneText` says "It was with you less than a day, so it paid no Shells." when nothing was paid, and PGlite + route tests pin them.
+- **The shared world cannot be pushed by one account**: abundance is raised at most once per player per biome per pulse hour (the function checks for an earlier release in the same hour and biome before adding the gain); a second release in the hour still pays Shells and still counts toward the daily cap.
+- **Client can explain the block early**: `GET /me` now returns `sameSpeciesCount` beside `isStarter`, so the panel can call `releaseBlock` before the player taps.
+- Deploy note: 0054 sits before migrations already on `main` (0084), so pushing it needs `supabase db push --include-all`; `docs/DEPLOY.md` says so.
+
+Consequences:
+- Duplicates now have a use that closes a loop: catch duplicates → release them → Shells (the economy crew 4 and 5 spend) and a more common species in the biome you are in (abundance, which shapes your next spawns and catch XP).
+- Rule 1 holds: nothing is ever deleted automatically; only the explicit confirmed route removes exactly one duplicate, never the starter, never the last of a species, never a posted guard.
+- Needs graphics (Hark): a small release row/badge style and (optional) a shell burst on the card; the control ships as plain text and existing buttons. Follow-up: the release event into the activity Log when crew 5's feed lands.
+
 ## ADR-0255 — Quests 2.0: quest rewards that pay the new economy (materials)
 
 Status: Accepted (2027-01-01, crew WILA-3, quests 2.0 — cohesion audit §3.11 and §5.4). Migration 0082 (`0082_quests_v2_material_rewards.sql`). No new route, dependency, permission, cron, workflow, wrangler environment, CSS or graphics.
@@ -2861,3 +2927,62 @@ Consequences:
 - The dex has one home (the Map page) and the first catch visibly fills a card. The side panel's collapsed dex should link to `hub.html#dex` (panel tabs PR O6 or the Tribe-tab PR).
 - Follow-up (code): biome titles count only spawn-table species (the six founders, 4 per biome) while the grid's biome filter uses every base's home biome (50 kinds); one rule should decide both once the other 44 bases spawn by table.
 
+
+
+## ADR-0460 — RPC parity suite: every service-role RPC has a direct test and stays closed to clients (backlog B-33)
+
+Status: Accepted (2027-01-01). Backlog B-33 (ADR block 0460-0464, no migration). Test-only change: `supabase/test/rpc-parity.test.ts`, plus a Code agent log entry.
+
+Context: 144 functions are granted to `service_role` across the migrations and the Worker calls 72 of them directly. Most already had PGlite tests inside feature suites, but two entry points (`clan_for_player`, `map_reconcile`) had none, and nothing stopped a new RPC from landing with no test or, worse, with `execute` still open to `anon`/`authenticated` through the Supabase default privileges.
+
+Decision:
+- **`supabase/test/rpc-parity.test.ts`** (three gates and two direct suites, all on a fresh PGlite built from every migration):
+  1. **Coverage gate**: parses every `grant execute on function public.<name>(...) to service_role` in `supabase/migrations/*.sql` and requires the name to appear as a direct call (`public.<name>(`) in a `supabase/test/*.test.ts` file. Internal helpers called only from another RPC (for example `blight_tick`, `clan_touch`, `world_pulse_json`) are listed in `INTERNAL_HELPERS` with the owning RPC covering them; the list is the coverage record for this ADR. A new RPC that is neither tested nor listed fails the suite.
+  2. **Privilege gate**: for every service-role RPC name, `has_function_privilege` must be false for `anon` and `authenticated` and true for `service_role` — the uniform "one refusal" check for every RPC (a migration that forgets the revoke fails here).
+  3. **Direct tests for the two gaps**: `clan_for_player` (a clan member gets the clan, goal and member fields; a player with no clan gets `clan: null`, and a ghost id is refused likewise) and `map_reconcile` (zero cells on an empty map, one cell after a positioned den, and an `anon` call is refused with permission denied).
+- No production code, migration, route, dependency or UI change.
+
+Coverage list (internal helpers covered through their owning RPC): `abundance_tick`, `blight_count`, `blight_dist_sq`, `blight_grow`, `blight_initial`, `blight_mul32`, `blight_neighbours`, `blight_tick`, `challenge_check`, `challenge_existing`, `clan_credit_for_heart`, `clan_goal_share`, `clan_goal_shells`, `clan_rank_json`, `clan_successor`, `clan_tick`, `clan_touch`, `creature_orders_ok`, `den_yield_tick`, `dens_map_bits_set`, `eggs_strip_wild_key`, `expire_den_guards`, `map_den_clan`, `map_den_flags`, `map_hash32`, `map_tribe_index`, `quest_grant_energy`, `quest_readings`, `technique_id_list_ok` (the CHECK-constraint helper of the 0068 learnsets/scrolls tables), `tribe_biome_strength`, `tribe_weekly_strength`, `world_events_active_json`, `world_pulse_json`. All other service-role RPCs are directly exercised in the feature suites named in their migrations.
+
+Consequences:
+- A new RPC without a test, or with client execute left open, now fails the suite on every PR.
+- Test cost: one PGlite boot plus a metadata query over `pg_proc`; no behaviour change to any route or table.
+- Deploy: none — test-only.
+
+## ADR-0520 — Living villages: every website is a village (direction)
+
+Accepted 2027-01-01 (lead). Direction for villages sized by the public Charter, stateless folk, a shared route graph and trade, village identity and familiarity. Full decisions and roadmap: [docs/design/living-villages.md](design/living-villages.md). Each slice lands as its own PR with its own ADR.
+## ADR-0465 — Server route auth matrix test (Backlog B-34)
+
+Status: Accepted (2027-01-01). Tests only: no route, handler, migration, dependency or permission change.
+
+Context: every Worker route is supposed to call `requireAuth` and `enforceRateLimit` (ADR-0014), but each route's test checked its own auth by hand, so a new route could ship without either guard and nothing would fail.
+
+Decision:
+- Add `server/test/route-auth-matrix.test.ts`, table-driven over the live route list from `app.routes` (no hand-kept route table to drift).
+- The test builds the real app with the in-memory repository and a token verifier, then walks every GET/POST/PUT/PATCH/DELETE route: protected routes must answer 401 with no `Authorization` header and 429 when the rate limiter refuses the account.
+- Public routes live in one explicit `PUBLIC_ROUTES` list in the test (`/health`, `/turnstile`, `/dens/snapshot`, the `/map/v1/*` files, `/sites`, `/season`, `/tribes/control`, `/world`). A public route must never answer 401, and every entry in the list must still exist as a registered route, so a renamed or removed route fails the test too.
+
+Consequences:
+- Adding a protected route that forgets `requireAuth` or `enforceRateLimit` fails the suite.
+- A new public route must be added to `PUBLIC_ROUTES` deliberately, which keeps the public surface reviewable.
+- No runtime change and no cost.
+## ADR-0184 — Clan claims are per player per week, and a reached warband target stays fixed (ADR-0180 follow-up)
+
+Status: Accepted (2027-01-01). Follow-up fix to ADR-0180 (PR #154), raised by review of the shipped migration 0062.
+
+Context: two exploits in the shipped clan goals:
+- `clan_reward_claims` was keyed by `(clan_id, player_id, week, tier)` and `clan_warband_claims` by `(clan_id, warband, player_id, week)`, so a player could join a second clan in the same week and claim the tier reward and the warband reward again (about three claims a week by hopping).
+- `note_clan_activity` and `clan_warband_claim` re-derived the warband goal target from the live active member count on every call (`do update set target = excluded.target`), so a warband could shrink its target by letting members go quiet.
+
+Decision (migration 0085):
+- **`clan_reward_claims`** is unique on `(player_id, week, tier)`; **`clan_warband_claims`** is unique on `(player_id, week)`. Both keep their `clan_id` column as the record of where the claim was made.
+- `clan_goal_claim` and `clan_warband_claim` insert with the new conflict targets and answer `already_claimed` when the player already claimed that tier or reward this week in any clan.
+- `clan_for_player` reads `tiers_claimed` and the warband `claimed` flag by player and week, so the client shows a claim made in an earlier clan.
+- The warband target upsert in `note_clan_activity` and `clan_warband_claim` only updates the target while `progress < target`; once the goal is reached the stored target stays fixed for the week.
+- **Tests**: `supabase/test/clan-claims.test.ts` (tier claimed once across clans and shown as claimed in the new clan, warband reward claimed once across clans, target unchanged after a member goes quiet).
+
+Consequences:
+- No double claims by clan hopping; a reached warband goal cannot be made easier.
+- **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
+- **Needs UI**: none.

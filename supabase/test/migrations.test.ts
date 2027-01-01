@@ -42,7 +42,9 @@ describe("migrations", () => {
       "clan_warband_weeks",
       "clan_weeks",
       "clans",
+      "creature_releases",
       "creatures",
+      "den_fixtures",
       "den_guards",
       "den_yield_runs",
       "dens",
@@ -67,6 +69,7 @@ describe("migrations", () => {
       "rate_limit_windows",
       "season_renown_days",
       "seasons",
+      "site_lures",
       "trades",
       "trainer_titles",
       "tribes",
@@ -98,7 +101,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(51);
+    expect(rows.rows).toHaveLength(54);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }

@@ -908,7 +908,9 @@ body {
 }
 
 /* ---- Tabs: counts (O11, ADR-0083) ---- */
-.hub-tabs button {
+/* Energy costs drawn as pips after a button label, never "(2 energy)". */
+.hub-tabs button,
+button.has-cost {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1675,4 +1677,21 @@ body {
 
 .team-panel .roster {
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+}
+
+.cost-pips {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.cost-pips .pip {
+  width: 5px;
+  height: 9px;
+  background: var(--accent);
+  border: 1px solid #3a2410;
+}
+
+button:disabled .cost-pips .pip {
+  background: var(--edge-hi);
+  border-color: var(--edge);
 }

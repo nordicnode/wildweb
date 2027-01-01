@@ -4,6 +4,7 @@ import {
   type RarityTier,
   rollSpawn,
   SPAWN_TABLES,
+  type SpawnModifiers,
   type WildSpawn,
   withWildGenome,
 } from "../encounter";
@@ -23,6 +24,11 @@ export interface WorldSpawnInput {
   /** The pulse of the slot's hour (`pulse.hour` must equal the slot). */
   pulse: WorldPulse;
   /**
+   * Rarity-band weight multipliers of an active site lure (ADR-0146), from the
+   * recipe's effect; absent when no lure stands on the site.
+   */
+  lure?: Partial<Record<RarityTier, number>>;
+  /**
    * The player is still owed their guaranteed first wild creature (ADR-0127,
    * `firstWildReady`). The Worker sets it from its own records only.
    */
@@ -33,7 +39,8 @@ export interface WorldSpawnInput {
  * The live spawn for a player on a den during the pulse's hour (ADR-0034): the
  * ADR-0030 roll seeded with the pulse seed, with the biome's phase and weather
  * shifting the odds, carrying a genome grown from the pulse, den and slot
- * (ADR-0038). Both the extension and the Worker call this.
+ * (ADR-0038). Both the extension and the Worker call this, so a lure applied to
+ * the Worker side must be applied on the device too (ADR-0146).
  */
 export function rollWorldSpawn(input: WorldSpawnInput): WildSpawn | null {
   const world = worldSpawnModifiers(input.pulse, input.biome);
@@ -43,19 +50,20 @@ export function rollWorldSpawn(input: WorldSpawnInput): WildSpawn | null {
   const base = isFeaturedSiteKey(input.pulse, input.biome, input.denKey)
     ? featuredSpawnModifiers(world)
     : world;
+  const lured = lureModifiers(base, input.lure);
   // Spawn weight x abundance (ADR-0109): a thinned species spawns less, within its band.
   const weights = abundanceWeights(input.pulse, input.biome);
   const modifiers =
     Object.keys(weights).length === 0
-      ? base
+      ? lured
       : {
-          ...base,
+          ...lured,
           species: {
-            ...base.species,
+            ...lured.species,
             ...Object.fromEntries(
               Object.entries(weights).map(([id, w]) => [
                 id,
-                ((base.species as Record<string, number> | undefined)?.[id] ?? 1) * w,
+                ((lured.species as Record<string, number> | undefined)?.[id] ?? 1) * w,
               ]),
             ),
           },
@@ -128,4 +136,23 @@ export function rollWorldSpawn(input: WorldSpawnInput): WildSpawn | null {
   const tagged = level === "normal" ? wild : { ...wild, abundance: level };
   const marked = blighted ? { ...tagged, blighted: true } : tagged;
   return input.firstWild === true ? { ...marked, firstWild: true } : marked;
+}
+
+/** Multiplies the base rarity-band weights by an active lure's multipliers (ADR-0146). */
+function lureModifiers(
+  base: SpawnModifiers,
+  lure: Partial<Record<RarityTier, number>> | undefined,
+): SpawnModifiers {
+  if (!lure || RARITY_TIERS.every((tier) => lure[tier] === undefined)) {
+    return base;
+  }
+  const tiers: Partial<Record<RarityTier, number>> = { ...(base.tiers ?? {}) };
+  for (const tier of RARITY_TIERS) {
+    const mult = lure[tier];
+    if (mult === undefined) {
+      continue;
+    }
+    tiers[tier] = (tiers[tier] ?? 1) * mult;
+  }
+  return { ...base, tiers };
 }
