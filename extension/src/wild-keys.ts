@@ -154,6 +154,16 @@ export async function rememberDenKey(
   return true;
 }
 
+/** Every cached wild den, most recently used first (local promotion, ADR-0132). */
+export async function listCachedDenKeys(
+  store: KeyValueStore,
+): Promise<Array<CachedDenInfo & { domain: string; lastUsed: number }>> {
+  const keys = decode(await store.get(WILD_KEYS_KEY));
+  return Object.entries(keys.entries)
+    .map(([domain, entry]) => ({ domain, key: entry[0], lastUsed: entry[1], biome: entry[2] }))
+    .sort((a, b) => b.lastUsed - a.lastUsed || a.domain.localeCompare(b.domain));
+}
+
 /** Forgets every cached wild den key (sign-out). */
 export function clearWildKeys(store: KeyValueStore): Promise<void> {
   return store.remove(WILD_KEYS_KEY);

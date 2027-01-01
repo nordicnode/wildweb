@@ -2,7 +2,8 @@
 // secrets, no writes. Checks that the repo agrees with itself before Mikey
 // follows docs/DEPLOY.md:
 //   - supabase/migrations are in order with only the known gaps (0008, 0013, 0015 and
-//     the reserved site sorting block 0031-0039; site sorting uses 0040, ADR-0135)
+//     the reserved site sorting block 0031-0039; site sorting uses 0040, ADR-0135;
+//     map scale uses 0041, ADR-0132)
 //   - server/wrangler.toml schedules every cron the Worker expects (server/src/scheduled.ts)
 //   - every Worker env name in server/src/config.ts is listed in docs/DEPLOY.md
 //   - .env.production.example lists every VITE_* the extension reads (extension/src/config.ts)
@@ -21,6 +22,7 @@ export const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   8, 13, 15,
   // Reserved for the site sorting block; ADR-0135 uses 0040 (Hark's reservation).
+  // Map scale uses 0041 (ADR-0132).
   31, 32, 33, 34, 35, 36, 37, 38, 39,
 ];
 

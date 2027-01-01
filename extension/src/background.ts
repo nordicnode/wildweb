@@ -1,7 +1,7 @@
-import { createApiClient } from "./api";
 import { readExtensionConfig } from "./config";
-import { loadDenSnapshot, siteBadge } from "./dens";
+import { readStoredSnapshot, siteBadge } from "./dens";
 import { createVisitRecorder } from "./fog";
+import { refreshMapFeeds } from "./map-feeds";
 import { checkDenFlips, checkRecoveries, KO_RECOVERY_ALARM, type NotifyEvent } from "./notify";
 import { titleOnlySignals } from "./page-signals";
 import {
@@ -35,25 +35,22 @@ const config = readExtensionConfig();
 const panelHost = resolvePanelHost();
 const panelKind = registerPanelOpener(panelHost);
 
-// Refreshes the public den-owner snapshot. The request carries no URL, no tab
-// data and no token, so it reveals nothing about browsing (ADR-0021).
+const snapshotStore = createChromeKeyValueStore(chrome.storage.local);
+
+// Alarm refresh of the public map feeds (ADR-0132): the curated owners file
+// every 10 minutes and the Close tiles covering the 50 most recently used wild
+// keys once an hour. Requests carry no URL, no tab data and no token.
 function refreshDenSnapshot(): Promise<void> {
   if (!config.apiUrl) {
     return Promise.resolve();
   }
-  const api = createApiClient({
+  return refreshMapFeeds({
+    store: snapshotStore,
     apiUrl: config.apiUrl,
-    auth: { ensureAccessToken: async () => null, refresh: async () => null },
-  });
-  return loadDenSnapshot({
-    store: createChromeKeyValueStore(chrome.storage.local),
-    fetchSnapshot: async () => (await api.getDenSnapshot()).dens,
     now: () => Date.now(),
-    force: true,
+    forceCurated: true,
   }).then(() => undefined);
 }
-
-const snapshotStore = createChromeKeyValueStore(chrome.storage.local);
 
 // Optional notifications (ADR-0036): only from the snapshot just fetched and the
 // KO end times the panel saved; the settings toggle and caps live in notify.ts.
@@ -202,20 +199,8 @@ async function updateTabBadge(
   title?: string | undefined,
 ): Promise<void> {
   const site = url ? await classifySiteOnDevice(url, { store: snapshotStore, title }) : null;
-  const snapshot =
-    site && config.apiUrl
-      ? await loadDenSnapshot({
-          store: snapshotStore,
-          fetchSnapshot: async () =>
-            (
-              await createApiClient({
-                apiUrl: config.apiUrl,
-                auth: { ensureAccessToken: async () => null, refresh: async () => null },
-              }).getDenSnapshot()
-            ).dens,
-          now: () => Date.now(),
-        })
-      : null;
+  // Local cache only: a tab change never fetches map data (ADR-0132 §2.6).
+  const snapshot = site ? await readStoredSnapshot(snapshotStore) : null;
   const badge = await siteBadge(snapshotStore, site, snapshot);
   await Promise.all([
     chrome.action.setBadgeText({ tabId, text: badge.text }),

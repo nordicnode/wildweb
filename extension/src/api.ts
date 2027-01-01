@@ -109,6 +109,13 @@ export interface MeResponse {
   clan?: ClanSummaryForMe | null;
   /** When the 24 h leave cooldown ends, if the player recently left a clan. */
   clanCooldownUntil?: string | null;
+  /** Dens the player currently guards (ADR-0132 personal map promotion). */
+  guardedDens?: Array<{
+    domain: string;
+    biome: BiomeId;
+    ownerTribe: TribeId;
+    tier: DenTier;
+  }>;
 }
 
 export interface ClanSummaryForMe {

@@ -6,6 +6,10 @@ import type {
   CreatureSpeciesId,
   CreatureStatus,
   DenTier,
+  MapCloseTile,
+  MapCuratedOwnersFile,
+  MapVillagePage,
+  MapWorldFile,
   Orders,
   ProgressAward,
   ProgressUpdate,
@@ -247,6 +251,40 @@ export interface GuardDenInput {
   now: number;
 }
 
+export interface GuardedDenRecord {
+  domain: string;
+  biome: BiomeId;
+  ownerTribe: TribeId;
+  tier: DenTier;
+}
+
+export interface MapUnpositionedDen {
+  domain: string;
+  biome: BiomeId;
+}
+
+export interface MapBackfillRow {
+  domain: string;
+  cell: number;
+  mapBits: number;
+}
+
+export interface MapRepository {
+  mapWorld(): Promise<MapWorldFile>;
+  mapCloseTile(tx: number, ty: number): Promise<MapCloseTile | null>;
+  mapVillage(cell: number, ward: number): Promise<MapVillagePage | null>;
+  mapCuratedOwners(now: number): Promise<MapCuratedOwnersFile>;
+  /** Dens whose cell has not been positioned yet (cron backfill, batches of 1,000). */
+  listUnpositionedDens(limit: number): Promise<MapUnpositionedDen[]>;
+  mapBackfill(
+    rows: readonly MapBackfillRow[],
+    now: number,
+  ): Promise<{ updated: number; cells: number }>;
+  mapReconcile(now: number): Promise<{ cells: number }>;
+  /** Dens the player currently guards (GET /me personal promotion, ADR-0132). */
+  listGuardedDens(userId: string, now: number): Promise<GuardedDenRecord[]>;
+}
+
 export interface GameRepository
   extends EncounterRepository,
     ChallengeRepository,
@@ -256,7 +294,8 @@ export interface GameRepository
     BlightRepository,
     QuestRepository,
     ClanRepository,
-    BustleRepository {
+    BustleRepository,
+    MapRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
