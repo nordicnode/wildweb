@@ -1,0 +1,9 @@
+{
+  "description": "Real-time coordination chat for the Wildweb crew. Outside the pnpm workspace and CI; zero dependencies.",
+  "name": "agent-irc",
+  "private": true,
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "type": "module"
+}
