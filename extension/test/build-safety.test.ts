@@ -87,7 +87,9 @@ describe("built extension output", () => {
     // 1.6 MB since ADR-0120: the shared bustle scorer, Wikimedia classifier and
     // site-tier lookup join the side panel (the bundled sites table is a separate
     // non-JS asset; 1,501,886 bytes built).
-    expect(total).toBeLessThan(1_600_000);
+    // 1.62 MB since ADR-0161: the season clock, state parser and plain-words
+    // season helpers join the side panel bundle (1,601,613 bytes built).
+    expect(total).toBeLessThan(1_620_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.
     expect(all).toContain("pixi.js/unsafe-eval must be loaded");

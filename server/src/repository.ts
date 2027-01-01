@@ -16,6 +16,7 @@ import type {
   Orders,
   ProgressAward,
   ProgressUpdate,
+  SeasonState,
   StatBlock,
   StoredBattleInput,
   StoredBattleInputV2,
@@ -45,6 +46,10 @@ export interface ProfileRecord {
   smallestTribeBonus: boolean;
   /** Soft currency from quests (ADR-0100); absent before migration 0017. */
   shells?: number;
+  /** Season Renown this season (ADR-0161); absent before migration 0053. */
+  renown?: number;
+  /** Lifetime prestige stars from season rewards (ADR-0161). */
+  prestige?: number;
   /** Material counts by id (ADR-0155, migration 0050); absent before 0050. */
   materials?: Record<string, number>;
   /** Cosmetic title slug bought at the Trader (ADR-0151); null or absent means none. */
@@ -303,6 +308,18 @@ export interface TribeControlRepository {
   biomeControl(now: number): Promise<BiomeControlState>;
 }
 
+/** Seasons v1 (ADR-0161, migration 0053). */
+export interface SeasonRepository {
+  /** Archives finished seasons and opens the next with the land-rush reset. */
+  seasonApplyTick(now: number): Promise<{ season: number; started: boolean; archived: number[] }>;
+  /** Adds Renown for one action, capped per UTC day; returns what was added. */
+  seasonAddRenown(userId: string, amount: number, now: number): Promise<number>;
+  /** Public season clock, territory scores, top 10 and archive. */
+  seasonState(now: number): Promise<SeasonState>;
+  /** Titles the player earned in past seasons, newest first (GET /me). */
+  listTitles(userId: string): Promise<string[]>;
+}
+
 /** Real-world event storage (E1, ADR-0122, migration 0043). */
 export interface WorldEventsRepository {
   /** Replaces one source's event rows atomically; returns how many rows were written. */
@@ -330,7 +347,8 @@ export interface GameRepository
     InventoryRepository,
     TribeControlRepository,
     ActivityRepository,
-    TraderRepository {
+    TraderRepository,
+    SeasonRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;

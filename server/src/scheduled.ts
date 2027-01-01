@@ -188,6 +188,24 @@ export async function runBiomeControlTally(
   });
 }
 
+/** Daily: archive finished seasons and open the next with the land-rush
+ * reset (ADR-0161); idempotent. */
+export async function runSeasonTick(
+  rpc: SupabaseRpc,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const result = await rpc<{ season?: number; started?: boolean; archived?: number[] }>(
+    "season_apply_tick",
+    { p_now: new Date(nowMs).toISOString() },
+  );
+  logger.info("season_tick", {
+    season: Number(result?.season) || 0,
+    started: result?.started === true,
+    archived: Array.isArray(result?.archived) ? result.archived.length : 0,
+  });
+}
+
 /** Daily: one real write so the free Supabase project never pauses for
  * inactivity, independent of whether any player or other cron touched it
  * (ADR-0025). */
@@ -286,6 +304,7 @@ export async function runScheduledTask(
   if (task === "season") {
     steps.push(["supabase_keep_alive", () => runKeepAlive(deps.rpc, logger)]);
     steps.push(["biome_control_tally", () => runBiomeControlTally(deps.rpc, nowMs, logger)]);
+    steps.push(["season_tick", () => runSeasonTick(deps.rpc, nowMs, logger)]);
     if (bustle) {
       steps.push([
         "bustle_fetch",

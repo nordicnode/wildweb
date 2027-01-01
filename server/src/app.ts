@@ -50,6 +50,7 @@ import { grantSquadXpSafely, grantXpSafely } from "./progress";
 import { noteQuest, registerQuestRoutes } from "./quests";
 import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
 import type { GameRepository, TribeCounts } from "./repository";
+import { noteRenown, registerSeasonRoutes } from "./seasons";
 import { createSupabaseRepository } from "./supabase-repository";
 import { createSupabaseRpc, hasSupabaseConfig } from "./supabase-rpc";
 import { registerTendRoutes } from "./tend";
@@ -344,6 +345,7 @@ export function createApp(deps: AppDeps = {}) {
     // Active site lures (ADR-0146): only sent when one stands, so the plain /me
     // shape of a player with no lure is unchanged.
     const lures = profile ? await repository.listLures(nowMs) : [];
+    const titles = profile ? await repository.listTitles(userId) : [];
     return c.json({
       userId,
       profile,
@@ -363,6 +365,7 @@ export function createApp(deps: AppDeps = {}) {
       ...(lures.length > 0 ? { lures } : {}),
       clan: clanView.clan ? presentClan(clanView.clan) : null,
       clanCooldownUntil: clanView.cooldownUntil,
+      ...(titles.length > 0 ? { titles } : {}),
       guardedDens: guardedDens.map((den) => ({
         domain: den.domain,
         biome: den.biome,
@@ -458,6 +461,7 @@ export function createApp(deps: AppDeps = {}) {
     if (result.outcome === "already_hatched") {
       return errorResponse(c, 409, "already_hatched", "Starter already hatched");
     }
+    await noteRenown(repository, userId, now(), "hatch", control);
     return c.json({ creature: result.creature }, 201);
   });
 
@@ -511,6 +515,7 @@ export function createApp(deps: AppDeps = {}) {
     });
     await noteClan(repository, userId, nowMs, "scout");
     await grantSquadXpSafely(repository, userId, "scout", { nowMs }, logAwardFailure(userId));
+    await noteRenown(repository, userId, nowMs, "scout", control);
     return c.json({
       domain: result.den.domain,
       denKey: result.den.domain,
@@ -594,6 +599,7 @@ export function createApp(deps: AppDeps = {}) {
       wilds: isWildDenKey(domain),
     });
     await noteClan(repository, userId, guardNow, "guard");
+    await noteRenown(repository, userId, guardNow, "guard", control);
     await grantXpSafely(
       repository,
       userId,
@@ -850,6 +856,7 @@ export function createApp(deps: AppDeps = {}) {
 
   registerWorldRoutes(app, { resolveRepository, pulses, now });
   registerTribeRoutes(app, { resolveRepository, control, now });
+  registerSeasonRoutes(app, { resolveRepository, now });
   registerMapRoutes(app, {
     resolveRepository,
     cache: deps.mapCache === undefined ? defaultMapCache() : deps.mapCache,
