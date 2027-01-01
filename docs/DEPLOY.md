@@ -61,6 +61,7 @@ The live database already has migrations 0001–0030 applied (Hark, 2026-12-31).
 - `0043_world_events.sql` — real-world events E1: `world_events` table and pulse events (ADR-0122)
 - `0044_training_points.sql` — training points from level-ups and weekly quests (ADR-0141)
 - `0046_materials_forage.sql` — inventory and forage: materials, one forage per site per UTC day (ADR-0145)
+- `0047_recipes_crafting.sql` — crafting v0: recipes, site lures, den fixtures, purifier and incubator (ADR-0146)
 - `0048_item_ownership.sql` — owned held items (`player_items`, starter Berry Pouch) (ADR-0150)
 - `0049_trader.sql` — the Trader: `trades`, atomic `trade_buy`, cosmetic title (ADR-0151)
 - `0050_den_yield.sql` — dens that pay: daily den yield, `activity_events`, guard awards (ADR-0155)
