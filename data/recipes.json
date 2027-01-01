@@ -7,10 +7,7 @@
       "kind": "lure",
       "name": "Scent Lure",
       "description": "Calls rarer creatures to the site you are on for 30 minutes.",
-      "inputs": [
-        { "material": "reed", "count": 2 },
-        { "material": "amber", "count": 1 }
-      ],
+      "inputs": [{ "material": "reed", "count": 2 }, { "material": "amber", "count": 1 }],
       "effect": { "minutes": 30, "tiers": { "uncommon": 2, "rare": 2 } }
     },
     {
@@ -30,10 +27,7 @@
       "kind": "fixture",
       "name": "Ward Stone",
       "description": "A carved stone that adds guard strength to your tribe's den, fading over three days.",
-      "inputs": [
-        { "material": "slate", "count": 3 },
-        { "material": "brass", "count": 1 }
-      ],
+      "inputs": [{ "material": "slate", "count": 3 }, { "material": "brass", "count": 1 }],
       "effect": { "strength": 4, "hours": 72 }
     },
     {

@@ -91,7 +91,9 @@ describe("POST /craft (ADR-0146)", () => {
   it("requires sign-in, a known recipe and goes through the rate limiter", async () => {
     const ctx = setup();
     await ctx.repository.createProfileIfMissing(USER, "Ada");
-    expect((await ctx.craft({ recipe: "scent-lure", denKey: DEN_OF.swamp }, null)).status).toBe(401);
+    expect((await ctx.craft({ recipe: "scent-lure", denKey: DEN_OF.swamp }, null)).status).toBe(
+      401,
+    );
     const unknown = await ctx.craft({ recipe: "dragon-egg" });
     expect(unknown.status).toBe(400);
     expect(((await unknown.json()) as CraftBody).error?.code).toBe("bad_request");
@@ -114,7 +116,7 @@ describe("POST /craft (ADR-0146)", () => {
       { material: "reed", count: 1 },
       { material: "amber", count: 1 },
     ]);
-    expect(await ctx.repository.listInventory(USER)).toEqual([{ material: "reed", count: 1 }]);
+    expect(await ctx.repository.listMaterials(USER)).toEqual([{ material: "reed", count: 1 }]);
   });
 
   it("crafts a lure at this site for 30 minutes and lists it in /me", async () => {
@@ -201,11 +203,11 @@ describe("POST /craft (ADR-0146)", () => {
       updatedAt: T0_ISO,
     });
     await giveMaterials(ctx.repository, ["slate", "brass"]);
-    const before = await ctx.repository.listInventory(USER);
+    const before = await ctx.repository.listMaterials(USER);
     const refused = await ctx.craft({ recipe: "ward-stone", denKey: enemy });
     expect(refused.status).toBe(409);
     expect(((await refused.json()) as CraftBody).error?.code).toBe("den_not_owned");
-    expect(await ctx.repository.listInventory(USER)).toEqual(before);
+    expect(await ctx.repository.listMaterials(USER)).toEqual(before);
   });
 
   it("needs a tribe before placing a fixture", async () => {

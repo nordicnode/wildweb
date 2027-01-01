@@ -639,7 +639,11 @@ function mapCraftEffect(result: {
   switch (result.kind) {
     case "lure": {
       const tiers: Record<string, number> = {};
-      if (typeof result.tiers === "object" && result.tiers !== null && !Array.isArray(result.tiers)) {
+      if (
+        typeof result.tiers === "object" &&
+        result.tiers !== null &&
+        !Array.isArray(result.tiers)
+      ) {
         for (const [tier, weight] of Object.entries(result.tiers as Record<string, unknown>)) {
           if (typeof weight === "number" && Number.isFinite(weight)) {
             tiers[tier] = weight;

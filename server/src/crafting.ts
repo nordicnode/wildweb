@@ -1,15 +1,10 @@
-import {
-  isRecipeId,
-  type RecipeInput,
-  type RecipeKind,
-  recipeById,
-} from "@wildweb/shared";
+import { isRecipeId, type RecipeInput, type RecipeKind, recipeById } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { errorResponse } from "./errors";
 import type { InventoryRecord } from "./materials";
 import type { GameRepository } from "./repository";
-import { denTargetError, type DenTargets } from "./wild-sites";
+import { type DenTargets, denTargetError } from "./wild-sites";
 
 // Crafting v0 (ADR-0146). The client names a recipe and its target; the Worker
 // checks the recipe against data/recipes.json and the target (a verified site,

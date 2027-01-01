@@ -86,11 +86,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-<<<<<<< HEAD
-    expect(rows.rows).toHaveLength(37);
-=======
-    expect(rows.rows).toHaveLength(38);
->>>>>>> 592738b (wip(crafting): recipes data, craft route, migration 0047)
+    expect(rows.rows).toHaveLength(39);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }

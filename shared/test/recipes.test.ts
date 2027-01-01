@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import rawRecipes from "../../data/recipes.json";
 import {
   canCraft,
   isRecipeId,
@@ -10,11 +11,10 @@ import {
   recipeById,
   recipesOfKind,
   rollWorldSpawn,
+  type WorldPulse,
   weatherBlock,
   worldHour,
-  type WorldPulse,
 } from "../src/index";
-import rawRecipes from "../../data/recipes.json";
 
 // Crafting recipes (ADR-0146): data shape, input checks and the lure effect.
 

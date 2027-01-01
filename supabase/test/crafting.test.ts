@@ -105,11 +105,18 @@ describe("crafting v0 (migration 0047)", () => {
     const lure = await db.query<{ den_key: string; biome: string; tiers: unknown }>(
       "select den_key, biome, tiers from public.site_lures",
     );
-    expect(lure.rows).toEqual([{ den_key: "wilds:abc", biome: "swamp", tiers: { uncommon: 2, rare: 2 } }]);
+    expect(lure.rows).toEqual([
+      { den_key: "wilds:abc", biome: "swamp", tiers: { uncommon: 2, rare: 2 } },
+    ]);
   });
 
   it("extends a lure that is already running on the same site", async () => {
-    await craft("lure", LURE_INPUTS, { den_key: "wilds:abc", biome: "swamp", minutes: 30, tiers: { rare: 2 } });
+    await craft("lure", LURE_INPUTS, {
+      den_key: "wilds:abc",
+      biome: "swamp",
+      minutes: 30,
+      tiers: { rare: 2 },
+    });
     const second = await craft("lure", LURE_INPUTS, {
       den_key: "wilds:abc",
       biome: "swamp",
@@ -122,7 +129,10 @@ describe("crafting v0 (migration 0047)", () => {
   });
 
   it("refuses when the materials are short and consumes nothing", async () => {
-    await db.query("update public.inventory set count = 1 where owner_id = $1 and material = 'reed'", [USER]);
+    await db.query(
+      "update public.inventory set count = 1 where owner_id = $1 and material = 'reed'",
+      [USER],
+    );
     const answer = await craft("lure", LURE_INPUTS, {
       den_key: "wilds:abc",
       biome: "swamp",
@@ -228,7 +238,10 @@ describe("crafting v0 (migration 0047)", () => {
       [USER, STATS, at(NOW)],
     );
     const creatureId = creature.rows[0]?.id as string;
-    const answer = await craft("purifier", PURIFIER_INPUTS, { creature_id: creatureId, care_days: 2 });
+    const answer = await craft("purifier", PURIFIER_INPUTS, {
+      creature_id: creatureId,
+      care_days: 2,
+    });
     expect(answer.outcome).toBe("crafted");
     expect(answer.kind).toBe("purifier");
     expect(answer.blight_care_days).toBe(3);
@@ -248,7 +261,10 @@ describe("crafting v0 (migration 0047)", () => {
 
     // Never below zero.
     await db.query("update public.creatures set blight_care_days = 1 where id = $1", [creatureId]);
-    const floor = await craft("purifier", PURIFIER_INPUTS, { creature_id: creatureId, care_days: 2 });
+    const floor = await craft("purifier", PURIFIER_INPUTS, {
+      creature_id: creatureId,
+      care_days: 2,
+    });
     expect(floor.blight_care_days).toBe(0);
   });
 
@@ -266,9 +282,19 @@ describe("crafting v0 (migration 0047)", () => {
     expect(await held("wool")).toBe(8);
 
     // Another player's egg is not found; a hatched one is not either.
-    const other = await craft("incubator", INCUBATOR_INPUTS, { egg_id: eggId, hours: 6 }, "warm-nest", NOW, OTHER);
+    const other = await craft(
+      "incubator",
+      INCUBATOR_INPUTS,
+      { egg_id: eggId, hours: 6 },
+      "warm-nest",
+      NOW,
+      OTHER,
+    );
     expect(other.outcome).toBe("profile_missing");
-    await db.query("update public.eggs set hatched_at = $1::timestamptz where id = $2", [at(NOW), eggId]);
+    await db.query("update public.eggs set hatched_at = $1::timestamptz where id = $2", [
+      at(NOW),
+      eggId,
+    ]);
     const hatched = await craft("incubator", INCUBATOR_INPUTS, { egg_id: eggId, hours: 6 });
     expect(hatched.outcome).toBe("egg_not_found");
     expect(await held("wool")).toBe(8);
@@ -289,15 +315,22 @@ describe("crafting v0 (migration 0047)", () => {
 
   it("rejects unknown kinds, empty inputs and out-of-range numbers", async () => {
     expect((await craft("potions", LURE_INPUTS, {})).outcome).toBe("invalid");
-    expect((await craft("lure", [], { den_key: "x", minutes: 30, tiers: { rare: 2 } })).outcome).toBe(
-      "invalid",
-    );
     expect(
-      (await craft("lure", LURE_INPUTS, { den_key: "x", minutes: 999, tiers: { rare: 2 } })).outcome,
+      (await craft("lure", [], { den_key: "x", minutes: 30, tiers: { rare: 2 } })).outcome,
     ).toBe("invalid");
     expect(
-      (await craft("fixture", FIXTURE_INPUTS, { den_key: "x", tribe: "mossborn", strength: 99, hours: 72 }))
+      (await craft("lure", LURE_INPUTS, { den_key: "x", minutes: 999, tiers: { rare: 2 } }))
         .outcome,
+    ).toBe("invalid");
+    expect(
+      (
+        await craft("fixture", FIXTURE_INPUTS, {
+          den_key: "x",
+          tribe: "mossborn",
+          strength: 99,
+          hours: 72,
+        })
+      ).outcome,
     ).toBe("invalid");
     expect(await held("reed")).toBe(10);
   });

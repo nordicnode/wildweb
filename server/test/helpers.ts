@@ -192,12 +192,7 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
       };
 }
 
-import type {
-  ActiveLureRecord,
-  CraftEffect,
-  CraftInput,
-  CraftResult,
-} from "../src/crafting";
+import type { ActiveLureRecord, CraftEffect, CraftInput, CraftResult } from "../src/crafting";
 import type {
   ForageInput,
   ForageResult,
@@ -332,7 +327,14 @@ export class MemoryGameRepository implements GameRepository {
   >();
   readonly fixtures = new Map<
     string,
-    { ownerId: string; tribeId: string; kind: string; strength: number; placedAt: number; expiresAt: number }
+    {
+      ownerId: string;
+      tribeId: string;
+      kind: string;
+      strength: number;
+      placedAt: number;
+      expiresAt: number;
+    }
   >();
   readonly creatures: CreatureRecord[] = [];
   readonly clans = new Map<string, MemoryClan>();
@@ -1396,10 +1398,13 @@ export class MemoryGameRepository implements GameRepository {
     if (!this.profiles.has(input.userId)) {
       return { outcome: "profile_missing" };
     }
-    const held = this.inventory.get(input.userId) ?? new Map<string, number>();
+    const held = this.materialInventory.get(input.userId) ?? new Map<string, number>();
     const missing = input.inputs
       .filter((entry) => (held.get(entry.material) ?? 0) < entry.count)
-      .map((entry) => ({ material: entry.material, count: entry.count - (held.get(entry.material) ?? 0) }));
+      .map((entry) => ({
+        material: entry.material,
+        count: entry.count - (held.get(entry.material) ?? 0),
+      }));
     const now = input.now;
     const target = input.target;
     let effect: CraftEffect | null = null;
@@ -1439,7 +1444,8 @@ export class MemoryGameRepository implements GameRepository {
       }
     } else {
       const egg = this.eggs.find(
-        (entry) => entry.id === target.eggId && entry.ownerId === input.userId && entry.hatchedAt === null,
+        (entry) =>
+          entry.id === target.eggId && entry.ownerId === input.userId && entry.hatchedAt === null,
       );
       if (!egg) {
         return { outcome: "egg_not_found" };
@@ -1451,7 +1457,7 @@ export class MemoryGameRepository implements GameRepository {
     for (const entry of input.inputs) {
       held.set(entry.material, (held.get(entry.material) ?? 0) - entry.count);
     }
-    this.inventory.set(input.userId, held);
+    this.materialInventory.set(input.userId, held);
 
     if (input.kind === "lure") {
       const denKey = target.denKey as string;
