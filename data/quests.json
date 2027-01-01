@@ -835,7 +835,7 @@
         "energy": 3,
         "xp": 130,
         "tp": 2,
-        "egg": false,
+        "egg": true,
         "material": {
           "id": "wool",
           "count": 1
