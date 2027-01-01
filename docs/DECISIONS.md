@@ -130,6 +130,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0252 — The extension test suite tolerates a loaded CI runner: a 20 s vitest timeout and `--bypass-lock` on the temp-dir Firefox build so the two parallel vite builds stop clashing (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
+- ADR-0430 — Streak fairness model: `shared/src/sim/streak.ts` simulates seven play patterns over 56 days on the real `advanceStreak` / `QUEST.streakDays` / `QUEST.streakBonus`; one missed day costs up to 6 streak-days and a player who misses one day a week earns no streak bonus at all, while a one-day-per-cycle grace restores it without passing the perfect ceiling (no migration)
 
 - ADR-0225 — Site of the day: one curated landmark per biome per day picked from the pulse's day seed (`data/featured-sites.json`), featured spawns (chance ×1.5, rare weight ×1.5) applied identically on the device and the Worker, site card line and Hub list of six (no migration; CODE-AGENT-BRIEF Task 14)
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
@@ -2414,3 +2415,66 @@ Consequences:
 - Follow-ups: the bond and season facts read 0 until those systems land (their titles show their hint and stay unearned); recording titles from the events themselves (a challenge win, a level-up) can replace the lazy read-time catch-up later; a Hub tab can show the whole ledger.
 - Deploy order: apply migration 0084 before the Worker that ships this PR (the Worker calls `note_trainer_titles` and `trainer_titles_list`). An old Worker against the new schema keeps working.
 - **Needs UI (Hark)**: a trainer card (side panel or Hub) showing the equipped title beside the trainer name, the `line` text ("2 of 8 titles earned. Next: …"), the title rows (name, earned or `progress of goal`, hint) and an Equip button per earned or owned title, from `GET /me/titles` and `POST /me/titles/equip`.
+
+## ADR-0215 — Heart strikes: the Blight Heart as a shared raid on the v2 battle engine
+
+Status: Accepted (2027-01-01). Cohesion audit #14 (ADR-0125), logic side. Migration 0072 (`supabase/migrations/0072_heart_strikes.sql`). No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or art; the UI is plain text with existing classes.
+
+Context: striking a Blight Heart was one button press for a flat 10 damage (`POST /cleanse` with a heart id, ADR-0037). The co-op centrepiece of the game had no fight, no skill, no phases and no material of its own. The audit asks for a Heart with a defender squad on the v2 engine, a short server-authoritative battle whose damage feeds the shared HP, phases by HP, Blightshards and a season story beat on the break, and the region naming ceremony in the Log.
+
+Decision:
+- **Shared raid rules (`shared/src/heart-strike.ts`)**, all pure so the Worker, Postgres and the extension agree:
+  - **Phases by HP**: `heartPhase(hp, maxHp)` is 1 Waking above 2/3 HP, 2 Raging above 1/3, 3 Last stand below. `HEART_PHASES` carries the names and a short line for each.
+  - **Defender squad**: `heartDefenders({ heartId, week, biome, phase })` is deterministic for the week (seed `heart-defenders:v1:<heart>:<week>:<phase>`): the biome's native species, then an uncommon pick, then a rare one; 2 defenders while Waking, 3 while Raging and at the Last stand; levels 28/32/36 with a small seeded spread; genes and temperament from `wildTraining` (rare roll), stats from `computeStats`. Combatant ids are `heart:<heartId>:<index>`, so they can never collide with a player's creature id.
+  - **Damage**: `heartStrikeDamage` = base 6 + 4 per defender knocked out + 4 for winning the battle, scaled by the phase the Heart was in when struck (phase 3 x1.5, basis points). A lost battle still chips the Heart (6+), so every strike counts; a won battle with a full 3-defender squad hits for 22 (33 at the Last stand).
+  - **Strike cost and limits**: 2 energy, the 3 s interval and the 40/day cap — the same values as Cleanse (`BLIGHT.cleanseCost/cleanseIntervalMs/dailyCleanseCap`), so the raid never adds a second energy economy.
+  - **Blightshards**: the `blightshard` material from crew 3's table (`data/materials.json` `special`, `shared/src/materials.ts` `SPECIAL_MATERIALS`/`materialName`, migration 0046), paid at 2 per striker on the break, once, into `profiles.materials.blightshard`.
+  - **Story lines**: `heartStoryBeat(chapter)` and `heartCeremonyText({ biome, region, clanName, chapter })` build the break's Log line (naming ceremony + season story chapter, the count of Hearts broken in the 4-week season).
+- **Server route `POST /hearts/strike` (`server/src/heart-strike.ts`)** with `requireAuth` + `enforceRateLimit`: body `{ heartId, creatureIds (1-3), active? (1-2), requestId }`. The Worker reads the Heart and its phase, checks the squad (owned, not KO), builds the attackers with the same v2 combatant builder as a den challenge (soft sync + newcomer floor, effective loadout, held item, orders), builds the Heart's defenders from the shared squad, fights the battle on the v2 engine with a server seed and the pulse's field, turns the result into damage with `heartStrikeDamage`, and calls `heart_strike_apply`. Every striker earns battle XP (win/loss) through `awardSafely`. On a break the Worker also writes the world Log events `heart_broken` and `heart_ceremony` through `activity_event_add` (best effort). The response carries the v2 replay log, the damage, the Heart before/after, the phases, the chapter, the rewards and the energy — ready for Hark's strike replay.
+- **Migration 0072**:
+  - `heart_phase(hp, max_hp)` mirrors `heartPhase` in SQL (a PGlite test pins them together);
+  - `blight_heart_strikes` (`id`, `player_id`, `request_id`, `heart_id`, `week`, `damage`, `seed`, `input`, `result`, `created_at`), unique on `(player_id, request_id)`, RLS on, service_role only;
+  - `heart_strike_apply(...)`: locks the profile, **answers a repeated `(player, requestId)` with the stored strike as `duplicate` before any check** (idempotent: no second damage, no second energy), checks the Heart (this week, unbroken), the 3 s interval and daily cap (same counters as cleanse), spends energy, subtracts the damage capped at the HP, sets `defeated_at` on zero, records `blight_heart_contributions` and `blight_contributions`, and on the break pays every striker the biome's egg, a full energy bar and their Blightshards once (`profiles.materials.blightshard`, capped at 1000) on top of the egg the cleanse path already pays, ranks clan credit and names the region for the top clan (`landmark_names`), and reports the season chapter (Hearts broken in the current 4-week season);
+  - `activity_events` and `activity_event_add` gain the `heart_ceremony` kind; the Log feed (`shared/src/activity-log.ts`) renders it with `heartCeremonyText`.
+- **Extension data and view-model only (UI is Hark's)**: the API client gains `strikeHeart` (`POST /hearts/strike`); `extension/src/heart-strike.ts` is DOM-free view-model logic with tests — `heartStrikeSquad(creatures, nowMs)` picks up to 3 healthy creatures, `newStrikeRequestId()`, `heartPhaseLine(hp, maxHp)` ("Waking · 2 guards"), `strikeNotice(result)` (the plain-words strike line) and `HEART_STRIKE_EMPTY` (all creatures resting). New refusal copy `strike_cap`/`strike_throttled` in `error-copy.ts`. No panel, layout or CSS edits: the Hub Heart card and the side-panel Blight row wiring is a **Needs UI** item for Hark (the existing Strike buttons still call the old flat `POST /cleanse` heart path until then, which keeps working).
+- **Leaving the old path**: `POST /cleanse` with a heart id still works for older extensions (flat damage, no shards). A Heart broken through that path does not pay Blightshards; the current extension never uses it for a Heart. Follow-up: retire the heart branch of `blight_cleanse` in a later migration once the old extension is out.
+- **Tests**: shared `heart-strike.test.ts` (phase thresholds, squad determinism and phase growth, damage math + Last stand multiplier, story/ceremony lines + the Log row); server `heart-strike.test.ts` (auth + rate limit, body validation, the v2 battle answer with `heart:` defenders, shared HP across two players, phase transition, the break paying Blightshards once + Log events, idempotent retry, KO'd and foreign creatures); PGlite `heart-strike.test.ts` (SQL/shared phase parity, shared HP + contributions + energy, phase transition, break paying the material once and never twice, idempotent retry, interval/daily cap/energy, region naming + season chapter, ceremony in the Log with the kind check, service-role grants); extension `heart-strike.test.ts` (squad picker, phase line, notices).
+
+Consequences:
+- A Heart strike is now a fight on the same engine as den challenges: the player chooses a squad, sees the replay, and the damage it deals feeds everyone's shared HP. The Heart's phase changes its squad size, its level and the damage multiplier, so the week builds toward a Last stand finish.
+- Blightshards give the Blight a material of its own and give every striker a payout on the break; the Log now tells the naming ceremony and the season story beat to everyone.
+- **Needs graphics (Hark)**: Heart phase art/skins on the Heart marker and the Hub Heart card (data: `heartPhase(hp, maxHp)`, `phaseBefore/phaseAfter` in the strike response, hooks `data-heart`, `data-hearts`), a strike replay using the returned v2 `log` (the existing den battle replay can take it as-is), a Blightshards icon (`MATERIAL_ART` entry for id `blightshard`, which is already in `data/materials.json` `special`), and a ceremony flourish on the `heart_ceremony` Log row.
+- **Deploy order**: apply migration 0072 before the Worker that ships ADR-0215 (the route calls `heart_strike_apply`; `activity_event_add` with `heart_ceremony` needs the widened kind check). An old extension keeps working against the new Worker and the old Worker keeps working against the new schema.
+- ADR-0215 — Heart strikes: the Blight Heart as a shared raid on the v2 engine — a defender squad by phase, `POST /hearts/strike`, damage feeding the shared HP, Blightshards and a season story beat on the break, the naming ceremony in the Log, idempotent requests (migration 0072)
+## ADR-0430 — Streak fairness model: what one missed day costs on the daily streak
+
+Status: Accepted (2027-01-01). No migration. Backlog B-27 (balance and simulation stream). Dev tooling only; no UI, no art, no route, no new dependency. Uses the B-27 ADR block (0430–0434).
+
+Context: the daily streak pays `QUEST.streakBonus` (100 Shells, 150 XP, an egg) on every 7th consecutive day with all three dailies claimed (`quest_claim` in migration 0017 and `advanceStreak` in `shared/src/quests.ts`). Any missed day resets `current` to 1. Backlog B-27 asks whether that punishes a missed day too hard, measured rather than guessed.
+
+Decision:
+- **`shared/src/sim/streak.ts`** — `simulateStreak({ seed, days, pattern, graceDays })` runs the real `advanceStreak` over a completion pattern and reports bonuses, bonus Shells/XP, resets, the longest streak, the first bonus day and the worst progress lost to one miss. Seven patterns (`STREAK_PATTERNS`): perfect, miss-weekly (one missed day in seven), miss-every-4th, miss-three-straight (two 3-day gaps), alternate, random-half, random-80.
+- **A grace variant** (`graceDays`): one missed day per 7-day cycle is forgiven — the streak continues and still counts toward its bonus. `compareStreakPatterns({ seed, days })` reports the live rule beside the grace for every pattern. This is a proposal for a design call, not a change to the rule: `quest_claim` is untouched.
+
+Numbers (seed `sim:streak:v1`, 56 days, Shells from streak bonuses only):
+
+| pattern | live rule: bonuses / Shells (resets, worst loss) | one-grace: bonuses / Shells | gain |
+|---|---|---|---|
+| perfect | 8 / 800 (0, 0) | 8 / 800 | +0 |
+| miss-weekly | 0 / 0 (8, 6) | 8 / 800 | +800 |
+| miss-every-4th | 0 / 0 (14, 3) | 5 / 500 | +500 |
+| miss-three-straight | 6 / 600 (2, 6) | 6 / 600 | +0 |
+| alternate | 0 / 0 (28, 1) | 0 / 0 | +0 |
+| random-half | 0 / 0 (14, 5) | 1 / 100 | +100 |
+| random-80 | 3 / 300 (10, 6) | 4 / 400 | +100 |
+
+Findings:
+- **One missed day costs up to 6 streak-days of progress** (the cap is `QUEST.streakDays - 1`), and a player who is perfect six days a week but misses the seventh earns **zero** streak bonuses in eight weeks (perfect earns 800 Shells). An 80%-active player earns 3 bonuses (300 Shells).
+- A **one-per-cycle grace** restores the weekly misser to the full 800, gives the every-4th-day player 500, and never lets any pattern pass the perfect ceiling (8 bonuses) — so it rewards returning without making the bonus farmable.
+- Reported to the Captain as a design call (grace day in `quest_claim`/`advanceStreak`); the simulator and tests pin whichever rule is chosen.
+
+Tests (`shared/test/streak-sim.test.ts`, 6): determinism and every pattern covered; a perfect player earns exactly one bonus per 7 days and no pattern ever exceeds that ceiling; a miss loses at most 6 streak-days and two 3-day gaps still leave four clean weeks; the harsh case (weekly miss = 0 bonuses) and the grace recovery (8) are documented; the grace never pays more than a perfect run; a partial player is never punished more with a grace than without.
+
+Consequences:
+- The streak curve is now measured; a future change to `streakDays`, the bonus or the reset rule re-runs in one command (`scripts/sim-report.ts` prints the table).
+- **Needs UI / graphics**: none. Follow-up: the grace rule, if Hark wants it, is a small change in `advanceStreak` and `quest_claim` with a migration (the B-27 block reserves 0122–0123).

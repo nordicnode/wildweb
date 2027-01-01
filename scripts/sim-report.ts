@@ -4,7 +4,12 @@
 //
 // Deterministic: the same seed prints the same numbers. The ADR records a run.
 
-import { runBattleBands, SIM_ARCHETYPES, simulateEconomy } from "../shared/src/sim/index";
+import {
+  compareStreakPatterns,
+  runBattleBands,
+  SIM_ARCHETYPES,
+  simulateEconomy,
+} from "../shared/src/sim/index";
 
 const ARCHETYPES = ["casual", "regular", "grinder"] as const;
 const DAYS = Number(process.argv[2] ?? 28);
@@ -70,3 +75,14 @@ console.log(
 console.log(
   `  paid training: base ${pct(bands.paid.baseRate)} -> paid ${pct(bands.paid.paidRate)} (delta ${fmt(bands.paid.delta * 100)}pp, n=${bands.paid.battles})`,
 );
+
+// Streak fairness (Backlog B-27, ADR-0430): what one missed day costs, and a one-day grace.
+console.log("\nStreak fairness (seed sim:streak:v1, 56 days)");
+console.log(
+  "pattern              no-grace bonuses/shells  resets loss | 1-grace bonuses/shells  gain",
+);
+for (const row of compareStreakPatterns({ seed: "sim:streak:v1", days: 56 })) {
+  console.log(
+    `${row.pattern.padEnd(20)} ${String(row.noGrace.bonuses).padStart(4)} / ${String(row.noGrace.bonusShells).padStart(4)}          ${String(row.noGrace.resets).padStart(3)} ${String(row.noGrace.worstLoss).padStart(4)} | ${String(row.oneGrace.bonuses).padStart(4)} / ${String(row.oneGrace.bonusShells).padStart(4)}      +${row.gainShells}`,
+  );
+}
