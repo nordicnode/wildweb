@@ -30,7 +30,7 @@ const CLOUD: readonly RGB[] = [
 const S_CLUMP = hashString("close:fog:clump");
 export const CLOSE_PUFF_R = [0.16, 0.24] as const;
 /** Edge banks are drawn see-through so the mist and ground read under them. */
-const PUFF_ALPHA = 0.78;
+const PUFF_ALPHA = 0.58;
 
 export function paintCloseFog(field: CloseFogField, cx: number, cy: number): PixBuf {
   const A = ART_PX[2];
@@ -56,9 +56,9 @@ export function paintCloseFog(field: CloseFogField, cx: number, cy: number): Pix
       const x = (i + 0.15 + hash2(i, j, L.seed) * 0.7) * L.g;
       const y = (j + 0.15 + hash2(i, j, L.seed + 1) * 0.7) * L.g;
       const deep = bank(x, y);
-      const r = L.r * (0.75 + hash2(i, j, L.seed + 2) * 0.6);
+      const r = L.r * (0.65 + hash2(i, j, L.seed + 2) * 0.7);
       // Banks come in clumps with gaps of mist between them, not one chain.
-      p = L.keep(deep) && fbm(x / 1.7, y / 1.7, S_CLUMP, 2) > 0.5 ? { x, y, r } : null;
+      p = L.keep(deep) && fbm(x / 1.7, y / 1.7, S_CLUMP, 2) > 0.53 ? { x, y, r } : null;
       cells.set(key, p);
     }
     return p;
@@ -85,7 +85,7 @@ export function paintCloseFog(field: CloseFogField, cx: number, cy: number): Pix
           const p = puffAt(l, i, j);
           if (!p) continue;
           const u = (wx - p.x) / p.r;
-          const v = ((wy - p.y) * 1.5) / p.r;
+          const v = ((wy - p.y) * 1.8) / p.r;
           const d = u * u + v * v;
           if (d > 1) continue;
           if (!best || p.y > best.p.y) best = { p, u, v, d };
@@ -114,10 +114,11 @@ export function paintCloseFog(field: CloseFogField, cx: number, cy: number): Pix
         if (y >= 3 && at(x - 1, y - 3) && !at(x - 1, y - 1)) buf.set(ax, ay, CLOUD[0]!, 0.18);
         continue;
       }
-      // Outline: the bank's outer edge.
+      // Outline: the bank's outer edge, broken in a checker so the bank
+      // dissolves into the mist instead of reading as a solid oval.
       const out = !at(x - 1, y) || !at(x + 1, y) || !at(x, y - 1) || !at(x, y + 1);
-      if (out) {
-        buf.set(ax, ay, CLOUD[1]!, PUFF_ALPHA * 0.85);
+      if (out && ((ax + ay) & 1) === 0) {
+        buf.set(ax, ay, CLOUD[2]!, PUFF_ALPHA * 0.75);
         continue;
       }
       // Contour where this puff overlaps one behind it (its rim in front).
@@ -134,8 +135,10 @@ export function paintCloseFog(field: CloseFogField, cx: number, cy: number): Pix
       // puff's top rim, and the bank's belly cooling toward its lower edge.
       const own = (o: ReturnType<typeof at>) => o !== null && o.p === h.p;
       let t = 3;
-      if (!own(at(x, y - 1)) || !own(at(x - 1, y - 1))) t = 4;
-      else if (!own(at(x, y - 3)) && h.u < 0.2) t = 4;
+      // Only some puffs catch the light on their crown, so the bank is not
+      // a row of identical lit ovals.
+      const crowned = hash2(Math.round(h.p.x * 8), Math.round(h.p.y * 8), 907) > 0.45;
+      if (crowned && (!own(at(x, y - 1)) || !own(at(x - 1, y - 1)))) t = 4;
       // Each puff's lower right turns from the light (volume, not a flat disc).
       if (t === 3 && h.u * 0.5 + h.v * 0.75 > 0.5) t = 2;
       let gap = 0;

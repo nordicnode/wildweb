@@ -92,11 +92,16 @@ describe("fog veil (ADR-0074)", () => {
     const [cx, cy] = chunkOf(2, caverns.x, caverns.y);
     const buf = paintFog(half, 2, cx, cy);
     let solid = 0;
-    // Cloud-bank pixels are see-through (alpha ~0.78) but denser than the veil's dense dither (0.86 x depth).
-    for (let i = 3; i < buf.data.length; i += 4)
-      if (buf.data[i]! >= 190 && buf.data[i - 1]! > 150) solid++;
+    let bright = 0;
+    // Cloud banks are see-through mist, never solid stepping-stone ovals:
+    // most bank pixels stay near the veil's tone, only crowns catch light.
+    for (let i = 3; i < buf.data.length; i += 4) {
+      if (buf.data[i]! >= 140 && buf.data[i - 1]! > 125) solid++;
+      if (buf.data[i - 1]! > 165) bright++;
+    }
     expect(solid).toBeGreaterThan(200); // cloud banks along the edge
     expect(solid).toBeLessThan(CHUNK * CHUNK * 0.35); // ...not a wall of cloud
+    expect(bright).toBeLessThan(solid * 0.5);
     // Largest lobe: at most a third of a tile in radius (13 art px at 40 px/tile).
     expect(Math.max(...CLOSE_PUFF_R) * 1.35).toBeLessThanOrEqual(0.34);
   });

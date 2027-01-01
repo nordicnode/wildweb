@@ -3,15 +3,7 @@
 // world-anchored coordinates so neighbouring chunks meet seamlessly. Terrain
 // and roads depend only on the seed and are cached forever; territory and fog
 // are repainted only when their data changes. Nothing is painted per frame.
-import {
-  type BiomeId,
-  LANDMARKS,
-  TRIBE_IDS,
-  TRIBES,
-  WORLD_BIOMES,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
-} from "@wildweb/shared";
+import { type BiomeId, LANDMARKS, TRIBE_IDS, TRIBES, WORLD_BIOMES } from "@wildweb/shared";
 import { paintCloseFog } from "./close/fog";
 import { type DenFoot, paintCloseRect, paintCloseTerrain } from "./close/ground";
 import { paintCloseRoads } from "./close/roads";
@@ -19,7 +11,7 @@ import { type InfluenceGrid, territoryAt } from "./datasource";
 import type { AtlasFeatures, Pt, Road } from "./features";
 import { paintVeil, VEIL_RIM } from "./fog-veil";
 import { ART_PX, CHUNK, type Lod } from "./lod";
-import { clamp, fbm, hash2, hashString, sstep } from "./noise";
+import { clamp, fbm, hash2, sstep } from "./noise";
 import { bayer, hex, mix, PixBuf, pal, type RGB, ramp, shade } from "./pix";
 import * as S from "./sprites";
 import { BEACH_EDGE, LAND_EDGE, type Sample, sample } from "./terrain";
