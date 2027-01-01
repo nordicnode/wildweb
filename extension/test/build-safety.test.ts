@@ -91,6 +91,9 @@ describe("built extension output", () => {
     // season helpers join the side panel bundle (1,601,613 bytes built).
     // 1.7 MB since ADR-0082: the panel tabs draw held items and materials with
     // the shared item-icon generators in the side panel.
+    // 1.7 MB since ADR-0225: the site-of-the-day landmark list and picker ship in
+    // the side panel (the spawn roll reads the day's featured site; 1,601,593
+    // bytes built).
     expect(total).toBeLessThan(1_700_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.
