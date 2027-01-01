@@ -441,3 +441,64 @@ describe("API client: encounters", () => {
     expect(calls[1]?.[1].method).toBe("GET");
   });
 });
+
+describe("first wild creature (onboarding O3, issue #208)", () => {
+  it("guarantees the spawn and skips the day's taper while /me says firstWildReady", async () => {
+    const site = classifySite("www.some-knitting-shop.example");
+    expect(site).not.toBeNull();
+    if (!site) return;
+    const siteKey = await siteKeyFor(site);
+    const pulse = testPulse(encounterSlot(NOW));
+    const spawn = currentSpawn(PLAYER, site, siteKey, NOW, pulse, true);
+    expect(spawn).not.toBeNull();
+    expect(spawn?.firstWild).toBe(true);
+    const state = encounterState({
+      playerId: PLAYER,
+      site,
+      siteKey,
+      nowMs: NOW,
+      pulse,
+      visit: { creditedToday: true, factor: 0 },
+      firstWild: true,
+    });
+    expect(state.kind).toBe("spawn");
+    if (state.kind === "spawn") {
+      expect(state.spawn.firstWild).toBe(true);
+    }
+    // Without the guarantee the same hour shows no spawn (empty or tapered quiet).
+    const plain = encounterState({
+      playerId: PLAYER,
+      site,
+      siteKey,
+      nowMs: NOW,
+      pulse,
+      visit: { creditedToday: true, factor: 0 },
+    }).kind;
+    expect(["empty", "quiet"]).toContain(plain);
+  });
+
+  it("still needs a real visit before the guaranteed creature shows", async () => {
+    const site = classifySite("www.some-knitting-shop.example");
+    if (!site) return;
+    const siteKey = await siteKeyFor(site);
+    const state = encounterState({
+      playerId: PLAYER,
+      site,
+      siteKey,
+      nowMs: NOW,
+      pulse: testPulse(encounterSlot(NOW)),
+      visit: { creditedToday: false, factor: 0 },
+      firstWild: true,
+    });
+    expect(state.kind).toBe("settling");
+  });
+
+  it("leaves a normal spawn unmarked once the guarantee is spent", async () => {
+    const site = classifySite("www.some-knitting-shop.example");
+    if (!site) return;
+    const siteKey = await siteKeyFor(site);
+    const pulse = testPulse(encounterSlot(NOW));
+    const spawn = currentSpawn(PLAYER, site, siteKey, NOW, pulse, false);
+    expect(spawn?.firstWild).toBeUndefined();
+  });
+});
