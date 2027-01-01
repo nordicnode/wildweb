@@ -198,6 +198,7 @@ import {
   traderPurseLine,
   traderSections,
 } from "./trader";
+import { renderTrainSpot } from "./train-spot";
 import { readStoredControl, siteControlLine, writeStoredControl } from "./tribe-control";
 import { obtainTurnstileToken } from "./turnstile";
 import { creatureTypeChips, renderTypeChips } from "./type-chips";
@@ -1697,6 +1698,7 @@ function renderHome(section: HTMLElement): void {
           busy: state.busy,
         }),
       );
+      card.append(renderTrainSpot(creature));
     }
     // Plain-text loadout editor (ADR-0113): 1-4 techniques from the launch set.
     const loadoutIds = creatureLoadout(creature);

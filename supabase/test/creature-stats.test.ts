@@ -145,7 +145,8 @@ describe("creature stats (0014)", () => {
       ).outcome,
     ).toBe("ok");
     expect((await row(db, starter.id)).xp).toBe(10);
-    expect(await row(db, other.id)).toMatchObject({ xp: 200, tp_unspent: 3 });
+    // 200 XP: 3 award TP plus 2 per level gained (ADR-0141).
+    expect(await row(db, other.id)).toMatchObject({ xp: 200, tp_unspent: 13 });
     await db.query("update public.creatures set xp = 59200 where id = $1", [other.id]);
     await award(db, OTHER, [{ creature_id: other.id, xp: 50, tp: 1 }]);
     expect((await row(db, other.id)).xp).toBe(59206);

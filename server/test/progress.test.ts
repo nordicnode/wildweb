@@ -266,7 +266,8 @@ describe("challenges through the stats bridge", () => {
     expect(attacker.xp).toBe(xpForLevel(50) - 1000 + XP_AWARDS.battleWin.xp);
     expect(attacker.tpUnspent).toBe(1);
     expect(guard.xp).toBe(XP_AWARDS.battleLoss.xp);
-    expect(guard.tpUnspent).toBe(1);
+    // The guard went 0 -> 24 XP: level 1 -> 3, so 1 battle TP + 2 x 2 level TP (ADR-0141).
+    expect(guard.tpUnspent).toBe(5);
     expect(ctx.repository.awards).toHaveLength(1);
   });
 
