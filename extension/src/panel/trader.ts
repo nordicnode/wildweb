@@ -12,6 +12,8 @@ import {
   traderPriceText,
   traderPurseLine,
   traderSections,
+  traderShortLine,
+  traderVisibleRows,
 } from "../trader";
 import {
   actionButton,
@@ -24,6 +26,10 @@ import {
   state,
   withBusy,
 } from "./core";
+
+/** Groups the player opened with "Show all"; kept across redraws. */
+const expandedGroups = new Set<string>();
+
 /** The Trader's plain-text card (ADR-0151): the Shells sink for items, training, eggs, rename and titles. */
 export function renderTrader(): HTMLElement | null {
   const trader = state.trader;
@@ -38,12 +44,23 @@ export function renderTrader(): HTMLElement | null {
   card.append(
     el("p", { text: traderIntro(trader), className: "tend-note", data: { traderIntro: "" } }),
   );
+  // The earn-more hint once at the top, not repeated on every short item.
+  if (trader.goods.some((good) => !canAfford(trader.shells, good.price))) {
+    card.append(
+      el("p", {
+        text: "Earn Shells by completing quests.",
+        className: "tend-note",
+        data: { traderShortHint: "" },
+      }),
+    );
+  }
   const creatures = state.me?.creatures ?? [];
   const eggs = state.me?.eggs ?? [];
   for (const section of traderSections(trader)) {
     card.append(el("h3", { text: section.label, data: { traderGroup: section.group } }));
     const list = el("ul", { className: "rest-list" });
-    for (const good of section.rows) {
+    const expanded = expandedGroups.has(section.group);
+    for (const good of traderVisibleRows(section.rows, expanded)) {
       const row = el("li", { className: "trade-row", data: { tradeGood: good.sku } });
       const head = el("div", { className: "trade-head" });
       const art = good.itemId ? itemIcon(good.itemId) : undefined;
@@ -138,24 +155,37 @@ export function renderTrader(): HTMLElement | null {
       if (good.kind === "title" && state.me?.profile?.title === good.title) {
         row.append(el("span", { text: "Current title", className: "tend-note" }));
       } else if (hasTarget) {
+        const short = traderShortLine(trader.shells, good.price);
         row.append(
-          actionButton("Buy", { action: "trade-buy", sku: good.sku }, () =>
-            buyFromTrader(good, row),
+          actionButton(
+            "Buy",
+            { action: "trade-buy", sku: good.sku },
+            () => buyFromTrader(good, row),
+            short !== null,
           ),
         );
-      }
-      if (!canAfford(trader.shells, good.price)) {
-        row.append(
-          el("p", {
-            text: "Earn Shells by completing quests.",
-            className: "tend-note",
-            data: { traderShort: "" },
-          }),
-        );
+        if (short) {
+          row.append(
+            el("span", { text: short, className: "tend-note", data: { traderShort: "" } }),
+          );
+        }
       }
       list.append(row);
     }
     card.append(list);
+    if (section.rows.length > traderVisibleRows(section.rows, false).length) {
+      const toggle = actionButton(
+        expanded ? "Show fewer" : `Show all ${section.rows.length}`,
+        { action: "trader-toggle", traderToggle: section.group },
+        () => {
+          if (expanded) expandedGroups.delete(section.group);
+          else expandedGroups.add(section.group);
+          render();
+        },
+      );
+      toggle.setAttribute("aria-expanded", String(expanded));
+      card.append(toggle);
+    }
   }
   return card;
 }
