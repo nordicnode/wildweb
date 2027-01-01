@@ -102,6 +102,7 @@ export type ErrorCode =
   | "tp_full"
   | "tp_overflow"
   | "trainer_name_taken"
+  | "title_owned"
   | "tribe_locked"
   | "tribe_required"
   | "turnstile_failed"

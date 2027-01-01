@@ -40,7 +40,7 @@ async function readBody(c: Context<AppEnv>): Promise<Record<string, unknown> | n
   }
 }
 
-function goodView(good: TraderGood, atBazaar: boolean) {
+function goodView(good: TraderGood, atBazaar: boolean, ownedTitles: readonly string[]) {
   return {
     sku: good.sku,
     kind: good.kind,
@@ -51,6 +51,9 @@ function goodView(good: TraderGood, atBazaar: boolean) {
     basePrice: good.price,
     ...(good.itemId !== undefined ? { itemId: good.itemId } : {}),
     ...(good.title !== undefined ? { title: good.title } : {}),
+    ...(good.kind === "title"
+      ? { owned: good.title !== undefined && ownedTitles.includes(good.title) }
+      : {}),
   };
 }
 
@@ -63,6 +66,7 @@ export function registerTraderRoutes(app: Hono<AppEnv>, ctx: TraderRouteContext)
     }
     const atBazaar = isBazaarLandmark(c.req.query("at"));
     const profile = await repository.getProfile(userId);
+    const ownedTitles = await repository.listOwnedTitles(userId).catch(() => [] as string[]);
     return c.json({
       shells: profile?.shells ?? 0,
       atBazaar,
@@ -70,7 +74,7 @@ export function registerTraderRoutes(app: Hono<AppEnv>, ctx: TraderRouteContext)
       tonicTp: TRADER.tonicTp,
       warmthHours: TRADER.warmthHours,
       renameMaxLength: TRADER.renameMaxLength,
-      goods: traderGoods().map((good) => goodView(good, atBazaar)),
+      goods: traderGoods().map((good) => goodView(good, atBazaar, ownedTitles)),
     });
   });
 
@@ -92,6 +96,14 @@ export function registerTraderRoutes(app: Hono<AppEnv>, ctx: TraderRouteContext)
     }
 
     const atBazaar = isBazaarLandmark(body?.at);
+    if (good.kind === "title" && good.title !== undefined) {
+      // Titles are kept forever: buying one that is already owned is refused
+      // before any Shells are taken (ADR-0541).
+      const owned = await repository.listOwnedTitles(userId).catch(() => [] as string[]);
+      if (owned.includes(good.title)) {
+        return errorResponse(c, 409, "title_owned", "You already own that title");
+      }
+    }
     const price = traderPrice(good, atBazaar);
     const input: TradeBuyInput = {
       userId,
