@@ -545,6 +545,8 @@ export type ApplyChallengeResult =
       den: DenRecord;
       energy: number;
       energyUpdatedAt: string;
+      /** Creature that stayed home on a first loss (ADR-0142); empty otherwise. */
+      stayedHome?: string[];
     }
   | { outcome: "duplicate"; battle: BattleRecord }
   | { outcome: "stale" }
