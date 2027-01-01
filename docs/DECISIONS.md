@@ -2927,3 +2927,7 @@ Consequences:
 - A new RPC without a test, or with client execute left open, now fails the suite on every PR.
 - Test cost: one PGlite boot plus a metadata query over `pg_proc`; no behaviour change to any route or table.
 - Deploy: none — test-only.
+
+## ADR-0520 — Living villages: every website is a village (direction)
+
+Accepted 2027-01-01 (lead). Direction for villages sized by the public Charter, stateless folk, a shared route graph and trade, village identity and familiarity. Full decisions and roadmap: [docs/design/living-villages.md](design/living-villages.md). Each slice lands as its own PR with its own ADR.
