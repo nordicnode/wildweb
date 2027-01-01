@@ -41,8 +41,15 @@ describe("manifest.json", () => {
     expect(manifest.background?.service_worker).toBe("background.js");
   });
 
-  it("declares a bundled 128px icon for the toolbar and store package (ADR-0026)", () => {
-    expect(manifest.icons?.["128"]).toBe("icon-128.png");
-    expect(existsSync(new URL("../public/icon-128.png", import.meta.url))).toBe(true);
+  it("declares bundled toolbar and store icons at every manifest size (ADR-0026, ADR-0081)", () => {
+    for (const size of [16, 32, 48, 128]) {
+      const file = `icon-${size}.png`;
+      expect(manifest.icons?.[String(size)]).toBe(file);
+      const url = new URL(`../public/${file}`, import.meta.url);
+      expect(existsSync(url)).toBe(true);
+      const png = readFileSync(url);
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], file).toEqual([size, size]);
+    }
+    expect(manifest.action?.default_icon).toEqual({ "16": "icon-16.png", "32": "icon-32.png" });
   });
 });

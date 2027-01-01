@@ -10,6 +10,15 @@ export const ART_SIZES = {
   biome: { width: 192, height: 64 },
   icon: { width: 16, height: 16 },
   type: { width: 16, height: 16 },
+  logo: { width: 114, height: 32 },
+} as const;
+
+// The Wildweb logo (ADR-0081): drawn in code by scripts/art/logo.ts. The lockup
+// is the Sprout emblem beside the WILDWEB wordmark; it is shown at 1x in the
+// side panel and Hub headers and at 2x on the welcome step. The toolbar and
+// store icons (icon-16/32/48/128.png) sit at the extension root.
+export const LOGO_ART = {
+  lockup: "art/logo/lockup.png",
 } as const;
 
 export const CREATURE_ART: Readonly<Record<SpeciesId, string>> = {
