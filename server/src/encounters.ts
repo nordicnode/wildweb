@@ -1,5 +1,6 @@
 import {
   BLIGHT,
+  biomeTitleProgress,
   buildDex,
   catchChanceFactor,
   catchSeed,
@@ -21,6 +22,7 @@ import {
   slotStartMs,
   validateGenome,
   weatherAt,
+  whereToFindText,
   wildGenomeSeed,
   wildTraining,
   XP_AWARDS,
@@ -258,6 +260,8 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
     const rows = await repository.listDex(userId);
+    // Today's pulse gives the where-to-find hints (weather, phase, abundance, ADR-0166).
+    const pulse = await ctx.pulses.current(repository, ctx.now()).catch(() => null);
     // Founders and every base species (ADR-0038); ids this build does not know are ignored.
     const known = rows.filter((row) => isCreatureSpeciesId(row.speciesId));
     const byId = new Map(known.map((row) => [row.speciesId, row]));
@@ -275,13 +279,24 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         night: row?.night ?? false,
         weathers: row?.weathers ?? [],
         bred: row?.bred ?? false,
+        where: whereToFindText(entry.speciesId, pulse),
       };
     });
+    const caughtIds = entries.filter((entry) => entry.caught).map((entry) => entry.speciesId);
     return c.json({
       species: entries,
       seen: entries.filter((entry) => entry.seen).length,
       caught: entries.filter((entry) => entry.caught).length,
       total: entries.length,
+      titles: biomeTitleProgress(caughtIds).map((title) => ({
+        biome: title.biome,
+        title: title.title,
+        description: title.description,
+        species: title.species,
+        caught: title.caught,
+        total: title.total,
+        earned: title.earned,
+      })),
     });
   });
 }

@@ -550,10 +550,24 @@ export interface DexResponse {
     night?: boolean;
     weathers?: string[];
     bred?: boolean;
+    /** Where to find it now, in plain words (ADR-0166); absent from older servers. */
+    where?: string;
   }>;
   seen: number;
   caught: number;
   total: number;
+  /** Biome-completion titles (ADR-0166); absent from older servers. */
+  titles?: DexTitleView[];
+}
+
+export interface DexTitleView {
+  biome: BiomeId;
+  title: string;
+  description: string;
+  species: CreatureSpeciesId[];
+  caught: CreatureSpeciesId[];
+  total: number;
+  earned: boolean;
 }
 
 /** One quest as `GET /quests` lists it (ADR-0100): the generated quest plus server progress. */
