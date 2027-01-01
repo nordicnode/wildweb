@@ -146,4 +146,53 @@ describe("0065 rumour sifters (ADR-0186)", () => {
       expect(text).not.toMatch(/\b[0-9a-f]{16,}\b/);
     }
   });
+
+
+  it("whispers about dens that paid, a control change and a world event", async () => {
+    for (let i = 0; i < 3; i++) {
+      await rpc(
+        db,
+        "select public.activity_event_add($1::uuid, 'den_yield', null, $2::jsonb, $3::timestamptz) as result",
+        ["11111111-1111-4111-8111-111111111111", JSON.stringify({ biome: "bazaar", shells: 12 }), iso(BASE - i * 60_000)],
+      );
+    }
+    await expect(
+      rpc(
+        db,
+        "select public.activity_event_add($1::uuid, 'den_yield', null, '{}'::jsonb, $2::timestamptz) as result",
+        ["11111111-1111-4111-8111-111111111111", iso(BASE)],
+      ),
+    ).rejects.toThrow();
+    await db.query(
+      "insert into public.profiles (id, display_name) values ($1, 'Ada') on conflict do nothing",
+      ["11111111-1111-4111-8111-111111111111"],
+    );
+    await rpc(
+      db,
+      "select public.activity_event_add($1::uuid, 'den_yield', null, $2::jsonb, $3::timestamptz) as result",
+      ["11111111-1111-4111-8111-111111111111", JSON.stringify({ biome: "bazaar", shells: 12 }), iso(BASE - 3_600_000)],
+    );
+    await rpc(
+      db,
+      "select public.activity_event_add(null, 'control_changed', 'mossborn', $1::jsonb, $2::timestamptz) as result",
+      [JSON.stringify({ biome: "swamp" }), iso(BASE - 7_200_000)],
+    );
+    await rpc(
+      db,
+      "select public.activity_event_add(null, 'event_start', null, $1::jsonb, $2::timestamptz) as result",
+      [JSON.stringify({ title: "Starfall" }), iso(BASE - 1_800_000)],
+    );
+    await sift(db, BASE, { swamp: { bognewt: 1000 } });
+    const rows = await rumours(db);
+    const texts = rows.map((row) => String(row.data.text));
+    expect(texts).toContain("Dens in the Bazaar are paying their guards well today.");
+    expect(texts).toContain(
+      "The Mossborn tribe now holds the Swamp. Their dens are the ones to test.",
+    );
+    expect(texts).toContain("An event is on: Starfall. Go and join in.");
+    for (const text of texts) {
+      expect(text).not.toContain("http");
+      expect(text).not.toContain(".com");
+    }
+  });
 });

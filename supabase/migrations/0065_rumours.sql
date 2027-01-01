@@ -2,7 +2,8 @@
 -- cohesion audit #11, CODE-AGENT-BRIEF §5 Task 12).
 --
 -- Up to five rumours an hour come from SQL sifters over data the server
--- already has (abundance, herds, Blight, den flips, broken Hearts). A rumour
+-- already has (abundance, herds, Blight, den flips, broken Hearts, dens that
+-- paid, tribe control changes and a real-world event starting). A rumour
 -- is a world activity row (`activity_events.kind = 'rumour'`, player_id null)
 -- so the Log and the panel show it with no new table and no new endpoint.
 -- Text comes from in-SQL templates and never names a den key or a domain
@@ -292,6 +293,97 @@ begin
         perform public.activity_event_add(
           null, 'rumour', null,
           jsonb_build_object('topic', v_topic, 'biome', v_biome, 'until', v_until_ms, 'text', v_text),
+          v_hour
+        );
+        v_added := v_added + 1;
+      end if;
+    end if;
+  end if;
+
+  -- 7. Dens paying out: three or more den yields in a biome today.
+  if v_added + v_existing < 5 then
+    select e.data ->> 'biome' into v_biome
+      from public.activity_events e
+     where e.kind = 'den_yield'
+       and e.created_at > p_now - interval '24 hours'
+       and e.data ->> 'biome' is not null
+     group by e.data ->> 'biome'
+    having count(*) >= 3
+     order by count(*) desc, e.data ->> 'biome'
+     limit 1;
+    if v_biome is not null then
+      v_topic := 'yield';
+      select count(*)::int into v_n
+        from public.activity_events
+       where player_id is null and kind = 'rumour'
+         and data ->> 'topic' = v_topic and data ->> 'biome' = v_biome
+         and created_at > p_now - interval '6 hours';
+      if v_n = 0 then
+        v_text := 'Dens in the ' || initcap(v_biome) || ' are paying their guards well today.';
+        perform public.activity_event_add(
+          null, 'rumour', null,
+          jsonb_build_object('topic', v_topic, 'biome', v_biome, 'until', v_until_ms, 'text', v_text),
+          v_hour
+        );
+        v_added := v_added + 1;
+      end if;
+    end if;
+  end if;
+
+  -- 8. Tribe control changed this week.
+  if v_added + v_existing < 5 then
+    select e.data ->> 'biome', e.tribe
+      into v_biome, v_species
+      from public.activity_events e
+     where e.player_id is null and e.kind = 'control_changed'
+       and e.created_at > p_now - interval '7 days'
+       and e.data ->> 'biome' is not null
+     order by e.created_at desc
+     limit 1;
+    if v_biome is not null then
+      v_topic := 'control';
+      select count(*)::int into v_n
+        from public.activity_events
+       where player_id is null and kind = 'rumour'
+         and data ->> 'topic' = v_topic and data ->> 'biome' = v_biome
+         and created_at > p_now - interval '6 hours';
+      if v_n = 0 then
+        v_text := case v_species
+          when 'mossborn' then 'The Mossborn tribe now holds the ' || initcap(v_biome) || '.'
+          when 'emberclaw' then 'The Emberclaw tribe now holds the ' || initcap(v_biome) || '.'
+          when 'tidewalkers' then 'The Tidewalkers tribe now holds the ' || initcap(v_biome) || '.'
+          else 'A tribe now holds the ' || initcap(v_biome) || '.'
+        end || ' Their dens are the ones to test.';
+        perform public.activity_event_add(
+          null, 'rumour', null,
+          jsonb_build_object('topic', v_topic, 'biome', v_biome, 'until', v_until_ms, 'text', v_text),
+          v_hour
+        );
+        v_added := v_added + 1;
+      end if;
+    end if;
+  end if;
+
+  -- 9. A real-world event is on.
+  if v_added + v_existing < 5 then
+    v_topic := 'event';
+    select count(*)::int into v_n
+      from public.activity_events
+     where player_id is null and kind = 'rumour'
+       and data ->> 'topic' = v_topic
+       and created_at > p_now - interval '6 hours';
+    if v_n = 0 then
+      select e.data ->> 'title' into v_text
+        from public.activity_events e
+       where e.player_id is null and e.kind = 'event_start'
+         and e.created_at > p_now - interval '24 hours'
+       order by e.created_at desc
+       limit 1;
+      if v_text is not null and char_length(v_text) <= 80 then
+        v_text := 'An event is on: ' || v_text || '. Go and join in.';
+        perform public.activity_event_add(
+          null, 'rumour', null,
+          jsonb_build_object('topic', v_topic, 'until', v_until_ms, 'text', v_text),
           v_hour
         );
         v_added := v_added + 1;
