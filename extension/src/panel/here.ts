@@ -104,7 +104,7 @@ export function catchSpawn(slot: number): void {
       state.notice = catchMessage(result);
       state.catchAnim = result.outcome;
       if (result.firstWild === true) {
-        await refreshMe().catch(() => undefined);
+        void refreshMe().catch(() => undefined);
       }
       void loadQuests();
     } catch (error) {
@@ -117,7 +117,7 @@ export function catchSpawn(slot: number): void {
         state.attempts.set(key, "tried");
       }
       if (error.code === "first_wild_claimed") {
-        await refreshMe().catch(() => undefined);
+        void refreshMe().catch(() => undefined);
       }
       state.message = explained;
     }
