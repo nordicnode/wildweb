@@ -135,7 +135,14 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
 
+- ADR-0225 — Site of the day: one curated landmark per biome per day picked from the pulse's day seed (`data/featured-sites.json`), featured spawns (chance ×1.5, rare weight ×1.5) applied identically on the device and the Worker, site card line and Hub list of six (no migration; CODE-AGENT-BRIEF Task 14)
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
+- ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
+- ADR-0255 — Quests 2.0: quest rewards in the new economy — a quest may pay a material with its claim (`grant_material` in the same transaction), biome forage quests pay that biome's material, and the reward line shows it (migration 0082)
+- ADR-0256 — Quests 2.0: forage, trade and breed families with server-truthful counters recorded only after the action succeeded
+- ADR-0257 — Quests 2.0: more real-world event quests (Aurora, Eclipse) offered only while their event condition is active
+
+
 New ADRs take the next free number and are added by the PRs that own them.
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
@@ -2235,6 +2242,55 @@ Consequences:
 - Rule 1 holds: nothing is ever deleted automatically; only the explicit confirmed route removes exactly one duplicate, never the starter, never the last of a species, never a posted guard.
 - Needs graphics (Hark): a small release row/badge style and (optional) a shell burst on the card; the control ships as plain text and existing buttons. Follow-up: the release event into the activity Log when crew 5's feed lands.
 
+## ADR-0255 — Quests 2.0: quest rewards that pay the new economy (materials)
+
+Status: Accepted (2027-01-01, crew WILA-3, quests 2.0 — cohesion audit §3.11 and §5.4). Migration 0082 (`0082_quests_v2_material_rewards.sql`). No new route, dependency, permission, cron, workflow, wrangler environment, CSS or graphics.
+
+Context: the audit (§3.11, §5.4) found quests pay Shells, energy, XP and eggs, while the newer economy (materials, the Trader, den yield) had no quest hook, so the daily habit engine and the systems it should feed never met. The material purse already exists (`profiles.materials`, `grant_material` in 0046); weekly quests already pay training points (ADR-0141).
+
+Decision:
+- **Material reward on a quest**: `QuestReward` gains an optional `material: { id, count } | null`; `data/quests.json` templates carry it in `reward.material`. A fixed id is any known material from `data/materials.json`; the sentinel `{ "id": "biome", "count": n }` is allowed only on a template with `param: "biome"` and the generator resolves it to that biome's first forage material (so a Swamp forage quest pays Bog Peat, a Reef one Coral). Counts are 1..`QUEST.materialRewardCap` (3).
+- **Claim pays it once**: `quest_claim` (re-created in 0082 from its 0044 definition with two new trailing defaults, `p_material text default null` and `p_material_count int default 0`) grants the material inside the same transaction through `grant_material`, and stores it in the claim's reward jsonb. A repeat claim answers `already_claimed` and grants nothing; an old Worker that does not send the new parameters keeps working and pays no material.
+- **Server**: `ClaimQuestInput.material/materialCount` (optional), the Supabase repository passes `p_material`/`p_material_count` and maps `reward.material`, the memory repository mirrors the grant so route tests see it.
+- **Reward line**: `questRewardLine` (extension view-model, DOM-free) appends "+2 Bog Peat" after the egg when a material is paid; `QuestClaimResult.reward.material` is optional so older servers keep parsing.
+- **Templates**: `forage-biome` (daily, biome forage quest paying that biome's material with `{id:"biome"}`), weekly `w-forage` (Amber x2), `w-trade` (Silk x1), `w-breed` (Wool x1).
+- **Tests**: `shared/test/quests.test.ts` (biome material resolves to a real material, unknown ids and over-cap counts rejected), `supabase/test/quests.test.ts` (material granted once with the claim, repeat claim grants nothing), `server/test/quests.test.ts` (claim pays the material once through the memory repository), `extension/test/quests.test.ts` (reward line shows the material).
+
+Consequences:
+- Quests now feed the material purse (forage, the Trader, den yield) instead of only Shells; the reward line and the claim response say what was paid.
+- Deploy order: apply 0082 before the Worker that sends `p_material`.
+
+## ADR-0256 — Quests 2.0: forage, trade and breed families with server-truthful counters
+
+Status: Accepted (2027-01-01, crew WILA-3). No migration. No UI edits (all UI is Hark's; `Needs UI` in the HANDOFF log).
+
+Context: the three newest player actions (forage, the Trader, breeding) had no quest counter, so the quest engine could not ask for them; the audit (§3.11) wants quests to take input from the new systems.
+
+Decision:
+- **New families**: `forage`, `trade`, `breed` join `QUEST_FAMILIES`. `QuestEvent` gains `{ kind: "forage", material, biome? }`, `{ kind: "trade", tradeKind }` and `{ kind: "breed" }`; `questTags` emits `forage`, `forage.material.<id>`, `forage.biome.<biome>`, `trade`, `trade.<kind>` and `breed`.
+- **Counter only after the server accepts the action**: the Worker calls `noteQuest` after `forageMaterial` returned `foraged`, after `tradeBuy` returned `purchased` (never on `replayed`), and after `breed` returned `bred`. `noteQuest` stays best effort: a failed note never fails the action and logs no site.
+- **Templates** (`data/quests.json`): daily `forage-any` (Forage n times), `forage-biome` (Forage in the {biomeName}, pays the biome's material), `trade-any` (Visit the Trader n times), `trade-item` (Stock up — buy a held item); weekly `w-forage`, `w-trade`, `w-breed`.
+- **Tests**: `shared/test/quests.test.ts` (tags for the three events; templates parse and generate) and `server/test/quests.test.ts` (noteQuest records the new counters into the player's day state).
+
+Consequences:
+- Quests read the Trader and forage loops, and a daily set can ask for a forage or a purchase instead of a catch.
+- `trade.<kind>` is a stable tag prefix for later shop-specific quests (item, tonic, warmth, title).
+- Onboarding quest-system gating (ADR-0128) knows the three counters: `forage` rides `catch`, `breed` rides `tend` and `trade` rides `challenge` until the families get bits of their own, so a brand-new player still sees only the First Trail's families.
+
+## ADR-0257 — Quests 2.0: real-world event quests (Aurora, Eclipse)
+
+Status: Accepted (2027-01-01, crew WILA-3). No migration.
+
+Context: E1 (ADR-0122) already carries event condition tags into quest generation (`eventConditionTags`, `QuestTemplate.event`), and five event templates exist (Starfall, Festival, Solstice, Equinox). The newer event categories (Aurora, Eclipse) had none.
+
+Decision:
+- **Templates** (`data/quests.json` `event`): `event-aurora-catch` (Aurora catch, `catch.event.aurora`) and `event-eclipse-catch` (Eclipse catch, `catch.event.eclipse`), both daily, weight 1.5, offered only while that event condition is active. The existing catch tags already emit `catch.event.<tag>`, so no server change is needed.
+- **Tests**: `shared/test/quests.test.ts` (no event template appears without an active event; an activated event yields its template; the pool carries the two new templates).
+
+Consequences:
+- Every event category the pulse can carry now has a quest that only shows up while it is happening.
+- Follow-up: a biome-scoped event quest (needs `event.biome` tags from `eventTagsFor`) and event rewards in materials are natural next slices.
+
 ## ADR-0127 — Guaranteed first wild creature, enforced by the server (onboarding v2 O3)
 
 Status: Accepted (2026-12-31). Implements step 5 of the First Trail (docs/design/onboarding-v2.md §6.2, ADR-0123). Numbers: ADR-0127 (0126 is reserved for renumbering #121), migration 0060 (0043 is E1's world events; 0044–0055 are held by other crews).
@@ -2336,3 +2392,26 @@ Decision:
 Consequences:
 - Each system has one findable home and every empty state says what to do next; a new player sees four words instead of a dozen cards.
 - Follow-ups: O7 replaces the several "Guard with X" buttons with one Guard button and a picker; O9 adds the Next step bar under the header; O10 unlocks tabs per trail; O11 gives the Hub a real Dex (the panel keeps its Dex fold until then); season standing replaces the weekly one when Seasons v1 lands.
+
+
+
+
+## ADR-0225 — Site of the day: a daily spotlight in every biome (Task 14)
+
+Status: Accepted (2027-01-01). No migration. Builds on the World Pulse (ADR-0034), live spawns (ADR-0038) and the curated domain list (ADR-0018). Task 14 of `docs/CODE-AGENT-BRIEF.md`, `docs/design/living-world.md` §2.4. (ADR-0116 from the brief's Task 14 header is taken on main by battle engine B2b, so the crew block 0225-0229 is used as the crew numbering table assigns.)
+
+Context: the world changes hourly (weather, abundance, Blight) but nothing gave a player a daily reason to open a particular site. §2.4 asks for one curated site per biome per day chosen by `daySeed`, with boosted spawns and a reason to visit. Materials do not exist on main yet, so the 2× materials half is left as a named follow-up; the spotlight itself must be server-authoritative, cost nothing and keep ADR-0043 privacy (curated sites only, never a wild den, nothing about browsing sent or stored).
+
+Decision:
+- **Curated landmark list (`data/featured-sites.json`)**: 12 recognisable listed domains per biome, every one a curated entry in `data/domains.json` of the same biome (a test pins this). A wild den can never be featured because the pick comes only from this list.
+- **Pure picker (`shared/src/world/featured.ts`)**: `featuredSitesForDay(daySeed)` returns six `{ biome, domain }` entries in `WORLD_BIOMES` order, one per biome, drawn by `createRng("featured:v1:" + daySeed + ":" + biome).nextInt(0, list.length)`. `featuredSites(pulse)` reads `pulse.state.day.seed` (the UTC day's seed, already in the pulse for daily systems), so the list is *exposed in the pulse* with no migration, no new pulse field and no extra bytes in `GET /world` (the payload budget test stays under 1.2 KB). `featuredSiteFor(pulse, biome)` and `isFeaturedSiteKey(pulse, biome, denKey)` are the lookups. A malformed or missing seed yields no featured sites (the game simply has no spotlight that hour).
+- **Boost, the reason to visit**: `FEATURED_SITE = { spawnChanceBoost: 1.5, rareBoost: 1.5 }` in the same module. At the day's featured site for its biome the spawn chance is ×1.5 (30% base → 45%, under the 60% cap) and the rare band weight is ×1.5 (curated 5/100 → about 7/100): more spawns and more rare finds today. `rollWorldSpawn` applies it when the input's spawn key equals the biome's featured domain (a curated key is its plain domain on both sides: the device's `siteKeyFor` and the Worker's verified `siteKey`), so the preview on the device and the Worker's recompute on `POST /encounter/catch` agree without storing or sending anything. A test pins the boost (more spawns, more rares, same result on repeated calls).
+- **Plain-words view-model, text only (`extension/src/site-of-the-day.ts`; no DOM, layout or CSS)**: `featuredHereLine(pulse, site)` returns the site card line "Site of the day: 50% more creatures spawn here today." only when the current tab is the featured curated site (never on a wild site, never without a pulse, else null); `featuredRows(pulse)` and `featuredPanelModel(pulse)` return the Hub's list of six ("Highlands: wikipedia.org — 50% more creatures spawn here today"), its title "Site of the day" and the empty state "The day's featured sites appear once the world pulse arrives.". Per the crew rule (no UI by crews), the panel and Hub wiring is Hark's: a **Needs UI:** line is in the Code agent log and the PR body. No CSS, no new tab, no new permission, no new dependency.
+- **JS budget**: the landmark list and picker ship in the side panel bundle, which grew to 1,601,593 bytes built; the build-safety budget rises 1.6 MB → 1.7 MB with the usual note in `extension/test/build-safety.test.ts`.
+- **Tests**: new `shared/test/featured.test.ts` (7: curated list integrity, deterministic six with one per biome, changes by day and reaches every landmark over 200 days, malformed seed/missing pulse, wild key never matches, bonus copy from the constant, spawn and rare boost); new `extension/test/site-of-the-day.test.ts` (5: featured line on site, silence elsewhere, Hub list of six in plain words, empty state, text-only panel model).
+
+Consequences:
+- Every UTC day has six spotlighted curated sites; standing on one spawns more and rarer creatures, and the Hub says which sites those are. It reads the pulse seed, feeds the spawn roll and the side panel/Hub copy — no island.
+- Privacy unchanged: only curated domains in the bundled list are ever featured; nothing about the player's browsing is sent, stored or logged, and the Worker never learns which site a player is on until they act.
+- **Needs UI (Hark)**: show the site card line (`featuredHereLine(state.pulse, site)`, plain text row, suggested hook `data-featured-site`) when it is non-null, and a "Site of the day" list in the Hub map legend from `featuredPanelModel(pulse)` (title, six lines, empty state; suggested hooks `data-featured-sites`/`data-featured-biome`). **Needs graphics:** a map banner / spotlight pin for the day's featured site in the Hub (data: `featuredSites(pulse)` in shared).
+- Follow-up: when materials land (Task 15), add the 2× material yield at the featured site through the same `isFeaturedSiteKey` check; a titan day can defer the spotlight by reading `pulse.state.events` here (titans wait on Mikey).
