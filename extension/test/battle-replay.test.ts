@@ -14,6 +14,7 @@ import {
   outcomeText,
   REPLAY_ROUND_MS,
   type Scheduler,
+  stayedHomeLine,
   togglePick,
 } from "../src/battle-replay";
 
@@ -289,5 +290,17 @@ describe("challenge picker", () => {
       { id: "ko", status: "ko" as const, koUntil: new Date(NOW + 1_000).toISOString() },
     ];
     expect(homeCards(roster, NOW).map((c) => c.id)).toEqual(["starter", "ko", "sick"]);
+  });
+});
+
+describe("stayed home on a first loss (ADR-0142)", () => {
+  it("names the creature that stayed home, and says nothing when nobody did", () => {
+    expect(stayedHomeLine([])).toBeNull();
+    expect(stayedHomeLine(["Mudpaw"])).toBe(
+      "Mudpaw stayed home on this first loss and is ready to fight again.",
+    );
+    expect(stayedHomeLine(["Mudpaw", "Silt"])).toBe(
+      "Mudpaw, Silt stayed home on this first loss and are ready to fight again.",
+    );
   });
 });
