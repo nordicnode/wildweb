@@ -54,7 +54,6 @@ import type { Box } from "./atlas/labels";
 import { LEVEL_ZOOM, type LodName } from "./atlas/lod";
 import { resolveTypedSite, type SearchResult, searchNames } from "./atlas/search";
 import type { AtlasSelection, AtlasView, HerePin, LayerToggles, MapHover } from "./atlas-view";
-import { createDenCard } from "./den-card";
 import type { DexTab } from "./dex";
 import { exploredPercent } from "./model";
 import { TileDataSource } from "./tile-source";
@@ -351,11 +350,33 @@ async function startMap(): Promise<void> {
     cache: new IndexedDbTileCache(),
     now: () => Date.now(),
   });
-  const card = createDenCard(cardRoot, {
-    api: () => (config.apiUrl ? signedInApi : null),
-    signedIn: async () => (config.apiUrl ? auth.hasSession().catch(() => false) : false),
-    onChanged: () => void refreshDens(true),
-  });
+  // The den card loads the first time a site is selected, so its code stays out
+  // of the Hub's first paint (ADR-0440, ADR-0542).
+  type DenCard = ReturnType<typeof import("./den-card").createDenCard>;
+  let card: DenCard | null = null;
+  let cardLoading: Promise<DenCard> | null = null;
+  let pendingSelection: AtlasSelection | null = null;
+  const denCard = (): Promise<DenCard> => {
+    cardLoading ??= import("./den-card").then(({ createDenCard }) => {
+      card = createDenCard(cardRoot, {
+        api: () => (config.apiUrl ? signedInApi : null),
+        signedIn: async () => (config.apiUrl ? auth.hasSession().catch(() => false) : false),
+        onChanged: () => void refreshDens(true),
+      });
+      return card;
+    });
+    return cardLoading;
+  };
+  function openDenCard(sel: AtlasSelection, hereDomain: string | null = null): void {
+    pendingSelection = sel;
+    void denCard().then((it) => {
+      if (pendingSelection === sel) it.open(sel, hereDomain);
+    });
+  }
+  function closeDenCard(): void {
+    pendingSelection = null;
+    card?.close();
+  }
   let map!: AtlasView;
   let started = false;
 
@@ -451,8 +472,8 @@ async function startMap(): Promise<void> {
         return [sep, span];
       }),
     );
-    const sel = card.selection();
-    if (sel) {
+    const sel = card?.selection();
+    if (sel && card) {
       const p = map.project(sel.x, sel.y);
       card.place(p.x, p.y, v);
     }
@@ -481,10 +502,10 @@ async function startMap(): Promise<void> {
       onCamera,
       onSelect: (sel: AtlasSelection | null) => {
         if (!sel) {
-          card.close();
+          closeDenCard();
           return;
         }
-        card.open(sel, sel.kind === "here" ? (here?.domain ?? null) : null);
+        openDenCard(sel, sel.kind === "here" ? (here?.domain ?? null) : null);
         onCamera();
       },
     });
@@ -645,7 +666,7 @@ async function startMap(): Promise<void> {
   query("[data-zoom='in']").addEventListener("click", () => map.zoomStep(1));
   query("[data-zoom='out']").addEventListener("click", () => map.zoomStep(-1));
   query("[data-zoom='reset']").addEventListener("click", () => {
-    card.close();
+    closeDenCard();
     map.reset();
   });
   query("[data-zoom='here']").addEventListener("click", () => {
@@ -666,7 +687,7 @@ async function startMap(): Promise<void> {
     map,
     () => fog,
     (sel) => {
-      card.open(sel, null);
+      openDenCard(sel);
       onCamera();
     },
     source,

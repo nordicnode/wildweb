@@ -115,6 +115,8 @@ describe("built extension output", () => {
     // 1.7 MB since ADR-0225: the site-of-the-day landmark list and picker ship in
     // the side panel (the spawn roll reads the day's featured site; 1,601,593
     // bytes built).
+    // 1.7 MB since ADR-0220: the shared weather forecast (block seed chain) and
+    // the forecast ribbon view model join the extension bundle.
     // ADR-0270 stops bundling Pixi's WebGPU renderer (the map runs on WebGL),
     // freeing about 60 kB under this cap.
     // ADR-0083 adds the Map page's Dex grid and Team tab (~18 KB in hub.js)
@@ -138,12 +140,23 @@ describe("built extension output", () => {
     // 535,000. Raise one only with a new measurement in the ADR and PR.
     // ADR-0083 loads the Dex grid and Team tab on first open, so the Hub first
     // paint stays at 575,189 bytes (below the 577,298 measured on main).
+    // ADR-0542 loads the Hub den card on the first site selection: on 9a5b7f55
+    // (after this branch's build) the side panel is 666,099 bytes, the Hub
+    // 569,226 (from 582,807 before) and the worker 527,507.
     const side = firstPaint("sidepanel.js");
     expect(side.total).toBeLessThan(680_000);
     expect(side.files.some((file) => file.includes("atlas-view"))).toBe(false);
     const hub = firstPaint("hub.js");
     expect(hub.total).toBeLessThan(590_000);
     expect(hub.files.some((file) => file.includes("atlas-view"))).toBe(false);
+    // The den card and the Dex grid load on demand and never join first paint.
+    expect(hub.files.some((file) => file.includes("den-card"))).toBe(false);
+    expect(hub.files.some((file) => path.basename(file).startsWith("dex"))).toBe(false);
+    expect(
+      byExtension(listFiles(distDir), ".js").some((file) =>
+        path.basename(file).startsWith("den-card-"),
+      ),
+    ).toBe(true);
     expect(firstPaint("background.js").total).toBeLessThan(535_000);
     expect(readFileSync(path.join(distDir, "sidepanel.html"), "utf8")).toContain("/sidepanel.js");
   });

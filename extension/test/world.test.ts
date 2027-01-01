@@ -21,6 +21,8 @@ import {
   currentPulse,
   EVENT_CREDITS,
   eventBannerFor,
+  forecastLine,
+  forecastRibbon,
   loadWorldPulse,
   readStoredPulse,
   skyLegendLine,
@@ -280,5 +282,42 @@ describe("Hub sky", () => {
         expect(PHASE_TINT.night[3]).toBeGreaterThan(PHASE_TINT[phase][3]);
       }
     }
+  });
+});
+
+describe("forecast ribbon (ADR-0220)", () => {
+  it("gives every continent now plus the next two weather blocks", () => {
+    const view = forecastRibbon(NOW, pulseFor(HOUR));
+    expect(view.map((v) => v.biome)).toEqual([...WORLD_BIOMES]);
+    for (const entry of view) {
+      expect(entry.now).not.toBeNull();
+      expect(entry.next).toHaveLength(2);
+      expect(entry.next[0]?.when).toBe("in 3 h");
+      expect(entry.next[1]?.when).toBe("in 6 h");
+      expect(entry.next[0]?.weather.icon.length).toBeGreaterThan(0);
+      expect(forecastLine(entry)).toContain(entry.now?.name);
+    }
+  });
+
+  it("says so in plain words when the pulse is not known", () => {
+    const view = forecastRibbon(NOW, null);
+    for (const entry of view) {
+      expect(entry.now).toBeNull();
+      expect(entry.next).toEqual([]);
+      expect(forecastLine(entry)).toBe(
+        `${entry.name}: weather shows once this hour's update arrives.`,
+      );
+    }
+    expect(forecastRibbon(NOW, pulseFor(HOUR - 3))[0]?.now).toBeNull();
+  });
+
+  it("counts down to the next block and keeps the same weather through the block", () => {
+    const start = forecastRibbon(NOW, pulseFor(HOUR));
+    const lastHour = forecastRibbon(NOW + 2 * HOUR_MS, { ...pulseFor(HOUR), hour: HOUR + 2 });
+    expect(lastHour[0]?.next[0]?.when).toBe("in 1 h");
+    expect(lastHour[0]?.next[1]?.when).toBe("in 4 h");
+    expect(start[0]?.next.map((b) => b.weather.id)).toEqual(
+      lastHour[0]?.next.map((b) => b.weather.id),
+    );
   });
 });
