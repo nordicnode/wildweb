@@ -504,6 +504,11 @@ export interface DexResponse {
     timesSeen: number;
     timesCaught: number;
     owned: number;
+    /** Dex tier facts (ADR-0165); absent from older servers. */
+    variant?: boolean;
+    night?: boolean;
+    weathers?: string[];
+    bred?: boolean;
   }>;
   seen: number;
   caught: number;

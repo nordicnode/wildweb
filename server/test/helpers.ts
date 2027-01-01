@@ -164,6 +164,7 @@ import type {
   InventoryItemRecord,
   MapBackfillRow,
   MapUnpositionedDen,
+  NoteDexTierInput,
   PickTribeResult,
   PrepareChallengeInput,
   PrepareChallengeResult,
@@ -379,6 +380,11 @@ export class MemoryGameRepository implements GameRepository {
   readonly dex = new Map<
     string,
     { timesSeen: number; timesCaught: number; firstSeenAt: string; firstCaughtAt: string | null }
+  >();
+  /** Dex tier facts by `player:species` (0055, ADR-0165). */
+  readonly dexTiers = new Map<
+    string,
+    { variant: boolean; night: boolean; weathers: string[]; bred: boolean }
   >();
 
   /** Stored pulses by UTC hour index, like public.world_pulses (0009). */
@@ -1967,6 +1973,29 @@ export class MemoryGameRepository implements GameRepository {
     return snapshot("claimed", reward, bonus);
   }
 
+  async noteDexTier(input: NoteDexTierInput): Promise<void> {
+    if (!this.profiles.has(input.userId)) {
+      return;
+    }
+    const key = `${input.userId}:${input.speciesId}`;
+    const prev = this.dexTiers.get(key) ?? {
+      variant: false,
+      night: false,
+      weathers: [],
+      bred: false,
+    };
+    const weathers = new Set(prev.weathers);
+    if (input.weather) {
+      weathers.add(input.weather);
+    }
+    this.dexTiers.set(key, {
+      variant: prev.variant || input.variant === true,
+      night: prev.night || input.night === true,
+      bred: prev.bred || input.bred === true,
+      weathers: [...weathers].sort(),
+    });
+  }
+
   async listDex(userId: string): Promise<DexRecord[]> {
     const species = new Set<CreatureSpeciesId>();
     for (const key of this.dex.keys()) {
@@ -1982,6 +2011,7 @@ export class MemoryGameRepository implements GameRepository {
       const row = this.dex.get(`${userId}:${speciesId}`);
       const mine = owned.filter((c) => c.speciesId === speciesId);
       const firstOwned = mine[0]?.createdAt ?? null;
+      const tiers = this.dexTiers.get(`${userId}:${speciesId}`);
       return {
         speciesId,
         timesSeen: row?.timesSeen ?? 0,
@@ -1989,6 +2019,10 @@ export class MemoryGameRepository implements GameRepository {
         firstSeenAt: row?.firstSeenAt ?? firstOwned,
         firstCaughtAt: row?.firstCaughtAt ?? firstOwned,
         owned: mine.length,
+        variant: tiers?.variant ?? false,
+        night: tiers?.night ?? false,
+        weathers: tiers?.weathers ?? [],
+        bred: tiers?.bred ?? false,
       };
     });
   }
