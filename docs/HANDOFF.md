@@ -340,3 +340,4 @@ Hark (lead) wound down at ~86% daily usage. A fresh Hark agent picks up from her
 - 2026-12-31 PT (Muse, ui/muse-trader-egg-hatch): Trader egg option now reads "hatches in 5 h" via eggHatchText; plain-dates PENDING_UI entry removed.
 - 2026-12-31 PT (Muse, ui/muse-season-tribe): Tribe tab season card carries the standings sentence as the standing list's aria-label (data-season="standings" on the list, data-season-clock and data-titles count restored, Most Renown line back), refreshes every 5 minutes only while the Tribe tab is visible and signed in, demo API serves /season.
 - 2026-12-31 PT (Muse, ui/muse-first-catch): first wild catch shows a one-time celebration line with the creature sprite at scale 2 in the Here tab, replacing the routine catch notice, cleared on the next action.
+- Scout matchup guard rows now share one grid (name column, chips column) so type chips line up row to row.
