@@ -104,6 +104,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0165 — Dex tiers: six pips per species (seen, caught, variant, night, every weather, bred) recorded server-side from catches, hatches and breeds in `player_dex_tiers`, exposed on `GET /me/dex` (migration 0055)
 - ADR-0166 — Dex where-to-find hints from spawn tables and the World Pulse, and biome-completion titles (`GET /me/dex` adds `where` per species and `titles`)
 - ADR-0168 — Hub Dex tab view model: `dexTabModel` over `GET /me/dex` (summary, entries with tiers/hints, titles, signed-out and empty copy); no Hub markup — layout and tier pips are Hark's
+- ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
 
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
 New ADRs take the next free number and are added by the PRs that own them.
@@ -2033,3 +2034,18 @@ Consequences:
 - Follow-up (not in this PR): a defending player whose whole roster was posted as guards is not covered by this rule; their guards still rest as before.
 - **Needs UI (Hark)**: one text line under the battle outcome after a loss, from `stayedHomeLine(names)` (`data-stayed-home`); data is `ChallengeResult.stayedHome`. A spared-creature badge on the creature card can follow the same data.
 - Deploy order: apply migration 0069 before deploying the Worker that ships this rule (the Worker reads `stayed_home`). An old Worker against the new schema keeps working (it ignores the extra key).
+## ADR-0250 — Map status line follows the zoom
+
+Status: Accepted (2027-01-01). Bug bash (WILA-24). No migration, no route, no new dependency, no CSS, no graphics; one new pure module in the extension.
+
+Context: the Hub map status line under the legend always read `${held} dens held. Zoom in to see each den.` (or "No dens claimed yet. Zoom in to explore.") whatever the zoom was. At Close — including Close over open sea — it told the player to zoom in when they were already at the closest level and no dens were on screen; it also only refreshed when data arrived, not when the camera moved between levels, so it was stale after zooming.
+
+Decision:
+- **Pure `mapStatusText({ held, detail, densInView })` in `extension/src/hub/map-status.ts`**: at World and Region it keeps the existing zoom-in guidance (`42 dens held. Zoom in to see each den.`); at Close it says `Click a den to open it.` when dens are drawn in the view, otherwise `No dens in view — pan to find one.`; when none are claimed yet it never asks for a zoom-in at Close and instead says what to do next (`Click a den to scout it for your tribe.` / `Pan to find a den to scout for your tribe.`); a single den reads `1 den held.`
+- **UI wiring belongs to Hark (Needs UI)**: call `mapStatusText({ held: source.heldCount(), detail: map.detail(), densInView })` where the status line is rendered (`extension/src/hub/main.ts` `renderMapStatus`, the `[data-map-status]` text), with `densInView` counted from the Close view's dens (`source.getRegion(cameraRect, 2).dens.length` at `detail === "close"`, 0 otherwise), and call it again from `onCamera` so zooming and panning update the line.
+- **Tests**: `extension/test/map-status.test.ts` covers World, Region, Close with dens, Close over open sea (asserts it never says "Zoom in"), the zero-held states and the singular wording.
+- **Player-visible copy only**: no data model change, no server change, no privacy change.
+
+Consequences:
+- Once wired, the status line matches what the player sees at every zoom; a fresh profile at Den view over open sea reads "No dens claimed yet. No dens in view — pan to find one." instead of being told to zoom in.
+- The same line keeps up while the player zooms or pans between levels.
