@@ -938,3 +938,27 @@ body {
 @media (max-width: 560px) {
   .map-minimap { display: none; }
 }
+
+/* Energy costs drawn as pips after a button label, never "(2 energy)". */
+button.has-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cost-pips {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.cost-pips .pip {
+  width: 5px;
+  height: 9px;
+  background: var(--accent);
+  border: 1px solid #3a2410;
+}
+
+button:disabled .cost-pips .pip {
+  background: var(--edge-hi);
+  border-color: var(--edge);
+}
