@@ -10,6 +10,7 @@ import {
   mst,
   placeDen,
   placeName,
+  SEA_LANE_PAIRS,
   WORLD_BIOMES,
   WORLD_HEIGHT,
   WORLD_SEED,
@@ -79,16 +80,8 @@ const RIVERS_PER: Record<BiomeId, number> = {
   reef: 0,
 };
 
-/** Continent pairs joined by a sea lane. */
-export const SEA_LANE_PAIRS: readonly (readonly [BiomeId, BiomeId])[] = [
-  ["swamp", "bazaar"],
-  ["bazaar", "caverns"],
-  ["reef", "jungle"],
-  ["jungle", "highlands"],
-  ["swamp", "reef"],
-  ["bazaar", "jungle"],
-  ["caverns", "highlands"],
-];
+/** The shared sea-lane list (ADR-0524) re-exported so existing callers keep working. */
+export { SEA_LANE_PAIRS };
 
 export const PLACES_PER_BIOME = 44;
 
