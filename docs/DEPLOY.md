@@ -105,7 +105,7 @@ pnpm test              # optional: proves your checkout is healthy
 
 All `wrangler` commands below run through the repo's pinned copy: `pnpm --filter @wildweb/server exec wrangler ...`. You do not need to install wrangler globally.
 
-⌨️ Run `pnpm deploy:check` for a read-only preflight of the checkout (migrations in order, Worker crons, Worker secrets listed in this guide, extension env example); it needs no network or secrets and must report 0 errors before you continue.
+⌨️ Run `pnpm deploy:check` for a read-only preflight of the checkout (migrations in order, Worker crons, Worker secrets listed in this guide, extension env example); it needs no network or secrets and must report 0 errors before you continue. `pnpm deploy:runbook` prints the ordered migrations still to apply (with each file's own summary) and the Worker and extension env names the deploy needs.
 
 ## 1. Supabase project and database
 
