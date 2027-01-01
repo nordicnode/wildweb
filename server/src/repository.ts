@@ -124,7 +124,7 @@ export interface CreatureRecord {
   bondTier?: number;
   /** Player-given name, unlocks at bond 30 (ADR-0175); null or absent means none. */
   nickname?: string | null;
-  /** Evolution (ADR-0176): 0 base form, 1 evolved; absent before 0059. */
+  /** Evolution (ADR-0176): 0 base form, 1 evolved; absent before 0139. */
   stage?: number;
   /** The branch key the creature evolved down, e.g. `weather:storm` (ADR-0176). */
   evolution?: string | null;

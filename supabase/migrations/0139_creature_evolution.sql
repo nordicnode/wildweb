@@ -11,16 +11,18 @@
 -- level (xp), the bond, the one-way stage and appends the branch's signature
 -- technique to the loadout when there is room.
 --
--- Deploy order: apply 0059 before the Worker that ships ADR-0176.
+-- Deploy order: apply 0139 (after 0058 bond and 0138) before the Worker
+-- that ships ADR-0176. Renumbered from 0059 on the 2027-01-01 revival
+-- (task #32): 0059 was never applied; 0139 is the next free number.
 
 alter table public.creatures
-  add column stage smallint not null default 0 check (stage between 0 and 1),
-  add column evolution text
+  add column if not exists stage smallint not null default 0 check (stage between 0 and 1),
+  add column if not exists evolution text
     check (evolution is null or evolution ~ '^[a-z]+:[a-z0-9-]{1,32}$'),
-  add column evolved_from jsonb,
-  add column evolved_at timestamptz;
+  add column if not exists evolved_from jsonb,
+  add column if not exists evolved_at timestamptz;
 
-create function public.evolve_creature(
+create or replace function public.evolve_creature(
   p_user_id uuid,
   p_creature_id uuid,
   p_branch text,

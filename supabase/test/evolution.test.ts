@@ -3,7 +3,7 @@ import { evolutionBranches } from "@wildweb/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProfile, createTestDb, STATS } from "./helpers";
 
-// Migration 0059 (ADR-0176): evolution with branches.
+// Migration 0139 (ADR-0176): evolution with branches.
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -56,7 +56,7 @@ async function evolve(
   return res.rows[0]?.r as { outcome: string };
 }
 
-describe("evolution (migration 0059, ADR-0176)", () => {
+describe("evolution (migration 0139, ADR-0176)", () => {
   let db: PGlite;
 
   beforeEach(async () => {

@@ -239,6 +239,7 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
         tp: c.tp ?? {},
         tpUnspent: c.tpUnspent ?? 0,
         size: typeof c.genome?.size === "number" ? c.genome.size : null,
+        stage: c.stage ?? 0,
       };
 }
 
@@ -2229,7 +2230,7 @@ export class MemoryGameRepository implements GameRepository {
     return { outcome: "updated", creature: { ...creature } };
   }
 
-  /** Mirrors evolve_creature (0059): one-way stage, level and bond re-checked. */
+  /** Mirrors evolve_creature (0139): one-way stage, level and bond re-checked. */
   async evolveCreature(input: EvolveCreatureInput): Promise<EvolveCreatureResult> {
     const creature = this.creatures.find(
       (c) => c.id === input.creatureId && c.ownerId === input.userId,

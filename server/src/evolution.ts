@@ -20,7 +20,7 @@ import type { PulseSource } from "./world";
 // the creature, the branch it picked and the biome it is standing in; the Worker
 // re-derives the weather and the phase of that biome from the stored World
 // Pulse (never from the request), checks every gate with the shared branch
-// model and calls evolve_creature (migration 0059), which re-checks the level,
+// model and calls evolve_creature (migration 0139), which re-checks the level,
 // the bond and the one-way stage under a row lock.
 
 export interface EvolveCreatureInput {
@@ -91,6 +91,20 @@ export function registerEvolutionRoutes(app: Hono<AppEnv>, ctx: EvolutionRouteCo
     const branchDef = findEvolutionBranch(existing.speciesId, branch);
     if (!branchDef) {
       return errorResponse(c, 409, "invalid_branch", "That creature has no such path");
+    }
+
+    // Idempotent repeat: an evolved creature answers already_evolved even if
+    // the weather/phase gate has since moved on (no second change, ever).
+    if ((existing.stage ?? 0) >= 1) {
+      if (existing.evolution === branchDef.key) {
+        return c.json({ outcome: "already_evolved", creature: existing, branch: branchDef });
+      }
+      return errorResponse(
+        c,
+        409,
+        "already_evolved",
+        "This creature already evolved down another path",
+      );
     }
 
     const nowMs = ctx.now();

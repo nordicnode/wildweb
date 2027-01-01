@@ -145,6 +145,27 @@ describe("POST /evolve (ADR-0176)", () => {
     expect(((await second.json()) as { outcome: string }).outcome).toBe("already_evolved");
   });
 
+  it("answers already_evolved on a repeat even after the gates move on", async () => {
+    const ctx = setup();
+    const { speciesId, branch } = await matchingBranch(ctx);
+    const friend = await creature(ctx, {
+      speciesId,
+      xp: 0,
+      bond: 0,
+      stage: 1,
+      evolution: branch.key,
+    });
+    const repeat = await ctx.post({ creatureId: friend.id, branch: branch.key, biome: "swamp" });
+    expect(repeat.status).toBe(200);
+    expect(((await repeat.json()) as { outcome: string }).outcome).toBe("already_evolved");
+    const other = evolutionBranches(speciesId).find((b) => b.key !== branch.key);
+    const different = await ctx.post({ creatureId: friend.id, branch: other?.key, biome: "swamp" });
+    expect(different.status).toBe(409);
+    expect(((await different.json()) as { error: { code: string } }).error.code).toBe(
+      "already_evolved",
+    );
+  });
+
   it("refuses a creature that does not exist and a branch that is not its own", async () => {
     const ctx = setup();
     const { speciesId, branch } = await matchingBranch(ctx);

@@ -1097,6 +1097,8 @@ interface DbProgressRow {
   orders?: unknown;
   /** Bond 0-100 (ADR-0175). */
   bond?: number;
+  /** Evolution stage 0/1 (ADR-0176). */
+  stage?: number;
 }
 
 function awardBody(award: ProgressAward): Record<string, unknown> {
@@ -1641,7 +1643,7 @@ export function createSupabaseRepository(
         const progressRows =
           ids.length > 0
             ? await selectRows<DbProgressRow>(
-                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,genome,known_techniques,loadout,held_item,orders,bond`,
+                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,genome,known_techniques,loadout,held_item,orders,bond,stage`,
               )
             : [];
         const progress = new Map(
@@ -1657,6 +1659,7 @@ export function createSupabaseRepository(
                   tp: row.tp,
                   tpUnspent: row.tp_unspent ?? null,
                   size: typeof row.size === "number" ? row.size : null,
+                  stage: row.stage !== undefined ? Number(row.stage) : 0,
                 },
                 ...(Array.isArray(row.loadout)
                   ? { loadout: row.loadout.filter((id): id is string => typeof id === "string") }
