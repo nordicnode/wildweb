@@ -53,7 +53,7 @@ import type {
   HeartRecord,
   NamedRegion,
 } from "./blight";
-import type { BondChange, SetNicknameResult } from "./bond";
+import type { SetNicknameResult } from "./bond";
 import type {
   BustleApplyBatchInput,
   BustleApplyBatchResult,
