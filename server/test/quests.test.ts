@@ -580,15 +580,13 @@ describe("POST /quests/claim", () => {
     expect(claim.shells).toBe(quest.reward.shells);
     expect(claim.bonus).toBeNull();
     expect(claim.quest.claimed).toBe(true);
-    // The claim pays the partner once, plus camp XP for any other healthy
-    // creature on the roster (ADR-0140): a gauge quest's helper adds one while
-    // it is satisfied, so the roster is not always the starter alone.
-    const claimedAwards = ctx.repository.awards.flatMap((call) => call.awards);
-    expect(claimedAwards.filter((award) => "partner" in award.target)).toEqual([
-      { target: { partner: true }, source: "quest", xp: quest.reward.xp, tp: quest.reward.tp },
-    ]);
-    expect(claimedAwards.filter((award) => award.source !== "camp")).toHaveLength(1);
-    expect(ctx.repository.awards.every((call) => call.userId === USER)).toBe(true);
+    expect(ctx.repository.awards).toHaveLength(1);
+    expect(ctx.repository.awards[0]).toEqual({
+      userId: USER,
+      awards: [
+        { target: { partner: true }, source: "quest", xp: quest.reward.xp, tp: quest.reward.tp },
+      ],
+    });
     const expected = preview.grant(quest.reward.xp);
     expect(claim.progress).toEqual({
       creatureId: starter.id,
@@ -609,7 +607,7 @@ describe("POST /quests/claim", () => {
     expect(repeat.reward).toEqual(claim.reward);
     expect(repeat.progress).toBeNull();
     expect(repeat.shells).toBe(claim.shells);
-    expect(ctx.repository.awards.flatMap((call) => call.awards)).toHaveLength(claimedAwards.length);
+    expect(ctx.repository.awards).toHaveLength(1);
     expect(ctx.repository.questClaims).toHaveLength(1);
   });
 
