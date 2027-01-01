@@ -169,6 +169,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
+- ADR-0184 — Clan claims are per player per week (no clan-hopping double claims) and a reached warband target stays fixed (ADR-0180 follow-up)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -2931,3 +2932,22 @@ Consequences:
 ## ADR-0520 — Living villages: every website is a village (direction)
 
 Accepted 2027-01-01 (lead). Direction for villages sized by the public Charter, stateless folk, a shared route graph and trade, village identity and familiarity. Full decisions and roadmap: [docs/design/living-villages.md](design/living-villages.md). Each slice lands as its own PR with its own ADR.
+## ADR-0184 — Clan claims are per player per week, and a reached warband target stays fixed (ADR-0180 follow-up)
+
+Status: Accepted (2027-01-01). Follow-up fix to ADR-0180 (PR #154), raised by review of the shipped migration 0062.
+
+Context: two exploits in the shipped clan goals:
+- `clan_reward_claims` was keyed by `(clan_id, player_id, week, tier)` and `clan_warband_claims` by `(clan_id, warband, player_id, week)`, so a player could join a second clan in the same week and claim the tier reward and the warband reward again (about three claims a week by hopping).
+- `note_clan_activity` and `clan_warband_claim` re-derived the warband goal target from the live active member count on every call (`do update set target = excluded.target`), so a warband could shrink its target by letting members go quiet.
+
+Decision (migration 0085):
+- **`clan_reward_claims`** is unique on `(player_id, week, tier)`; **`clan_warband_claims`** is unique on `(player_id, week)`. Both keep their `clan_id` column as the record of where the claim was made.
+- `clan_goal_claim` and `clan_warband_claim` insert with the new conflict targets and answer `already_claimed` when the player already claimed that tier or reward this week in any clan.
+- `clan_for_player` reads `tiers_claimed` and the warband `claimed` flag by player and week, so the client shows a claim made in an earlier clan.
+- The warband target upsert in `note_clan_activity` and `clan_warband_claim` only updates the target while `progress < target`; once the goal is reached the stored target stays fixed for the week.
+- **Tests**: `supabase/test/clan-claims.test.ts` (tier claimed once across clans and shown as claimed in the new clan, warband reward claimed once across clans, target unchanged after a member goes quiet).
+
+Consequences:
+- No double claims by clan hopping; a reached warband goal cannot be made easier.
+- **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
+- **Needs UI**: none.
