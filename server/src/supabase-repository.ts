@@ -1670,6 +1670,8 @@ export function createSupabaseRepository(
         return { outcome };
       }
       return { outcome: "invalid_trade" };
+    },
+
     async teachCreatureScroll(input) {
       const result = await rpc<{ outcome: string; creature?: DbCreature }>(
         "teach_creature_scroll",
