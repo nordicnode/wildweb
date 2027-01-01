@@ -25,6 +25,7 @@ describe("migrations", () => {
       "activity_events",
       "battles",
       "biome_control",
+      "biome_control",
       "blight_cell_points",
       "blight_cells",
       "blight_contributions",
