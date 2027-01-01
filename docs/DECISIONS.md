@@ -127,6 +127,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
+- ADR-0175 — Bond storage and growth: a bond 0-100 on every creature that rises with tending, guarding, fights and catches, five plain-word tiers that never decay below the tier reached, a nickname at Trusted (30) and the bond-funded order slot fixed at Devoted (60); "Care" retired from the creature card (migration 0058)
 
 New ADRs take the next free number and are added by the PRs that own them.
 
@@ -2068,7 +2069,6 @@ Decision:
 Consequences:
 - Once wired, the status line matches what the player sees at every zoom; a fresh profile at Den view over open sea reads "No dens claimed yet. No dens in view — pan to find one." instead of being told to zoom in.
 - The same line keeps up while the player zooms or pans between levels.
-
 ## ADR-0161 — Seasons v1
 
 Status: Accepted (2027-01-01). Migration 0053 (`0053_seasons.sql`). Takes the season block's ADR 0161 and migration 0053. No CSS, graphics, dependencies, permissions, `.github/workflows`, wrangler environment or new cron slot changes.
@@ -2089,6 +2089,7 @@ Consequences:
 - The daily tick is idempotent: a missed cron day still archives and opens the right season on the next run; the archive uses the standings at the moment of the tick (before the reset). A tick before a season’s anchor archives nothing and opens nothing (`p_now >= v_start` guard; `season_state` reads `upcoming`), so an early cron run cannot wipe dens or Renown ahead of 2027-01-04; `season_apply_tick` also takes a transaction advisory lock, and prestige stars are added only when the title row is actually inserted.
 - **Needs graphics (Hark)**: season banner, season track card (Renown, day of 28, top 10), and styled title plates/prestige star icon (data hooks `data-season`, `data-season="standings"`, `data-season="archive"`, `data-titles`).
 - Follow-up: tie the season track to the "next step" bar and the Log, add season-long dex goals for a featured species, and the season's real-world events (audit §6.4).
+
 ## ADR-0230 — Seeded economy and battle band simulator: a deterministic ledger that catches runaway sources and sinks
 
 Status: Accepted (2027-01-01). No migration. Balance and simulation stream (WILA-20), cohesion audit §4 and §5.4. No new dependency, permission, cron, KV/R2/DO binding, workflow or wrangler environment; no player-visible change (no UI, no art).
@@ -2153,6 +2154,7 @@ Consequences:
 - The den card can say what a player is about to face and which type to bring, from data it already has: `buildDenMatchup(scout.guards.map(g => ({ speciesId: g.speciesId })))`.
 - **Needs UI (Hark)**: on the den card after Scout, render `matchup.defenders`/`matchup.defenderTypes` as type chips (`id`, `name`, `colour`) and the plain `matchup.line` (plus `note` when present); `alsoGood` can be shown as "or X".
 - Follow-ups: the prep screen (ADR-0170) can show the same `bring` beside the squad; per-technique effectiveness in the picker later.
+
 ## ADR-0251 — A claimed quest updates the panel's Shells and creature at once
 
 Status: Accepted (2027-01-01). Bug bash (WILA-24). No migration, no route, no new dependency, no CSS, no graphics.
@@ -2207,7 +2209,6 @@ Consequences:
 - Privacy: four small columns and one pin row per new player per day/week for about three days; no browsing data (privacy policy draft updated). Cost: `quest_state` reads the profile it already read; one extra RPC on a new player's first quest read of a day.
 - Integration: takes input from trails (O2), hatching and the dex; feeds quests (what a new player is asked to do, rewarded in Shells/XP/eggs as before) and the funnel. Follow-ups that close the loop: O9 (panel syncs the record, shows `unlocks`), O10 (Show everything setting, veterans), O13 (on-device counters).
 - Deploy: apply 0061 before this Worker (an older Worker on the new database works unchanged; this Worker on an older database limits nothing). Not applied to any live database in this PR.
-
 ## ADR-0127 — Guaranteed first wild creature, enforced by the server (onboarding v2 O3)
 
 Status: Accepted (2026-12-31). Implements step 5 of the First Trail (docs/design/onboarding-v2.md §6.2, ADR-0123). Numbers: ADR-0127 (0126 is reserved for renumbering #121), migration 0060 (0043 is E1's world events; 0044–0055 are held by other crews).
@@ -2227,7 +2228,6 @@ Consequences:
 - Cost: one extra profile read per catch; no KV, no new table, no new route.
 - Deploy: apply migration 0060 with or before this Worker. The 14-argument call of an older Worker still works on the new function (the new argument defaults to false). Not applied to any live database in this PR.
 - Follow-up: O9 wires the panel (roll with `firstWild: me.firstWildReady`, a catch burst and "{Name} joined your team!" on `firstWild`, then the dex step); O4's funnel view can read `first_catch_at`.
-
 ## ADR-0081 — Logo: the Sprout emblem and the WILDWEB pixel wordmark
 
 **Status (2026-12-31, branch `graphics/logo`):** done, tests; every size inspected at 1x and scaled on dark and light backgrounds; side panel, welcome, About and Hub header checked in the built extension in headless Chromium (no console errors, no overflow).
@@ -2248,6 +2248,7 @@ Consequences:
 **Tests.** `extension/test/logo.test.ts`: the committed lockup, icon-16 and icon-32 are byte-identical to the generator's output; emblems are 16/32 squares with transparent corners and at least half the cell solid; 1-bit alpha everywhere; lockup size equals `ART_SIZES.logo`; deterministic. `manifest.test.ts` checks every manifest icon exists at its size and the action icons; `art.test.ts` checks the lockup is referenced, RGBA and the declared size.
 
 **Consequences.** Brand colours are gold (wordmark), otter brown and leaf green (emblem) on the panel navy; no tribe colour is the brand. Any later logo change edits the grids and re-runs the script; the test catches a stale PNG. Follow-ups: Chrome Web Store promo tiles (440 × 280, 1400 × 560) can be composed from the banner parts the same way when store submission comes up (needs Mikey's yes).
+## ADR-0175 — Bond storage and growth: a bond that rises with time together (cohesion audit #10, part 1)
 
 ## ADR-0235 — Trader purchase guards: no Shells for nothing, no impersonation
 
@@ -2274,3 +2275,21 @@ Consequences:
 - A trainer cannot rename into another trainer's display name; concurrent renames to the same name cannot both succeed.
 - Deliberately not changed: the Bazaar 10% discount is still chosen by the `at` den key the client sends (curated Bazaar sites only, checked against `data/domains.json`, never stored or logged) because the Worker has no presence proof by design (ADR-0043); a player can always claim to be at a Bazaar. Worth a presence rule only if the discount ever grows.
 - Follow-up (Needs UI/copy, Hark or the copy crew): add the three `GAME_ERROR_COPY` strings (`inventory_full`, `tp_overflow`, `trainer_name_taken`) to `extension/src/error-copy.ts` and the codes to `extension/test/error-copy.test.ts` once the JS bundle is back under its 1.6 MB budget, so a refusal shows the specific reason instead of the generic fallback.
+Status: Accepted (2027-01-01). Migration 0058. Builds on ADR-0036 (tending), ADR-0031/0118 (den fights), ADR-0040 (XP) and ADR-0117 (orders, whose extra slot at bond 60 was already coded but always read as 0). No new dependency, permission, cron, KV/R2/DO binding, workflow or art; basic UI with existing classes only.
+
+Context: the cohesion audit (#10) found bond was named in the design (`creature-depth` §12.2, `living-world`) but never stored: `creatures` had no bond column, the currency of the countdown was the legacy `care` number (a per-day +1 that nothing spent except the retired smallest-tribe bonus), the orders slot unlock checked `bond: 0` everywhere, and nothing gave a player a long-term reason to keep a particular creature. Bond is the bridge between the creature and the rest of the game: it is what evolution branches (ADR-0176) will ask for, and it is why the world pulse matters.
+
+Decision:
+- **Shared model (`shared/src/bond.ts`)**: `BOND` (max 100, awardMax 5, dailyCap 12, nicknameAt 30); `BOND_TIERS` — five plain-word tiers, 0 New companion, 10 Warming up, 30 Trusted, 60 Devoted, 85 Inseparable; `BOND_AWARDS` (tend 2, guard 1, battleWin 2, battleLoss 1, catchCaught 2, catchEscaped 1); pure helpers `normaliseBond`, `bondTierOf`, `bondTierFloor`, `bondTierName`, `bondTierDef`, `bondNextTier`, `bondAfterAward`, `bondText` ("Bond 34 · Trusted (26 to Devoted)"), `BOND_HOW_TO`, `nicknameAllowed`, `parseNickname` (trim, collapse spaces, 16 characters, no control characters, empty clears).
+- **Migration 0058 (`supabase/migrations/0058_creature_bond.sql`)**: `creatures.bond` (0-100, default 0), `bond_tier` (0-4, highest tier reached), `bond_day`/`bond_day_gain` (the UTC-day cap), `nickname` (1-16 characters, nullable). `bond_tier_of(int)` and `bond_tier_floor(smallint)` hold the thresholds in SQL, pinned to `BOND_TIERS` by a PGlite test. The trigger `creatures_bond_guard` raises `bond_tier` whenever bond crosses a threshold and clamps any decrease to the floor of the highest tier reached — **bond never decays below its last tier**. `award_bond(p_user_id, p_awards, p_now)` awards up to 12 targets per call (`{ creature_id }` or `{ partner: true }` = the starter, else the oldest), clamps each award to 1-5, the day to 12 per creature and bond to 100, under a row lock, and answers only the creatures that changed. `set_creature_nickname(p_user_id, p_creature_id, p_nickname)` refuses below bond 30 (`bond_low`), refuses a name over 16 characters and clears on empty. All service-role only; the client never writes bond.
+- **Server (`server/src/bond.ts`, `app.ts`, `tend.ts`, `encounters.ts`, `challenge.ts`, `repository.ts`, `supabase-repository.ts`)**: `BondRepository.awardBond` / `setCreatureNickname` on `GameRepository` with a Supabase RPC mapping and a memory mirror in the test helpers. Awards are decided by the Worker and applied after the action that earned them, best effort (`awardBondSafely`, a failure is logged and never fails the action): `POST /tend` (+2), `POST /guard` (+1, answered as `bond`/`bondTier`), `POST /encounter/catch` (+2 caught, +1 escaped, to the partner), `POST /challenge` (+2 the winning side's creatures, +1 the losing side's, both sides). `POST /creatures/nickname` (`requireAuth` + `enforceRateLimit`) validates the text and maps `bond_low` 409 / `invalid_nickname` 400 / `creature_not_found` 404. **The bond order slot is now real**: `/me`, `POST /creatures/orders` and the v2 challenge combatant builder pass the creature's actual bond to `maxOrderSlots`, so Devoted (60) creatures get the extra rule the catalogue already promised.
+- **Extension logic (`extension/src/api.ts`, `orders.ts`, `bond-view.ts`)**: `api.setNickname(creatureId, nickname)` (POST /creatures/nickname), `creatureOrderSlots` reads the creature's real bond, and the pure text helpers `bondCardLine`, `namedTitle` and `bondHowTo` (no DOM, tested) give the UI the exact strings. **No UI is changed in this PR (UI is Hark's)**: the shared helpers the UI needs are `bondText(bond)` ("Bond 34 · Trusted (26 to Devoted)"), `bondTierName`, `bondNextTier`, `BOND_HOW_TO` and `nicknameAllowed(bond)`, and the Worker answers the new bond on `POST /tend` and `POST /guard`.
+- **Integrates**: Tend (ADR-0036), den guard and challenge (ADR-0031/0118), catch (ADR-0030), orders (ADR-0117) and the creature card; evolution (ADR-0176) gates its branches on bond; the dex depth stream (crew 1) can read `bond`/`bond_tier` on the creature row without a table change. "Care" stays in the data (the Blight's care days and the legacy `care` column are untouched) but is retired from the displayed creature card.
+- **Tests**: new `shared/test/bond.test.ts` (5: tiers/thresholds/floors, clamping, next tier and text, nickname gate, award caps, nickname cleaning); new `supabase/test/bond.test.ts` (12 PGlite: defaults, award + tier, daily cap and reset, partner target, other owners, never decay below the last tier reached, 100 cap, malformed list, SQL/shared threshold parity, nickname gate/save/clear/length/unknown creature); new `server/test/bond.test.ts` (7: tend award and response, tend survives a failed award, daily cap through the repository, nickname auth/rate/bond gate/length/other owner, the bond-funded order slot refused below 60 and accepted at 60).
+- **Deploy order**: apply migration 0058 before the Worker that ships this ADR; release the extension with the Worker.
+
+Consequences:
+- Every creature now carries a number that only goes up with shared time; the tiers give a player something to read on every card and a clear next goal ("26 to Devoted").
+- The extra orders rule at bond 60 works for the first time; the never-decay-below-tier rule is enforced in Postgres, not just promised.
+- **Needs UI (Hark)**: the creature card shows `bondText(bond)` in place of `Care N` (and the hatch reveal shows `BOND_HOW_TO` instead of `Care: N`); a bond tier pip/badge per tier (0 New companion, 1 Warming up, 2 Trusted, 3 Devoted, 4 Inseparable); a Name / Rename row on the card from Trusted (30) posting `api.setNickname` with plain copy ("A name unlocks at Trusted (N more bond)." before that); the creature title prefers `nickname` when set; `extension/src/hub/main.ts` still prints `Care N` on the Hub creature card and should show `bondText(bond)` too.
+- Follow-up: evolution branches (ADR-0176) consume bond; the dex can record highest bond reached; a daily bond nudge in the Log could mention a creature close to its next tier.
