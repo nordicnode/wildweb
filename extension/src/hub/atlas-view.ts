@@ -650,8 +650,6 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         return false;
     return true;
   }
-  const fadeDone = (): boolean =>
-    !Number.isNaN(fadeStart) && performance.now() - fadeStart >= FADE_MS;
 
   // ---- camera ----
   function tileRect(margin = 0): TileRect {
@@ -724,10 +722,16 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   } | null = null;
   let settleTimer = 0;
   function armWheel(): void {
+    // Progress follows wall time since the last step, not the rAF timestamp:
+    // a frame's timestamp is when it began, usually before this arm call, so
+    // the first eased step used to be ~1 ms worth (2% of the way) and a slow
+    // device (software WebGL, ~250 ms frames) was still short of the goal a
+    // half-second later; a notch read as sliding on after it landed.
     let last = performance.now();
-    anim = (now) => {
+    anim = () => {
       const g = wheel;
       if (!g) return false;
+      const now = performance.now();
       const dt = Math.max(1, now - last);
       last = now;
       const k = reducedMotion ? 1 : 1 - Math.exp(-dt / 55);
@@ -873,27 +877,21 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
 
   function updateChunks(): void {
     const next = new Set<string>();
-    const lods: Lod[] = fadeFrom !== null ? [shownLod, fadeFrom] : [shownLod];
     const order: [Lod, { cx: number; cy: number }, Layer][] = [];
-    for (const lod of lods) {
-      const inner = chunksFor(lod, tileRect(), 0);
-      const outer =
-        lod === shownLod
-          ? chunksFor(lod, tileRect(), 1).filter(
-              (c) => !inner.some((i) => i.cx === c.cx && i.cy === c.cy),
-            )
-          : [];
-      // Visible terrain first, then roads, then the live overlays, then the ring around the view.
-      for (const group of [
-        ["terrain", "roads"],
-        ["territory", "fog"],
-      ] as Layer[][])
-        for (const c of inner) for (const layer of group) order.push([lod, c, layer]);
-      for (const c of outer) for (const layer of LAYERS) order.push([lod, c, layer]);
-    }
-    const holding = fadeFrom !== null && fadeDone();
+    const lod = shownLod;
+    const inner = chunksFor(lod, tileRect(), 0);
+    const outer = chunksFor(lod, tileRect(), 1).filter(
+      (c) => !inner.some((i) => i.cx === c.cx && i.cy === c.cy),
+    );
+    // Visible terrain first, then roads, then the live overlays, then the ring around the view.
+    for (const group of [
+      ["terrain", "roads"],
+      ["territory", "fog"],
+    ] as Layer[][])
+      for (const c of inner) for (const layer of group) order.push([lod, c, layer]);
+    for (const c of outer) for (const layer of LAYERS) order.push([lod, c, layer]);
     const toRequest: ChunkEntry[] = [];
-    for (const [lod, { cx, cy }, layer] of order) {
+    for (const [, { cx, cy }, layer] of order) {
       if (!layerOn(layer, lod)) continue;
       // Close terrain clears the ground under the den lairs drawn on it, so its
       // key carries those dens: a chunk repaints (and caches) per den layout.
@@ -901,8 +899,6 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         (layer === "terrain" || layer === "roads") && lod === 2 ? closeDens(cx, cy) : undefined;
       const key = chunkKey(layer, lod, cx, cy) + (dens?.length ? `:d${densSig(dens)}` : "");
       let e = chunks.get(key);
-      // The level held underneath a finished fade keeps what it has painted and paints nothing new.
-      if (holding && lod !== shownLod && (!e || e.state === "loading")) continue;
       next.add(key);
       const ver = versionOf(layer);
       if (!e) {
@@ -927,6 +923,23 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
           e.state = "loading";
           toRequest.push(e);
         }
+      }
+    }
+    // The level held underneath a level change keeps what it has already
+    // painted in view and paints nothing new. It used to ask for every chunk
+    // of the view at its own detail while the new level painted: after a zoom
+    // out, thousands of paints queued ahead of everything else and a map that
+    // took minutes to settle (ADR-0075).
+    if (fadeFrom !== null) {
+      const held = fadeFrom;
+      const r = tileRect();
+      const t = CHUNK / ART_PX[held];
+      for (const e of chunks.values()) {
+        if (e.lod !== held || e.state === "loading" || !layerOn(e.layer, held)) continue;
+        if ((e.cx + 1) * t < r.x0 || e.cx * t > r.x1 || (e.cy + 1) * t < r.y0 || e.cy * t > r.y1)
+          continue;
+        e.used = ++useTick;
+        next.add(e.key);
       }
     }
     // `needed` is set before anything is requested, so a request's `wanted`
