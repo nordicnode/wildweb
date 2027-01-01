@@ -61,7 +61,7 @@ describe("Trader catalogue (ADR-0151)", () => {
     expect(traderGood("title:starwatcher")).toMatchObject({
       kind: "title",
       title: "starwatcher",
-      price: 120,
+      price: 240,
     });
     expect(traderGood("title:lantern-bearer")?.price).toBe(120);
     expect(traderGood("title:eclipse-watcher")?.price).toBe(200);
