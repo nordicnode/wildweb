@@ -1,7 +1,10 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { PGlite } from "@electric-sql/pglite";
 import { BLIGHT } from "@wildweb/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createProfile, createTestDb } from "./helpers";
+import { applyMigrationFile, createProfile, createTestDb } from "./helpers";
 
 // Migration 0137 + 0138 (living villages C12, ADR-0546..0548): tribe favour at a
 // village with a lazy weekly reset, credited by Scout (+1) and a Cell Cleanse
@@ -349,5 +352,57 @@ describe("0137 village favour", () => {
       "select column_name from information_schema.columns where table_name = 'dens' and column_name like 'favour%' order by column_name",
     );
     expect(cols.rows.map((row) => row.column_name)).toEqual(["favour", "favour_week"]);
+  });
+
+  it("caps one tribe at 1000 points a week at one village", async () => {
+    await seedDen(db, "youtube.com");
+    await db.query(
+      "update public.dens set favour_week = public.village_favour_week($1::timestamptz), favour = array[995, 0, 0]::smallint[] where domain = 'youtube.com'",
+      [at(MON)],
+    );
+    expect(await credit(db, "youtube.com", "mossborn", 10)).toMatchObject({
+      leader: "mossborn",
+      leaderPoints: 1000,
+      total: 1000,
+    });
+    expect(await credit(db, "youtube.com", "mossborn", 10)).toMatchObject({ total: 1000 });
+    // Another tribe is capped separately, not by the village total.
+    expect(await credit(db, "youtube.com", "emberclaw", 3)).toMatchObject({ total: 1003 });
+  });
+
+  it("re-running 0137 and 0138 changes nothing and never double-wraps a credit", async () => {
+    await seedDen(db, "youtube.com");
+    expect(await credit(db, "youtube.com", "mossborn", 10)).toMatchObject({ total: 10 });
+
+    await applyMigrationFile(db, "0137_village_favour.sql");
+    await applyMigrationFile(db, "0138_village_favour_tally.sql");
+
+    // Stored favour survives the re-run, and a Scout still credits exactly +1
+    // (an unguarded rename would wrap the wrapper and credit +2).
+    expect(await favour(db, "youtube.com")).toMatchObject({
+      leader: "mossborn",
+      leaderPoints: 10,
+      total: 10,
+    });
+    const scout = await rpc<{ outcome: string; den: { favour: Record<string, unknown> } }>(
+      db,
+      "select public.scout_den($1, 'youtube.com', 'jungle', 1, $2::timestamptz, null) as r",
+      [A, at(MON)],
+    );
+    expect(scout.outcome).toBe("scouted");
+    expect(scout.den.favour).toMatchObject({ total: 11 });
+  });
+
+  it("adds no cron or scheduled sweep: the reset is lazy only", async () => {
+    const migrationsDir = fileURLToPath(new URL("../migrations/", import.meta.url));
+    for (const file of ["0137_village_favour.sql", "0138_village_favour_tally.sql"]) {
+      const sql = await readFile(join(migrationsDir, file), "utf8");
+      expect(sql).not.toMatch(/cron\.schedule|pg_cron|create extension/i);
+    }
+    // A row stored in a future week also reads as zero for this week: the
+    // stored week must match exactly, so nothing needs to run at a boundary.
+    await seedDen(db, "youtube.com");
+    await credit(db, "youtube.com", "mossborn", 10, MON + WEEK);
+    expect(await favour(db, "youtube.com", MON)).toMatchObject({ leader: null, total: 0 });
   });
 });

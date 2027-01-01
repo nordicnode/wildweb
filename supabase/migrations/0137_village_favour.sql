@@ -212,10 +212,19 @@ as $$
 $$;
 
 -- Scout +1 favour: wrap the existing scout_den (0041) so its body is untouched.
-alter function public.scout_den(uuid, text, text, int, timestamptz, text, int, int)
-  rename to scout_den_core;
+-- The rename is guarded so re-running this migration is a no-op (it must never
+-- wrap the wrapper, which would credit +2 per Scout).
+do $$
+begin
+  if to_regprocedure(
+       'public.scout_den_core(uuid,text,text,int,timestamptz,text,int,int)'
+     ) is null then
+    alter function public.scout_den(uuid, text, text, int, timestamptz, text, int, int)
+      rename to scout_den_core;
+  end if;
+end $$;
 
-create function public.scout_den(
+create or replace function public.scout_den(
   p_user_id uuid,
   p_domain text,
   p_biome text,
@@ -255,10 +264,17 @@ $$;
 -- untouched. Only a completed Cell Cleanse credits, and only when the Worker
 -- names the verified den the player cleansed from (p_den); a Heart strike or a
 -- refused cleanse credits nothing.
-alter function public.blight_cleanse(uuid, int, bigint, int, timestamptz, int, int, int, int, jsonb)
-  rename to blight_cleanse_core;
+do $$
+begin
+  if to_regprocedure(
+       'public.blight_cleanse_core(uuid,int,bigint,int,timestamptz,int,int,int,int,jsonb)'
+     ) is null then
+    alter function public.blight_cleanse(uuid, int, bigint, int, timestamptz, int, int, int, int, jsonb)
+      rename to blight_cleanse_core;
+  end if;
+end $$;
 
-create function public.blight_cleanse(
+create or replace function public.blight_cleanse(
   p_user_id uuid,
   p_cell int,
   p_heart_id bigint,
