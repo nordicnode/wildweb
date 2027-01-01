@@ -12,6 +12,7 @@ const T0 = Date.UTC(2027, 0, 1);
 const DEN = "youtube.com";
 
 type Body = Record<string, unknown> & { error?: { code: string } };
+type PresentCreature = CreatureRecord & { known?: string[] };
 
 function setup(options: { rateLimited?: boolean } = {}) {
   const repository = new MemoryGameRepository(() => T0);
@@ -130,7 +131,7 @@ describe("POST /creatures/loadout (ADR-0113)", () => {
       "mirefield",
     ]);
     const listed = await me();
-    const mine = listed.body.creatures.find((c) => c.id === record.id);
+    const mine = (listed.body.creatures as PresentCreature[]).find((c) => c.id === record.id);
     expect(mine?.loadout).toEqual(["mudslap", "sludge-spit", "tackle", "mirefield"]);
     expect(mine?.known).toEqual(["tackle", "sludge-spit", "mudslap", "mirefield"]);
   });
@@ -233,7 +234,7 @@ describe("POST /creatures/loadout (ADR-0113)", () => {
     });
     expect(taught.status).toBe(200);
     expect(taught.body.taught).toBe(true);
-    expect((taught.body.creature as CreatureRecord).known).toEqual([
+    expect((taught.body.creature as PresentCreature).known).toEqual([
       "tackle",
       "sludge-spit",
       "mudslap",
@@ -256,9 +257,8 @@ describe("POST /creatures/loadout (ADR-0113)", () => {
     });
     expect(again.status).toBe(200);
     expect(again.body.taught).toBe(false);
-    expect((await me()).body.creatures.find((c) => c.id === record.id)?.known).toContain(
-      "bog-surge",
-    );
+    const listedAfter = (await me()).body.creatures as PresentCreature[];
+    expect(listedAfter.find((c) => c.id === record.id)?.known).toContain("bog-surge");
 
     const notOwned = await post("/creatures/teach", {
       creatureId: record.id,
