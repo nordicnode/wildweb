@@ -166,6 +166,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0236 — Schema privilege hardening from the security review: revoke EXECUTE on every function in `public` (nine legacy helpers plus the newer ones such as `profiles_guard_first_catch`) and add a PGlite regression test that no table, sequence or function is reachable by the Supabase client roles (migration 0079)
 
 - ADR-0465 — Server route auth matrix test (Backlog B-34): a table-driven test over the Worker's registered routes proves every protected route answers 401 without an account and 429 when the account is rate limited, and every public route is listed and reachable without an account (no migration)
+- ADR-0330 — Event countdown and season tie-in: event starts and ends feed the season track and the Log (migration 0110)
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
@@ -2967,3 +2968,20 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0330 — Event countdown and season tie-in: event starts and ends feed the season track and the Log
+
+Status: Accepted (2027-01-01, backlog B-07). Migration 0110 (`0110_event_end_activity.sql`). No new route, dependency, permission, cron, wrangler environment, CSS or graphics.
+
+Context: real-world events (ADR-0122) already drive weather, spawns and the banner, but nothing records an event *ending*, and the Log could only ever show a start written by hand. The season track has no countdown line for what is live or about to start.
+
+Decision:
+- **Shared pure model (`shared/src/world/event-season.ts`)**: `eventPhaseAt(event, nowMs)` is `upcoming` before `startsAt`, `active` from `startsAt` (inclusive) to `endsAt` (exclusive), `ended` at/after `endsAt`; `eventMarksBetween(events, fromMs, toMs)` returns the `event_start` / `event_end` marks whose boundary instant falls in the half-open window `(fromMs, toMs]` (newest first); `eventCountdownLine(event, nowMs)` gives "Starfall ends in 2 h." / "Starfall starts in 1 h." (upcoming only inside the event's `announceHours` window); `seasonEventLines(events, nowMs)` is one line per live or announced event for the season track.
+- **Log kind (`event_end`, migration 0110)**: `activity_events` and `activity_event_add` accept the seventh fixed kind `event_end`. `shared/src/activity-log.ts` renders it ("An event has ended: X." / "A real-world event has ended.", action "See the events"), and the server's activity parser accepts it.
+- **Hourly recording (`server/src/world-events.ts`)**: `recordEventBoundaries(repository, nowMs, logger)` reads the bundled calendar marks in `(nowMs - 1 h, nowMs]` and writes a world row (`playerId: null`) per mark with only the curated title, best effort (a failed Log write never fails the cron). It runs as a `world_event_marks` step right after `world_events_sync` in the decay (hourly) cron.
+- **Deploy order**: apply 0110 before the Worker that ships this rule; the new migration is listed in `docs/DEPLOY.md`'s crew-wave deploy order and the 0079-0109 gap block is noted in `scripts/check-deploy.ts`.
+
+Consequences:
+- The Log now records both ends of an event, and every world row is written once per boundary (the window is half-open, so an hourly retry cannot duplicate the mark).
+- The season track can show a countdown line without touching seasons storage; the pure helpers are unit tested at the boundaries (start inclusive, end exclusive, exclusive left window edge).
+- Privacy unchanged: no den key, domain or player name is stored; the rows carry only the curated copy title.
+- **Needs UI (Hark)**: season track shows `seasonEventLines(pulseEvents, now)` lines; no panel markup changed in this PR.

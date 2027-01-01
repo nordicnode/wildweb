@@ -1,5 +1,7 @@
 import {
   activeCalendarEvents,
+  CALENDAR_EVENTS,
+  eventMarksBetween,
   HOUR_MS,
   parseWorldEventRecord,
   type WorldEventRecord,
@@ -217,4 +219,44 @@ export async function runWorldEventsSync(
     failed: result.failed.length,
   });
   return result;
+}
+
+export interface EventMarkRepository {
+  activityEventAdd(input: {
+    playerId: string | null;
+    kind: "event_start" | "event_end";
+    tribe: null;
+    data: Record<string, unknown>;
+    now: number;
+  }): Promise<number>;
+}
+
+/**
+ * Records the world Log rows for events that started or ended in the hour the
+ * hourly tick just covered (Backlog B-07, ADR-0330). The window is half-open,
+ * so a boundary instant is recorded once. Best effort: a failed Log write never
+ * fails the cron.
+ */
+export async function recordEventBoundaries(
+  repository: EventMarkRepository,
+  nowMs: number,
+  logger: Logger,
+): Promise<number> {
+  const marks = eventMarksBetween(CALENDAR_EVENTS, nowMs - HOUR_MS, nowMs);
+  let written = 0;
+  for (const mark of marks) {
+    try {
+      await repository.activityEventAdd({
+        playerId: null,
+        kind: mark.kind,
+        tribe: null,
+        data: mark.title ? { title: mark.title } : {},
+        now: mark.at,
+      });
+      written += 1;
+    } catch (error) {
+      logger.error("event_boundary_log_failed", { name: errorName(error) });
+    }
+  }
+  return written;
 }

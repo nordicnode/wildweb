@@ -6,7 +6,11 @@ import { questCleanupBeforeDay } from "./quests";
 import { RATE_LIMIT_RETENTION_MS } from "./rate-limit";
 import type { GameRepository, MapRepository, WorldEventsRepository } from "./repository";
 import type { SupabaseRpc } from "./supabase-rpc";
-import { runWorldEventsSync } from "./world-events";
+import {
+  type EventMarkRepository,
+  recordEventBoundaries,
+  runWorldEventsSync,
+} from "./world-events";
 
 export const CRON_SCHEDULES = {
   energy: "*/20 * * * *",
@@ -244,7 +248,7 @@ export interface ScheduledDeps {
   /** Optional Cloudflare Radar token; unset until Mikey adds RADAR_API_TOKEN. */
   radarToken?: string;
   /** Real-world event storage (E1, ADR-0122); omitted by older tests. */
-  events?: Pick<WorldEventsRepository, "worldEventsReplaceSource">;
+  events?: Pick<WorldEventsRepository, "worldEventsReplaceSource"> & Partial<EventMarkRepository>;
   /** Raw EVENT_SOURCES_OFF value for the event sync. */
   eventSourcesOff?: string | undefined;
 }
@@ -271,6 +275,15 @@ export async function runScheduledTask(
           });
         },
       ]);
+      const marks = events.activityEventAdd;
+      if (marks) {
+        steps.push([
+          "world_event_marks",
+          async () => {
+            await recordEventBoundaries({ activityEventAdd: marks.bind(events) }, nowMs, logger);
+          },
+        ]);
+      }
     }
     steps.push(["world_tick", () => runWorldTick(deps.repository, nowMs, logger)]);
     steps.push(["blight_guard_decay", () => runBlightGuardDecay(deps.repository, nowMs, logger)]);

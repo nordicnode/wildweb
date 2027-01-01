@@ -112,6 +112,16 @@ describe("0051 activity feed (ADR-0156)", () => {
     ).rejects.toThrow(/does not exist/i);
   });
 
+  it("accepts the event_end kind from migration 0110 (ADR-0330)", async () => {
+    await addEvent(db, null, "event_end", null, { title: "Eclipse" }, T0);
+    const rows = await feed(db, USER_A);
+    expect(rows.find((row) => row.kind === "event_end")).toMatchObject({
+      kind: "event_end",
+      tribe: null,
+      data: { title: "Eclipse" },
+    });
+  });
+
   it("prunes old events and keeps recent ones", async () => {
     await addEvent(db, USER_A, "den_held", null, {}, T0 - 30 * 24 * 3600 * 1000);
     await addEvent(db, USER_A, "den_held", null, {}, T0);

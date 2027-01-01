@@ -3,6 +3,7 @@ export * from "./blight";
 export * from "./bustle";
 export * from "./calendar";
 export * from "./clock";
+export * from "./event-season";
 export * from "./events";
 export * from "./featured";
 export * from "./herds";

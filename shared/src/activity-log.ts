@@ -18,6 +18,7 @@ export const ACTIVITY_KINDS = [
   "heart_ceremony",
   "control_changed",
   "event_start",
+  "event_end",
 ] as const;
 
 export type ActivityEventKind = (typeof ACTIVITY_KINDS)[number];
@@ -94,6 +95,7 @@ const PRIORITY: Record<ActivityEntryKind, number> = {
   heart_ceremony: 7,
   control_changed: 8,
   event_start: 9,
+  event_end: 9,
   den_yield: 10,
 };
 
@@ -105,6 +107,7 @@ const ACTIONS: Record<ActivityEntryKind, ActivityAction> = {
   heart_ceremony: { label: "See the Blight", kind: "map" },
   control_changed: { label: "Open the map", kind: "map" },
   event_start: { label: "See the event", kind: "events" },
+  event_end: { label: "See the events", kind: "events" },
   egg_ready: { label: "Hatch", kind: "hatch" },
   quest_claimable: { label: "Claim", kind: "quests" },
   streak_at_risk: { label: "See quests", kind: "quests" },
@@ -160,6 +163,10 @@ export function activityText(event: ActivityEventRecord): string | null {
     case "event_start": {
       const title = typeof data.title === "string" && data.title.trim() ? data.title.trim() : null;
       return title ? `An event is starting: ${title}.` : "A real-world event is starting.";
+    }
+    case "event_end": {
+      const title = typeof data.title === "string" && data.title.trim() ? data.title.trim() : null;
+      return title ? `An event has ended: ${title}.` : "A real-world event has ended.";
     }
     default:
       return null;
