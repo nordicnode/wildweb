@@ -15,6 +15,10 @@ export const CHRONICLE_KINDS = [
 
 export type ChronicleKind = (typeof CHRONICLE_KINDS)[number];
 
+/** Plain-words empty state for the Chronicle card (the UI shows this verbatim). */
+export const CHRONICLE_EMPTY =
+  "Nothing recorded yet. Great moments — a broken Heart, a den taken, a herd arriving — will show up here.";
+
 export interface ChronicleEntry {
   id: number;
   kind: ChronicleKind;
