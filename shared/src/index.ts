@@ -34,6 +34,7 @@ export * from "./page-classify";
 export * from "./public-suffix";
 export * from "./quests";
 export * from "./rng";
+export * from "./sim";
 export * from "./site-table";
 export * from "./species";
 export * from "./species-stats";
