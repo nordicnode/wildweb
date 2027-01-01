@@ -56,6 +56,7 @@ describe("migrations", () => {
       "quest_streaks",
       "quest_weeks",
       "rate_limit_windows",
+      "trades",
       "tribes",
       "wild_action_days",
       "world_events",

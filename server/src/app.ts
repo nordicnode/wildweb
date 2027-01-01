@@ -52,6 +52,7 @@ import { createSupabaseRepository } from "./supabase-repository";
 import { createSupabaseRpc, hasSupabaseConfig } from "./supabase-rpc";
 import { registerTendRoutes } from "./tend";
 import { createControlSource, registerTribeRoutes } from "./tribes";
+import { registerTraderRoutes } from "./trader";
 import { createTurnstileVerifier, type TurnstileVerifier } from "./turnstile";
 import {
   isAllowedTurnstileRedirect,
@@ -861,6 +862,8 @@ export function createApp(deps: AppDeps = {}) {
 
   registerTendRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
   registerEggRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+
+  registerTraderRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerBlightRoutes(app, {
     requireAuth,
