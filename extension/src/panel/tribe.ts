@@ -24,6 +24,7 @@ import {
   rosterLines,
 } from "../clans";
 import { barSegments } from "../pixel-icons";
+import { seasonArchiveLine, seasonLine, titlesLine } from "../seasons";
 import {
   actionButton,
   api,
@@ -563,7 +564,84 @@ export function renderTribeControl(): HTMLElement {
 
 /** The Tribe tab: standing and biome control, then your clan. */
 export function renderTribeTab(section: HTMLElement): void {
+  const season = renderSeason();
+  if (season) section.append(season);
   section.append(renderTribeControl());
   const clan = renderClan();
   if (clan) section.append(clan);
+}
+
+/** The season (ADR-0161): clock and your Renown, the season's standing, past titles. */
+export function renderSeason(): HTMLElement | null {
+  const season = state.season;
+  const profile = state.me?.profile ?? null;
+  const titles = state.me?.titles ?? [];
+  if (!season) return null;
+  const now = Date.now();
+  const card = el("div", {
+    className: "site-card season-card",
+    data: { season: String(season.number) },
+  });
+  card.append(el("h2", { text: `Season ${season.number}` }));
+  const line = seasonLine(season, now, profile);
+  if (line)
+    card.append(
+      el("p", { text: line, className: "season-clock", data: { seasonClock: season.phase } }),
+    );
+  card.append(
+    el("p", {
+      text: `Earn Renown by guarding, scouting and catching (up to ${season.renownDailyCap} a day). The tribe holding the most ground when the season ends wins.`,
+      className: "tend-note",
+    }),
+  );
+  card.append(el("h3", { text: "Season standing" }));
+  const tribe = profile?.tribeId ?? null;
+  const rows = [...season.tribes].sort((a, b) => b.score - a.score);
+  if (rows.length === 0) {
+    card.append(
+      el("p", {
+        text: "No ground held yet this season. Guard a den to put your tribe on the board.",
+        data: { empty: "season" },
+      }),
+    );
+  } else {
+    const list = el("ul", { className: "standing-list", data: { season: "standings" } });
+    rows.forEach((row, index) => {
+      const item = el("li", {
+        className: `standing-row${row.tribe === tribe ? " is-mine" : ""}`,
+        data: { seasonTribe: row.tribe },
+      });
+      item.append(el("span", { text: `${index + 1}`, className: "standing-rank" }));
+      item.append(pixelArt(TRIBE_ART[row.tribe], "tribe"));
+      const body = el("div", { className: "standing-body" });
+      body.append(el("p", { text: TRIBES[row.tribe].name }));
+      body.append(shareBar(row.shareBp, `${TRIBES[row.tribe].name} season share`));
+      item.append(
+        body,
+        el("span", { text: `${Math.round(row.shareBp / 100)}%`, className: "standing-share" }),
+      );
+      list.append(item);
+    });
+    card.append(list);
+  }
+  const top = season.top[0];
+  if (top) {
+    card.append(
+      el("p", { text: `Most Renown: ${top.name} (${top.renown}).`, className: "tend-note" }),
+    );
+  }
+  const archive = seasonArchiveLine(season);
+  if (archive)
+    card.append(el("p", { text: archive, className: "tend-note", data: { season: "archive" } }));
+  if (titles.length > 0) {
+    const plates = el("div", {
+      className: "title-plates",
+      data: { titles: String(titles.length) },
+    });
+    plates.setAttribute("aria-label", titlesLine(titles));
+    for (const title of titles)
+      plates.append(el("span", { text: title, className: "title-plate" }));
+    card.append(plates);
+  }
+  return card;
 }

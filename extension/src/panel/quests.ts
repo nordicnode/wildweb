@@ -15,7 +15,9 @@ import {
   SHELL_ICON,
   TICK_ICON,
 } from "../pixel-icons";
+import { applyQuestClaim } from "../quest-claim-state";
 import { type QuestRow, questClaimNotice, questSectionModel } from "../quests";
+import { writeRoster } from "../roster";
 import {
   actionButton,
   activityEntries,
@@ -56,6 +58,18 @@ export function claimQuest(quest: QuestView): void {
     const result = await api.claimQuest(quest.period, quest.slot);
     applyEnergy(result.energy, result.energyUpdatedAt);
     state.notice = questClaimNotice(result);
+    // Shells, XP and training points show at once (ADR-0251).
+    if (state.me) {
+      state.me = applyQuestClaim(state.me, result);
+      void writeRoster(localStore, state.me.creatures).catch(() => undefined);
+    }
+    if (state.trader) {
+      state.trader = { ...state.trader, shells: result.shells };
+      void loadTrader();
+    }
+    if (result.reward.eggSpecies || result.bonus?.eggSpecies) {
+      await refreshMe();
+    }
     await refreshQuests();
   });
 }

@@ -1,4 +1,5 @@
 // Shared side-panel state, API client and small DOM helpers (ADR-0082 split).
+import type { SeasonState } from "@wildweb/shared";
 import {
   type ActivityEntry,
   type ActivityEventRecord,
@@ -156,6 +157,8 @@ export interface UiState {
   openCreatures: Set<string>;
   /** Folds the player opened (dex, bag lists), kept open across redraws. */
   openFolds: Set<string>;
+  /** The season clock, standings and archive from GET /season (ADR-0161), or null. */
+  season: SeasonState | null;
   /** Today's forage on this site, once the player has foraged or been told they have. */
   forage: { siteKey: string | null; text: string; material: string | null } | null;
   settings: Settings;
@@ -229,6 +232,7 @@ export const state: UiState = {
   openCreatures: new Set(),
   openFolds: new Set(),
   forage: null,
+  season: null,
 };
 
 export type PanelTab = "here" | "team" | "quests" | "tribe";
@@ -509,6 +513,17 @@ export async function refreshPulse(): Promise<void> {
 
 // Weekly biome control (ADR-0160): public game state, cached on the device for
 // the site card and the toolbar badge tooltip.
+/** Fetches the season (ADR-0161); a failure keeps the last one and never breaks the panel. */
+export async function refreshSeason(): Promise<void> {
+  if (!config.apiUrl) return;
+  try {
+    state.season = await api.getSeason();
+    if (!state.busy && state.tab === "tribe") render();
+  } catch {
+    // Older servers have no /season; the Tribe tab shows the weekly standing only.
+  }
+}
+
 export async function refreshControl(): Promise<void> {
   if (!config.apiUrl) {
     state.control = await readStoredControl(localStore);

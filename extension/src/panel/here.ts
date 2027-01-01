@@ -4,6 +4,7 @@ import {
   BIOMES,
   battleFieldFromWorld,
   biomeForageMaterials,
+  buildDenMatchup,
   DEN_BIOME_MATERIAL,
   DEN_YIELD,
   denTierAt,
@@ -36,6 +37,7 @@ import {
   outcomeText,
   REPLAY_ACTION_MS,
   REPLAY_ROUND_MS,
+  stayedHomeLine,
   togglePick,
 } from "../battle-replay";
 import { cleanseMessage, siteBlightView } from "../blight";
@@ -62,7 +64,7 @@ import {
 import { iconCanvas, SHELL_ICON } from "../pixel-icons";
 import { sparAgainstGuards } from "../spar";
 import { siteControlLine } from "../tribe-control";
-import { renderTypeChips } from "../type-chips";
+import { renderTypeChips, typeChipViews } from "../type-chips";
 import { rememberDenKey } from "../wild-keys";
 import { skyView } from "../world";
 import {
@@ -499,6 +501,7 @@ export function renderSiteCard(energy: number): HTMLElement {
     }
     card.append(denLine);
     if (scout.guards.length > 0) {
+      card.append(renderMatchup(scout));
       card.append(actionButton("Practice fight (free)", { action: "spar" }, () => sparDen(scout)));
       if (state.spar && state.spar.siteKey === state.siteKey) {
         card.append(
@@ -752,6 +755,15 @@ export function renderBattle(root: HTMLElement): void {
     const outcome = outcomeText(result.log, result.flipped, TRIBES[result.ownerTribe].name);
     section.append(el("h2", { text: outcome.title, data: { outcome: result.winner } }));
     section.append(el("p", { text: outcome.detail }));
+    // Fair knockouts (ADR-0142): who stayed home on a first loss.
+    const stayed = (result.stayedHome ?? []).map((id) => {
+      const found = state.me?.creatures.find((creature) => creature.id === id);
+      return found ? creatureDisplayName(found) : "One of your creatures";
+    });
+    const stayedLine = stayedHomeLine(stayed);
+    if (stayedLine) {
+      section.append(el("p", { text: stayedLine, className: "notice", data: { stayedHome: "" } }));
+    }
     section.append(
       actionButton("Continue", { action: "battle-done" }, () => {
         state.battle = null;
@@ -926,4 +938,27 @@ export function renderHereTab(section: HTMLElement, energy: number): void {
   section.append(card);
   const encounter = renderEncounter(energy);
   if (encounter) section.append(encounter);
+}
+
+/** Den matchup hints (ADR-0171): the guards' types and what to bring. */
+function renderMatchup(scout: ScoutResult): HTMLElement {
+  const matchup = buildDenMatchup(scout.guards.map((guard) => ({ speciesId: guard.speciesId })));
+  const box = el("div", {
+    className: "matchup-row",
+    data: { matchup: matchup.bring?.id ?? "none" },
+  });
+  if (matchup.defenderTypes.length > 0) {
+    box.append(renderTypeChips(typeChipViews(matchup.defenderTypes.map((type) => type.id))));
+  }
+  const also = matchup.alsoGood.map((type) => type.name);
+  box.append(
+    el("p", {
+      text: also.length > 0 ? `${matchup.line} Or ${also.join(" or ")}.` : matchup.line,
+      data: { matchupLine: "" },
+    }),
+  );
+  if (matchup.note) {
+    box.append(el("p", { text: matchup.note, className: "tend-note", data: { matchupNote: "" } }));
+  }
+  return box;
 }

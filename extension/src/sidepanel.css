@@ -1891,3 +1891,41 @@ button:disabled .cost-pips .pip {
 .trader-view > button[data-action="trader-back"] {
   margin-top: 0;
 }
+
+/* Season card (ADR-0161) and den matchup hints (ADR-0171). */
+.season-card {
+  border-color: var(--accent-lo);
+}
+
+.season-clock {
+  color: var(--accent-hi);
+}
+
+.title-plates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.title-plate {
+  padding: 1px 8px;
+  font:
+    11px / 16px Silkscreen,
+    monospace;
+  text-transform: uppercase;
+  color: #1a1020;
+  background: var(--accent);
+  border: 2px solid #3a2410;
+  box-shadow: inset 0 -2px 0 var(--accent-lo);
+}
+
+.matchup-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.matchup-row p {
+  margin: 0;
+}

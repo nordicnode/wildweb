@@ -682,6 +682,7 @@ export async function init(): Promise<void> {
   void updateBadge().catch(() => undefined);
   void refreshPulse().catch(() => undefined);
   void refreshControl().catch(() => undefined);
+  void refreshSeason().catch(() => undefined);
   // Spawns re-roll on the UTC hour; redraw when the slot turns over.
   let shownSlot = encounterSlot(Date.now());
   setInterval(() => {
@@ -695,6 +696,7 @@ export async function init(): Promise<void> {
     if (state.pulse?.hour !== slot) {
       void refreshPulse().catch(() => undefined);
       void refreshControl().catch(() => undefined);
+      void refreshSeason().catch(() => undefined);
     } else if (state.site) {
       // Keep "Night falls in N min" current without redrawing the panel.
       const next = document.querySelector<HTMLElement>("[data-sky] .sky-next");
