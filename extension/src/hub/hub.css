@@ -73,14 +73,25 @@ body {
 }
 
 .hub-logo {
+  display: flex;
+  align-items: center;
   margin: 0;
-  font:
-    bold 22px Silkscreen,
-    monospace;
-  letter-spacing: 3px;
-  text-transform: uppercase;
-  color: var(--accent);
-  text-shadow: 2px 2px 0 #3a2410;
+  line-height: 0;
+}
+
+/* Logo lockup (ADR-0081): 1x pixel art, never smoothed. */
+.hub-logo img {
+  image-rendering: pixelated;
+}
+
+.hub-logo .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .hub-tabs {

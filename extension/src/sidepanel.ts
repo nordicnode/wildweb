@@ -48,7 +48,7 @@ import {
   type TraderGoodView,
   type TraderResponse,
 } from "./api";
-import { BIOME_ART, pixelArt, TRIBE_ART } from "./art";
+import { BIOME_ART, LOGO_ART, pixelArt, TRIBE_ART } from "./art";
 import { AuthError, chromeLaunchWebAuthFlow, createAuthManager, type OAuthProvider } from "./auth";
 import {
   availabilityOf,
@@ -3037,9 +3037,18 @@ function openHubButton(): HTMLButtonElement {
   return node;
 }
 
+/** The logo lockup as art (ADR-0081); the name stays in the text for screen readers. */
+function brandLockup(scale = 1): HTMLImageElement {
+  const img = pixelArt(LOGO_ART.lockup, "logo", scale);
+  img.dataset.logo = "";
+  return img;
+}
+
 function headerBar(): HTMLElement {
   const bar = el("div", { className: "header-bar" });
-  bar.append(el("h1", { text: "Wildweb" }));
+  const title = el("h1", { className: "brand" });
+  title.append(brandLockup(), el("span", { className: "sr-only", text: "Wildweb" }));
+  bar.append(title);
   const tools = el("div", { className: "header-tools" });
   tools.append(openHubButton());
   const help = document.createElement("button");
@@ -3073,6 +3082,11 @@ function renderOnboarding(root: HTMLElement): void {
   overlay.setAttribute("aria-modal", "true");
   overlay.setAttribute("aria-label", "How to play Wildweb");
   const card = el("div", { className: "onboarding-card" });
+  if (step === 0) {
+    const welcome = el("div", { className: "onboarding-logo" });
+    welcome.append(brandLockup(2));
+    card.append(welcome);
+  }
   const art = el("div", { className: `onboarding-art art-row-${current.artKind}` });
   for (const src of current.art) {
     art.append(pixelArt(src, current.artKind, current.artKind === "biome" ? 1 : 2));
@@ -3182,6 +3196,9 @@ function renderSettings(root: HTMLElement): void {
     section.append(signOutButton());
   }
   section.append(el("h2", { text: "About" }));
+  const about = el("div", { className: "about-logo" });
+  about.append(brandLockup());
+  section.append(about);
   section.append(
     el("p", {
       text: "Wildweb is an independent game. It is not affiliated with, endorsed by or sponsored by any website, brand or company whose site appears in the game.",

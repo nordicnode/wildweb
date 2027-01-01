@@ -75,6 +75,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0071 — Shiny wings and markings stay clean: trim hues kept out of olive and khaki, a chroma floor on coloured trim, and every ramp's steps held near its middle hue
 - ADR-0072 — Shore clearance: Close-view roads, door paths and den trails are routed a full shore band clear of the sea, lakes and river banks; only plank bridges cross water
 - ADR-0075 — Map playtest harness and steady zoom: `pnpm playtest` drives the built extension like a player (fresh and veteran profiles, screenshots, console/page errors, frame times, settle times, heap), lairs and landmark keeps pooled by key so zooming never blanks them, one wheel notch sticks (forward-only rest snap), level hysteresis, and the old level held under a level change until the new one is painted
+- ADR-0081 — Logo: the Sprout emblem (16/32 px hand-placed grids) and a custom WILDWEB pixel wordmark, drawn in code; manifest icons 16/32/48/128, README banner, side panel/Hub/welcome/About
 - ADR-0100 — Daily and weekly quests (L4): server-trusted quest counters, Shells, streaks, XP through grantXp, site-less quest eggs (migration 0017)
 - ADR-0101 — Quests in the extension: text-only daily/weekly quest card with Claim and Reroll in the side panel, pure view helpers and error copy
 - ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card (migration 0018)
@@ -130,6 +131,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0230 — Seeded economy and battle band simulator: a deterministic day-loop ledger (`shared/src/sim/economy.ts`) over the real energy, quest, den yield, Trader and training point constants for casual/regular/grinder players, a quick seeded win-rate band check with home advantage and bought training (`shared/src/sim/battle-bands.ts`), tests that catch runaway sources and sinks, and `scripts/sim-report.ts` for the numbers (no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
+- ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
 
 New ADRs take the next free number and are added by the PRs that own them.
 
@@ -2249,3 +2251,50 @@ Consequences:
 - Cost: one extra profile read per catch; no KV, no new table, no new route.
 - Deploy: apply migration 0060 with or before this Worker. The 14-argument call of an older Worker still works on the new function (the new argument defaults to false). Not applied to any live database in this PR.
 - Follow-up: O9 wires the panel (roll with `firstWild: me.firstWildReady`, a catch burst and "{Name} joined your team!" on `firstWild`, then the dex step); O4's funnel view can read `first_catch_at`.
+
+## ADR-0081 — Logo: the Sprout emblem and the WILDWEB pixel wordmark
+
+**Status (2026-12-31, branch `graphics/logo`):** done, tests; every size inspected at 1x and scaled on dark and light backgrounds; side panel, welcome, About and Hub header checked in the built extension in headless Chromium (no console errors, no overflow).
+
+**Context.** Wildweb had no logo: the toolbar and store icon was a placeholder orange-rimmed disc, and the side panel and Hub headers were plain Silkscreen text. The owner rule is one art style (docs/ART.md): the logo must look drawn by the same hand as the creatures and map art, built in code as real pixel art, no asset packs and no painted mockups. The next free graphics ADR was checked against `main` and every open PR (#99 0073, #101 0069, #110 0077, #111 0078, #113 0074, #114 0079, #115 0075, #117 0076, #118 0080, #121 0122): 0081 is free.
+
+**Concepts tried** (all at 16 px first, since the toolbar is the hardest size; sheet in `docs/logo/concepts.png`):
+- *A. Wild globe:* a blue-green globe with a sprout. Reads instantly as "web", but generic (eco logos, browser icons) and carries no creature.
+- *B. Hatchling egg:* a critter peeking from a cracked shell. Tells the catch-and-hatch story, but the crack and the creature compete at 16 px and it is busy at 32.
+- *C. The Sprout (picked):* a round forest critter with two leaf ears and a seedling tuft, so its silhouette is a **W**. Its iteration: an all-green first draft read as a cat and as a Mossborn mascot (tribe-neutral brand needed); gold fur read as a pumpkin at 16 px; otter brown with a cream muzzle reads as an animal at every size and sits warm beside the gold wordmark. The leaf ears and tuft carry "wild", the W silhouette carries the name, and it looks like one of the game's own creatures.
+
+**Decision.**
+- `scripts/art/logo.ts` (Node only, deterministic) holds the art as hand-placed pixel grids: `EMBLEM_16` (its own drawing for the toolbar, not a downscale) and `EMBLEM_32`, with `EMBLEM_PALETTE`. Style as the creature sprites: four-tone ramps lit from the top left, outline tinted from the colour it touches, 1-bit alpha.
+- Wordmark: a custom pixel font, 12 px caps, 3 px stems, chiselled stem tops, the panel gold ramp (`#b27a22` → `#fff3c4`) shaded by row, 1 px `#1a1626` outline, 2 px `#060b19` drop; the I grows the emblem's two-leaf seedling. Lockup 114 × 32 = emblem 32 + 3 px + wordmark (`LOGO_ART.lockup`, `ART_SIZES.logo`).
+- Sizes, integer nearest-neighbour only: `icon-16` emblem 16, `icon-32` emblem 32, `icon-48` emblem 16 × 3, `icon-128` emblem 32 × 3 inside the Web Store's 16 px margin, `docs/logo/store-300.png` emblem 32 × 9 (Edge logo). Manifest `icons` 16/32/48/128 and `action.default_icon` 16/32; Hub favicon.
+- Uses: README header banner `docs/logo/banner.png` (276 × 116 art × 3 = 828 px, fits GitHub's column without resampling: lockup, tagline in a 3 × 5 caption font, the six founders on the same pixel grid, faint corner webs); side panel header and Hub header at 1x; the welcome (first intro) step at 2x; top of About at 1x. Headings keep "Wildweb" as visually hidden text. `docs/logo/*.svg` are the same pixels as rects, for print and press.
+
+**Tests.** `extension/test/logo.test.ts`: the committed lockup, icon-16 and icon-32 are byte-identical to the generator's output; emblems are 16/32 squares with transparent corners and at least half the cell solid; 1-bit alpha everywhere; lockup size equals `ART_SIZES.logo`; deterministic. `manifest.test.ts` checks every manifest icon exists at its size and the action icons; `art.test.ts` checks the lockup is referenced, RGBA and the declared size.
+
+**Consequences.** Brand colours are gold (wordmark), otter brown and leaf green (emblem) on the panel navy; no tribe colour is the brand. Any later logo change edits the grids and re-runs the script; the test catches a stale PNG. Follow-ups: Chrome Web Store promo tiles (440 × 280, 1400 × 560) can be composed from the banner parts the same way when store submission comes up (needs Mikey's yes).
+
+## ADR-0235 — Trader purchase guards: no Shells for nothing, no impersonation
+
+Status: Accepted (2027-01-01). Security review of the economy wave (WILA-21). Migration 0078 (`supabase/migrations/0078_trade_purchase_guards.sql`). No new dependency, permission, cron, binding, workflow or art; error copy only.
+
+Context: ADR-0151 built the Trader so Shells have a sink, and the SQL function charged Shells only after a refusal check. Three paths still took Shells without handing back what the player paid for:
+
+- An item bought at the 99 stack cap (`player_items.quantity` check 0-99) was charged its full price and the stack stayed at 99: the `least(99, quantity + 1)` clamped the write but the Shells came off anyway.
+- A training tonic (+4 TP) on a creature with 117-119 points already assigned or unspent added only the remainder and charged the full price.
+- `rename` set `profiles.display_name` to any free name, including one another trainer already shows in the clan roster and member lists, so 20 Shells bought impersonation.
+
+Decision:
+- **`trade_buy` recreated (signature, locks, idempotency and prices unchanged from 0049)** with three refusals that return before any write, so no Shells are taken, no `trades` row is stored and the same request id can be retried:
+  - `item`: the player's current stack is read `for update`; at 99 the function answers `inventory_full`.
+  - `tonic`: `creature_tp_sum(tp) + tp_unspent >= 120` still answers `tp_full`; a tonic that would overflow the budget (`+ p_amount > 120`) answers `tp_overflow` so only a full 4-point tonic is sold.
+  - `rename`: after the shared name rules, `pg_advisory_xact_lock(hashtext('wildweb.trainer_name:' || lower(name)))` serialises renames to the same name and a case-insensitive match on any other profile answers `trainer_name_taken`.
+- **Server (`server/src/trader.ts`, `repository.ts`, `supabase-repository.ts`, test helpers)**: the three outcomes are mapped to 409 with plain messages (`inventory_full`: "You already carry the most of that item you can hold", `tp_overflow`: "That creature is too close to fully trained for a tonic", `trainer_name_taken`: "Another trainer already uses that name"), and the memory repository mirrors the same guards so Worker tests see Postgres behaviour.
+- **Extension copy (`extension/src/error-copy.ts`)**: NOT shipped in this PR. The three strings tipped the built extension bundle to 1,600,206 bytes, 206 over the 1.6 MB budget in `extension/test/build-safety.test.ts` (main is green right under it), so the copy is left to Hark or the copy crew when the bundle has headroom; until then a refusal shows the generic `friendlyError` fallback ("That didn't work. Try again in a moment.") while the Worker's plain message stays in the response. Noted as Needs UI/copy in the log.
+- **Tests**: `supabase/test/trader.test.ts` (stacks to 99 then refuses the next at the cap with no Shells taken and no trade row; `tp_overflow` at 118 unspent; `trainer_name_taken` case-insensitively leaving the name and balance untouched), `server/test/trader.test.ts` (the three 409s with the balance unchanged, then a free name succeeds).
+- **Deploy order**: apply migration 0078 before the Worker that maps the new outcomes; an older Worker against the new schema treats the unknown outcomes as `invalid_trade` (400) and still charges nothing.
+
+Consequences:
+- No Trader purchase can take Shells and leave the balance poorer with nothing added; a partial tonic and a full stack are refused with a plain-words reason.
+- A trainer cannot rename into another trainer's display name; concurrent renames to the same name cannot both succeed.
+- Deliberately not changed: the Bazaar 10% discount is still chosen by the `at` den key the client sends (curated Bazaar sites only, checked against `data/domains.json`, never stored or logged) because the Worker has no presence proof by design (ADR-0043); a player can always claim to be at a Bazaar. Worth a presence rule only if the discount ever grows.
+- Follow-up (Needs UI/copy, Hark or the copy crew): add the three `GAME_ERROR_COPY` strings (`inventory_full`, `tp_overflow`, `trainer_name_taken`) to `extension/src/error-copy.ts` and the codes to `extension/test/error-copy.test.ts` once the JS bundle is back under its 1.6 MB budget, so a refusal shows the specific reason instead of the generic fallback.

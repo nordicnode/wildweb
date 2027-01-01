@@ -110,7 +110,7 @@ Bugs and feedback: use the support contact on this page.
 
 ### Images
 
-- **Extension logo** (required): 300×300 PNG, square. Can be an upscaled export of `extension/public/icon-128.png` or new art (concepts in the project's art folder).
+- **Extension logo** (required): 300×300 PNG, square: `docs/logo/store-300.png` (the Sprout emblem, 32 px art × 9, ADR-0081).
 - **Screenshots** (optional, up to 6, 1280×800 or 640×480): the side panel signed out, tribe pick, starter hatch, scouting a den, the badge on a site.
 - **Small promotional tile** 440×280 and **large tile** 1400×560: optional for the alpha.
 
