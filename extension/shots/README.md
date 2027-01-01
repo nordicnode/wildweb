@@ -25,6 +25,7 @@ Needs Playwright's Chromium once: `pnpm --filter @wildweb/extension exec playwri
 | `panel` | `panel-after-intro.png` | Side panel after the intro (signed out in a local build) |
 | `home` | `panel-home.png` (800 wide, full page, 2x) | Signed-in side panel (a second build in `dist-demo/` against the local demo API in `demo-api.ts`; ADR-0053) |
 | `breed` | `panel-breed.png` | The breeding card from `home` with the picker open and two parents chosen |
+| `tabs` | `panel-tab-<tab>-{full,empty}.png` (360 wide, 1x, full length), `-full@2x` set, `panel-tab-trader{,@2x}.png`, `panel-tab-<tab>-*-scrolled.png` (360x760) | Signed-in panel per bottom tab (Here/Team/Quests/Tribe) populated and empty, plus the Trader page. The `-scrolled` shots scroll a long tab to the end and check the tab bar is `position: fixed` at the bottom with the last card clear of it (prints `bar ok`/`BAR BROKEN`; a broken bar counts as a page error) |
 
 The Hub exposes `window.wildwebMap` (`reset`, `flyTo(x, y, zoom)`, `stats`,
 `markersOnScreen`) and the map host sets `data-map-state`, `data-atlas-ready` and

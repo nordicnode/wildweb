@@ -299,7 +299,7 @@ async function playIn(ctx: BrowserContext, p: Profile): Promise<void> {
   await panel.setViewportSize({ width: 400, height: 720 });
   await step(panel, "panel-open", "Open the side panel page", async () => {
     await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
-    await panel.waitForSelector(p.api ? "[data-quests]" : "[data-onboarding], [data-open-hub]", {
+    await panel.waitForSelector(p.api ? "[data-tab-bar]" : "[data-onboarding], [data-open-hub]", {
       timeout: 20_000,
     });
     await panel.waitForTimeout(600);
@@ -347,6 +347,16 @@ async function playIn(ctx: BrowserContext, p: Profile): Promise<void> {
     await panel.locator("[data-action='settings']").first().click();
     await panel.waitForTimeout(300);
   });
+  if (p.api) {
+    // Side-panel tabs (ADR-0082): visit each one like a player.
+    for (const tab of ["here", "team", "quests", "tribe"]) {
+      await step(panel, `panel-tab-${tab}`, `Side panel: ${tab} tab`, async () => {
+        await panel.locator(`[data-tab-bar] [data-tab='${tab}']`).click();
+        await panel.waitForSelector(`[data-tab-bar][data-tab-bar='${tab}']`, { timeout: 10_000 });
+        await panel.waitForTimeout(300);
+      });
+    }
+  }
   await step(panel, "panel-full", "Side panel, full page", async () => {
     await panel.screenshot({
       path: path.join(out, `${p.name}-panel-fullpage.png`),

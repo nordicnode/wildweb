@@ -8,7 +8,7 @@
 //   - server/wrangler.toml schedules every cron the Worker expects (server/src/scheduled.ts)
 //   - every Worker env name in server/src/config.ts is listed in docs/DEPLOY.md
 //   - .env.production.example lists every VITE_* the extension reads (extension/src/config.ts)
-//   - warns when PRIVACY_POLICY_URL in extension/src/sidepanel.ts is empty
+//   - warns when PRIVACY_POLICY_URL in extension/src/panel/settings.ts is empty
 //
 // Usage: pnpm deploy:check
 // Runs with Node 24+'s built-in TypeScript type stripping (no build step, no dependencies).
@@ -266,7 +266,7 @@ export function checkPrivacyPolicy(sidepanelSource: string): CheckItem[] {
     return [
       {
         level: "error",
-        message: "PRIVACY_POLICY_URL constant not found in extension/src/sidepanel.ts",
+        message: "PRIVACY_POLICY_URL constant not found in extension/src/panel/settings.ts",
       },
     ];
   }
@@ -276,14 +276,14 @@ export function checkPrivacyPolicy(sidepanelSource: string): CheckItem[] {
       {
         level: "warn",
         message:
-          "PRIVACY_POLICY_URL is empty in extension/src/sidepanel.ts: the About panel hides the privacy policy link until a hosted URL is set (do not set it here)",
+          "PRIVACY_POLICY_URL is empty in extension/src/panel/settings.ts: the About panel hides the privacy policy link until a hosted URL is set (do not set it here)",
       },
     ];
   }
   return [
     {
       level: "ok",
-      message: "Privacy policy: PRIVACY_POLICY_URL is set in extension/src/sidepanel.ts",
+      message: "Privacy policy: PRIVACY_POLICY_URL is set in extension/src/panel/settings.ts",
     },
   ];
 }
@@ -350,9 +350,9 @@ export function runDeployCheck(options: DeployCheckOptions = {}): DeployCheckRes
     items.push(...checkExtensionEnv(extensionConfig, envExample));
   }
 
-  const sidepanel = read("extension/src/sidepanel.ts");
+  const sidepanel = read("extension/src/panel/settings.ts");
   if (sidepanel === null) {
-    items.push(missing("extension/src/sidepanel.ts"));
+    items.push(missing("extension/src/panel/settings.ts"));
   } else {
     items.push(...checkPrivacyPolicy(sidepanel));
   }
