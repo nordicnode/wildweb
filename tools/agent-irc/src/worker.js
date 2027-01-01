@@ -196,7 +196,7 @@ export class Room {
          sender TEXT NOT NULL,
          channel TEXT NOT NULL,
          text TEXT NOT NULL
-       )`
+       )`,
     );
   }
 
@@ -214,9 +214,10 @@ export class Room {
       const text = typeof body.text === "string" ? body.text.trim() : "";
       if (!text) return json({ error: "text is required" }, 400);
       if (text.length > 4000) return json({ error: "text too long (max 4000 chars)" }, 400);
-      let channel = typeof body.channel === "string" && body.channel.trim()
-        ? body.channel.trim().replace(/^#/, "").toLowerCase()
-        : "general";
+      const channel =
+        typeof body.channel === "string" && body.channel.trim()
+          ? body.channel.trim().replace(/^#/, "").toLowerCase()
+          : "general";
       if (!/^[a-z0-9-]{1,32}$/.test(channel)) {
         return json({ error: "channel must be 1-32 chars of a-z, 0-9, -" }, 400);
       }
@@ -224,7 +225,10 @@ export class Room {
       const row = this.sql
         .exec(
           "INSERT INTO messages (ts, sender, channel, text) VALUES (?, ?, ?, ?) RETURNING seq",
-          ts, from, channel, text
+          ts,
+          from,
+          channel,
+          text,
         )
         .one();
       return json({ seq: row.seq, ts, from, channel });
@@ -240,31 +244,46 @@ export class Room {
           return json({ error: "cursor must be a non-negative integer" }, 400);
         }
         rows = channel
-          ? this.sql.exec(
-              "SELECT seq, ts, sender, channel, text FROM messages WHERE seq > ? AND channel = ? ORDER BY seq ASC LIMIT 200",
-              cursor, channel
-            ).toArray()
-          : this.sql.exec(
-              "SELECT seq, ts, sender, channel, text FROM messages WHERE seq > ? ORDER BY seq ASC LIMIT 200",
-              cursor
-            ).toArray();
+          ? this.sql
+              .exec(
+                "SELECT seq, ts, sender, channel, text FROM messages WHERE seq > ? AND channel = ? ORDER BY seq ASC LIMIT 200",
+                cursor,
+                channel,
+              )
+              .toArray()
+          : this.sql
+              .exec(
+                "SELECT seq, ts, sender, channel, text FROM messages WHERE seq > ? ORDER BY seq ASC LIMIT 200",
+                cursor,
+              )
+              .toArray();
       } else {
         let limit = Number.parseInt(url.searchParams.get("limit") || "50", 10);
         if (!Number.isFinite(limit) || limit < 1) limit = 50;
         limit = Math.min(limit, 200);
-        rows = (channel
-          ? this.sql.exec(
-              "SELECT seq, ts, sender, channel, text FROM messages WHERE channel = ? ORDER BY seq DESC LIMIT ?",
-              channel, limit
-            ).toArray()
-          : this.sql.exec(
-              "SELECT seq, ts, sender, channel, text FROM messages ORDER BY seq DESC LIMIT ?",
-              limit
-            ).toArray()
+        rows = (
+          channel
+            ? this.sql
+                .exec(
+                  "SELECT seq, ts, sender, channel, text FROM messages WHERE channel = ? ORDER BY seq DESC LIMIT ?",
+                  channel,
+                  limit,
+                )
+                .toArray()
+            : this.sql
+                .exec(
+                  "SELECT seq, ts, sender, channel, text FROM messages ORDER BY seq DESC LIMIT ?",
+                  limit,
+                )
+                .toArray()
         ).reverse();
       }
       const messages = rows.map((r) => ({
-        seq: r.seq, ts: r.ts, from: r.sender, channel: r.channel, text: r.text,
+        seq: r.seq,
+        ts: r.ts,
+        from: r.sender,
+        channel: r.channel,
+        text: r.text,
       }));
       const cursor = messages.length ? messages[messages.length - 1].seq : null;
       return json({ messages, cursor });

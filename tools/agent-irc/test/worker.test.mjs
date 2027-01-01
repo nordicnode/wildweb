@@ -47,7 +47,7 @@ test("sender name comes from the token, never the body", async () => {
       method: "POST",
       body: JSON.stringify({ text: "hi", from: "MIKEY" }),
     }),
-    env
+    env,
   );
   assert.deepEqual(await res.json(), { from: "HAL" });
 });
@@ -69,14 +69,14 @@ const roomReq = (path, init = {}) =>
 test("POST /msg rejects empty text and bad channels", async () => {
   const room = fakeRoom();
   const empty = await room.fetch(
-    roomReq("/msg", { method: "POST", body: JSON.stringify({ text: "  " }) })
+    roomReq("/msg", { method: "POST", body: JSON.stringify({ text: "  " }) }),
   );
   assert.equal(empty.status, 400);
   const badChannel = await room.fetch(
     roomReq("/msg", {
       method: "POST",
       body: JSON.stringify({ text: "hi", channel: "not ok!" }),
-    })
+    }),
   );
   assert.equal(badChannel.status, 400);
 });
@@ -87,7 +87,7 @@ test("POST /msg normalises the channel and returns the seq", async () => {
     roomReq("/msg", {
       method: "POST",
       body: JSON.stringify({ text: "hello", channel: "#General" }),
-    })
+    }),
   );
   assert.equal(res.status, 200);
   const body = await res.json();
