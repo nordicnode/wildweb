@@ -391,6 +391,38 @@ describe("POST /guard", () => {
 });
 
 describe("GET /dens/snapshot", () => {
+  it("sends a strong ETag and answers a matching revalidation with a bodiless 304 (ADR-0080)", async () => {
+    const ctx = setup();
+    const mine = await ctx.seedPlayer("user-1", "mossborn");
+    await ctx.postJson("/guard", { domain: "youtube.com", creatureId: mine.id });
+    const first = await ctx.request("/dens/snapshot", {}, null);
+    const etag = first.headers.get("ETag");
+    expect(etag).toMatch(/^"[0-9a-f]{24}"$/);
+    expect(first.headers.get("Content-Type")).toContain("application/json");
+    const again = await ctx.request("/dens/snapshot", {}, null);
+    expect(again.headers.get("ETag")).toBe(etag);
+    const revalidated = await ctx.request(
+      "/dens/snapshot",
+      { headers: { "If-None-Match": `W/${etag}, "other"` } },
+      null,
+    );
+    expect(revalidated.status).toBe(304);
+    expect(await revalidated.text()).toBe("");
+    expect(revalidated.headers.get("ETag")).toBe(etag);
+    expect(revalidated.headers.get("Cache-Control")).toContain("max-age=600");
+    // A change to the snapshot changes the tag, so the stale tag gets the new body.
+    await ctx.postJson("/scout", { domain: "bbc.com" });
+    const other = await ctx.seedPlayer("user-2", "tidewalkers");
+    await ctx.postJson("/guard", { domain: "github.com", creatureId: other.id }, "token-other");
+    const changed = await ctx.request(
+      "/dens/snapshot",
+      { headers: { "If-None-Match": etag ?? "" } },
+      null,
+    );
+    expect(changed.status).toBe(200);
+    expect(changed.headers.get("ETag")).not.toBe(etag);
+  });
+
   it("returns a cacheable {domain, ownerTribe, tier} list for owned dens only, without auth", async () => {
     const ctx = setup();
     const mine = await ctx.seedPlayer("user-1", "mossborn");

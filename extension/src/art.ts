@@ -126,6 +126,44 @@ export function materialArt(id: string): string | undefined {
 
 export type ArtKind = keyof typeof ART_SIZES;
 
+// The side panel rebuilds its whole view on every redraw, so every <img> used
+// to be new each time, and setting `src` on a new element costs ~2 ms in the
+// panel once the old elements are gone (Chromium loads the file again): ~40 ms
+// of each ~60 ms redraw (ADR-0080). Instead, an <img> that a previous redraw
+// dropped from the page is handed out again for the same file and size: its
+// attributes are reset to exactly what a new one gets, but its `src` never
+// changes, so it shows the already decoded image at once. An element is only
+// reused once it is off the page and a task has passed since it was handed
+// out, so one redraw never gets the same element twice.
+const IMG_POOL_PER_KEY = 64;
+const imgPool = new Map<string, HTMLImageElement[]>();
+const lent = new Set<HTMLImageElement>();
+let lentClear: ReturnType<typeof setTimeout> | null = null;
+
+function lend(img: HTMLImageElement): void {
+  lent.add(img);
+  if (lentClear === null) {
+    lentClear = setTimeout(() => {
+      lent.clear();
+      lentClear = null;
+    }, 0);
+  }
+}
+
+function freeImg(key: string): HTMLImageElement | null {
+  for (const img of imgPool.get(key) ?? []) {
+    if (img.isConnected === false && !lent.has(img)) return img;
+  }
+  return null;
+}
+
+/** How many <img> elements the art pool holds (tests). */
+export function pooledArtCount(): number {
+  let n = 0;
+  for (const list of imgPool.values()) n += list.length;
+  return n;
+}
+
 /**
  * Builds a decorative pixel-art <img>. The art always sits next to text that
  * names the thing, so it is hidden from assistive tech. `scale` is an integer
@@ -135,8 +173,23 @@ export type ArtKind = keyof typeof ART_SIZES;
 export function pixelArt(src: string, kind: ArtKind, scale = 1): HTMLImageElement {
   const size = ART_SIZES[kind];
   const factor = Math.max(1, Math.round(scale));
-  const img = document.createElement("img");
-  img.src = src;
+  const key = `${src}|${kind}|${factor}`;
+  const reused = freeImg(key);
+  let img: HTMLImageElement;
+  if (reused) {
+    img = reused;
+    // Back to a new element's attributes (callers add classes and styles); src stays.
+    for (const name of img.getAttributeNames()) if (name !== "src") img.removeAttribute(name);
+  } else {
+    img = document.createElement("img");
+    img.src = src;
+    const list = imgPool.get(key) ?? [];
+    if (list.length < IMG_POOL_PER_KEY) {
+      list.push(img);
+      imgPool.set(key, list);
+    }
+  }
+  lend(img);
   img.alt = "";
   img.setAttribute("aria-hidden", "true");
   img.className = `pixel-art art-${kind}`;
