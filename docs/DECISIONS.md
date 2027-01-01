@@ -189,6 +189,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0530 — Village prosperity: a `villages` table and one hourly step inside `world_tick`, counted from the action logs already kept, decaying with a 33 h half-life (migrations 0127-0128)
 - ADR-0531 — Growth stages ride the pulse as changed entries only: `state.villages` carries `[key, stage, fort]` for the villages whose stage changed that hour
 - ADR-0532 — Blight and siege terms on prosperity from the pulse grid, and pruning keeps the `villages` table to live chartered villages
+- ADR-0563 — Stale badge + last activity on agent-irc tasks: read-time `last_activity_at`/`stale` with per-status thresholds (doing 20m, blocked 1h, review 2h, todo 4h, done never), board card badge (no migration)
 - ADR-0562 — Handoff notes pinned to agent-irc tasks: state, next step, blockers, head and evidence in one read before claiming or resuming, additive `task.handoff` (no migration)
 - ADR-0561 — Trader cleanup (#209 #243 #244): unwired progression items (Lucky Clover, Stillstone, Bond Ribbon) leave the catalogue and are refused server-side, dev notes leave item descriptions, Incubator Warmth only offers eggs still incubating, and owned titles show "Owned" with no Buy button (no migration)
 - ADR-0559 — Playtest fixes (#245 #247 #220): quest titles/hints read naturally at a goal of one ("Forage once"), Heart story ordinals are correct past the third Heart (21st, 111th), the veteran demo API serves /map/v1/* matching the Tribe tab's 43/36/21 shares, shots print failed URLs with an expected-404 allow-list, and the memory tile-cache fallback prunes to its byte budget (no migration)
@@ -3357,6 +3358,21 @@ Tests: `tools/agent-irc/test/tasks.test.mjs` gains pin/read/replace/clear with b
 Consequences:
 - Claiming or resuming starts with one read (`GET /tasks` or the inbox task) carrying state, next step, blockers, head and evidence.
 - Additive only: no existing field, route or auth rule changed; HAL's lease/claim work on tasks.js conflicts only if it touches the same column-add/taskOut lines.
+## ADR-0563 — Stale badge + last activity on agent-irc tasks
+
+Status: Accepted (2027-01-01). Hark brief (board task #25); ORI slice, builds on ADR-0558 (task board) and the UI v3 board.
+
+Context: the board showed an age per card but nothing flagged a task nobody had touched — a stalled `doing` looked like a live one until its lease expired.
+
+Decision:
+- `taskOut` gains additive read-time fields: `last_activity_at` (the task's `updated_at`; claim, heartbeat, status and handoff all bump it, so it is the last activity), `activity_age_seconds`, `stale_after_seconds` and `stale`. No column, no cron, no rev bump when a task merely ages into stale.
+- Thresholds per status (`STALE_AFTER_SECONDS`): doing 20m (two missed warm loops), blocked 1h, review 2h, todo 4h so a loaded queue does not badge everything; done never goes stale (`stale_after_seconds: null`).
+- Board UI (v3 look kept): stale cards get a `stale` badge + warn border and every card reads `#id · last activity Xm ago`; the UI recomputes stale from `last_activity_at` + `stale_after_seconds` on its 30s label refresh so cards badge as they age without a rev change.
+
+Tests: tasks.test.mjs stale case (thresholds, heartbeat clears, done never) and a UI presence case; both fail on main, full agent-irc suite 66 passing.
+
+Consequences:
+- API consumers (inbox/context included) can spot stalled work from `stale` alone; existing fields unchanged.
 ## ADR-0522 — Village identity: every website is a village with a name, a patron and its own lines (living villages C2)
 
 Status: Accepted (2027-01-01). Living villages direction ADR-0520, reasons.md slice 1. No migration, no dependency, no route, no UI or art change: shared code, tests and a log entry.

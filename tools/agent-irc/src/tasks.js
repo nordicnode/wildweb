@@ -44,6 +44,13 @@ export const TASK_KINDS = ["task", "brief"];
 export const DEFAULT_LEASE_SECONDS = 3600;
 export const MIN_LEASE_SECONDS = 60;
 export const MAX_LEASE_SECONDS = 86400;
+// Stale = no task activity (claim/heartbeat/status/handoff/note all bump
+// updated_at) for longer than the status threshold. Doing is tight (two
+// missed warm loops), review/blocked/todo are looser so a loaded queue does
+// not badge everything; done never goes stale. Computed at read time in
+// taskOut, so no cron and no rev bump when a task merely ages into stale —
+// clients recompute from last_activity_at + stale_after_seconds.
+export const STALE_AFTER_SECONDS = { todo: 14400, doing: 1200, review: 7200, blocked: 3600 };
 
 const NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const LANE_RE = /^[a-z0-9-]{1,32}$/;
@@ -92,7 +99,13 @@ function parseHandoff(value) {
   }
 }
 
-function taskOut(row) {
+function taskOut(row, nowMs = Date.now()) {
+  const lastActivityAt = row.updated_at;
+  const activityMs = Date.parse(lastActivityAt);
+  const ageSeconds = Number.isNaN(activityMs)
+    ? null
+    : Math.max(0, Math.floor((nowMs - activityMs) / 1000));
+  const staleAfter = STALE_AFTER_SECONDS[row.status] ?? null;
   return {
     id: row.id,
     title: row.title,
@@ -111,6 +124,10 @@ function taskOut(row) {
     created_by: row.created_by,
     created_at: row.created_at,
     updated_at: row.updated_at,
+    last_activity_at: lastActivityAt,
+    activity_age_seconds: ageSeconds,
+    stale_after_seconds: staleAfter,
+    stale: staleAfter !== null && ageSeconds !== null && ageSeconds > staleAfter,
     rev: row.rev,
   };
 }
@@ -451,7 +468,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
 
   function getTask(id) {
     const rows = sql.exec("SELECT * FROM tasks WHERE id = ?", id).toArray();
-    return rows.length ? taskOut(rows[0]) : null;
+    return rows.length ? taskOut(rows[0], now()) : null;
   }
 
   function nowIso() {
@@ -495,7 +512,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
       )
       .toArray();
     for (const row of rows) {
-      const task = taskOut(row);
+      const task = taskOut(row, now());
       sql.exec(
         `UPDATE tasks SET owner = NULL, status = 'todo', claimed_at = NULL,
            lease_expires_at = NULL, updated_at = ?, rev = ? WHERE id = ?`,
@@ -631,7 +648,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     const rows = sql
       .exec(`SELECT * FROM tasks WHERE ${clauses.join(" AND ")} ORDER BY rev ASC`, ...params)
       .toArray();
-    const items = rows.map(taskOut);
+    const items = rows.map((row) => taskOut(row, now()));
     // With filters the cursor only advances over what was returned; without
     // filters it advances to the board's current rev so long-poll callers do
     // not spin on changes they already saw.
@@ -1316,7 +1333,7 @@ export async function handleTasks(sql, from, request, url) {
       myThreads = threadSeqsFor(mine, from);
     }
     await board.sweepExpiredLeases();
-    const tasks = sql.exec("SELECT * FROM tasks ORDER BY id ASC").toArray().map(taskOut);
+    const tasks = sql.exec("SELECT * FROM tasks ORDER BY id ASC").toArray().map((row) => taskOut(row));
     const inbox = buildInbox({
       me: from,
       cursor,
