@@ -203,6 +203,8 @@ import type {
   SetLoadoutResult,
   SetOrdersInput,
   SetOrdersResult,
+  TeachScrollInput,
+  TeachScrollResult,
   TitleRecord,
   TradeBuyInput,
   TradeBuyResult,
@@ -245,6 +247,8 @@ function withProgress(c: CreatureRecord): { progress?: CreatureProgressFields } 
 function withChallengeFields(c: CreatureRecord) {
   return {
     ...withProgress(c),
+    ...(c.genome ? { genome: c.genome } : {}),
+    ...(c.knownTechniques ? { knownTechniques: [...c.knownTechniques] } : {}),
     ...(Array.isArray(c.loadout) ? { loadout: [...c.loadout] } : {}),
     ...(c.heldItem !== undefined ? { heldItem: c.heldItem } : {}),
     ...(c.orders !== undefined ? { orders: c.orders } : {}),
@@ -2113,7 +2117,32 @@ export class MemoryGameRepository implements GameRepository {
     return { outcome: "updated", creature: { ...creature, orders: parsed.orders } };
   }
 
-  /** Mirrors 0006/0012/0060 attempt_catch: same checks, same order, same outcomes. */
+  async teachCreatureScroll(input: TeachScrollInput): Promise<TeachScrollResult> {
+    if (!/^[a-z][a-z0-9-]{1,31}$/.test(input.technique)) {
+      return { outcome: "invalid_technique" };
+    }
+    const profile = this.profiles.get(input.userId);
+    if (!profile || !(profile.scrolls ?? []).includes(input.scrollId)) {
+      return { outcome: "missing_scroll" };
+    }
+    const creature = this.creatures.find(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (!creature) {
+      return { outcome: "creature_not_found" };
+    }
+    const taught = creature.knownTechniques ?? [];
+    if (taught.includes(input.technique)) {
+      return { outcome: "already_known", creature: { ...creature, knownTechniques: [...taught] } };
+    }
+    creature.knownTechniques = [...taught, input.technique];
+    return {
+      outcome: "taught",
+      creature: { ...creature, knownTechniques: [...creature.knownTechniques] },
+    };
+  }
+
+  /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */ /** Mirrors 0006/0012/0060 attempt_catch: same checks, same order, same outcomes. */
   async attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult> {
     const profile = this.profiles.get(input.userId);
     if (!profile) {

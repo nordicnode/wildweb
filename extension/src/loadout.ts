@@ -1,11 +1,13 @@
 import {
-  defaultLoadout,
-  effectiveLoadout,
   getItem,
   getTechnique,
   ITEMS,
   isItemId,
   isTechniqueId,
+  levelForXp,
+  loadoutFor,
+  scrollsToLearn,
+  speciesTypes,
   TECHNIQUES,
 } from "@wildweb/shared";
 import type { Creature } from "./api";
@@ -77,12 +79,39 @@ export function formatLoadoutInput(ids: readonly string[]): string {
   return ids.join(", ");
 }
 
-/** The effective loadout of a creature, falling back to the species default. */
-export function creatureLoadout(creature: Pick<Creature, "speciesId" | "loadout">): string[] {
-  if (Array.isArray(creature.loadout) && creature.loadout.length > 0) {
-    return effectiveLoadout(creature.loadout, creature.speciesId);
+/** Technique names for a known list, or "None yet" when empty. */
+export function knownTechniqueNames(known: readonly string[] | undefined): string {
+  const names: string[] = [];
+  for (const id of known ?? []) {
+    const tech = getTechnique(id);
+    if (tech && !names.includes(tech.name)) {
+      names.push(tech.name);
+    }
   }
-  return defaultLoadout(creature.speciesId);
+  return names.length > 0 ? names.join(", ") : "None yet";
+}
+
+/** Owned scrolls that can teach this creature a technique it does not know yet. */
+export function teachableScrolls(
+  creature: Pick<Creature, "speciesId" | "known">,
+  scrollsOwned: readonly unknown[],
+): Array<{ id: string; technique: string; name: string }> {
+  return scrollsToLearn(speciesTypes(creature.speciesId), creature.known ?? [], scrollsOwned);
+}
+
+/** The playing loadout of a creature: its known-only saved ids, else its own default. */
+export function creatureLoadout(
+  creature: Pick<Creature, "speciesId" | "loadout" | "xp" | "known" | "genome" | "taught">,
+): string[] {
+  return loadoutFor(
+    {
+      speciesId: creature.speciesId,
+      level: levelForXp(creature.xp ?? 0),
+      genome: creature.genome ?? null,
+      taught: creature.taught ?? [],
+    },
+    creature.loadout ?? null,
+  );
 }
 
 /** Catalogue lines for the editor's expandable list: "Sludge Spit (sludge-spit) · Mire special · 6 STA". */

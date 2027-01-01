@@ -73,6 +73,7 @@ The live database already has migrations 0001–0030 applied (Hark, 2026-12-31).
 - `0061_onboarding_progress.sql` — onboarding O4: tutorial progress on the account, day-one quests and count-only funnel (ADR-0128)
 - `0062_clan_goals.sql` — clans that play: warband weekly goals that pay, `yield` goal kind, materials on the clan goal tiers (ADR-0180)
 - `0066_event_packages.sql` — event packages: `event_grants` and the idempotent `grant_event_reward` (ADR-0190)
+- `0068_learnsets_scrolls.sql` — B5: creature learnsets, scroll-taught techniques and `profiles.scrolls` (ADR-0195)
 - `0069_fair_knockouts.sql` — fair knockouts: `challenge_apply` recreates with one spared creature on a first loss (ADR-0142)
 - `0072_heart_strikes.sql` — Heart strikes: `blight_heart_strikes`, `heart_strike_apply`, `heart_phase` and the `heart_ceremony` activity kind (ADR-0215)
 - `0074_weather_forecast.sql` — weather forecast: `world_tick` chains each 3-hour weather block seed from the block before it (ADR-0220)
