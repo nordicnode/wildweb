@@ -19,7 +19,7 @@
         "title": "Starwatcher",
         "name": "Starwatcher title",
         "description": "A title for those who gathered fallen stars.",
-        "cost": { "material": "starshard", "quantity": 3 }
+        "cost": { "shells": 120 }
       }
     },
     {
