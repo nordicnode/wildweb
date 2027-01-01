@@ -230,7 +230,7 @@ describe("0063 clan den network and pings (ADR-0181, ADR-0182)", () => {
 
     // Landmark ping: only a named landmark that exists.
     await db.query(
-      "insert into public.landmark_names (cell, biome, name, clan_name, week, created_at) values (42, 'swamp', 'Ashen Spire', 'Amber Wardens', 2975, $1::timestamptz)",
+      "insert into public.landmark_names (cell, biome, name, clan_name, week, created_at) select cell, 'swamp', 'Ashen Spire', 'Amber Wardens', 2975, $1::timestamptz from public.blight_cells order by cell limit 1",
       [iso(BASE - DAY_MS)],
     );
     expect((await ping(USER_A, "hold", "landmark", "Ashen Spire", BASE + 11 * 60_000)).outcome).toBe(

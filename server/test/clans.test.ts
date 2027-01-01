@@ -861,6 +861,7 @@ describe("clans routes (ADR-0119)", () => {
     guard(USER_B, A);
     guard(USER_A, B);
     guard(USER_A, C);
+    guard(USER_A, FAR);
     guard(USER_C, OTHER);
     repo.denCells.set(A, 650);
     repo.denCells.set(B, 651);
