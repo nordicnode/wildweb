@@ -28,6 +28,7 @@ export * from "./domains";
 export * from "./encounter";
 export * from "./energy";
 export * from "./inventory";
+export * from "./map-actions";
 export * from "./map-scale";
 export * from "./materials";
 export * from "./onboarding";
