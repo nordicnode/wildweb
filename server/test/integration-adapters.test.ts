@@ -909,6 +909,63 @@ describe("Supabase repository: creature progress (ADR-0040)", () => {
     });
   });
 
+  it("grants an event reward through grant_event_reward and lists event materials (ADR-0190)", async () => {
+    const calls: Array<{ url: string; body?: unknown }> = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({
+        url: String(url),
+        ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}),
+      });
+      if (String(url).includes("/rpc/grant_event_reward")) {
+        return new Response(
+          JSON.stringify({
+            outcome: "granted",
+            kind: "material",
+            item_id: "starshard",
+            quantity: 1,
+            balance: 2,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify([{ materials: { starshard: 2, peat: 4 } }]), {
+        status: 200,
+      });
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const granted = await repo.grantEventReward({
+      userId: "user-1",
+      grantKey: "perseids-2027:starshard:0",
+      eventId: "perseids-2027",
+      itemId: "starshard",
+      quantity: 1,
+      now: Date.UTC(2027, 1, 1),
+    });
+    expect(granted).toEqual({
+      outcome: "granted",
+      itemId: "starshard",
+      quantity: 1,
+      balance: 2,
+      capped: false,
+    });
+    expect(calls[0]?.url).toBe("https://example.supabase.co/rest/v1/rpc/grant_event_reward");
+    expect(calls[0]?.body).toMatchObject({
+      p_user_id: "user-1",
+      p_grant_key: "perseids-2027:starshard:0",
+      p_event_id: "perseids-2027",
+      p_kind: "material",
+      p_item_id: "starshard",
+      p_quantity: 1,
+    });
+    expect(await repo.listEventMaterials("user-1")).toEqual([
+      { materialId: "peat", quantity: 4 },
+      { materialId: "starshard", quantity: 2 },
+    ]);
+    expect(calls[1]?.url).toBe(
+      "https://example.supabase.co/rest/v1/profiles?id=eq.user-1&select=materials",
+    );
+  });
+
   it("maps a trade_buy purchase and an insufficient_shells refusal (ADR-0151)", async () => {
     const requests: Array<{ url: string; body: unknown }> = [];
     const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {

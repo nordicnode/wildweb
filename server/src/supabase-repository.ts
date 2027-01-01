@@ -125,6 +125,8 @@ import type {
   DenSnapshotResult,
   DexRecord,
   EggRecord,
+  EventMaterialRecord,
+  EventRewardGrantResult,
   GameRepository,
   GuardDenResult,
   GuardedDenRecord,
@@ -1878,6 +1880,48 @@ export function createSupabaseRepository(
         return { itemId, quantity: 0 };
       }
       return { itemId, quantity: Number(result.quantity ?? quantity) };
+    },
+
+    async grantEventReward(input): Promise<EventRewardGrantResult> {
+      const result = await rpc<{
+        outcome: string;
+        item_id?: string;
+        quantity?: number;
+        balance?: number;
+        capped?: boolean;
+      }>("grant_event_reward", {
+        p_user_id: input.userId,
+        p_grant_key: input.grantKey,
+        p_event_id: input.eventId,
+        p_kind: "material",
+        p_item_id: input.itemId,
+        p_quantity: input.quantity,
+        p_now: iso(input.now),
+      });
+      if (result.outcome === "granted" || result.outcome === "already_granted") {
+        return {
+          outcome: result.outcome,
+          itemId: result.item_id ?? input.itemId,
+          quantity: Number(result.quantity ?? input.quantity),
+          balance: Number(result.balance ?? 0),
+          capped: result.capped === true,
+        };
+      }
+      if (result.outcome === "profile_missing") {
+        return { outcome: "profile_missing" };
+      }
+      return { outcome: "invalid_reward" };
+    },
+
+    async listEventMaterials(userId): Promise<EventMaterialRecord[]> {
+      // Event materials live in the one materials purse (profiles.materials, ADR-0155).
+      const rows = await selectRows<{ materials: unknown }>(
+        `profiles?id=eq.${encodeURIComponent(userId)}&select=materials`,
+      );
+      const materials = mapMaterials(rows[0]?.materials);
+      return Object.entries(materials)
+        .map(([materialId, quantity]) => ({ materialId, quantity }))
+        .sort((a, b) => a.materialId.localeCompare(b.materialId));
     },
 
     async tradeBuy(input): Promise<TradeBuyResult> {

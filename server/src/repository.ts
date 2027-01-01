@@ -369,7 +369,8 @@ export interface GameRepository
     TraderRepository,
     SeasonRepository,
     TitleRepository,
-    HeartStrikeRepository {
+    HeartStrikeRepository,
+    EventPackageRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
@@ -795,6 +796,42 @@ export interface ActivityEventInput {
   tribe: TribeId | null;
   data: Record<string, unknown>;
   now: number;
+}
+
+// Event packages (audit #15, ADR-0190).
+
+export interface EventMaterialRecord {
+  materialId: string;
+  quantity: number;
+}
+
+export interface EventRewardGrantInput {
+  userId: string;
+  /** Idempotency key: "<eventId>:<itemId>:<index>". */
+  grantKey: string;
+  eventId: string;
+  itemId: string;
+  quantity: number;
+  now: number;
+}
+
+export type EventRewardGrantResult =
+  | {
+      outcome: "granted" | "already_granted";
+      itemId: string;
+      quantity: number;
+      /** Material balance after the grant. */
+      balance: number;
+      /** True when the materials purse was full and the grant overflowed. */
+      capped: boolean;
+    }
+  | { outcome: "profile_missing" | "invalid_reward" };
+
+export interface EventPackageRepository {
+  /** One-time event material under the profile lock (ADR-0190). */
+  grantEventReward(input: EventRewardGrantInput): Promise<EventRewardGrantResult>;
+  /** Event materials the player holds, by id. */
+  listEventMaterials(userId: string): Promise<EventMaterialRecord[]>;
 }
 
 export interface ActivityRepository {
