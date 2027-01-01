@@ -476,7 +476,7 @@ describe("POST /market (ADR-0534)", () => {
 });
 
 describe("market hub at landmark (the ADR-0151 at= pattern)", () => {
-  it("doubles the prosper flag only when the curated site is that hub's own landmark", async () => {
+  it("sets the hub at-landmark flag only when the curated site is that hub's own landmark", async () => {
     const ctx = setup();
     await ctx.player(500, { reed: 5 });
     const state = ctx.storeState();
