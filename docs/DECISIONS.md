@@ -106,6 +106,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
 
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
+- ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
 New ADRs take the next free number and are added by the PRs that own them.
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
@@ -2022,3 +2023,22 @@ Decision:
 Consequences:
 - Once wired, the status line matches what the player sees at every zoom; a fresh profile at Den view over open sea reads "No dens claimed yet. No dens in view — pan to find one." instead of being told to zoom in.
 - The same line keeps up while the player zooms or pans between levels.
+
+
+## ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" (audit #7)
+
+Status: Accepted (2027-01-01). Cohesion audit #7 (`docs/design/cohesion-audit.md` §7 row 7, §3.5). No migration, no new route, no dependency, no UI/CSS/art.
+
+Context: the den card showed who holds a den and how strong it is, but never what the player is about to fight. Battle v2 has a 12-type chart with dual-type multipliers (ADR-0035), and the scout response already lists the guards' species ids (`DenGuard.speciesId`), so the defenders' types and the best attack type can be computed on the device with no new server data and no stored domain (ADR-0043 untouched).
+
+Decision:
+- **Shared pure module (`shared/src/battle/v2/matchup.ts`, re-exported from the battle v2 index)**: `buildDenMatchup(defenders)` takes the scouted guards (`{ speciesId, types? }[]`) and returns a `DenMatchup`: `defenders` (species id, display name, type views with id/name/colour for chips), `defenderTypes` (each type the guards carry with its count, most common first), `bring` and `alsoGood` (the attacking types with the best average effectiveness in basis points over the defenders, from `effectivenessBp`, dual types included; at most two runners-up), the plain-words `line` ("Their guard is Gilt / Gale. Bring Crystal." or "No guards are posted here yet.") and a `note` when the guard has no weakness above neutral ("Their guard has no clear weakness. Bring your strongest creature.").
+- **Types come from the species** (`CREATURE_SPECIES` / `baseTypes`), the same source the battle uses, so the hint never disagrees with the fight; an explicit `types` override is accepted for callers that already know them. An unknown species carries no types and no hint rather than a wrong one.
+- **Also exported**: `rankAttackTypes(defenders)` (the full ranked list of the 12 types, deterministic tie-breaks) and `typeAdviceLine(id)` ("Crystal: strong against Mire, Feral.").
+- **No server or storage change**: the client reads `scout.guards` it already receives; nothing is logged, stored or sent.
+- **Tests**: `shared/test/den-matchup.test.ts` (6: defender views and type counts, the best type and the plain line matching the chart, a guard with no weak spot, an empty guard list, explicit defender types, ranking order and advice line).
+
+Consequences:
+- The den card can say what a player is about to face and which type to bring, from data it already has: `buildDenMatchup(scout.guards.map(g => ({ speciesId: g.speciesId })))`.
+- **Needs UI (Hark)**: on the den card after Scout, render `matchup.defenders`/`matchup.defenderTypes` as type chips (`id`, `name`, `colour`) and the plain `matchup.line` (plus `note` when present); `alsoGood` can be shown as "or X".
+- Follow-ups: the prep screen (ADR-0170) can show the same `bring` beside the squad; per-technique effectiveness in the picker later.
