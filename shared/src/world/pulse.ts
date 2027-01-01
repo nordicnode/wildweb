@@ -10,6 +10,7 @@ import { type PulseAbundance, parsePulseAbundance } from "./abundance";
 import { type PulseBlight, parsePulseBlight } from "./blight";
 import { parsePulseEvents, type WorldEventRecord } from "./events";
 import { type PulseMigration, parsePulseMigrations } from "./herds";
+import { type PulseVillage, parsePulseVillages } from "./villages";
 
 /** Hours of pulses the database keeps (the current one included). */
 export const PULSE_RETENTION_HOURS = 48;
@@ -30,6 +31,8 @@ export interface PulseState {
   events?: WorldEventRecord[];
   /** Active herd migrations (L5b, ADR-0185). Absent before 0064 and when none are live. */
   migrations?: PulseMigration[];
+  /** Village stage changes this hour (C7, ADR-0531). Absent when none changed. */
+  villages?: PulseVillage[];
 }
 
 export interface WorldPulse {
@@ -110,6 +113,10 @@ export function parsePulse(value: unknown): WorldPulse | null {
   const migrations = parsePulseMigrations(state.migrations);
   if (migrations && migrations.length > 0) {
     parsed.state.migrations = migrations;
+  }
+  const villages = parsePulseVillages(state.villages);
+  if (villages && villages.length > 0) {
+    parsed.state.villages = villages;
   }
   return parsed;
 }

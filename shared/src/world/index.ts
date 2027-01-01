@@ -9,4 +9,5 @@ export * from "./herds";
 export * from "./packages";
 export * from "./pulse";
 export * from "./spawn";
+export * from "./villages";
 export * from "./weather";
