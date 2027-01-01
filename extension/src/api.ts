@@ -40,6 +40,8 @@ export interface Profile {
   hatchedAt: string | null;
   createdAt: string;
   smallestTribeBonus: boolean;
+  /** When the first wild catch happened (onboarding O3, ADR-0127); null while owed. */
+  firstCatchAt?: string | null;
   /** Soft currency from quests, clan goals and dens (ADR-0100); absent from older servers. */
   shells?: number;
   /** Material counts by id (ADR-0155); absent from older servers. */

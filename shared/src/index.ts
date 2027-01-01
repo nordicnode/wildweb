@@ -26,6 +26,7 @@ export * from "./den-key";
 export * from "./den-position";
 export * from "./dex-hints";
 export * from "./dex-tiers";
+export * from "./display-stats";
 export * from "./domains";
 export * from "./encounter";
 export * from "./energy";
