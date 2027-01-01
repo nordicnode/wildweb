@@ -100,18 +100,14 @@ describe("0053 seasons", () => {
       "select owner_tribe from public.dens where domain = 'a.example'",
     );
     expect(den.rows[0]?.owner_tribe).toBe("mossborn");
-    const guard = await db.query<{ n: number }>(
-      "select count(*)::int as n from public.den_guards",
-    );
+    const guard = await db.query<{ n: number }>("select count(*)::int as n from public.den_guards");
     expect(guard.rows[0]?.n).toBe(1);
     const profile = await db.query<{ renown: number }>(
       "select renown from public.profiles where id = $1",
       [A],
     );
     expect(profile.rows[0]?.renown).toBe(25);
-    const seasons = await db.query<{ n: number }>(
-      "select count(*)::int as n from public.seasons",
-    );
+    const seasons = await db.query<{ n: number }>("select count(*)::int as n from public.seasons");
     expect(seasons.rows[0]?.n).toBe(0);
   });
 

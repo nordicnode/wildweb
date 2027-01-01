@@ -152,9 +152,7 @@ export function parseSeasonState(raw: unknown): SeasonState | null {
     return null;
   }
   const phase =
-    record.phase === "upcoming" ||
-    record.phase === "land-rush" ||
-    record.phase === "final-72h"
+    record.phase === "upcoming" || record.phase === "land-rush" || record.phase === "final-72h"
       ? record.phase
       : "open";
   const top: SeasonTopPlayer[] = [];
