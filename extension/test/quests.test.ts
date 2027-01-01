@@ -102,7 +102,7 @@ describe("quest reward and progress text (ADR-0101)", () => {
     ).toBe("+20 Shells, +1 energy, +40 XP");
     expect(
       questRewardLine({ shells: 80, energy: 4, xp: 130, tp: 2, egg: true, eggSpecies: "bognewt" }),
-    ).toBe("+80 Shells, +4 energy, +130 XP, +2 TP, +1 Bognewt egg");
+    ).toBe("+80 Shells, +4 energy, +130 XP, +2 training points, +1 Bognewt egg");
     expect(
       questRewardLine({ shells: 100, energy: 0, xp: 150, tp: 0, egg: true, eggSpecies: null }),
     ).toBe("+100 Shells, +150 XP, +1 egg");
@@ -126,7 +126,7 @@ describe("quest reward and progress text (ADR-0101)", () => {
         eggSpecies: "bognewt",
         material: { id: "peat", count: 2 },
       }),
-    ).toBe("+70 Shells, +3 energy, +120 XP, +2 TP, +1 Bognewt egg, +2 Bog Peat");
+    ).toBe("+70 Shells, +3 energy, +120 XP, +2 training points, +1 Bognewt egg, +2 Bog Peat");
     expect(
       questRewardLine({ shells: 15, energy: 1, xp: 30, tp: 0, eggSpecies: null, material: null }),
     ).toBe("+15 Shells, +1 energy, +30 XP");
@@ -209,7 +209,7 @@ describe("quest streak and section model", () => {
       period: "weekly",
       title: "Catch 15 creatures",
       progressText: "15 / 15",
-      rewardText: "+80 Shells, +4 energy, +130 XP, +2 TP, +1 Bognewt egg",
+      rewardText: "+80 Shells, +4 energy, +130 XP, +2 training points, +1 Bognewt egg",
       statusText: "Complete",
       canClaim: true,
       canReroll: false,
@@ -270,7 +270,7 @@ describe("claim notices", () => {
         ...base,
         reward: { shells: 80, energy: 4, xp: 130, tp: 2, eggSpecies: "bognewt" },
       }),
-    ).toBe("Quest claimed: +80 Shells, +4 energy, +130 XP, +2 TP, +1 Bognewt egg.");
+    ).toBe("Quest claimed: +80 Shells, +4 energy, +130 XP, +2 training points, +1 Bognewt egg.");
   });
 
   it("adds the streak bonus when one was paid", () => {
