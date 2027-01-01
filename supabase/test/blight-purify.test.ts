@@ -9,7 +9,6 @@ import { createProfile, createTestDb, STATS } from "./helpers";
 const USER = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
 const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
 const T0 = Date.UTC(2027, 0, 1, 12);
 const at = (ms: number) => new Date(ms).toISOString();
 
