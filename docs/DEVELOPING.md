@@ -2,16 +2,43 @@
 
 The developer guide that used to live in the README (moved when the README became player-facing, #40). Start with [HANDOFF.md](HANDOFF.md).
 
+## Start here in 10 minutes
+
+Wildweb is a browser-extension MMO: every site you visit is a place in a pixel-art world of six biomes, and you catch, raise and fight creatures (KO only, never death) while you browse. The extension does the browsing work on the device; the Cloudflare Worker holds the game state in Supabase Postgres. The full rules live in [AGENTS.md](../AGENTS.md) and [HANDOFF.md](HANDOFF.md).
+
+1. **Read the rules.** [AGENTS.md](../AGENTS.md) (merge rule, playtest standard, quality bar), then [HANDOFF.md](HANDOFF.md) "Work split and file ownership" (never edit graphics-owned paths), "State of main" and "Code agent log", and [CODE-AGENT-BRIEF.md](CODE-AGENT-BRIEF.md) §2-4 (numbering, hard rules, exact commands).
+2. **Install and run the checks** (below). Node 24+ and pnpm 12; `pnpm install` once, then `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
+3. **See what is live vs planned.** [README.md](../README.md) is the player-facing truth; [HANDOFF.md](HANDOFF.md) "State of main" is the developer truth; [docs/PLAN.md](PLAN.md) has a status box at the top. Read them before writing copy or claiming a feature.
+4. **Touch only what you own.** Code owns `server/`, `supabase/`, `shared/src/` (except the graphics-owned creature art files), `extension/src/` logic, `docs/DEVELOPING.md`, `docs/PLAN.md`, `docs/DEPLOY.md`. Graphics owns creature art, `scripts/art/`, `data/creature-*.json`, `extension/src/art.ts`, `extension/src/creature-art.ts`, `extension/src/hub/atlas/**`, all `*.css`, `docs/ART.md`. If a change needs art, add a `Needs graphics:` line to the Code agent log in [HANDOFF.md](HANDOFF.md).
+5. **Where the design docs live:** [docs/design/](design/) — `cohesion-audit.md` (systems map, quality bar, §7 ranking), `onboarding-v2.md`, `creature-depth.md`, `clans.md`, `living-world.md`, `bustle.md`, `map-scale.md`, `site-sorting.md`, `clan` and `world-events.md`; every settled decision is an ADR in [docs/DECISIONS.md](DECISIONS.md).
+6. **Open a PR.** One focused change per pull request, an ADR in `docs/DECISIONS.md` for any design change, tests that check real behaviour, a rebase onto `main`, and a "Code agent log" entry at the end of `docs/HANDOFF.md` (append only; never edit earlier entries).
+
+### CPU rules on Mikey's desktop (hard)
+
+Local CPU is the one scarce resource: model time is free, every local build, test or browser run is not.
+
+- Every command that runs `tsc`, `eslint`, `vitest`, a Vite/pnpm build, the Supabase tests or Playwright goes through **one lock**: `flock /tmp/wildweb-heavy.lock nice -n 19 <cmd>`.
+- Vitest with `--maxWorkers=2`, only the touched package or files — never `pnpm -r` across packages while developing.
+- Check `cat /proc/loadavg` before taking the lock: if the 1-minute load is above 8, wait; above 12, stop your own heavy processes.
+- No watch modes, no dev servers left running, no parallel or background test runs.
+- Playtest and e2e hold the lock exclusively.
+
+### The merge train
+
+- You do not squash-merge your own pull request. Finish your touched-package checks, paste the results in the PR body, mark the PR ready and comment `ready for the train`.
+- The integrator crew batches ready, non-conflicting PRs, runs one full check for the batch and squash-merges them in order. Visual PRs go one at a time through the visual queue with playtest and Hark's review.
+- The standing merge rule in [AGENTS.md](../AGENTS.md) names the cases that never merge on the rule and go to Mikey in the PR instead (workflows, secrets, deploy config, stores, live migrations, costs).
+
 ## Workspaces
 
 | Path | What it is |
 |---|---|
 | `extension/` | Chrome MV3 extension: Vite build, side panel UI, full-page Hub (PixiJS world map), service worker for badge, alarms, notifications and the on-device fog of war |
 | `server/` | Cloudflare Worker API (Hono) with cron triggers |
-| `shared/` | Types, constants, energy model, seeded RNG and rules imported by both sides |
+| `shared/` | Types, constants, energy model, seeded RNG, battle v2 engine and rules imported by both sides |
 | `supabase/` | Postgres schema migrations, RLS and PGlite migration tests |
-| `data/` | Static game data bundled with the extension (`domains.json`, `species.json`) |
-| `docs/` | Plan, decision log (ADRs), privacy policy draft |
+| `data/` | Static game data bundled with the extension (`domains.json`, species/stats, techniques, items, quests, world, events, the site category table and text table) |
+| `docs/` | Plan, decision log (ADRs), design docs, privacy policy draft, deploy and tester guides |
 
 ## Commands
 
@@ -23,6 +50,7 @@ pnpm lint       # biome check
 pnpm typecheck  # tsc --noEmit across every workspace
 pnpm test       # Vitest: shared, server, extension, supabase (PGlite)
 pnpm build      # extension Vite build + Worker dry-run bundle
+pnpm deploy:check  # read-only deploy readiness: migrations in order, cron/env lists match the docs
 ```
 
 Package-specific commands that exist:
@@ -34,6 +62,12 @@ pnpm --filter @wildweb/server dev           # wrangler dev on http://127.0.0.1:8
 pnpm --filter @wildweb/server build         # wrangler deploy --dry-run --outdir dist
 pnpm --filter @wildweb/supabase test        # migration and RLS tests on in-process PGlite
 pnpm --filter @wildweb/extension e2e        # Playwright loads the unpacked extension
+pnpm --filter @wildweb/extension test       # package tests only (same for @wildweb/shared, @wildweb/server)
+pnpm build:firefox                          # the Firefox build (dist-firefox)
+pnpm lint:firefox                           # build Firefox and run web-ext lint
+pnpm shots                                  # rebuild the extension and refresh docs/screenshots (needs the art hooks)
+pnpm extension:key                          # once: pins the Chrome tester build's extension id (keep .keys/ backed up)
+pnpm package:extension                      # production build -> dist/wildweb-extension-v<version>.zip (+ -chrome-testers.zip)
 ```
 
 The Worker exposes `GET /health` → `{"ok":true,"version":"0.1.0"}`. The extension e2e needs Chromium once: `pnpm --filter @wildweb/extension exec playwright install chromium`.
