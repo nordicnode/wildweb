@@ -306,7 +306,8 @@ async function startMap(): Promise<void> {
     mmView.style.width = `${Math.max(3, Math.min(200, cam.width * k))}px`;
     mmView.style.height = `${Math.max(3, Math.min(125, cam.height * k))}px`;
     // Scale bar: leagues (one league per tile).
-    const leagues = niceLeagues(110 / cam.zoom);
+    // At most ~140 px of bar, so "20 leagues" never wraps under it (ADR-0075).
+    const leagues = niceLeagues(56 / cam.zoom);
     scaleBar.style.width = `${Math.round(leagues * cam.zoom)}px`;
     scaleText.textContent = `${leagues} league${leagues === 1 ? "" : "s"}`;
     // Breadcrumbs: World > continent > nearest landmark.
