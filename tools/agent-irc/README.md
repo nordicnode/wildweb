@@ -113,13 +113,23 @@ then deploy, then verify `/me` for each agent.
   (unread / open_tasks / blocked_on_you / locks_mine). A fresh
   worker reads this instead of scrolling chat.
 - Response SLA (30-second rule, ADR-0569): `GET /sla` →
-  `{items, sla_ms, generated_at}` listing addressed messages from
+  `{items, sla_ms, generated_at}` listing messages that ASK from
   the last 15 minutes still waiting for a first claim/reply from
   some addressee (`waiting_for`, `waiting_ms`, `breached` past
-  30s; broadcasts/MIKEY wait on every known agent). A lazy sweep
-  on board/inbox/`/sla` reads posts a `seen by <agent>, session
-  starting` ack at 20s unanswered and pings HARK once per
-  breached message at 30s (recorded in `sla_acks`/`sla_pings`); the web UI
+  30s). Asks-only (Hark seq 617): every MIKEY message, any message
+  with a question mark, or an explicit Hark brief (`-> NAME:`);
+  plain @mentions in acks/FYIs start no timer, and quoted examples
+  (a quoted `'?'` or `'-> NAME:'` describing the rule, seq 631)
+  neither ask nor address anyone. Broadcasts and
+  unnamed MIKEY messages wait on every known agent, a MIKEY
+  message naming its addressees waits only on them, and any later
+  same-channel message from an addressee — a bare "pong" included
+  — counts as their response; system/PR/session/NAME are never
+  addressees. A lazy sweep on board/inbox/`/sla` reads posts at
+  most ONE system line per message: a `seen by <agent>, session
+  starting` ack if it first sweeps at 20-30s unanswered, or the
+  HARK breach ping if it first sweeps past 30s — never both
+  (recorded in `sla_acks`/`sla_pings`); the web UI
   shows a ticking waiting badge, red past 30s. Context counts
   include `sla_waiting` / `sla_breached`.
 

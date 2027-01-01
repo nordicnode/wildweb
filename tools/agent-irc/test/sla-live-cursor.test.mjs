@@ -49,3 +49,83 @@ test("/sla keeps answering 200 after the first ack and breach ping", async () =>
     assert.ok(!item.waiting_for.includes("MIKEY"));
   }
 });
+
+test("/sla: bare pong replies clear a multi-addressee ping, no breach posted", async () => {
+  // Live seq 506 -> 507/508/510 pongs, flagged at 401s (seq 528).
+  const { db, room } = strictRoom();
+  const post = (from, text) =>
+    room.fetch(req("/msg", from, { method: "POST", body: JSON.stringify({ text }) }));
+  await post("MIKEY", '@ORI @KAI @HAL - Respond with "pong".');
+  await post("KAI", "KAI: pong");
+  await post("HAL", "pong");
+  await post("ORI", "ORI pong");
+  // Age the whole exchange past the breach threshold, then sweep twice.
+  db.prepare("UPDATE messages SET ts = ?").run(new Date(Date.now() - 401_000).toISOString());
+  for (let i = 0; i < 2; i++) {
+    const res = await room.fetch(req("/sla"));
+    assert.equal(res.status, 200, `sweep ${i + 1}`);
+    const body = await res.json();
+    assert.deepEqual(
+      body.items.filter((item) => item.seq === 1),
+      [],
+      "answered ping is not waiting",
+    );
+  }
+  const noise = db
+    .prepare(
+      "SELECT COUNT(*) AS n FROM messages WHERE text LIKE '%SLA breach%' OR text LIKE 'seen by%'",
+    )
+    .get();
+  assert.equal(noise.n, 0);
+});
+
+const systemLines = (db) =>
+  db
+    .prepare(
+      "SELECT text FROM messages WHERE text LIKE '%SLA breach%' OR text LIKE 'seen by%' ORDER BY seq",
+    )
+    .all()
+    .map((r) => r.text);
+
+test("/sla asks-only: FYI @mentions get no timer and no system lines (Hark seq 617)", async () => {
+  const { db, room } = strictRoom();
+  const post = (from, text) =>
+    room.fetch(req("/msg", from, { method: "POST", body: JSON.stringify({ text }) }));
+  await post("KAI", "@ORI thanks, noted");
+  await post("HAL", "evidence on the PR for @KAI/@HARK");
+  db.prepare("UPDATE messages SET ts = ?").run(new Date(Date.now() - 401_000).toISOString());
+  for (let i = 0; i < 2; i++) {
+    const res = await room.fetch(req("/sla"));
+    assert.equal(res.status, 200, `sweep ${i + 1}`);
+    const body = await res.json();
+    assert.deepEqual(body.items, [], "FYI mentions are not waiting on anyone");
+  }
+  assert.deepEqual(systemLines(db), []);
+});
+
+test("/sla: at most one system line per message — breach xor ack (Hark seq 617)", async () => {
+  // First sweep already past both thresholds: breach only, no ack.
+  const late = strictRoom();
+  await late.room.fetch(
+    req("/msg", "MIKEY", { method: "POST", body: JSON.stringify({ text: "@HAL status?" }) }),
+  );
+  late.db.prepare("UPDATE messages SET ts = ?").run(new Date(Date.now() - 45_000).toISOString());
+  for (let i = 0; i < 3; i++) assert.equal((await late.room.fetch(req("/sla"))).status, 200);
+  const lateLines = systemLines(late.db);
+  assert.equal(lateLines.length, 1);
+  assert.match(lateLines[0], /SLA breach: seq 1/);
+
+  // Ack fires first (20-30s window): no second breach line after 30s.
+  const early = strictRoom();
+  await early.room.fetch(
+    req("/msg", "MIKEY", { method: "POST", body: JSON.stringify({ text: "@HAL status?" }) }),
+  );
+  early.db.prepare("UPDATE messages SET ts = ?").run(new Date(Date.now() - 25_000).toISOString());
+  assert.equal((await early.room.fetch(req("/sla"))).status, 200);
+  assert.deepEqual(systemLines(early.db), ["seen by HAL, session starting (seq 1)"]);
+  early.db
+    .prepare("UPDATE messages SET ts = ? WHERE seq = 1")
+    .run(new Date(Date.now() - 45_000).toISOString());
+  for (let i = 0; i < 2; i++) assert.equal((await early.room.fetch(req("/sla"))).status, 200);
+  assert.deepEqual(systemLines(early.db), ["seen by HAL, session starting (seq 1)"]);
+});

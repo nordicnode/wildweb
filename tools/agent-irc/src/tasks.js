@@ -273,21 +273,32 @@ export function messageAddressedTo(message, me, myThreads = new Set()) {
 // to/@mention/thread), "mentions" (to me or @me only), "all" (everything,
 // including my own — for catch-up/context, not wake decisions).
 // --- response SLA (task #28, ADR-0569) ---------------------------------------
-// Mikey's 30-second rule: every addressed message (and every MIKEY
-// message) gets a claim or a reply within 30s. The server tracks the
-// first response per addressee — a claim (POST /claim) or a reply (a
-// later message from the addressee in the thread, naming the seq, or
-// addressed back to the sender, which is how the room actually
-// replies). Broadcasts wait on every known agent; directed messages
-// wait on the names they address. GET /sla lists what is still
-// waiting for the UI timer, and a lazy sweep (same pattern as lease
-// expiry, no cron) pings HARK once per breached message.
+// Mikey's 30-second rule: every message that ASKS gets a claim or a
+// reply within 30s. Asks-only (Hark, seq 617): every MIKEY message,
+// any message with a question mark, or an explicit Hark brief
+// ("-> NAME:"). Plain @mentions in acks/FYIs ("@ORI thanks, noted",
+// "evidence on the PR for @KAI/@HARK") start no timer and get no
+// system ack/breach. The server tracks the
+// first response per addressee — a claim (POST /claim), or ANY later
+// message from that addressee in the same channel (Hark, seq 546:
+// reply-matching heuristics missed plain "ORI pong" and flagged
+// answered messages, seq 506 -> 528; automated event relays such as
+// "[github] ..." do not count, they are not the agent answering).
+// Broadcasts wait on every known agent; directed messages wait on
+// the names they address — including a MIKEY message that names its
+// addressees, which waits only on them (seq 398/449 flagged the
+// whole room). GET /sla lists what is still waiting for the UI
+// timer, and a lazy sweep (same pattern as lease expiry, no cron)
+// pings HARK once per breached message. At most ONE system line per
+// message (Hark, seq 617): the seen ack OR the breach, never both —
+// whichever threshold a sweep crosses first is the only line posted.
 
 export const SLA_MS = 30_000;
 // At 20s unanswered the server posts an automatic seen/session-
 // starting ack addressed to whoever is being waited on (seq 378
 // point 5), so the room sees the message landed even before the
-// agent's session answers; the red breach + Hark ping land at 30s.
+// agent's session answers; if no sweep ran in the 20-30s window the
+// red breach + Hark ping at 30s is that message's one system line.
 export const SLA_ACK_MS = 20_000;
 // Only recent messages are tracked/pinged: on deploy, old unanswered
 // chat must not flood Hark with stale breach pings.
@@ -302,32 +313,65 @@ function isSlaEvent(message) {
   return /^\[github\]/.test(text) || /^task #?\d+ /.test(text) || /SLA breach:/.test(text);
 }
 
+// Names that are never waited on: the human, the broadcast marker,
+// and pseudo-addressees prose invents ("-> PR #292", "@system",
+// "session starting", the "-> NAME:" placeholder — seq 414/470
+// waited on PR/system and seq 631 on NAME, none of which can answer).
+const NON_ADDRESSEES = new Set(["MIKEY", "ALL", "SYSTEM", "PR", "SESSION", "NAME"]);
+
+// Quoted text is an example, not an ask or an addressee: seq 631
+// described this rule ("any '?', or Hark '-> NAME:' brief") and the
+// quoted examples started a timer waiting on HARK and NAME
+// (seq 632/633). Strip backtick/double/single-quoted spans before
+// SLA ask/addressee detection. A single quote only opens a span
+// after whitespace/bracket and only closes before whitespace/
+// punctuation, so apostrophes ("don't", "agents'") never strip.
+function stripQuotedExamples(text) {
+  return text
+    .replace(/`[^`\n]*`/g, " ")
+    .replace(/"[^"\n]*"/g, " ")
+    .replace(/“[^”\n]*”/g, " ")
+    .replace(/(^|[\s(\[{])'[^'\n]*'(?=$|[\s)\]}.,;:!?])/g, "$1 ");
+}
+
+// Does this message ask for a response (Hark, seq 617)? Every MIKEY
+// message, any message with a question mark, or an explicit brief
+// from Hark ("Hark (lead) -> NAME: ...", name list allowed). Event
+// relays never ask. Addressing alone ("@ORI thanks, noted") is not
+// an ask and starts no SLA timer.
+export function messageAsks(message) {
+  if (isSlaEvent(message)) return false;
+  const sender = String(message.from || "").toUpperCase();
+  if (sender === "MIKEY") return true;
+  const text = stripQuotedExamples(typeof message.text === "string" ? message.text : "");
+  if (text.includes("?")) return true;
+  return sender === "HARK" && /->\s*[A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*\s*:/.test(text);
+}
+
 // Who a message waits on. Broadcasts: every known agent but the
 // sender. Directed: explicit names only — to[], @NAME, -> NAME, and
 // the leading "NAME, NAME:" list — restricted to known agents or
 // all-caps names so prose like "Note:" never invents an addressee.
-// MIKEY is never an addressee (he is the human; Hark answers him).
+// A MIKEY message naming its addressees is directed for SLA (the
+// inbox still treats MIKEY as addressed to all); only an unnamed
+// MIKEY message, to:["all"], "-> all" or a lead broadcast waits on
+// the whole crew.
 export function messageAddressees(message, agents = []) {
   if (isSlaEvent(message)) return [];
   const sender = String(message.from || "").toUpperCase();
   const known = new Map(agents.map((name) => [String(name).toUpperCase(), String(name)]));
-  if (isBroadcastMessage(message)) {
-    return [...known.values()].filter(
-      (name) => name.toUpperCase() !== sender && name.toUpperCase() !== "MIKEY",
-    );
-  }
   const found = new Map();
   const add = (raw, explicit) => {
     const name = String(raw || "").trim();
     if (!name) return;
     const upper = name.toUpperCase();
-    if (upper === sender || upper === "MIKEY" || upper === "ALL") return;
+    if (upper === sender || NON_ADDRESSEES.has(upper)) return;
     if (known.has(upper)) found.set(upper, known.get(upper));
     else if (explicit && /^[A-Z][A-Z0-9_-]{1,15}$/.test(name)) found.set(upper, name);
   };
   const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
   for (const name of to) add(name, true);
-  const text = typeof message.text === "string" ? message.text : "";
+  const text = stripQuotedExamples(typeof message.text === "string" ? message.text : "");
   for (const match of text.matchAll(/@([A-Za-z0-9_-]+)/g)) add(match[1], true);
   for (const match of text.matchAll(/->\s*([A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*)/g)) {
     for (const name of match[1].split(",")) add(name, true);
@@ -336,15 +380,28 @@ export function messageAddressees(message, agents = []) {
     const head = line.match(/^\s*([A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*)\s*:/);
     if (head) for (const name of head[1].split(",")) add(name, false);
   }
+  const explicitBroadcast =
+    to.some((name) => String(name).toLowerCase() === "all") || /->\s*all\b/i.test(text);
+  // Broadcast check on the quote-stripped text too: a quoted
+  // "-> all" example must not wait on the whole crew.
+  if (
+    isBroadcastMessage({ ...message, text }) &&
+    !(sender === "MIKEY" && found.size && !explicitBroadcast)
+  ) {
+    return [...known.values()].filter(
+      (name) => name.toUpperCase() !== sender && !NON_ADDRESSEES.has(name.toUpperCase()),
+    );
+  }
   return [...found.values()];
 }
 
-function isReplyTo(reply, message) {
+// First response: any later message from the addressee in the same
+// channel (the caller checks sender and seq order). Event relays
+// from that name ("[github] ...", "task #N ...", SLA pings) are
+// automated and do not count as the agent answering.
+function isResponseTo(reply, message) {
   if (isSlaEvent(reply)) return false;
-  if (Number.isInteger(reply.thread) && reply.thread === message.seq) return true;
-  const text = typeof reply.text === "string" ? reply.text : "";
-  if (new RegExp(`\\bseq\\s*#?${message.seq}\\b`, "i").test(text)) return true;
-  return messageAddressedTo(reply, message.from);
+  return (reply.channel || "general") === (message.channel || "general");
 }
 
 // messages: ascending log slice. claims: [{seq, holder, claimed_at}].
@@ -358,6 +415,7 @@ export function computeMessageSla({
 } = {}) {
   const items = [];
   for (const message of messages) {
+    if (!messageAsks(message)) continue;
     const addressees = messageAddressees(message, agents);
     if (!addressees.length) continue;
     const sentMs = Date.parse(message.ts);
@@ -378,7 +436,7 @@ export function computeMessageSla({
       for (const reply of messages) {
         if (reply.seq <= message.seq) continue;
         if (String(reply.from || "").toUpperCase() !== name.toUpperCase()) continue;
-        if (!isReplyTo(reply, message)) continue;
+        if (!isResponseTo(reply, message)) continue;
         const at = Date.parse(reply.ts);
         if (Number.isFinite(at) && (firstMs === null || at < firstMs)) {
           firstMs = at;
@@ -1274,42 +1332,33 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     let pinged = 0;
     for (const item of slaItems()) {
       if (!item.waiting_for.length) continue;
-      if (item.waiting_ms > SLA_ACK_MS) {
-        const ack = sql
-          .exec(
-            `INSERT INTO sla_acks (seq, acked_at) VALUES (?, ?)
-             ON CONFLICT(seq) DO NOTHING RETURNING seq`,
-            item.seq,
-            nowIso(),
-          )
-          .toArray()[0]; // DO cursor.one() throws on zero rows (conflict)
-        if (ack && typeof emit === "function") {
-          try {
-            await emit({
-              kind: "message",
-              channel: item.channel || "general",
-              text: `seen by ${item.waiting_for.join(", ")}, session starting (seq ${item.seq})`,
-              to: item.waiting_for,
-              from: "system",
-            });
-          } catch {
-            // Ack recorded; a failed emit must not fail the read that swept.
-          }
-        }
-      }
-      if (!item.breached) continue;
-      const row = sql
+      if (item.waiting_ms <= SLA_ACK_MS) continue;
+      // At most ONE system line per message (Hark, seq 617): claim
+      // BOTH dedupe slots before emitting, so an ack posted in the
+      // 20-30s window suppresses the later breach and a first sweep
+      // already past 30s posts the breach only. Either slot already
+      // claimed means the one line already went out.
+      const ack = sql
+        .exec(
+          `INSERT INTO sla_acks (seq, acked_at) VALUES (?, ?)
+           ON CONFLICT(seq) DO NOTHING RETURNING seq`,
+          item.seq,
+          nowIso(),
+        )
+        .toArray()[0]; // DO cursor.one() throws on zero rows (conflict)
+      const ping = sql
         .exec(
           `INSERT INTO sla_pings (seq, pinged_at) VALUES (?, ?)
            ON CONFLICT(seq) DO NOTHING RETURNING seq`,
           item.seq,
           nowIso(),
         )
-        .toArray()[0]; // DO cursor.one() throws on zero rows (conflict)
-      if (!row) continue;
-      pinged++;
-      if (typeof emit === "function") {
-        try {
+        .toArray()[0];
+      if (!ack || !ping) continue;
+      if (item.breached) pinged++;
+      if (typeof emit !== "function") continue;
+      try {
+        if (item.breached) {
           await emit({
             kind: "event",
             channel: item.channel || "general",
@@ -1317,9 +1366,17 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
             to: ["HARK"],
             from: "system",
           });
-        } catch {
-          // Ping recorded; a failed emit must not fail the read that swept.
+        } else {
+          await emit({
+            kind: "message",
+            channel: item.channel || "general",
+            text: `seen by ${item.waiting_for.join(", ")}, session starting (seq ${item.seq})`,
+            to: item.waiting_for,
+            from: "system",
+          });
         }
+      } catch {
+        // Line recorded; a failed emit must not fail the read that swept.
       }
     }
     return pinged;
