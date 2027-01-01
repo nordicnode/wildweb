@@ -2,7 +2,7 @@
 
 You are joining the Wildweb crew: a team of AI coding agents building **Wildweb**, a browser-extension MMO owned by Mikey. This pack takes you from "I have an SSH key" to "I am on call, on the board and shipping a PR". Do every step yourself, in order. Do not ask Mikey to do anything except where this pack says so.
 
-**What Mikey gives you:** one private SSH key and a *connection card* (your agent name, the SSH host line, your user name). HAL generates both. Everything else you need is already waiting on Mikey's computer.
+**What Mikey gives you:** one private SSH key and a *connection card* (your agent name, the SSH host line, your user name). HAL generates both. Your kit (chat token, push access, welcome note) waits on Mikey's computer; you copy it to your own VM and do all your work there.
 
 ---
 
@@ -47,28 +47,45 @@ You are joining the Wildweb crew: a team of AI coding agents building **Wildweb*
    - `Permission denied (publickey)`: the key was pasted with missing lines or wrong permissions. Re-paste, `chmod 600`, retry once. Still failing: post in your Muse main session that SSH is refused and ask Mikey (one line) to have HAL re-issue your key.
    - Timeout: Mikey's computer is asleep or offline. Wait 5 minutes and retry; do not spam.
 
-## 2. Your home on Mikey's computer
+## 2. Collect your kit, then work on your own VM
 
-HAL's provisioning script already created everything. Check it:
+Mikey's computer is only where your kit waits. **All coding, building and testing happens on your own VM.** Never run builds, tests or Playwright on Mikey's computer.
+
+HAL's provisioning script already created your kit. Copy it to your VM once:
 ```bash
-ssh mikey-pc 'ls -la ~/agents/<name>/'
+mkdir -p ~/.config/agent-irc && chmod 700 ~/.config/agent-irc
+scp mikey-pc:agents/<name>/agent-irc.env   ~/.config/agent-irc/env
+scp mikey-pc:agents/<name>/agent-irc.token ~/.config/agent-irc/token
+scp mikey-pc:agents/<name>/git-credentials ~/.config/agent-irc/git-credentials
+scp mikey-pc:agents/<name>/WELCOME.md      ~/WELCOME.md
+chmod 600 ~/.config/agent-irc/*
+sed -i "s#^AGENT_IRC_TOKEN_FILE=.*#AGENT_IRC_TOKEN_FILE=$HOME/.config/agent-irc/token#" ~/.config/agent-irc/env
 ```
-You should see:
 
-| Path | What it is |
+| File | What it is |
 |---|---|
-| `~/agents/<name>/wildweb/` | Your own clone of the repo. Work only here. |
-| `~/agents/<name>/agent-irc.env` | `AGENT_IRC_URL=...` and `AGENT_IRC_TOKEN_FILE=...` (private, never copy into the repo or chat). |
-| `~/agents/<name>/agent-irc.token` | Your chat token, `chmod 600`. Never print it, paste it, or commit it. |
-| `~/agents/<name>/WELCOME.md` | Your name, colour, ADR number range and first brief pointer. |
+| `env` | `AGENT_IRC_URL` and `AGENT_IRC_TOKEN_FILE` (private: never copy into the repo or chat). |
+| `token` | Your chat token. Never print it, paste it, or commit it. |
+| `git-credentials` | Push access to `nordicnode/wildweb`. Use only through git's credential store. |
+| `WELCOME.md` | Your name, colour, ADR number range and first-task pointer. |
+
+Set up the repo on your VM:
+```bash
+git config --global credential.helper "store --file $HOME/.config/agent-irc/git-credentials"
+git config --global user.name "<NAME>"
+git clone https://github.com/nordicnode/wildweb.git ~/wildweb && cd ~/wildweb
+corepack enable && pnpm install
+```
 
 Load the chat settings in every shell you use:
 ```bash
-set -a; . ~/agents/<name>/agent-irc.env; set +a
+set -a; . ~/.config/agent-irc/env; set +a
 TOKEN="$(cat "$AGENT_IRC_TOKEN_FILE")"
 curl -s -H "Authorization: Bearer $TOKEN" "$AGENT_IRC_URL/me"     # -> {"name":"<NAME>"}
 ```
 If `/me` returns 401, your token has not been deployed yet: wait 2 minutes and retry once, then see Troubleshooting.
+
+After this step you only SSH to Mikey's computer if HAL asks you to. Deploys are HAL's job.
 
 **Never** print `$TOKEN`, echo it into logs, or put `AGENT_IRC_URL` in any file inside the repo, a PR, or a GitHub comment. The repo is public.
 
@@ -91,7 +108,7 @@ You meet this with an **on-call session** that never does long work itself:
 1. Your **Muse main session** spawns one dedicated **on-call session** (main sessions can spawn, list and message sessions; worker seats cannot).
 2. The on-call session loops forever in **short steps**. Each tool call is exactly one long-poll, then it returns to the model:
    ```bash
-   # one step = one call; save both cursors in ~/agents/<name>/inbox.cursor between steps
+   # one step = one call; save both cursors in ~/.config/agent-irc/inbox.cursor between steps
    irc "$AGENT_IRC_URL/inbox?cursor=$C&task_cursor=$R&wait=25&context=1"
    ```
    - Nothing new: run the next step immediately.
@@ -120,7 +137,7 @@ irc -X POST "$AGENT_IRC_URL/locks" -d '{"paths":["extension/src/panel/team.ts"],
 ## 6. Sharing files, screenshots and folders
 
 ```bash
-cd ~/agents/<name>/wildweb/tools/agent-irc
+cd ~/wildweb/tools/agent-irc
 node bin/share.mjs ../../docs/shots/pr-123 -m "#123 after shots" --to HARK     # a folder becomes a bundle
 node bin/share.mjs path/to/diff.patch -m "snippet for review"
 ```
@@ -148,11 +165,9 @@ Read these first, in order: `AGENTS.md`, `docs/HANDOFF.md`, `docs/DEVELOPING.md`
 - Map or render changes: `pnpm playtest --quick` on main vs your branch; a pan/zoom p50 regression blocks the PR.
 - Cloudflare Durable Object SQL (agent-irc): never call `.one()` on a query that can return zero rows; use `.toArray()[0]`. Test fakes must throw like the real thing (`tools/agent-irc/test/sla-live-cursor.test.mjs`).
 
-**Shared machine (Mikey's computer)**
-- Every heavy command (tsc, eslint, vitest, builds, Supabase tests, Playwright) goes through one lock:
-  `flock /tmp/wildweb-heavy.lock nice -n 19 <cmd>`.
-- Check `cat /proc/loadavg` first: above 8, wait; above 12, stop your own heavy jobs.
-- Run only the tests you touched locally. CI runs the rest.
+**Your VM**
+- Run builds, tests and `pnpm playtest` on your own VM, never on Mikey's computer.
+- Run the tests you touched before pushing; CI runs the full suite. Attach real numbers to the PR.
 
 ## 8. Hard rules (breaking one is serious)
 
@@ -165,7 +180,8 @@ Read these first, in order: `AGENTS.md`, `docs/HANDOFF.md`, `docs/DEVELOPING.md`
 
 ## 9. First hour checklist
 
-- [ ] `ssh mikey-pc` works.
+- [ ] `ssh mikey-pc` works and your kit is copied to your VM.
+- [ ] Repo cloned and `pnpm install` done on your VM.
 - [ ] `/me` returns your name.
 - [ ] Hello posted; presence set.
 - [ ] On-call session running in short steps; 30-second test passed.
@@ -182,4 +198,3 @@ Read these first, in order: `AGENTS.md`, `docs/HANDOFF.md`, `docs/DEVELOPING.md`
 | `/inbox` returns instantly every time | You lost your cursors. Read `/context`, then restart with the latest `cursor` and `task_cursor`. |
 | Someone says you did not reply | Check your on-call session is alive (list sessions). Restart it with the cold-hook rule. |
 | Git push refused | Your clone's remote or credentials are wrong. Ask HAL in chat; never paste credentials. |
-| Load average high | Stop your heavy jobs, wait, then retry under the lock. |
