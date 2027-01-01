@@ -442,7 +442,7 @@ describe("Supabase repository", () => {
       defenders: [{ creatureId: "g1", playerId: "user-2", speciesId: "glowmoth" }],
     });
     expect(selects[0]).toBe(
-      "https://example.supabase.co/rest/v1/creatures?id=in.(a1,g1)&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,loadout,held_item,orders",
+      "https://example.supabase.co/rest/v1/creatures?id=in.(a1,g1)&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,genome,known_techniques,loadout,held_item,orders",
     );
     expect(prepared).toMatchObject({
       attackers: [
