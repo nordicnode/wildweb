@@ -119,4 +119,29 @@ describe("activity Log feed model (ADR-0156)", () => {
     });
     expect(entries).toEqual([]);
   });
+
+  it("shows a live rumour in plain words, drops an expired one and never speaks a link", () => {
+    const live = event(1, "rumour", {
+      topic: "herd",
+      biome: "reef",
+      text: "A herd of Glowmoths is crossing into the Reef. Go and see them before they move on",
+      until: NOW + 3_600_000,
+    });
+    const expired = event(2, "rumour", {
+      biome: "swamp",
+      text: "Glowmoths are gathering in the Swamp in numbers.",
+      until: NOW - 1000,
+    });
+    const link = event(3, "rumour", {
+      biome: "caverns",
+      text: "Scout https://example.com/den now",
+      until: NOW + 3_600_000,
+    });
+    const entries = buildActivityFeed({ now: NOW, events: [live, expired, link] });
+    expect(entries.map((entry) => entry.text)).toEqual([
+      "A herd of Glowmoths is crossing into the Reef. Go and see them before they move on.",
+    ]);
+    expect(entries[0]?.action).toEqual({ label: "Open the map", kind: "map" });
+    expect(notifyableEntries(entries)).toEqual([]);
+  });
 });

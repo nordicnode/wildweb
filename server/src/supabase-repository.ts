@@ -857,6 +857,7 @@ const ACTIVITY_KINDS_LOCAL = new Set<ActivityEventKind>([
   "heart_broken",
   "control_changed",
   "event_start",
+  "rumour",
 ]);
 
 export function parseChronicleRows(raw: unknown): ChronicleEntryRecord[] {
