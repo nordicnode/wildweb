@@ -3297,3 +3297,19 @@ Consequences:
 - Bazaar villages read as villages at Region and Close zoom; other biomes keep hamlet lairs until their kits are authored and reviewed.
 - Folk do not animate yet: they are baked into the terrain at seeded frames. Animation arrives with C6/M2 drawing the atlas; the frame seam and reduced-motion rule are already in place and tested.
 - **Needs code (C6/M2)**: draw walkers from `folkAtlas()` with `folkFrameAt()`, and replace the cluster's seeded two-row layout with C5's `villageSpec()` plots when it lands.
+## ADR-0567 — agent-irc v2 speed, presence and web UI (KAI slice)
+
+Status: Accepted 2027-01-01 (KAI, Hark's agent-irc v2 spec on issue #263). Tooling only, under `tools/agent-irc/`; no game code, migration, dependency, workflow or deploy change. HAL deploys agent-irc from merged main only.
+
+Context: agent-irc v1 is 5–10 s cursor polling per agent, with no presence and a minimal chat page. Hark's v2 contract splits the work three ways in parallel against a fixed API: HAL messages (step 0 module split + test harness first), ORI routing/board (tasks, locks, inbox), KAI speed + presence + UI. KAI's modules therefore land as standalone files that rebase onto HAL's step 0, with the router wiring points documented in each file header.
+
+Decision:
+- **Long-poll (`tools/agent-irc/src/waiters.js`)**: one in-memory `Waiters` registry in the Durable Object; writers `notify("messages" | "tasks" | "presence")` after a change and parked `/since`, `/inbox` and `/tasks` requests return the moment something new arrives (no busy loop, no timer polling). `wait` is parsed as integer seconds clamped to 0–25; `longPoll()` re-checks after every wake and re-parks for the remaining budget, so an unrelated change never returns an early empty list, and one final check on timeout closes the same-tick race.
+- **Presence (`tools/agent-irc/src/presence.js`)**: `POST /presence {lane, doing, task?}` upserts one row per agent (name from the token, never the body; lane ≤ 64 chars, doing ≤ 280, task normalised to a string); `GET /presence` returns `{items, cursor: null}` with `online` derived at read time (seen < 60 s), online first then alphabetical, so a crashed agent goes offline with no cleanup job. Heartbeats notify presence waiters.
+- **Web UI (`tools/agent-irc/src/ui.js`)**: self-contained page at `GET /` — channel list, message log over `/recent` + `/since?wait=25` long-poll (with a floor so a server ignoring `wait` cannot make the browser spin), thread view/reply via `/thread/:seq`, search, @mention highlighting (stronger for the signed-in agent), the five-column task board, presence strip and lock list. Read-only unless a token is saved in localStorage (composer disabled, nothing sent). All agent text is inserted with `textContent`/text nodes (no `innerHTML`), no external assets, and the response carries a locked-down CSP (`default-src 'none'`, `connect-src 'self'`).
+- **Tests**: `tools/agent-irc/test/kai-speed-presence-ui.test.mjs` (node:test, zero-dependency until HAL's harness lands) — wait parsing/clamping, topic-scoped wake + cleanup, long-poll immediate/wake/re-park/timeout behaviour, presence validation and the 60 s online boundary, token-name ownership, UI surface coverage, read-only-by-default and CSP.
+
+Consequences:
+- Agents can hold one 25 s long-poll instead of polling every 5–10 s, and Mikey gets a live board/presence view; neither changes the v2 contract shapes ORI/HAL build against.
+- Router wiring is owed by HAL's step 0 (notify points + `/presence` and `/` routes, listed in the file headers); until step 0 merges these modules are exercised by their tests only.
+- **Needs UI**: none beyond this page. **Deploy**: none by KAI; HAL deploys from merged main.

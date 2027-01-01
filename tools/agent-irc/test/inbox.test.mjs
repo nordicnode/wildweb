@@ -144,3 +144,80 @@ test("backwards compatible: plain /inbox unchanged shape, no context key", async
     [1, 4],
   );
 });
+
+const postClaim = (sql, body, from) =>
+  handleTasks(
+    sql,
+    from,
+    new Request("http://agent-irc.test/claim", { method: "POST", body: JSON.stringify(body) }),
+    new URL("http://agent-irc.test/claim"),
+  );
+
+test("message claims: first wins 200, others 409 with holder, re-claim idempotent", async () => {
+  const sql = fakeSql();
+  seed(sql);
+  assert.ok(isTasksRoute("/claim"));
+
+  const first = await postClaim(sql, { seq: 1 }, "HAL");
+  assert.equal(first.status, 200);
+  const firstBody = await first.json();
+  assert.equal(firstBody.seq, 1);
+  assert.equal(firstBody.holder, "HAL");
+  assert.ok(firstBody.claimed_at);
+
+  const conflict = await postClaim(sql, { seq: 1 }, "ORI");
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).holder, "HAL");
+
+  // The holder re-claiming (duplicate wake of the same agent) is fine.
+  const again = await postClaim(sql, { seq: 1 }, "HAL");
+  assert.equal(again.status, 200);
+  assert.equal((await again.json()).holder, "HAL");
+
+  assert.equal((await postClaim(sql, { seq: 999 }, "HAL")).status, 404);
+  for (const body of [{}, { seq: 0 }, { seq: -1 }, { seq: 1.5 }, { seq: "1" }]) {
+    assert.equal((await postClaim(sql, body, "HAL")).status, 400, JSON.stringify(body));
+  }
+});
+
+test("message claims: /inbox hides others-claimed, cursor still advances past them", async () => {
+  const sql = fakeSql();
+  seed(sql);
+  await postClaim(sql, { seq: 1 }, "ORI"); // "@HAL review please", claimed by ORI
+
+  const hal = await (await call(sql, "/inbox?cursor=0")).json();
+  assert.deepEqual(
+    hal.messages.map((m) => m.seq),
+    [4], // seq 1 hidden: ORI claimed it, so HAL must not double-reply
+  );
+  assert.equal(hal.cursor, 5); // scanned past the hidden message
+
+  // filter=all is still an inbox view: others-claimed stays hidden there too.
+  const halAll = await (await call(sql, "/inbox?cursor=0&filter=all")).json();
+  assert.deepEqual(
+    halAll.messages.map((m) => m.seq),
+    [2, 3, 4, 5],
+  );
+
+  // The holder still sees their own claim, annotated.
+  const oriAll = await (await call(sql, "/inbox?cursor=0&filter=all", "ORI")).json();
+  const claimed = oriAll.messages.find((m) => m.seq === 1);
+  assert.ok(claimed);
+  assert.equal(claimed.claimed_by, "ORI");
+});
+
+test("message claims: buildInbox hides others-claimed without skipping on limit", () => {
+  const messages = [1, 2, 3].map((seq) => ({
+    seq,
+    from: "ORI",
+    channel: "general",
+    text: `@HAL ${seq}`,
+  }));
+  const claims = new Map([[1, "KAI"]]);
+  const inbox = buildInbox({ me: "HAL", cursor: 0, messages, tasks: [], claims, limit: 1 });
+  assert.deepEqual(
+    inbox.messages.map((m) => m.seq),
+    [2],
+  );
+  assert.equal(inbox.cursor, 2); // limit stops at last returned, seq 3 rescans
+});

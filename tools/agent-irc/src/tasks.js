@@ -1,6 +1,10 @@
 // agent-irc v2 routing + board (ORI slice, contract on wildweb #263):
 //   POST /tasks {title, lane, owner?, brief, links?, depends_on?, kind?: "task"|"brief"}
-//   POST /tasks/:id/claim
+//   POST /tasks/:id/claim {lease_seconds?}   (claim = lease with expiry)
+//   POST /tasks/:id/heartbeat {lease_seconds?} (owner extends the lease)
+//   POST /claim {seq}                        (message claim: first wins,
+//                                             others 409 with holder; /inbox
+//                                             hides others-claimed messages)
 //   POST /tasks/:id/status {status?, note?, pr?, owner?}  (owner reassign: HARK only)
 //   POST /tasks/:id/assign {owner}                        (HARK only, lead routing)
 //   GET  /tasks?owner&status&lane&cursor   -> {items, cursor}
@@ -29,6 +33,15 @@
 
 export const TASK_STATUSES = ["todo", "doing", "review", "blocked", "done"];
 export const TASK_KINDS = ["task", "brief"];
+// A claim is a lease, not ownership forever: claiming a task (status
+// "doing") sets lease_expires_at, the owner heartbeats to extend it, and
+// an expired lease returns the task to open (owner null, status "todo")
+// so another agent can claim it. Assigned-but-unclaimed tasks (owner set,
+// no lease) never expire — only a claim starts the clock. Moving a task
+// out of "doing" (review/blocked/done/todo) clears the lease.
+export const DEFAULT_LEASE_SECONDS = 3600;
+export const MIN_LEASE_SECONDS = 60;
+export const MAX_LEASE_SECONDS = 86400;
 
 const NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const LANE_RE = /^[a-z0-9-]{1,32}$/;
@@ -75,6 +88,8 @@ function taskOut(row) {
     status: row.status,
     note: row.note,
     pr: row.pr,
+    claimed_at: row.claimed_at ?? null,
+    lease_expires_at: row.lease_expires_at ?? null,
     created_by: row.created_by,
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -214,9 +229,25 @@ export function buildInbox({
   myThreads,
   filters,
   limit,
+  claims,
 }) {
   const threads = myThreads || threadSeqsFor(messages, me);
-  let addressed = messages.filter((m) => messageMatchesFilters(m, me, filters || {}, threads));
+  // Message claims stop duplicate wakes double-replying: a message claimed
+  // by someone else is hidden from my inbox (every filter, including
+  // filter=all), but it still counts as scanned so the cursor advances
+  // past it below and it never re-wakes me. My own claims stay visible,
+  // annotated claimed_by. claims: Map seq -> holder (or a plain object).
+  const claimHolder = (seq) => (claims instanceof Map ? claims.get(seq) : claims?.[seq]);
+  let addressed = messages
+    .filter((m) => messageMatchesFilters(m, me, filters || {}, threads))
+    .filter((m) => {
+      const holder = claimHolder(m.seq);
+      return !holder || holder === me;
+    })
+    .map((m) => {
+      const holder = claimHolder(m.seq);
+      return holder ? { ...m, claimed_by: holder } : m;
+    });
   const myOpenIds = new Set(
     tasks.filter((t) => t.owner === me && t.status !== "done").map((t) => t.id),
   );
@@ -255,7 +286,7 @@ export function inboxResponse(input) {
 
 // --- board ------------------------------------------------------------------
 
-export function createBoard({ sql, emit } = {}) {
+export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
   if (!sql) throw new Error("createBoard needs {sql}");
   sql.exec(
     `CREATE TABLE IF NOT EXISTS tasks (
@@ -285,6 +316,14 @@ export function createBoard({ sql, emit } = {}) {
   if (!taskColumns.includes("kind")) {
     sql.exec("ALTER TABLE tasks ADD COLUMN kind TEXT NOT NULL DEFAULT 'task'");
   }
+  // Boards created before leases existed gain the columns in place;
+  // existing rows read as unclaimed (no lease, never expire).
+  if (!taskColumns.includes("claimed_at")) {
+    sql.exec("ALTER TABLE tasks ADD COLUMN claimed_at TEXT");
+  }
+  if (!taskColumns.includes("lease_expires_at")) {
+    sql.exec("ALTER TABLE tasks ADD COLUMN lease_expires_at TEXT");
+  }
   sql.exec(
     `CREATE TABLE IF NOT EXISTS locks (
        id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -298,6 +337,15 @@ export function createBoard({ sql, emit } = {}) {
     `CREATE TABLE IF NOT EXISTS board_meta (
        key TEXT PRIMARY KEY,
        value INTEGER NOT NULL
+     )`,
+  );
+  // Message claims: one row per claimed message seq, first claim wins.
+  // /inbox hides messages claimed by someone else (see buildInbox).
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS message_claims (
+       seq INTEGER PRIMARY KEY,
+       holder TEXT NOT NULL,
+       claimed_at TEXT NOT NULL
      )`,
   );
 
@@ -315,6 +363,66 @@ export function createBoard({ sql, emit } = {}) {
   function getTask(id) {
     const rows = sql.exec("SELECT * FROM tasks WHERE id = ?", id).toArray();
     return rows.length ? taskOut(rows[0]) : null;
+  }
+
+  function nowIso() {
+    return new Date(now()).toISOString();
+  }
+
+  // {seconds} or {error}; absent means the default lease.
+  function parseLeaseSeconds(body) {
+    if (!body || body.lease_seconds === undefined) return { seconds: DEFAULT_LEASE_SECONDS };
+    const seconds = body.lease_seconds;
+    if (!Number.isInteger(seconds) || seconds < MIN_LEASE_SECONDS || seconds > MAX_LEASE_SECONDS) {
+      return {
+        error: `lease_seconds must be an integer ${MIN_LEASE_SECONDS}-${MAX_LEASE_SECONDS}`,
+      };
+    }
+    return { seconds };
+  }
+
+  function leaseExpiry(seconds) {
+    return new Date(now() + seconds * 1000).toISOString();
+  }
+
+  function leaseExpired(task) {
+    return (
+      task.status === "doing" &&
+      task.owner &&
+      task.lease_expires_at &&
+      Date.parse(task.lease_expires_at) <= now()
+    );
+  }
+
+  // Lazy expiry, run before board reads/writes: an expired doing-claim
+  // returns to open with a rev bump and an event to the previous owner,
+  // so no cron/alarm is needed and the next claim simply succeeds.
+  async function sweepExpiredLeases() {
+    const rows = sql
+      .exec(
+        `SELECT * FROM tasks WHERE status = 'doing' AND owner IS NOT NULL
+           AND lease_expires_at IS NOT NULL AND lease_expires_at <= ? ORDER BY id ASC`,
+        nowIso(),
+      )
+      .toArray();
+    for (const row of rows) {
+      const task = taskOut(row);
+      sql.exec(
+        `UPDATE tasks SET owner = NULL, status = 'todo', claimed_at = NULL,
+           lease_expires_at = NULL, updated_at = ?, rev = ? WHERE id = ?`,
+        nowIso(),
+        nextRev(),
+        task.id,
+      );
+      const updated = getTask(task.id);
+      await emitEvent(
+        "system",
+        updated,
+        `task #${task.id} lease expired (was ${task.owner}), returned to open: ${updated.title}`,
+        [task.owner],
+      );
+    }
+    return rows.length;
   }
 
   async function emitEvent(actor, task, text, extraTo = []) {
@@ -446,23 +554,98 @@ export function createBoard({ sql, emit } = {}) {
     return json({ items, cursor: nextCursor });
   }
 
-  async function claimTask(id, from) {
+  async function claimTask(request, id, from) {
+    // Parse the body before reading the task: the owner check and the
+    // update must run synchronously off a fresh read, or two concurrent
+    // claims can both pass the check across the await and both 200.
+    const body = (await readJson(request)) || {};
+    const lease = parseLeaseSeconds(body);
+    if (lease.error) return bad(lease.error);
     const task = getTask(id);
     if (!task) return json({ error: "task not found" }, 404);
     if (task.status === "done") return json({ error: "task is done", task }, 409);
     if (task.owner && task.owner !== from) {
-      return json({ error: `task is owned by ${task.owner}`, owner: task.owner, task }, 409);
+      // An expired lease is stealable (the sweep normally cleared it
+      // already); a live lease or a plain assignment is not.
+      if (!leaseExpired(task)) {
+        return json(
+          {
+            error: `task is owned by ${task.owner}`,
+            owner: task.owner,
+            lease_expires_at: task.lease_expires_at,
+            task,
+          },
+          409,
+        );
+      }
     }
+    const previousOwner = task.owner && task.owner !== from ? task.owner : null;
+    const renewing = task.owner === from && task.status === "doing";
     sql.exec(
-      "UPDATE tasks SET owner = ?, status = 'doing', updated_at = ?, rev = ? WHERE id = ?",
+      `UPDATE tasks SET owner = ?, status = 'doing', claimed_at = ?,
+         lease_expires_at = ?, updated_at = ?, rev = ? WHERE id = ?`,
       from,
-      new Date().toISOString(),
+      renewing && task.claimed_at ? task.claimed_at : nowIso(),
+      leaseExpiry(lease.seconds),
+      nowIso(),
       nextRev(),
       id,
     );
     const updated = getTask(id);
-    await emitEvent(from, updated, `task #${id} claimed by ${from}: ${updated.title}`);
+    const text = previousOwner
+      ? `task #${id} claimed by ${from} after ${previousOwner}'s lease expired: ${updated.title}`
+      : renewing
+        ? `task #${id} lease renewed by ${from} until ${updated.lease_expires_at}: ${updated.title}`
+        : `task #${id} claimed by ${from} (lease until ${updated.lease_expires_at}): ${updated.title}`;
+    await emitEvent(from, updated, text, previousOwner ? [previousOwner] : []);
     return json({ task: updated });
+  }
+
+  // POST /tasks/:id/heartbeat {lease_seconds?} — the claim owner extends
+  // their lease without restating status. Anyone else gets 403; a lease
+  // that already expired was swept back to open, so it reads as not
+  // owned and the caller must claim again (409 lease_expired).
+  async function heartbeatTask(request, id, from) {
+    const body = (await readJson(request)) || {};
+    const lease = parseLeaseSeconds(body);
+    if (lease.error) return bad(lease.error);
+    const task = getTask(id);
+    if (!task) return json({ error: "task not found" }, 404);
+    if (task.status === "done") return json({ error: "task is done", task }, 409);
+    // A stale heartbeat must not resurrect a review/blocked/todo task
+    // back to doing: only a doing task holding a lease can heartbeat.
+    if (task.owner === from && (task.status !== "doing" || !task.lease_expires_at)) {
+      return json(
+        {
+          error: `task is ${task.status}, not doing; claim it before heartbeat`,
+          owner: task.owner,
+          lease_expires_at: task.lease_expires_at,
+          task,
+        },
+        409,
+      );
+    }
+    if (task.owner !== from) {
+      return json(
+        {
+          error: task.owner
+            ? `task is owned by ${task.owner}`
+            : "task is not claimed; claim it before heartbeat",
+          owner: task.owner,
+          lease_expires_at: task.lease_expires_at,
+          task,
+        },
+        task.owner ? 403 : 409,
+      );
+    }
+    sql.exec(
+      "UPDATE tasks SET status = 'doing', lease_expires_at = ?, updated_at = ?, rev = ? WHERE id = ?",
+      leaseExpiry(lease.seconds),
+      nowIso(),
+      nextRev(),
+      id,
+    );
+    return json({ task: getTask(id) });
   }
 
   // Owner field shared by /status and /assign: absent keeps the current
@@ -478,13 +661,27 @@ export function createBoard({ sql, emit } = {}) {
   }
 
   async function applyTaskUpdate(task, from, { status, owner, note, pr }) {
+    // Lease follows the claim: staying in "doing" under the same owner
+    // keeps (or starts) a lease; reassigning a doing task to a new owner
+    // starts a fresh lease for them (a doing task must always expire);
+    // any other status clears it, so review/blocked work never expires
+    // out from under its owner.
+    const keepsLease = status === "doing" && owner && owner === task.owner;
+    const freshLease = status === "doing" && owner && owner !== task.owner;
     sql.exec(
-      "UPDATE tasks SET status = ?, owner = ?, note = ?, pr = ?, updated_at = ?, rev = ? WHERE id = ?",
+      `UPDATE tasks SET status = ?, owner = ?, note = ?, pr = ?,
+         claimed_at = ?, lease_expires_at = ?, updated_at = ?, rev = ? WHERE id = ?`,
       status,
       owner,
       note,
       pr,
-      new Date().toISOString(),
+      keepsLease ? task.claimed_at || nowIso() : freshLease ? nowIso() : null,
+      keepsLease
+        ? task.lease_expires_at || leaseExpiry(DEFAULT_LEASE_SECONDS)
+        : freshLease
+          ? leaseExpiry(DEFAULT_LEASE_SECONDS)
+          : null,
+      nowIso(),
       nextRev(),
       task.id,
     );
@@ -614,6 +811,68 @@ export function createBoard({ sql, emit } = {}) {
     return json({ lock }, 201);
   }
 
+  // POST /claim {seq} — claim a message so duplicate wakes do not
+  // double-reply: first claim wins (200), the holder re-claiming is
+  // idempotent (200), anyone else gets 409 naming the holder. The seq
+  // must be a message that exists, so a typo cannot squat a future seq.
+  async function claimMessage(request, from) {
+    const body = await readJson(request);
+    if (!body) return bad("body must be a JSON object");
+    if (!Number.isInteger(body.seq) || body.seq < 1) {
+      return bad("seq must be a positive integer");
+    }
+    let exists = false;
+    try {
+      exists = sql.exec("SELECT seq FROM messages WHERE seq = ?", body.seq).toArray().length > 0;
+    } catch {
+      exists = false; // no messages table yet: nothing to claim
+    }
+    if (!exists) return json({ error: "message not found", seq: body.seq }, 404);
+    const inserted = sql
+      .exec(
+        `INSERT INTO message_claims (seq, holder, claimed_at) VALUES (?, ?, ?)
+         ON CONFLICT(seq) DO NOTHING
+         RETURNING seq, holder, claimed_at`,
+        body.seq,
+        from,
+        nowIso(),
+      )
+      .toArray();
+    if (inserted.length) {
+      const row = inserted[0];
+      return json({ seq: row.seq, holder: row.holder, claimed_at: row.claimed_at });
+    }
+    const existing = sql
+      .exec("SELECT seq, holder, claimed_at FROM message_claims WHERE seq = ?", body.seq)
+      .one();
+    if (existing.holder === from) {
+      return json({
+        seq: existing.seq,
+        holder: existing.holder,
+        claimed_at: existing.claimed_at,
+        already_claimed: true,
+      });
+    }
+    return json(
+      {
+        error: `message ${body.seq} is claimed by ${existing.holder}`,
+        seq: existing.seq,
+        holder: existing.holder,
+        claimed_at: existing.claimed_at,
+      },
+      409,
+    );
+  }
+
+  function messageClaims() {
+    return new Map(
+      sql
+        .exec("SELECT seq, holder FROM message_claims")
+        .toArray()
+        .map((row) => [row.seq, row.holder]),
+    );
+  }
+
   function listLocks() {
     const items = sql.exec("SELECT * FROM locks ORDER BY id ASC").toArray().map(lockOut);
     return json({ items, cursor: items.length ? items[items.length - 1].id : 0 });
@@ -632,27 +891,39 @@ export function createBoard({ sql, emit } = {}) {
 
   // Returns a Response for board paths, null for anything else.
   async function handle(request, from) {
+    await sweepExpiredLeases();
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === "/tasks" && request.method === "POST") return createTask(request, from);
     if (path === "/tasks" && request.method === "GET") return listTasks(url);
     const claim = path.match(/^\/tasks\/(\d+)\/claim$/);
-    if (claim && request.method === "POST") return claimTask(Number(claim[1]), from);
+    if (claim && request.method === "POST") return claimTask(request, Number(claim[1]), from);
+    const heartbeat = path.match(/^\/tasks\/(\d+)\/heartbeat$/);
+    if (heartbeat && request.method === "POST") {
+      return heartbeatTask(request, Number(heartbeat[1]), from);
+    }
     const status = path.match(/^\/tasks\/(\d+)\/status$/);
     if (status && request.method === "POST") return setTaskStatus(request, Number(status[1]), from);
     const assign = path.match(/^\/tasks\/(\d+)\/assign$/);
     if (assign && request.method === "POST") return assignTask(request, Number(assign[1]), from);
+    if (path === "/claim" && request.method === "POST") return claimMessage(request, from);
     if (path === "/locks" && request.method === "POST") return createLock(request, from);
     if (path === "/locks" && request.method === "GET") return listLocks();
     const lock = path.match(/^\/locks\/(\d+)$/);
     if (lock && request.method === "DELETE") return deleteLock(Number(lock[1]), from);
-    if (path === "/tasks" || path.startsWith("/tasks/") || path === "/locks" || lock) {
+    if (
+      path === "/tasks" ||
+      path.startsWith("/tasks/") ||
+      path === "/locks" ||
+      path === "/claim" ||
+      lock
+    ) {
       return json({ error: "method not allowed" }, 405);
     }
     return null;
   }
 
-  return { handle, getTask };
+  return { handle, getTask, sweepExpiredLeases, messageClaims };
 }
 
 // --- step-0 router shape ------------------------------------------------------
@@ -665,6 +936,7 @@ export function isTasksRoute(pathname) {
     pathname.startsWith("/tasks/") ||
     pathname === "/locks" ||
     pathname.startsWith("/locks/") ||
+    pathname === "/claim" ||
     pathname === "/inbox" ||
     pathname === "/context"
   );
@@ -856,6 +1128,7 @@ export async function handleTasks(sql, from, request, url) {
         .map(rowToInboxMessage);
       myThreads = threadSeqsFor(mine, from);
     }
+    await board.sweepExpiredLeases();
     const tasks = sql.exec("SELECT * FROM tasks ORDER BY id ASC").toArray().map(taskOut);
     const inbox = buildInbox({
       me: from,
@@ -865,6 +1138,7 @@ export async function handleTasks(sql, from, request, url) {
       myThreads,
       filters: parsed.filters,
       limit: parsed.limit,
+      claims: board.messageClaims(),
     });
     if (parsed.context || url.pathname === "/context") {
       const pack = contextPack(sql, from, parsed.filters.channel);
