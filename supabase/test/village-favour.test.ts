@@ -393,6 +393,34 @@ describe("0137 village favour", () => {
     expect(scout.den.favour).toMatchObject({ total: 11 });
   });
 
+  it("keeps the 0089 season rollover resets in the recreated season_apply_tick", async () => {
+    // 0138 recreates season_apply_tick and applies after 0089 in the deploy
+    // order, so its body must carry 0089's weekly-track resets (ADR-0361).
+    await db.query(
+      "insert into public.season_renown_days (player_id, day, renown) values ($1, date '2027-01-03', 5), ($1, date '2027-01-04', 7)",
+      [A],
+    );
+    await db.query(
+      `insert into public.biome_control (week_start, biome, tribe, score, share_bp)
+       values (date '2026-12-28', 'swamp', 'mossborn', 10, 5000),
+              (date '2027-01-04', 'swamp', 'emberclaw', 9, 5000)`,
+    );
+    const tick = await rpc<{ season: number; started: boolean }>(
+      db,
+      "select public.season_apply_tick($1::timestamptz) as r",
+      [at(MON)],
+    );
+    expect(tick).toMatchObject({ season: 1, started: true });
+    const days = await db.query<{ day: string }>(
+      "select day::text as day from public.season_renown_days order by day",
+    );
+    expect(days.rows.map((row) => row.day)).toEqual(["2027-01-04"]);
+    const control = await db.query<{ week_start: string }>(
+      "select week_start::text as week_start from public.biome_control order by week_start",
+    );
+    expect(control.rows.map((row) => row.week_start)).toEqual(["2026-12-28"]);
+  });
+
   it("adds no cron or scheduled sweep: the reset is lazy only", async () => {
     const migrationsDir = fileURLToPath(new URL("../migrations/", import.meta.url));
     for (const file of ["0137_village_favour.sql", "0138_village_favour_tally.sql"]) {

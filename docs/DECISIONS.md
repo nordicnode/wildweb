@@ -3621,5 +3621,5 @@ Decision:
 
 Consequences:
 - With no favoured village the scores are identical to before (every fresh week starts at zero), so existing season tests and values are unchanged.
-- **Deploy order**: apply 0138 after 0137. No Worker change.
+- **Deploy order**: apply 0138 after 0137. No Worker change. 0138 recreates `season_apply_tick`, so it carries migration 0089's rollover resets (ADR-0361) and must apply after 0089, which the numeric order in docs/DEPLOY.md guarantees; both migrations are re-runnable (0137's wrapper renames are guarded, so a re-run never double-wraps a credit).
 - **Tests** (`supabase/test/village-favour.test.ts`): 100 favoured villages on a base score give exactly 20% (not 25 points), 2 favoured villages give 0.5, the season state reports base + bonus, and a tribe holding nothing gets 0.

@@ -15,7 +15,9 @@
 -- ranks by den strength only: favour is a season score, not a controller.
 --
 -- Deploy order: apply 0137 then 0138 before the Worker that ships the favour
--- route. No data is moved.
+-- route. No data is moved. This file recreates season_apply_tick, so it
+-- carries migration 0089's rollover resets (ADR-0361) and must apply after
+-- 0089, which the numeric deploy order already guarantees.
 
 -- Villages with a favoured tribe this week, counted per tribe.
 create or replace function public.tribe_favoured_villages(p_now timestamptz)
@@ -223,6 +225,13 @@ begin
            held_since = null
      where owner_tribe is not null;
     update public.profiles set renown = 0 where renown <> 0;
+    -- The rollover resets the weekly track too (ADR-0361, migration 0089,
+    -- which this body supersedes: 0138 applies after 0089 in the deploy order,
+    -- so it must carry 0089's resets or applying it would undo them).
+    delete from public.season_renown_days
+     where day < (v_start at time zone 'UTC')::date;
+    delete from public.biome_control
+     where week_start >= (v_start at time zone 'UTC')::date;
     v_started := true;
   end if;
 
