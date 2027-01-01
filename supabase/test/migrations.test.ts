@@ -35,6 +35,7 @@ describe("migrations", () => {
       "bustle_publications",
       "bustle_region_days",
       "bustle_runs",
+      "chronicle",
       "clan_members",
       "clan_reward_claims",
       "clan_warband_claims",

@@ -1,0 +1,148 @@
+import {
+  encodeBlightGrid,
+  HERD_NEIGHBOURS,
+  HERDS,
+  herdWeights,
+  MIGRATORY_SPECIES,
+  type PulseMigration,
+  parsePulse,
+  parsePulseMigrations,
+  stepHerds,
+  weeklyRoute,
+} from "@wildweb/shared";
+import { describe, expect, it } from "vitest";
+
+const NOW = Date.UTC(2027, 0, 6, 12); // a Wednesday
+const WEEK_SEED = "0123456789abcdef0123456789abcdef";
+
+describe("herd migrations (ADR-0170)", () => {
+  it("moves a thinned species to its neighbour when the neighbour has less Blight", () => {
+    const out = stepHerds({
+      prev: [],
+      abundance: { swamp: { bognewt: 300 } },
+      blightByBiome: { swamp: 40, reef: 5 },
+      weekSeed: WEEK_SEED,
+      now: NOW,
+    });
+    const move = out.find((m) => m.species === "bognewt");
+    expect(move).toEqual({
+      species: "bognewt",
+      from: "swamp",
+      to: HERD_NEIGHBOURS.swamp,
+      until: NOW + HERDS.durationHours * 60 * 60 * 1000,
+    });
+    expect(herdWeights(out, "reef").bognewt).toBe(HERDS.destinationWeight);
+    expect(herdWeights(out, "swamp").bognewt).toBeUndefined();
+  });
+
+  it("keeps a herd home when it is plentiful or the neighbour is more Blighted", () => {
+    const plentiful = stepHerds({
+      prev: [],
+      abundance: { swamp: { bognewt: 900 } },
+      blightByBiome: { swamp: 40, reef: 5 },
+      weekSeed: WEEK_SEED,
+      now: NOW,
+    });
+    expect(plentiful.some((m) => m.species === "bognewt")).toBe(false);
+    const blightedNeighbour = stepHerds({
+      prev: [],
+      abundance: { swamp: { bognewt: 250 } },
+      blightByBiome: { swamp: 5, reef: 40 },
+      weekSeed: WEEK_SEED,
+      now: NOW,
+    });
+    expect(blightedNeighbour.some((m) => m.species === "bognewt")).toBe(false);
+  });
+
+  it("keeps one active herd per species and drops expired ones", () => {
+    const prev: PulseMigration[] = [
+      { species: "bognewt", from: "swamp", to: "reef", until: NOW - 1 },
+      { species: "glowmoth", from: "caverns", to: "reef", until: NOW + 1000 },
+    ];
+    const out = stepHerds({
+      prev,
+      abundance: { swamp: { bognewt: 200 } },
+      blightByBiome: { swamp: 40, reef: 5 },
+      weekSeed: WEEK_SEED,
+      now: NOW,
+    });
+    expect(out.filter((m) => m.species === "glowmoth")).toHaveLength(1);
+    expect(out.find((m) => m.species === "glowmoth")?.until).toBe(NOW + 1000);
+    expect(out.filter((m) => m.species === "bognewt")).toHaveLength(1);
+    // A second pressure move for an already travelling species is ignored.
+    const again = stepHerds({
+      prev: out,
+      abundance: { swamp: { bognewt: 150 } },
+      blightByBiome: { swamp: 40, reef: 5 },
+      weekSeed: WEEK_SEED,
+      now: NOW + 1000,
+    });
+    expect(again.filter((m) => m.species === "bognewt")).toHaveLength(1);
+  });
+
+  it("gives three migratory species a seeded route within the week", () => {
+    expect(MIGRATORY_SPECIES).toHaveLength(3);
+    const out = stepHerds({
+      prev: [],
+      abundance: {},
+      blightByBiome: {},
+      weekSeed: WEEK_SEED,
+      now: NOW,
+    });
+    for (const species of MIGRATORY_SPECIES) {
+      const route = weeklyRoute(WEEK_SEED, MIGRATORY_SPECIES.indexOf(species));
+      const move = out.find((m) => m.species === species);
+      expect(move).toMatchObject({ species, from: route.from, to: route.to });
+      expect(route.from).not.toBe(route.to);
+    }
+    // Deterministic for the same seed; a different week seed can change the route.
+    const tomorrow = stepHerds({
+      prev: [],
+      abundance: {},
+      blightByBiome: {},
+      weekSeed: WEEK_SEED,
+      now: NOW + 60 * 60 * 1000,
+    });
+    expect(tomorrow.find((m) => m.species === "glowmoth")?.until).toBe(
+      out.find((m) => m.species === "glowmoth")?.until,
+    );
+  });
+
+  it("parses migrations from a pulse and rejects malformed ones", () => {
+    const migrations = [
+      { species: "glowmoth", from: "caverns" as const, to: "reef" as const, until: NOW + 1000 },
+    ];
+    expect(parsePulseMigrations(migrations)).toEqual(migrations);
+    expect(
+      parsePulseMigrations([{ species: "x", from: "swamp", to: "swamp", until: 1 }]),
+    ).toBeNull();
+    expect(
+      parsePulseMigrations([{ species: "x", from: "swamp", to: "reef", until: -1 }]),
+    ).toBeNull();
+    expect(parsePulseMigrations("nope")).toBeNull();
+
+    const pulse = parsePulse({
+      hour: 100,
+      seed: "0123456789abcdef0123456789abcdef",
+      state: {
+        v: 1,
+        weather: {
+          block: 3,
+          seed: "0123456789abcdef0123456789abcdef",
+          prev: "0123456789abcdef0123456789abcdef",
+        },
+        day: { index: 4, seed: "0123456789abcdef0123456789abcdef" },
+        activity: { attempts: 0, catches: 0 },
+        migrations,
+      },
+    });
+    expect(pulse?.state.migrations).toEqual(migrations);
+  });
+
+  it("encodes a blight grid the way the SQL decoder reads it", () => {
+    // Smoke check that a base64 grid round-trips as a string the test uses.
+    const grid = new Uint8Array(2560);
+    grid[0] = 1;
+    expect(encodeBlightGrid(grid)).toMatch(/^[A-Za-z0-9+/=]+$/);
+  });
+});

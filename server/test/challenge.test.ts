@@ -452,6 +452,23 @@ describe("POST /challenge results", () => {
     expect(body).toMatchObject({ winner: "attacker", flipped: true, flipCount: 1 });
   });
 
+  it("chronicles a den flip with the two tribes (ADR-0170)", async () => {
+    const ctx = setup();
+    const { attackers } = await ctx.standard();
+    const { res } = await ctx.challenge({
+      denKey: DEN,
+      creatureIds: attackers.map((a) => a.id),
+      requestId: "req-00000013",
+    });
+    expect(res.status).toBe(200);
+    const flip = ctx.repository.chronicle.find((entry) => entry.kind === "den_flip");
+    expect(flip).toBeDefined();
+    expect(flip?.text).toContain("Mossborn");
+    expect(flip?.text).toContain("Emberclaw");
+    expect(flip?.text).not.toContain(DEN);
+    expect(flip?.biome).toBe("jungle");
+  });
+
   it("is idempotent: a resubmitted request id replays the stored battle and charges once", async () => {
     const ctx = setup();
     const { attackers } = await ctx.standard();

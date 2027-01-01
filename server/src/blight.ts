@@ -257,13 +257,20 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
             ? { eggSpeciesId: HEART_REWARD_SPECIES[result.heart.biome], energyRefill: true }
             : null;
         if (result.rewarded > 0 && result.heart) {
-          // The activity Log (ADR-0156) records a broken Heart for everyone.
+          // The activity Log (ADR-0156) and the Chronicle (ADR-0170) record a broken Heart.
           try {
             await repository.activityEventAdd({
               playerId: null,
               kind: "heart_broken",
               tribe: null,
               data: { biome: result.heart.biome },
+              now: nowMs,
+            });
+            await repository.chronicleAdd({
+              kind: "heart_broken",
+              text: `A Blight Heart in the ${BIOMES[result.heart.biome].name} broke.`,
+              biome: result.heart.biome,
+              tribe: null,
               now: nowMs,
             });
           } catch {
@@ -282,6 +289,19 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
           }
         } catch {
           console.error(JSON.stringify({ level: "error", event: "grant_material_failed" }));
+        }
+        if (result.namedRegion) {
+          try {
+            await repository.chronicleAdd({
+              kind: "region_named",
+              text: `The ${BIOMES[result.namedRegion.biome].name} has a name: ${result.namedRegion.name}.`,
+              biome: result.namedRegion.biome,
+              tribe: null,
+              now: nowMs,
+            });
+          } catch {
+            // Best effort: the naming itself already succeeded.
+          }
         }
         return c.json({
           outcome: result.outcome,

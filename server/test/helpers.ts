@@ -170,6 +170,7 @@ import type {
   BreedCreaturesResult,
   ChallengeDefender,
   ChallengeRefusal,
+  ChronicleEntryRecord,
   CreatureRecord,
   DecayResult,
   DenGuardRecord,
@@ -360,6 +361,8 @@ export class MemoryGameRepository implements GameRepository {
   readonly materialForages = new Map<string, Set<string>>();
   readonly activityEvents: ActivityEventRecord[] = [];
   private activityId = 0;
+  readonly chronicle: ChronicleEntryRecord[] = [];
+  private chronicleId = 0;
   readonly creatures: CreatureRecord[] = [];
   readonly clans = new Map<string, MemoryClan>();
   readonly clanMembers = new Map<string, MemoryClanMember>();
@@ -3551,6 +3554,36 @@ export class MemoryGameRepository implements GameRepository {
       ...({ playerId: input.playerId } as object),
     } as ActivityEventRecord);
     return id;
+  }
+
+  async chronicleAdd(input: {
+    kind: ChronicleEntryRecord["kind"];
+    text: string;
+    biome: BiomeId | null;
+    tribe: TribeId | null;
+    now: number;
+  }): Promise<number> {
+    const id = ++this.chronicleId;
+    this.chronicle.push({
+      id,
+      kind: input.kind,
+      text: input.text,
+      biome: input.biome,
+      tribe: input.tribe,
+      createdAt: input.now,
+    });
+    return id;
+  }
+
+  async chroniclePage(
+    options: { before?: number; limit?: number } = {},
+  ): Promise<ChronicleEntryRecord[]> {
+    const before = Math.max(0, Math.floor(options.before ?? 0));
+    const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 20)));
+    return this.chronicle
+      .filter((e) => before <= 0 || e.id < before)
+      .sort((a, b) => b.id - a.id)
+      .slice(0, limit);
   }
 
   async grantShells(userId: string, amount: number, _now: number): Promise<number | null> {

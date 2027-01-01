@@ -9,6 +9,7 @@
 import { type PulseAbundance, parsePulseAbundance } from "./abundance";
 import { type PulseBlight, parsePulseBlight } from "./blight";
 import { parsePulseEvents, type WorldEventRecord } from "./events";
+import { type PulseMigration, parsePulseMigrations } from "./herds";
 
 /** Hours of pulses the database keeps (the current one included). */
 export const PULSE_RETENTION_HOURS = 48;
@@ -27,6 +28,8 @@ export interface PulseState {
   abundance?: PulseAbundance;
   /** Active real-world events copied by world_tick() (E1, ADR-0122). Absent before 0043. */
   events?: WorldEventRecord[];
+  /** Active herd migrations (L5b, ADR-0170). Absent before 0056 and when none are live. */
+  migrations?: PulseMigration[];
 }
 
 export interface WorldPulse {
@@ -103,6 +106,10 @@ export function parsePulse(value: unknown): WorldPulse | null {
   const events = parsePulseEvents(state.events);
   if (events && events.length > 0) {
     parsed.state.events = events;
+  }
+  const migrations = parsePulseMigrations(state.migrations);
+  if (migrations && migrations.length > 0) {
+    parsed.state.migrations = migrations;
   }
   return parsed;
 }
