@@ -4,7 +4,6 @@ import {
   CREATURE_STATS,
   canTeach,
   createRng,
-  effectiveLoadout,
   effectiveOrders,
   firstWildReady,
   GAME_VERSION,
@@ -17,6 +16,7 @@ import {
   knownTechniques,
   koStateAt,
   levelForXp,
+  loadoutFor,
   maxOrderSlots,
   parseLoadout,
   parseOrders,
@@ -46,6 +46,7 @@ import {
   isAllowedExtensionOrigin,
   type ServerEnv,
 } from "./config";
+import { registerCraftRoutes } from "./crafting";
 import { registerDenBattleRoutes } from "./den-battle";
 import { registerEggRoutes } from "./eggs";
 import { registerEncounterRoutes } from "./encounters";
@@ -58,7 +59,7 @@ import { grantSquadXpSafely, grantXpSafely } from "./progress";
 import { noteQuest, registerQuestRoutes } from "./quests";
 import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
 import { registerReleaseRoutes } from "./release";
-import type { GameRepository, TribeCounts } from "./repository";
+import type { CreatureRecord, GameRepository, TribeCounts } from "./repository";
 import { noteRenown, registerSeasonRoutes } from "./seasons";
 import { createSupabaseRepository } from "./supabase-repository";
 import { createSupabaseRpc, hasSupabaseConfig } from "./supabase-rpc";
@@ -147,6 +148,25 @@ export function smallestTribe(counts: TribeCounts): TribeId {
     }
   }
   return best;
+}
+
+/**
+ * The playing loadout of a stored creature (ADR-0195): its saved ids that it
+ * still knows, else the default for its own level, genome and taught moves.
+ * Every route answers this same list, and battles use it too.
+ */
+function loadoutOf(
+  creature: Pick<CreatureRecord, "speciesId" | "xp" | "genome" | "knownTechniques" | "loadout">,
+): string[] {
+  return loadoutFor(
+    {
+      speciesId: creature.speciesId,
+      level: levelForXp(creature.xp ?? 0),
+      genome: creature.genome ?? null,
+      taught: creature.knownTechniques ?? [],
+    },
+    creature.loadout ?? null,
+  );
 }
 
 export function createApp(deps: AppDeps = {}) {
@@ -353,6 +373,9 @@ export function createApp(deps: AppDeps = {}) {
       : { clan: null, cooldownUntil: null };
     const guardedDens = profile ? await repository.listGuardedDens(userId, nowMs) : [];
     const inventory = profile ? await repository.listMaterials(userId) : [];
+    // Active site lures (ADR-0146): only sent when one stands, so the plain /me
+    // shape of a player with no lure is unchanged.
+    const lures = profile ? await repository.listLures(nowMs) : [];
     const titles = profile ? await repository.listTitles(userId) : [];
     // How many of each species the player owns: the client says why a creature
     // cannot be released before the player taps (ADR-0167).
@@ -374,7 +397,7 @@ export function createApp(deps: AppDeps = {}) {
           genome: creature.genome ?? null,
           taught: creature.knownTechniques ?? [],
         });
-        const loadout = effectiveLoadout(creature.loadout, creature.speciesId, known);
+        const loadout = loadoutOf(creature);
         const maxRules = maxOrderSlots({ level, bond: creature.bond ?? 0 });
         return {
           ...creature,
@@ -390,6 +413,7 @@ export function createApp(deps: AppDeps = {}) {
       eggs,
       scrolls: profile?.scrolls ?? [],
       inventory,
+      ...(lures.length > 0 ? { lures } : {}),
       clan: clanView.clan ? presentClan(clanView.clan) : null,
       clanCooldownUntil: clanView.cooldownUntil,
       ...(titles.length > 0 ? { titles } : {}),
@@ -758,7 +782,7 @@ export function createApp(deps: AppDeps = {}) {
         return c.json({
           creature: {
             ...result.creature,
-            loadout: effectiveLoadout(result.creature.loadout, result.creature.speciesId, known),
+            loadout: loadoutOf(result.creature),
             known,
             taught: result.creature.knownTechniques ?? [],
           },
@@ -822,7 +846,7 @@ export function createApp(deps: AppDeps = {}) {
           ...creature,
           known: knownBefore,
           taught: creature.knownTechniques ?? [],
-          loadout: effectiveLoadout(creature.loadout, creature.speciesId, knownBefore),
+          loadout: loadoutOf(creature),
         },
       });
     }
@@ -847,7 +871,7 @@ export function createApp(deps: AppDeps = {}) {
             ...result.creature,
             known,
             taught: result.creature.knownTechniques ?? [],
-            loadout: effectiveLoadout(result.creature.loadout, result.creature.speciesId, known),
+            loadout: loadoutOf(result.creature),
           },
         });
       }
@@ -960,7 +984,7 @@ export function createApp(deps: AppDeps = {}) {
     });
     switch (result.outcome) {
       case "updated": {
-        const loadout = effectiveLoadout(result.creature.loadout, result.creature.speciesId);
+        const loadout = loadoutOf(result.creature);
         const slots = maxOrderSlots({
           level: levelForXp(result.creature.xp ?? 0),
           bond: result.creature.bond ?? 0,
@@ -1027,6 +1051,8 @@ export function createApp(deps: AppDeps = {}) {
     denTargets,
     now,
   });
+
+  registerCraftRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, denTargets, now });
   registerBondRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
   registerEggRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
   registerReleaseRoutes(app, {

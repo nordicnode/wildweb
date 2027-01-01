@@ -63,6 +63,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0043_world_events.sql` — real-world events E1: `world_events` table and pulse events (ADR-0122)
 - `0044_training_points.sql` — training points from level-ups and weekly quests (ADR-0141)
 - `0046_materials_forage.sql` — inventory and forage: materials, one forage per site per UTC day (ADR-0145)
+- `0047_recipes_crafting.sql` — crafting v0: recipes, site lures, den fixtures, purifier and incubator (ADR-0146)
 - `0048_item_ownership.sql` — owned held items (`player_items`, starter Berry Pouch) (ADR-0150)
 - `0049_trader.sql` — the Trader: `trades`, atomic `trade_buy`, cosmetic title (ADR-0151)
 - `0050_den_yield.sql` — dens that pay: daily den yield, `activity_events`, guard awards (ADR-0155)
@@ -85,6 +86,8 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0079_function_grants.sql` — every public function is service-role only: revokes EXECUTE from the client roles (ADR-0236)
 - `0082_quests_v2_material_rewards.sql` — Quests 2.0: material rewards on claim, biome forage quests and the reward line (ADR-0255)
 - `0084_trainer_titles.sql` — titles and milestones ledger: `trainer_titles` and its record/list functions (ADR-0260)
+
+`0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0084) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).
 
 `pnpm deploy:check` fails if a migration on `main` after 0030 is missing from this list or out of order. Each migration must be applied **before** the Worker that reads its tables and functions; when in doubt, apply the whole list in order, then deploy the Worker.
 
