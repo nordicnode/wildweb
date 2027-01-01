@@ -121,7 +121,12 @@ describe("built extension output", () => {
     // freeing about 60 kB under this cap.
     // ADR-0083 adds the Map page's Dex grid and Team tab (~18 KB in hub.js)
     // under the same line (1,655,134 bytes built with both).
-    expect(total).toBeLessThan(1_700_000);
+    // 1.72 MB since ADR-0556 (Hark, agent-irc seq 140): village art kit
+    // folk + buildings painters join the Hub bundle. Measured total JS:
+    // main 1,691,030 bytes, this branch 1,716,407 bytes, over the old
+    // 1,700,000 cap. Shared raise with KAI #274; whichever lands first,
+    // the other rebases onto it.
+    expect(total).toBeLessThan(1_720_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.
     expect(all).toContain("pixi.js/unsafe-eval must be loaded");
