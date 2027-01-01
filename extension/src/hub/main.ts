@@ -407,8 +407,12 @@ async function startMap(): Promise<void> {
   let map!: AtlasView;
   let started = false;
 
+  const boxesFor = (selectors: readonly string[]): Box[] =>
+    selectors
+      .map((sel) => relBox(panel.querySelector(sel), host))
+      .filter((b): b is Box => b !== null);
   const blocked = (): Box[] =>
-    [
+    boxesFor([
       ".map-search",
       ".map-crumbs",
       ".map-chips",
@@ -416,9 +420,18 @@ async function startMap(): Promise<void> {
       ".map-legend",
       ".map-minimap",
       ".den-card",
-    ]
-      .map((sel) => relBox(panel.querySelector(sel), host))
-      .filter((b): b is Box => b !== null);
+    ]);
+  // The whole-world fit keeps islands clear of the fixed overlays; the den
+  // card is transient and opened over the map on purpose, so it is not one.
+  const fitBlocked = (): Box[] =>
+    boxesFor([
+      ".map-search",
+      ".map-crumbs",
+      ".map-chips",
+      ".map-controls",
+      ".map-legend",
+      ".map-minimap",
+    ]);
 
   let viewTimer: number | null = null;
   function scheduleViewRefresh(): void {
@@ -455,12 +468,13 @@ async function startMap(): Promise<void> {
     scheduleViewRefresh();
     const cam = map.camera();
     const v = { width: host.clientWidth, height: host.clientHeight };
-    // Minimap viewport.
-    const k = 200 / 256;
-    mmView.style.left = `${Math.max(0, cam.x0 * k)}px`;
-    mmView.style.top = `${Math.max(0, cam.y0 * k)}px`;
-    mmView.style.width = `${Math.max(3, Math.min(200, cam.width * k))}px`;
-    mmView.style.height = `${Math.max(3, Math.min(125, cam.height * k))}px`;
+    // Minimap viewport (the frame shrinks below 900x700, ADR-0557).
+    const kx = (mmFrame.clientWidth || 200) / 256;
+    const ky = (mmFrame.clientHeight || 125) / 160;
+    mmView.style.left = `${Math.max(0, cam.x0 * kx)}px`;
+    mmView.style.top = `${Math.max(0, cam.y0 * ky)}px`;
+    mmView.style.width = `${Math.max(3, Math.min(mmFrame.clientWidth || 200, cam.width * kx))}px`;
+    mmView.style.height = `${Math.max(3, Math.min(mmFrame.clientHeight || 125, cam.height * ky))}px`;
     // Scale bar: leagues (one league per tile).
     // At most ~140 px of bar, so "20 leagues" never wraps under it (ADR-0075).
     const leagues = niceLeagues(56 / cam.zoom);
@@ -521,6 +535,7 @@ async function startMap(): Promise<void> {
         new Worker(new URL("./atlas/worker.ts", import.meta.url), { type: "module" }),
       art: (path) => path,
       blocked,
+      fitBlocked,
       onHover: (hover: MapHover | null) => {
         hoverLine.textContent = describeHover(hover);
         showBiomeBanner(bannerSlot, hover?.biomeId ?? null);
@@ -552,6 +567,30 @@ async function startMap(): Promise<void> {
     map.flyTo(x, y, Math.max(map.camera().zoom, LEVEL_ZOOM.region));
   });
 
+  // Below 900x700 the legend collapses to its toggle (hub.css, ADR-0557) so
+  // it stops covering The Reef; the toggle is a real button with
+  // aria-expanded/controls. Opening or closing it changes the overlay rects,
+  // so a fitted whole-world view re-fits around the new shape.
+  const legend = query("[data-legend]");
+  const legendToggle = query<HTMLButtonElement>("[data-legend-toggle]");
+  const smallWindow = window.matchMedia("(max-width: 899px), (max-height: 699px)");
+  let legendOpen = false;
+  const applyLegend = (): void => {
+    const open = !smallWindow.matches || legendOpen;
+    legend.dataset.open = String(open);
+    legendToggle.setAttribute("aria-expanded", String(open));
+  };
+  applyLegend();
+  legendToggle.addEventListener("click", () => {
+    legendOpen = !legendOpen;
+    applyLegend();
+    map.refitIfFitted();
+  });
+  smallWindow.addEventListener("change", () => {
+    applyLegend();
+    map.refitIfFitted();
+  });
+
   const refreshFog = async () => {
     fog = await readFog(store);
     map.setFog(fog);
@@ -565,6 +604,7 @@ async function startMap(): Promise<void> {
     map.setData(source);
     renderLegend(source.tribeShares());
     renderMapStatus();
+    if (started) map.refitIfFitted();
   }
   async function refreshPromotion(): Promise<void> {
     const acted = (await listCachedDenKeys(store)).map(({ key, biome }) => ({ key, biome }));
@@ -658,6 +698,8 @@ async function startMap(): Promise<void> {
     host.dataset.eventAmbient = banner?.ambient ?? "";
     if (activeTab === "blight") void renderBlightPanel();
     host.dataset.skyPhases = Object.values(phasesAt(Date.now())).join(",");
+    // The event banner lives in the legend; its arrival grows the panel.
+    if (started) map.refitIfFitted();
   };
 
   await Promise.all([refreshFog(), refreshSky(true), refreshHere()]);
@@ -666,6 +708,8 @@ async function startMap(): Promise<void> {
   host.dataset.mapState = "ready";
   onDetail(map.detail());
   onCamera();
+  // The legend's height settled once its lines filled in; re-fit around it.
+  map.refitIfFitted();
 
   let shownHour = worldHour(Date.now());
   setInterval(() => {

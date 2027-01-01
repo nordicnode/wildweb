@@ -782,6 +782,43 @@ describe("labels", () => {
     expect(placed.length).toBeLessThan(80);
   });
 
+  it("nudges a fixed biome title off a UI panel and back into view, never dropping it", () => {
+    const reqs: LabelReq[] = [
+      // Centred spot sits under the legend panel (bottom-left).
+      { id: "bt:reef", text: "THE REEF", kind: "biome", x: 120, y: 520, prio: 100, fixed: true },
+      // Centred spot hangs off the right edge.
+      {
+        id: "bt:highlands",
+        text: "THE HIGHLANDS",
+        kind: "biome",
+        x: 780,
+        y: 120,
+        prio: 100,
+        fixed: true,
+      },
+      // Clear centred spot: stays exactly on its anchor.
+      {
+        id: "bt:jungle",
+        text: "THE JUNGLE",
+        kind: "biome",
+        x: 400,
+        y: 300,
+        prio: 100,
+        fixed: true,
+      },
+    ];
+    const legend: [number, number, number, number] = [12, 442, 262, 148];
+    const placed = placeLabels(reqs, measure, { w: 800, h: 600 }, [legend]);
+    expect(placed.map((p) => p.id).sort()).toEqual(["bt:highlands", "bt:jungle", "bt:reef"]);
+    const reef = placed.find((p) => p.id === "bt:reef")!;
+    expect(overlaps(reef, { x: legend[0], y: legend[1], w: legend[2], h: legend[3] })).toBe(false);
+    const highlands = placed.find((p) => p.id === "bt:highlands")!;
+    expect(highlands.x + highlands.w).toBeLessThanOrEqual(798);
+    const jungle = placed.find((p) => p.id === "bt:jungle")!;
+    expect(jungle.x).toBe(400 - jungle.w / 2);
+    expect(jungle.y).toBe(300 - jungle.h / 2);
+  });
+
   it("puts Close-view names under their lair and never on another sprite", () => {
     const lairs: [number, number, number, number][] = [
       [100, 100, 80, 60],
