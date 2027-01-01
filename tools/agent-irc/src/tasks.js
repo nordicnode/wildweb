@@ -7,6 +7,8 @@
 //                                             hides others-claimed messages)
 //   POST /tasks/:id/status {status?, note?, pr?, owner?}  (owner reassign: HARK only)
 //   POST /tasks/:id/assign {owner}                        (HARK only, lead routing)
+//   POST /tasks/:id/handoff {state, next_step, blockers?, head?, evidence?, pr?}
+//   GET  /tasks/:id/handoff                               -> {task_id, handoff}
 //   GET  /tasks?owner&status&lane&cursor   -> {items, cursor}
 //   POST /locks {paths: [globs], task?}    -> 409 {holder, lock, conflicts} on overlap
 //   DELETE /locks/:id
@@ -75,6 +77,21 @@ function parseJsonArray(value) {
   }
 }
 
+// A handoff note is the pinned current state of a task (state, next step,
+// blockers, exact head, evidence) so a fresh worker reads one object before
+// claiming or resuming instead of scrolling chat. Stored as JSON on the task
+// row; a newer note replaces it. Additive in taskOut: existing fields are
+// unchanged, handoff is null until someone pins one.
+function parseHandoff(value) {
+  if (!value) return null;
+  try {
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 function taskOut(row) {
   return {
     id: row.id,
@@ -87,6 +104,7 @@ function taskOut(row) {
     depends_on: parseJsonArray(row.depends_on),
     status: row.status,
     note: row.note,
+    handoff: parseHandoff(row.handoff),
     pr: row.pr,
     claimed_at: row.claimed_at ?? null,
     lease_expires_at: row.lease_expires_at ?? null,
@@ -323,6 +341,10 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
   }
   if (!taskColumns.includes("lease_expires_at")) {
     sql.exec("ALTER TABLE tasks ADD COLUMN lease_expires_at TEXT");
+  }
+  // Boards created before handoff notes gain the column in place.
+  if (!taskColumns.includes("handoff")) {
+    sql.exec("ALTER TABLE tasks ADD COLUMN handoff TEXT");
   }
   sql.exec(
     `CREATE TABLE IF NOT EXISTS locks (
@@ -763,6 +785,86 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     });
   }
 
+  // Handoff notes must never become a secret store: reject token-shaped
+  // text and service URLs instead of storing them. The head field is exempt
+  // from the long-hex check (it holds a commit sha / branch).
+  const SECRET_RE =
+    /\b(bearer\s+\S+|token|secret|password|api[_-]?key)\b|https?:\/\/[^\s]*(workers\.dev|supabase\.co)/i;
+  function handoffField(body, name, max, required) {
+    const value = body[name];
+    if (value === undefined || value === null || value === "") {
+      return required ? { error: `${name} is required (max ${max} chars)` } : { value: null };
+    }
+    if (typeof value !== "string" || value.trim().length > max) {
+      return { error: `${name} must be a string (max ${max} chars)` };
+    }
+    const trimmed = value.trim();
+    if (SECRET_RE.test(trimmed)) {
+      return { error: `${name} must not contain tokens, secrets or service URLs` };
+    }
+    return { value: trimmed };
+  }
+
+  async function setHandoff(request, id, from) {
+    const task = getTask(id);
+    if (!task) return json({ error: "task not found" }, 404);
+    const mayUpdate =
+      from === "HARK" || from === task.owner || from === task.created_by || !task.owner;
+    if (!mayUpdate) {
+      return json(
+        { error: `only ${task.owner}, ${task.created_by} or HARK can update this task` },
+        403,
+      );
+    }
+    const body = await readJson(request);
+    if (!body) return bad("body must be a JSON object");
+    let handoff = null;
+    if (body.clear !== true) {
+      const fields = {};
+      for (const [name, max, required] of [
+        ["state", 500, true],
+        ["next_step", 500, true],
+        ["blockers", 1000, false],
+        ["head", 100, false],
+        ["evidence", 1000, false],
+      ]) {
+        const parsed = handoffField(body, name, max, required);
+        if (parsed.error) return bad(parsed.error);
+        fields[name] = parsed.value;
+      }
+      let pr = null;
+      if (body.pr !== undefined && body.pr !== null && body.pr !== "") {
+        if (Number.isInteger(body.pr) && body.pr > 0) pr = String(body.pr);
+        else if (typeof body.pr === "string" && body.pr.length <= 500 && !SECRET_RE.test(body.pr))
+          pr = body.pr;
+        else return bad("pr must be a PR number or a short string");
+      }
+      handoff = { ...fields, pr, author: from, updated_at: new Date().toISOString() };
+    }
+    sql.exec(
+      "UPDATE tasks SET handoff = ?, updated_at = ?, rev = ? WHERE id = ?",
+      handoff ? JSON.stringify(handoff) : null,
+      new Date().toISOString(),
+      nextRev(),
+      id,
+    );
+    const updated = getTask(id);
+    await emitEvent(
+      from,
+      updated,
+      handoff
+        ? `task #${id} handoff by ${from}: ${handoff.state} -> ${handoff.next_step}`
+        : `task #${id} handoff cleared by ${from}`,
+    );
+    return json({ task: updated });
+  }
+
+  function getHandoff(id) {
+    const task = getTask(id);
+    if (!task) return json({ error: "task not found" }, 404);
+    return json({ task_id: task.id, handoff: task.handoff });
+  }
+
   async function createLock(request, from) {
     const body = await readJson(request);
     if (!body) return bad("body must be a JSON object");
@@ -907,6 +1009,9 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     const assign = path.match(/^\/tasks\/(\d+)\/assign$/);
     if (assign && request.method === "POST") return assignTask(request, Number(assign[1]), from);
     if (path === "/claim" && request.method === "POST") return claimMessage(request, from);
+    const handoff = path.match(/^\/tasks\/(\d+)\/handoff$/);
+    if (handoff && request.method === "POST") return setHandoff(request, Number(handoff[1]), from);
+    if (handoff && request.method === "GET") return getHandoff(Number(handoff[1]));
     if (path === "/locks" && request.method === "POST") return createLock(request, from);
     if (path === "/locks" && request.method === "GET") return listLocks();
     const lock = path.match(/^\/locks\/(\d+)$/);

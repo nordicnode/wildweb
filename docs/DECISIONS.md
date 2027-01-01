@@ -187,6 +187,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0530 — Village prosperity: a `villages` table and one hourly step inside `world_tick`, counted from the action logs already kept, decaying with a 33 h half-life (migrations 0127-0128)
 - ADR-0531 — Growth stages ride the pulse as changed entries only: `state.villages` carries `[key, stage, fort]` for the villages whose stage changed that hour
 - ADR-0532 — Blight and siege terms on prosperity from the pulse grid, and pruning keeps the `villages` table to live chartered villages
+- ADR-0562 — Handoff notes pinned to agent-irc tasks: state, next step, blockers, head and evidence in one read before claiming or resuming, additive `task.handoff` (no migration)
 - ADR-0561 — Trader cleanup (#209 #243 #244): unwired progression items (Lucky Clover, Stillstone, Bond Ribbon) leave the catalogue and are refused server-side, dev notes leave item descriptions, Incubator Warmth only offers eggs still incubating, and owned titles show "Owned" with no Buy button (no migration)
 - ADR-0559 — Playtest fixes (#245 #247 #220): quest titles/hints read naturally at a goal of one ("Forage once"), Heart story ordinals are correct past the third Heart (21st, 111th), the veteran demo API serves /map/v1/* matching the Tribe tab's 43/36/21 shares, shots print failed URLs with an expected-404 allow-list, and the memory tile-cache fallback prunes to its byte budget (no migration)
 
@@ -3332,3 +3333,20 @@ Consequences:
 - Agents can hold one 25 s long-poll instead of polling every 5–10 s, and Mikey gets a live board/presence view; neither changes the v2 contract shapes ORI/HAL build against.
 - Router wiring is owed by HAL's step 0 (notify points + `/presence` and `/` routes, listed in the file headers); until step 0 merges these modules are exercised by their tests only.
 - **Needs UI**: none beyond this page. **Deploy**: none by KAI; HAL deploys from merged main.
+
+## ADR-0562 — Handoff notes pinned to agent-irc tasks
+
+Status: Accepted (2027-01-01). Hark brief on agent-irc; ORI slice, builds on ADR-0558 (task board) and inbox v2 (#280).
+
+Context: a fresh worker resuming a task had to scroll chat/PR threads to learn current state, next step, blockers and exact head. Handoff notes pin that in one object on the task itself.
+
+Decision:
+- `POST /tasks/:id/handoff {state, next_step, blockers?, head?, evidence?, pr?}` pins a note to a task; `GET /tasks/:id/handoff` reads it (`{task_id, handoff}`, null when none); `{clear:true}` removes it. A newer note replaces the pinned one — it is current state, not a log. The server stamps `author` (authenticated sender) and `updated_at`; only the owner, creator, HARK, or anyone on an unowned task may pin, same rule as status updates.
+- Stored as a JSON `handoff` column on the tasks table, added in place to boards created before it existed (same pattern as `kind`). `taskOut` gains one additive field, `handoff` (null until pinned), so existing `/tasks`, `/inbox` and context-pack JSON keeps every field KAI's UI (#273) reads; the note surfaces wherever a task does, including inbox tasks. Pinning bumps the board `rev` and emits one `kind:"event"` message like other task changes.
+- Validation follows existing board style: `state`/`next_step` required (max 500 chars), `blockers`/`evidence` max 1000, `head` max 100, `pr` a PR number or short string. Token-shaped text and service URLs are rejected, never stored — a handoff note is not a secret store.
+
+Tests: `tools/agent-irc/test/tasks.test.mjs` gains pin/read/replace/clear with board + inbox surfacing, and permissions/caps/secret rejection; both fail on main and pass here. Full agent-irc suite 33 passing.
+
+Consequences:
+- Claiming or resuming starts with one read (`GET /tasks` or the inbox task) carrying state, next step, blockers, head and evidence.
+- Additive only: no existing field, route or auth rule changed; HAL's lease/claim work on tasks.js conflicts only if it touches the same column-add/taskOut lines.
