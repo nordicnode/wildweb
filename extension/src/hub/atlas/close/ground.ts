@@ -14,13 +14,13 @@
 import { type BiomeId, LANDMARKS, WORLD_BIOMES } from "@wildweb/shared";
 import type { AtlasFeatures } from "../features";
 import { composeLair, type LairArt, type LairTier } from "../lairs/kit";
-import { ART_PX, CHUNK } from "../lod";
+import { ART_PX, CHUNK as CHUNK_PX } from "../lod";
 import { clamp, fbm, hash2, hashString, valueNoise } from "../noise";
 import { hex, mix, PixBuf, type RGB } from "../pix";
 import { hamletLairs, lairClearing, wildlifeAt } from "../places";
 import type { Ramp } from "../style";
 import { BEACH_EDGE, LAND_EDGE, sample } from "../terrain";
-import { type FloraKind, flora } from "./flora";
+import { FLORA_KINDS, FLORA_VARIANTS, type FloraKind, flora } from "./flora";
 import { closeRoadPts, riverField } from "./paths";
 import type { SprArt } from "./spr";
 import { lairSpurs } from "./spurs";
@@ -184,10 +184,19 @@ export function paintCloseTerrain(
   cy: number,
   dens: readonly DenFoot[] = [],
 ): PixBuf {
+  return paintCloseRect(features, cx * CHUNK_PX, cy * CHUNK_PX, CHUNK_PX, dens);
+}
+
+/** Paints any square of Close art pixels (a chunk is the 256 px case; ADR-0076). */
+export function paintCloseRect(
+  features: AtlasFeatures,
+  ox: number,
+  oy: number,
+  CHUNK: number,
+  dens: readonly DenFoot[] = [],
+): PixBuf {
   const A = ART_PX[2];
   const tpp = 1 / A;
-  const ox = cx * CHUNK;
-  const oy = cy * CHUNK;
   const buf = new PixBuf(CHUNK, CHUNK, ox, oy);
   const PAD = 20;
   const GW = CHUNK + PAD * 2;
@@ -514,7 +523,7 @@ export function paintCloseTerrain(
       const biome = WORLD_BIOMES[bio[i]!] as BiomeId;
       const G = GROUND[biome];
       const roll = hash2(gx, gy, 63);
-      const ok = (px: number, py: number): boolean => cls[at(px, py)] === c && buf.inside(px, py);
+      const ok = (px: number, py: number): boolean => cls[at(px, py)] === c;
       // Only well inside a class (never on an edge).
       const inner = (px: number, py: number): boolean =>
         ok(px, py) && ok(px - 2, py) && ok(px + 2, py) && ok(px, py - 2) && ok(px, py + 1);
@@ -622,7 +631,8 @@ export function paintCloseTerrain(
   // ---- scenery ----
   // Grass blades hanging over the top edge of worn ground and rising from
   // its bottom edge: the boundary reads ragged and alive, never a cut-out.
-  for (let y = oy; y < oy + CHUNK; y++)
+  // One row past each edge too, since a blade reaches a row up or down.
+  for (let y = oy - 1; y <= oy + CHUNK; y++)
     for (let x = ox; x < ox + CHUNK; x++) {
       const i = at(x, y);
       if (cls[i] !== DIRT) continue;
@@ -641,7 +651,17 @@ export function paintCloseTerrain(
       }
     }
 
-  const MARGIN = 64;
+  // Every sprite whose pixels reach into this square is drawn by it, from
+  // world-anchored candidates chosen by a world-only test, so the chunks on
+  // both sides of an edge draw the same sprites in the same order (ADR-0076).
+  // Candidates are taken as far out as the tallest and widest scenery or lair
+  // reaches; the occupancy masks cover those candidates' whole art as well.
+  const ext = closeReach();
+  const cxa = ox - ext.side; // candidate anchor window
+  const cxb = ox + CHUNK + ext.side;
+  const cya = oy - ext.down;
+  const cyb = oy + CHUNK + ext.up;
+  const MARGIN = Math.max(2 * ext.side, ext.up + ext.down) + 16;
   const OW = CHUNK + MARGIN * 2;
   const occ = new Uint8Array(OW * OW);
   // Road surface only (no tree may draw any opaque pixel over it: the roads
@@ -705,17 +725,61 @@ export function paintCloseTerrain(
     if (c.x + c.rx < wx0 || c.x - c.rx > wx1 || c.y + c.down < wy0 || c.y - c.up > wy1) continue;
     markBox((c.x - c.rx) * A, (c.y - c.up) * A, (c.x + c.rx) * A, (c.y + c.down) * A);
   }
+  // Ground class for choosing scenery: a function of the world point alone
+  // (the painted grid only reaches PAD px past the square, and a candidate
+  // judged by the grid in one chunk and by a fallback in the next picked a
+  // different sprite: the misaligned mountain ranges of 2026-12-31). DIRT and
+  // LUSH read as GRASS; scenery never tells them apart.
+  const SX0 = cxa - 24;
+  const SY0 = cya - 24;
+  const SW = cxb - cxa + 48;
+  const SH = cyb - cya + 48;
+  const selRivers = riverField(features, A, SX0, SY0, SW, SH);
+  const stillWater = (x: number, y: number): boolean =>
+    !sample((x + 0.5) * tpp, (y + 0.5) * tpp, 1).land;
   const clsAt = (x: number, y: number): number => {
-    const lx = x - gx0;
-    const ly = y - gy0;
-    if (lx >= 0 && ly >= 0 && lx < GW && ly < GW) return cls[ly * GW + lx]!;
-    const s = sample((x + 0.5) * tpp, (y + 0.5) * tpp, 1);
-    if (!s.land) return SEA;
-    return riverField(features, A, x, y, 1, 1).d[0]! < 4 ? BANK : GRASS;
+    const wx = (x + 0.5) * tpp;
+    const wy = (y + 0.5) * tpp;
+    const s = sample(wx, wy, 1);
+    const biome = WORLD_BIOMES[s.bi] as BiomeId;
+    if (!s.land)
+      return s.lake
+        ? LAKE
+        : s.reefWater || (biome === "reef" && s.f - LAND_EDGE < 0.25)
+          ? REEFW
+          : SEA;
+    const lx = x - SX0;
+    const ly = y - SY0;
+    const rd =
+      lx >= 0 && ly >= 0 && lx < SW && ly < SH
+        ? selRivers.d[ly * SW + lx]!
+        : riverField(features, A, x, y, 1, 1).d[0]!;
+    const wob = (valueNoise(wx * 6, wy * 6, S_WOB) - 0.5) * 2.4;
+    if (rd < 0) return RIVER;
+    if (rd < 3.2 + wob * 0.6) return BANK;
+    if (biome === "highlands" && s.h > 0.6) return s.h > 0.88 ? SNOW : ROCK;
+    if (biome === "caverns" && s.mtn > 0.55) return ROCK;
+    // The sandy (or muddy) shore rim: still water within the rim's reach,
+    // tested on a ring of points (the painted rim uses a chamfer distance).
+    const rim = (biome === "swamp" ? 3 : 5) + (valueNoise(x / 9, y / 9, S_WOB ^ 5) - 0.5) * 4;
+    if (s.f > LAND_EDGE - 0.08 || biome === "reef" || biome === "swamp" || biome === "highlands") {
+      const r = Math.floor(rim);
+      const h = Math.max(1, Math.floor(rim * 0.5));
+      for (const [dx, dy, near] of RING) {
+        const k = near ? h : r;
+        if (stillWater(x + Math.round(dx * k), y + Math.round(dy * k)))
+          return biome === "swamp" || biome === "caverns" ? BANK : SAND;
+      }
+    }
+    if (s.f > BEACH_EDGE - 0.012 && biome !== "swamp" && biome !== "caverns") return SAND;
+    return GRASS;
   };
 
-  type Spr = { y: number; x: number; draw: () => void };
+  type Spr = { y: number; x: number; id: number; draw: () => void };
   const sprites: Spr[] = [];
+  /** Whether a box of art pixels reaches into this square. */
+  const touches = (left: number, top: number, w: number, h: number): boolean =>
+    left < ox + CHUNK && top < oy + CHUNK && left + w > ox && top + h > oy;
   const overRoad = (art: SprArt, x: number, y: number, flip: boolean): boolean => {
     const left = x - (flip ? art.w - 1 - art.ax : art.ax);
     const topY = y - art.ay;
@@ -729,15 +793,28 @@ export function paintCloseTerrain(
       }
     return false;
   };
-  const place = (art: SprArt, x: number, y: number, flip: boolean, shadow = true): void => {
+  const place = (
+    art: SprArt,
+    x: number,
+    y: number,
+    flip: boolean,
+    id: number,
+    shadow = true,
+  ): void => {
+    const sh = shadowOf(art);
+    const left = x - (flip ? art.w - 1 - art.ax : art.ax);
+    const inArt = touches(left, y - art.ay, art.w, art.h);
+    const inShadow =
+      shadow && touches(x + 2 - sh.rx - 1, y - sh.ry - 1, sh.rx * 2 + 3, sh.ry * 2 + 3);
+    if (!inArt && !inShadow) return;
     if (overRoad(art, x, y, flip)) return;
     sprites.push({
       y,
       x,
+      id,
       draw: () => {
         if (shadow) {
-          const rx = Math.max(art.foot * 1.7, art.w * 0.3);
-          const ry = Math.max(2, rx * 0.32);
+          const { rx, ry } = sh;
           for (let j = -Math.ceil(ry); j <= ry; j++)
             for (let k = -Math.ceil(rx); k <= rx; k++)
               if ((k * k) / (rx * rx) + (j * j) / (ry * ry) <= 1)
@@ -748,11 +825,11 @@ export function paintCloseTerrain(
     });
   };
 
-  const SP = 18; // candidate grid in art px
-  for (let gy = Math.floor(oy0 / SP); gy <= (oy0 + OW) / SP; gy++)
-    for (let gx = Math.floor(ox0 / SP); gx <= (ox0 + OW) / SP; gx++) {
+  for (let gy = Math.floor(cya / SP); gy <= cyb / SP; gy++)
+    for (let gx = Math.floor(cxa / SP); gx <= cxb / SP; gx++) {
       const x = gx * SP + Math.floor(hash2(gx, gy, 81) * SP);
       const y = gy * SP + Math.floor(hash2(gx, gy, 82) * SP);
+      if (x < cxa || x > cxb || y < cya || y > cyb) continue;
       if (occAt(x, y)) continue;
       const c = clsAt(x, y);
       if (isWater(c) || c === BANK) continue;
@@ -908,28 +985,35 @@ export function paintCloseTerrain(
         }[biome]();
       }
       if (!kind) continue;
+      // Pines up on the heights, next to the rock and snow, carry snow.
+      if (kind === "pine" && s.h > SNOW_PINE_H) kind = "pineSnow";
       const art = flora(biome, kind, vr);
       // The footprint must stand on land.
       const fl = clsAt(x - art.foot, y);
       const fr = clsAt(x + art.foot, y);
       if (isWater(fl) || isWater(fr) || fl === BANK || fr === BANK) continue;
       const small = kind === "fern" || kind === "reeds" || kind === "rock" || kind === "mushroom";
-      place(art, x, y, flip, !small);
+      place(art, x, y, flip, gy * 4096 + gx, !small);
     }
 
-  // Hamlets: unclaimed lairs baked into the terrain.
+  // Hamlets: unclaimed lairs baked into the terrain, drawn wherever their art
+  // reaches into the square (bounds from the composed art itself).
+  let hid = 0;
   for (const pl of features.places) {
     if (pl.x < wx0 - 12 || pl.x > wx1 + 12 || pl.y < wy0 - 8 || pl.y > wy1 + 8) continue;
     for (const h of hamletLairs(pl, features)) {
-      // A lair reaches about 2.5 tiles to either side and 4 above its anchor.
-      if (h.x < wx0 - 3 || h.x > wx1 + 3 || h.y < wy0 - 1 || h.y > wy1 + 4.5) continue;
+      const id = 1e9 + hid++;
       const ax = Math.round(h.x * A);
       const ay = Math.round(h.y * A);
+      // A lair is at most a few tiles across: skip far ones before composing.
+      if (ax < ox - 240 || ax > ox + CHUNK + 240 || ay < oy - 80 || ay > oy + CHUNK + 320) continue;
+      const art = hamletLairArt(h.key, pl.biome, h.tier);
+      if (!touches(ax - art.anchorX, ay - art.anchorY, art.w, art.h)) continue;
       sprites.push({
         y: ay,
         x: ax,
+        id,
         draw: () => {
-          const art = hamletLairArt(h.key, pl.biome, h.tier);
           for (let j = 0; j < art.h; j++)
             for (let k = 0; k < art.w; k++) {
               const s = (j * art.w + k) * 4;
@@ -946,9 +1030,62 @@ export function paintCloseTerrain(
       });
     }
   }
-  sprites.sort((p, q) => p.y - q.y || p.x - q.x);
+  // One global order: ground line, then x, then a world id.
+  sprites.sort((p, q) => p.y - q.y || p.x - q.x || p.id - q.id);
   for (const s of sprites) s.draw();
   return buf;
+}
+
+/** Highland elevation above which a pine is drawn snow-capped. */
+export const SNOW_PINE_H = 0.57;
+
+/** Candidate grid for Close scenery, in art px. */
+const SP = 18;
+
+/** Directions of the shore-rim test ring; `near` points sit at half the rim. */
+const RING: readonly (readonly [number, number, boolean])[] = [
+  [1, 0, false],
+  [-1, 0, false],
+  [0, 1, false],
+  [0, -1, false],
+  [Math.SQRT1_2, Math.SQRT1_2, false],
+  [-Math.SQRT1_2, Math.SQRT1_2, false],
+  [Math.SQRT1_2, -Math.SQRT1_2, false],
+  [-Math.SQRT1_2, -Math.SQRT1_2, false],
+  [1, 0, true],
+  [-1, 0, true],
+  [0, 1, true],
+  [0, -1, true],
+];
+
+/** A scenery sprite's ground shadow radii (art px), centred 2 px right of its anchor. */
+function shadowOf(art: SprArt): { rx: number; ry: number } {
+  const rx = Math.max(art.foot * 1.7, art.w * 0.3);
+  return { rx, ry: Math.max(2, rx * 0.32) };
+}
+
+let reach: { up: number; down: number; side: number } | null = null;
+/**
+ * How far any Close scenery sprite (art and shadow) reaches from its anchor,
+ * measured over every kind and variant in every biome, plus the candidate
+ * jitter: the candidate window and masks are sized from this, not guessed.
+ */
+export function closeReach(): { up: number; down: number; side: number } {
+  if (reach) return reach;
+  let up = 0;
+  let down = 0;
+  let side = 0;
+  for (const b of WORLD_BIOMES)
+    for (const k of FLORA_KINDS)
+      for (let v = 0; v < FLORA_VARIANTS; v++) {
+        const art = flora(b as BiomeId, k, (v + 0.5) / FLORA_VARIANTS);
+        const sh = shadowOf(art);
+        up = Math.max(up, art.ay, Math.ceil(sh.ry) + 1);
+        down = Math.max(down, art.h - 1 - art.ay, Math.ceil(sh.ry) + 1);
+        side = Math.max(side, art.ax, art.w - 1 - art.ax, Math.ceil(sh.rx) + 3);
+      }
+  reach = { up: up + 1, down: down + 1, side: side + 1 };
+  return reach;
 }
 
 export { clamp };
