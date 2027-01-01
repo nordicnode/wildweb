@@ -251,6 +251,8 @@ export interface MeResponse {
   clanCooldownUntil?: string | null;
   /** Title plates earned in past seasons (ADR-0161), newest first. */
   titles?: string[];
+  /** The guaranteed first wild creature is still owed (onboarding O3, ADR-0127). */
+  firstWildReady?: boolean;
   /** Dens the player currently guards (ADR-0132 personal map promotion). */
   guardedDens?: Array<{
     domain: string;
@@ -612,6 +614,8 @@ export interface CatchResult {
   slot: number;
   /** The genome the server recomputed for the spawn (ADR-0038); absent from older servers. */
   genome?: CreatureGenome;
+  /** This catch was the guaranteed first wild creature (onboarding O3, ADR-0127). */
+  firstWild?: boolean;
   creature: Creature | null;
   energy: number;
   energyUpdatedAt: string;
