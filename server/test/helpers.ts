@@ -27,6 +27,7 @@ import {
   denCell,
   denStrengthAt,
   denTierAt,
+  EMPTY_TRAIL_RECORD,
   ENERGY,
   encodeBlightGrid,
   energyAt,
@@ -54,6 +55,7 @@ import {
   mapKeyPrefix,
   mapScore,
   maxOrderSlots,
+  mergeTrailRecord,
   normaliseTraining,
   type ProgressAward,
   type ProgressUpdate,
@@ -75,6 +77,8 @@ import {
   settlementClassFor,
   spendEnergy,
   stepBlight,
+  TRAIL_DONE_MAX,
+  TRAIL_STEPS_MAX,
   TRIBE_IDS,
   TRIBES,
   type TribeId,
@@ -137,6 +141,7 @@ import type {
 import type {
   ClaimQuestInput,
   ClaimQuestResult,
+  PinQuestSystemsInput,
   QuestClaimRecord,
   QuestStateInput,
   QuestStateRecord,
@@ -190,6 +195,7 @@ import type {
   TrainCreatureResult,
   TribeCounts,
 } from "../src/repository";
+import type { SaveTrailInput, SaveTrailResult } from "../src/trail";
 
 /** The D2 fields of a creature record, as challenge_prepare's extra read returns them. */
 export function progressOf(c: CreatureRecord): CreatureProgressFields | undefined {
@@ -956,6 +962,7 @@ export class MemoryGameRepository implements GameRepository {
       smallestTribeBonus: false,
       shells: 0,
       title: null,
+      trail: { ...EMPTY_TRAIL_RECORD },
     };
     this.profiles.set(userId, profile);
     this.inventory.set(userId, new Map([[STARTER_ITEM_ID, 1]]));
@@ -1868,6 +1875,60 @@ export class MemoryGameRepository implements GameRepository {
     };
   }
 
+  // Onboarding progress (0061): a mirror of trail_save and quest_pin_systems.
+  readonly questUnlocks = new Map<string, number>();
+  pinQuestCalls = 0;
+  /** Test hook: make quest_pin_systems fail (the listing must still answer). */
+  failQuestPins = false;
+  /** Test hook: answer quest_state as a database before 0061 would (no onboarding fields). */
+  questStateBefore0061 = false;
+
+  async saveTrail(input: SaveTrailInput): Promise<SaveTrailResult> {
+    if (
+      !Number.isInteger(input.done) ||
+      input.done < 0 ||
+      input.done > TRAIL_DONE_MAX ||
+      !Number.isInteger(input.steps) ||
+      input.steps < 0 ||
+      input.steps > TRAIL_STEPS_MAX
+    ) {
+      return { outcome: "invalid" };
+    }
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    profile.trail = mergeTrailRecord(
+      profile.trail ?? EMPTY_TRAIL_RECORD,
+      {
+        done: input.done,
+        steps: input.steps,
+        ...(input.skipped ? { skipped: true as const } : {}),
+        ...(input.showEverything === null ? {} : { showEverything: input.showEverything }),
+      },
+      new Date(input.now).toISOString(),
+    );
+    return { outcome: "saved", trail: { ...profile.trail } };
+  }
+
+  async pinQuestSystems(
+    input: PinQuestSystemsInput,
+  ): Promise<{ daily: number | null; weekly: number | null } | null> {
+    this.pinQuestCalls += 1;
+    if (this.failQuestPins) throw new Error("quest_pin_systems failed");
+    if (!this.profiles.has(input.userId)) return null;
+    const dayKey = `${input.userId}:daily:${input.day}`;
+    const weekKey = `${input.userId}:weekly:${input.week}`;
+    if (input.daily !== null && !this.questUnlocks.has(dayKey)) {
+      this.questUnlocks.set(dayKey, input.daily);
+    }
+    if (input.weekly !== null && !this.questUnlocks.has(weekKey)) {
+      this.questUnlocks.set(weekKey, input.weekly);
+    }
+    return {
+      daily: this.questUnlocks.get(dayKey) ?? null,
+      weekly: this.questUnlocks.get(weekKey) ?? null,
+    };
+  }
+
   // Quests (0017): a mirror of quest_note / quest_state / quest_reroll / quest_claim.
   readonly questActivity = new Map<string, Record<string, number>>();
   readonly questWeeks = new Map<number, string>();
@@ -1939,6 +2000,16 @@ export class MemoryGameRepository implements GameRepository {
       }
     }
     return {
+      ...(this.questStateBefore0061
+        ? {}
+        : {
+            onboarding: {
+              hatchedAt: profile.hatchedAt,
+              trail: { ...(profile.trail ?? EMPTY_TRAIL_RECORD) },
+              dailySystems: this.questUnlocks.get(`${input.userId}:daily:${input.day}`) ?? null,
+              weeklySystems: this.questUnlocks.get(`${input.userId}:weekly:${input.week}`) ?? null,
+            },
+          }),
       weekSeed: this.questWeeks.get(input.week) ?? null,
       shells: profile.shells ?? 0,
       rerollSlot: this.questRerolls.get(`${input.userId}:${input.day}`) ?? null,

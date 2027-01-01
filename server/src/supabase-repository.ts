@@ -36,6 +36,7 @@ import {
   type StoredBattleInput,
   type StoredBattleInputV2,
   TRIBE_IDS,
+  type TrailRecord,
   type TribeId,
   WORLD_BIOMES,
   type WorldEventRecord,
@@ -127,6 +128,7 @@ import type {
 } from "./repository";
 import { supabaseServiceHeaders } from "./supabase-rpc";
 import type { TendCreatureResult } from "./tend";
+import type { SaveTrailResult } from "./trail";
 
 interface DbProfile {
   id: string;
@@ -144,6 +146,40 @@ interface DbProfile {
   materials?: unknown;
   title?: string | null;
   scrolls?: unknown;
+  trail_done?: number;
+  trail_steps?: number;
+  trail_skipped_at?: string | null;
+  trail_show_everything?: boolean;
+}
+
+interface DbTrail {
+  done?: number;
+  steps?: number;
+  skipped_at?: string | null;
+  show_everything?: boolean;
+}
+
+/** The trail record from a trail_save / quest_state answer (migration 0061). */
+function mapTrail(row: DbTrail | null | undefined): TrailRecord {
+  return {
+    done: Number(row?.done ?? 0),
+    steps: Number(row?.steps ?? 0),
+    skippedAt: isoOrNull(row?.skipped_at),
+    showEverything: row?.show_everything === true,
+  };
+}
+
+/** Postgres writes "2027-01-03T12:00:00+00:00" in jsonb; the API answers ISO with Z. */
+function isoOrNull(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+function optionalMask(value: unknown): number | null {
+  return value === null || value === undefined ? null : Number(value);
 }
 
 interface DbCreature {
@@ -639,6 +675,15 @@ function mapProfile(row: DbProfile): ProfileRecord {
     ...(row.title !== undefined ? { title: row.title } : {}),
     ...(Array.isArray(row.scrolls)
       ? { scrolls: row.scrolls.filter((entry): entry is string => typeof entry === "string") }
+    ...(row.trail_done !== undefined
+      ? {
+          trail: mapTrail({
+            done: row.trail_done,
+            steps: row.trail_steps ?? 0,
+            skipped_at: row.trail_skipped_at ?? null,
+            show_everything: row.trail_show_everything ?? false,
+          }),
+        }
       : {}),
   };
 }
@@ -2230,6 +2275,10 @@ export function createSupabaseRepository(
           claimed_at: string;
         }>;
         streak?: DbStreak | null;
+        hatched_at?: string | null;
+        trail?: DbTrail;
+        daily_systems?: number | null;
+        weekly_systems?: number | null;
       }>("quest_state", {
         p_user_id: input.userId,
         p_day: input.day,
@@ -2242,6 +2291,17 @@ export function createSupabaseRepository(
         return null;
       }
       return {
+        // Migration 0061 adds these; an older database answers without them.
+        ...(result.trail !== undefined
+          ? {
+              onboarding: {
+                hatchedAt: result.hatched_at ?? null,
+                trail: mapTrail(result.trail),
+                dailySystems: optionalMask(result.daily_systems),
+                weeklySystems: optionalMask(result.weekly_systems),
+              },
+            }
+          : {}),
         weekSeed: result.week_seed ?? null,
         shells: Number(result.shells ?? 0),
         rerollSlot:
@@ -2260,6 +2320,47 @@ export function createSupabaseRepository(
         })),
         streak: mapStreak(result.streak),
       };
+    },
+
+    async pinQuestSystems(input) {
+      const result = await rpc<{
+        outcome: string;
+        daily_systems?: number | null;
+        weekly_systems?: number | null;
+      }>("quest_pin_systems", {
+        p_user_id: input.userId,
+        p_day: input.day,
+        p_week: input.week,
+        p_daily: input.daily,
+        p_weekly: input.weekly,
+        p_now: iso(input.now),
+      });
+      if (result.outcome !== "pinned") {
+        return null;
+      }
+      return {
+        daily: optionalMask(result.daily_systems),
+        weekly: optionalMask(result.weekly_systems),
+      };
+    },
+
+    async saveTrail(input): Promise<SaveTrailResult> {
+      const result = await rpc<{ outcome: string; trail?: DbTrail }>("trail_save", {
+        p_user_id: input.userId,
+        p_done: input.done,
+        p_steps: input.steps,
+        p_skipped: input.skipped,
+        p_show_everything: input.showEverything,
+        p_now: iso(input.now),
+      });
+      switch (result.outcome) {
+        case "saved":
+          return { outcome: "saved", trail: mapTrail(result.trail) };
+        case "invalid":
+          return { outcome: "invalid" };
+        default:
+          return { outcome: "profile_missing" };
+      }
     },
 
     async rerollQuest(userId, day, slot, now): Promise<RerollQuestResult> {

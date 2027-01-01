@@ -59,6 +59,7 @@ import { createSupabaseRepository } from "./supabase-repository";
 import { createSupabaseRpc, hasSupabaseConfig } from "./supabase-rpc";
 import { registerTendRoutes } from "./tend";
 import { registerTraderRoutes } from "./trader";
+import { registerTrailRoutes } from "./trail";
 import { createControlSource, registerTribeRoutes } from "./tribes";
 import { createTurnstileVerifier, type TurnstileVerifier } from "./turnstile";
 import {
@@ -1008,6 +1009,8 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   registerQuestRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, pulses, now });
+
+  registerTrailRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerClanRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
