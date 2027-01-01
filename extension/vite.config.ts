@@ -20,6 +20,12 @@ const PIXI_EVAL_MODULES: Record<string, string> = {
     "generateParticleUpdateFunction",
 };
 const PIXI_EVAL_PROBE = "utils/browser/unsafeEvalSupported.mjs";
+// Pixi's auto-detection order is webgl, webgpu, canvas. The map has always run on
+// WebGL, so the WebGPU renderer (59 kB plus its helpers) is dead weight in the
+// bundle: its branch is switched off at build time (ADR-0270). Without WebGL,
+// Pixi still falls back to the canvas renderer as before.
+const PIXI_AUTO_DETECT = "rendering/renderers/autoDetectRenderer.mjs";
+const PIXI_AUTO_DETECT_WEBGPU = 'rendererType === "webgpu" && await isWebGPUSupported()';
 
 export function pixiNoEval(): Plugin {
   return {
@@ -32,6 +38,13 @@ export function pixiNoEval(): Plugin {
       }
       if (path.endsWith(PIXI_EVAL_PROBE)) {
         return "export function unsafeEvalSupported() { return false; }";
+      }
+      if (path.endsWith(PIXI_AUTO_DETECT)) {
+        const source = readFileSync(path, "utf8");
+        if (!source.includes(PIXI_AUTO_DETECT_WEBGPU)) {
+          throw new Error("pixi autoDetectRenderer changed; re-check the WebGPU branch");
+        }
+        return source.replace(PIXI_AUTO_DETECT_WEBGPU, "false");
       }
       for (const [suffix, name] of Object.entries(PIXI_EVAL_MODULES)) {
         if (path.endsWith(suffix)) {

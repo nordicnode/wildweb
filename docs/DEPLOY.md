@@ -71,6 +71,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0053_seasons.sql` — Seasons v1: season clock, land-rush reset, Renown, titles and archive (ADR-0161)
 - `0054_release_to_wild.sql` — release a duplicate to the wild: `creature_releases` and `release_creature` (ADR-0167)
 - `0055_dex_tiers.sql` — dex tiers per species (`player_dex_tiers`) (ADR-0165)
+- `0058_creature_bond.sql` — bond on every creature: `creatures.bond`, `bond_tier`, `nickname`, `award_bond`, `set_creature_nickname` (ADR-0175)
 - `0060_first_wild.sql` — onboarding O3: a guaranteed first wild creature, server-enforced once per account (ADR-0127)
 - `0061_onboarding_progress.sql` — onboarding O4: tutorial progress on the account, day-one quests and count-only funnel (ADR-0128)
 - `0062_clan_goals.sql` — clans that play: warband weekly goals that pay, `yield` goal kind, materials on the clan goal tiers (ADR-0180)

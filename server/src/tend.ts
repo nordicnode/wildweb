@@ -1,6 +1,7 @@
 import { BLIGHT, koStateAt, TEND } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
+import { awardBondSafely } from "./bond";
 import { noteClan } from "./clans";
 import { errorResponse } from "./errors";
 import { noteQuest } from "./quests";
@@ -75,17 +76,25 @@ export function registerTendRoutes(app: Hono<AppEnv>, ctx: TendRouteContext): vo
       careDays: BLIGHT.careDays,
     });
     switch (result.outcome) {
-      case "tended":
+      case "tended": {
         await noteQuest(repository, userId, nowMs, { kind: "tend" });
         await noteClan(repository, userId, nowMs, "tend");
         await noteRenown(repository, userId, nowMs, "tend");
+        // Tending a recovering creature builds bond (ADR-0175); best effort.
+        const [bond] = await awardBondSafely(
+          repository,
+          { userId, now: nowMs, source: "tend", targets: [result.creature.id] },
+          () => console.error(JSON.stringify({ level: "error", event: "award_bond_failed" })),
+        );
         return c.json({
           creature: {
             ...result.creature,
+            ...(bond ? { bond: bond.bond, bondTier: bond.bondTier } : {}),
             ...koStateAt(result.creature.status, result.creature.koUntil, nowMs),
           },
           tendsLeft: result.tendsLeft,
         });
+      }
       case "profile_missing":
         return errorResponse(c, 409, "profile_required", "Complete signup first");
       case "creature_not_found":
