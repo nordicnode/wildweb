@@ -127,6 +127,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 
+- ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 New ADRs take the next free number and are added by the PRs that own them.
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
@@ -2248,3 +2249,18 @@ Consequences:
 
 **Consequences.** Brand colours are gold (wordmark), otter brown and leaf green (emblem) on the panel navy; no tribe colour is the brand. Any later logo change edits the grids and re-runs the script; the test catches a stale PNG. Follow-ups: Chrome Web Store promo tiles (440 × 280, 1400 × 560) can be composed from the banner parts the same way when store submission comes up (needs Mikey's yes).
 
+## ADR-0510 — No timestamps in player copy (Backlog B-43)
+
+Status: Accepted (2027-01-01). Backlog B-43 (timezone and date formatting audit), first number in the item's ADR block 0510-0514; it was free on `main`. No migration, no dependency, no permission, no route, no CSS, no layout, no art: one new test file and docs.
+
+Context: the onboarding-v2 glossary (ADR-0123 §8.3) says times are shown in the player's own clock in plain words, never in UTC. ADR-0240 removed "(UTC)" from the error copy and "World Pulse" from the hourly wait. What was left unguarded was a raw timestamp or id slipping into a new string as the game grows: an ISO date, a `HH:MM:SS` clock time, a uuid or a 24-hex id, or a `toLocaleString()` call on the way to the screen. The side panel also printed one raw date in the Trader's egg picker (`new Date(egg.hatchAt).toLocaleString()`); the rest of the date copy is already relative ("Hatches in 5 h", "2d 3h left").
+
+Decision:
+- **Guard test** (`extension/test/plain-dates.test.ts`): scans every `.ts` and `.html` file in `extension/src` and fails when a string literal carries an ISO date (`YYYY-MM-DD`), a clock time with seconds, a uuid, a 24+ hex id, or a raw date call (`toLocaleString`, `toISOString`, `toUTCString`, `getUTC*`). The one Hark-owned line still printing a date from the side panel is listed in `PENDING_UI` and skipped until it lands.
+- **Behaviour pinned**: `eggHatchText` ("Hatches in 5 h", "Hatches in 40 min", "Ready to hatch"), `eggLine` ("Bognewt egg · Hatches in 5 h"), `seasonLine` ("Season 2 · 11d 12h left · Renown 12"), `formatSpan` ("2d 3h", "1h 30m") and the energy line ("Energy 2/5 · +1 in 15m") are asserted to use relative words and to contain no date, ISO fragment, `UTC` or year.
+- **No behaviour change**: the helpers and their callers are untouched; the test locks in what they already do.
+- **Needs UI (Hark)**: in `extension/src/sidepanel.ts` the Trader egg option reads `` `${speciesName(egg.speciesId)} egg (hatches ${new Date(egg.hatchAt).toLocaleString()})` ``; replace the date with `eggHatchText(egg, Date.now())` from `extension/src/eggs.ts` (already exported: "Hatches in 5 h" / "Ready to hatch"). The orders catalogue lines " (technique id)", " (type id)", " (status id)", " (weather id)", " (terrain id)" in `extension/src/orders.ts` are the JSON editor's id vocabulary and stay until that editor moves behind "Advanced" (onboarding O7).
+
+Consequences:
+- A new player's screen never shows a raw timestamp, a timezone or a database id in copy.
+- Any future PR that prints a date or an id in a string literal goes red in `extension/test/plain-dates.test.ts`; the fix is a view-model helper returning relative words.
