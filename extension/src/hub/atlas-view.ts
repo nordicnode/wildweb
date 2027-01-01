@@ -1506,7 +1506,6 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     };
   }
 
-
   function denMarker(d: DenPoint): Marker {
     const sprite = new Sprite();
     const select = denSelect(d);

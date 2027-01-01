@@ -29,9 +29,9 @@ import {
   CELL_COLS,
   CELL_TILES,
   type DenPoint,
-  type MapDataSource,
   MAX_CLOSE_PLACES,
   MAX_REGION_PLACES,
+  type MapDataSource,
   type RegionData,
   type TribeCell,
   type VisitedPlace,
@@ -424,11 +424,7 @@ export class TileDataSource implements MapDataSource {
   private placesIn(bounds: TileRect): DenPoint[] {
     return this.visitedPoints.filter(
       (p) =>
-        !p.landmark &&
-        p.x >= bounds.x0 &&
-        p.y >= bounds.y0 &&
-        p.x <= bounds.x1 &&
-        p.y <= bounds.y1,
+        !p.landmark && p.x >= bounds.x0 && p.y >= bounds.y0 && p.x <= bounds.x1 && p.y <= bounds.y1,
     );
   }
 
