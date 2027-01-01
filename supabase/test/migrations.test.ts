@@ -37,6 +37,8 @@ describe("migrations", () => {
       "bustle_runs",
       "clan_members",
       "clan_reward_claims",
+      "clan_warband_claims",
+      "clan_warband_weeks",
       "clan_weeks",
       "clans",
       "creatures",
@@ -94,7 +96,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(47);
+    expect(rows.rows).toHaveLength(49);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }
