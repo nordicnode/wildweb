@@ -3,6 +3,7 @@ import type { Context } from "hono";
 export type ErrorCode =
   | "already_attempted"
   | "already_foraged"
+  | "already_evolved"
   | "already_hatched"
   | "account_too_new"
   | "already_in_clan"
@@ -35,7 +36,11 @@ export type ErrorCode =
   | "egg_not_ready"
   | "egg_ready"
   | "enemy_den"
+<<<<<<< HEAD
   | "first_wild_claimed"
+=======
+  | "evolution_unmet"
+>>>>>>> cb51ede (feat(evolution): evolution with branches (ADR-0176, migration 0059))
   | "heart_cell"
   | "heart_gone"
   | "insufficient_energy"
@@ -47,6 +52,7 @@ export type ErrorCode =
   | "invalid_domain"
   | "invalid_item"
   | "invalid_loadout"
+  | "invalid_branch"
   | "invalid_name"
   | "invalid_nickname"
   | "invalid_trainer_name"

@@ -241,6 +241,8 @@ import type {
   GrantMaterialResult,
   InventoryRecord,
 } from "../src/materials";
+import type { BondAward, BondChange } from "../src/bond";
+import type { EvolveCreatureInput, EvolveCreatureResult } from "../src/evolution";
 import type { TendCreatureInput, TendCreatureResult } from "../src/tend";
 
 export const TEST_EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
@@ -2002,6 +2004,43 @@ export class MemoryGameRepository implements GameRepository {
     }
     creature.nickname = name;
     return { outcome: "updated", creature: { ...creature } };
+  }
+
+  /** Mirrors evolve_creature (0059): one-way stage, level and bond re-checked. */
+  async evolveCreature(input: EvolveCreatureInput): Promise<EvolveCreatureResult> {
+    const creature = this.creatures.find(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (!creature) {
+      return { outcome: "creature_not_found" };
+    }
+    if ((creature.stage ?? 0) >= 1) {
+      return {
+        outcome: "already_evolved",
+        branch: creature.evolution ?? null,
+        creature: { ...creature },
+      };
+    }
+    if ((creature.xp ?? 0) < input.minXp) {
+      return { outcome: "too_early" };
+    }
+    if ((creature.bond ?? 0) < input.minBond) {
+      return { outcome: "bond_low" };
+    }
+    const loadout = creature.loadout ?? [];
+    if (
+      input.signature !== "" &&
+      loadout.length >= 1 &&
+      loadout.length < 4 &&
+      !loadout.includes(input.signature)
+    ) {
+      creature.loadout = [...loadout, input.signature];
+    }
+    creature.stage = 1;
+    creature.evolution = input.branch;
+    creature.evolvedFrom = { stage: 0, species_id: creature.speciesId };
+    creature.evolvedAt = new Date(input.now).toISOString();
+    return { outcome: "evolved", creature: { ...creature } };
   }
 
   /** Every award_progress call, in order (tests read it). */
