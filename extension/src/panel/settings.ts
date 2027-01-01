@@ -1,3 +1,4 @@
+import { renderAboutCredits, renderPrivacyPolicy } from "../about-credits";
 import { resetOnboarding } from "../onboarding";
 import { type Settings, updateSettings } from "../settings";
 import { removeSharperSortingPermission, requestSharperSortingPermission } from "../site-sorting";
@@ -122,44 +123,12 @@ export function renderSettings(root: HTMLElement): void {
   );
   section.append(
     el("p", {
-      text: "Region bustle uses public traffic data: Tranco (CC BY-SA 4.0), Wikimedia pageviews (CC0), and optionally Cloudflare Radar (CC BY-NC 4.0). Your own browsing is never part of it.",
-      data: { trafficCredits: "" },
-    }),
-  );
-  section.append(
-    el("p", {
       text: "Page metadata is read on the device and discarded.",
       data: { pageMetadata: "" },
     }),
   );
-  section.append(
-    el("p", {
-      text: EVENT_CREDITS,
-      data: { eventCredits: "" },
-    }),
-  );
-  section.append(
-    el("p", {
-      text: "Site categories: Cloudflare Radar (CC BY-NC 4.0), UT1 blacklists by Université Toulouse Capitole (CC BY-SA 4.0), Wikidata (CC0), ranks from the Tranco list. The site table is shared under CC BY-SA 4.0.",
-      data: { siteCredits: "" },
-    }),
-  );
-  if (PRIVACY_POLICY_URL) {
-    const link = document.createElement("a");
-    link.href = PRIVACY_POLICY_URL;
-    link.target = "_blank";
-    link.rel = "noopener";
-    link.textContent = "Privacy policy";
-    link.dataset.privacyLink = "";
-    section.append(link);
-  } else {
-    section.append(
-      el("p", {
-        text: "Privacy policy: published before the public launch.",
-        data: { privacyLink: "pending" },
-      }),
-    );
-  }
+  section.append(renderAboutCredits());
+  section.append(renderPrivacyPolicy(PRIVACY_POLICY_URL));
   section.append(
     el("p", { text: `Version ${chrome.runtime.getManifest().version}`, data: { version: "" } }),
   );

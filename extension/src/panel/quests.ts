@@ -2,6 +2,7 @@
 import type { ActivityActionKind } from "@wildweb/shared";
 import { renderActivityCard } from "../activity-card";
 import type { QuestView } from "../api";
+import { renderChronicleCard } from "../chronicle-card";
 import { creatureDisplayName } from "../creature-art";
 import { eggPalette, eggRows } from "../eggs";
 import type { PixelIcon } from "../pixel-icons";
@@ -24,9 +25,11 @@ import {
   api,
   applyEnergy,
   el,
+  loadChronicle,
   loadTrader,
   localStore,
   openTrader,
+  readOlderChronicle,
   refreshMe,
   render,
   setTab,
@@ -236,6 +239,14 @@ export function renderQuestsTab(section: HTMLElement): void {
   if (state.activity !== null) {
     section.append(logCard());
   }
+  section.append(
+    renderChronicleCard({
+      state: state.chronicle,
+      now: Date.now(),
+      onReadOlder: () => void readOlderChronicle(),
+      onRetry: () => void loadChronicle(),
+    }),
+  );
   const eggs = renderEggs();
   if (eggs) {
     section.append(eggs);

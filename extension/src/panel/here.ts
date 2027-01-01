@@ -56,6 +56,7 @@ import {
 } from "../encounter";
 import { guardChoices } from "../flow";
 import { recordDenVisit } from "../fog";
+import { renderHerdLine } from "../herd-line";
 import { matchupLineWithAlso } from "../matchup-line";
 import { rememberDen } from "../notify";
 import {
@@ -496,6 +497,10 @@ export function renderSiteCard(energy: number): HTMLElement {
   const featured = featuredHereLine(state.pulse, site);
   if (featured) {
     card.append(el("p", { text: featured, className: "tend-note", data: { featuredSite: "" } }));
+  }
+  const herd = renderHerdLine(state.pulse?.state.migrations, site.biome, Date.now());
+  if (herd) {
+    card.append(herd);
   }
   const controlLine = siteControlLine(
     state.control,

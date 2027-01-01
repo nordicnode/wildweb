@@ -5,6 +5,7 @@ import {
   type ActivityEventRecord,
   type BiomeControlState,
   buildActivityFeed,
+  parseChronicleEntries,
   type SiteInfo,
   type TribeId,
   type WorldPulse,
@@ -29,6 +30,7 @@ import { LOGO_ART, pixelArt } from "../art";
 import { chromeLaunchWebAuthFlow, createAuthManager } from "../auth";
 import type { Replay } from "../battle-replay";
 import { loadBustleSites } from "../bustle";
+import type { ChronicleCardState } from "../chronicle-card";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "../config";
 import { creatureDisplayName } from "../creature-art";
 import { badgeFor, readStoredSnapshot } from "../dens";
@@ -134,6 +136,8 @@ export interface UiState {
   quests: QuestsResponse | null;
   /** Activity Log events from GET /activity (ADR-0156), or null until fetched. */
   activity: ActivityEventRecord[] | null;
+  /** The Chronicle card's state (ADR-0185): signed out until the first fetch. */
+  chronicle: ChronicleCardState;
   /** Spawns already tried this panel session, by `attemptKey`. */
   attempts: Map<string, AttemptOutcome>;
   /** Drives the catch animation on the encounter card. */
@@ -211,6 +215,7 @@ export const state: UiState = {
   dex: null,
   quests: null,
   activity: null,
+  chronicle: { status: "signed-out" },
   attempts: new Map(),
   catchAnim: null,
   snapshotOwner: null,
@@ -278,6 +283,7 @@ export function handleError(error: unknown, retry: (() => void) | null = null): 
     state.nudge = null;
     state.reveal = null;
     state.quests = null;
+    state.chronicle = { status: "signed-out" };
     state.breedPick = null;
     state.clanPanel = null;
     state.bustleSites = null;
@@ -318,6 +324,7 @@ export async function refreshMe(): Promise<void> {
     void loadQuests();
     void loadInventory();
     void loadActivity();
+    void loadChronicle();
     void loadTrader();
     void trackCreatures(me.creatures);
   }
@@ -441,6 +448,55 @@ export async function loadActivity(): Promise<void> {
   } catch {
     // Older server or a blip: the Log stays hidden until the next open refresh.
   }
+}
+
+/** Fetches the first Chronicle page (ADR-0185); errors stay on the card, not the panel. */
+export async function loadChronicle(): Promise<void> {
+  if (!state.me) {
+    state.chronicle = { status: "signed-out" };
+    return;
+  }
+  if (state.chronicle.status !== "ready") {
+    state.chronicle = { status: "loading" };
+    render();
+  }
+  try {
+    const page = await api.getChronicle({ limit: 20 });
+    state.chronicle = {
+      status: "ready",
+      entries: parseChronicleEntries(page.entries),
+      nextBefore: typeof page.nextBefore === "number" ? page.nextBefore : null,
+    };
+  } catch (error) {
+    state.chronicle =
+      error instanceof ApiError && error.status === 401
+        ? { status: "signed-out" }
+        : { status: "error" };
+  }
+  render();
+}
+
+/** Pages the Chronicle with the nextBefore cursor, appending older lines. */
+export async function readOlderChronicle(): Promise<void> {
+  const current = state.chronicle;
+  if (current.status !== "ready" || current.nextBefore === null || current.loadingOlder) {
+    return;
+  }
+  state.chronicle = { ...current, loadingOlder: true, olderError: false };
+  render();
+  try {
+    const page = await api.getChronicle({ before: current.nextBefore, limit: 20 });
+    const seen = new Set(current.entries.map((entry) => entry.id));
+    const older = parseChronicleEntries(page.entries).filter((entry) => !seen.has(entry.id));
+    state.chronicle = {
+      status: "ready",
+      entries: [...current.entries, ...older],
+      nextBefore: typeof page.nextBefore === "number" ? page.nextBefore : null,
+    };
+  } catch {
+    state.chronicle = { ...current, loadingOlder: false, olderError: true };
+  }
+  render();
 }
 
 export async function deliverActivityNotifications(): Promise<void> {
