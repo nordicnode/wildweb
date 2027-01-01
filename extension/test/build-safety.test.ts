@@ -89,12 +89,21 @@ describe("built extension output", () => {
     // non-JS asset; 1,501,886 bytes built).
     // 1.62 MB since ADR-0161: the season clock, state parser and plain-words
     // season helpers join the side panel bundle (1,601,613 bytes built).
+    // ADR-0270 stops bundling Pixi's WebGPU renderer (the map runs on WebGL),
+    // freeing about 60 kB below this cap (see the Code agent log for the built
+    // total after the trim).
     expect(total).toBeLessThan(1_620_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.
     expect(all).toContain("pixi.js/unsafe-eval must be loaded");
     const background = readFileSync(path.join(distDir, "background.js"), "utf8");
     expect(background.length).toBeLessThan(20_000);
+  });
+
+  it("ships no WebGPU renderer chunk (the map runs on WebGL, ADR-0270)", () => {
+    const names = byExtension(listFiles(distDir), ".js").map((file) => path.basename(file));
+    expect(names.some((name) => name.startsWith("WebGPURenderer-"))).toBe(false);
+    expect(names.some((name) => name.startsWith("WebGLRenderer-"))).toBe(true);
   });
 
   it("copies the source manifest verbatim", () => {

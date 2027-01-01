@@ -127,6 +127,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 
+- ADR-0270 — Extension JS budget: measure the 1.6 MB bundle and stop bundling Pixi's WebGPU renderer (the map runs on WebGL), freeing ~60 kB under the 1.62 MB cap; budget stays 1.62 MB (build-only, no migration)
 New ADRs take the next free number and are added by the PRs that own them.
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
@@ -2247,4 +2248,36 @@ Consequences:
 **Tests.** `extension/test/logo.test.ts`: the committed lockup, icon-16 and icon-32 are byte-identical to the generator's output; emblems are 16/32 squares with transparent corners and at least half the cell solid; 1-bit alpha everywhere; lockup size equals `ART_SIZES.logo`; deterministic. `manifest.test.ts` checks every manifest icon exists at its size and the action icons; `art.test.ts` checks the lockup is referenced, RGBA and the declared size.
 
 **Consequences.** Brand colours are gold (wordmark), otter brown and leaf green (emblem) on the panel navy; no tribe colour is the brand. Any later logo change edits the grids and re-runs the script; the test catches a stale PNG. Follow-ups: Chrome Web Store promo tiles (440 × 280, 1400 × 560) can be composed from the banner parts the same way when store submission comes up (needs Mikey's yes).
+## ADR-0270 — Stop bundling Pixi's WebGPU renderer: the extension JS budget plan
 
+Status: Accepted (2027-01-01). Bundle and startup budget stream (WILA-24). No migration, no route, no dependency change, no UI/CSS change, no player-visible behaviour change. One build-only change in `extension/vite.config.ts` and one new assertion in `extension/test/build-safety.test.ts`.
+
+Context: the extension JS total (every `.js` file in `extension/dist`, as `build-safety.test.ts` sums it) had reached the 1.6 MB cap after recent feature merges (1,600,282 bytes reported on main before this PR; 1,599,962 measured locally on `87f60c2`). The measured breakdown on `87f60c2`:
+
+| Built file | Bytes | What it holds |
+|---|---|---|
+| `chunks/site-sorting-*.js` | 476,065 | shared code loaded by the side panel: battle v2 engine 89.8 kB, `data/creature-parts.json` 87.9 kB, `creature-compose` 69.8 kB, `creature-genome` 31.1 kB, `data/domains.json` 29.2 kB, `data/public-suffix.json` 28.5 kB, `data/creature-fit.json` 26.7 kB, `data/techniques.json` 24.4 kB, `creature-quality` 22.9 kB, `creature-feature-art` 19.7 kB, `battle/v2/orders` 19.1 kB, `passives` 17.3 kB, `data/creature-bases.json` 17.2 kB, `data/quests.json` 15.4 kB, 99 modules in all |
+| `chunks/worker-*.js` | 350,442 | atlas close-view painters (Hub map only) |
+| `chunks/atlas-view-*.js` | 345,134 | Hub map view + PixiJS core (277 modules) |
+| `sidepanel.js` | 72,811 | side panel logic |
+| `chunks/WebGLRenderer-*.js` | 60,121 | Pixi WebGL renderer (the one the map uses) |
+| `chunks/WebGPURenderer-*.js` | 59,154 | Pixi WebGPU renderer (never selected: webgl is first in Pixi's order) |
+| `chunks/RenderTargetSystem-*.js` | 54,054 | Pixi shared render targets (used by WebGL) |
+| `chunks/browserAll-*.js` | 43,621 | Pixi events/accessibility DOM bindings |
+| `chunks/stat-panel-*.js` | 41,188 | shared extension modules (api, auth, battle-replay, art…) |
+| `hub.js` | 31,617 | Hub page logic |
+| `chunks/CanvasRenderer-*.js` | 17,306 | Pixi canvas fallback renderer |
+| `chunks/init-*.js` | 15,886 | Pixi filters |
+| `chunks/visits-*.js` | 9,559 | visits/notify shared modules |
+| `background.js` | 9,451 | service worker |
+| remaining chunks | ~11,000 | Pixi helpers, tile cache, 60 B webworker entry |
+
+Decision:
+- **Build-time trim (`extension/vite.config.ts`, `pixiNoEval` plugin)**: Pixi's `autoDetectRenderer` tries `webgl`, then `webgpu`, then `canvas`. The Hub map has always run on WebGL (WebGL is the first choice on every browser that has it), so the WebGPU branch is switched off by replacing its condition with `false` while the module is loaded; if Pixi ever changes that line the plugin throws at build time so the check is never silently stale. A browser without WebGL now goes webgl → canvas, the same fallback as before; a browser with WebGL behaves identically.
+- **Kept the budget at 1.62 MB** (`expect(total).toBeLessThan(1_620_000)`), no new number proposed. Added an assertion that no `WebGPURenderer-*` chunk is shipped and the `WebGLRenderer-*` chunk is, so the trim stays in place.
+- **What is left for future trimming**: the shared side-panel chunk is dominated by data the panel genuinely renders at startup (creature parts/fit for creature art, the battle content for the local spar and loadout/orders editors, domains + public suffix for site sorting); lazy-loading those would need a side-panel wiring change (Hark's UI file) and is not done here. With this trim the total sits about 60 kB below the cap.
+- **Tests**: `extension/test/build-safety.test.ts` (budget unchanged; new no-WebGPU-renderer assertions); the test builds the extension and passes on the new total.
+
+Consequences:
+- The extension JS total drops from ~1,600 kB to 1,541,033 bytes built on the rebased head (from 1,599,962 measured on `87f60c2`), about 79 kB below the 1.62 MB cap, so the budget is green again without inflating it.
+- No behaviour change for players on WebGL browsers; a WebGPU-only, WebGL-less browser now uses Pixi's canvas renderer instead of the WebGPU one.
