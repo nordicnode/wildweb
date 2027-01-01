@@ -1,6 +1,7 @@
 import {
   founderGenome,
   HEART_STRIKE,
+  questDay,
   type StoredBattleInputV2,
   type WorldPulse,
 } from "@wildweb/shared";
@@ -222,6 +223,34 @@ describe("POST /hearts/strike", () => {
     const stored = [...ctx.repository.heartStrikes.values()][0]?.input as StoredBattleInputV2;
     const mine = stored.sides[0].creatures.find((c) => c.id === strike.id);
     expect(mine?.techniques).toEqual(["bog-surge", "gust", "tackle"]);
+  });
+
+  it("counts the strike for the Heart quests and Renown, and nothing on a refusal", async () => {
+    const ctx = setup();
+    const a = await ctx.addCreature(USER);
+    const heart = await firstHeart(ctx);
+    const renownBefore = ctx.repository.profiles.get(USER)?.renown ?? 0;
+    const res = await ctx.strike({
+      heartId: heart.id,
+      creatureIds: [a.id],
+      requestId: ctx.nextRequestId(),
+    });
+    expect(res.status).toBe(200);
+    const counters = ctx.repository.questActivity.get(`${USER}:${questDay(START)}`) ?? {};
+    expect(counters["cleanse"]).toBe(1);
+    expect(counters["cleanse.heart"]).toBe(1);
+    expect(counters[`cleanse.biome.${heart.biome}`]).toBe(1);
+    expect(ctx.repository.profiles.get(USER)?.renown ?? 0).toBeGreaterThan(renownBefore);
+
+    // A refused strike records nothing.
+    const notes = ctx.repository.questNotes;
+    const refused = await ctx.strike({
+      heartId: 9_999,
+      creatureIds: [a.id],
+      requestId: ctx.nextRequestId(),
+    });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(ctx.repository.questNotes).toBe(notes);
   });
 
   it("moves the Heart's phase as its HP crosses the thresholds", async () => {

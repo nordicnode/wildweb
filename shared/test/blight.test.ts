@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   BLIGHT,
   BLIGHT_CELL_COUNT,
+  BLIGHT_SURGE,
   type BlightGrid,
   blightBounds,
+  blightSurgeAt,
   blightCellCodes,
   blightCells,
   blightCoverage,
@@ -280,6 +282,39 @@ describe("blight simulation", () => {
         expect(after[cell]).toBe(0);
       }
     }
+  });
+
+  it("boosts spread during the weekly surge window and stays quiet outside it", () => {
+    const quiet = blightSurgeAt(BLIGHT_SURGE.startHour - 1);
+    expect(quiet).toEqual({
+      active: false,
+      weekHour: BLIGHT_SURGE.startHour - 1,
+      hoursUntil: 1,
+      hoursLeft: 0,
+      spreadPct: 100,
+    });
+    const active = blightSurgeAt(BLIGHT_SURGE.startHour);
+    expect(active.active).toBe(true);
+    expect(active.spreadPct).toBe(BLIGHT_SURGE.spreadPct);
+    expect(active.hoursLeft).toBe(BLIGHT_SURGE.hours);
+    expect(blightSurgeAt(BLIGHT_SURGE.startHour + BLIGHT_SURGE.hours).active).toBe(false);
+    // Wraps: the same hour of the next week and a negative hour read the same.
+    expect(blightSurgeAt(BLIGHT_SURGE.startHour + 168)).toEqual(active);
+    expect(blightSurgeAt(BLIGHT_SURGE.startHour - 168)).toEqual(active);
+
+    // The surge spreads more: same grid and seed, only the hour's surge differs.
+    const start = initialBlight(seedAt(11));
+    const surgeAt = (hour: number) =>
+      blightedCount(
+        stepBlight({ prev: start, seedHex: seedAt(12), hour, cleansed: [], heartCells: [], brokenHeartCells: [] }),
+      );
+    let surgeTotal = 0;
+    let quietTotal = 0;
+    for (let i = 0; i < 12; i++) {
+      surgeTotal += surgeAt(BLIGHT_SURGE.startHour + i);
+      quietTotal += surgeAt(BLIGHT_SURGE.startHour - 24 + i);
+    }
+    expect(surgeTotal).toBeGreaterThan(quietTotal);
   });
 
   it("places 1-3 hearts on Blighted cells, spaced apart", () => {

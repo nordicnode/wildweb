@@ -5,12 +5,14 @@ import {
   BLIGHT_CELL_COUNT,
   BLIGHT_SHARDS,
   blightBounds,
+  blightSurgeAt,
   cellBiome,
   type HeartLedger,
   HOUR_MS,
   landCellCount,
   pulseBlightGrid,
   type SpeciesId,
+  worldHour,
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
@@ -379,6 +381,7 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
       week: status.week,
       hearts: status.hearts,
       me: status.me,
+      surge: blightSurgeAt(worldHour(nowMs)),
       coverage:
         cells === null
           ? null
