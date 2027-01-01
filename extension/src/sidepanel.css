@@ -1956,18 +1956,28 @@ button:disabled .cost-pips .pip {
   margin: 0;
 }
 
+/* One grid for every guard row: names in column 1, chips in column 2,
+   so chips line up from row to row whatever the name lengths. */
 .matchup-defenders {
   flex-basis: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, max-content) 1fr;
+  align-items: center;
+  gap: 4px 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .matchup-defender {
-  display: grid;
-  grid-template-columns: minmax(0, max-content) 1fr;
-  align-items: center;
-  gap: 4px 8px;
+  display: contents;
+}
+
+/* .type-chips centres its chips by default; in the shared grid column
+   that makes a one-chip row start further right than a two-chip row. */
+.matchup-defenders .type-chips {
+  justify-content: flex-start;
+  margin: 0;
 }
 
 .matchup-defender-name {

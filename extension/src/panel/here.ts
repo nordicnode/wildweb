@@ -965,9 +965,13 @@ function renderMatchup(scout: ScoutResult): HTMLElement {
     for (const defender of matchup.defenders) {
       const row = el("li", { className: "matchup-defender" });
       row.append(el("span", { text: defender.name, className: "matchup-defender-name" }));
-      if (defender.types.length > 0) {
-        row.append(renderTypeChips(typeChipViews(defender.types.map((type) => type.id))));
-      }
+      // Always a chips cell (empty when typeless) so the shared grid
+      // keeps every name and chip column lined up.
+      row.append(
+        defender.types.length > 0
+          ? renderTypeChips(typeChipViews(defender.types.map((type) => type.id)))
+          : el("span"),
+      );
       defenders.append(row);
     }
     box.append(defenders);
