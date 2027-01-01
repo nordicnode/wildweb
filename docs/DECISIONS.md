@@ -165,6 +165,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0143 — One displayed stat set per creature: shared `displayStatsFor` is the single stat view model (rows, bar fill, training points, temperament lean, plain-words line) that `statPanelModel` and the hatch card both read, so the Hub and the side panel cannot disagree (issue #210, no migration)
 - ADR-0236 — Schema privilege hardening from the security review: revoke EXECUTE on every function in `public` (nine legacy helpers plus the newer ones such as `profiles_guard_first_catch`) and add a PGlite regression test that no table, sequence or function is reachable by the Supabase client roles (migration 0079)
 
+- ADR-0465 — Server route auth matrix test (Backlog B-34): a table-driven test over the Worker's registered routes proves every protected route answers 401 without an account and 429 when the account is rate limited, and every public route is listed and reachable without an account (no migration)
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
@@ -2927,3 +2928,22 @@ Consequences:
 - A new RPC without a test, or with client execute left open, now fails the suite on every PR.
 - Test cost: one PGlite boot plus a metadata query over `pg_proc`; no behaviour change to any route or table.
 - Deploy: none — test-only.
+
+## ADR-0520 — Living villages: every website is a village (direction)
+
+Accepted 2027-01-01 (lead). Direction for villages sized by the public Charter, stateless folk, a shared route graph and trade, village identity and familiarity. Full decisions and roadmap: [docs/design/living-villages.md](design/living-villages.md). Each slice lands as its own PR with its own ADR.
+## ADR-0465 — Server route auth matrix test (Backlog B-34)
+
+Status: Accepted (2027-01-01). Tests only: no route, handler, migration, dependency or permission change.
+
+Context: every Worker route is supposed to call `requireAuth` and `enforceRateLimit` (ADR-0014), but each route's test checked its own auth by hand, so a new route could ship without either guard and nothing would fail.
+
+Decision:
+- Add `server/test/route-auth-matrix.test.ts`, table-driven over the live route list from `app.routes` (no hand-kept route table to drift).
+- The test builds the real app with the in-memory repository and a token verifier, then walks every GET/POST/PUT/PATCH/DELETE route: protected routes must answer 401 with no `Authorization` header and 429 when the rate limiter refuses the account.
+- Public routes live in one explicit `PUBLIC_ROUTES` list in the test (`/health`, `/turnstile`, `/dens/snapshot`, the `/map/v1/*` files, `/sites`, `/season`, `/tribes/control`, `/world`). A public route must never answer 401, and every entry in the list must still exist as a registered route, so a renamed or removed route fails the test too.
+
+Consequences:
+- Adding a protected route that forgets `requireAuth` or `enforceRateLimit` fails the suite.
+- A new public route must be added to `PUBLIC_ROUTES` deliberately, which keeps the public surface reviewable.
+- No runtime change and no cost.
