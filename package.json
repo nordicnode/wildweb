@@ -15,6 +15,7 @@
     "build:firefox": "pnpm --filter @wildweb/extension build:firefox",
     "lint:firefox": "pnpm --filter @wildweb/extension lint:firefox",
     "package:extension": "node scripts/package-extension.ts",
+    "adr:index": "node scripts/adr-index.ts",
     "deploy:check": "node scripts/check-deploy.ts",
     "funnel": "node scripts/funnel-report.ts",
     "extension:key": "node scripts/extension-key.ts",

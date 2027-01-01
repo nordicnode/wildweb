@@ -127,16 +127,13 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0167 — Release to the wild: an explicit, confirmed choice that lets a duplicate creature go for Shells and raises its abundance in the player's biome (`POST /creatures/release`, migration 0054)
 
-- ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
 - ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
-- ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
 - ADR-0161 — Seasons v1: four-week season clock, land-rush den reset, Renown track (capped daily), territory score, final-72h underdog boost, end rewards (titles, banner, prestige star) and season archive, `GET /season` (migration 0053)
 - ADR-0162 — Season track view model: `seasonTrack` turns the season state and the player’s Renown, tribe and underdog flag into the exact text and goals for the panel (day of 28, time left, what an action pays today, Explorer/Champion/Victor goals); pure shared helper, no migration
 - ADR-0230 — Seeded economy and battle band simulator: a deterministic day-loop ledger (`shared/src/sim/economy.ts`) over the real energy, quest, den yield, Trader and training point constants for casual/regular/grinder players, a quick seeded win-rate band check with home advantage and bought training (`shared/src/sim/battle-bands.ts`), tests that catch runaway sources and sinks, and `scripts/sim-report.ts` for the numbers (no migration)
 - ADR-0295 — Fresh-player pacing model: `shared/src/sim/pacing.ts` simulates the first days of a brand-new account with the real energy tank, per-site encounter roll, catch chances, scout eggs and generated daily quest set; flags where a new player stalls (50% claim a day-1 quest, 0% claim all three, 1.06 of 3 day-1 quests are out of reach) (no migration)
 - ADR-0296 — Repeatable Shells sink proposals: `shared/src/sim/sinks.ts` measures three candidate sinks beside the Trader (squad tonics, Bazaar material trades, rotating season titles) against the same three lifestyles; Bazaar trades close the day-84 hoard to ≤ 4 Shells, squad tonics cut it 38–72% (no migration)
 - ADR-0297 — Season Renown in the economy ledger: `simulateEconomy` now carries the ADR-0161 Renown awards behind `SEASON_RULES.dailyCap`; every lifestyle sits at the 60/day cap after a few actions and the underdog multiplier cannot lift it (no migration)
-- ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0252 — The extension test suite tolerates a loaded CI runner: a 20 s vitest timeout and `--bypass-lock` on the temp-dir Firefox build so the two parallel vite builds stop clashing (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
@@ -145,13 +142,8 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0190 — Event packages (audit #15): one curated bundle per real-world event (material drop, quest chain, cosmetic at the Trader); `data/events/packages.json`, shared `world/packages.ts` validation and active-package resolution; `event_grants` + `grant_event_reward` into the one materials purse `profiles.materials` (migration 0066)
 - ADR-0185 — The living world talks: herds that migrate between neighbouring biomes on a weekly route (pulse `migrations`, species weights for spawns, herd-tick arrival lines), an append-only world Chronicle (`chronicle`, `chronicle_add`, `chronicle_page`, `GET /chronicle`) fed by herd arrivals, Heart breaks, region names and den flips, and an hourly `activity_events_prune` in the existing cleanup cron (migration 0064)
 
-- ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `material_forages` over the shared `profiles.materials` wallet, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
 - ADR-0146 — Crafting v0: `data/recipes.json` (lures, den fixture, purifier, incubator), `POST /craft` with `craft_recipe` consuming inputs and applying the effect, site lures tilting a site's rarity bands for 30 minutes, den fixtures adding fading guard strength that stops with the den, purifier (2 more Blight care days toward a cleanse) and incubator (6 hours off a hatch, one per egg) (migration 0047)
-- ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
-- ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
 - ADR-0225 — Site of the day: one curated landmark per biome per day picked from the pulse's day seed (`data/featured-sites.json`), featured spawns (chance ×1.5, rare weight ×1.5) applied identically on the device and the Worker, site card line and Hub list of six (no migration; CODE-AGENT-BRIEF Task 14)
-- ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
-- ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
 - ADR-0255 — Quests 2.0: quest rewards in the new economy — a quest may pay a material with its claim (`grant_material` in the same transaction), biome forage quests pay that biome's material, and the reward line shows it (migration 0082)
 - ADR-0256 — Quests 2.0: forage, trade and breed families with server-truthful counters recorded only after the action succeeded
 - ADR-0257 — Quests 2.0: more real-world event quests (Aurora, Eclipse) offered only while their event condition is active
@@ -162,15 +154,16 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 
 - ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)
 - ADR-0143 — One displayed stat set per creature: shared `displayStatsFor` returns the seven battle-v2 rows and a plain-words line so the hatch card and the Hub read the same numbers (issue #210, no migration)
-- ADR-0143 — One displayed stat set per creature: shared `displayStatsFor` is the single stat view model (rows, bar fill, training points, temperament lean, plain-words line) that `statPanelModel` and the hatch card both read, so the Hub and the side panel cannot disagree (issue #210, no migration)
 - ADR-0236 — Schema privilege hardening from the security review: revoke EXECUTE on every function in `public` (nine legacy helpers plus the newer ones such as `profiles_guard_first_catch`) and add a PGlite regression test that no table, sequence or function is reachable by the Supabase client roles (migration 0079)
 
 - ADR-0465 — Server route auth matrix test (Backlog B-34): a table-driven test over the Worker's registered routes proves every protected route answers 401 without an account and 429 when the account is rate limited, and every public route is listed and reachable without an account (no migration)
+- ADR-0485 — ADR index completeness (backlog B-38): `scripts/adr-index.ts` (also `pnpm adr:index`) reports index lines with no section, sections with no index line, numbers listed twice, headings that lost their `## `, and ADR numbers claimed by two open PRs (`--prs`); the test keeps docs/DECISIONS.md at 155 index lines and 155 sections, after the duplicates, the lost heading and the missing ADR-0520 line were fixed
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 - ADR-0184 — Clan claims are per player per week (no clan-hopping double claims) and a reached warband target stays fixed (ADR-0180 follow-up)
+- ADR-0520 — Living villages: every website is a village — direction for charter-sized villages, stateless folk, a shared route graph and trade, village identity and requests (ADR-0520, docs/design/living-villages.md)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -2594,7 +2587,7 @@ Decision:
 Consequences:
 - The panel can render the season track from one tested helper with no game rules in markup.
 - **Needs UI (Hark)**: season track block in the profile section — headline, clock line, a progress bar driven by `progressBp`, the rate line, and the three goals (check mark plus hint); call `seasonTrack({state, nowMs: Date.now(), renown: profile.renown ?? 0, tribe: profile.tribeId, underdog: isUnderdog(control, profile.tribeId)})` with `state` from `api.getSeason()`. Suggested hooks: `data-season-track`, `data-season-goal="explorer|champion|victor"`.
- ADR-0180 — Warband goals that pay: a small weekly goal per warband, a `yield` goal counted by the daily den yield, and materials on the clan goal tiers
+## ADR-0180 — Warband goals that pay: a small weekly goal per warband, a `yield` goal counted by the daily den yield, and materials on the clan goal tiers
 
 Status: Accepted (2027-01-01). Cohesion audit #13 (`docs/design/cohesion-audit.md` §7 row 13 "Clans v1 that play"), `docs/design/clans.md` phase 2 ("Warbands ... small goals"). Migration 0062. No graphics, CSS, new dependencies, permissions, `.github/workflows` or wrangler environment changes. Clans v0 (ADR-0119) unchanged in shape: same tables, caps, anti-abuse delays (3-day account, 24 h join delay, 24 h contribution delay, 20/day member cap) and privacy rule.
 
@@ -2967,3 +2960,20 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+
+## ADR-0485 — ADR index completeness: no orphan section, no orphan line (backlog B-38)
+
+Status: Accepted (2027-01-01). Backlog B-38, ADR block 0485-0489. Tests, a script and a docs fix: no migration, no route, no game code, no dependency, no UI/art.
+
+Context: `docs/DECISIONS.md` is append-only and every parallel append is a merge conflict; union merges left the index and the sections out of step. On `main` at f98e924b: seven duplicate index lines (ADR-0145 ×5, ADR-0171 ×3, ADR-0250 ×2, ADR-0251 ×2, ADR-0143 ×2), a section heading that had lost its `## ` (ADR-0180), and ADR-0520's section with no index line. Nothing caught any of it, and two open PRs could claim the same ADR number unnoticed.
+
+Decision:
+- **`scripts/adr-index.ts`** — pure parser `parseAdrIndex(markdown)` and report helpers (`adrIndexProblems`, `formatAdrIndex`, `adrNumbersIn`, `duplicateClaims`); the CLI (`pnpm adr:index`, or `node scripts/adr-index.ts --prs`) prints the report and exits 1 on any problem. `--prs` asks `gh` for the open PRs and reports an ADR number claimed by more than one, reading a claim from the **title** only (bodies cite the ADRs they build on).
+- **Doc fixes** so the log is clean: duplicate index lines removed (first kept), the ADR-0180 heading restored to `## ADR-0180 — …`, and an index line added for ADR-0520.
+- **`extension/test/adr-index.test.ts`** (6 tests): the real `docs/DECISIONS.md` has an empty problem list and equal index/section counts (155 each); synthetic logs trigger index-only, section-only, duplicate index, duplicate section and a heading that lost its `## `; a clean log formats as "complete"; claims and clashes parse from titles.
+- No CI workflow change (the repo forbids workflow edits without Mikey); the test rides the normal extension suite.
+
+Consequences:
+- The index and the sections cannot drift apart again without a failing test, and a merge that garbles a heading or duplicates a line is reported with the line number and the ADR numbers.
+- **Needs UI / graphics**: none.
+- Follow-up if wanted: run `pnpm adr:index --prs` in review time to catch a numbering clash before both PRs merge.
