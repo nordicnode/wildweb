@@ -3,7 +3,7 @@ import { WORLD_BOSS, worldBossFor } from "@wildweb/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProfile, createTestDb } from "./helpers";
 
-// World bosses in Postgres (0094, ADR-0283): the week's boss is opened once,
+// World bosses in Postgres (0124, ADR-0283): the week's boss is opened once,
 // a strike feeds its shared HP under the profile lock, and the fall pays every
 // striker once in existing economies only (Blightshards, Shells, full energy).
 
@@ -91,7 +91,7 @@ async function profile(
   return res.rows[0] as { shells: number; energy: number; materials: Record<string, number> };
 }
 
-describe("world bosses (0094)", () => {
+describe("world bosses (0124)", () => {
   let db: PGlite;
 
   beforeEach(async () => {

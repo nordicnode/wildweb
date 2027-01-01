@@ -12,7 +12,7 @@
 --     interval, the daily cap and energy, subtracts the damage, and on the
 --     fall pays every striker once in existing economies only (Blightshards,
 --     Shells, a full energy bar) with a Blightshard bonus for the top striker.
--- Deploy order: apply 0094 before the Worker that ships ADR-0283.
+-- Deploy order: apply 0124 before the Worker that ships ADR-0283.
 
 create table public.world_bosses (
   week int primary key check (week >= 0),

@@ -50,7 +50,7 @@ import type { PulseSource } from "./world";
 // `POST /world-boss/strike` is the one intent: the player names a squad, the
 // Worker builds the boss's defenders from the shared pure module, fights the
 // battle on the v2 engine with a server seed, and turns the result into
-// damage. Postgres (`world_boss_strike_apply`, 0094) applies it to the shared
+// damage. Postgres (`world_boss_strike_apply`, 0124) applies it to the shared
 // HP under the profile lock and, when the boss falls, pays every striker once
 // in existing economies only (Blightshards, Shells, a full energy bar).
 
