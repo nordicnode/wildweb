@@ -172,6 +172,17 @@ export async function runWildActionCleanup(
   logger.info("wild_action_cleanup", { deleted: Number(deleted) || 0 });
 }
 
+/** Hourly: activity Log rows older than 14 days (ADR-0156, ADR-0185). */
+export async function runActivityCleanup(
+  rpc: SupabaseRpc,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const before = new Date(nowMs - 14 * 24 * 60 * 60 * 1000).toISOString();
+  const deleted = await rpc<number>("activity_events_prune", { p_before: before });
+  logger.info("activity_cleanup", { deleted: Number(deleted) || 0 });
+}
+
 /** Daily: on Sunday UTC the weekly tally writes next week's biome control
  * from the standings at that moment (ADR-0160); no-op on other days. */
 export async function runBiomeControlTally(
@@ -292,6 +303,7 @@ export async function runScheduledTask(
     steps.push(["battle_cleanup", () => runBattleCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["wild_action_cleanup", () => runWildActionCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["quest_cleanup", () => runQuestCleanup(deps.rpc, nowMs, logger)]);
+    steps.push(["activity_cleanup", () => runActivityCleanup(deps.rpc, nowMs, logger)]);
     if (bustle) {
       steps.push([
         "bustle_batch",
