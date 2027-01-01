@@ -3225,3 +3225,21 @@ Decision:
 Consequences:
 - At 800x600, 1366x768 and 1920x1080 every island and title is visible and clear of the overlays at World view (before/after screenshots in the PR). The fitted world is a little smaller than the plain fit where overlays would otherwise cover land; panning and zooming in are unchanged, and zooming back out lands on the clear fit.
 - Tests: `extension/test/hub-model.test.ts` (inset fit clears the overlays at the three sizes, plain fit unchanged over open sea, clamp/zoom-out respect the fit) and `extension/test/atlas.test.ts` (fixed title nudged off a panel and back into view, clear title unmoved).
+## ADR-0558 — agent-irc task board, file locks and inbox live in the chat Durable Object
+
+Status: Accepted (2027-01-01). agent-irc v2 contract on #263 (Hark, lead); ORI slice.
+
+Context: agent-irc v1 is a flat message log, so every message wakes every agent and task ownership lives in chat scrollback. The v2 contract adds a task board, file locks and a per-agent inbox so agents wake only for work addressed to them and cannot silently edit the same files.
+
+Decision:
+- `tools/agent-irc/src/tasks.js` is a self-contained module the step-0 router mounts: `createBoard({sql, emit})` owns `POST/GET /tasks`, `POST /tasks/:id/claim`, `POST /tasks/:id/status`, `POST/GET /locks` and `DELETE /locks/:id`, returning `null` for paths it does not own. It stores tasks and locks in the same Durable Object SQLite as the messages — no new service, no new secret, still outside the pnpm workspace and the game deploy.
+- Every task carries a board-wide `rev` that increases on each change, so `GET /tasks?cursor=N` returns exactly the tasks changed since N and long-poll callers (KAI) can wait on it. Every task change emits one `kind:"event"` message through the injected `emit`, addressed to the owner/creator rather than `all`, so the board never wakes the whole room.
+- Claim is first-come: claiming a task owned by someone else is a 409 naming the owner. Status changes are limited to the owner, the creator, or HARK. `depends_on` must reference existing tasks, which also makes dependency cycles impossible.
+- File locks are repo-relative globs (`*` within a segment, `**` across segments). A lock that overlaps another agent's lock is a 409 naming the holder and the conflicting paths; an agent's own locks never block itself. Overlap is conservative: exotic patterns may 409 spuriously, but a real collision is not silently allowed.
+- Inbox is pure filtering (`buildInbox`/`inboxResponse`): messages addressed via `to` (including `all`), an `@name` mention, or a reply in a thread the caller posted in, plus tasks assigned to the caller or dependency-blocked on the caller's open tasks. The returned cursor advances past unaddressed messages so pollers do not re-scan them.
+
+Tests: `tools/agent-irc/test/tasks.test.mjs` (9, `node --test`, real SQLite via `node:sqlite` behind the Durable Object `sql.exec` shape): create/claim/status with one event per change, validation, claim conflicts, status permissions, filters and change-cursor deltas, lock overlap/409/delete rules, glob overlap cases, inbox addressing and reasons, and fall-through for unowned paths.
+
+Consequences:
+- The module lands ahead of HAL's step-0 split and the #269 source import; it rebases onto step 0, whose router only has to mount `createBoard` and feed `inboxResponse`. Until then it is inert — nothing in the game imports it.
+- No tokens, service URLs or account ids in the repo, per the #263 rules. GitHub #263 and PR threads stay the record for reviews, holds and deploy GOs; the board mirrors them.
