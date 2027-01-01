@@ -847,29 +847,35 @@ describe("clans routes (ADR-0119)", () => {
         postedAt: new Date(START - 60_000).toISOString(),
       });
     };
-    for (const domain of ["a.com", "b.com", "c.com", "far.com"]) {
+    // Curated den keys (the route takes den keys only and never resolves a site).
+    const A = "abc.com";
+    const B = "a24films.com";
+    const C = "abc.net.au";
+    const FAR = "adidas.com";
+    const OTHER = "adobe.com";
+    for (const domain of [A, B, C, FAR]) {
       den(domain);
     }
-    den("other.com", "reef");
-    guard(USER_A, "a.com");
-    guard(USER_B, "a.com");
-    guard(USER_A, "b.com");
-    guard(USER_A, "c.com");
-    guard(USER_C, "other.com");
-    repo.denCells.set("a.com", 650);
-    repo.denCells.set("b.com", 651);
-    repo.denCells.set("c.com", 714);
-    repo.denCells.set("far.com", 0);
+    den(OTHER, "reef");
+    guard(USER_A, A);
+    guard(USER_B, A);
+    guard(USER_A, B);
+    guard(USER_A, C);
+    guard(USER_C, OTHER);
+    repo.denCells.set(A, 650);
+    repo.denCells.set(B, 651);
+    repo.denCells.set(C, 714);
+    repo.denCells.set(FAR, 0);
 
     // Auth, rate limit and validation.
-    expect((await ctx.request("/dens/clan?denKey=a.com", { token: null })).status).toBe(401);
+    expect((await ctx.request(`/dens/clan?denKey=${A}`, { token: null })).status).toBe(401);
     expect((await ctx.request("/dens/clan", { token: "token-a" })).status).toBe(400);
     expect((await ctx.request("/dens/clan?denKey=not%20a%20den", { token: "token-a" })).status).toBe(
       400,
     );
 
     const banner = (await (
-      await ctx.request("/dens/clan?denKey=a.com", { token: "token-a" })
+      await ctx.request(`/dens/clan?denKey=${A}`, { token: "token-a" })
     ).json()) as {
       denKey: string;
       clanName: string | null;
@@ -880,7 +886,7 @@ describe("clans routes (ADR-0119)", () => {
       stronghold: boolean;
     };
     expect(banner).toMatchObject({
-      denKey: "a.com",
+      denKey: A,
       clanName: "Amber Wardens",
       guards: 2,
       totalGuards: 2,
@@ -889,16 +895,16 @@ describe("clans routes (ADR-0119)", () => {
       stronghold: true,
     });
     const far = (await (
-      await ctx.request("/dens/clan?denKey=far.com", { token: "token-a" })
+      await ctx.request(`/dens/clan?denKey=${FAR}`, { token: "token-a" })
     ).json()) as { banner: boolean; stronghold: boolean };
     expect(far.banner).toBe(true);
     expect(far.stronghold).toBe(false);
     const other = (await (
-      await ctx.request("/dens/clan?denKey=other.com", { token: "token-a" })
+      await ctx.request(`/dens/clan?denKey=${OTHER}`, { token: "token-a" })
     ).json()) as { banner: boolean };
     expect(other.banner).toBe(false);
     // A den that is not a stronghold has no bonus in the memory repo.
-    const noBonus = await repo.clanDenNetwork("other.com", START);
+    const noBonus = await repo.clanDenNetwork(OTHER, START);
     expect(noBonus.stronghold).toBe(false);
 
     // Pings: preset only, rate-limited by the route, surfaced in the Log.
@@ -944,7 +950,7 @@ describe("clans routes (ADR-0119)", () => {
       ping: "help",
       target: "Swamp den",
     });
-    expect(JSON.stringify(activity)).not.toContain("a.com");
+    expect(JSON.stringify(activity)).not.toContain("abc.com");
   });
 
   it("gives a stronghold den's guards 10% stronger stats in a challenge", async () => {

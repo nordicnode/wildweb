@@ -33,6 +33,7 @@ import {
   resolveFormation,
   type SideInputV2,
   STATS_BRIDGE,
+  strongholdStats,
   type StatBlock,
   type StoredBattleInput,
   type StoredBattleInputV2,
