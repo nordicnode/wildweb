@@ -135,6 +135,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
 - ADR-0430 — Streak fairness model: `shared/src/sim/streak.ts` simulates seven play patterns over 56 days on the real `advanceStreak` / `QUEST.streakDays` / `QUEST.streakBonus`; one missed day costs up to 6 streak-days and a player who misses one day a week earns no streak bonus at all, while a one-day-per-cycle grace restores it without passing the perfect ceiling (no migration)
+- ADR-0175 — Bond storage and growth: a bond 0-100 on every creature that rises with tending, guarding, fights and catches, five plain-word tiers that never decay below the tier reached, a nickname at Trusted (30) and the bond-funded order slot fixed at Devoted (60); "Care" retired from the creature card (migration 0058)
 
 - ADR-0220 — Weather forecast from the pulse: `world_tick` chains each weather block's seed from the block before it (md5), and `forecastBiome`/`forecastWorld` read the next two blocks per biome on every device (migration 0074)
 - ADR-0225 — Site of the day: one curated landmark per biome per day picked from the pulse's day seed (`data/featured-sites.json`), featured spawns (chance ×1.5, rare weight ×1.5) applied identically on the device and the Worker, site card line and Hub list of six (no migration; CODE-AGENT-BRIEF Task 14)
@@ -2084,7 +2085,6 @@ Decision:
 Consequences:
 - Once wired, the status line matches what the player sees at every zoom; a fresh profile at Den view over open sea reads "No dens claimed yet. No dens in view — pan to find one." instead of being told to zoom in.
 - The same line keeps up while the player zooms or pans between levels.
-
 ## ADR-0161 — Seasons v1
 
 Status: Accepted (2027-01-01). Migration 0053 (`0053_seasons.sql`). Takes the season block's ADR 0161 and migration 0053. No CSS, graphics, dependencies, permissions, `.github/workflows`, wrangler environment or new cron slot changes.
@@ -2105,6 +2105,7 @@ Consequences:
 - The daily tick is idempotent: a missed cron day still archives and opens the right season on the next run; the archive uses the standings at the moment of the tick (before the reset). A tick before a season’s anchor archives nothing and opens nothing (`p_now >= v_start` guard; `season_state` reads `upcoming`), so an early cron run cannot wipe dens or Renown ahead of 2027-01-04; `season_apply_tick` also takes a transaction advisory lock, and prestige stars are added only when the title row is actually inserted.
 - **Needs graphics (Hark)**: season banner, season track card (Renown, day of 28, top 10), and styled title plates/prestige star icon (data hooks `data-season`, `data-season="standings"`, `data-season="archive"`, `data-titles`).
 - Follow-up: tie the season track to the "next step" bar and the Log, add season-long dex goals for a featured species, and the season's real-world events (audit §6.4).
+
 ## ADR-0230 — Seeded economy and battle band simulator: a deterministic ledger that catches runaway sources and sinks
 
 Status: Accepted (2027-01-01). No migration. Balance and simulation stream (WILA-20), cohesion audit §4 and §5.4. No new dependency, permission, cron, KV/R2/DO binding, workflow or wrangler environment; no player-visible change (no UI, no art).
@@ -2169,6 +2170,7 @@ Consequences:
 - The den card can say what a player is about to face and which type to bring, from data it already has: `buildDenMatchup(scout.guards.map(g => ({ speciesId: g.speciesId })))`.
 - **Needs UI (Hark)**: on the den card after Scout, render `matchup.defenders`/`matchup.defenderTypes` as type chips (`id`, `name`, `colour`) and the plain `matchup.line` (plus `note` when present); `alsoGood` can be shown as "or X".
 - Follow-ups: the prep screen (ADR-0170) can show the same `bring` beside the squad; per-technique effectiveness in the picker later.
+
 ## ADR-0251 — A claimed quest updates the panel's Shells and creature at once
 
 Status: Accepted (2027-01-01). Bug bash (WILA-24). No migration, no route, no new dependency, no CSS, no graphics.
@@ -2291,7 +2293,6 @@ Consequences:
 - Cost: one extra profile read per catch; no KV, no new table, no new route.
 - Deploy: apply migration 0060 with or before this Worker. The 14-argument call of an older Worker still works on the new function (the new argument defaults to false). Not applied to any live database in this PR.
 - Follow-up: O9 wires the panel (roll with `firstWild: me.firstWildReady`, a catch burst and "{Name} joined your team!" on `firstWild`, then the dex step); O4's funnel view can read `first_catch_at`.
-
 ## ADR-0081 — Logo: the Sprout emblem and the WILDWEB pixel wordmark
 
 **Status (2026-12-31, branch `graphics/logo`):** done, tests; every size inspected at 1x and scaled on dark and light backgrounds; side panel, welcome, About and Hub header checked in the built extension in headless Chromium (no console errors, no overflow).
@@ -2416,7 +2417,6 @@ Consequences:
 - Follow-ups: the bond and season facts read 0 until those systems land (their titles show their hint and stay unearned); recording titles from the events themselves (a challenge win, a level-up) can replace the lazy read-time catch-up later; a Hub tab can show the whole ledger.
 - Deploy order: apply migration 0084 before the Worker that ships this PR (the Worker calls `note_trainer_titles` and `trainer_titles_list`). An old Worker against the new schema keeps working.
 - **Needs UI (Hark)**: a trainer card (side panel or Hub) showing the equipped title beside the trainer name, the `line` text ("2 of 8 titles earned. Next: …"), the title rows (name, earned or `progress of goal`, hint) and an Equip button per earned or owned title, from `GET /me/titles` and `POST /me/titles/equip`.
-
 ## ADR-0215 — Heart strikes: the Blight Heart as a shared raid on the v2 battle engine
 
 Status: Accepted (2027-01-01). Cohesion audit #14 (ADR-0125), logic side. Migration 0072 (`supabase/migrations/0072_heart_strikes.sql`). No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or art; the UI is plain text with existing classes.
@@ -2479,8 +2479,6 @@ Tests (`shared/test/streak-sim.test.ts`, 6): determinism and every pattern cover
 Consequences:
 - The streak curve is now measured; a future change to `streakDays`, the bonus or the reset rule re-runs in one command (`scripts/sim-report.ts` prints the table).
 - **Needs UI / graphics**: none. Follow-up: the grace rule, if Hark wants it, is a small change in `advanceStreak` and `quest_claim` with a migration (the B-27 block reserves 0122–0123).
-
-
 ## ADR-0162 — Season track view model
 
 Status: Accepted (2027-01-01). No migration, no route, no dependency, no CSS, no graphics. Pure shared helper plus tests; UI is Hark’s.
@@ -2531,7 +2529,6 @@ Consequences:
 - The tier-1/2/3 clan rewards are larger now (materials added); `CLAN.warbandReward` is the only new reward constant to balance later.
 - **Needs UI (Hark)**: on the clan card, under the weekly goal tiers, show the warband goal block: `warbandGoalLine(clan.warbandGoal)` and `warbandRewardLine(clan.warbandGoal)` as plain lines, a "Claim warband reward" button when `clan.warbandGoal.claimable` and not `claimed` calling `api.claimClanWarbandGoal()`, a "Warband goal reward claimed this week." line when claimed, and the notice `warbandClaimNotice(result)` after claiming (data: `GET /me` and `GET /clans/:id` carry `warbandGoal`; `POST /clans/warband/claim`). Material icons (crew 3 art) can sit next to the reward line.
 - Follow-up: clan contributions can count toward both goals when their kinds match (intended: a catch helps your clan and your squad); revisit the warband bases once a few hundred players are active.
-
 ## ADR-0240 — Plain words for players (copy pass 1)
 
 Status: Accepted (2027-01-01). Onboarding-v2 glossary (ADR-0123 §8.3-§9, audit #7 "jargon and internal terms in copy"). No migration, no dependency, no permission, no new route, no CSS, no layout and no art: every change is a string. ADR 0240 is the first number in this crew's block and was free on `main`.
@@ -2709,6 +2706,26 @@ Decision:
 Consequences:
 - The extension JS total drops from ~1,600 kB to 1,541,033 bytes built (from 1,599,962 measured on `87f60c2`), about 60 kB saved; it sits under both the old 1.62 MB line and the current 1.7 MB cap (ADR-0082).
 - No behaviour change for players on WebGL browsers; a WebGPU-only, WebGL-less browser now uses Pixi's canvas renderer instead of the WebGPU one.
+## ADR-0175 — Bond storage and growth: a bond that rises with time together (cohesion audit #10, part 1)
+Status: Accepted (2027-01-01). Migration 0058. Builds on ADR-0036 (tending), ADR-0031/0118 (den fights), ADR-0040 (XP) and ADR-0117 (orders, whose extra slot at bond 60 was already coded but always read as 0). No new dependency, permission, cron, KV/R2/DO binding, workflow or art; basic UI with existing classes only.
+
+Context: the cohesion audit (#10) found bond was named in the design (`creature-depth` §12.2, `living-world`) but never stored: `creatures` had no bond column, the currency of the countdown was the legacy `care` number (a per-day +1 that nothing spent except the retired smallest-tribe bonus), the orders slot unlock checked `bond: 0` everywhere, and nothing gave a player a long-term reason to keep a particular creature. Bond is the bridge between the creature and the rest of the game: it is what evolution branches (ADR-0176) will ask for, and it is why the world pulse matters.
+
+Decision:
+- **Shared model (`shared/src/bond.ts`)**: `BOND` (max 100, awardMax 5, dailyCap 12, nicknameAt 30); `BOND_TIERS` — five plain-word tiers, 0 New companion, 10 Warming up, 30 Trusted, 60 Devoted, 85 Inseparable; `BOND_AWARDS` (tend 2, guard 1, battleWin 2, battleLoss 1, catchCaught 2, catchEscaped 1); pure helpers `normaliseBond`, `bondTierOf`, `bondTierFloor`, `bondTierName`, `bondTierDef`, `bondNextTier`, `bondAfterAward`, `bondText` ("Bond 34 · Trusted (26 to Devoted)"), `BOND_HOW_TO`, `nicknameAllowed`, `parseNickname` (trim, collapse spaces, 16 characters, no control characters, empty clears).
+- **Migration 0058 (`supabase/migrations/0058_creature_bond.sql`)**: `creatures.bond` (0-100, default 0), `bond_tier` (0-4, highest tier reached), `bond_day`/`bond_day_gain` (the UTC-day cap), `nickname` (1-16 characters, nullable). `bond_tier_of(int)` and `bond_tier_floor(smallint)` hold the thresholds in SQL, pinned to `BOND_TIERS` by a PGlite test. The trigger `creatures_bond_guard` raises `bond_tier` whenever bond crosses a threshold and clamps any decrease to the floor of the highest tier reached — **bond never decays below its last tier**. `award_bond(p_user_id, p_awards, p_now)` awards up to 12 targets per call (`{ creature_id }` or `{ partner: true }` = the starter, else the oldest), clamps each award to 1-5, the day to 12 per creature and bond to 100, under a row lock, and answers only the creatures that changed. `set_creature_nickname(p_user_id, p_creature_id, p_nickname)` refuses below bond 30 (`bond_low`), refuses a name over 16 characters and clears on empty. All service-role only; the client never writes bond.
+- **Server (`server/src/bond.ts`, `app.ts`, `tend.ts`, `encounters.ts`, `challenge.ts`, `repository.ts`, `supabase-repository.ts`)**: `BondRepository.awardBond` / `setCreatureNickname` on `GameRepository` with a Supabase RPC mapping and a memory mirror in the test helpers. Awards are decided by the Worker and applied after the action that earned them, best effort (`awardBondSafely`, a failure is logged and never fails the action): `POST /tend` (+2), `POST /guard` (+1, answered as `bond`/`bondTier`), `POST /encounter/catch` (+2 caught, +1 escaped, to the partner), `POST /challenge` (+2 the winning side's creatures, +1 the losing side's, both sides). `POST /creatures/nickname` (`requireAuth` + `enforceRateLimit`) validates the text and maps `bond_low` 409 / `invalid_nickname` 400 / `creature_not_found` 404. **The bond order slot is now real**: `/me`, `POST /creatures/orders` and the v2 challenge combatant builder pass the creature's actual bond to `maxOrderSlots`, so Devoted (60) creatures get the extra rule the catalogue already promised.
+- **Extension logic (`extension/src/api.ts`, `orders.ts`, `bond-view.ts`)**: `api.setNickname(creatureId, nickname)` (POST /creatures/nickname), `creatureOrderSlots` reads the creature's real bond, and the pure text helpers `bondCardLine`, `namedTitle` and `bondHowTo` (no DOM, tested) give the UI the exact strings. **No UI is changed in this PR (UI is Hark's)**: the shared helpers the UI needs are `bondText(bond)` ("Bond 34 · Trusted (26 to Devoted)"), `bondTierName`, `bondNextTier`, `BOND_HOW_TO` and `nicknameAllowed(bond)`, and the Worker answers the new bond on `POST /tend` and `POST /guard`.
+- **Integrates**: Tend (ADR-0036), den guard and challenge (ADR-0031/0118), catch (ADR-0030), orders (ADR-0117) and the creature card; evolution (ADR-0176) gates its branches on bond; the dex depth stream (crew 1) can read `bond`/`bond_tier` on the creature row without a table change. "Care" stays in the data (the Blight's care days and the legacy `care` column are untouched) but is retired from the displayed creature card.
+- **Tests**: new `shared/test/bond.test.ts` (5: tiers/thresholds/floors, clamping, next tier and text, nickname gate, award caps, nickname cleaning); new `supabase/test/bond.test.ts` (12 PGlite: defaults, award + tier, daily cap and reset, partner target, other owners, never decay below the last tier reached, 100 cap, malformed list, SQL/shared threshold parity, nickname gate/save/clear/length/unknown creature); new `server/test/bond.test.ts` (7: tend award and response, tend survives a failed award, daily cap through the repository, nickname auth/rate/bond gate/length/other owner, the bond-funded order slot refused below 60 and accepted at 60).
+- **Deploy order**: apply migration 0058 before the Worker that ships this ADR; release the extension with the Worker.
+
+Consequences:
+- Every creature now carries a number that only goes up with shared time; the tiers give a player something to read on every card and a clear next goal ("26 to Devoted").
+- The extra orders rule at bond 60 works for the first time; the never-decay-below-tier rule is enforced in Postgres, not just promised.
+- Alt attacks cannot farm bond: every creature's bond gain is capped at 12 a day across all sources, and a defender that is attacked earns only from that same daily cap.
+- **Needs UI (Hark)**: the creature card shows `bondText(bond)` in place of `Care N` (and the hatch reveal shows `BOND_HOW_TO` instead of `Care: N`); a bond tier pip/badge per tier (0 New companion, 1 Warming up, 2 Trusted, 3 Devoted, 4 Inseparable); a Name / Rename row on the card from Trusted (30) posting `api.setNickname` with plain copy ("A name unlocks at Trusted (N more bond)." before that); the creature title prefers `nickname` when set; `extension/src/hub/main.ts` still prints `Care N` on the Hub creature card and should show `bondText(bond)` too.
+- Follow-up: evolution branches (ADR-0176) consume bond; the dex can record highest bond reached; a daily bond nudge in the Log could mention a creature close to its next tier.
 
 ## ADR-0220 — Weather forecast from the pulse: the next two weather blocks per biome (audit #12)
 Status: Accepted (2027-01-01). Migration 0074. No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or art; no new route (the forecast reads the existing `GET /world` pulse).
