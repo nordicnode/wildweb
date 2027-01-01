@@ -123,6 +123,8 @@ import type {
   DenSnapshotResult,
   DexRecord,
   EggRecord,
+  EventMaterialRecord,
+  EventRewardGrantResult,
   GameRepository,
   GuardDenResult,
   GuardedDenRecord,
@@ -160,6 +162,7 @@ interface DbProfile {
   shells?: number;
   materials?: unknown;
   title?: string | null;
+  scrolls?: unknown;
   trail_done?: number;
   trail_steps?: number;
   trail_skipped_at?: string | null;
@@ -222,6 +225,7 @@ interface DbCreature {
   loadout?: unknown;
   held_item?: string | null;
   orders?: unknown;
+  known_techniques?: unknown;
   bond?: number;
   bond_tier?: number;
   nickname?: string | null;
@@ -746,6 +750,9 @@ function mapProfile(row: DbProfile): ProfileRecord {
     ...(row.shells !== undefined ? { shells: Number(row.shells) } : {}),
     ...(row.materials !== undefined ? { materials: mapMaterials(row.materials) } : {}),
     ...(row.title !== undefined ? { title: row.title } : {}),
+    ...(Array.isArray(row.scrolls)
+      ? { scrolls: row.scrolls.filter((entry): entry is string => typeof entry === "string") }
+      : {}),
     ...(row.trail_done !== undefined
       ? {
           trail: mapTrail({
@@ -918,6 +925,13 @@ function mapCreature(row: DbCreature): CreatureRecord {
       : {}),
     ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
     ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
+    ...(Array.isArray(row.known_techniques)
+      ? {
+          knownTechniques: row.known_techniques.filter(
+            (entry): entry is string => typeof entry === "string",
+          ),
+        }
+      : {}),
     ...(row.bond !== undefined ? { bond: normaliseBond(row.bond) } : {}),
     ...(row.bond_tier !== undefined ? { bondTier: Number(row.bond_tier) } : {}),
     ...(row.nickname !== undefined ? { nickname: row.nickname } : {}),
@@ -933,6 +947,9 @@ interface DbProgressRow {
   tp_unspent?: number;
   /** genome->size, for the size lean (ADR-0040); null for a creature without a genome. */
   size?: unknown;
+  /** Genome and scroll-taught techniques: what the battle loadout may hold (ADR-0195). */
+  genome?: unknown;
+  known_techniques?: unknown;
   /** Loadout, held item and saved orders for v2 challenge combatants (ADR-0118). */
   loadout?: unknown;
   held_item?: string | null;
@@ -1461,7 +1478,7 @@ export function createSupabaseRepository(
         const progressRows =
           ids.length > 0
             ? await selectRows<DbProgressRow>(
-                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,loadout,held_item,orders,bond`,
+                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,genome,known_techniques,loadout,held_item,orders,bond`,
               )
             : [];
         const progress = new Map(
@@ -1480,6 +1497,19 @@ export function createSupabaseRepository(
                 },
                 ...(Array.isArray(row.loadout)
                   ? { loadout: row.loadout.filter((id): id is string => typeof id === "string") }
+                  : {}),
+                ...(row.genome !== undefined
+                  ? {
+                      genome:
+                        row.genome !== null && isCreatureGenome(row.genome) ? row.genome : null,
+                    }
+                  : {}),
+                ...(Array.isArray(row.known_techniques)
+                  ? {
+                      knownTechniques: row.known_techniques.filter(
+                        (id): id is string => typeof id === "string",
+                      ),
+                    }
                   : {}),
                 ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
                 ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
@@ -1803,6 +1833,48 @@ export function createSupabaseRepository(
       return { itemId, quantity: Number(result.quantity ?? quantity) };
     },
 
+    async grantEventReward(input): Promise<EventRewardGrantResult> {
+      const result = await rpc<{
+        outcome: string;
+        item_id?: string;
+        quantity?: number;
+        balance?: number;
+        capped?: boolean;
+      }>("grant_event_reward", {
+        p_user_id: input.userId,
+        p_grant_key: input.grantKey,
+        p_event_id: input.eventId,
+        p_kind: "material",
+        p_item_id: input.itemId,
+        p_quantity: input.quantity,
+        p_now: iso(input.now),
+      });
+      if (result.outcome === "granted" || result.outcome === "already_granted") {
+        return {
+          outcome: result.outcome,
+          itemId: result.item_id ?? input.itemId,
+          quantity: Number(result.quantity ?? input.quantity),
+          balance: Number(result.balance ?? 0),
+          capped: result.capped === true,
+        };
+      }
+      if (result.outcome === "profile_missing") {
+        return { outcome: "profile_missing" };
+      }
+      return { outcome: "invalid_reward" };
+    },
+
+    async listEventMaterials(userId): Promise<EventMaterialRecord[]> {
+      // Event materials live in the one materials purse (profiles.materials, ADR-0155).
+      const rows = await selectRows<{ materials: unknown }>(
+        `profiles?id=eq.${encodeURIComponent(userId)}&select=materials`,
+      );
+      const materials = mapMaterials(rows[0]?.materials);
+      return Object.entries(materials)
+        .map(([materialId, quantity]) => ({ materialId, quantity }))
+        .sort((a, b) => a.materialId.localeCompare(b.materialId));
+    },
+
     async tradeBuy(input): Promise<TradeBuyResult> {
       const result = await rpc<Record<string, unknown>>("trade_buy", {
         p_user_id: input.userId,
@@ -1856,6 +1928,28 @@ export function createSupabaseRepository(
         return { outcome };
       }
       return { outcome: "invalid_trade" };
+    },
+
+    async teachCreatureScroll(input) {
+      const result = await rpc<{ outcome: string; creature?: DbCreature }>(
+        "teach_creature_scroll",
+        {
+          p_user_id: input.userId,
+          p_creature_id: input.creatureId,
+          p_scroll_id: input.scrollId,
+          p_technique: input.technique,
+        },
+      );
+      if ((result.outcome === "taught" || result.outcome === "already_known") && result.creature) {
+        return { outcome: result.outcome, creature: mapCreature(result.creature) };
+      }
+      switch (result.outcome) {
+        case "missing_scroll":
+        case "invalid_technique":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "creature_not_found" };
+      }
     },
 
     async setCreatureOrders(input) {

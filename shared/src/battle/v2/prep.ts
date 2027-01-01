@@ -3,7 +3,8 @@ import { levelForXp } from "../../creature-stats";
 import { baseTypes } from "../../creature-types";
 import { type OwnedItemRecord, ownsItem } from "../../inventory";
 import { type AttackTypeId, TYPE_CHART, type TypeId, typeDisplay } from "../../type-chart";
-import { effectiveLoadout, LOADOUT_MAX } from "./loadout";
+import type { GenomeParts } from "./learnset";
+import { knownFor, LOADOUT_MAX, loadoutFor } from "./loadout";
 import {
   autoPresetId,
   effectiveOrders,
@@ -33,8 +34,12 @@ export interface PrepCreatureInput {
   /** Lifetime XP; the level is derived with the shared D2 formula when not given. */
   xp?: number | null;
   level?: number | null;
-  /** Saved loadout ids; the species default fills in when absent. */
+  /** Saved loadout ids; the default for its level fills in when absent. */
   loadout?: readonly string[] | null;
+  /** Its genome: parts unlock techniques (ADR-0195). */
+  genome?: GenomeParts | null;
+  /** Scroll-taught technique ids. */
+  taught?: readonly unknown[] | null;
   heldItem?: string | null;
   /** Saved orders (parsed leniently); absent falls back to the suggested preset. */
   orders?: unknown;
@@ -66,6 +71,8 @@ export interface PrepTechniqueOption {
   stamina: number;
   /** True when the technique shares a type with the creature (same-type bonus). */
   sameType: boolean;
+  /** True when the creature has learned it (only a known technique can be equipped, ADR-0195). */
+  known: boolean;
   equipped: boolean;
   /** Plain-words line for the picker. */
   line: string;
@@ -118,6 +125,8 @@ export interface PrepCreaturePlan {
   /** Heading line: "Bognewt · L10 · Mire". */
   line: string;
   loadout: string[];
+  /** Every technique this creature knows (learnset, parts, taught). */
+  known: string[];
   techniques: PrepTechniqueOption[];
   item: {
     equipped: string | null;
@@ -162,6 +171,7 @@ function creatureLevel(creature: PrepCreatureInput): number {
 function techniqueOptions(
   ownTypes: readonly TypeId[],
   loadout: readonly string[],
+  known: readonly string[],
 ): PrepTechniqueOption[] {
   const options: PrepTechniqueOption[] = TECHNIQUES.map((tech) => {
     const display = typeDisplay(tech.type);
@@ -179,6 +189,7 @@ function techniqueOptions(
       power: tech.power,
       stamina: tech.stamina,
       sameType,
+      known: known.includes(tech.id),
       equipped: loadout.includes(tech.id),
       line: `${tech.name} · ${display.name} ${tech.class}${tech.power > 0 ? ` · ${tech.power} power` : ""} · ${tech.stamina} STA`,
     };
@@ -276,7 +287,14 @@ function creaturePlan(
 ): PrepCreaturePlan {
   const level = creatureLevel(creature);
   const types = speciesTypes(creature.speciesId);
-  const loadout = effectiveLoadout(creature.loadout ?? null, creature.speciesId);
+  const owner = {
+    speciesId: creature.speciesId,
+    level,
+    genome: creature.genome ?? null,
+    taught: creature.taught ?? [],
+  };
+  const known = knownFor(owner);
+  const loadout = loadoutFor(owner, creature.loadout ?? null);
   const heldItem =
     typeof creature.heldItem === "string" && isItemId(creature.heldItem) ? creature.heldItem : null;
   const available = creature.available !== false;
@@ -300,7 +318,8 @@ function creaturePlan(
     unavailableReason: reason,
     line: `${name} · L${level}${names.length > 0 ? ` · ${names.join(" / ")}` : ""}`,
     loadout,
-    techniques: techniqueOptions(types, loadout),
+    known,
+    techniques: techniqueOptions(types, loadout, known),
     item,
     orders: ordersPlan(creature, loadout, level),
   };
