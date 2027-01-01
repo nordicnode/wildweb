@@ -356,7 +356,8 @@ export interface GameRepository
     TribeControlRepository,
     ActivityRepository,
     TraderRepository,
-    SeasonRepository {
+    SeasonRepository,
+    TitleRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
@@ -718,6 +719,26 @@ export type TradeBuyResult =
 export interface TraderRepository {
   /** One idempotent Trader purchase under row locks (ADR-0151). */
   tradeBuy(input: TradeBuyInput): Promise<TradeBuyResult>;
+}
+
+// Titles and milestones (ADR-0260).
+
+export interface TitleRecord {
+  titleId: string;
+  earnedAt: string;
+}
+
+export interface TitleRepository {
+  /** Records newly earned title ids (first time wins); returns the ids it added. */
+  notePlayerTitles(userId: string, titleIds: readonly string[], now: number): Promise<string[]>;
+  /** The player's earned milestone titles, oldest first. */
+  listPlayerTitles(userId: string): Promise<TitleRecord[]>;
+  /** Dens the player has taken from another tribe (battles won as attacker). */
+  countDenWins(userId: string): Promise<number>;
+  /** Trader title slugs the player has bought (ADR-0151). */
+  listOwnedTitles(userId: string): Promise<string[]>;
+  /** Equip a title slug on the profile, or clear it with null. */
+  setProfileTitle(userId: string, slug: string | null): Promise<ProfileRecord | null>;
 }
 
 export interface SetOrdersInput {
