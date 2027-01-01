@@ -314,6 +314,8 @@ describe("POST /challenge results", () => {
     expect(stored.sides[0].creatures.map((c) => c.id)).toEqual(ids);
     expect(stored.sides[1].creatures.map((c) => c.id)).toEqual([guard.id]);
     expect(body.log).toEqual(battleLogV2For(SEED, stored));
+    expect(Array.isArray(body.summary)).toBe(true);
+    expect((body.summary as string[]).length).toBeGreaterThan(0);
     expect((body.log as { v: number }).v).toBe(2);
     expect(ctx.repository.battles[0]?.version).toBe(2);
     const knockedOut = (body.log as { events: Array<[number, string, ...unknown[]]> }).events

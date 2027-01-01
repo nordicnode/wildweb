@@ -9,6 +9,7 @@ import {
   baseTypes,
   battleFieldFromWorld,
   battleLogV2For,
+  battleSummaryV2,
   bridgeBattleStats,
   CHALLENGE,
   type Combatant,
@@ -387,6 +388,7 @@ function battleBody(
       ? new Date(createdAt + CHALLENGE.denCooldownMs).toISOString()
       : null,
     log,
+    summary: "combatants" in log ? battleSummaryV2(log).lines : null,
     energy: extra.energy,
     energyUpdatedAt: extra.energyUpdatedAt,
     createdAt: battle.createdAt,

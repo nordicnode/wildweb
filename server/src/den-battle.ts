@@ -1,4 +1,10 @@
-import type { BattleLog, BattleLogV2, BattleSide, TribeId } from "@wildweb/shared";
+import {
+  type BattleLog,
+  type BattleLogV2,
+  type BattleSide,
+  battleSummaryV2,
+  type TribeId,
+} from "@wildweb/shared";
 import type { Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { battleLogFor } from "./challenge";
@@ -26,6 +32,8 @@ export interface DenBattleResponse {
   defenderTribe: TribeId;
   createdAt: string;
   log: BattleLog | BattleLogV2;
+  /** Three plain-words lines from the v2 log (ADR-0172); null for v1 battles. */
+  summary: string[] | null;
 }
 
 export function registerDenBattleRoutes(app: Hono<AppEnv>, ctx: DenBattleRouteContext): void {
@@ -46,6 +54,7 @@ export function registerDenBattleRoutes(app: Hono<AppEnv>, ctx: DenBattleRouteCo
     if (!battle) {
       return errorResponse(c, 404, "no_battle", "No battle recorded for this den");
     }
+    const log = battleLogFor(battle);
     const body: DenBattleResponse = {
       denKey: battle.denDomain,
       winner: battle.winner,
@@ -53,7 +62,8 @@ export function registerDenBattleRoutes(app: Hono<AppEnv>, ctx: DenBattleRouteCo
       attackerTribe: battle.attackerTribe,
       defenderTribe: battle.defenderTribe,
       createdAt: battle.createdAt,
-      log: battleLogFor(battle),
+      log,
+      summary: "combatants" in log ? battleSummaryV2(log).lines : null,
     };
     return c.json(body);
   });

@@ -126,6 +126,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 
+- ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)
 New ADRs take the next free number and are added by the PRs that own them.
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
@@ -2225,3 +2226,24 @@ Consequences:
 - Cost: one extra profile read per catch; no KV, no new table, no new route.
 - Deploy: apply migration 0060 with or before this Worker. The 14-argument call of an older Worker still works on the new function (the new argument defaults to false). Not applied to any live database in this PR.
 - Follow-up: O9 wires the panel (roll with `firstWild: me.firstWildReady`, a catch burst and "{Name} joined your team!" on `firstWild`, then the dex step); O4's funnel view can read `first_catch_at`.
+
+## ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (audit #7)
+
+Status: Accepted (2027-01-01). Cohesion audit #7 (`docs/design/cohesion-audit.md` §7 row 7, §3.5). No migration, no new route, no dependency, no UI/CSS/art. v1 replays are unchanged.
+
+Context: a den battle answered with a v2 replay log (compact event tuples, ADR-0118) and a text log; a new player could not tell from it why a fight went the way it did. The audit asks for a three-line summary — biggest hit, type advantage, KO cause — on the battle result.
+
+Decision:
+- **Pure shared summary (`shared/src/battle/v2/summary.ts`, re-exported from the battle v2 index)**: `battleSummaryV2(log, perspective = "attacker")` reads only the v2 event log and the combatants' species/types/techniques and returns `{ lines }` (at most three plain-words lines):
+  1. **Biggest hit**: the largest `hit` damage event — "Biggest hit: your Bognewt's Sludge Spit dealt 18 to their Glowmoth."
+  2. **Type edge**: the hit with the highest (or lowest) `effectivenessBp` of its technique's type against the target's types (dual types included) — "Type edge: your Bognewt's Splash Jet landed ×2 (Crystal vs Crystal / ...) for 18."; a resisted fight names the resisted hit; when every hit was neutral: "No type edge: every hit landed for neutral damage."
+  3. **Knockout cause**: the last `ko` event and the last damage event on that victim before it — a technique hit ("Knockout: your Bognewt's Splash Jet knocked out their Glowmoth."), a status tick ("… went down to Poisoned."), recoil, a hazard or a passive; a bare "was knocked out" when none is found.
+- **Perspective**: `"attacker"` by default (the challenger = "your" side); `"defender"` reads the same fight from the defender's side. `battleSummaryLinesV2(log, perspective)` returns the lines only.
+- **Server payload (`server/src/challenge.ts`, `server/src/den-battle.ts`)**: `battleBody` and `GET /dens/battle` add `summary: string[] | null` built from the log when it is v2 (`"combatants" in log`) and `null` for v1 battles. The v1 log and its replay are untouched — every stored version-1 battle still replays byte-for-byte as before (ADR-0031/ADR-0118).
+- **Extension types (`extension/src/api.ts`)**: `ChallengeResult.summary` and `DenBattleResult.summary` (optional, null on older servers).
+- **Tests**: `shared/test/battle-summary.test.ts` (6: the three lines on a decisive hit, the defender perspective, a status tick knockout, no type edge, an empty/damaged log, the chart sanity of the strong type); `server/test/challenge.test.ts` and `server/test/den-battle.test.ts` updated to assert `summary` on the v2 payload and list it among the public fields.
+
+Consequences:
+- Both battle result payloads now carry the three lines; the den card's last battle and the challenge result can show "why you won or lost" without re-reading the event log.
+- **Needs UI (Hark)**: render `result.summary` (or `denBattle.summary`) as up to three plain lines under the battle result / last battle, above the replay; when `summary` is null (v1 or older server) keep the existing log lines.
+- Follow-up: optional compact replay polish (per-line timing) stays with Hark's replay art; a "top turn" highlight can come from the same log later.
