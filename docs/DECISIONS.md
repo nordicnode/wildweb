@@ -3264,3 +3264,20 @@ Consequences:
 - Shells can no longer be spent on an item that does nothing; when XP/evolution/bond wiring lands, removing the id from `TRADER_UNSOLD_ITEM_IDS` puts it back on sale at its recorded price.
 - The warmth picker can no longer walk a player into an `egg_ready` refusal, and a paid title is never shown for sale again.
 - **Needs UI**: none. **Needs graphics**: none.
+## ADR-0556 — Village art kit M1 part 1: folk sprites and six bazaar buildings
+
+Status: Draft for Hark's review (2027-01-01). Art only; no migration, server, permission or workflow change. Living villages slice M1 part 1 (ADR-0520, people.md §7, villages.md §7).
+
+Context: C5's `villageSpec()` layout and C6's stateless walkers are not on main yet, and named places still stand as hamlet lair mounds at every zoom. Two earlier attempts existed: `art/wila-buildings` (six bazaar pieces, met the good-* bar) and `art/walkers-folk` (folk whose every row began and ended with the outline colour, leaving a 3 px interior between two black bars, no face, roles differing only by colour).
+
+Decision:
+- **Buildings (`extension/src/hub/atlas/buildings/kit.ts`)**: reused from `art/wila-buildings` unchanged apart from the header — house, market stall, well, wall segment, shrine and tavern for the bazaar, procedural from the seed on the lair kit's primitives (four-tone ramps, top-left light, one-pixel hue-tinted outline, attach-or-drop, hard contact shadow). Other biome palettes exist in the kit but are unreviewed and unwired; the bazaar is the one authored biome.
+- **Folk (`extension/src/hub/atlas/folk/kit.ts`)**: redrawn. 5×8 bodies in 7×10 cells, three directions (side mirrored by the renderer), four-frame walk, five roles read from the silhouette (farmer's straw brim, trader's turban and sash, guard's helmet and spear, child's big head, elder's beard, robe and cane), at most six colours including the `#2b1d16` outline, biome tunic ramps with three variants, seed picks skin and hair. `folkFrameAt(timeMs, reducedMotion, phase)` is the C6 seam; reduced motion freezes folk on frame 0.
+- **Atlas (`extension/src/hub/atlas/folk/atlas.ts`)**: packing reused from `art/walkers-folk` — every role × biome × variant × direction as a four-frame strip in one 512×512 sheet with a typed manifest, ready for C6's particle layer.
+- **Wiring (`extension/src/hub/atlas/village/cluster.ts`)**: the narrow seam that exists on main. A named bazaar place on dry land stands in the Close view as a seeded two-row village cluster (six pieces around a plaza, ten folk baked at seeded walk frames) instead of hamlet lairs, with a scenery clearing; wet ground keeps the lairs. In the Region view a bazaar place gets a three-rooftop icon. `PAINT_VERSION` 7 repaints cached chunks. The kit lives in the lazy atlas worker chunk, so Hub first paint is unchanged (measured in the PR).
+- **Tests**: folk dimensions, six-colour cap, connectivity, determinism, role/direction/frame distinctness, atlas manifest and budget, reduced-motion freeze; building determinism, connectivity, outline, tiling wall and pinned hashes (reused); cluster layout, determinism and frozen folk.
+
+Consequences:
+- Bazaar villages read as villages at Region and Close zoom; other biomes keep hamlet lairs until their kits are authored and reviewed.
+- Folk do not animate yet: they are baked into the terrain at seeded frames. Animation arrives with C6/M2 drawing the atlas; the frame seam and reduced-motion rule are already in place and tested.
+- **Needs code (C6/M2)**: draw walkers from `folkAtlas()` with `folkFrameAt()`, and replace the cluster's seeded two-row layout with C5's `villageSpec()` plots when it lands.

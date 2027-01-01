@@ -20,6 +20,7 @@ import { hex, mix, PixBuf, type RGB } from "../pix";
 import { hamletLairs, lairClearing, wildlifeAt } from "../places";
 import type { Ramp } from "../style";
 import { BEACH_EDGE, LAND_EDGE, sample } from "../terrain";
+import { paintVillageCluster, VILLAGE_BIOME, VILLAGE_FOOT } from "../village/cluster";
 import { FLORA_KINDS, FLORA_VARIANTS, type FloraKind, flora } from "./flora";
 import { closeRoadPts, riverField } from "./paths";
 import type { SprArt } from "./spr";
@@ -154,6 +155,21 @@ function hamletLairArt(key: string, biome: BiomeId, tier: LairTier): LairArt {
   return art;
 }
 
+/** Whether a village cluster's plaza would stand on dry land (world tiles). */
+function villageGroundDry(x: number, y: number): boolean {
+  for (const [dx, dy] of [
+    [0, 0],
+    [-3, 0],
+    [3, 0],
+    [-3, 1.5],
+    [3, 1.5],
+    [0, -1.5],
+  ] as const) {
+    if (!sample(x + dx, y + dy, 1).land) return false;
+  }
+  return true;
+}
+
 /** A den the page draws as a lair at this spot (world tiles): its ground is cleared. */
 export interface DenFoot {
   x: number;
@@ -171,6 +187,16 @@ function clearings(features: AtlasFeatures, dens: readonly DenFoot[]) {
   for (const l of LANDMARKS) out.push({ x: l.x + 0.5, y: l.y + 0.5, rx: 2.5, up: 3.6, down: 1.6 });
   for (const d of dens) out.push(lairClearing(d));
   for (const p of features.places) {
+    // A bazaar place stands as a village cluster (ADR-0556), not hamlet
+    // lairs: keep its whole plaza clear of scenery.
+    if (p.biome === VILLAGE_BIOME)
+      out.push({
+        x: p.x,
+        y: p.y,
+        rx: VILLAGE_FOOT.hw,
+        up: VILLAGE_FOOT.up,
+        down: VILLAGE_FOOT.down,
+      });
     for (const h of hamletLairs(p, features)) out.push(lairClearing(h));
     const w = wildlifeAt(p, features);
     if (w) out.push({ x: w.x, y: w.y, rx: 0.7, up: 0.9, down: 0.6 });
@@ -997,10 +1023,27 @@ export function paintCloseRect(
     }
 
   // Hamlets: unclaimed lairs baked into the terrain, drawn wherever their art
-  // reaches into the square (bounds from the composed art itself).
+  // reaches into the square (bounds from the composed art itself). A bazaar
+  // place instead stands as a village cluster of buildings and folk
+  // (ADR-0556), unless its ground is wet, when the lairs (which hunt for dry
+  // spots) still draw.
   let hid = 0;
   for (const pl of features.places) {
     if (pl.x < wx0 - 12 || pl.x > wx1 + 12 || pl.y < wy0 - 8 || pl.y > wy1 + 8) continue;
+    if (pl.biome === VILLAGE_BIOME && villageGroundDry(pl.x, pl.y)) {
+      const ax = Math.round(pl.x * A);
+      const ay = Math.round(pl.y * A);
+      if (touches(ax - 190, ay - 130, 380, 240)) {
+        const id = 2e9 + hid++;
+        sprites.push({
+          y: ay + 62,
+          x: ax,
+          id,
+          draw: () => paintVillageCluster(buf, ax, ay, pl.id),
+        });
+      }
+      continue;
+    }
     for (const h of hamletLairs(pl, features)) {
       const id = 1e9 + hid++;
       const ax = Math.round(h.x * A);
