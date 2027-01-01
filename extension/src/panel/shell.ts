@@ -131,6 +131,7 @@ export function hatchStarter(): void {
     state.me = applyHatch(state.me, creature);
     state.step = resolveStep(state.me);
     state.nudge = null;
+    void refreshMe().catch(() => undefined);
   });
 }
 
