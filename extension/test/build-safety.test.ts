@@ -118,7 +118,7 @@ describe("built extension output", () => {
     // ADR-0270 stops bundling Pixi's WebGPU renderer (the map runs on WebGL),
     // freeing about 60 kB under this cap.
     // ADR-0083 adds the Map page's Dex grid and Team tab (~18 KB in hub.js)
-    // under the same line.
+    // under the same line (1,655,134 bytes built with both).
     expect(total).toBeLessThan(1_700_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.
