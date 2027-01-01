@@ -18,7 +18,9 @@ import {
   recordVisitVote,
 } from "./site-sorting";
 import { badgeControlTitle, readStoredControl } from "./tribe-control";
+import { creditVillageVisit } from "./village-memory";
 import { createDwellTracker, creditVisit, type TabSnapshot } from "./visits";
+import { cachedDenInfo } from "./wild-keys";
 
 const HEARTBEAT_ALARM = "wildweb-heartbeat";
 const WELCOME_NOTIFICATION = "wildweb-welcome";
@@ -181,6 +183,15 @@ const dwell = createDwellTracker({
       site = (await classifySiteOnDevice(url, { store: snapshotStore, signals })) ?? site;
     }
     await creditVisit(snapshotStore, site, Date.now());
+    const denKey =
+      site.tier === "curated"
+        ? site.domain
+        : ((await cachedDenInfo(snapshotStore, site.domain))?.key ?? null);
+    if (denKey) {
+      const stay = dwell.current();
+      const stayedMs = stay ? Date.now() - stay.since : 0;
+      await creditVillageVisit(snapshotStore, denKey, Date.now(), stayedMs).catch(() => undefined);
+    }
     await recordVisit(site);
   },
 });

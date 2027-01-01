@@ -38,6 +38,7 @@ import type { MaterialsRepository } from "./materials";
 import type { QuestRepository } from "./quests";
 import type { TendRepository } from "./tend";
 import type { TrailRepository } from "./trail";
+import type { VillageRepository } from "./villages";
 
 export interface ProfileRecord {
   id: string;
@@ -363,6 +364,7 @@ export interface GameRepository
     WorldEventsRepository,
     TendRepository,
     MaterialsRepository,
+    VillageRepository,
     CraftRepository,
     BondRepository,
     BlightRepository,

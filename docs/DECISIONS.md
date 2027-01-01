@@ -191,6 +191,9 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0561 — Trader cleanup (#209 #243 #244): unwired progression items (Lucky Clover, Stillstone, Bond Ribbon) leave the catalogue and are refused server-side, dev notes leave item descriptions, Incubator Warmth only offers eggs still incubating, and owned titles show "Owned" with no Buy button (no migration)
 - ADR-0559 — Playtest fixes (#245 #247 #220): quest titles/hints read naturally at a goal of one ("Forage once"), Heart story ordinals are correct past the third Heart (21st, 111th), the veteran demo API serves /map/v1/* matching the Tribe tab's 43/36/21 shares, shots print failed URLs with an expected-404 allow-list, and the memory tile-cache fallback prunes to its byte budget (no migration)
 - ADR-0522 — Village identity: every website is a village with a name, a patron species, a speciality and its own lines, all derived from the den key (`shared/src/village.ts`; living villages C2, no migration)
+- ADR-0536 — Village memory lives on the device: 20 s real visits, distinct UTC days, LRU cap, never sent (living villages C9)
+- ADR-0537 — Village requests: one per village per day, 3 families, `village_claims` + `POST /village/claim` with 5 paid a day (migration 0132, living villages C9)
+- ADR-0538 — Village donations: Shells capped at 50 per player per day via `village_donate` + `POST /village/donate` (migration 0133, cleanup 0134; living villages C9)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -3372,3 +3375,62 @@ Consequences:
 - Map place names are byte-identical to before (the atlas test stays green); a village name cannot collide with a map place name.
 - Later slices (charter size tiers and population, village memory, requests, favour) build on this identity and add their state separately; no number here changes a spawn roll, a forage roll or a reward.
 - Needs graphics (Hark/Muse): village markers and the settlement card read `villageFor(denKey, biome)` for the name, patron species icon and speciality material icon.
+
+## ADR-0536 — Village memory lives on the device: 20 s real visits, distinct days, never sent (living villages C9)
+
+Status: Accepted (2027-01-01). Living villages direction ADR-0520, reasons.md slice 3. Extension-only; no migration, no route, no server state, no dependency.
+
+Context: a village should remember a regular while the server must never learn which villages a player visits (ADR-0043). Familiarity is cosmetic, so the memory can live on the device where it costs nothing to keep and nothing to lose.
+
+Decision:
+- **`extension/src/village-memory.ts`** keeps `chrome.storage.local["wildweb.villages"]` as `{ v, villages: { [villageId]: { f, l, d, a, r, k } } }`: first day, last credited day, distinct UTC days, actions, requests done, flags. Entries are keyed by the village token `villageId(denKey)` from ADR-0522 — a hash, never a domain, URL or rank; a test asserts the stored blob contains neither `wilds:` nor `http`.
+- **20 s real-visit rule**: `creditVillageVisit(store, denKey, nowMs, stayedMs)` credits nothing below `VILLAGE_VISIT_DWELL_MS` (20,000 ms, the same `WILD_DAILY.dwellSeconds` stay the visits ledger uses). The service worker calls it from the dwell tracker's `onCredit` with the stay's actual elapsed time, only when the den key is known (a curated key, or a wild key cached after the player's first action), so an unmet hamlet is not remembered before it is met.
+- **Distinct days, not visits**: the first credit on a UTC day adds one to `d`; any further stay that day returns `already_today` and changes nothing. Opening fifty tabs in one day credits one day.
+- **Tiers**: Met (one action or one day) → Visitor (2 days) → Regular (5) → Friend (12 days + 3 requests) → Kin (30 days + 10 requests), computed by pure `villageTier()`. Days and requests only ever grow, so a tier never slips. `noteVillageAction` and `noteVillageRequest` let the panel count actions and finished requests.
+- **Cap and sign-out**: at most 1,000 villages, evicting the least recently credited loose entries first and keeping Friend+ entries pinned (up to 200); `clearVillageMemory` runs on sign-out with the wild-key cache.
+- **Never sent**: the module has no fetch, message or XHR call (a source test asserts it), and no server row is written for a visit.
+
+Consequences:
+- The village card and the future Atlas tab can read familiarity locally; reinstalling costs only stories and cosmetic tiers.
+- Tests: `extension/test/village-memory.test.ts` (8: the 20 s rule, distinct-day counting, tiers, actions per hashed token, LRU cap, Friend pinning, sign-out clear, no network calls).
+
+## ADR-0537 — Village requests: one per village per day and five paid a day (living villages C9, migration 0132)
+
+Status: Accepted (2027-01-01). Living villages direction ADR-0520, reasons.md slice 2, lead decision 8 (economy gate). Migration 0132, migration 0134 cleanup, shared data and route; no new dependency, no new service.
+
+Context: a village needs a want the player can satisfy while browsing, and the loop must not become a Shells faucet. The client cannot be trusted with the reward, the request identity or the material spend, and the server must never store or echo a domain (ADR-0043).
+
+Decision:
+- **`data/village-requests.json` + `shared/src/village-requests.ts`**: `requestFor(daySeed, denKey, biome)` returns one request per village per UTC day from the pulse day seed and the den key alone: `delivery` (weight 4, wants 2 of a material — another biome's 70% of the time — pays Shells and returns 1 village speciality), `show` (weight 3, a creature of the village patron) and `catch` (weight 2, catch the patron here today). Rewards are **12–18 Shells for a delivery, 10–14 for a show and 12–16 for a catch**, below every Trader price and tuned below the +60 net Shells/day target at 5 claims after material value; each claim also pays 5 Renown (`RENOWN_AWARDS.villageHelp`, within the 60/day cap). The request line uses plain words; nothing reads or returns a domain.
+- **Migration 0132** adds `village_claims (player_id, utc_day, bucket16, claimed_at)` with primary key `(player_id, utc_day, bucket16)`. `bucket16` is the ADR-0043 16-bit bucket of the peppered den key (`wilds:<biome>:<4hex>`, the same bucket encounters use), so a claim row names no site; a schema test pins the four columns. `profiles.village_helps` counts lifetime claims (no village identity). `village_claim(...)` (SECURITY DEFINER, `set search_path = public`) locks the profile row, refuses a second claim on the same village/day (`already_helped`) and a sixth claim of the day (`daily_limit`), verifies the delivery materials in `profiles.materials` (deducts them, never below zero; pays the speciality) or the show creature (owned by the player, patron species) or the catch (a caught `encounter_attempts` row with the same bucket and species that UTC day), inserts the claim and pays 10–18 Shells (clamped in SQL) plus one help. Grants: service_role only; RLS on.
+- **`POST /village/claim`** (`requireAuth` + `enforceRateLimit`): resolves the site through the ADR-0043 `denTargets` path, re-derives today's request from the pulse, rejects a mismatched `requestId` (`409 request_changed`), calls the RPC and reports `409 already_helped` / `409 daily_limit` / `409 materials_missing` / `409 condition_not_met`. Renown is credited best effort after the claim.
+- **Migration 0134** adds `village_cleanup(p_before)` and the hourly decay task prunes claims older than 48 h.
+- **Economy gate** (seeded simulator, ADR-0230/0296 harness, `seed "sim:report:v1"`, 28 days; full before/after ledger in the C9 log entry):
+
+| archetype | earned/active day before → after | village requests | net Shells end after | donations (28 d) |
+|---|---|---|---|---|
+| casual | 37.7 → 52.3 | 410 (14.6/day) | 35 | 0 |
+| regular | 85.8 → 116.1 | 851 (30.4/day) | 186 | 280 |
+| grinder | 139.0 → 214.0 | 2102 (75.1/day) | 1964 | 1400 |
+
+Consequences:
+- Requests give a reason to carry goods between biomes and a material + Shells sink; every cap (5/day, 1/village/day, 48 h pruning) lives in Postgres.
+- **Deploy order**: apply 0132 and 0134 before the Worker. Tests: `shared/test/village-requests.test.ts` (5), `server/test/villages.test.ts` (5), `supabase/test/village-claims.test.ts` (7, with 0133), `shared/test/economy-sim.test.ts` (+1).
+- **Needs UI (Muse)**: the panel request row "Today <village> wants…" reads `requestFor(pulse.state.day.seed, denKey, biome)` and posts `/village/claim`; `noteVillageRequest` on success.
+
+## ADR-0538 — Village donations: Shells capped at 50 per player per day (living villages C9, migration 0133)
+
+Status: Accepted (2027-01-01). Living villages direction ADR-0520, villages.md 6.3, lead decision 8. Migration 0133 and 0134; no new dependency.
+
+Context: donating Shells to a village is a real sink (villages.md: 10 Shells = 1 fort point), but without a cap a whale could buy a fortress. The fixed rule is 50 Shells per player per day.
+
+Decision:
+- **Migration 0133** adds `village_donations (id, player_id, utc_day, bucket16, shells, donated_at)` with the same 16-bit bucket format (no domain, no full den key), RLS on, grants to service_role only. `village_donate(p_user_id, p_utc_day, p_bucket16, p_shells, p_now)` locks the profile, refuses more than 50 Shells of donations per player per UTC day, trims a request to the remaining room, refuses a short purse (`insufficient_shells`) and deducts the Shells atomically.
+- **`POST /village/donate`** (`requireAuth` + `enforceRateLimit`): body `{ site, shells }` with a whole number 1–50, resolves the site via `denTargets`, calls the RPC and answers `{ spentShells, donatedToday, remaining, shells }`.
+- **Economy gate**: the simulator's new sink is capped at 50 Shells/day per player; over 28 days a regular player donates 280 Shells and a grinder 1,400 (see ADR-0537 table and the C9 log entry for the full ledger before/after). Donations remain a sink, never income.
+- **Cleanup**: migration 0134 prunes donation rows older than 48 h with the claim rows.
+
+Consequences:
+- Donation Shells are spent and recorded without any site identity; the future prosperity/fort step reads the aggregate totals.
+- **Deploy order**: apply 0133 and 0134 before the Worker. Tests: `supabase/test/village-claims.test.ts`, `server/test/villages.test.ts`.
+- **Needs UI (Muse)**: a Donate row on the village card posting `/village/donate`, showing remaining room.

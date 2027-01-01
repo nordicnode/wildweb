@@ -169,6 +169,11 @@ describe("scheduled database maintenance", () => {
         name: "activity_events_prune",
         body: { p_before: new Date(NOW - 14 * 24 * 60 * 60 * 1000).toISOString() },
       },
+      // Village claim and donation rows older than 48 h (ADR-0537/0538).
+      {
+        name: "village_cleanup",
+        body: { p_before: new Date(NOW - 48 * 60 * 60 * 1000).toISOString() },
+      },
     ]);
     expect(records.find((r) => r.event === "wild_action_cleanup")?.fields.deleted).toBe(4);
     expect(records.find((r) => r.event === "quest_cleanup")?.fields.deleted).toBe(5);
@@ -227,6 +232,7 @@ describe("scheduled database maintenance", () => {
       "wild_action_cleanup",
       "quest_cleanup",
       "activity_events_prune",
+      "village_cleanup",
     ]);
     expect(records.find((r) => r.event === "cron_step_failed")).toMatchObject({
       level: "error",

@@ -183,6 +183,17 @@ export async function runActivityCleanup(
   logger.info("activity_cleanup", { deleted: Number(deleted) || 0 });
 }
 
+/** Hourly: village claim and donation rows older than 48 h (ADR-0537/0538). */
+export async function runVillageCleanup(
+  rpc: SupabaseRpc,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const before = new Date(nowMs - 48 * 60 * 60 * 1000).toISOString();
+  const deleted = await rpc<number>("village_cleanup", { p_before: before });
+  logger.info("village_cleanup", { deleted: Number(deleted) || 0 });
+}
+
 /** Daily: on Sunday UTC the weekly tally writes next week's biome control
  * from the standings at that moment (ADR-0160); no-op on other days. */
 export async function runBiomeControlTally(
@@ -304,6 +315,7 @@ export async function runScheduledTask(
     steps.push(["wild_action_cleanup", () => runWildActionCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["quest_cleanup", () => runQuestCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["activity_cleanup", () => runActivityCleanup(deps.rpc, nowMs, logger)]);
+    steps.push(["village_cleanup", () => runVillageCleanup(deps.rpc, nowMs, logger)]);
     if (bustle) {
       steps.push([
         "bustle_batch",

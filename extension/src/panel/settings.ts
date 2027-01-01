@@ -3,6 +3,7 @@ import { resetOnboarding } from "../onboarding";
 import { writeRoster } from "../roster";
 import { type Settings, updateSettings } from "../settings";
 import { removeSharperSortingPermission, requestSharperSortingPermission } from "../site-sorting";
+import { clearVillageMemory } from "../village-memory";
 import { clearVisitedPlaces } from "../visited-places";
 import { clearWildKeys } from "../wild-keys";
 import { EVENT_CREDITS } from "../world";
@@ -46,6 +47,7 @@ export function signOut(): void {
       localStore.remove("wildweb.myDens"),
       clearWildKeys(localStore),
       clearVisitedPlaces(localStore),
+      clearVillageMemory(localStore),
       chrome.alarms.clear(KO_RECOVERY_ALARM),
     ]).catch(() => undefined);
   });
