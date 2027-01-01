@@ -2311,12 +2311,7 @@ Consequences:
 **Tests.** `extension/test/logo.test.ts`: the committed lockup, icon-16 and icon-32 are byte-identical to the generator's output; emblems are 16/32 squares with transparent corners and at least half the cell solid; 1-bit alpha everywhere; lockup size equals `ART_SIZES.logo`; deterministic. `manifest.test.ts` checks every manifest icon exists at its size and the action icons; `art.test.ts` checks the lockup is referenced, RGBA and the declared size.
 
 **Consequences.** Brand colours are gold (wordmark), otter brown and leaf green (emblem) on the panel navy; no tribe colour is the brand. Any later logo change edits the grids and re-runs the script; the test catches a stale PNG. Follow-ups: Chrome Web Store promo tiles (440 × 280, 1400 × 560) can be composed from the banner parts the same way when store submission comes up (needs Mikey's yes).
-## ADR-0252 — A 20 s test timeout for the extension package so heavy render tests stop flaking on CI
-- **Shared package (added with #187):** `shared/vitest.config.ts` sets `testTimeout: 20_000` too, because the 10,000-genome `creature-quality.test.ts` sweep hit 5,174 ms on a loaded runner. Same load-shaped timeout, same cap.
-- **Supabase package (added with #187):** `supabase/vitest.config.ts` sets `testTimeout: 20_000` and `hookTimeout: 20_000`, because the PGlite migration/land-mask setup in `blight.test.ts` hit its 10 s hook timeout on a loaded runner. Same class, same cap.
-
 ## ADR-0252 — The extension test suite tolerates a loaded CI runner: 20 s timeout and no vite project-lock clash
-## ADR-0440 — Panel first-render budget: each page's first-paint JS is measured and bounded
 
 Status: Accepted (2027-01-01). Bug bash (WILA-24, ADR block 0250-0254). No migration, no dependency, no UI or art change; one line in `extension/vitest.config.ts`.
 
@@ -2327,6 +2322,8 @@ A second load-shaped failure appeared in the same run: `build-safety.test.ts` ru
 Decision:
 - **`extension/vitest.config.ts` sets `testTimeout: 20_000`** for the extension package. The default was 5 s. A slow render test now has four times the headroom, and a genuinely hung test still fails well inside the CI job's 20 minute limit.
 - **`firefox.test.ts` passes `--bypass-lock` to its two temp-dir vite builds** (vite 8 `build --bypass-lock`), leaving the lock with the one build that writes the shared `extension/dist`. The two builds no longer fail each other.
+- **Shared package (added with #187):** `shared/vitest.config.ts` sets `testTimeout: 20_000` too, because the 10,000-genome `creature-quality.test.ts` sweep hit 5,174 ms on a loaded runner. Same load-shaped timeout, same cap.
+- **Supabase package (added with #187):** `supabase/vitest.config.ts` sets `testTimeout: 20_000` and `hookTimeout: 20_000`, because the PGlite migration/land-mask setup in `blight.test.ts` hit its 10 s hook timeout on a loaded runner. Same class, same cap.
 
 Consequences:
 - The atlas paint test stops failing on runner load, without touching the graphics test itself; parallel extension test files no longer trip over vite's project lock.
@@ -2654,6 +2651,8 @@ Consequences:
 - Order checked against the live code (Hark's review): the Worker's `renownFor` multiplies the award in basis points and passes the result to `season_add_renown`, which grants `least(p_amount, 60 - used)`. The multiplier is applied before the cap, exactly as the simulator does, so the "the multiplier cannot lift the total above 60 a day" conclusion holds.
 - Proposal purchases are tracked in their own `trader.proposalSpent` field; `trader.spent` stays the real Trader spend, so the before and after sink ledgers stay comparable (Hark's review).
 - **Needs UI / graphics**: none.
+## ADR-0440 — Panel first-render budget: each page's first-paint JS is measured and bounded
+
 Status: Accepted (2027-01-01). Backlog B-29 (panel first-render budget, performance). No migration, no route, no dependency, no UI/CSS change; one test in `extension/test/build-safety.test.ts`.
 
 Context: the bundle budget in `build-safety.test.ts` counts every JS file in `dist`, including the lazy Hub map chunks and the atlas worker, so it says nothing about what a player actually downloads before the panel or Hub first paints. Measured on `87f60c2` by following the static `import` graph from each HTML entry (`firstPaint` in the test):
@@ -2668,7 +2667,7 @@ Context: the bundle budget in `build-safety.test.ts` counts every JS file in `di
 The shared chunk dominates because the side panel renders creature art, the train/loadout/orders text and site sorting at startup; trimming it would need lazy-loading in `sidepanel.ts` (Hark's UI file, not touched here).
 
 Decision:
-- **New `firstPaint(entry)` helper and budget test in `build-safety.test.ts`**: follows static `./…js` imports from a built entry file and sums the closure. Caps, with ~6% headroom over the re-measured baseline on `10bd2501` (after ADR-0082's panel tabs, ADR-0270's WebGPU trim, ADR-0225 and ADR-0255 landed on main): side panel 680,000 (640,646 measured); Hub 590,000 (559,566); service worker 535,000 (505,505). Measured on each rebase while the PR waited: 602-641 kB side panel, 553-560 kB Hub, 499-506 kB worker, which is why the caps sit ~6% above. The test also asserts the lazy Hub map (`atlas-view-*`) is **not** in any first-paint closure and that `sidepanel.html` points at `sidepanel.js`.
+- **New `firstPaint(entry)` helper and budget test in `build-safety.test.ts`**: follows static relative imports (`./…js` and `../…js`; dynamic `import()` is ignored so the lazy chunks stay out) from a built entry file and sums the closure. Caps, with ~6% headroom over the re-measured baseline on `10bd2501` (after ADR-0082's panel tabs, ADR-0270's WebGPU trim, ADR-0225 and ADR-0255 landed on main): side panel 680,000 (640,646 measured); Hub 590,000 (559,566); service worker 535,000 (505,505). Measured on each rebase while the PR waited: 602-641 kB side panel, 553-560 kB Hub, 499-506 kB worker, which is why the caps sit ~6% above. The test also asserts the lazy Hub map (`atlas-view-*`) is **not** in any first-paint closure and that `sidepanel.html` points at `sidepanel.js`.
 - **The total-bundle budget stays** as the outer cap (now 1.7 MB, raised by ADR-0082 for the panel tabs; the ADR-0270 WebGPU trim frees about 60 kB under it) and the lazy chunks stay counted there.
 - **No module moves in this PR**: the measurement is the deliverable, so any module that joins a first-paint closure from now on fails the test and has to be lazy-loaded instead.
 - **UI work (Hark)**: lazy-loading battle v2 (local spar) or the building/creature data is a sidepanel wiring change; the numbers here show where the next win is if the first-paint cap is ever pressed.

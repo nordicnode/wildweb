@@ -29,7 +29,7 @@ function firstPaint(entry: string): { total: number; files: string[] } {
     }
     seen.add(file);
     const source = readFileSync(path.join(distDir, file), "utf8");
-    const imports = /(?:from|import)\s*["']\.\/([^"']+\.js)["']/g;
+    const imports = /(?:from|import)\s*["'](\.\.?\/[^"']+\.js)["']/g;
     for (let match = imports.exec(source); match; match = imports.exec(source)) {
       queue.push(path.normalize(path.join(path.dirname(file), match[1] as string)));
     }
