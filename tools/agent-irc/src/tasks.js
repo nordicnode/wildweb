@@ -1255,6 +1255,10 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     } catch {
       // No presence table yet: senders + claim holders still cover the crew.
     }
+    // The server's own "system" sender and the human are never waited on.
+    agents.delete("system");
+    agents.delete("SYSTEM");
+    agents.delete("MIKEY");
     const nowMs = now();
     return computeMessageSla({ messages, claims, agents: [...agents], now: nowMs }).filter(
       (item) => item.waiting_ms <= SLA_WINDOW_MS,
@@ -1276,7 +1280,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
             item.seq,
             nowIso(),
           )
-          .one();
+          .toArray()[0]; // DO cursor.one() throws on zero rows (conflict)
         if (ack && typeof emit === "function") {
           try {
             await emit({
@@ -1299,7 +1303,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
           item.seq,
           nowIso(),
         )
-        .one();
+        .toArray()[0]; // DO cursor.one() throws on zero rows (conflict)
       if (!row) continue;
       pinged++;
       if (typeof emit === "function") {
