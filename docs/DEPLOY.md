@@ -75,6 +75,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0060_first_wild.sql` — onboarding O3: a guaranteed first wild creature, server-enforced once per account (ADR-0127)
 - `0061_onboarding_progress.sql` — onboarding O4: tutorial progress on the account, day-one quests and count-only funnel (ADR-0128)
 - `0062_clan_goals.sql` — clans that play: warband weekly goals that pay, `yield` goal kind, materials on the clan goal tiers (ADR-0180)
+- `0064_world_stories.sql` — the living world talks: herd migrations, the world Chronicle and an hourly activity prune (ADR-0185)
 - `0066_event_packages.sql` — event packages: `event_grants` and the idempotent `grant_event_reward` (ADR-0190)
 - `0068_learnsets_scrolls.sql` — B5: creature learnsets, scroll-taught techniques and `profiles.scrolls` (ADR-0195)
 - `0069_fair_knockouts.sql` — fair knockouts: `challenge_apply` recreates with one spared creature on a first loss (ADR-0142)
