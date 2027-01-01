@@ -1714,6 +1714,9 @@ export function createSupabaseRepository(
         outcome === "egg_ready" ||
         outcome === "egg_hatched" ||
         outcome === "tp_full" ||
+        outcome === "tp_overflow" ||
+        outcome === "inventory_full" ||
+        outcome === "trainer_name_taken" ||
         outcome === "invalid_trainer_name" ||
         outcome === "invalid_request"
       ) {
