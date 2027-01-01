@@ -6,8 +6,8 @@ import {
   BLIGHT_WEEK_HOURS,
   BUSTLE,
   blightedCount,
-  bondTierOf,
   blightGuardShiftMs,
+  bondTierOf,
   CLAN,
   CLAN_RANKS,
   type ClanBracketId,
@@ -223,13 +223,13 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
       };
 }
 
+import type { BondAward, BondChange } from "../src/bond";
 import type {
   ForageInput,
   ForageResult,
   GrantMaterialResult,
   InventoryRecord,
 } from "../src/materials";
-import type { BondAward, BondChange } from "../src/bond";
 import type { TendCreatureInput, TendCreatureResult } from "../src/tend";
 
 export const TEST_EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
