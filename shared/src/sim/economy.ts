@@ -5,6 +5,7 @@ import { ENCOUNTER } from "../encounter";
 import { DEN_BIOME_MATERIAL, DEN_HELD_AWARD, DEN_YIELD, FORAGE } from "../materials";
 import { QUEST, QUEST_POOL, type QuestTemplate } from "../quests";
 import { createRng, type Rng } from "../rng";
+import { RENOWN_AWARDS, SEASON_RULES } from "../seasons";
 import { TRADER, type TraderGood, traderGoods, traderPrice } from "../trader";
 import { BLIGHT } from "../world/blight";
 
@@ -151,9 +152,19 @@ export interface EconomyDay {
   denYieldMaterial: number;
   denTiers: number[];
   tpGained: number;
+  renownGained: number;
   levelUps: number;
   shellsEnd: number;
   questsClaimed: number;
+}
+
+/** A candidate extra Shells sink, run beside the real Trader (ADR-0296). */
+export interface SinkProposal {
+  id: string;
+  /** Shells per purchase. */
+  price: number;
+  /** Purchases available; omit or Infinity for a repeatable sink. */
+  capacity?: number;
 }
 
 export interface EconomySimOptions {
@@ -162,6 +173,10 @@ export interface EconomySimOptions {
   archetype?: ArchetypeId;
   /** Overrides on the archetype (e.g. `{ foragesPerDay: 0 }`). */
   overrides?: Partial<SimArchetype>;
+  /** Extra sinks bought after the Trader policy, in order (proposal runs only). */
+  sinkProposals?: readonly SinkProposal[];
+  /** Renown multiplier in basis points (tribe underdog 12,500, final 72 h 15,000). */
+  renownMultiplierBp?: number;
 }
 
 export interface EconomySummary {
@@ -192,7 +207,14 @@ export interface EconomySummary {
     filledOnDay: number | null;
   };
   denYield: { shells: number; material: number; dens: number; averageTier: number };
-  trader: { spent: number; purchases: Record<string, number>; ownedItems: number };
+  renown: { total: number; perActiveDay: number; maxDay: number; cappedDays: number };
+  trader: {
+    spent: number;
+    /** Shells spent on sink proposals, kept apart so proposal ledgers compare cleanly. */
+    proposalSpent: number;
+    purchases: Record<string, number>;
+    ownedItems: number;
+  };
   /** Day after which every one-off good is owned and TP is full, or null. */
   sinkSaturationDay: number | null;
   ledger: EconomyDay[];
@@ -253,6 +275,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
     dens.push(slots);
   }
 
+  const proposals = options.sinkProposals ?? [];
   const goods = traderGoods();
   const itemGoods = goods.filter((g) => g.kind === "item").sort((a, b) => a.price - b.price);
   const titleGoods = goods.filter((g) => g.kind === "title").sort((a, b) => a.price - b.price);
@@ -280,6 +303,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
   let renamed = false;
   let sinkSaturationDay: number | null = null;
   let traderSpent = 0;
+  let proposalSpent = 0;
   const purchases: Record<string, number> = {};
   const bySource = emptyBySource();
 
@@ -290,6 +314,9 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
   let totalTp = 0;
   let denShells = 0;
   let denMaterial = 0;
+  let renownTotal = 0;
+  let renownMaxDay = 0;
+  let renownCappedDays = 0;
   let denTierSum = 0;
   let denTierDays = 0;
   let activeDays = 0;
@@ -352,11 +379,13 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       denYieldMaterial: 0,
       denTiers: [],
       tpGained: 0,
+      renownGained: 0,
       levelUps: 0,
       shellsEnd: 0,
       questsClaimed: 0,
     };
     const tpBefore = tpAwarded;
+    let renownRaw = 0;
     let challengesLeft = expectedWhole(archetype.challengesPerDay, rng);
     let cleansesLeft = expectedWhole(archetype.cleansesPerDay, rng);
     let catchesLeft = expectedWhole(archetype.catchesPerDay, rng);
@@ -387,6 +416,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
             slot.postedAtMin = nowMin;
             slot.nextRefreshMin = nowMin + slot.refreshEveryMin;
             record.actions.guard += 1;
+            renownRaw += RENOWN_AWARDS.guard;
             record.levelUps += awardXp(XP_AWARDS.guardRefreshed.xp);
           }
         }
@@ -398,6 +428,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
         challengesLeft -= 1;
         record.actions.challenge += 1;
         const won = rng.nextFloat() < 0.45;
+        renownRaw += won ? RENOWN_AWARDS.challengeWin : RENOWN_AWARDS.challengeLoss;
         record.levelUps += awardXp(won ? XP_AWARDS.battleWin.xp : XP_AWARDS.battleLoss.xp);
         awardTp(XP_AWARDS.battleLoss.tp, "battle");
       }
@@ -407,6 +438,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
         }
         cleansesLeft -= 1;
         record.actions.cleanse += 1;
+        renownRaw += RENOWN_AWARDS.cleanse;
         record.levelUps += awardXp(XP_AWARDS.scout.xp);
       }
       while (
@@ -417,6 +449,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
         catchesLeft -= 1;
         record.actions.catch += 1;
         const caught = rng.nextFloat() < 0.66;
+        renownRaw += caught ? RENOWN_AWARDS.catch : RENOWN_AWARDS.catchEscaped;
         record.levelUps += awardXp(caught ? XP_AWARDS.catchCaught.xp : XP_AWARDS.catchEscaped.xp);
       }
       if (foragesLeft > 0) {
@@ -431,6 +464,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       }
       while (spend(ACTION_COSTS.scout)) {
         record.actions.scout += 1;
+        renownRaw += RENOWN_AWARDS.scout;
         record.levelUps += awardXp(XP_AWARDS.scout.xp);
       }
     }
@@ -487,6 +521,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       claimedDailies += 1;
       record.questsClaimed += 1;
       addShells("questDaily", template.reward.shells);
+      renownRaw += RENOWN_AWARDS.quest;
       record.levelUps += awardXp(template.reward.xp);
       if (template.reward.energy > 0) {
         const before = energy;
@@ -510,6 +545,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
         }
         const template = weightedPick(rng, QUEST_POOL.weekly);
         addShells("questWeekly", template.reward.shells);
+        renownRaw += RENOWN_AWARDS.quest;
         record.levelUps += awardXp(template.reward.xp);
         awardTp(template.reward.tp, "quest");
       }
@@ -579,16 +615,50 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
         }
       }
     }
+    if (archetype.buys) {
+      for (const proposal of proposals) {
+        const capacity = proposal.capacity ?? Number.POSITIVE_INFINITY;
+        let count = purchases[proposal.id] ?? 0;
+        while (count < capacity && shells >= proposal.price) {
+          shells -= proposal.price;
+          proposalSpent += proposal.price;
+          record.shellsSpent += proposal.price;
+          count += 1;
+          purchases[proposal.id] = count;
+        }
+      }
+    }
+    const proposalsExhausted = proposals.every(
+      (proposal) =>
+        proposal.capacity !== undefined &&
+        proposal.capacity !== Number.POSITIVE_INFINITY &&
+        (purchases[proposal.id] ?? 0) >= proposal.capacity,
+    );
+    const hasEndlessProposal = proposals.some(
+      (proposal) =>
+        proposal.capacity === undefined || proposal.capacity === Number.POSITIVE_INFINITY,
+    );
     if (
       sinkSaturationDay === null &&
       ownedItems >= itemGoods.length &&
       ownedTitles.size >= titleGoods.length &&
       renamed &&
-      tpAwarded >= CREATURE_STATS.tpTotal
+      tpAwarded >= CREATURE_STATS.tpTotal &&
+      !hasEndlessProposal &&
+      proposalsExhausted
     ) {
       sinkSaturationDay = day + 1;
     }
 
+    const renownCap = SEASON_RULES.dailyCap;
+    const renownMultiplier = options.renownMultiplierBp ?? 10_000;
+    const renownGained = Math.min(renownCap, Math.floor((renownRaw * renownMultiplier) / 10_000));
+    record.renownGained = renownGained;
+    renownTotal += renownGained;
+    renownMaxDay = Math.max(renownMaxDay, renownGained);
+    if (renownGained >= renownCap) {
+      renownCappedDays += 1;
+    }
     record.shellsEarned = SHELL_SOURCES.reduce((sum, key) => sum + record.shellsBySource[key], 0);
     for (const key of SHELL_SOURCES) {
       bySource[key] += record.shellsBySource[key];
@@ -644,7 +714,13 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       dens: archetype.dens,
       averageTier: denTierDays > 0 ? denTierSum / denTierDays : 0,
     },
-    trader: { spent: traderSpent, purchases, ownedItems },
+    renown: {
+      total: renownTotal,
+      perActiveDay: activeDays > 0 ? renownTotal / activeDays : 0,
+      maxDay: renownMaxDay,
+      cappedDays: renownCappedDays,
+    },
+    trader: { spent: traderSpent, proposalSpent, purchases, ownedItems },
     sinkSaturationDay,
     ledger,
   };

@@ -92,6 +92,11 @@ export interface Creature {
   known?: string[];
   /** Technique ids taught by scrolls (ADR-0195); absent from older servers. */
   taught?: string[];
+  /** Bond 0-100 and its highest tier (ADR-0175); absent from older servers. */
+  bond?: number;
+  bondTier?: number;
+  /** Player-given name, unlocks at bond 30 (ADR-0175); absent from older servers. */
+  nickname?: string | null;
 }
 
 /** One owned held item from GET /inventory (ADR-0150). */
@@ -802,6 +807,8 @@ export interface ApiClient {
   equipTitle(titleId: string | null): Promise<EquipTitleResult>;
   /** Save or clear a creature's orders (ADR-0117). */
   setOrders(creatureId: string, orders: Orders): Promise<{ creature: Creature }>;
+  /** Give a creature a nickname, or clear it with null (ADR-0175; unlocks at bond 30). */
+  setNickname(creatureId: string, nickname: string | null): Promise<{ creature: Creature }>;
   /** Daily and weekly quests with progress, Shells and streak (ADR-0100). */
   getQuests(): Promise<QuestsResponse>;
   /** The activity Log events for this player plus world events (ADR-0156). */
@@ -981,6 +988,11 @@ export function createApiClient(options: {
       request<{ creature: Creature }>("/creatures/orders", {
         method: "POST",
         body: { creatureId, orders },
+      }),
+    setNickname: (creatureId, nickname) =>
+      request<{ creature: Creature }>("/creatures/nickname", {
+        method: "POST",
+        body: { creatureId, nickname },
       }),
     cleanse: (target) => request<CleanseResult>("/cleanse", { method: "POST", body: target }),
     strikeHeart: (input) =>

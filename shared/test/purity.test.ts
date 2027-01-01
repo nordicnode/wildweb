@@ -35,6 +35,8 @@ import rngSource from "../src/rng.ts?raw";
 import simBattleBandsSource from "../src/sim/battle-bands.ts?raw";
 import simEconomySource from "../src/sim/economy.ts?raw";
 import simIndexSource from "../src/sim/index.ts?raw";
+import simPacingSource from "../src/sim/pacing.ts?raw";
+import simSinksSource from "../src/sim/sinks.ts?raw";
 import simStreakSource from "../src/sim/streak.ts?raw";
 import speciesSource from "../src/species.ts?raw";
 import speciesStatsSource from "../src/species-stats.ts?raw";
@@ -91,6 +93,8 @@ const sources: Record<string, string> = {
   "sim/economy.ts": simEconomySource,
   "sim/index.ts": simIndexSource,
   "sim/streak.ts": simStreakSource,
+  "sim/pacing.ts": simPacingSource,
+  "sim/sinks.ts": simSinksSource,
   "species.ts": speciesSource,
   "species-stats.ts": speciesStatsSource,
   "species-stats-rules.ts": speciesStatsRulesSource,

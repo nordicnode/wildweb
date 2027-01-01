@@ -7,6 +7,7 @@ import {
   BUSTLE,
   blightedCount,
   blightGuardShiftMs,
+  bondTierOf,
   CLAN,
   CLAN_RANKS,
   type ClanBracketId,
@@ -224,6 +225,7 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
       };
 }
 
+import type { BondAward, BondChange } from "../src/bond";
 import type {
   ForageInput,
   ForageResult,
@@ -1719,6 +1721,67 @@ export class MemoryGameRepository implements GameRepository {
     };
   }
 
+  /** Every award_bond call, in order (tests read it). */
+  readonly bondAwards: Array<{ userId: string; awards: BondAward[]; now: number }> = [];
+  /** Test hook: make award_bond fail. */
+  failBond = false;
+  private bondDayState = new Map<string, { day: number; gain: number }>();
+
+  /** Mirrors award_bond (0058): partner = the first creature; same clamps. */
+  async awardBond(
+    userId: string,
+    awards: readonly BondAward[],
+    now: number,
+  ): Promise<BondChange[]> {
+    if (this.failBond) {
+      throw new Error("award_bond failed");
+    }
+    this.bondAwards.push({ userId, awards: structuredClone([...awards]), now });
+    const day = Math.floor(now / 86_400_000);
+    const changes: BondChange[] = [];
+    for (const award of awards) {
+      const target =
+        "partner" in award
+          ? (this.creatures.find((c) => c.ownerId === userId) ?? null)
+          : (this.creatureById(award.creatureId) ?? null);
+      if (!target || target.ownerId !== userId) continue;
+      const amount = Math.min(5, Math.max(0, Math.floor(award.amount)));
+      const state = this.bondDayState.get(target.id);
+      const gain = state && state.day === day ? state.gain : 0;
+      const bond = target.bond ?? 0;
+      const added = Math.min(amount, Math.max(0, 12 - gain), Math.max(0, 100 - bond));
+      if (added <= 0) continue;
+      target.bond = bond + added;
+      target.bondTier = Math.max(target.bondTier ?? 0, bondTierOf(target.bond));
+      this.bondDayState.set(target.id, { day, gain: gain + added });
+      changes.push({ creatureId: target.id, bond: target.bond, bondTier: target.bondTier, added });
+    }
+    return changes;
+  }
+
+  async setCreatureNickname(input: {
+    userId: string;
+    creatureId: string;
+    nickname: string | null;
+  }): Promise<
+    | { outcome: "updated"; creature: CreatureRecord }
+    | { outcome: "creature_not_found" | "bond_low" | "invalid_nickname" }
+  > {
+    const creature = this.creatureById(input.creatureId);
+    if (!creature || creature.ownerId !== input.userId) {
+      return { outcome: "creature_not_found" };
+    }
+    const name = input.nickname === null ? null : input.nickname.trim() || null;
+    if (name !== null && name.length > 16) {
+      return { outcome: "invalid_nickname" };
+    }
+    if (name !== null && (creature.bond ?? 0) < 30) {
+      return { outcome: "bond_low" };
+    }
+    creature.nickname = name;
+    return { outcome: "updated", creature: { ...creature } };
+  }
+
   /** Every award_progress call, in order (tests read it). */
   readonly awards: Array<{ userId: string; awards: ProgressAward[] }> = [];
   /** Test hook: make award_progress fail. */
@@ -1998,7 +2061,10 @@ export class MemoryGameRepository implements GameRepository {
     if (!creature) {
       return { outcome: "creature_not_found" };
     }
-    const maxRules = maxOrderSlots({ level: levelForXp(creature.xp ?? 0), bond: 0 });
+    const maxRules = maxOrderSlots({
+      level: levelForXp(creature.xp ?? 0),
+      bond: creature.bond ?? 0,
+    });
     const parsed = parseOrders(input.orders, { maxRules });
     if (!parsed.ok) {
       return { outcome: "invalid_orders" };

@@ -28,6 +28,7 @@ import type {
   WorldPulse,
 } from "@wildweb/shared";
 import type { BlightRepository } from "./blight";
+import type { BondRepository } from "./bond";
 import type { BustleRepository } from "./bustle";
 import type { ClanRepository } from "./clans";
 import type { HeartStrikeRepository } from "./heart-strike";
@@ -110,6 +111,12 @@ export interface CreatureRecord {
   orders?: Orders;
   /** Technique ids taught by scrolls (ADR-0195, migration 0068); learnset and part moves derive on read. */
   knownTechniques?: string[];
+  /** Bond 0-100 (ADR-0175, migration 0058); absent before 0058. */
+  bond?: number;
+  /** Highest bond tier reached 0-4; bond never decays below its floor (ADR-0175). */
+  bondTier?: number;
+  /** Player-given name, unlocks at bond 30 (ADR-0175); null or absent means none. */
+  nickname?: string | null;
 }
 
 export type PickTribeResult =
@@ -351,6 +358,7 @@ export interface GameRepository
     WorldEventsRepository,
     TendRepository,
     MaterialsRepository,
+    BondRepository,
     BlightRepository,
     QuestRepository,
     TrailRepository,
@@ -509,6 +517,8 @@ export interface ChallengeAttacker {
   heldItem?: string | null;
   /** Saved orders (ADR-0118); effectiveOrders falls back to the suggested preset. */
   orders?: Orders;
+  /** Bond 0-100 (ADR-0175); unlocks the extra order slot at 60. Absent before 0058. */
+  bond?: number;
 }
 
 export interface ChallengeDefender extends ChallengeAttacker {
