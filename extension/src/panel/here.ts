@@ -103,6 +103,9 @@ export function catchSpawn(slot: number): void {
       }
       state.notice = catchMessage(result);
       state.catchAnim = result.outcome;
+      if (result.firstWild === true) {
+        await refreshMe().catch(() => undefined);
+      }
       void loadQuests();
     } catch (error) {
       state.catchAnim = null;
@@ -112,6 +115,9 @@ export function catchSpawn(slot: number): void {
       }
       if (error.code === "already_attempted" || error.code === "no_spawn") {
         state.attempts.set(key, "tried");
+      }
+      if (error.code === "first_wild_claimed") {
+        await refreshMe().catch(() => undefined);
       }
       state.message = explained;
     }
@@ -371,6 +377,7 @@ export function renderEncounter(energy: number): HTMLElement | null {
     nowMs: now,
     pulse: state.pulse,
     visit: state.visit,
+    firstWild: state.me?.firstWildReady === true,
   });
   const emptyCard = (kind: string, text: string) => {
     const box = el("div", { className: "encounter-card is-empty", data: { empty: kind } });

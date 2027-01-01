@@ -42,12 +42,19 @@ export function currentSpawn(
   denKey: string | null,
   nowMs: number,
   pulse: WorldPulse | null,
+  firstWild = false,
 ): WildSpawn | null {
   const live = currentPulse(pulse, nowMs);
   if (!playerId || !site || !denKey || !live) {
     return null;
   }
-  return rollWorldSpawn({ playerId, denKey, biome: site.biome, pulse: live });
+  return rollWorldSpawn({
+    playerId,
+    denKey,
+    biome: site.biome,
+    pulse: live,
+    ...(firstWild ? { firstWild: true } : {}),
+  });
 }
 
 /** What the encounter card shows for the current tab (ADR-0043 real visits and soft cap). */
@@ -72,6 +79,8 @@ export function encounterState(options: {
   nowMs: number;
   pulse: WorldPulse | null;
   visit: { creditedToday: boolean; factor: number } | null;
+  /** `/me` `firstWildReady`: the guaranteed first wild creature (onboarding O3, ADR-0127). */
+  firstWild?: boolean;
 }): EncounterState {
   const { playerId, site, siteKey, nowMs, pulse, visit } = options;
   if (!site || !siteKey) {
@@ -83,11 +92,12 @@ export function encounterState(options: {
   if (!currentPulse(pulse, nowMs)) {
     return { kind: "pulse" };
   }
-  const spawn = currentSpawn(playerId, site, siteKey, nowMs, pulse);
+  const spawn = currentSpawn(playerId, site, siteKey, nowMs, pulse, options.firstWild === true);
   if (!spawn) {
     return { kind: "empty" };
   }
-  if (!taperKeepsSpawn(playerId ?? "", siteKey, spawn.slot, visit.factor)) {
+  // The guaranteed first wild creature is never hidden by the day's soft cap.
+  if (spawn.firstWild !== true && !taperKeepsSpawn(playerId ?? "", siteKey, spawn.slot, visit.factor)) {
     return { kind: "quiet" };
   }
   return { kind: "spawn", spawn };
