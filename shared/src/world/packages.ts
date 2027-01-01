@@ -352,6 +352,44 @@ export function eventDropGrantKey(eventId: string, materialId: string, index: nu
   return `${eventId}:${materialId}:${index}`;
 }
 
+/** Graphics key for an event package's banner and map pin (ADR-0194). */
+export function eventPackageIcon(pkg: Pick<EventPackage, "id">): string {
+  return `event-${pkg.id}`;
+}
+
+/** One map pin per active event package, placed on the event's own biome (ADR-0194). */
+export interface EventPackagePin {
+  eventId: string;
+  packageId: string;
+  /** The event's biome, or null when the event spans every biome. */
+  biome: BiomeId | null;
+  title: string;
+  /** Plain-words tooltip: what the event pays. */
+  line: string;
+  icon: string;
+  startsAt: number;
+  endsAt: number;
+}
+
+export function eventPackagePins(
+  events: readonly WorldEventRecord[] | undefined,
+  nowMs: number,
+): EventPackagePin[] {
+  return activeEventPackages(events, nowMs).map((entry) => {
+    const biomes = packageDropBiomes(entry.event);
+    return {
+      eventId: entry.event.id,
+      packageId: entry.package.id,
+      biome: biomes !== null && biomes.length === 1 ? (biomes[0] ?? null) : null,
+      title: entry.title,
+      line: packageLogLine(entry),
+      icon: eventPackageIcon(entry.package),
+      startsAt: entry.event.startsAt,
+      endsAt: entry.event.endsAt,
+    };
+  });
+}
+
 /** Plain-words Log line when an event package starts. */
 export function packageLogLine(
   entry: Pick<ActiveEventPackage, "package" | "title" | "event">,

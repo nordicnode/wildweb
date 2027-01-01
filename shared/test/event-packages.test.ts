@@ -8,7 +8,9 @@ import {
   eventDropHits,
   eventPackageById,
   eventPackageForEvent,
+  eventPackageIcon,
   eventPackageMaterial,
+  eventPackagePins,
   openEventQuestTemplates,
   packageLogLine,
   parseEventPackages,
@@ -246,5 +248,22 @@ describe("event packages (ADR-0190)", () => {
     expect(openEventQuestTemplates([starfall], ["event-starfall"])).toEqual([]);
     expect(openEventQuestTemplates(packages, [])).toContain("event-starfall");
     expect(openEventQuestTemplates(packages, [])).not.toContain("event-festival-trade");
+  });
+
+  it("places one map pin per active package on the event's own biome (ADR-0194)", () => {
+    const pins = eventPackagePins([event()], T0);
+    expect(pins).toHaveLength(1);
+    expect(pins[0]).toMatchObject({
+      eventId: "test-event",
+      packageId: "starfall",
+      biome: "highlands",
+      title: "Starfall",
+      icon: "event-starfall",
+      line: "Starfall is active: Starshards drop in the Highlands. Trade 3 Starshards at the Trader for the Starwatcher title.",
+    });
+    expect(eventPackageIcon({ id: "festival" })).toBe("event-festival");
+    expect(eventPackagePins(undefined, T0)).toEqual([]);
+    const noBiome = eventPackagePins([event({ biome: null })], T0);
+    expect(noBiome[0]?.biome).toBeNull();
   });
 });

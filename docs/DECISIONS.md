@@ -148,6 +148,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0191 — Event rewards: the Starshard drops from a caught creature during Starfall (seed roll, capped per event, one-time grant key) and buys the Starwatcher title at the Trader; package cosmetics appear in the Trader catalogue (`cosmetic:<id>`, paid in Shells or in the event material); `trade_buy_cosmetic` (migration 0067)
 - ADR-0192 — Event quest chains open in order: a package's chain offers only its first unclaimed quest, so a two-step chain cannot be drawn twice at once; `openEventQuestTemplates`, `generateQuests(openEventQuests)`, `listClaimedEventTemplates` (no migration)
 - ADR-0193 — The event-start Log line: the hourly task writes one world-wide `event_start` row per active event package carrying the plain-words package line; `noteEventStarts`, `findEventStart` (no migration)
+- ADR-0194 — Event banner and map-pin data: one pin per active package on the event's own biome with its icon key and plain-words line, served from `GET /world` (`eventPackagePins`, `eventPackageIcon`); art is Hark's (no migration)
 
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `material_forages` over the shared `profiles.materials` wallet, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
 - ADR-0146 — Crafting v0: `data/recipes.json` (lures, den fixture, purifier, incubator), `POST /craft` with `craft_recipe` consuming inputs and applying the effect, site lures tilting a site's rarity bands for 30 minutes, den fixtures adding fading guard strength that stops with the den, purifier (2 more Blight care days toward a cleanse) and incubator (6 hours off a hatch, one per egg) (migration 0047)
@@ -3013,3 +3014,14 @@ Decision:
 - **The Log renderer prefers the package line**: `buildActivityFeed` uses `data.line` when present and falls back to the old "An event is starting: {title}." for rows written before this ADR — no migration, existing rows stay readable.
 - **Tests**: server `event-log.test.ts` (one row per active package with the exact plain-words line, a second call writes nothing, unpackaged events and a missing pulse write nothing); shared `activity-log.test.ts` (the line is used when present, the old fallback stays).
 - **Not in this PR**: the banner and map-pin data with the `Needs graphics:` line (ADR-0194).
+
+## ADR-0194 — Event banner and map-pin data (audit #15)
+
+Context: an event package knows what an active event pays, but nothing on the map pointed at it: the banner came from the calendar copy alone and the map had no marker for a packaged event. Drawing is Hark's work; the contract the drawing needs is data and belongs here.
+
+Decision:
+- **Pin data, not pixels**: `eventPackagePins(events, nowMs)` (in `shared/src/world/packages.ts`) answers one entry per active package: `eventId`, `packageId`, the event's own `biome` (null when the event spans every biome), `title`, the plain-words `line` from `packageLogLine`, an `icon` key (`event-<packageId>` from `eventPackageIcon`), and `startsAt` / `endsAt`. The pin sits where the event's drops are, using the same `packageDropBiomes` the drop rule uses, so a pin never points at a biome the event does not touch.
+- **Served from the world pulse**: `GET /world` returns `eventPins` alongside the pulse (public and cached with the hour like the rest of the pulse), so the map and the side banner read one payload and stay in step.
+- **Icon keys are stable**: `event-starfall`, `event-festival`, `event-eclipse`, `event-aurora`, `event-solstice`, `event-equinox`, matching the package ids in `data/events/packages.json`, so art can be dropped in without a code change.
+- **Tests**: shared `event-packages.test.ts` (one pin per active package with the event's biome, icon key and line; a biome-less event gives a null biome; no events gives no pins).
+- **Needs graphics (Hark)**: six event map pins (a small marker per package, in the material-icon style of ADR-0068) and the banner emblem for each package (`event-<packageId>`), plus the Starshard pickup sprite noted in ADR-0190. Nothing in this PR draws anything.

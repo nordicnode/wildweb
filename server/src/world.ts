@@ -1,4 +1,10 @@
-import { HOUR_MS, PULSE_RETENTION_HOURS, type WorldPulse, worldHour } from "@wildweb/shared";
+import {
+  eventPackagePins,
+  HOUR_MS,
+  PULSE_RETENTION_HOURS,
+  type WorldPulse,
+  worldHour,
+} from "@wildweb/shared";
 import type { Hono } from "hono";
 import type { AppEnv } from "./app";
 import { type BustleRepository, safeWorldRegions } from "./bustle";
@@ -98,6 +104,14 @@ export function registerWorldRoutes(app: Hono<AppEnv>, ctx: WorldRouteContext): 
     }
     const regions = await safeWorldRegions(repository);
     c.header("Cache-Control", `public, max-age=${pulseMaxAgeSeconds(nowMs)}`);
-    return c.json({ now: nowMs, pulse, nextPulseAt: (pulse.hour + 1) * HOUR_MS, regions });
+    // Event package map pins (ADR-0194): data only, the map draws them.
+    const eventPins = eventPackagePins(pulse.state.events, nowMs);
+    return c.json({
+      now: nowMs,
+      pulse,
+      nextPulseAt: (pulse.hour + 1) * HOUR_MS,
+      regions,
+      eventPins,
+    });
   });
 }
