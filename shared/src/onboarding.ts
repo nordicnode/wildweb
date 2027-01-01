@@ -210,13 +210,7 @@ export function metricSystems(metric: string): number | null {
   if (starts("tend")) {
     return QUEST_SYSTEM_BITS.tend;
   }
-  if (starts("forage")) {
-    return QUEST_SYSTEM_BITS.catch;
-  }
-  if (starts("breed")) {
-    return QUEST_SYSTEM_BITS.tend;
-  }
-  if (starts("trade") || starts("win") || starts("flip")) {
+  if (starts("win") || starts("flip")) {
     return QUEST_SYSTEM_BITS.challenge;
   }
   return null;
