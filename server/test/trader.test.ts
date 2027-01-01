@@ -148,8 +148,8 @@ describe("GET /trader (ADR-0151)", () => {
       kind: "title",
       group: "trainer",
       title: "starwatcher",
-      price: 120,
-      basePrice: 120,
+      price: 240,
+      basePrice: 240,
       owned: false,
     });
     for (const slug of [
@@ -439,8 +439,8 @@ describe("POST /trade (ADR-0151)", () => {
       kind: "title",
       sku: "title:starwatcher",
       title: "starwatcher",
-      price: 120,
-      shells: 280,
+      price: 240,
+      shells: 160,
     });
     expect(repository.profiles.get("attacker")?.title).toBe("starwatcher");
 
@@ -450,14 +450,14 @@ describe("POST /trade (ADR-0151)", () => {
     });
     expect(again.status).toBe(409);
     expect(again.body.error?.code).toBe("title_owned");
-    expect(shells()).toBe(280);
+    expect(shells()).toBe(160);
 
     const lantern = await post("/trade", {
       sku: "title:lantern-bearer",
       requestId: "req-event-lant1",
     });
     expect(lantern.status).toBe(200);
-    expect(lantern.body).toMatchObject({ title: "lantern-bearer", price: 120, shells: 160 });
+    expect(lantern.body).toMatchObject({ title: "lantern-bearer", price: 120, shells: 40 });
     expect(repository.profiles.get("attacker")?.title).toBe("lantern-bearer");
   });
 
