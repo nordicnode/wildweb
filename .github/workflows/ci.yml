@@ -6,6 +6,8 @@ name: CI
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+  # GitHub merge queue (Mikey approved 2027-01-01): the queue tests each batch before it lands on main.
+  merge_group:
   push:
     branches: [main]
 
