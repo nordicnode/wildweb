@@ -206,6 +206,26 @@ describe("generateQuests", () => {
     }
   });
 
+  it("reads naturally at a goal of one (#245)", () => {
+    const titles = new Map<string, string>();
+    for (let i = 0; i < 2000; i++) {
+      for (const q of generateQuests({
+        period: "daily",
+        seed: seedFor(i + 13),
+        playerId: `p${i}`,
+        periodIndex: i,
+      })) {
+        expect(q.title, q.templateId).not.toMatch(/\b1 (times|dens|creatures|guards)\b/);
+        expect(q.hint, q.templateId).not.toMatch(/\b1 (times|dens|creatures|guards)\b/);
+        titles.set(`${q.templateId}:${q.goal}`, q.title);
+      }
+    }
+    expect(titles.get("forage-any:1")).toBe("Forage once");
+    expect(titles.get("forage-any:2")).toBe("Forage 2 times");
+    expect(titles.get("trade-any:1")).toBe("Visit the Trader once");
+    expect(titles.get("trade-any:2")).toBe("Visit the Trader 2 times");
+  });
+
   it("uses most of the pool over time (variety)", () => {
     const seen = new Set<string>();
     for (let i = 0; i < 500; i++) {

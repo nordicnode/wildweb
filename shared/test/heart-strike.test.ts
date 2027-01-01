@@ -111,6 +111,32 @@ describe("break lines", () => {
     expect(heartStoryBeat(4)).toContain("the 4th Blight Heart falls");
   });
 
+  it("uses the right ordinal suffix at every chapter (#245)", () => {
+    const expected: Record<number, string> = {
+      1: "first",
+      2: "second",
+      3: "third",
+      4: "4th",
+      11: "11th",
+      12: "12th",
+      13: "13th",
+      21: "21st",
+      22: "22nd",
+      23: "23rd",
+      101: "101st",
+      102: "102nd",
+      103: "103rd",
+      111: "111th",
+      112: "112th",
+      113: "113th",
+    };
+    for (const [chapter, ordinal] of Object.entries(expected)) {
+      expect(heartStoryBeat(Number(chapter)), chapter).toContain(
+        `the ${ordinal} Blight Heart falls`,
+      );
+    }
+  });
+
   it("names the freed land for the top clan in the Log ceremony", () => {
     expect(
       heartCeremonyText({

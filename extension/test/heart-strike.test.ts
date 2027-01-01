@@ -156,4 +156,42 @@ describe("heart strike feedback", () => {
     expect(text).toContain("Every striker gets an egg and a full energy bar.");
     expect(text).toContain("Season story, chapter 2: the second Blight Heart falls.");
   });
+
+  it("uses the right ordinal suffix at every chapter (#245)", () => {
+    const expected: Record<number, string> = {
+      1: "first",
+      2: "second",
+      3: "third",
+      4: "4th",
+      11: "11th",
+      12: "12th",
+      13: "13th",
+      21: "21st",
+      22: "22nd",
+      23: "23rd",
+      101: "101st",
+      102: "102nd",
+      103: "103rd",
+      111: "111th",
+      112: "112th",
+      113: "113th",
+    };
+    for (const [chapter, ordinal] of Object.entries(expected)) {
+      const text = strikeNotice(
+        result({
+          broke: true,
+          chapter: Number(chapter),
+          heart: {
+            id: 1,
+            cell: 10,
+            biome: "caverns",
+            hp: 0,
+            maxHp: 300,
+            defeatedAt: new Date(NOW).toISOString(),
+          },
+        }),
+      );
+      expect(text, chapter).toContain(`the ${ordinal} Blight Heart falls`);
+    }
+  });
 });

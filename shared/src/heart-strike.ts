@@ -141,10 +141,21 @@ export function heartStrikeDamage(input: HeartStrikeDamageInput): number {
   return Math.max(1, scaled);
 }
 
-function ordinal(n: number): string {
+/**
+ * The story ordinal of a fallen Heart (#245): words for the first three, then
+ * the numeric suffix English actually uses (4th, 11th-13th, 21st, 22nd, 23rd,
+ * 101st, 111th). Mirrored in extension/src/heart-strike.ts, which keeps its
+ * own copy so the side-panel bundle does not pay for the shared raid rules.
+ */
+export function heartOrdinal(n: number): string {
   if (n === 1) return "first";
   if (n === 2) return "second";
   if (n === 3) return "third";
+  const lastTwo = n % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) return `${n}th`;
+  if (n % 10 === 1) return `${n}st`;
+  if (n % 10 === 2) return `${n}nd`;
+  if (n % 10 === 3) return `${n}rd`;
   return `${n}th`;
 }
 
@@ -154,7 +165,7 @@ function ordinal(n: number): string {
  */
 export function heartStoryBeat(chapter: number): string {
   const n = Math.max(1, Math.floor(Number.isFinite(chapter) ? chapter : 1));
-  return `Season story, chapter ${n}: the ${ordinal(n)} Blight Heart falls.`;
+  return `Season story, chapter ${n}: the ${heartOrdinal(n)} Blight Heart falls.`;
 }
 
 /** Plain-words line for the region naming ceremony when a Heart breaks. */

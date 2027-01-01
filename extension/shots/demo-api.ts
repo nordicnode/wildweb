@@ -8,8 +8,21 @@ import { clanGoalView, clanWarbandGoalView } from "../../shared/src/clans.ts";
 import { randomGenome } from "../../shared/src/creature-genome.ts";
 import { DEX_SPECIES_IDS } from "../../shared/src/creature-species.ts";
 import { biomeTitleProgress, whereToFindText } from "../../shared/src/dex-hints.ts";
+import {
+  closeTileOfCell,
+  denCell,
+  MAP_CELL_COUNT,
+  MAP_CLOSE_COLS,
+  MAP_CLOSE_ROWS,
+  MAP_CLOSE_TILE_COUNT,
+  MAP_TOP_DENS,
+  mapKeyPrefix,
+  settlementClassFor,
+} from "../../shared/src/map-scale.ts";
 import { generateQuests, questDay, questWeek } from "../../shared/src/quests.ts";
 import { traderGoods, traderPrice } from "../../shared/src/trader.ts";
+import type { BiomeId } from "../../shared/src/types.ts";
+import { hashString, WORLD_BIOMES } from "../../shared/src/worldmap.ts";
 
 export const DEMO_API_URL = "https://api.wildweb-demo.invalid";
 export const DEMO_SUPABASE_URL = "https://auth.wildweb-demo.invalid";
@@ -297,6 +310,153 @@ export function demoTrader(atBazaar: boolean): unknown {
   };
 }
 
+/**
+ * The veteran's map files (#247): 900 seeded wild dens (150 per biome, fake
+ * `wilds:` keys only) aggregated into the same /map/v1/* wire files the Worker
+ * serves, so the Hub legend, held count and territory agree with the Tribe
+ * tab's 43/36/21 control shares instead of reading 0% / "No dens claimed yet".
+ * Tribe quotas per biome sum to 387/324/189 dens (43/36/21 of 900); dens in a
+ * cell share a tribe where the quota allows, so territory forms in patches.
+ */
+const DEMO_MAP_VER = 1;
+const DEMO_TRIBE_QUOTA: Record<BiomeId, [number, number, number]> = {
+  swamp: [96, 33, 21],
+  bazaar: [57, 72, 21],
+  caverns: [42, 57, 51],
+  reef: [39, 60, 51],
+  jungle: [90, 36, 24],
+  highlands: [63, 66, 21],
+};
+
+interface DemoDen {
+  key: string;
+  biome: BiomeId;
+  tribe: 0 | 1 | 2;
+  tier: number;
+  cell: number;
+}
+
+let demoDensCache: DemoDen[] | null = null;
+
+function demoDens(): DemoDen[] {
+  if (demoDensCache) return demoDensCache;
+  const dens: DemoDen[] = [];
+  for (const biome of WORLD_BIOMES) {
+    const seeded: Array<Omit<DemoDen, "tribe">> = [];
+    for (let i = 0; i < 150; i++) {
+      const hex = Array.from({ length: 8 }, (_, k) =>
+        hashString(`demo:${biome}:${i}:${k}`).toString(16).padStart(8, "0"),
+      ).join("");
+      const key = `wilds:${biome}:${hex}`;
+      const cell = denCell(key, biome);
+      if (cell === null) continue;
+      const t = hashString(`demo-tier:${biome}:${i}`) % 10;
+      seeded.push({ key, biome, tier: t < 3 ? 0 : t < 6 ? 1 : t < 9 ? 2 : 3, cell });
+    }
+    // Dens in the same cell sort together, so a tribe quota fills whole cells
+    // first and the map shows territory, not confetti.
+    seeded.sort(
+      (a, b) =>
+        hashString(`demo-cell:${a.cell}`) - hashString(`demo-cell:${b.cell}`) ||
+        a.cell - b.cell ||
+        a.key.localeCompare(b.key),
+    );
+    const quota = DEMO_TRIBE_QUOTA[biome];
+    seeded.forEach((den, i) => {
+      const tribe = (i < quota[0] ? 0 : i < quota[0] + quota[1] ? 1 : 2) as 0 | 1 | 2;
+      dens.push({ ...den, tribe });
+    });
+  }
+  demoDensCache = dens;
+  return dens;
+}
+
+function demoCells(): Map<number, DemoDen[]> {
+  const cells = new Map<number, DemoDen[]>();
+  for (const den of demoDens()) {
+    const list = cells.get(den.cell) ?? [];
+    list.push(den);
+    cells.set(den.cell, list);
+  }
+  return cells;
+}
+
+function demoCellHead(cell: number, dens: readonly DemoDen[]): unknown[] {
+  const counts = [0, 0, 0];
+  for (const den of dens) counts[den.tribe] = (counts[den.tribe] ?? 0) + 1;
+  return [
+    cell,
+    dens.length,
+    counts[0],
+    counts[1],
+    counts[2],
+    null,
+    0,
+    settlementClassFor(dens.length),
+    0,
+  ];
+}
+
+/** GET /map/v1/world for the veteran (empty for a brand-new player). */
+export function demoMapWorld(empty = false): unknown {
+  const tv = Array.from({ length: MAP_CLOSE_TILE_COUNT }, () => 0);
+  if (empty) return { v: 1, clans: [], c: [], tv };
+  const c: unknown[] = [];
+  for (const [cell, dens] of [...demoCells().entries()].sort((a, b) => a[0] - b[0])) {
+    c.push(demoCellHead(cell, dens));
+    tv[closeTileOfCell(cell).index] = DEMO_MAP_VER;
+  }
+  return { v: 1, clans: [], c, tv };
+}
+
+/** GET /map/v1/owners: curated dens on reserved .invalid hosts only. */
+export function demoMapOwners(empty = false): unknown {
+  if (empty) return { v: 1, d: [] };
+  return {
+    v: 1,
+    d: [
+      ["demo-harbour.invalid", 0, 2],
+      ["demo-market.invalid", 1, 3],
+      ["demo-reef.invalid", 2, 1],
+      ["demo-jungle.invalid", 0, 1],
+      ["demo-cavern.invalid", 2, 2],
+      ["demo-highland.invalid", 1, 1],
+    ],
+  };
+}
+
+function demoDenWire(den: DemoDen): unknown[] {
+  return [den.key, den.tribe, den.tier, null, 0];
+}
+
+/** GET /map/v1/close/:tx/:ty/:ver, or null for the Worker's 404 cases. */
+export function demoMapClose(tx: number, ty: number, ver: number): unknown | null {
+  if (tx >= MAP_CLOSE_COLS || ty >= MAP_CLOSE_ROWS || ver !== DEMO_MAP_VER) return null;
+  const c: unknown[] = [];
+  for (const [cell, dens] of [...demoCells().entries()].sort((a, b) => a[0] - b[0])) {
+    const tile = closeTileOfCell(cell);
+    if (tile.tx !== tx || tile.ty !== ty) continue;
+    const ranked = [...dens].sort((a, b) => b.tier - a.tier || a.key.localeCompare(b.key));
+    c.push([
+      ...demoCellHead(cell, dens),
+      DEMO_MAP_VER,
+      ranked.slice(0, MAP_TOP_DENS).map(demoDenWire),
+      dens.map((den) => [mapKeyPrefix(den.key), den.tribe, den.tier]),
+    ]);
+  }
+  if (c.length === 0) return null;
+  return { v: 1, tx, ty, ver, clans: [], c };
+}
+
+/** GET /map/v1/village/:cell/0/:ver, or null for the Worker's 404 cases. */
+export function demoMapVillage(cell: number, ward: number, ver: number): unknown | null {
+  if (cell >= MAP_CELL_COUNT || ward !== 0 || ver !== DEMO_MAP_VER) return null;
+  const dens = demoCells().get(cell);
+  if (!dens || dens.length === 0) return null;
+  const ranked = [...dens].sort((a, b) => b.tier - a.tier || a.key.localeCompare(b.key));
+  return { v: 1, cell, ward, ver, total: dens.length, clans: [], d: ranked.map(demoDenWire) };
+}
+
 /** Weekly biome control (ADR-0160) for the Tribe tab. */
 export function demoControl(): unknown {
   return {
@@ -426,6 +586,29 @@ export function demoResponse(
         energyUpdatedAt: new Date(now).toISOString(),
       },
     };
+  }
+  if (method === "GET" && pathname.startsWith("/map/v1/")) {
+    const notFound = {
+      status: 404,
+      body: { error: "map_not_found", message: "Map file not found" },
+    };
+    if (pathname === "/map/v1/world") {
+      return { status: 200, body: demoMapWorld(options.empty) };
+    }
+    if (pathname === "/map/v1/owners") {
+      return { status: 200, body: demoMapOwners(options.empty) };
+    }
+    const close = /^\/map\/v1\/close\/(\d+)\/(\d+)\/(\d+)$/.exec(pathname);
+    if (close && !options.empty) {
+      const tile = demoMapClose(Number(close[1]), Number(close[2]), Number(close[3]));
+      return tile ? { status: 200, body: tile } : notFound;
+    }
+    const village = /^\/map\/v1\/village\/(\d+)\/(\d+)\/(\d+)$/.exec(pathname);
+    if (village && !options.empty) {
+      const page = demoMapVillage(Number(village[1]), Number(village[2]), Number(village[3]));
+      return page ? { status: 200, body: page } : notFound;
+    }
+    return notFound;
   }
   if (options.empty && method === "GET") {
     const empty = emptyResponse(pathname, now);
