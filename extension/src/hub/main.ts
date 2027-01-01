@@ -38,12 +38,7 @@ import { classifySiteOnDevice } from "../site-sorting";
 import { renderStatPanel, statPanelModel } from "../stat-panel";
 import { creatureTypeChips, renderTypeChips } from "../type-chips";
 import { readVisitedPlaces, VISITED_PLACES_KEY } from "../visited-places";
-import {
-  cachedDenInfos,
-  cachedDenKey,
-  listCachedDenKeys,
-  WILD_KEYS_KEY,
-} from "../wild-keys";
+import { cachedDenInfos, cachedDenKey, listCachedDenKeys, WILD_KEYS_KEY } from "../wild-keys";
 import {
   continentSkies,
   currentPulse,

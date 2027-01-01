@@ -15,7 +15,8 @@ function ownersFile(entries: Array<[string, number | null, number]>) {
 
 function source(routes: Record<string, unknown>): TileDataSource {
   const impl: typeof fetch = async (input) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     const path = new URL(url).pathname;
     if (!(path in routes)) return new Response("not found", { status: 404 });
     return new Response(JSON.stringify(routes[path]), {
