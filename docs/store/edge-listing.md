@@ -34,14 +34,14 @@ Before you submit, do DEPLOY.md steps 1 to 8 so sign-in works for the reviewers.
 | Permission | Justification to paste |
 |---|---|
 | `tabs` | Reads the address of the active tab so the game can show which biome the current site belongs to and set the toolbar badge to the tribe that holds that site's den. The address is processed on the device only; it is never uploaded in the background or stored remotely. |
-| `activeTab` | Identifies the current site when the player opens the side panel and presses an action (Scout or Guard) on it, so the server knows which site the action is for. Only that one site's domain is sent, and only on that click. |
+| `activeTab` | Identifies the current site when the player opens the side panel and presses an action (Scout, Guard, Catch, Challenge or Cleanse) on it, so the server knows which site the action is for. Only that one site's domain is sent, and only on that click. |
 | `identity` | Opens the browser's sign-in window for GitHub or Google sign-in (OAuth via Supabase Auth) and for the one-time Cloudflare Turnstile human check at signup. It does not read the browser profile or browsing data. |
-| `storage` | Keeps the player's game sign-in session (a short-lived access token and a refresh token) and a cached list of den owners, locally in the extension's storage. |
+| `storage` | Keeps the player's game sign-in session (a short-lived access token and a refresh token), settings, the local map cache and fog of war and the cached public den snapshot, locally in the extension's storage. |
 | `sidePanel` | The whole game interface runs in the side panel. |
-| `alarms` | Runs a periodic background refresh of the public den-owner list so badges stay current without sending any browsing data. |
-| `notifications` | Shows a welcome notification on install and, later, game notifications the player opts into (for example a squad rally). |
+| `alarms` | Runs a periodic background refresh of public map files and the den snapshot so badges stay current without sending any browsing data. |
+| `notifications` | Shows game notifications the player opts into in Settings (for example, a den you guarded was taken, an egg is ready to hatch). |
 
-There are no host permissions, no content scripts, and the extension is set to not run in InPrivate windows (`incognito: not_allowed`).
+There are no required host permissions and no content scripts, and the extension is set to not run in InPrivate windows (`incognito: not_allowed`). Two **optional** permissions, `scripting` and `<all_urls>`, are requested only when the player turns on the optional Sharper sorting setting, to read page metadata on the device (it is scored and discarded, never sent or stored); turning the setting off removes them.
 
 ### Are you using remote code?
 
@@ -56,7 +56,7 @@ What the extension collects (tick these):
 | Personally identifiable information | **Yes** | Sign-in through Supabase Auth stores the account email address and the provider identity link; the profile stores a display name. |
 | Authentication information | **Yes** | The extension stores the player's game session tokens locally to keep them signed in. Passwords are never seen; sign-in happens at GitHub or Google. |
 | Web history | **Yes (conservative, Mikey to confirm)** | When the player presses an action on a site, that site's domain is sent and the den (keyed by domain) records which player's creature guards it. No list of visited pages is collected. Ticking this over-discloses slightly; leaving it unticked risks a rejection for under-disclosure. |
-| Website content | No | The extension cannot read page text, images, forms or the DOM. |
+| Website content | No | By default the extension cannot read page text, images, forms or the DOM. With the optional Sharper sorting setting it reads page metadata on the device and discards it; nothing is sent or stored. |
 | User activity | No | No clicks, keystrokes, scrolling or mouse movement on web pages are recorded. |
 | Location | No | Not collected. |
 | Health, financial and payment, personal communications | No | Not collected. Sites in these areas are excluded from the game on the device. |
@@ -76,7 +76,7 @@ The internet has gone wild. Every website now belongs to one of six biomes (Swam
 
 HOW IT WORKS
 • Sign in with GitHub or Google and join one of three tribes: Mossborn, Emberclaw or Tidewalkers.
-• Hatch your starter creature. Each species is native to a biome and has its own Vigor, Bite, Guard and Wits.
+• Hatch your starter creature. Each species is native to a biome and has its own seven stats, from Vigor and Bite to Spark, Ward and Wits.
 • Open the side panel on any site to see its biome. Scout a site to see who holds its den, and you may find an egg.
 • Guard a den by posting one of your creatures there. Den strength fades over three days unless your tribe keeps it topped up.
 • The toolbar badge shows which tribe holds the den of the site you are on.
@@ -88,7 +88,7 @@ Creatures are never killed, deleted or stolen. A creature that loses a fight is 
 PRIVACY FIRST
 • The address of the tab you are on is used only on your device, to work out the site's biome and the badge. It is never uploaded in the background.
 • Only when you press an action button on a site is that one site's domain sent to the game server.
-• Wildweb never reads page content or your browsing history, has no access to the pages themselves, and does not run in InPrivate windows.
+• Wildweb never reads your history, forms, passwords or full page text. Optional Sharper sorting reads page metadata on your device and discards it. It does not run in InPrivate windows.
 • Sites about money, health, government, dating and similar topics are never part of the game.
 • No ads, no analytics, no tracking, and we never sell data.
 

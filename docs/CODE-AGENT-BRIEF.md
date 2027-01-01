@@ -147,6 +147,8 @@ Poll check runs every ~2 minutes; CI takes roughly 5–10 minutes. If main moved
 
 ## 5. Task queue (in order) — resumed 2026-12-31
 
+> **Status (2027-01-01, against main `8f88824`).** This queue is the historical record of the code-agent sessions; most of it (B1–B6, C1, L1, S3, MS1, E1, L4 quests, eggs, breeding, den tiers) has since shipped. Work now runs as parallel crews with numbered ADR and migration blocks, one merge train and a visual queue. For the current picture read [HANDOFF.md](HANDOFF.md) "State of main", [PLAN.md](PLAN.md) "Status check" and the open pull requests; [DEVELOPING.md](DEVELOPING.md) has the 10-minute contributor path, the CPU rules and the merge train.
+
 **Session 2 (from 2026-12-31 ~09:30 PT).** Mikey brought you back after Capy came back up. While you were off (Dec 30 23:18 to Dec 31 09:30), **Hark (lead dev) finished your old queue**: Task 10 species abundance (#65, ADR-0109, migration 0022), S1 guard decay in Blighted dens (#66, ADR-0110, migration 0023), S2 DNS cache (#67, ADR-0111), S3 battle engine v2 spike (#68, ADR-0112, **Proposed**, waits for Mikey; do not build it). Hark also drew the art for your text-only cards (quests, eggs, breeding, Blighted/Cleansed: ADR-0054 to 0057) and is doing graphics again from here. Read the HANDOFF Code agent log entries from 2026-12-31 before you start.
 
 Done before this session: Tasks 1–10 and S1–S3 (ADR-0100 to 0112, migrations 0017 to 0023). Their specs are in git history if you need them (`git log -p docs/CODE-AGENT-BRIEF.md`).

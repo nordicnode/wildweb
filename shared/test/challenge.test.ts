@@ -8,6 +8,7 @@ import {
   koStateAt,
   koUntilFrom,
   postStrengthAt,
+  stayHomeCreature,
   toBattleLog,
   toStoredBattleInput,
 } from "../src/challenge";
@@ -138,5 +139,60 @@ describe("battle helpers", () => {
     expect(replay).toEqual(simulateBattle(INPUT));
     expect(json.defenders[0]?.postStrength).toBe(0.8);
     expect(json.attackers[0]).not.toHaveProperty("postStrength");
+  });
+});
+
+describe("fair knockouts: one creature stays home (ADR-0142)", () => {
+  const squad = ["a1", "a2", "a3"];
+  const home = (id: string) => ({ id, status: "home" as const, koUntil: null });
+  const ko = (id: string) => ({
+    id,
+    status: "ko" as const,
+    koUntil: new Date(NOW + 8 * HOUR).toISOString(),
+  });
+  const base = {
+    lost: true,
+    previousWasLoss: false,
+    squad,
+    knockedOut: squad,
+    nowMs: NOW,
+  };
+
+  it("spares the last creature in squad order when a first loss would KO the whole roster", () => {
+    const roster = [home("a1"), home("a2"), home("a3")];
+    expect(stayHomeCreature({ ...base, roster })).toBe("a3");
+  });
+
+  it("spares nobody when another healthy creature is at home, on a win, or on a repeat loss", () => {
+    // A fourth healthy creature stayed behind: the team is not wiped.
+    expect(stayHomeCreature({ ...base, roster: [...squad.map(home), home("a4")] })).toBeNull();
+    // A win never spares anyone.
+    expect(stayHomeCreature({ ...base, lost: false, roster: squad.map(home) })).toBeNull();
+    // A repeat loss (the previous challenge was also a loss) knocks the team out.
+    expect(
+      stayHomeCreature({ ...base, previousWasLoss: true, roster: squad.map(home) }),
+    ).toBeNull();
+    // A KO'd creature at home is not healthy: the roster can still be wiped.
+    expect(stayHomeCreature({ ...base, roster: [...squad.map(home), ko("a4")] })).toBe("a3");
+  });
+
+  it("spares the last knocked-out squad member, and a lone creature on a first loss", () => {
+    expect(
+      stayHomeCreature({
+        ...base,
+        squad: ["a1", "a2"],
+        knockedOut: ["a1", "a2"],
+        roster: [home("a1"), home("a2")],
+      }),
+    ).toBe("a2");
+    // A one-creature roster keeps its only creature on a first loss.
+    expect(
+      stayHomeCreature({
+        ...base,
+        squad: ["a1"],
+        knockedOut: ["a1"],
+        roster: [home("a1")],
+      }),
+    ).toBe("a1");
   });
 });

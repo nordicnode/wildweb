@@ -5,6 +5,7 @@
 // network. Pure data: no DOM, no Playwright, unit-tested in
 // extension/test/shots-demo-api.test.ts.
 import { randomGenome } from "../../shared/src/creature-genome.ts";
+import { biomeTitleProgress, whereToFindText } from "../../shared/src/dex-hints.ts";
 import { generateQuests, questDay, questWeek } from "../../shared/src/quests.ts";
 import { SPECIES_IDS } from "../../shared/src/species.ts";
 import { traderGoods, traderPrice } from "../../shared/src/trader.ts";
@@ -173,7 +174,19 @@ export function demoActivity(now: number): unknown {
   };
 }
 
-export function demoDex(): unknown {
+export function demoDex(now = Date.UTC(2027, 0, 1, 12)): unknown {
+  const hour = Math.floor(now / 3_600_000);
+  const seed = "0123456789abcdef0123456789abcdef";
+  const pulse = {
+    hour,
+    seed,
+    state: {
+      v: 1,
+      weather: { block: Math.floor(hour / 3), seed, prev: seed },
+      day: { index: Math.floor(hour / 24), seed },
+      activity: { attempts: 0, catches: 0 },
+    },
+  } as Parameters<typeof whereToFindText>[1];
   const species = SPECIES_IDS.map((speciesId, i) => ({
     speciesId,
     seen: i < 5,
@@ -181,9 +194,23 @@ export function demoDex(): unknown {
     timesSeen: 6 - i,
     timesCaught: i < 4 ? 3 - (i % 3) : 0,
     owned: i < 4 ? 1 : 0,
+    variant: i === 0,
+    night: i < 2,
+    weathers: i === 0 ? ["mist", "drizzle"] : [],
+    bred: i === 1,
+    where: whereToFindText(speciesId, pulse),
   }));
-  return { species, seen: 5, caught: 4, total: species.length };
+  const caught = species.filter((entry) => entry.caught).map((entry) => entry.speciesId);
+  return {
+    species,
+    seen: 5,
+    caught: 4,
+    total: species.length,
+    titles: biomeTitleProgress(caught),
+  };
 }
+
+/** The fixture for one API request, or a 404 the panel treats as "not available". */
 
 /** Owned held items for the demo player (ADR-0150). */
 export function demoInventory(): unknown {
@@ -236,7 +263,9 @@ export function demoResponse(method: string, url: string, now: number): DemoResp
   if (method === "GET" && pathname === "/me") return { status: 200, body: demoMe(now) };
   if (method === "GET" && pathname === "/quests") return { status: 200, body: demoQuests(now) };
   if (method === "GET" && pathname === "/activity") return { status: 200, body: demoActivity(now) };
-  if (method === "GET" && pathname === "/me/dex") return { status: 200, body: demoDex() };
+  if (method === "GET" && pathname === "/me/dex") {
+    return { status: 200, body: demoDex(now) };
+  }
   if (method === "GET" && pathname === "/inventory") {
     return { status: 200, body: demoInventory() };
   }

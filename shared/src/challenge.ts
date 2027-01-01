@@ -36,6 +36,62 @@ export function isValidRequestId(value: unknown): value is string {
   return typeof value === "string" && CHALLENGE.requestIdPattern.test(value);
 }
 
+// --------------------------------------------- fair knockouts (ADR-0142)
+
+/**
+ * Fair knockouts (cohesion audit #7, ADR-0142). "One creature stays home": a
+ * first loss never knocks out the whole roster, so a new player always has a
+ * creature to play with. When a losing challenge would leave the challenger
+ * with no healthy creature at all, the last creature in squad order (the
+ * reserve) is excused from the KO and goes home instead. A repeat loss — the
+ * player's previous challenge was also a loss — knocks the team out as before.
+ */
+export const KO_STAY_HOME = {
+  /** The creature that stays home is the last in squad order (the reserve). */
+  keepLast: 1,
+} as const;
+
+export interface StayHomeInput {
+  /** True when the challenger lost (the defender won). */
+  lost: boolean;
+  /** True when the challenger's previous challenge was also a loss. */
+  previousWasLoss: boolean;
+  /** The squad the challenger brought, in order (last is the reserve). */
+  squad: readonly string[];
+  /** Creatures the battle knocked out. */
+  knockedOut: readonly string[];
+  /** Every creature the challenger owns, with its status and KO time. */
+  roster: readonly { id: string; status: string; koUntil?: string | null }[];
+  nowMs: number;
+}
+
+/**
+ * The creature that stays home (one id), or null when the normal KO stands.
+ * Mirrors `challenge_apply` (migration 0069) exactly: the rule only applies to
+ * a first loss that would knock out every healthy creature the player owns.
+ */
+export function stayHomeCreature(input: StayHomeInput): string | null {
+  if (!input.lost || input.previousWasLoss) {
+    return null;
+  }
+  const knocked = new Set(input.knockedOut);
+  const healthyHome = input.roster.some(
+    (c) =>
+      !knocked.has(c.id) &&
+      koStateAt(c.status as CreatureStatus, c.koUntil ?? null, input.nowMs).status !== "ko",
+  );
+  if (healthyHome) {
+    return null;
+  }
+  for (let i = input.squad.length - 1; i >= 0; i--) {
+    const id = input.squad[i] as string;
+    if (knocked.has(id)) {
+      return id;
+    }
+  }
+  return null;
+}
+
 /** When a creature knocked out at `now` is healthy again. */
 export function koUntilFrom(now: number): number {
   return now + KO_RECOVERY_MS;
