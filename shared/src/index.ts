@@ -38,6 +38,7 @@ export * from "./onboarding";
 export * from "./page-classify";
 export * from "./public-suffix";
 export * from "./quests";
+export * from "./release";
 export * from "./rng";
 export * from "./seasons";
 export * from "./site-table";
