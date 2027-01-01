@@ -2985,4 +2985,4 @@ Decision:
 Consequences:
 - Every new creature has a trait the card and the battle engine can read, and it stays for good.
 - Migration 0096 must be applied before the Worker that reads `creatures.trait` (deploy order: 0096, then the Worker).
-- Follow-ups: wire `grantBondTraitSafely` on the bond award once ADR-0175 merges and `evolutionTraitFor` on evolution once ADR-0176 merges; migration 0097 (ADR-0291) carries the Hub team-card view model over bond, evolution branch preview and trait.
+- Follow-ups: wire `grantBondTraitSafely` on the bond award once ADR-0175 merges and `evolutionTraitFor` on evolution once ADR-0176 merges; the Hub team-card view model over bond, evolution branch preview and trait follows as ADR-0291.
