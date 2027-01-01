@@ -26,6 +26,7 @@ import {
   el,
   loadTrader,
   localStore,
+  openTrader,
   refreshMe,
   render,
   setTab,
@@ -34,7 +35,6 @@ import {
 } from "./core";
 import { HERE_ICON, QUESTS_ICON, TRIBE_ICON } from "./icons";
 import { openHub } from "./shell";
-import { openTrader } from "./trader";
 /** One action per Log row: jump to the card it names, or open the Hub map. */
 export function runActivityAction(kind: ActivityActionKind): void {
   if (kind === "map" || kind === "events") {

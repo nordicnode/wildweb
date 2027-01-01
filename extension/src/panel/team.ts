@@ -49,7 +49,7 @@ import {
   presetOrdersForCreature,
   suggestedOrdersForCreature,
 } from "../orders";
-import { blightTraitText, formatWait, restingCreatures, WHILE_THEY_REST } from "../panel-state";
+import { blightTraitText, formatWait, restingCreatures } from "../panel-state";
 import {
   BLIGHT_ICON,
   barSegments,
@@ -69,6 +69,7 @@ import {
   el,
   loadQuests,
   localStore,
+  openTrader,
   refreshMe,
   render,
   state,
@@ -76,7 +77,6 @@ import {
   withBusy,
 } from "./core";
 import { BAG_ICON } from "./icons";
-import { openTrader } from "./trader";
 export function openBreedPicker(): void {
   state.breedPick = { selected: [], requestId: null };
   state.message = null;
@@ -300,37 +300,6 @@ export function tendControl(
 }
 
 /** The whole team is resting: what to do meanwhile (ADR-0036). */
-export function renderResting(creatures: Creature[], now: number): HTMLElement {
-  const card = el("div", { className: "resting-card", data: { empty: "all-ko" } });
-  card.append(el("h2", { text: "Your team is resting" }));
-  const rows = restingCreatures(creatures, now, creatureDisplayName);
-  const soonest = rows[0];
-  card.append(
-    el("p", {
-      text: soonest
-        ? `${soonest.name} is back in ${formatWait(soonest.koRemainingMs)}. Knocked-out creatures always recover.`
-        : "Knocked-out creatures always recover.",
-    }),
-  );
-  card.append(el("h3", { text: "While they rest" }));
-  const list = el("ul", { className: "rest-list", data: { whileTheyRest: "" } });
-  for (const item of WHILE_THEY_REST) {
-    list.append(el("li", { text: item.text, data: { restItem: item.id } }));
-  }
-  card.append(list);
-  const team = el("ul", { className: "rest-team" });
-  for (const row of rows) {
-    team.append(
-      el("li", {
-        text: `${row.name} · back in ${formatWait(row.koRemainingMs)}${row.tend.canTend ? " · can be tended now" : ""}`,
-        data: { koCountdown: row.id },
-      }),
-    );
-  }
-  card.append(team);
-  return card;
-}
-
 export const BREED_EGG_PALETTE = eggPalette("breed-mystery", true);
 
 /** Parent slots and a mystery egg, so the pick reads as a pairing (ADR-0056). */

@@ -240,15 +240,6 @@ export function buyFromTrader(good: TraderGoodView, row: HTMLElement): void {
   });
 }
 
-/** Opens the Trader page from anywhere Shells are shown. */
-export function openTrader(): void {
-  state.view = "trader";
-  state.message = null;
-  void loadTrader().then(render);
-  render();
-  window.scrollTo(0, 0);
-}
-
 /** The Trader as its own page over the tabs, with a way back. */
 export function renderTraderView(root: HTMLElement): void {
   const section = el("section", { className: "trader-view", data: { state: "trader" } });

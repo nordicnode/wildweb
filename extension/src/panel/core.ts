@@ -392,6 +392,15 @@ export async function loadTrader(): Promise<void> {
   }
 }
 
+/** Opens the Trader page from anywhere Shells are shown (ADR-0566: the page loads on first open). */
+export function openTrader(): void {
+  state.view = "trader";
+  state.message = null;
+  void loadTrader().then(render);
+  render();
+  window.scrollTo(0, 0);
+}
+
 /** Fetches the quests and redraws; a failed read leaves the section hidden. */
 export async function loadQuests(): Promise<void> {
   try {
