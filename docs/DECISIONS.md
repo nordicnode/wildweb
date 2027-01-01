@@ -180,6 +180,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 - ADR-0184 — Clan claims are per player per week (no clan-hopping double claims) and a reached warband target stays fixed (ADR-0180 follow-up)
 - ADR-0523 — Folk model (C3, living-villages decision 4): one pure `shared/src/world/folk.ts` — chartered population by rank, hamlets by dens, bustle and the hour's awake share, role mix × web-day schedule into nine activity pools, the Blight flee and the reaction modifiers; no storage, no allocation per tick, no domain in any input (no migration)
+- ADR-0551 — C6 walkers finished: per-zoom folk caps, frozen folk under reduced motion, village-layout route seam for C5, zero-allocation walker evaluation (no migration)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -3238,3 +3239,17 @@ Tests: the ladder under fake slow frames (3 s per step, stops at 0, never below)
 Consequences:
 - A slow device drops to placeholder-less folk (0 walkers) before it loses map frames; the game itself is never degraded.
 - The playtest can pin the high tier so the caps are measured at full load, as people.md §8 asks.
+
+## ADR-0551 — C6 walkers finished: caps per zoom, frozen folk, C5 layout seam (living villages C6)
+
+Status: Accepted (2027-01-01). Finishes slice C6 on top of ADR-0527/0528/0529, rebased on main. No migration, no route, no dependency, placeholder dots only (folk art is the later Muse task).
+
+Context: the feat/villages-walkers branch had the worker walk graph, stateless walkers, allocator and governor, but three gaps against the brief: reduced motion only stopped the folk timer while every pan/zoom re-render still drew walkers at the live clock (folk moved); the per-zoom caps lived in separate constants with no single World/Region/Close table; and routes could not be computed over C5's village layout (`villageSpec()` is on the unmerged feat/village-layout branch, so importing it here would drag C1/C5 and colliding ADR numbers into this PR).
+
+Decision:
+- **`FolkClock`** (folk/agents.ts): under reduced motion the first drawn second is held for every later frame, so folk are frozen in place however often the map re-renders; the layer draws through it.
+- **`folkCapsForLod(lod, tier)`**: World 0, Region at most 400 particles, Close at most 1,500 walkers + 300 throng tiles (500 + 120 low tier). The layer's stats and caps read it, so no zoom level draws past its budget.
+- **Village-layout seam** (`VillageWalkLayout` in folk/walkgraph.ts): structurally C5's `villageSpec()` roads and lots, mapped from plot tiles to world tiles by origin + tile size. When supplied over the existing worker `walkgraph` message, lot fronts are the walker doors and layout road points are route spots, so routes are computed in the map worker over the village layout; without it, routes follow the current Close geometry. Wiring the page to pass a real spec lands with C5.
+- **Zero-allocation evaluation**: `pointOnRoute` writes into the caller's buffer instead of returning an object per walker, the seed/activity hash prefix is computed once per activity, and one slot hash sets both shift length and phase (placement stays a pure function of seed, slot, shift and t). Road and river candidates are bounding-box rejected on raw points before their Close polylines are built.
+
+Tests: caps at each zoom level under an over-budget crowd, reduced-motion clock holding its first second with identical frozen placement, routes starting at layout lot fronts and repeating exactly for the same layout, plus the existing cap, governor (fake slow frame clock), same-seed placement and perf-budget tests.

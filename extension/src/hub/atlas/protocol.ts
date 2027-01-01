@@ -3,7 +3,7 @@ import type { BiomeId, TribeId } from "@wildweb/shared";
 import type { DenFoot } from "./close/ground";
 import type { InfluenceGrid } from "./datasource";
 import type { AtlasFeatures } from "./features";
-import type { WalkGraph, WalkLair } from "./folk/walkgraph";
+import type { VillageWalkLayout, WalkGraph, WalkLair } from "./folk/walkgraph";
 import type { LairTier } from "./lairs/kit";
 import type { Lod } from "./lod";
 import type { FogField, Layer } from "./paint";
@@ -28,6 +28,8 @@ export type ToWorker =
       id: number;
       cell: number;
       dens: WalkLair[];
+      /** C5 village layout for the cell, when the page has one. */
+      layout?: VillageWalkLayout | undefined;
     }
   | {
       type: "lair";

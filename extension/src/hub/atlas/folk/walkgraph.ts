@@ -117,6 +117,16 @@ function buildRiverGrid(features: AtlasFeatures, box: Box): RiverGrid {
   const buckets = new Map<number, RiverSeg[]>();
   const m = 2;
   for (const rv of features.rivers) {
+    if (
+      !rv.pts.some(
+        (p) =>
+          p.x > box.x0 - m - 1 &&
+          p.x < box.x1 + m + 1 &&
+          p.y > box.y0 - m - 1 &&
+          p.y < box.y1 + m + 1,
+      )
+    )
+      continue;
     const pts = closeRiverPts(rv);
     let near = false;
     for (const p of pts)
@@ -207,9 +217,29 @@ function polylineTiles(pts: readonly Pt[]): number {
   return total;
 }
 
+/**
+ * The village layout routes are computed over, structurally the roads and
+ * lots of C5's `villageSpec()` (shared village layout, not yet on main):
+ * plot-tile coordinates mapped to world tiles by `origin` + `tile` (world
+ * tiles per plot tile). When supplied, lot fronts are the walker doors and
+ * layout road points are route spots, so folk walk the village's own
+ * streets; without it, routes follow the Close geometry as before. The
+ * worker accepts it over the protocol so wiring C5 in needs no new message.
+ */
+export interface VillageWalkLayout {
+  originX: number;
+  originY: number;
+  /** World tiles per plot tile. */
+  tile: number;
+  roads: readonly { pts: readonly (readonly [number, number])[] }[];
+  lots: readonly { x: number; y: number; w: number; h: number }[];
+}
+
 export interface WalkGraphOptions {
   /** Extra reach of the walkable-tile count around the cell (tiles). */
   margin?: number;
+  /** C5 village layout for this settlement, when the caller has one. */
+  layout?: VillageWalkLayout | undefined;
 }
 
 /**
@@ -308,9 +338,23 @@ export function buildWalkGraph(
   sy /= lairs.length;
 
   // Doors: a seeded, evenly spread subset of the lairs whose doorstep is clear.
+  // With a village layout, lot fronts are the doors (folk leave their homes).
   const doors: Pt[] = [];
+  const layout = options.layout;
+  if (layout && layout.tile > 0) {
+    const lots = layout.lots;
+    const lotStride = Math.max(1, Math.floor(lots.length / DOORS));
+    for (let i = 0; i < lots.length && doors.length < DOORS; i += lotStride) {
+      const lot = lots[i]!;
+      const door = {
+        x: layout.originX + (lot.x + lot.w / 2) * layout.tile,
+        y: layout.originY + (lot.y + lot.h) * layout.tile,
+      };
+      if (walkable(door.x, door.y)) doors.push(door);
+    }
+  }
   const stride = Math.max(1, Math.floor(lairs.length / DOORS));
-  for (let i = 0; i < lairs.length && doors.length < DOORS; i += stride) {
+  for (let i = 0; doors.length === 0 && i < lairs.length && doors.length < DOORS; i += stride) {
     const l = lairs[i]!;
     const door = { x: l.x, y: l.y + LAIR_DOOR };
     if (walkable(door.x, door.y)) doors.push(door);
@@ -341,6 +385,12 @@ export function buildWalkGraph(
   const roadPts: Pt[] = [];
   for (const rd of features.roads) {
     if (rd.kind === "ferry") continue;
+    if (
+      !rd.pts.some(
+        (p) => p.x > box.x0 - 1 && p.x < box.x1 + 1 && p.y > box.y0 - 1 && p.y < box.y1 + 1,
+      )
+    )
+      continue;
     const pts = closeRoadPts(rd, features);
     let near = false;
     for (const p of pts)
@@ -351,6 +401,14 @@ export function buildWalkGraph(
     if (!near) continue;
     for (const p of pts)
       if (walkable(p.x, p.y) && Math.hypot(p.x - sx, p.y - sy) < 6) roadPts.push(p);
+  }
+
+  if (layout && layout.tile > 0) {
+    for (const road of layout.roads)
+      for (const [px, py] of road.pts) {
+        const p = { x: layout.originX + px * layout.tile, y: layout.originY + py * layout.tile };
+        if (walkable(p.x, p.y) && Math.hypot(p.x - sx, p.y - sy) < 6) roadPts.push(p);
+      }
   }
 
   const nearWater = (x: number, y: number): boolean => {
@@ -514,8 +572,14 @@ const RINGS: readonly (readonly [number, number])[] = [
 ];
 
 /** Stable cache key for a graph: cell, geometry version and the page dens in the cell. */
-export function walkGraphKey(cell: number, dens: readonly WalkLair[]): string {
+export function walkGraphKey(
+  cell: number,
+  dens: readonly WalkLair[],
+  layout?: VillageWalkLayout,
+): string {
   let sig = "";
   for (const d of dens) sig += `${d.x.toFixed(2)},${d.y.toFixed(2)},${d.tier};`;
+  if (layout)
+    sig += `|v:${layout.originX.toFixed(2)},${layout.originY.toFixed(2)},${layout.tile},${layout.lots.length},${layout.roads.length}`;
   return `${cell}:${WALKGRAPH_VERSION}:${sig}`;
 }

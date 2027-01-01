@@ -7,6 +7,8 @@ import {
   evalSettlement,
   evalThrong,
   FOLK_CAP,
+  FolkClock,
+  folkCapsForLod,
   REGION_CAP,
   settlementSeed,
   THRONG_DENSITY,
@@ -34,6 +36,7 @@ import {
   MAX_ROUTE_POINTS,
   MAX_ROUTES,
   ROUTE_ACTIVITIES,
+  type VillageWalkLayout,
   type WalkGraph,
   type WalkLair,
 } from "../src/hub/atlas/folk/walkgraph";
@@ -193,14 +196,15 @@ describe("walk graph (C6)", () => {
       left -= n;
     }
     const buf = new Float32Array(1500 * WALKER_STRIDE);
+    for (let i = 0; i < 5; i++) evalSettlement(graph, seedInt, counts, 900 + i, buf);
     const times: number[] = [];
-    for (let i = 0; i < 21; i++) {
+    for (let i = 0; i < 31; i++) {
       const t0 = performance.now();
       evalSettlement(graph, seedInt, counts, 1000 + i * 0.083, buf);
       times.push(performance.now() - t0);
     }
     times.sort((x, y) => x - y);
-    expect(times[10]!).toBeLessThanOrEqual(0.3);
+    expect(times[15]!).toBeLessThanOrEqual(0.3);
   });
 
   it("the worker builds a 400-den city fixture in at most 5 ms (warm)", () => {
@@ -218,14 +222,15 @@ describe("walk graph (C6)", () => {
     }
     expect(dens.length).toBe(400);
     buildWalkGraph(features, cell, dens);
+    buildWalkGraph(features, cell, dens);
     const times: number[] = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 9; i++) {
       const t0 = performance.now();
       buildWalkGraph(features, cell, dens);
       times.push(performance.now() - t0);
     }
     times.sort((a, b) => a - b);
-    expect(times[2]!).toBeLessThanOrEqual(5);
+    expect(times[4]!).toBeLessThanOrEqual(5);
   });
 });
 
@@ -442,5 +447,87 @@ describe("frame-budget governor", () => {
     expect(gov.walkers).toBeLessThan(1500);
     gov.pinToMax();
     expect(gov.walkers).toBe(1500);
+  });
+});
+
+describe("caps at each zoom level and reduced motion (C6 acceptance)", () => {
+  it("World draws no folk, Region at most 400, Close at most 1500 + 300 (500 + 120 low)", () => {
+    expect(folkCapsForLod(0, "high")).toEqual({ walkers: 0, throngs: 0, region: 0 });
+    expect(folkCapsForLod(1, "high")).toEqual({ walkers: 0, throngs: 0, region: 400 });
+    expect(folkCapsForLod(2, "high")).toEqual({ walkers: 1500, throngs: 300, region: 0 });
+    expect(folkCapsForLod(2, "low")).toEqual({ walkers: 500, throngs: 120, region: 0 });
+    expect(folkCapsForLod(1, "low").region).toBeLessThanOrEqual(400);
+    // Allocating a crowd far past every budget still fits each level's caps.
+    const demands: WalkerDemand[] = [];
+    for (let i = 0; i < 40; i++) demands.push({ walkableTiles: 300, outdoors: 200_000, weight: 1 });
+    for (const tier of ["high", "low"] as const) {
+      const caps = folkCapsForLod(2, tier);
+      const out: WalkerAlloc[] = new Array(demands.length);
+      allocateWalkers(demands, caps.walkers, caps.throngs, out);
+      expect(out.reduce((a, b) => a + b.walkers, 0)).toBeLessThanOrEqual(caps.walkers);
+      expect(out.reduce((a, b) => a + b.throngs, 0)).toBeLessThanOrEqual(caps.throngs);
+    }
+  });
+
+  it("reduced motion freezes folk: the clock holds its first second", () => {
+    const frozen = new FolkClock(true);
+    expect(frozen.frozen).toBe(true);
+    const t0 = frozen.now(1234.5);
+    for (const t of [1235, 2000, 99999]) expect(frozen.now(t)).toBe(t0);
+    // Frozen time means frozen placement, however often the map re-renders.
+    const seed = settlementSeed(WORLD_SEED_INT, settlement.cell);
+    const counts = routeCounts(3);
+    const a = new Float32Array(ROUTE_ACTIVITIES * 3 * WALKER_STRIDE);
+    const b = new Float32Array(ROUTE_ACTIVITIES * 3 * WALKER_STRIDE);
+    evalSettlement(graph, seed, counts, frozen.now(5000), a);
+    evalSettlement(graph, seed, counts, frozen.now(9000), b);
+    expect(Array.from(b)).toEqual(Array.from(a));
+    const live = new FolkClock(false);
+    expect(live.frozen).toBe(false);
+    expect(live.now(10)).toBe(10);
+    expect(live.now(11)).toBe(11);
+  });
+
+  it("routes are computed over a village layout when one is supplied (C5 seam)", () => {
+    // A villageSpec-shaped layout: lots whose fronts sit on clear dry ground
+    // near the settlement, and a main street through them.
+    const cx = settlement.lairs.reduce((a, l) => a + l.x, 0) / settlement.lairs.length;
+    const cy = settlement.lairs.reduce((a, l) => a + l.y, 0) / settlement.lairs.length;
+    const lots: { x: number; y: number; w: number; h: number }[] = [];
+    for (let dy = -3; dy <= 3 && lots.length < 8; dy += 0.5)
+      for (let dx = -3; dx <= 3 && lots.length < 8; dx += 0.5) {
+        const x = cx + dx;
+        const y = cy + dy;
+        if (!sample(x, y + 0.5, 1).land || inLairBody(settlement.lairs, x, y + 0.5)) continue;
+        if (lots.some((l) => Math.hypot(l.x - x, l.y - y) < 0.9)) continue;
+        lots.push({ x: x - 0.25, y: y - 0.5, w: 0.5, h: 1 });
+      }
+    expect(lots.length).toBeGreaterThanOrEqual(4);
+    const layout: VillageWalkLayout = {
+      originX: 0,
+      originY: 0,
+      tile: 1,
+      roads: [{ pts: lots.map((l) => [l.x + l.w / 2, l.y + l.h] as [number, number]) }],
+      lots,
+    };
+    const withLayout = buildWalkGraph(features, settlement.cell, [], { layout });
+    expect(withLayout.routes).toBeGreaterThan(0);
+    // At least one route starts at a lot front (the layout door), in art px.
+    const doors = lots.map((l) => [(l.x + l.w / 2) * 40, (l.y + l.h) * 40] as const);
+    let startsAtDoor = false;
+    for (let r = 0; r < withLayout.routes; r++) {
+      const o = withLayout.routeStart[r]! * 2;
+      if (
+        doors.some(
+          ([dx, dy]) =>
+            Math.hypot(withLayout.points[o]! - dx, withLayout.points[o + 1]! - dy) < 0.01,
+        )
+      )
+        startsAtDoor = true;
+    }
+    expect(startsAtDoor).toBe(true);
+    // Same layout, same routes (same seed = same placement).
+    const again = buildWalkGraph(features, settlement.cell, [], { layout });
+    expect(Array.from(again.points)).toEqual(Array.from(withLayout.points));
   });
 });

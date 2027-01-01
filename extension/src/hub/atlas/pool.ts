@@ -5,7 +5,7 @@ import type { BiomeId, TribeId } from "@wildweb/shared";
 import type { DenFoot } from "./close/ground";
 import type { InfluenceGrid } from "./datasource";
 import type { AtlasFeatures } from "./features";
-import type { WalkGraph, WalkLair } from "./folk/walkgraph";
+import type { VillageWalkLayout, WalkGraph, WalkLair } from "./folk/walkgraph";
 import type { LairTier } from "./lairs/kit";
 import type { Lod } from "./lod";
 import type { FogField, Layer } from "./paint";
@@ -137,9 +137,14 @@ export class AtlasPool {
   }
 
   /** The Close walk graph of one settlement cell (built in the worker, never on the page). */
-  walkgraph(cell: number, dens: WalkLair[], wanted: () => boolean): Promise<WalkGraph | null> {
+  walkgraph(
+    cell: number,
+    dens: WalkLair[],
+    wanted: () => boolean,
+    layout?: VillageWalkLayout,
+  ): Promise<WalkGraph | null> {
     return this.enqueue(
-      { type: "walkgraph", id: 0, cell, dens },
+      { type: "walkgraph", id: 0, cell, dens, layout },
       wanted,
     ) as Promise<WalkGraph | null>;
   }

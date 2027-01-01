@@ -12,7 +12,8 @@ import {
   allocateWalkers,
   evalSettlement,
   evalThrong,
-  FOLK_CAP,
+  FolkClock,
+  folkCapsForLod,
   REGION_CAP,
   settlementSeed,
   WALKER_STRIDE,
@@ -87,11 +88,14 @@ export class FolkLayer {
   private totalRegion = 0;
   private allocLevel = -1;
   private drawn = false;
+  private lod = 0;
+  private readonly clock: FolkClock;
 
   constructor(private readonly options: FolkLayerOptions) {
     this.closeC.addChild(this.closeG);
     this.regionC.addChild(this.regionG);
     this.governor = new FolkGovernor(options.tier);
+    this.clock = new FolkClock(options.reducedMotion);
     this.closeC.visible = false;
     this.regionC.visible = false;
   }
@@ -157,10 +161,13 @@ export class FolkLayer {
    * world still looks inhabited with no animation loop.
    */
   draw(t: number, lod: number): void {
+    this.lod = lod;
     const close = lod === 2;
     this.closeC.visible = close;
     this.regionC.visible = lod === 1;
-    if (close) this.drawClose(t);
+    // Reduced motion: the clock holds its first second, so folk stay frozen
+    // however often a pan or zoom re-renders the map.
+    if (close) this.drawClose(this.clock.now(t));
     else if (lod === 1) this.drawRegion();
     this.drawn = true;
   }
@@ -242,10 +249,11 @@ export class FolkLayer {
   }
 
   stats(): FolkStats {
+    const caps = folkCapsForLod(this.lod, this.governor.tier);
     return {
-      walkers: this.totalWalkers,
-      throngs: this.totalThrongs,
-      region: this.totalRegion,
+      walkers: Math.min(this.totalWalkers, caps.walkers),
+      throngs: Math.min(this.totalThrongs, caps.throngs),
+      region: Math.min(this.totalRegion, caps.region),
       budget: this.governor.walkers,
       level: this.governor.level,
       p95: Math.round(this.governor.p95 * 10) / 10,
@@ -253,13 +261,9 @@ export class FolkLayer {
     };
   }
 
-  /** The tier's full caps, for the playtest counter. */
-  caps(): { walkers: number; throngs: number; region: number } {
-    return {
-      walkers: FOLK_CAP[this.governor.tier].walkers,
-      throngs: FOLK_CAP[this.governor.tier].throngs,
-      region: REGION_CAP,
-    };
+  /** The caps at a zoom level (default: the level last drawn), for the playtest counter. */
+  caps(lod: number = this.lod): { walkers: number; throngs: number; region: number } {
+    return folkCapsForLod(lod, this.governor.tier);
   }
 
   destroy(): void {

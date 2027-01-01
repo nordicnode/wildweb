@@ -15,6 +15,41 @@ export const FOLK_CAP: Readonly<Record<"high" | "low", { walkers: number; throng
 };
 /** Region aggregate particle cap (people.md 4). */
 export const REGION_CAP = 400;
+
+/**
+ * Hard on-screen caps at each zoom level (living-villages decision 5):
+ * World draws no folk, Region at most 400 aggregate particles, Close at most
+ * the tier's walkers + throng tiles. The allocator and the layer both read
+ * these numbers, so a zoom level can never draw past its budget.
+ */
+export function folkCapsForLod(
+  lod: number,
+  tier: "high" | "low",
+): { walkers: number; throngs: number; region: number } {
+  if (lod === 1) return { walkers: 0, throngs: 0, region: REGION_CAP };
+  if (lod === 2)
+    return { walkers: FOLK_CAP[tier].walkers, throngs: FOLK_CAP[tier].throngs, region: 0 };
+  return { walkers: 0, throngs: 0, region: 0 };
+}
+
+/**
+ * The folk clock. Under reduced motion the first drawn second is held for
+ * every later frame — folk are frozen in place (still drawn, never moving),
+ * however often the map re-renders for a pan or zoom. Otherwise time passes
+ * through unchanged.
+ */
+export class FolkClock {
+  private held: number | null = null;
+  constructor(private readonly reducedMotion: boolean) {}
+  now(t: number): number {
+    if (!this.reducedMotion) return t;
+    if (this.held === null) this.held = t;
+    return this.held;
+  }
+  get frozen(): boolean {
+    return this.reducedMotion;
+  }
+}
 /** Seconds a slot fades in and out. */
 export const WALKER_FADE_S = 0.25;
 /** Tiles per second: speed = (min + span * hash01) at 40 art px per tile. */
@@ -65,6 +100,18 @@ export function walkerHash(
   return h >>> 0;
 }
 
+/** First two mixes of walkerHash (seed + activity), shared by a whole activity. */
+function hashPrefix(seed: number, activity: number): number {
+  return mix32(mix32(seed ^ 0x9e3779b9) ^ Math.imul(activity + 1, 0x85ebca6b));
+}
+
+function hashFromPrefix(prefix: number, slot: number, shift: number, salt: number): number {
+  let h = mix32(prefix ^ Math.imul(slot + 1, 0xc2b2ae35));
+  h = mix32(h ^ Math.imul(shift + 1, 0x27d4eb2f));
+  h = mix32(h ^ Math.imul(salt + 1, 0x165667b1));
+  return h >>> 0;
+}
+
 export function hash01(h: number): number {
   return (h >>> 0) / 4294967296;
 }
@@ -72,7 +119,7 @@ export function hash01(h: number): number {
 /** Shift length in seconds for one slot: dwellers 5–15 min, walkers 60–180 s. */
 export function shiftSeconds(seed: number, activity: number, slot: number): number {
   const range = DWELLER[activity] ? DWELLER_SHIFT_S : WALKER_SHIFT_S;
-  const r = hash01(walkerHash(seed, activity, slot, -1, 11));
+  const r = (walkerHash(seed, activity, slot, -1, 11) >>> 16) / 65536;
   return range.min + r * (range.max - range.min);
 }
 
@@ -227,17 +274,18 @@ export function allocateActivities(
   return total;
 }
 
-/** The point `dist` art px along route `route`, with the walk direction (+1 right, -1 left). */
+/** Writes the point `dist` art px along route `route` into out[offset..+3] (x, y, dir). */
 function pointOnRoute(
   graph: WalkGraph,
   route: number,
   dist: number,
-): { x: number; y: number; dir: number } {
+  out: Float32Array,
+  offset: number,
+): void {
   const start = graph.routeStart[route]!;
   const len = graph.routeLen[route]!;
   const length = graph.routeLength[route]!;
-  const d = Math.max(0, Math.min(length, dist));
-  // Binary search on the route's cumulative length.
+  const d = dist < 0 ? 0 : dist > length ? length : dist;
   let lo = 0;
   let hi = len - 1;
   while (lo + 1 < hi) {
@@ -255,7 +303,9 @@ function pointOnRoute(
   const db = graph.cum[b]!;
   const t = db > da ? Math.max(0, Math.min(1, (d - da) / (db - da))) : 0;
   const dx = bx - ax;
-  return { x: ax + dx * t, y: ay + (by - ay) * t, dir: dx < 0 ? -1 : 1 };
+  out[offset] = ax + dx * t;
+  out[offset + 1] = ay + (by - ay) * t;
+  out[offset + 3] = dx < 0 ? -1 : 1;
 }
 
 /**
@@ -273,21 +323,34 @@ export function evalWalker(
   out: Float32Array,
   offset: number,
 ): boolean {
+  return evalWalkerPrefixed(graph, hashPrefix(seed, activity), activity, slot, t, out, offset);
+}
+
+function evalWalkerPrefixed(
+  graph: WalkGraph,
+  prefix: number,
+  activity: number,
+  slot: number,
+  t: number,
+  out: Float32Array,
+  offset: number,
+): boolean {
   const count = graph.actCount[activity] ?? 0;
   if (count === 0) {
     out[offset + 2] = 0;
     return false;
   }
-  const L = shiftSeconds(seed, activity, slot);
-  const phi = hash01(walkerHash(seed, activity, slot, -1, 3)) * L;
+  // One hash per slot: high bits set the shift length, low bits its phase.
+  const range = DWELLER[activity] ? DWELLER_SHIFT_S : WALKER_SHIFT_S;
+  const slotHash = hashFromPrefix(prefix, slot, -1, 11);
+  const L = range.min + ((slotHash >>> 16) / 65536) * (range.max - range.min);
+  const phi = ((slotHash & 0xffff) / 65536) * L;
   const tt = t + phi;
   const k = Math.floor(tt / L);
   const u = tt / L - k;
-  const h = walkerHash(seed, activity, slot, k, 0);
+  const h = hashFromPrefix(prefix, slot, k, 0);
   const route = graph.actStart[activity]! + (h % count);
-  const speed =
-    (WALKER_SPEED.min + WALKER_SPEED.span * hash01(walkerHash(seed, activity, slot, k, 1))) *
-    ART_PX[2];
+  const speed = (WALKER_SPEED.min + WALKER_SPEED.span * ((h >>> 8) / 16777216)) * ART_PX[2];
   const len = graph.routeLength[route]!;
   const fade = WALKER_FADE_S;
   const usable = Math.max(0, L - 2 * fade);
@@ -309,11 +372,8 @@ export function evalWalker(
     alpha = fade > 0 ? (L - s) / fade : 0;
   }
   alpha = Math.max(0, Math.min(1, alpha));
-  const p = pointOnRoute(graph, route, dist);
-  out[offset] = p.x;
-  out[offset + 1] = p.y;
+  pointOnRoute(graph, route, dist, out, offset);
   out[offset + 2] = alpha;
-  out[offset + 3] = p.dir;
   out[offset + 4] = (Math.floor(t * WALKER_ANIM_FPS) + h) % 4;
   out[offset + 5] = activity;
   return alpha > 0;
@@ -335,8 +395,9 @@ export function evalSettlement(
   let at = offset;
   for (let a = 0; a < ROUTE_ACTIVITIES; a++) {
     const n = counts[a] ?? 0;
+    const prefix = hashPrefix(seed, a);
     for (let j = 0; j < n; j++) {
-      evalWalker(graph, seed, a, j, t, out, at * WALKER_STRIDE);
+      evalWalkerPrefixed(graph, prefix, a, j, t, out, at * WALKER_STRIDE);
       at++;
     }
   }
@@ -360,9 +421,7 @@ export function evalThrong(
   const route = h % graph.routes;
   const len = graph.routeLength[route]!;
   const dist = len * (0.35 + 0.3 * hash01(walkerHash(seed, 0, slot, 0, 72)));
-  const p = pointOnRoute(graph, route, dist);
-  out[offset] = p.x;
-  out[offset + 1] = p.y;
+  pointOnRoute(graph, route, dist, out, offset);
   out[offset + 2] = 1;
   out[offset + 3] = 0;
   out[offset + 4] = slot % 3;

@@ -84,13 +84,13 @@ scope.onmessage = (event) => {
     if (msg.type === "walkgraph") {
       if (!features) throw new Error("atlas worker is not initialised");
       const t0 = performance.now();
-      const key = walkGraphKey(msg.cell, msg.dens);
+      const key = walkGraphKey(msg.cell, msg.dens, msg.layout);
       let graph = walkGraphs.get(key);
       if (graph) {
         walkGraphs.delete(key);
         walkGraphs.set(key, graph);
       } else {
-        graph = buildWalkGraph(features, msg.cell, msg.dens);
+        graph = buildWalkGraph(features, msg.cell, msg.dens, { layout: msg.layout });
         walkGraphs.set(key, graph);
         if (walkGraphs.size > WALKGRAPH_CACHE) {
           const oldest = walkGraphs.keys().next().value;
