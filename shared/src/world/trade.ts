@@ -7,6 +7,9 @@
 // touches the network or the database, and no value is ever derived from a
 // visited site: the leg ids come from the shared route graph (C4).
 
+import { type TradeGraph, tradeGraph } from "../route-graph";
+import { WORLD_BIOMES } from "../worldmap";
+
 export const TRADE_STATE_VERSION = 1;
 export const TRADE_FAMILIES = 6;
 export const TRADE_BIOMES = 6;
@@ -196,4 +199,30 @@ export function priceMultiplierPct(state: TradeState, slot: number): number {
   const stocked = state.supply[slot] ?? TRADE_NEUTRAL_BYTE;
   const pct = divRound(250 * 100 - (170 * 100 * stocked) / 255, 100);
   return Math.max(80, Math.min(250, pct));
+}
+
+/**
+ * The tick's topology, read from the shared route graph (ADR-0524): the leg
+ * count of the world and, for every ordered pair of biomes, the legs of the
+ * route that carries that good. A biome's own pair has no route: its good is
+ * always stocked at home.
+ */
+export function tradeTopology(graph: TradeGraph = tradeGraph()): TradeTopology {
+  const index = (biome: string): number => WORLD_BIOMES.indexOf(biome as never);
+  const routeLegs: number[][][] = WORLD_BIOMES.map(() => WORLD_BIOMES.map(() => [] as number[]));
+  for (const route of graph.routes) {
+    if (route.home) {
+      continue;
+    }
+    const to = index(route.to);
+    const from = index(route.from);
+    if (to < 0 || from < 0) {
+      continue;
+    }
+    const slot = routeLegs[to]?.[from];
+    if (slot && slot.length === 0) {
+      slot.push(...route.legs);
+    }
+  }
+  return { legCount: graph.legs.length, routeLegs };
 }
