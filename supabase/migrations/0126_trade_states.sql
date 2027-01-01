@@ -80,3 +80,66 @@ $$;
 
 revoke all on function public.trade_prune(bigint) from public, anon, authenticated;
 grant execute on function public.trade_prune(bigint) to service_role;
+
+-- The hourly tick's one read: the newest state at or above `p_since` (a gap in
+-- ticks eases from a state up to 3 h old, then from neutral) and the tallies
+-- counted during `p_hour`.
+create function public.trade_tick_read(p_hour bigint, p_since bigint)
+returns jsonb
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select jsonb_build_object(
+    'state', (
+      select state from public.trade_states
+      where hour <= p_hour and hour >= p_since
+      order by hour desc
+      limit 1
+    ),
+    'tallies', coalesce((
+      select jsonb_agg(jsonb_build_object('scope', scope, 'kind', kind, 'n', n))
+      from public.trade_tallies
+      where hour = p_hour
+    ), '[]'::jsonb)
+  );
+$$;
+
+revoke all on function public.trade_tick_read(bigint, bigint) from public, anon, authenticated;
+grant execute on function public.trade_tick_read(bigint, bigint) to service_role;
+
+-- Writes one hour's state, replacing an earlier write for the same hour so a
+-- retried tick is idempotent.
+create function public.trade_state_write(p_hour bigint, p_state text)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  insert into public.trade_states (hour, state)
+  values (p_hour, p_state)
+  on conflict (hour) do update set state = excluded.state, created_at = now();
+$$;
+
+revoke all on function public.trade_state_write(bigint, text) from public, anon, authenticated;
+grant execute on function public.trade_state_write(bigint, text) to service_role;
+
+-- The newest state within the reader's window: `GET /world` serves this with
+-- the pulse, and falls back to neutral when nothing is recent enough.
+create function public.trade_state_latest(p_since bigint)
+returns jsonb
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select jsonb_build_object('hour', hour, 'state', state)
+  from public.trade_states
+  where hour >= p_since
+  order by hour desc
+  limit 1;
+$$;
+
+revoke all on function public.trade_state_latest(bigint) from public, anon, authenticated;
+grant execute on function public.trade_state_latest(bigint) to service_role;

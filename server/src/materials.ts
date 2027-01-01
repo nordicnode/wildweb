@@ -4,6 +4,9 @@ import {
   forageSeed,
   materialById,
   rollForageMaterial,
+  TRADE_TALLY_FORAGE_KIND,
+  tradeFamilyForBiome,
+  tradeForageScope,
   utcDay,
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
@@ -68,6 +71,8 @@ export interface MaterialsRepository {
   ): Promise<GrantMaterialResult>;
   /** Materials the player holds with a positive count (held items have their own list). */
   listMaterials(userId: string): Promise<InventoryRecord[]>;
+  /** Adds one trade tally count for this hour (ADR-0525); omitted by older repositories. */
+  noteTradeTally?(scope: number, kind: number, n: number, nowMs: number): Promise<void>;
 }
 
 async function readBody(c: Context<AppEnv>): Promise<Record<string, unknown> | null> {
@@ -115,6 +120,18 @@ export function registerMaterialRoutes(app: Hono<AppEnv>, ctx: MaterialRouteCont
           material: result.material,
           biome: den.biome,
         });
+        // The trade tick's forage tally (ADR-0525): a count per family, nothing
+        // about the site. A failed tally never costs the player a forage.
+        try {
+          await repository.noteTradeTally?.(
+            tradeForageScope(tradeFamilyForBiome(den.biome)),
+            TRADE_TALLY_FORAGE_KIND,
+            1,
+            nowMs,
+          );
+        } catch {
+          // swallowed on purpose
+        }
         return c.json({
           outcome: "foraged",
           material: result.material,

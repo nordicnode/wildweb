@@ -1,4 +1,12 @@
-import { encounterSlot, HOUR_MS, parsePulse, type WorldPulse } from "@wildweb/shared";
+import {
+  defaultTradeState,
+  encodeTradeState,
+  encounterSlot,
+  HOUR_MS,
+  parsePulse,
+  tradeTopology,
+  type WorldPulse,
+} from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { createPulseSource, pulseMaxAgeSeconds } from "../src/world";
@@ -30,6 +38,12 @@ interface WorldBody {
   now: number;
   pulse: WorldPulse;
   nextPulseAt: number;
+  trade: {
+    hour: number;
+    safety: number[];
+    supply: number[];
+    prosper: number[];
+  } | null;
 }
 
 describe("GET /world", () => {
@@ -128,5 +142,27 @@ describe("pulse source", () => {
     expect(pulseMaxAgeSeconds(Date.UTC(2027, 0, 1, 12, 0, 0))).toBe(3600);
     expect(pulseMaxAgeSeconds(Date.UTC(2027, 0, 1, 12, 59, 59, 500))).toBe(1);
     expect(pulseMaxAgeSeconds(Date.UTC(2027, 0, 1, 12, 59, 59, 999))).toBe(1);
+  });
+
+  it("serves the hour's trade state, and null when the newest is more than 3 h old", async () => {
+    const ctx = setup();
+    const topology = tradeTopology();
+    const state = defaultTradeState(topology);
+    state.prosper[0] = 200;
+    const stored = encodeTradeState(state);
+    const hour = encounterSlot(START);
+    Object.assign(ctx.repository, {
+      tradeStateLatest: async (sinceHour: number) =>
+        hour >= sinceHour ? { hour, state: stored } : null,
+    });
+    const body = (await (await ctx.get()).json()) as WorldBody;
+    expect(body.trade).toEqual({ hour, ...state });
+
+    const stale = setup(START + 4 * HOUR_MS);
+    Object.assign(stale.repository, {
+      tradeStateLatest: async () => ({ hour: encounterSlot(START), state: stored }),
+    });
+    const staleBody = (await (await stale.get()).json()) as WorldBody;
+    expect(staleBody.trade).toBeNull();
   });
 });

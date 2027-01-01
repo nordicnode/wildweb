@@ -144,7 +144,12 @@ describe("scheduled database maintenance", () => {
     expect(decayed).toEqual([NOW]);
     expect(ticked).toContain(NOW);
     expect(records[0]?.event).toBe("world_tick");
+    const hour = Math.floor(NOW / 3_600_000);
     expect(calls).toEqual([
+      // Trade state for the hour just passed (ADR-0525).
+      { name: "trade_tick_read", body: { p_hour: hour - 1, p_since: hour - 4 } },
+      { name: "trade_state_write", body: { p_hour: hour, p_state: expect.any(String) } },
+      { name: "trade_prune", body: { p_before: hour - 48 } },
       {
         name: "rate_limit_cleanup",
         body: { p_before: new Date(NOW - RATE_LIMIT_RETENTION_MS).toISOString() },
@@ -226,6 +231,9 @@ describe("scheduled database maintenance", () => {
       createCaptureLogger(records),
     );
     expect(calls.map((c) => c.name)).toEqual([
+      "trade_tick_read",
+      "trade_state_write",
+      "trade_prune",
       "rate_limit_cleanup",
       "encounter_attempts_cleanup",
       "battle_cleanup",

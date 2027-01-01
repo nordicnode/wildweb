@@ -3282,6 +3282,25 @@ export function createSupabaseRepository(
       };
     },
 
+    async noteTradeTally(scope: number, kind: number, n: number, nowMs: number): Promise<void> {
+      await rpc<void>("trade_tally_add", {
+        p_hour: Math.floor(nowMs / 3_600_000),
+        p_scope: scope,
+        p_kind: kind,
+        p_n: n,
+      });
+    },
+
+    async tradeStateLatest(sinceHour: number): Promise<{ hour: number; state: string } | null> {
+      const row = await rpc<{ hour?: number; state?: string } | null>("trade_state_latest", {
+        p_since: sinceHour,
+      });
+      if (!row || typeof row.state !== "string" || typeof row.hour !== "number") {
+        return null;
+      }
+      return { hour: row.hour, state: row.state };
+    },
+
     async grantMaterial(userId, material, count, now): Promise<GrantMaterialResult> {
       const result = await rpc<{ outcome: string; count?: number }>("grant_material", {
         p_user_id: userId,

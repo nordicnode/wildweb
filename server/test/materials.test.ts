@@ -5,6 +5,8 @@ import {
   cellBiome,
   decodeBlightGrid,
   LANDMARKS,
+  TRADE_TALLY_FORAGE_KIND,
+  tradeFamilyForBiome,
   type WorldPulse,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
@@ -112,6 +114,24 @@ describe("POST /forage (ADR-0145)", () => {
     expect(res.status).toBe(429);
     expect(res.headers.get("Retry-After")).toBe("9");
     expect(limited.limiterCalls()).toBe(1);
+  });
+
+  it("adds one trade forage tally for the biome's family on a successful forage", async () => {
+    const ctx = setup();
+    await ctx.repository.createProfileIfMissing(USER, "Ada");
+    const tallies: Array<{ scope: number; kind: number; n: number }> = [];
+    Object.assign(ctx.repository, {
+      noteTradeTally: async (scope: number, kind: number, n: number) => {
+        tallies.push({ scope, kind, n });
+      },
+    });
+    expect((await ctx.forage({ denKey: DEN_OF.swamp })).status).toBe(200);
+    expect(tallies).toEqual([
+      { scope: 300 + tradeFamilyForBiome("swamp"), kind: TRADE_TALLY_FORAGE_KIND, n: 1 },
+    ]);
+    // A refused second forage on the same site adds nothing.
+    expect((await ctx.forage({ denKey: DEN_OF.swamp })).status).toBe(409);
+    expect(tallies).toHaveLength(1);
   });
 
   it("grants a material of the site's biome, once per site per day, and lists it in /me", async () => {
