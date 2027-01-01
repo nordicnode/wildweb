@@ -212,7 +212,13 @@ https://<ref>.supabase.co/auth/v1/callback
 
    It prints your **WORKER_URL** and the four cron schedules. Check that `https://<WORKER_URL>/health` shows `{"ok":true,"version":"0.1.0"}`.
 
-   The crons (`server/wrangler.toml`): hourly den decay plus cleanup of old rate-limit windows, a daily Supabase keep-alive at 00:00 UTC, and two ticks that do nothing yet. Rate limiting (60 actions per minute per account) is a Postgres function, so there is no KV namespace or other binding to create (ADR-0025).
+   The four crons (`server/wrangler.toml`, `server/src/scheduled.ts`):
+
+   - `0 * * * *` (hourly): the real-world event sync, the hourly world pulse (`world_tick`: spawns, weather, Blight, den yields, map cells), Blighted guard decay, the map backfill and reconcile, den decay, cleanup of old rate-limit windows, encounter attempts, battles, deep-wilds counts and quest counters, and the next bustle batch.
+   - `0 0 * * *` (daily, 00:00 UTC): the Supabase keep-alive, the weekly biome-control tally (Sundays), and the bustle daily fetch.
+   - `*/20 * * * *` and `*/5 * * * *`: reserved slots that do no database work today (energy and KO recovery are computed on read, not by a cron).
+
+   Rate limiting (60 actions per minute per account) is a Postgres function, so there is no KV namespace or other binding to create (ADR-0025).
 
 ## 7. Build the extension zips
 

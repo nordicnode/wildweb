@@ -103,6 +103,8 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0141 — Training points from level-ups (2 per level) and weekly quests (2 TP, stored on the claim) alongside 1 TP per battle; a Train spot line on every creature shows where its points went (migration 0044)
 - ADR-0165 — Dex tiers: six pips per species (seen, caught, variant, night, every weather, bred) recorded server-side from catches, hatches and breeds in `player_dex_tiers`, exposed on `GET /me/dex` (migration 0055)
 - ADR-0166 — Dex where-to-find hints from spawn tables and the World Pulse, and biome-completion titles (`GET /me/dex` adds `where` per species and `titles`)
+- ADR-0168 — Hub Dex tab view model: `dexTabModel` over `GET /me/dex` (summary, entries with tiers/hints, titles, signed-out and empty copy); no Hub markup — layout and tier pips are Hark's
+- ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
 
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
 New ADRs take the next free number and are added by the PRs that own them.
@@ -2010,3 +2012,34 @@ Consequences:
 - O9 wires the bar to `nextStep`, and the panel builds `TrailFacts`/`SiteFacts` from GET /me, the current tab and local counters; O6/O10 read `unlockedFeatures`; O4 stores `completedMask` and `skippedAt`. `onboarding.ts` and `ONBOARDING_STEPS` are untouched until O8.
 - Nothing is player-visible yet, so no screenshots are needed for this PR. The sentences here are first drafts for O9/O12 to refine on real screenshots with Mikey.
 - Tests: `extension/test/trail.test.ts` (35) and `extension/test/next-step.test.ts` (29).
+## ADR-0168 — Hub Dex tab: data source and pure view model
+
+Status: Accepted (2027-01-01, crew 1 — dex with depth). Cohesion audit #8 and §3.12 (the Dex tab said "Coming soon"). No migration, no new route, no graphics/CSS/dependencies/permissions/workflow/deploy changes.
+
+Context: the Hub's Dex tab was a placeholder ("Every species you have met across the six biomes. Coming soon.") while the real dex lived as a collapsed block at the bottom of the side panel. The layout of the Hub tabs belongs to Hark, so this PR brings only the data and the words the tab needs: a pure view model over the existing `GET /me/dex`, with no Hub markup, CSS or layout changes.
+
+Decision:
+- **View model (`extension/src/hub/dex-tab.ts`)**: `dexTabModel(dex)` maps a `DexResponse` to `{ summary, loaded, entries, titles, empty }`: summary "Dex · N caught · M seen of T"; one entry per species in canonical order with `label` ("???" while unseen), `state` (`caught`/`seen`/`unseen`) and `detail` from `dexEntryDetail` (tier count and next tier plus today's where-to-find hint; unseen rows say "Where to look — …" without the name); `titles` from `dexTitleLines` (earned or progress); empty-state copy `DEX_TAB_EMPTY`. A null dex (signed out) returns `DEX_TAB_SIGNED_OUT` with no entries.
+- **No Hub edits in this PR**: per the crew rule all UI and markup are Hark's, so `hub.html` and `hub/main.ts` are untouched and no DOM renderer ships here.
+- **Tests**: `extension/test/hub-dex.test.ts` (3: signed-out model, entries in order with hidden unseen names and tier + hint details, titles and empty state). Existing `dex-view` and payload tests cover the text helpers.
+- **Needs UI (Hark)**: the Dex panel replaces its placeholder with `dexTabModel(await signedInApi.getDex())` — the `summary` line, one row per entry (`label`, `state`, `detail`), the `titles` list (heading "Biome titles"), and the `empty` / signed-out copy — so the data source is `GET /me/dex` via the existing signed-in client. Needs graphics: the Hub Dex tab layout (grid, filter by state/tier, tier pips, title plates, biome grouping).
+
+Consequences:
+- The Dex tab's data and words are ready: the whole dex with tiers, where-to-find hints and biome titles from the same server payload as the side panel, so when Hark wires it the two views cannot disagree.
+- The visual pass can replace the plain list with Hark's layout without touching any game logic.
+- Follow-up: a link from the side-panel dex to the Hub tab and a "next tier" highlight once the layout lands.
+## ADR-0250 — Map status line follows the zoom
+
+Status: Accepted (2027-01-01). Bug bash (WILA-24). No migration, no route, no new dependency, no CSS, no graphics; one new pure module in the extension.
+
+Context: the Hub map status line under the legend always read `${held} dens held. Zoom in to see each den.` (or "No dens claimed yet. Zoom in to explore.") whatever the zoom was. At Close — including Close over open sea — it told the player to zoom in when they were already at the closest level and no dens were on screen; it also only refreshed when data arrived, not when the camera moved between levels, so it was stale after zooming.
+
+Decision:
+- **Pure `mapStatusText({ held, detail, densInView })` in `extension/src/hub/map-status.ts`**: at World and Region it keeps the existing zoom-in guidance (`42 dens held. Zoom in to see each den.`); at Close it says `Click a den to open it.` when dens are drawn in the view, otherwise `No dens in view — pan to find one.`; when none are claimed yet it never asks for a zoom-in at Close and instead says what to do next (`Click a den to scout it for your tribe.` / `Pan to find a den to scout for your tribe.`); a single den reads `1 den held.`
+- **UI wiring belongs to Hark (Needs UI)**: call `mapStatusText({ held: source.heldCount(), detail: map.detail(), densInView })` where the status line is rendered (`extension/src/hub/main.ts` `renderMapStatus`, the `[data-map-status]` text), with `densInView` counted from the Close view's dens (`source.getRegion(cameraRect, 2).dens.length` at `detail === "close"`, 0 otherwise), and call it again from `onCamera` so zooming and panning update the line.
+- **Tests**: `extension/test/map-status.test.ts` covers World, Region, Close with dens, Close over open sea (asserts it never says "Zoom in"), the zero-held states and the singular wording.
+- **Player-visible copy only**: no data model change, no server change, no privacy change.
+
+Consequences:
+- Once wired, the status line matches what the player sees at every zoom; a fresh profile at Den view over open sea reads "No dens claimed yet. No dens in view — pan to find one." instead of being told to zoom in.
+- The same line keeps up while the player zooms or pans between levels.
