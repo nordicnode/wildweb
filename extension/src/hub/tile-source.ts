@@ -30,8 +30,12 @@ import {
   CELL_TILES,
   type DenPoint,
   type MapDataSource,
+  MAX_CLOSE_PLACES,
+  MAX_REGION_PLACES,
   type RegionData,
   type TribeCell,
+  type VisitedPlace,
+  visitedPointsFor,
 } from "./atlas/datasource";
 import type { Lod, TileRect } from "./atlas/lod";
 
@@ -92,6 +96,8 @@ export class TileDataSource implements MapDataSource {
   private myClanId: string | null = null;
   private shares: [number, number, number] = [0, 0, 0];
   private totalHeld = 0;
+  private visited: readonly VisitedPlace[] = [];
+  private visitedPoints: DenPoint[] = [];
 
   constructor(options: TileDataSourceOptions) {
     this.apiUrl = options.apiUrl;
@@ -286,6 +292,17 @@ export class TileDataSource implements MapDataSource {
     return this.shares;
   }
 
+  /** The player's visited sites (ADR-0077): sites nobody holds become unclaimed places. */
+  setVisited(places: readonly VisitedPlace[]): void {
+    this.visited = places;
+    this.visitedPoints = visitedPointsFor(places, (key) => this.ownerOf(key));
+    this.version++;
+  }
+
+  visitedPlaces(): readonly DenPoint[] {
+    return this.visitedPoints;
+  }
+
   ownerOf(key: string): TribeId | null {
     return this.owners.get(key) ?? this.knownOwners.get(key) ?? null;
   }
@@ -403,11 +420,23 @@ export class TileDataSource implements MapDataSource {
     return { dens: placed, truncated: row[1] > final.length };
   }
 
+  /** Unclaimed visited places inside the bounds, on dry ground (ADR-0077). */
+  private placesIn(bounds: TileRect): DenPoint[] {
+    return this.visitedPoints.filter(
+      (p) =>
+        !p.landmark &&
+        p.x >= bounds.x0 &&
+        p.y >= bounds.y0 &&
+        p.x <= bounds.x1 &&
+        p.y <= bounds.y1,
+    );
+  }
+
   getRegion(bounds: TileRect, lod: Lod): RegionData {
     if (lod < 2) {
       const cells = this.worldCells(bounds);
       if (lod === 0) {
-        return { lod, cells, dens: [], truncated: false };
+        return { lod, cells, dens: [], places: [], truncated: false };
       }
       const flagged = (cell: TribeCell) =>
         ((cell.flags ?? 0) & (MAP_FLAG_CONTESTED | MAP_FLAG_BLIGHT | MAP_FLAG_TITAN)) !== 0;
@@ -427,7 +456,12 @@ export class TileDataSource implements MapDataSource {
         chosen.push(cell);
         seen.add(id);
       }
-      return { lod, cells: chosen, dens: [], truncated: chosen.length < cells.length };
+      const places = this.placesIn(bounds);
+      if (places.length > MAX_REGION_PLACES) {
+        places.sort((a, b) => a.weight - b.weight);
+        places.length = MAX_REGION_PLACES;
+      }
+      return { lod, cells: chosen, dens: [], places, truncated: chosen.length < cells.length };
     }
     const cells: TribeCell[] = [];
     const dens: DenPoint[] = [];
@@ -460,6 +494,13 @@ export class TileDataSource implements MapDataSource {
       }
     }
     dens.sort((a, b) => b.weight - a.weight || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-    return { lod, cells, dens, truncated };
+    // Up close the unclaimed visited places are drawn as lairs alongside the dens (ADR-0077).
+    const places = this.placesIn(bounds);
+    if (places.length > MAX_CLOSE_PLACES) {
+      places.sort((a, b) => a.weight - b.weight);
+      places.length = MAX_CLOSE_PLACES;
+    }
+    dens.push(...places);
+    return { lod, cells, dens, places: [], truncated };
   }
 }

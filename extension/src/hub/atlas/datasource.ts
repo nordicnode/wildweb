@@ -100,12 +100,46 @@ export interface MapDataSource {
   ownerOf(key: string): TribeId | null;
   /** The player's visited places with their names, for search (ADR-0077). */
   visitedPlaces?(): readonly DenPoint[];
+  /** The player's visited sites, from the on-device list (ADR-0077). */
+  setVisited?(places: readonly VisitedPlace[]): void;
   /** One held den's point (after spreading), or null when nobody holds it. */
   denPoint?(key: string): DenPoint | null;
 }
 
 function hash01(text: string): number {
   return hashString(text) / 4294967296;
+}
+
+/** Sites nobody holds as unclaimed map points (ADR-0077), spread so they never stack. */
+export function visitedPointsFor(
+  visited: readonly VisitedPlace[],
+  ownerOf: (key: string) => TribeId | null,
+): DenPoint[] {
+  const points: DenPoint[] = [];
+  const seen = new Set<string>();
+  for (const v of visited) {
+    if (seen.has(v.key)) continue;
+    seen.add(v.key);
+    const biome = v.biome ?? biomeOfDenKey(v.key);
+    if (!biome) continue;
+    const p = mapPositionFor(v.key, biome);
+    const tribe = ownerOf(v.key);
+    if (tribe !== null) continue;
+    points.push({
+      key: v.key,
+      biome,
+      tribe,
+      x: p.x,
+      y: p.y,
+      landmark: landmarkFor(v.key),
+      weight: hash01(`w:${v.key}`),
+      tier: 1,
+      hasTier: true,
+      unclaimed: true,
+      name: v.name,
+    });
+  }
+  return spreadDens(points);
 }
 
 /**

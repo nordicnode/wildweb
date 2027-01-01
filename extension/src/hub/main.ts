@@ -635,7 +635,7 @@ function setupSearch(
   input.addEventListener("input", () => {
     const q = input.value;
     const mine = ++seq;
-    results = searchNames({ places: map.features.places, visited: source.visitedPlaces() }, q);
+    results = searchNames({ places: map.features.places, visited: source.visitedPlaces?.() ?? [] }, q);
     active = 0;
     show();
     void resolveTypedSite(q, explored, mapKeyFor, (typed) =>
