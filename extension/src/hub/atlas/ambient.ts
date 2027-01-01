@@ -383,20 +383,20 @@ export const FOLK_OUTLINE = "#2b1d16";
  */
 export const FOLK: Record<string, readonly (readonly string[])[]> = {
   walk: [
-    [".ooo.", "ohhho", "ossso", "ottto", "otdto", "ottto", ".o.o.", ".o.o."],
-    [".ooo.", "ohhho", "ossso", "ottto", "otdto", "ottto", ".o.o.", "o...o"],
+    [".ooo.", "ohhho", "ossso", "ottto", "otdto", "ototo", ".o.o.", ".o.o."],
+    [".ooo.", "ohhho", "ossso", "ottto", "otdto", "ototo", ".o.o.", "oo.oo"],
   ],
   carry: [
-    ["obbbo", "ohhho", "ossso", "ottto", "otdto", "ottto", ".o.o.", ".o.o."],
-    ["obbbo", "ohhho", "ossso", "ottto", "otdto", "ottto", ".o.o.", "o...o"],
+    [".ooo.", "obbbo", "ohhho", "ossso", "ottto", "otdto", "ototo", ".o.o.", ".o.o."],
+    [".ooo.", "obbbo", "ohhho", "ossso", "ottto", "otdto", "ototo", ".o.o.", "oo.oo"],
   ],
   stand: [
-    [".ooo.", "ohhho", "ossso", "ottto", "otdto", "ottto", ".o.o.", ".o.o."],
-    [".ooo...", "ohhhoo.", "osssoso", "otttoo.", "otdto..", "ottto..", ".o.o...", ".o.o..."],
+    [".ooo.", "ohhho", "ossso", "ottto", "otdto", "ototo", ".o.o.", ".o.o."],
+    [".ooo...", "ohhhoo.", "osssoso", "otttoo.", "otdto..", "ototo..", ".o.o...", ".o.o..."],
   ],
   sit: [
-    [".ooo..", "ohhho.", "ossso.", "ottto.", "otdtoo", "otttdo", ".o..o."],
-    [".ooo..", "ohhho.", "ossso.", "otttso", "otdtoo", "otttdo", ".o..o."],
+    [".ooo..", "ohhho.", "ossso.", "ottto.", "otdtoo", "otooto", ".o..o."],
+    [".ooo..", "ohhho.", "ossso.", "otttso", "otdtoo", "otooto", ".o..o."],
   ],
   fish: [
     [
@@ -405,7 +405,7 @@ export const FOLK: Record<string, readonly (readonly string[])[]> = {
       "ossso.rl",
       "otttsrrl",
       "otdto..l",
-      "ottto..l",
+      "ototo..l",
       ".o.o...l",
       ".o.o....",
     ],
@@ -415,7 +415,7 @@ export const FOLK: Record<string, readonly (readonly string[])[]> = {
       "ossso...",
       "otttsrrr",
       "otdto..l",
-      "ottto..l",
+      "ototo..l",
       ".o.o...l",
       ".o.o...l",
     ],
@@ -679,7 +679,7 @@ function stall(out: Dot[], x: number, y: number, px: number, biome: BiomeId): vo
     "occcccccco.",
     ".o.......o.",
   ];
-  const col: Record<string, string> = { o: OUTLINE, a, b, c: "#8e5c36", C: "#e9b552" };
+  const col: Record<string, string> = { o: FOLK_OUTLINE, a, b, c: "#8e5c36", C: "#e9b552" };
   // Awning above the keeper's head; counter in front at waist height.
   const top = oy - 10;
   for (let r = 0; r < rows.length; r++)

@@ -15,8 +15,10 @@ import {
   type AmbientGrid,
   type AmbientScene,
   ambientDots,
+  type FolkActivity,
   phaseWash,
   viewPhase,
+  villagers,
   zoneGrid,
 } from "../../extension/src/hub/atlas/ambient.ts";
 import type { BiomeId, PhaseId, WeatherIcon } from "../../shared/src/index.ts";
@@ -144,9 +146,11 @@ interface Variant {
   bustle?: number;
   /** 4x sheet includes this variant when set. */
   detail?: boolean;
+  /** The folk activity this variant must show; the hour is searched for it. */
+  needs?: FolkActivity;
 }
 
-function sceneFor(v: Variant, rect: AmbientScene["rect"]): AmbientScene {
+function sceneFor(v: Variant, rect: AmbientScene["rect"], hour: number): AmbientScene {
   const lairs = [
     { x: rect.x0 + 2.5, y: rect.y1 - 2.5, tier: 1 as const, biome: v.biome },
     { x: rect.x0 + 5.5, y: rect.y1 - 1.6, tier: 0 as const, biome: v.biome },
@@ -157,7 +161,7 @@ function sceneFor(v: Variant, rect: AmbientScene["rect"]): AmbientScene {
   return {
     lod: 2,
     rect,
-    hour: 491_000,
+    hour,
     t: 1_767_225_600_000,
     phases: v.phase ? { [v.biome]: v.phase } : {},
     weather: v.weather ? { [v.biome]: v.weather } : {},
@@ -168,10 +172,10 @@ function sceneFor(v: Variant, rect: AmbientScene["rect"]): AmbientScene {
   };
 }
 
-function render(v: Variant, rect: AmbientScene["rect"], scale: number): Canvas {
+function render(v: Variant, rect: AmbientScene["rect"], scale: number, hour = 491_000): Canvas {
   const px = PX_CLOSE;
   const grid = gridFor(v.biome);
-  const scene = sceneFor(v, rect);
+  const scene = sceneFor(v, rect, hour);
   const w = Math.round((rect.x1 - rect.x0) * px * scale);
   const h = Math.round((rect.y1 - rect.y0) * px * scale);
   const cv = blank(w, h, GRASS[v.biome]);
@@ -188,6 +192,17 @@ function render(v: Variant, rect: AmbientScene["rect"], scale: number): Canvas {
   return cv;
 }
 
+/** The first hour (from 491000) whose Close frame shows the wanted activity. */
+function hourFor(v: Variant, rect: AmbientScene["rect"]): number {
+  if (!v.needs) return 491_000;
+  const grid = gridFor(v.biome);
+  for (let h = 491_000; h < 491_400; h++) {
+    const scene = sceneFor(v, rect, h);
+    if (villagers(scene, grid, null).some((f) => f.activity === v.needs)) return h;
+  }
+  throw new Error(`no ${v.needs} in ${v.name}`);
+}
+
 const VARIANTS: Variant[] = [
   { name: "day, no weather", biome: "jungle", phase: "day", detail: true },
   { name: "rain", biome: "jungle", phase: "day", weather: "rain", detail: true },
@@ -198,8 +213,15 @@ const VARIANTS: Variant[] = [
   { name: "glowfall", biome: "caverns", phase: "night", weather: "glowfall", detail: true },
   { name: "dusk wash + lit windows", biome: "jungle", phase: "dusk" },
   { name: "night wash + windows", biome: "swamp", phase: "night", detail: true },
-  { name: "night fireflies, busy", biome: "jungle", phase: "night", bustle: 1 },
-  { name: "market stall (bustle 1)", biome: "jungle", phase: "day", bustle: 1, detail: true },
+  { name: "night fireflies, busy", biome: "jungle", phase: "night", bustle: 1, needs: "walk" },
+  {
+    name: "market stall (bustle 1)",
+    biome: "jungle",
+    phase: "day",
+    bustle: 1,
+    detail: true,
+    needs: "stall",
+  },
   { name: "quiet day (bustle 0)", biome: "swamp", phase: "day", bustle: 0 },
 ];
 
@@ -207,16 +229,17 @@ const outDir = process.argv[2] ?? "/tmp/wildweb-preview-ambient";
 mkdirSync(outDir, { recursive: true });
 
 const rect1: AmbientScene["rect"] = { x0: 8, y0: 12, x1: 16, y1: 18 };
-const rect4: AmbientScene["rect"] = { x0: 10, y0: 13, x1: 14, y1: 17 };
+const rect4: AmbientScene["rect"] = { x0: 10, y0: 13, x1: 16, y1: 17 };
 const cells1x: Array<{ file: string; label: string }> = [];
 const cells4x: Array<{ file: string; label: string }> = [];
 for (const [i, v] of VARIANTS.entries()) {
+  const hour = hourFor(v, v.detail ? rect4 : rect1);
   const one = path.join(outDir, `cell-${i}-1x.png`);
-  writeFileSync(one, encodePng(render(v, rect1, 1)));
+  writeFileSync(one, encodePng(render(v, rect1, 1, hour)));
   cells1x.push({ file: one, label: v.name });
   if (v.detail) {
     const four = path.join(outDir, `cell-${i}-4x.png`);
-    writeFileSync(four, encodePng(render(v, rect4, 4)));
+    writeFileSync(four, encodePng(render(v, rect4, 4, hour)));
     cells4x.push({ file: four, label: v.name });
   }
 }
