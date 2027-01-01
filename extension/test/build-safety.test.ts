@@ -18,6 +18,27 @@ function byExtension(files: string[], extension: string): string[] {
   return files.filter((file) => file.endsWith(extension));
 }
 
+/** The JS a page loads before its first frame: the entry and its static imports (ADR-0440). */
+function firstPaint(entry: string): { total: number; files: string[] } {
+  const seen = new Set<string>();
+  const queue = [entry];
+  while (queue.length > 0) {
+    const file = queue.pop() as string;
+    if (seen.has(file)) {
+      continue;
+    }
+    seen.add(file);
+    const source = readFileSync(path.join(distDir, file), "utf8");
+    const imports = /(?:from|import)\s*["']\.\/([^"']+\.js)["']/g;
+    for (let match = imports.exec(source); match; match = imports.exec(source)) {
+      queue.push(path.normalize(path.join(path.dirname(file), match[1] as string)));
+    }
+  }
+  const files = [...seen];
+  const total = files.reduce((sum, file) => sum + statSync(path.join(distDir, file)).size, 0);
+  return { total, files };
+}
+
 beforeAll(() => {
   execSync("pnpm build", { cwd: extensionRoot, stdio: "pipe" });
 }, 60_000);
@@ -100,6 +121,21 @@ describe("built extension output", () => {
     expect(all).toContain("pixi.js/unsafe-eval must be loaded");
     const background = readFileSync(path.join(distDir, "background.js"), "utf8");
     expect(background.length).toBeLessThan(20_000);
+  });
+
+  it("keeps each page's first-paint JS within its budget (ADR-0440)", () => {
+    // Measured on 87f60c2: side panel 602,218 bytes (sidepanel.js 72,811 + the
+    // shared chunk 478,456 + stat-panel 41,392 + visits 9,559), Hub 552,836,
+    // service worker 498,836. The Hub map (atlas-view, PixiJS and its workers)
+    // is loaded on demand and must never join a first-paint set.
+    const side = firstPaint("sidepanel.js");
+    expect(side.total).toBeLessThan(630_000);
+    expect(side.files.some((file) => file.includes("atlas-view"))).toBe(false);
+    const hub = firstPaint("hub.js");
+    expect(hub.total).toBeLessThan(575_000);
+    expect(hub.files.some((file) => file.includes("atlas-view"))).toBe(false);
+    expect(firstPaint("background.js").total).toBeLessThan(520_000);
+    expect(readFileSync(path.join(distDir, "sidepanel.html"), "utf8")).toContain("/sidepanel.js");
   });
 
   it("copies the source manifest verbatim", () => {

@@ -143,8 +143,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0256 — Quests 2.0: forage, trade and breed families with server-truthful counters recorded only after the action succeeded
 - ADR-0257 — Quests 2.0: more real-world event quests (Aurora, Eclipse) offered only while their event condition is active
 - ADR-0180 — Warband goals that pay: a seeded small weekly goal per warband (12-member crew) paid in Shells and the week's material to every member who claims, a `yield` goal kind counted by the daily den yield, and materials on the clan goal tiers (migration 0062)
-
-
+- ADR-0440 — Panel first-render budget (backlog B-29): a test bounds each page's first-paint JS by following static imports (side panel 602 kB, Hub 553 kB, worker 499 kB on 87f60c2) and keeps the lazy Hub map out of first paint (no migration)
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
@@ -2313,6 +2312,7 @@ Consequences:
 **Consequences.** Brand colours are gold (wordmark), otter brown and leaf green (emblem) on the panel navy; no tribe colour is the brand. Any later logo change edits the grids and re-runs the script; the test catches a stale PNG. Follow-ups: Chrome Web Store promo tiles (440 × 280, 1400 × 560) can be composed from the banner parts the same way when store submission comes up (needs Mikey's yes).
 ## ADR-0252 — A 20 s test timeout for the extension package so heavy render tests stop flaking on CI
 ## ADR-0252 — The extension test suite tolerates a loaded CI runner: 20 s timeout and no vite project-lock clash
+## ADR-0440 — Panel first-render budget: each page's first-paint JS is measured and bounded
 
 Status: Accepted (2027-01-01). Bug bash (WILA-24, ADR block 0250-0254). No migration, no dependency, no UI or art change; one line in `extension/vitest.config.ts`.
 
@@ -2650,3 +2650,25 @@ Consequences:
 - Order checked against the live code (Hark's review): the Worker's `renownFor` multiplies the award in basis points and passes the result to `season_add_renown`, which grants `least(p_amount, 60 - used)`. The multiplier is applied before the cap, exactly as the simulator does, so the "the multiplier cannot lift the total above 60 a day" conclusion holds.
 - Proposal purchases are tracked in their own `trader.proposalSpent` field; `trader.spent` stays the real Trader spend, so the before and after sink ledgers stay comparable (Hark's review).
 - **Needs UI / graphics**: none.
+Status: Accepted (2027-01-01). Backlog B-29 (panel first-render budget, performance). No migration, no route, no dependency, no UI/CSS change; one test in `extension/test/build-safety.test.ts`.
+
+Context: the bundle budget in `build-safety.test.ts` counts every JS file in `dist`, including the lazy Hub map chunks and the atlas worker, so it says nothing about what a player actually downloads before the panel or Hub first paints. Measured on `87f60c2` by following the static `import` graph from each HTML entry (`firstPaint` in the test):
+
+| Page | First-paint JS | Files |
+|---|---|---|
+| Side panel (`sidepanel.js`) | 602,218 bytes | `sidepanel.js` 72,811; shared chunk 478,456 (battle v2, creature data, site sorting); `stat-panel` 41,392; `visits` 9,559 |
+| Hub (`hub.js`) | 552,836 bytes | `hub.js` 31,635; shared chunk 478,456; `stat-panel` 41,392; `map-tile-cache` 1,353 |
+| Service worker (`background.js`) | 498,836 bytes | `background.js` 9,468; shared chunk 478,456; `visits` 9,559; `map-tile-cache` 1,353 |
+| Hub map (on demand) | ~400 kB+ | `atlas-view-*.js` 344.5 kB, Pixi renderer chunks, the atlas worker 350 kB: none of it in a first-paint set |
+
+The shared chunk dominates because the side panel renders creature art, the train/loadout/orders text and site sorting at startup; trimming it would need lazy-loading in `sidepanel.ts` (Hark's UI file, not touched here).
+
+Decision:
+- **New `firstPaint(entry)` helper and budget test in `build-safety.test.ts`**: follows static `./…js` imports from a built entry file and sums the closure. Caps, with ~4% headroom over the measured baseline: side panel 630,000; Hub 575,000; service worker 520,000. The test also asserts the lazy Hub map (`atlas-view-*`) is **not** in any first-paint closure and that `sidepanel.html` points at `sidepanel.js`.
+- **The total-bundle budget stays** as the outer cap (1.62 MB on main; the ADR-0270 WebGPU trim restores it to 1.6 MB once both land) and the lazy chunks stay counted there.
+- **No module moves in this PR**: the measurement is the deliverable, so any module that joins a first-paint closure from now on fails the test and has to be lazy-loaded instead.
+- **UI work (Hark)**: lazy-loading battle v2 (local spar) or the building/creature data is a sidepanel wiring change; the numbers here show where the next win is if the first-paint cap is ever pressed.
+
+Consequences:
+- A new heavyweight import in the panel, Hub or worker fails CI immediately with the measured byte count instead of silently growing the startup cost.
+- First-paint load is now explicit: side panel ~602 kB, Hub ~553 kB, background ~499 kB on `87f60c2`.
