@@ -2979,8 +2979,8 @@ Context: villages need one server-side number that play raises and time lowers, 
 
 Decision:
 - **`villages` (0127)** — chartered keys only (`key !~ '^wilds:'`, ADR-0043): `key`, `prosperity` 0..1000, `fort` 0..5, `stage` 0..3 (the published stage), `pending_d` (donations the next tick consumes; villages V6 `/village/donate` adds to it, so this slice ships the column at 0), `updated_hour`, `changed_hour`. RLS on, service-role only.
-- **The hour's players (`village_actor_counts`)** are counted from action logs the game already keeps: forages (`material_forages`), guard postings (`den_guards`), scout eggs (`eggs`), challenges (`battles`). Distinct players per chartered key in `[hour - 1 h, hour)`. Catches are not attributable by design — since ADR-0043 `encounter_attempts` keeps only a biome and a 16-bit bucket, never a site key — and cleanse points, trades and quest claims carry no key either; those four never count (the Blight still bites through the grid terms, ADR-0532). No new write path, no KV.
-- **`village_prosperity_next`** — `clamp(P + round(40·ln(1 + players)) + donations - ceil(P/48) - 30·[biome Blighted cells ≥ 4] - 60·[the village's own cell Blighted], 0, 1000)`. `ceil(P/48)` is the 33 h half-life (48·ln 2 = 33.3 h); with the integer ceil 1000 crosses 500 at 32 idle hours and reaches 0 after about 14 idle days.
+- **The hour's players (`village_actor_counts`) — A_h counts forages, guard postings, scout eggs and challenges only (approved by Hark, lead, 2027-01-01).** They are counted from the action logs the game already keeps: `material_forages` (forage), `den_guards` (guard), `eggs` (scout), `battles` (challenge), distinct players per chartered key in `[hour - 1 h, hour)`. `encounter_attempts` carries no village key by design (ADR-0043: a biome and a 16-bit bucket only), and **no site key is to be added to catches or quests**; cleanse points, trades and quest claims carry no key either and never count (the Blight still bites through the grid terms, ADR-0532). No new write path, no KV.
+- **`village_prosperity_next`** — `clamp(P + round(40·ln(1 + players)) + donations - ceil(P/48) - 30·[biome Blighted cells ≥ 4] - 60·[the village's own cell Blighted], 0, 1000)`. `ceil(P/48)` is the 33 h half-life (48·ln 2 = 33.3 h); with the integer ceil 1000 crosses 500 at 32 idle hours and reaches 0 after about 14 idle days. **Blight terms (approved by Hark, lead, 2027-01-01):** `blight ≥ 4` means at least 4 Blighted cells in the village's biome, and `besieged` means the village's own cell is Blighted (ADR-0532).
 - **`village_tick(p_hour, p_blight)`** runs inside `world_tick` (0128, the 0064 definition plus one call and the pulse field): it updates every stored village (so decay and the Blight terms apply with no play), inserts the villages played this hour, consumes `pending_d` and returns the stage changes to publish (ADR-0531). `world_tick` stays the only writer of the table and remains idempotent per hour.
 - Pure helpers (`village_prosperity_next`, `village_stage_next`, `village_actor_counts`, `village_tick`) are SECURITY DEFINER / `SET search_path = public` and closed to `anon`/`authenticated`.
 
@@ -2988,7 +2988,7 @@ Tests: `supabase/test/villages.test.ts` (12): the formula (players, decay, donat
 
 Consequences:
 - One small table (about 7k rows at most, usually a few hundred live villages), one hourly step, no new cron and no per-action write.
-- A village's growth tracks real keyed play (forage, guard, scout, challenge); catches alone do not lift a village until a keyed activity log exists (C9 `village_claims` can join `village_actor_counts`).
+- A village's growth tracks keyed play only (forage, guard, scout, challenge): by decision no site key is added to catches or quests, so catches alone never lift a village (C9 `village_claims`, keyed, can join `village_actor_counts`).
 - **Deploy order**: apply 0127 then 0128 before the Worker that ships the shared pulse parse (ADR-0531). No data moved.
 - **Needs UI**: read village stages from the pulse (`pulseVillages`/`mergeVillages` in `shared/src/world/villages.ts`, ADR-0531); no UI exists yet.
 
@@ -3012,13 +3012,13 @@ Consequences:
 
 ## ADR-0532 — Blight and siege terms, and keeping the villages table small (living villages C7)
 
-Status: Accepted (2027-01-01). Migrations 0127-0128.
+Status: Accepted (2027-01-01); the two definitions below approved by Hark (lead), 2027-01-01. Migrations 0127-0128.
 
-Context: the prosperity formula has two penalties (`-30·[blight ≥ 4]`, `-60·[besieged]`) the design does not spell out in SQL terms, and the table has to stay far under a megabyte.
+Context: the prosperity formula has two penalties (`-30·[blight ≥ 4]`, `-60·[besieged]`) the design does not spell out in SQL terms, and the table has to stay far under a megabyte. Both terms are fixed as approved decisions, not open interpretations.
 
 Decision:
-- **Blight at the gates** (`-30`): four or more Blighted land cells in the village's biome, counted from the fresh pulse's Blight grid (`blight_tick` in 0128 is passed straight to `village_tick`), the same decode `herd_tick` uses.
-- **Besieged** (`-60`): the village's own map cell is Blighted in this hour's grid. A village's cell and biome come from its den row (`dens.cell`, `dens.biome`); a chartered site with no den row has no cell and takes neither penalty (it still decays and still gains from play).
+- **Blight at the gates** (`-30`) — approved: at least 4 Blighted land cells in the village's biome, counted from the fresh pulse's Blight grid (`blight_tick` in 0128 is passed straight to `village_tick`), the same decode `herd_tick` uses.
+- **Besieged** (`-60`) — approved: the village's own map cell is Blighted in this hour's grid. A village's cell and biome come from its den row (`dens.cell`, `dens.biome`); a chartered site with no den row has no cell and takes neither penalty (it still decays and still gains from play).
 - **Pruning**: after the hour's update, a row with `prosperity = 0`, `fort = 0`, `stage = 0`, `pending_d = 0` that was played by nobody this hour is deleted. Nothing fixes the table's size by name: it holds only live, played villages (a handful at launch, at most the ~7k Charter).
 - Rows are never created for `wilds:` keys (`villages_key_check`), nor with a prosperity outside 0..1000, a stage above 3 or a fort above 5.
 
