@@ -13,6 +13,7 @@ import {
   type NotifyEvent,
   recoveryEvents,
   rememberDen,
+  retakeUrl,
   setKoWatch,
   throttle,
 } from "../src/notify";
@@ -57,6 +58,18 @@ describe("notification events (ADR-0036)", () => {
     expect(remaining.map((d) => d.key)).toEqual(["github.com", "new.com"]);
   });
 
+  it("offers Scout and retake on a single den-taken notice with the site to reopen (ADR-0155)", () => {
+    const { events } = denFlipEvents([den("youtube.com")], { "youtube.com": "emberclaw" }, NOW);
+    expect(events[0]?.message).toContain("Scout and retake");
+    expect(events[0]?.action).toEqual({
+      label: "Scout and retake",
+      url: "https://youtube.com",
+    });
+    // A wild den's secret key is never turned into a URL.
+    expect(retakeUrl("wilds:reef:ab")).toBeNull();
+    expect(retakeUrl("old.example")).toBe("https://old.example");
+  });
+
   it("batches several flips into one notification", () => {
     const { events } = denFlipEvents(
       [den("a.com"), den("b.com")],
@@ -65,6 +78,7 @@ describe("notification events (ADR-0036)", () => {
     );
     expect(events).toHaveLength(1);
     expect(events[0]?.title).toBe("2 of your dens were taken");
+    expect(events[0]?.action).toBeUndefined();
   });
 
   it("announces recovered creatures in one batch and reports the next wake-up", () => {

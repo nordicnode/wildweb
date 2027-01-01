@@ -89,6 +89,18 @@ export interface LastBattleView {
 }
 
 /** Text view of a stored battle for the den card (ADR-0105). Pure. */
+/**
+ * The trophy line a den's new holder gets after a flip (ADR-0155): how many
+ * times the den has changed hands. Null before the first flip or on older servers.
+ */
+export function trophyLine(flipCount: number | null | undefined): string | null {
+  if (typeof flipCount !== "number" || !Number.isFinite(flipCount) || flipCount < 1) {
+    return null;
+  }
+  const n = Math.floor(flipCount);
+  return `Trophy: this den has changed hands ${n} ${n === 1 ? "time" : "times"}.`;
+}
+
 export function lastBattleView(result: DenBattleResult): LastBattleView | null {
   if (!isValidAnyBattleLog(result.log)) {
     return null;
@@ -223,9 +235,10 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
         picker.requestId,
       );
       const won = result.winner === "attacker";
+      const trophy = result.flipped ? trophyLine(result.flipCount) : null;
       message = won
         ? result.flipped
-          ? `Victory! The den is now ${TRIBES[result.ownerTribe].name}.`
+          ? `Victory! The den is now ${TRIBES[result.ownerTribe].name}.${trophy ? ` ${trophy}` : ""}`
           : "Victory! The guards fell back."
         : "Defeat. Your creatures were knocked out and are resting.";
       if (current.view) current.view.owner = result.ownerTribe;
