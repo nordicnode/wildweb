@@ -166,6 +166,8 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0236 — Schema privilege hardening from the security review: revoke EXECUTE on every function in `public` (nine legacy helpers plus the newer ones such as `profiles_guard_first_catch`) and add a PGlite regression test that no table, sequence or function is reachable by the Supabase client roles (migration 0079)
 
 - ADR-0465 — Server route auth matrix test (Backlog B-34): a table-driven test over the Worker's registered routes proves every protected route answers 401 without an account and 429 when the account is rate limited, and every public route is listed and reachable without an account (no migration)
+- ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)- ADR-0188 — Pulse diff: a pure `diffPulses(prev, next)` (weather, abundance, herds, Blight, world events) and `diffControl` (weekly biome control) behind `GET /pulse/diff?since=<hour>` so the Log can say what changed while you were away (Backlog B-11; no migration)
+
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
@@ -2967,3 +2969,20 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+
+## ADR-0188 — Pulse diff: "what changed since", a pure difference between two pulses
+
+Status: Accepted (2027-01-01). Backlog B-11. Numbers: ADR-0188 (0188–0189 block). **No migration**: the diff is a pure function over pulses the database already keeps for 48 hours (`PULSE_RETENTION_HOURS`), so the reserved 0114–0115 pair is unused. Server, shared and tests only; nothing a player sees changes in this PR.
+
+Context: the pulse tells a player what the world looks like *now*, and the Chronicle tells great moments, but nothing answers "what changed while I was away?" in a way the Log or the site card can show without the client replaying every state field. The Log already has world rows (ADR-0156); a diff turns the stored pulses into those rows without a new table, a new cron or a second write.
+
+Decision:
+- **`shared/src/world/diff.ts`, pure.** `diffPulses(prev, next)` returns `PulseChange { kind, biome?, species?, text }` for each change of kind `weather` (per biome, when `weatherAt` differs), `abundance` (per biome and species, when the level moves to scarce, thriving or back to normal), `herd` (a migration that appeared or left, by `species|from|to`), `blight` (cells spread or receded by n, and a Heart that broke) and `event` (an event in `next.state.events` that was not in `prev`, or one that ended, named with `eventCopy`). `diffControl(prev, next)` does the same for a biome → tribe snapshot (`control`): "Mossborn now holds the Swamp." / "Nobody holds the Swamp any more." Text is plain words from `speciesName`, `BIOMES` and `TRIBES`; never an id, a URL or a den key (ADR-0043).
+- **`GET /pulse/diff?since=<hour>`** (`server/src/pulse-diff.ts`, `requireAuth` + `enforceRateLimit`): `since` must be a whole pulse hour inside the kept window and before the current hour, otherwise `400 bad_request`; an unavailable pulse is `503 world_unavailable`; otherwise `200 { since, hour, changes }` with `Cache-Control: private, max-age=60`. It reads two pulses through the existing `PulseSource` (no new query, no new repository method).
+- **Tests.** `shared/test/pulse-diff.test.ts` (6: one per change kind — weather, abundance, herd arriving and moving on, Blight spread/recede and a broken Heart, event begun/ended, control) and `server/test/pulse-diff.test.ts` (2: auth, rate limit, malformed/out-of-window `since`, and a real diff between two stored pulses with no URL or den key in any text).
+
+Consequences:
+- The Log and the site card have one honest server answer for "what changed", derived from the same pulses the rest of the game reads, so they cannot disagree with it.
+- **Needs UI (Hark)**: a "What changed" block in the Log or on the site card calling `GET /pulse/diff?since=<hour>` (the player's last-seen hour) and rendering `changes[].text` in order; no ids in copy.
+- Privacy: the diff is over world state only; no site, no player row. Cost: two pulse reads per request, cached per isolate by the existing `PulseSource`.
+- Follow-up: the panel remembering the player's last-seen hour (a small local value) is the only piece needed to call this on opening.

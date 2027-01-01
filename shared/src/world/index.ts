@@ -4,6 +4,7 @@ export * from "./bustle";
 export * from "./calendar";
 export * from "./clock";
 export * from "./events";
+export * from "./diff";
 export * from "./featured";
 export * from "./herds";
 export * from "./packages";
