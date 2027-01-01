@@ -69,6 +69,48 @@ export const BLIGHT = {
   careDays: 7,
 } as const;
 
+/**
+ * The weekly Blight surge (ADR-0281): one 24-hour push each Blight week when
+ * the Blight spreads faster, so the week has a rhythm and a reason to strike
+ * Hearts before the wave hits.
+ */
+export const BLIGHT_SURGE = {
+  /** First hour of the surge inside a Blight week (0 is the week's first pulse). */
+  startHour: 120,
+  /** How many hours the surge lasts. */
+  hours: 24,
+  /** Spread probability during the surge, in percent of the normal rate. */
+  spreadPct: 160,
+} as const;
+
+export interface BlightSurge {
+  /** True while the surge is running. */
+  active: boolean;
+  /** Hour of the Blight week, 0..167. */
+  weekHour: number;
+  /** Hours until the next surge starts (0 while it runs). */
+  hoursUntil: number;
+  /** Hours left of the surge (0 when it is not running). */
+  hoursLeft: number;
+  /** Spread multiplier in percent: 160 during the surge, 100 otherwise. */
+  spreadPct: number;
+}
+
+/** The surge state at a world hour (negative or large hours wrap into the week). */
+export function blightSurgeAt(hour: number): BlightSurge {
+  const week = BLIGHT_WEEK_HOURS;
+  const weekHour = (Math.trunc(hour) % week + week) % week;
+  const end = BLIGHT_SURGE.startHour + BLIGHT_SURGE.hours;
+  const active = weekHour >= BLIGHT_SURGE.startHour && weekHour < end;
+  return {
+    active,
+    weekHour,
+    hoursUntil: active ? 0 : (BLIGHT_SURGE.startHour - weekHour + week) % week,
+    hoursLeft: active ? end - weekHour : 0,
+    spreadPct: active ? BLIGHT_SURGE.spreadPct : 100,
+  };
+}
+
 const SALT = { spread: 1, recede: 2, grow: 3, shrink: 4, centre: 5, heartCount: 6, heart: 7 };
 
 // ---------------------------------------------------------------------------
@@ -405,6 +447,7 @@ export function stepBlight(input: BlightStepInput): BlightGrid {
   }
   const prev = input.prev;
   const next = emptyBlightGrid();
+  const surgePct = blightSurgeAt(input.hour).spreadPct;
   const covered = blightedCount(prev);
   const adapt = Math.min(
     200,
@@ -427,8 +470,9 @@ export function stepBlight(input: BlightStepInput): BlightGrid {
           k *
           (BLIGHT.biomePct[WORLD_BIOMES[b] as BiomeId] as number) *
           adapt *
-          (isNight(b, input.hour) ? BLIGHT.nightPct : 100)) /
-          1_000_000,
+          (isNight(b, input.hour) ? BLIGHT.nightPct : 100) *
+          surgePct) /
+          100_000_000,
       );
       next[cell] = blightHash(seed, cell, SALT.spread) % 1000 < p ? 1 : 0;
     }

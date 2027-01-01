@@ -230,6 +230,42 @@ describe("blight (0011)", () => {
     expect(hearts.rows[0]?.h).toEqual(placeHearts(dense, seed));
   });
 
+  it("steps into the weekly surge (ADR-0281) exactly like the shared spec", async () => {
+    const seed = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+    const pct = await db.query<{ p: number }>(
+      "select public.blight_surge_pct($1::bigint) as p",
+      [WEEK_START / HOUR_MS + 130],
+    );
+    // 120..143 of the week is the surge; 130 is inside it, 200 is the next week's 32.
+    expect(pct.rows[0]?.p).toBe(160);
+    const quiet = await db.query<{ p: number }>(
+      "select public.blight_surge_pct($1::bigint) as p",
+      [WEEK_START / HOUR_MS + 119],
+    );
+    expect(quiet.rows[0]?.p).toBe(100);
+
+    const land = blightCells().land;
+    const sparse = emptyBlightGrid();
+    for (const cell of land.slice(100, 105)) sparse[cell] = 1;
+    for (const hour of [499_258, 499_259, 499_280]) {
+      const res = await db.query<{ g: number[] }>(
+        "select public.blight_step($1::smallint[], $2, $3::bigint, $4::int[], $5::int[], $6::int[]) as g",
+        [pgArray(sparse), seed, hour, "{}", "{}", "{}"],
+      );
+      const expected = stepBlight({
+        prev: sparse,
+        seedHex: seed,
+        hour,
+        cleansed: [],
+        heartCells: [],
+        brokenHeartCells: [],
+      });
+      expect(Array.from(Uint8Array.from(res.rows[0]?.g ?? [])), `hour ${hour}`).toEqual(
+        Array.from(expected),
+      );
+    }
+  });
+
   it("world_tick moves the Blight exactly as the shared spec does, hour after hour", async () => {
     let prev: PulseRow | null = null;
     for (let h = 0; h < 30; h++) {

@@ -34,10 +34,13 @@ import {
   type NamedRegion,
 } from "./blight";
 import { buildChallengeV2Combatant, denBattleField, randomBattleSeed } from "./challenge";
+import { noteClan } from "./clans";
 import { errorResponse } from "./errors";
 import type { Logger } from "./logging";
 import { awardSafely } from "./progress";
+import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
+import { noteRenown } from "./seasons";
 import type { PulseSource } from "./world";
 
 // Blight Heart strikes (ADR-0215, cohesion audit #14): the Blight Heart as a
@@ -407,6 +410,15 @@ export function registerHeartStrikeRoutes(app: Hono<AppEnv>, ctx: HeartStrikeRou
           return errorResponse(c, 409, "heart_gone", "That heart is gone");
       }
     }
+    // Best effort: the strike feeds the quest counters, the clan goal and Renown
+    // (ADR-0282), exactly as the old flat Heart strike did.
+    await noteQuest(repository, userId, nowMs, {
+      kind: "cleanse",
+      biome: applied.heart.biome,
+      heart: true,
+    });
+    await noteClan(repository, userId, nowMs, "heart");
+    await noteRenown(repository, userId, nowMs, "heartStrike");
     // Best effort: a failed award never undoes or fails the strike.
     await awardSafely(
       repository,

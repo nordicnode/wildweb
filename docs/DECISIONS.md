@@ -122,6 +122,8 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
 - ADR-0215 — Heart strikes: the Blight Heart as a shared raid on the v2 engine — a defender squad by phase, `POST /hearts/strike`, damage feeding the shared HP, Blightshards and a season story beat on the break, the naming ceremony in the Log, idempotent requests (migration 0072)
 - ADR-0280 — The Heart history ledger and the season story chapters: `GET /blight/history` and `heart_ledger()` over the Hearts (damage by tribe and clan, the breaking striker, the named region, the numbered season chapters), plus the shared `heartLedgerModel` plain-words view-model (migration 0092)
+- ADR-0281 — The Blight surge: one 24-hour push each Blight week (week hours 120-143) when spread runs at 160% — `BLIGHT_SURGE` + `blightSurgeAt(hour)` in shared, `blight_surge_pct` + `blight_step` in migration 0093, `surge` in `GET /blight` (no UI)
+- ADR-0282 — Heart strikes feed the quest counters, the clan goal and Renown (`cleanse.heart` tag, clan `heart` goal, `heartStrike` Renown) — the raid route joins the rest of the game's loops (no migration)
 - ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
 - ADR-0161 — Seasons v1: four-week season clock, land-rush den reset, Renown track (capped daily), territory score, final-72h underdog boost, end rewards (titles, banner, prestige star) and season archive, `GET /season` (migration 0053)
 - ADR-0230 — Seeded economy and battle band simulator: a deterministic day-loop ledger (`shared/src/sim/economy.ts`) over the real energy, quest, den yield, Trader and training point constants for casual/regular/grinder players, a quick seeded win-rate band check with home advantage and bought training (`shared/src/sim/battle-bands.ts`), tests that catch runaway sources and sinks, and `scripts/sim-report.ts` for the numbers (no migration)
@@ -2277,3 +2279,35 @@ Consequences:
 - **Needs UI (Hark)**: a "Blight story" list in the Hub Blight tab from `GET /blight/history` via `heartLedgerModel` — `seasonLine` as the header, `chapters` as the story lines, `rows` as the Hearts with their `state`, `tribesLine`, `clansLine`, `mine`, `brokenLine`, `regionLine`, `chapterLine`, and `empty`/`emptyChapters` when nothing is there yet.
 - Deploy order: apply 0092 after 0072 and before the Worker that ships this (it calls `heart_ledger`). An old Worker against the new schema keeps working.
 - Tests: shared `blight-ledger.test.ts` (5: empty states, a live Heart, a broken Heart with chapter and name, another tribe's breaking blow + newest first, a chapter without region); server `blight-history.test.ts` (3: auth + rate limit, an empty ledger, damage by tribe + breaker + chapter); PGlite `heart-ledger.test.ts` (4: an empty ledger, both tribes + breaker + chapter, the named region in the chapter, service-role only).
+
+## ADR-0281 — The Blight surge: a weekly pressure wave in the pulse
+
+Status: Accepted (2027-01-01). Blight story stream, slice 2. Migration 0093 (`supabase/migrations/0093_blight_surge.sql`), builds on 0011. No dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment, CSS or art.
+
+Context: the Blight ticked every hour at a steady rate, so no hour of the week felt different and there was no deadline to strike a Heart before the tide came in. The stream asks for a weekly surge in the pulse that adds pressure with caps.
+
+Decision:
+- **Shared (`shared/src/world/blight.ts`)**: `BLIGHT_SURGE = { startHour: 120, hours: 24, spreadPct: 160 }` and the pure `blightSurgeAt(hour)` → `{ active, weekHour, hoursUntil, hoursLeft, spreadPct }`. Week hours 120..143 (the last full day of a Monday-start Blight week, before the week's Hearts reset) spread at 160% of the normal rate; every other hour is 100%. Negative and far-future hours wrap into the week.
+- **`stepBlight`** multiplies the spread probability by the surge percent (an extra `/ 100` on the existing integer formula), so the surge changes nothing else: recede, cleanse, hearts, the 3%..25% bounds, the trim and the growth path are untouched.
+- **Migration 0093**: `blight_surge_pct(p_hour bigint)` (immutable SQL, the mirror of `blightSurgeAt`) and `blight_step` recreated from its 0011 body with only that factor added to the spread line — the signature is unchanged, so `blight_tick` and `world_tick` need no edit, and existing rows keep working.
+- **Server**: `GET /blight` gains `surge: blightSurgeAt(worldHour(now))` so the panel can show the wave and count down to it without a new route.
+- **Caps**: the surge only scales the spread probability inside the existing coverage band and the existing `adapt` factor (which already drops to 0 as coverage nears the 25% maximum), so the hard 25% ceiling still holds. Covered by the existing 10,000-hour band test, which now runs through 59 surges.
+
+Consequences:
+- Every Blight week has a rhythm: quiet days to cleanse and strike, then a harder day when the Blight pushes. Striking a Heart before the surge takes pressure off the map.
+- **Needs UI (Hark)**: show the surge on the Hub Blight tab and the side-panel Blight row from `GET /blight`'s `surge` (`active`, `hoursLeft`, `hoursUntil`, `spreadPct`), e.g. "Blight surge: 12 hours left, spreading faster." / "Blight surge in 5 hours."
+- Tests: shared `blight.test.ts` (surge state at the edges and with wrapping, and more cells spread during the surge window than at the same hours a day earlier); PGlite `blight.test.ts` (`blight_surge_pct` at 160/100 and `blight_step` parity with `stepBlight` at surge hours); server `blight.test.ts` (`GET /blight` carries `surge`).
+
+## ADR-0282 — Heart strikes feed the quests, the clan goal and Renown
+
+Status: Accepted (2027-01-01). Blight story stream, slice 3. No migration. Server only, no new route, no CSS or art.
+
+Context: the raid route `POST /hearts/strike` (ADR-0215) paid Blightshards and logged the break, but its strike counted for nothing else: a player who spent the evening striking Hearts made no progress on the "Strike the Heart" quest, their clan's weekly goal or their season Renown, which the old flat `POST /cleanse` heart path had done all along. That made the raid a loop of its own instead of part of the game.
+
+Decision:
+- After a strike the Worker records the same three counters the flat path does, all best effort so a failure never fails the strike: `noteQuest({ kind: "cleanse", biome: heart.biome, heart: true })` (the `cleanse` / `cleanse.biome.<biome>` / `cleanse.heart` tags the daily and weekly Heart quests read), `noteClan(..., "heart")` (the clan weekly Heart goal) and `noteRenown(..., "heartStrike")` (season Renown).
+- Only a strike that actually landed counts: a duplicate request, a throttled request, a spent daily cap or an insufficient-energy refusal does not.
+
+Consequences:
+- The raid closes its loop with the rest of the game: striking a Heart progresses the Heart quest, the clan's Heart goal and season Renown, and pays Blightshards on the break.
+- Tests: server `heart-strike.test.ts` asserts the quest counters, the clan Heart goal and the Renown grant after a strike, and that a refused strike grants nothing.
