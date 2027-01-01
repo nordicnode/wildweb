@@ -22,6 +22,7 @@ import {
   isDenTier,
   levelForXp,
   mapBits,
+  normaliseBond,
   normaliseTraining,
   type ProgressAward,
   parseBiomeControlState,
@@ -140,6 +141,7 @@ import type {
   TribeCounts,
 } from "./repository";
 import { supabaseServiceHeaders } from "./supabase-rpc";
+import type { BondChange, SetNicknameResult } from "./bond";
 import type { TendCreatureResult } from "./tend";
 import type { SaveTrailResult } from "./trail";
 
@@ -220,6 +222,9 @@ interface DbCreature {
   loadout?: unknown;
   held_item?: string | null;
   orders?: unknown;
+  bond?: number;
+  bond_tier?: number;
+  nickname?: string | null;
 }
 
 interface DbEgg {
@@ -913,6 +918,9 @@ function mapCreature(row: DbCreature): CreatureRecord {
       : {}),
     ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
     ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
+    ...(row.bond !== undefined ? { bond: normaliseBond(row.bond) } : {}),
+    ...(row.bond_tier !== undefined ? { bondTier: Number(row.bond_tier) } : {}),
+    ...(row.nickname !== undefined ? { nickname: row.nickname } : {}),
   };
 }
 
@@ -929,6 +937,8 @@ interface DbProgressRow {
   loadout?: unknown;
   held_item?: string | null;
   orders?: unknown;
+  /** Bond 0-100 (ADR-0175). */
+  bond?: number;
 }
 
 function awardBody(award: ProgressAward): Record<string, unknown> {
@@ -1451,7 +1461,7 @@ export function createSupabaseRepository(
         const progressRows =
           ids.length > 0
             ? await selectRows<DbProgressRow>(
-                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,loadout,held_item,orders`,
+                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,loadout,held_item,orders,bond`,
               )
             : [];
         const progress = new Map(
@@ -1473,6 +1483,7 @@ export function createSupabaseRepository(
                   : {}),
                 ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
                 ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
+                ...(row.bond !== undefined ? { bond: Number(row.bond) } : {}),
               },
             ] as const;
           }),
@@ -1640,6 +1651,59 @@ export function createSupabaseRepository(
           return { outcome: result.outcome };
       }
       return { outcome: "profile_missing" };
+    },
+
+    async awardBond(userId, awards, now) {
+      if (awards.length === 0) {
+        return [];
+      }
+      const result = await rpc<{
+        outcome: string;
+        creatures?: Array<{
+          creature_id: string;
+          bond: number;
+          bond_tier: number;
+          added: number;
+        }>;
+      }>("award_bond", {
+        p_user_id: userId,
+        p_awards: awards.map((award) =>
+          "partner" in award
+            ? { partner: true, amount: award.amount }
+            : { creature_id: award.creatureId, amount: award.amount },
+        ),
+        p_now: iso(now),
+      });
+      if (result.outcome !== "ok" || !Array.isArray(result.creatures)) {
+        return [];
+      }
+      return result.creatures.map((row) => ({
+        creatureId: row.creature_id,
+        bond: Number(row.bond),
+        bondTier: Number(row.bond_tier),
+        added: Number(row.added),
+      }));
+    },
+
+    async setCreatureNickname(input): Promise<SetNicknameResult> {
+      const result = await rpc<{ outcome: string; creature?: DbCreature }>(
+        "set_creature_nickname",
+        {
+          p_user_id: input.userId,
+          p_creature_id: input.creatureId,
+          p_nickname: input.nickname,
+        },
+      );
+      if (result.outcome === "updated" && result.creature) {
+        return { outcome: "updated", creature: mapCreature(result.creature) };
+      }
+      if (result.outcome === "bond_low") {
+        return { outcome: "bond_low" };
+      }
+      if (result.outcome === "invalid_nickname") {
+        return { outcome: "invalid_nickname" };
+      }
+      return { outcome: "creature_not_found" };
     },
 
     async awardProgress(userId, awards) {
