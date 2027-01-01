@@ -54,13 +54,75 @@ function refreshDenSnapshot(): Promise<void> {
 
 // Optional notifications (ADR-0036): only from the snapshot just fetched and the
 // KO end times the panel saved; the settings toggle and caps live in notify.ts.
+// A den-taken notice carries a "Scout and retake" button (ADR-0155); the site
+// to reopen is kept in storage until the click, then dropped.
+const NOTIFY_ACTION_KEY = "wildweb.notifyActions";
+
+async function rememberNotifyAction(id: string, url: string): Promise<void> {
+  const store = await snapshotStore.get(NOTIFY_ACTION_KEY).catch(() => undefined);
+  const map: Record<string, string> =
+    typeof store === "object" && store !== null ? { ...(store as Record<string, string>) } : {};
+  map[id] = url;
+  const kept = Object.entries(map)
+    .slice(-10)
+    .reduce<Record<string, string>>((acc, [k, v]) => {
+      acc[k] = v;
+      return acc;
+    }, {});
+  await snapshotStore.set(NOTIFY_ACTION_KEY, kept).catch(() => undefined);
+}
+
+async function takeNotifyAction(id: string): Promise<string | null> {
+  const store = await snapshotStore.get(NOTIFY_ACTION_KEY).catch(() => undefined);
+  if (typeof store !== "object" || store === null) {
+    return null;
+  }
+  const map = { ...(store as Record<string, string>) };
+  const url = map[id] ?? null;
+  if (url === null) {
+    return null;
+  }
+  delete map[id];
+  await snapshotStore.set(NOTIFY_ACTION_KEY, map).catch(() => undefined);
+  return url;
+}
+
+async function openRetake(id: string): Promise<void> {
+  const url = await takeNotifyAction(id);
+  if (!url) {
+    return;
+  }
+  try {
+    const tabs = await chrome.tabs.query({ url });
+    const tab = tabs[0];
+    if (tab && typeof tab.id === "number") {
+      await chrome.tabs.update(tab.id, { active: true });
+    } else {
+      await chrome.tabs.create({ url });
+    }
+  } catch {
+    // A failed open is harmless; the den stays in the Log.
+  }
+  await chrome.notifications.clear(id).catch(() => undefined);
+}
+
 function showNotification(event: NotifyEvent): Promise<string> {
-  return chrome.notifications.create(`wildweb-${event.kind}-${Date.now()}`, {
-    type: "basic",
-    iconUrl: chrome.runtime.getURL("icon-128.png"),
-    title: event.title,
-    message: event.message,
-  });
+  const id = `wildweb-${event.kind}-${Date.now()}`;
+  const action = event.action;
+  return chrome.notifications
+    .create(id, {
+      type: "basic",
+      iconUrl: chrome.runtime.getURL("icon-128.png"),
+      title: event.title,
+      message: event.message,
+      ...(action ? { buttons: [{ title: action.label }], isClickable: true } : {}),
+    })
+    .then(async (created) => {
+      if (action?.url) {
+        await rememberNotifyAction(created, action.url);
+      }
+      return created;
+    });
 }
 
 const notifyDeps = { store: snapshotStore, now: () => Date.now(), show: showNotification };
@@ -266,6 +328,14 @@ function showPlaceholderNotification(): Promise<string> {
     message: `Wildweb is ready. Open the ${panelLabel(panelKind)} from the toolbar to begin.`,
   });
 }
+
+chrome.notifications.onButtonClicked.addListener((id) => {
+  void openRetake(id);
+});
+
+chrome.notifications.onClicked.addListener((id) => {
+  void openRetake(id);
+});
 
 chrome.runtime.onInstalled.addListener(() => {
   void enablePanelOnActionClick(panelHost).catch(() => undefined);

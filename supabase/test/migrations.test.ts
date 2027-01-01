@@ -22,6 +22,7 @@ describe("migrations", () => {
       "select tablename from pg_tables where schemaname = 'public' order by tablename",
     );
     expect(tables.rows.map((r) => r.tablename)).toEqual([
+      "activity_events",
       "battles",
       "blight_cell_points",
       "blight_cells",
@@ -39,6 +40,7 @@ describe("migrations", () => {
       "creatures",
       "den_fixtures",
       "den_guards",
+      "den_yield_runs",
       "dens",
       "eggs",
       "encounter_attempts",

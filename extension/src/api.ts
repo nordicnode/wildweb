@@ -32,6 +32,8 @@ export interface Profile {
   smallestTribeBonus: boolean;
   /** Soft currency from quests, clan goals and dens (ADR-0100); absent from older servers. */
   shells?: number;
+  /** Material counts by id (ADR-0155); absent from older servers. */
+  materials?: Record<string, number>;
 }
 
 export interface Creature {
@@ -328,6 +330,8 @@ export interface ChallengeResult {
   defenderTribe: TribeId;
   ownerTribe: TribeId;
   strength: number | null;
+  /** How many times the den has changed hands (ADR-0155); absent from older servers. */
+  flipCount?: number | null;
   knockedOut: string[];
   koUntil: string | null;
   cooldownUntil: string | null;

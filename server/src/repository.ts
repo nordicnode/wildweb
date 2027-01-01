@@ -42,6 +42,8 @@ export interface ProfileRecord {
   smallestTribeBonus: boolean;
   /** Soft currency from quests (ADR-0100); absent before migration 0017. */
   shells?: number;
+  /** Material counts by id (ADR-0155, migration 0050); absent before 0050. */
+  materials?: Record<string, number>;
 }
 
 export interface CreatureRecord {
@@ -108,6 +110,8 @@ export interface DenRecord {
   updatedAt: string;
   /** When the den last changed hands through a challenge (ADR-0031). */
   flippedAt?: string | null;
+  /** How many times the den has been taken by a challenge (ADR-0155). */
+  flipCount?: number;
 }
 
 // Eggs (ADR-0102).
@@ -348,6 +352,11 @@ export interface GameRepository
    * no site, den key or time.
    */
   countWildAction(userId: string, day: string): Promise<number>;
+  /**
+   * Adds Shells to a player's balance (den held, ADR-0155) and answers the new
+   * balance, or null when the profile is missing or the amount is not positive.
+   */
+  grantShells(userId: string, amount: number, now: number): Promise<number | null>;
 }
 
 // Wild encounters (M3-3, ADR-0030).

@@ -14,6 +14,7 @@ import {
   type Combatant,
   type CombatantV2,
   computeStats,
+  DEN_HELD_AWARD,
   denChallengeLevel,
   effectiveLoadout,
   effectiveOrders,
@@ -122,6 +123,41 @@ export function battleAwards(
     ...attackers.map((a) => award(a, winner === "attacker")),
     ...defenders.map((d) => award(d, winner === "defender")),
   ];
+}
+
+/**
+ * A failed challenge honours the guards (ADR-0155): each defending creature's
+ * owner earns den-held XP for every creature that held, and a little Shells.
+ * Best effort: a failed bonus never undoes or fails the battle.
+ */
+export async function awardHeldDefenders(
+  repository: Pick<GameRepository, "awardProgress" | "grantShells">,
+  defenders: readonly ChallengeDefender[],
+  nowMs: number,
+  onError: () => void,
+): Promise<void> {
+  const byOwner = new Map<string, string[]>();
+  for (const defender of defenders) {
+    if (!defender.playerId) {
+      continue;
+    }
+    const list = byOwner.get(defender.playerId) ?? [];
+    list.push(defender.creatureId);
+    byOwner.set(defender.playerId, list);
+  }
+  for (const [ownerId, creatureIds] of byOwner) {
+    await awardSafely(
+      repository,
+      ownerId,
+      creatureIds.map((creatureId) => progressAward({ creatureId }, "denHeld")),
+      onError,
+    );
+    try {
+      await repository.grantShells(ownerId, DEN_HELD_AWARD.shells, nowMs);
+    } catch {
+      onError();
+    }
+  }
 }
 
 export const CHALLENGE_RULES: ChallengeRules = {
@@ -313,6 +349,7 @@ function battleBody(
     ownerTribe:
       extra.den?.ownerTribe ?? (battle.flipped ? battle.attackerTribe : battle.defenderTribe),
     strength: extra.den?.strength ?? null,
+    flipCount: extra.den?.flipCount ?? null,
     knockedOut: battle.knockedOut,
     koUntil:
       battle.knockedOut.length > 0 ? new Date(createdAt + KO_RECOVERY_MS).toISOString() : null,
@@ -500,6 +537,11 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
           battleAwards(prepared.attackers, prepared.defenders, winner),
           () => ctx.logger.error("award_progress_failed", { requestId: c.get("requestId") }),
         );
+        if (winner === "defender") {
+          await awardHeldDefenders(repository, prepared.defenders, nowMs, () =>
+            ctx.logger.error("award_held_failed", { requestId: c.get("requestId") }),
+          );
+        }
         return c.json({
           ...battleBody(applied.battle, {
             den: applied.den,

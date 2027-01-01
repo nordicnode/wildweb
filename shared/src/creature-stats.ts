@@ -1,8 +1,10 @@
 import temperamentsJson from "../../data/temperaments.json";
+import { koStateAt } from "./challenge";
 import type { RarityTier } from "./encounter";
 import { createRng } from "./rng";
 import { speciesBaseStats7 } from "./species-stats";
 import { BASE_STAT_RULES, STAT7_KEYS, type Stat7Key, type Stats7 } from "./species-stats-rules";
+import type { CreatureStatus } from "./types";
 
 // Creature depth D2 (ADR-0040): genes, temperaments, training points, levels
 // and the final seven-stat formula. Pure integer maths (a floor at every step,
@@ -267,6 +269,8 @@ export const XP_AWARDS = {
   battleWin: { xp: 40, tp: 1 },
   /** Losing still pays 60% (design 4.6): KO is never a total waste. */
   battleLoss: { xp: 24, tp: 1 },
+  /** A den's guards held it against a challenge (ADR-0155). */
+  denHeld: { xp: 12, tp: 0 },
   /** Largest single award the database accepts (award_progress). */
   maxXp: 200,
   maxTp: 3,
@@ -281,10 +285,13 @@ export type XpSource =
   | "guardRefreshed"
   | "battleWin"
   | "battleLoss"
+  | "denHeld"
   | "quest"
-  | "care";
+  | "care"
+  /** Camp XP: the share every healthy teammate earns when the partner earns XP (ADR-0140). */
+  | "camp";
 
-/** Default XP/TP per source; sources without a default (quest, care) need an explicit amount. */
+/** Default XP/TP per source; sources without a default (quest, care, camp) need an explicit amount. */
 export function defaultGrant(source: XpSource): { xp: number; tp: number } {
   switch (source) {
     case "scout":
@@ -294,10 +301,81 @@ export function defaultGrant(source: XpSource): { xp: number; tp: number } {
     case "guardRefreshed":
     case "battleWin":
     case "battleLoss":
+    case "denHeld":
       return { ...XP_AWARDS[source] };
     default:
       return { xp: 0, tp: 0 };
   }
+}
+
+// ---------------------------------------------------- whole-team camp XP
+
+/**
+ * Whole-team progression (cohesion audit #3, ADR-0140). The partner keeps 100%
+ * of scout, catch and quest XP; every other healthy team member earns this
+ * share of the same award as "camp XP". 40% is the audit's number: enough that
+ * a second and third creature grow alongside the partner (battle v2 fights
+ * with a squad of three) without making the partner optional.
+ */
+export const CAMP_XP_SHARE = 0.4;
+
+/** Camp XP for a partner award of `partnerXp`: 40% of it, a whole number, never below 0. */
+export function campXpFor(partnerXp: number): number {
+  if (!Number.isFinite(partnerXp) || partnerXp <= 0) {
+    return 0;
+  }
+  return Math.round(partnerXp * CAMP_XP_SHARE);
+}
+
+/** One team member as far as camp XP cares: who they are, whether they are healthy. */
+export interface CampMember {
+  id: string;
+  status: string;
+  koUntil?: string | null;
+  /** Used to find the partner (first: the oldest creature is the starter). */
+  createdAt?: string;
+}
+
+/** True when a team member is not knocked out at `nowMs` (a recovered KO counts as healthy). */
+export function isHealthyAt(
+  member: Pick<CampMember, "status" | "koUntil">,
+  nowMs: number,
+): boolean {
+  return koStateAt(member.status as CreatureStatus, member.koUntil ?? null, nowMs).status !== "ko";
+}
+
+export interface CampAwardsInput {
+  /** The player's creatures (any order). */
+  roster: readonly CampMember[];
+  /** The partner who earned the full award: never paid camp XP on top. */
+  partnerId: string;
+  /** The partner's clamped award (100%); camp XP is 40% of it. */
+  partnerXp: number;
+  /** Creatures left out of camp XP (a creature caught by this very action). */
+  excludeIds?: readonly string[] | undefined;
+  nowMs: number;
+}
+
+/**
+ * Camp XP awards for a partner XP event (ADR-0140): every healthy team member
+ * except the partner earns 40% of the partner's award ("camp" source, no TP).
+ * KO'd members earn nothing until they recover. The partner's own award is
+ * granted separately (`{ partner: true }`), so nobody is ever paid twice.
+ */
+export function campAwards(input: CampAwardsInput): ProgressAward[] {
+  const share = campXpFor(input.partnerXp);
+  if (share === 0) {
+    return [];
+  }
+  const excluded = new Set([input.partnerId, ...(input.excludeIds ?? [])]);
+  const awards: ProgressAward[] = [];
+  for (const member of input.roster) {
+    if (excluded.has(member.id) || !isHealthyAt(member, input.nowMs)) {
+      continue;
+    }
+    awards.push(progressAward({ creatureId: member.id }, "camp", { xp: share, tp: 0 }));
+  }
+  return awards;
 }
 
 /** Who an award goes to: a named creature, or the player's partner (starter, else oldest). */
