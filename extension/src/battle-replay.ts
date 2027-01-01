@@ -326,6 +326,19 @@ export function outcomeText(
 }
 
 /**
+ * Plain-words line for the creature that stayed home on a first loss
+ * (ADR-0142), or null when nobody did. Pure and DOM-free.
+ */
+export function stayedHomeLine(names: readonly string[]): string | null {
+  if (names.length === 0) {
+    return null;
+  }
+  return `${names.join(", ")} stayed home on this first loss and ${
+    names.length === 1 ? "is" : "are"
+  } ready to fight again.`;
+}
+
+/**
  * Text lines for a stored battle log (ADR-0105): the line-up, every blow in
  * round order, and the outcome. Pure, so the den card's text replay is unit
  * tested without a DOM.

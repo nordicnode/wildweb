@@ -355,7 +355,12 @@ export async function denBattleField(
 
 function battleBody(
   battle: BattleRecord,
-  extra: { den: DenRecord | null; energy: number | null; energyUpdatedAt: string | null },
+  extra: {
+    den: DenRecord | null;
+    energy: number | null;
+    energyUpdatedAt: string | null;
+    stayedHome?: string[];
+  },
 ) {
   const log = battleLogFor(battle);
   const createdAt = Date.parse(battle.createdAt);
@@ -372,6 +377,8 @@ function battleBody(
     strength: extra.den?.strength ?? null,
     flipCount: extra.den?.flipCount ?? null,
     knockedOut: battle.knockedOut,
+    /** The creature excused from a first loss (ADR-0142); empty otherwise. */
+    stayedHome: extra.stayedHome ?? [],
     koUntil:
       battle.knockedOut.length > 0 ? new Date(createdAt + KO_RECOVERY_MS).toISOString() : null,
     cooldownUntil: battle.flipped
@@ -579,6 +586,7 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
             den: applied.den,
             energy: applied.energy,
             energyUpdatedAt: applied.energyUpdatedAt,
+            stayedHome: applied.stayedHome ?? [],
           }),
           replayed: false,
         });
