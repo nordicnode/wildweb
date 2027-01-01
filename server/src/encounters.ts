@@ -18,6 +18,7 @@ import {
   phaseAtHour,
   rollCatch,
   rollCaughtStats,
+  rollWildTrait,
   rollWorldSpawn,
   scaleCatchXp,
   slotStartMs,
@@ -38,6 +39,7 @@ import { grantSquadXpSafely } from "./progress";
 import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
 import { noteRenown } from "./seasons";
+import { grantTraitSafely } from "./traits";
 import type { ControlSource } from "./tribes";
 import { attemptBucketKey, type DenTargets, denTargetError } from "./wild-sites";
 import type { PulseSource } from "./world";
@@ -241,6 +243,21 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
           blighted: spawn.blighted === true,
           events: eventTagsFor(pulse.state.events, den.biome),
         });
+        // A wild catch sometimes carries a trait (ADR-0290), rolled from the
+        // secret catch seed; best effort and never a second roll.
+        const caughtTrait =
+          result.outcome === "caught" && result.creature
+            ? await grantTraitSafely(
+                repository,
+                {
+                  userId,
+                  creatureId: result.creature.id,
+                  trait: rollWildTrait(seed, spawn.rarity),
+                },
+                () =>
+                  console.error(JSON.stringify({ level: "error", event: "grant_trait_failed" })),
+              )
+            : null;
         if (result.outcome === "caught") {
           await noteClan(repository, userId, nowMs, "catch");
           // Dex tiers (ADR-0165): from the Worker's own genome and pulse.
@@ -298,7 +315,10 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
           // The player's guaranteed first wild creature (ADR-0127): the panel celebrates it.
           firstWild: guaranteed && result.outcome === "caught",
           slot,
-          creature: result.creature,
+          creature:
+            caughtTrait?.trait && result.creature
+              ? { ...result.creature, trait: caughtTrait.trait }
+              : result.creature,
           energy: result.energy,
           energyUpdatedAt: result.energyUpdatedAt,
         });

@@ -103,6 +103,8 @@ export interface Creature {
   bondTier?: number;
   /** Player-given name, unlocks at bond 30 (ADR-0175); absent from older servers. */
   nickname?: string | null;
+  /** Trait id from data/traits.json (ADR-0290); absent from older servers. */
+  trait?: string | null;
 }
 
 /** One owned held item from GET /inventory (ADR-0150). */

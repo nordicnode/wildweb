@@ -51,6 +51,16 @@ export * from "./stats-bridge";
 export * from "./tend";
 export * from "./titles";
 export * from "./trader";
+export {
+  rollWildTrait,
+  TRAIT_BOND_AT,
+  TRAIT_CATCH_ODDS_BP,
+  TRAIT_SOURCES_TEXT,
+  traitForBond,
+  traitForEvolution,
+  traitForHatch,
+  traitLine,
+} from "./traits";
 export * from "./tribes";
 export * from "./type-chart";
 export * from "./types";

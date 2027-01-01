@@ -4,6 +4,7 @@ import type { AppEnv } from "./app";
 import { genomeHasVariant, noteDexTierSafely } from "./dex";
 import { errorResponse } from "./errors";
 import type { GameRepository } from "./repository";
+import { grantTraitSafely, hatchTraitFor } from "./traits";
 
 // Egg hatching (ADR-0102). Eggs incubate for 24 h (hatch_at, migration 0018);
 // Postgres owns readiness, ownership, the one-hatch rule and the roster cap
@@ -54,7 +55,7 @@ export function registerEggRoutes(app: Hono<AppEnv>, ctx: EggRouteContext): void
       rosterCap: ENCOUNTER.rosterCap,
     });
     switch (result.outcome) {
-      case "hatched":
+      case "hatched": {
         await noteDexTierSafely(repository, {
           userId,
           speciesId: result.creature.speciesId,
@@ -62,12 +63,25 @@ export function registerEggRoutes(app: Hono<AppEnv>, ctx: EggRouteContext): void
           bred,
           now: nowMs,
         });
+        // Every hatched creature brings a trait (ADR-0290); best effort.
+        const trait =
+          (await grantTraitSafely(
+            repository,
+            {
+              userId,
+              creatureId: result.creature.id,
+              trait: hatchTraitFor(result.creature.speciesId, result.creature.id),
+            },
+            () => console.error(JSON.stringify({ level: "error", event: "grant_trait_failed" })),
+          )) ?? null;
         return c.json({
           creature: {
             ...result.creature,
+            ...(trait?.trait ? { trait: trait.trait } : {}),
             ...koStateAt(result.creature.status, result.creature.koUntil, nowMs),
           },
         });
+      }
       case "profile_missing":
         return errorResponse(c, 409, "profile_required", "Complete signup first");
       case "egg_not_found":

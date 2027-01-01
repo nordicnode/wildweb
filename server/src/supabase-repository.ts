@@ -153,6 +153,7 @@ import type {
 import { supabaseServiceHeaders } from "./supabase-rpc";
 import type { TendCreatureResult } from "./tend";
 import type { SaveTrailResult } from "./trail";
+import type { GrantTraitResult } from "./traits";
 
 interface DbProfile {
   id: string;
@@ -237,6 +238,7 @@ interface DbCreature {
   bond?: number;
   bond_tier?: number;
   nickname?: string | null;
+  trait?: string | null;
 }
 
 interface DbEgg {
@@ -1058,6 +1060,7 @@ function mapCreature(row: DbCreature): CreatureRecord {
     ...(row.bond !== undefined ? { bond: normaliseBond(row.bond) } : {}),
     ...(row.bond_tier !== undefined ? { bondTier: Number(row.bond_tier) } : {}),
     ...(row.nickname !== undefined ? { nickname: row.nickname } : {}),
+    ...(row.trait !== undefined ? { trait: row.trait } : {}),
   };
 }
 
@@ -1079,6 +1082,8 @@ interface DbProgressRow {
   orders?: unknown;
   /** Bond 0-100 (ADR-0175). */
   bond?: number;
+  /** Trait id (ADR-0290); read-only for the v2 combatant. */
+  trait?: string | null;
 }
 
 function awardBody(award: ProgressAward): Record<string, unknown> {
@@ -1621,7 +1626,7 @@ export function createSupabaseRepository(
         const progressRows =
           ids.length > 0
             ? await selectRows<DbProgressRow>(
-                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,genome,known_techniques,loadout,held_item,orders,bond`,
+                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,genome,known_techniques,loadout,held_item,orders,bond,trait`,
               )
             : [];
         const progress = new Map(
@@ -1657,6 +1662,7 @@ export function createSupabaseRepository(
                 ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
                 ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
                 ...(row.bond !== undefined ? { bond: Number(row.bond) } : {}),
+                ...(row.trait !== undefined ? { trait: row.trait } : {}),
               },
             ] as const;
           }),
@@ -1875,6 +1881,21 @@ export function createSupabaseRepository(
       }
       if (result.outcome === "invalid_nickname") {
         return { outcome: "invalid_nickname" };
+      }
+      return { outcome: "creature_not_found" };
+    },
+
+    async grantCreatureTrait(input): Promise<GrantTraitResult> {
+      const result = await rpc<{ outcome: string; creature?: DbCreature }>("grant_creature_trait", {
+        p_user_id: input.userId,
+        p_creature_id: input.creatureId,
+        p_trait: input.trait,
+      });
+      if ((result.outcome === "granted" || result.outcome === "unchanged") && result.creature) {
+        return { outcome: result.outcome, creature: mapCreature(result.creature) };
+      }
+      if (result.outcome === "invalid_trait") {
+        return { outcome: "invalid_trait" };
       }
       return { outcome: "creature_not_found" };
     },

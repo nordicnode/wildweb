@@ -22,6 +22,7 @@ import {
   effectiveOrders,
   hasHomeAdvantage,
   isItemId,
+  isTraitId,
   isValidRequestId,
   KO_RECOVERY_MS,
   koUntilFrom,
@@ -338,6 +339,9 @@ export function buildChallengeV2Combatant(
   }
   if (typeof c.bond === "number") {
     combatant.bond = Math.min(100, Math.max(0, Math.floor(c.bond)));
+  }
+  if (isTraitId(c.trait)) {
+    combatant.trait = c.trait;
   }
   if (options.postStrength !== undefined) {
     combatant.postStrength = options.postStrength;

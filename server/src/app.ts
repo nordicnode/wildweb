@@ -67,6 +67,7 @@ import { registerTendRoutes } from "./tend";
 import { registerTitleRoutes } from "./titles";
 import { registerTraderRoutes } from "./trader";
 import { registerTrailRoutes } from "./trail";
+import { grantTraitSafely, hatchTraitFor } from "./traits";
 import { createControlSource, registerTribeRoutes } from "./tribes";
 import { createTurnstileVerifier, type TurnstileVerifier } from "./turnstile";
 import {
@@ -513,7 +514,24 @@ export function createApp(deps: AppDeps = {}) {
       return errorResponse(c, 409, "already_hatched", "Starter already hatched");
     }
     await noteRenown(repository, userId, now(), "hatch", control);
-    return c.json({ creature: result.creature }, 201);
+    // Every hatched creature brings a trait (ADR-0290); best effort.
+    const hatchTrait = await grantTraitSafely(
+      repository,
+      {
+        userId,
+        creatureId: result.creature.id,
+        trait: hatchTraitFor(result.creature.speciesId, starterSeed(gameSeed, userId)),
+      },
+      () => logger.error("grant_trait_failed", { userId }),
+    );
+    return c.json(
+      {
+        creature: hatchTrait?.trait
+          ? { ...result.creature, trait: hatchTrait.trait }
+          : result.creature,
+      },
+      201,
+    );
   });
 
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

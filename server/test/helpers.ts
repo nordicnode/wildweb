@@ -2004,6 +2004,24 @@ export class MemoryGameRepository implements GameRepository {
     return { outcome: "updated", creature: { ...creature } };
   }
 
+  /** Mirrors grant_creature_trait (0096): stored once, never replaced. */
+  async grantCreatureTrait(input: { userId: string; creatureId: string; trait: string | null }) {
+    if (!input.trait) {
+      return { outcome: "invalid_trait" as const };
+    }
+    const creature = this.creatures.find(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (!creature) {
+      return { outcome: "creature_not_found" as const };
+    }
+    if (creature.trait) {
+      return { outcome: "unchanged" as const, creature: { ...creature } };
+    }
+    creature.trait = input.trait;
+    return { outcome: "granted" as const, creature: { ...creature } };
+  }
+
   /** Every award_progress call, in order (tests read it). */
   readonly awards: Array<{ userId: string; awards: ProgressAward[] }> = [];
   /** Test hook: make award_progress fail. */

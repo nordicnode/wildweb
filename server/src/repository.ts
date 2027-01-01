@@ -38,6 +38,7 @@ import type { MaterialsRepository } from "./materials";
 import type { QuestRepository } from "./quests";
 import type { TendRepository } from "./tend";
 import type { TrailRepository } from "./trail";
+import type { TraitRepository } from "./traits";
 
 export interface ProfileRecord {
   id: string;
@@ -121,6 +122,8 @@ export interface CreatureRecord {
   bondTier?: number;
   /** Player-given name, unlocks at bond 30 (ADR-0175); null or absent means none. */
   nickname?: string | null;
+  /** Trait id from data/traits.json (ADR-0290); null or absent means none yet. */
+  trait?: string | null;
 }
 
 export type PickTribeResult =
@@ -362,6 +365,7 @@ export interface GameRepository
     WorldRepository,
     WorldEventsRepository,
     TendRepository,
+    TraitRepository,
     MaterialsRepository,
     CraftRepository,
     BondRepository,
@@ -569,6 +573,8 @@ export interface ChallengeAttacker {
   orders?: Orders;
   /** Bond 0-100 (ADR-0175); unlocks the extra order slot at 60. Absent before 0058. */
   bond?: number;
+  /** Trait id from data/traits.json (ADR-0290); read-only for the v2 combatant. */
+  trait?: string | null;
 }
 
 export interface ChallengeDefender extends ChallengeAttacker {
