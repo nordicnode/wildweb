@@ -711,6 +711,27 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     return new Date(now() + seconds * 1000).toISOString();
   }
 
+  // Auto-draft handoff (board task #26): when a task finishes or its lease
+  // expires with no pinned note, draft one from what the server knows so the
+  // next reader is not starting from chat scrollback. A pinned human note
+  // always wins; secret-shaped note text is never copied into the draft.
+  function autoHandoff(task, { state, nextStep, evidence = null, pr = null }) {
+    if (task.handoff) return JSON.stringify(task.handoff);
+    const safeEvidence =
+      evidence && !SECRET_RE.test(evidence) ? String(evidence).slice(0, 1000) : null;
+    return JSON.stringify({
+      state: state.slice(0, 500),
+      next_step: nextStep.slice(0, 500),
+      blockers: null,
+      head: null,
+      evidence: safeEvidence,
+      pr: pr ? String(pr) : null,
+      author: "system",
+      auto: true,
+      updated_at: nowIso(),
+    });
+  }
+
   function leaseExpired(task) {
     return (
       task.status === "doing" &&
@@ -735,7 +756,13 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
       const task = taskOut(row, now());
       sql.exec(
         `UPDATE tasks SET owner = NULL, status = 'todo', claimed_at = NULL,
-           lease_expires_at = NULL, updated_at = ?, rev = ? WHERE id = ?`,
+           lease_expires_at = NULL, handoff = ?, updated_at = ?, rev = ? WHERE id = ?`,
+        autoHandoff(task, {
+          state: `lease expired (was ${task.owner}), returned to open`,
+          nextStep: "claim it and resume; check the PR/branch state first",
+          evidence: task.note,
+          pr: task.pr,
+        }),
         nowIso(),
         nextRev(),
         task.id,
@@ -996,7 +1023,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     const freshLease = status === "doing" && owner && owner !== task.owner;
     sql.exec(
       `UPDATE tasks SET status = ?, owner = ?, note = ?, pr = ?,
-         claimed_at = ?, lease_expires_at = ?, updated_at = ?, rev = ? WHERE id = ?`,
+         claimed_at = ?, lease_expires_at = ?, handoff = ?, updated_at = ?, rev = ? WHERE id = ?`,
       status,
       owner,
       note,
@@ -1006,6 +1033,16 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
         ? task.lease_expires_at || leaseExpiry(DEFAULT_LEASE_SECONDS)
         : freshLease
           ? leaseExpiry(DEFAULT_LEASE_SECONDS)
+          : null,
+      status === "done"
+        ? autoHandoff(task, {
+            state: `done by ${from} (auto-draft, no pinned handoff)`,
+            nextStep: "none — verify the result, then close out",
+            evidence: note,
+            pr,
+          })
+        : task.handoff
+          ? JSON.stringify(task.handoff)
           : null,
       nowIso(),
       nextRev(),
