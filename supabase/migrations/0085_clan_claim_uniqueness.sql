@@ -1,23 +1,65 @@
--- Wildweb clan claim hardening (ADR-0180 follow-up): one claim per player per
+-- Wildweb clan claim hardening (ADR-0184): one claim per player per
 -- week, not per clan, and a warband goal target that stays fixed once reached.
 -- Clan hopping used to let one player claim a clan tier (and a warband reward)
 -- again in every clan they joined the same week, and a warband's target moved
 -- whenever active members changed. Both are fixed here on top of 0062:
 --   * clan_reward_claims is unique per (player_id, week, tier);
 --   * clan_warband_claims is unique per (player_id, week);
---   * note_clan_activity and clan_warband_claim only re-derive the warband
---     target while progress is still below it (the target freezes once met);
---   * clan_for_player reads a player's claims by player and week, so the
---     client sees a claim made in an earlier clan of the same week.
+--   * note_clan_activity and clan_warband_claim only ever lower the warband
+--     target (`least(old, new)`), so it never rises and never moves once it
+--     can no longer go lower;
+--   * clan_for_player and clan_summary read a player's claims by player and
+--     week, so the client sees a claim made in an earlier clan of the same week;
+--   * the claim ledger outlives the clan (clan_id becomes nullable, FK on delete
+--     set null) so a disbanded clan cannot erase a player's claim history.
 -- Deploy order: apply 0085 after 0062 before the Worker that ships this fix.
+
+-- One claim per player per week (not per clan). The old per-clan primary keys
+-- go first so clan_id can become nullable; existing duplicates are collapsed to
+-- the earliest claim before the new keys are added.
 
 alter table public.clan_reward_claims
   drop constraint if exists clan_reward_claims_pkey;
+alter table public.clan_warband_claims
+  drop constraint if exists clan_warband_claims_pkey;
+
+delete from public.clan_reward_claims a
+ using public.clan_reward_claims b
+ where a.player_id = b.player_id
+   and a.week = b.week
+   and a.tier = b.tier
+   and (a.claimed_at, coalesce(a.clan_id::text, '')) > (b.claimed_at, coalesce(b.clan_id::text, ''));
+
+delete from public.clan_warband_claims a
+ using public.clan_warband_claims b
+ where a.player_id = b.player_id
+   and a.week = b.week
+   and (a.claimed_at, coalesce(a.clan_id::text, '')) > (b.claimed_at, coalesce(b.clan_id::text, ''));
+
+-- The claim ledger outlives the clan: a disbanded clan must not erase it.
+alter table public.clan_reward_claims
+  alter column clan_id drop not null;
+alter table public.clan_reward_claims
+  drop constraint if exists clan_reward_claims_clan_id_fkey;
+alter table public.clan_reward_claims
+  add constraint clan_reward_claims_clan_id_fkey
+  foreign key (clan_id) references public.clans (id) on delete set null;
+
+alter table public.clan_warband_claims
+  alter column clan_id drop not null;
+alter table public.clan_warband_claims
+  drop constraint if exists clan_warband_claims_clan_id_fkey;
+alter table public.clan_warband_claims
+  add constraint clan_warband_claims_clan_id_fkey
+  foreign key (clan_id) references public.clans (id) on delete set null;
+
+alter table public.clan_reward_claims
+  drop constraint if exists clan_reward_claims_player_week_tier_key;
 alter table public.clan_reward_claims
   add constraint clan_reward_claims_player_week_tier_key unique (player_id, week, tier);
 
 alter table public.clan_warband_claims
-  drop constraint if exists clan_warband_claims_pkey;
+  drop constraint if exists clan_warband_claims_player_week_key;
 alter table public.clan_warband_claims
   add constraint clan_warband_claims_player_week_key unique (player_id, week);
 
@@ -117,8 +159,7 @@ begin
     insert into public.clan_warband_weeks (clan_id, warband, week, progress, target, created_at)
     values (v_member.clan_id, v_member.warband, v_week, 0, v_warband_target, p_now)
     on conflict (clan_id, warband, week)
-      do update set target = excluded.target
-       where clan_warband_weeks.progress < clan_warband_weeks.target;
+      do update set target = least(clan_warband_weeks.target, excluded.target);
     update public.clan_warband_weeks
        set progress = progress + v_amount
      where clan_id = v_member.clan_id
@@ -397,8 +438,7 @@ begin
   insert into public.clan_warband_weeks (clan_id, warband, week, progress, target, created_at)
   values (v_member.clan_id, v_member.warband, v_week, 0, v_target, p_now)
   on conflict (clan_id, warband, week)
-    do update set target = excluded.target
-     where clan_warband_weeks.progress < clan_warband_weeks.target;
+    do update set target = least(clan_warband_weeks.target, excluded.target);
   select * into v_row
     from public.clan_warband_weeks
    where clan_id = v_member.clan_id
@@ -448,6 +488,124 @@ begin
     'total_shells', v_total,
     'progress', v_row.progress,
     'target', v_row.target
+  );
+end;
+$$;
+
+create or replace function public.clan_summary(p_user_id uuid, p_clan_id uuid, p_now timestamptz)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_profile public.profiles;
+  v_clan public.clans;
+  v_member public.clan_members;
+  v_week int := public.clan_week_of(p_now);
+  v_goal public.clan_weeks;
+  v_rank jsonb;
+  v_contributors jsonb;
+  v_regions jsonb;
+  v_me jsonb;
+begin
+  select * into v_profile from public.profiles where id = p_user_id;
+  if not found then
+    return jsonb_build_object('outcome', 'profile_missing');
+  end if;
+  select * into v_clan from public.clans where id = p_clan_id;
+  if not found or v_profile.tribe_id is null or v_clan.tribe_id <> v_profile.tribe_id then
+    return jsonb_build_object('outcome', 'clan_not_found');
+  end if;
+  select * into v_member
+    from public.clan_members
+   where player_id = p_user_id and clan_id = v_clan.id;
+  if found then
+    perform public.clan_touch(p_user_id, p_now);
+  end if;
+  select * into v_goal from public.clan_weeks where clan_id = v_clan.id and week = v_week;
+  v_rank := public.clan_rank_json(v_clan.id, p_now);
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'player_id', x.player_id,
+    'display_name', x.display_name,
+    'rank', x.rank,
+    'warband', x.warband,
+    'week_points', x.week_points,
+    'is_me', x.player_id = p_user_id
+  ) order by x.week_points desc, x.total_points desc, x.joined_at asc, x.player_id asc), '[]'::jsonb)
+    into v_contributors
+    from (
+      select m.player_id, p.display_name, m.rank, m.warband,
+             case when m.week = v_week then m.week_points else 0 end as week_points,
+             m.total_points, m.joined_at
+        from public.clan_members m
+        join public.profiles p on p.id = m.player_id
+       where m.clan_id = v_clan.id
+       order by week_points desc, m.total_points desc, m.joined_at asc, m.player_id asc
+       limit 5
+    ) x;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'name', l.name,
+    'cell', l.cell,
+    'biome', l.biome,
+    'heart_id', l.heart_id,
+    'week', l.week,
+    'created_at', l.created_at
+  ) order by l.created_at desc, l.id desc), '[]'::jsonb)
+    into v_regions
+    from (
+      select * from public.landmark_names
+       where clan_id = v_clan.id
+       order by created_at desc, id desc
+       limit 10
+    ) l;
+
+  if v_member.player_id is not null then
+    v_me := jsonb_build_object(
+      'rank', v_member.rank,
+      'warband', v_member.warband,
+      'joined_at', v_member.joined_at,
+      'week_points', case when v_member.week = v_week then v_member.week_points else 0 end
+    );
+  end if;
+
+  return jsonb_build_object(
+    'outcome', 'ok',
+    'clan', jsonb_build_object(
+      'id', v_clan.id,
+      'tribe_id', v_clan.tribe_id,
+      'name', v_clan.name,
+      'banner_seed', v_clan.banner_seed,
+      'created_at', v_clan.created_at,
+      'member_count', v_clan.member_count,
+      'active_members', v_clan.active_members
+    ),
+    'rank', coalesce(v_rank, jsonb_build_object(
+      'bracket', public.clan_size_bracket(v_clan.member_count),
+      'rank', 1,
+      'rate_bp', 0,
+      'progress', 0
+    )),
+    'goal', jsonb_build_object(
+      'week', v_week,
+      'kind', public.clan_week_goal_kind(v_week),
+      'progress', coalesce(v_goal.progress, 0),
+      'target', coalesce(
+        v_goal.target,
+        public.clan_goal_target(public.clan_week_goal_base(v_week), greatest(1, v_clan.active_members))
+      ),
+      'tiers_claimed', coalesce((
+        select jsonb_agg(rc.tier order by rc.tier)
+          from public.clan_reward_claims rc
+         where rc.player_id = p_user_id
+           and rc.week = v_week
+      ), '[]'::jsonb)
+    ),
+    'contributors', v_contributors,
+    'named_regions', v_regions,
+    'me', v_me
   );
 end;
 $$;
