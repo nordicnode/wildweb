@@ -360,7 +360,7 @@ export function createApp(deps: AppDeps = {}) {
       inventory,
       clan: clanView.clan ? presentClan(clanView.clan) : null,
       clanCooldownUntil: clanView.cooldownUntil,
-      titles,
+      ...(titles.length > 0 ? { titles } : {}),
       guardedDens: guardedDens.map((den) => ({
         domain: den.domain,
         biome: den.biome,
