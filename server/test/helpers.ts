@@ -2111,6 +2111,7 @@ export class MemoryGameRepository implements GameRepository {
           current: next.current,
           best: next.best,
           lastDay: next.lastDay,
+          stamps: next.stamps,
         });
         if (next.bonus) {
           profile.shells = (profile.shells ?? 0) + input.bonusShells;
@@ -2123,7 +2124,7 @@ export class MemoryGameRepository implements GameRepository {
             );
           }
           bonus = {
-            days: next.current,
+            days: next.stamps ?? next.current,
             shells: input.bonusShells,
             eggSpecies: input.bonusEggSpecies,
           };
