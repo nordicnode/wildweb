@@ -11,6 +11,7 @@ export type ErrorCode =
   | "clan_goal_incomplete"
   | "clan_not_found"
   | "bad_request"
+  | "season_unavailable"
   | "breed_cap"
   | "breed_cooldown"
   | "catch_cap"

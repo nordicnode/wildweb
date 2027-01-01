@@ -17,6 +17,7 @@ import {
   isBiomeId,
   phaseAt,
   resolveFormation,
+  type SeasonState,
   type SiteInfo,
   type Stat7Key,
   siteKeyFor,
@@ -178,6 +179,7 @@ import {
 } from "./pixel-icons";
 import { type QuestRow, questClaimNotice, questSectionModel } from "./quests";
 import { writeRoster } from "./roster";
+import { seasonArchiveLine, seasonLine, seasonStandingsLine, titlesLine } from "./seasons";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
 import { DEFAULT_SETTINGS, loadSettings, type Settings, updateSettings } from "./settings";
 import {
@@ -335,6 +337,8 @@ interface UiState {
   clanPanel: ClanPanelState | null;
   /** Weekly biome control and tribal standings (ADR-0160), or null until fetched. */
   control: BiomeControlState | null;
+  /** Seasons v1 clock, scores and archive (ADR-0161), or null until fetched. */
+  season: SeasonState | null;
 }
 
 const state: UiState = {
@@ -378,6 +382,7 @@ const state: UiState = {
   spar: null,
   clanPanel: null,
   control: null,
+  season: null,
 };
 
 /** Privacy policy URL, set before the public listing (docs/privacy-policy-draft.md). */
@@ -979,6 +984,26 @@ async function refreshPulse(): Promise<void> {
   }
 }
 
+// Seasons v1 (ADR-0161): public season clock and standings.
+async function refreshSeason(): Promise<void> {
+  if (!config.apiUrl) {
+    return;
+  }
+  try {
+    const season = await api.getSeason();
+    if (season.number !== state.season?.number || season.phase !== state.season?.phase) {
+      state.season = season;
+      if (!state.busy) {
+        render();
+      }
+    } else {
+      state.season = season;
+    }
+  } catch {
+    // Older Workers have no /season; the panel simply shows no season line.
+  }
+}
+
 // Weekly biome control (ADR-0160): public game state, cached on the device for
 // the site card and the toolbar badge tooltip.
 async function refreshControl(): Promise<void> {
@@ -1577,6 +1602,26 @@ function renderHome(section: HTMLElement): void {
     status.prepend(pixelArt(TRIBE_ART[profile.tribeId], "tribe"));
   }
   section.append(status);
+  const seasonText = seasonLine(state.season, Date.now(), profile);
+  if (seasonText) {
+    section.append(el("p", { text: seasonText, className: "tend-note", data: { season: "" } }));
+  }
+  const standingsText = seasonStandingsLine(state.season);
+  if (standingsText) {
+    section.append(
+      el("p", { text: standingsText, className: "tend-note", data: { season: "standings" } }),
+    );
+  }
+  const archiveText = seasonArchiveLine(state.season);
+  if (archiveText) {
+    section.append(
+      el("p", { text: archiveText, className: "tend-note", data: { season: "archive" } }),
+    );
+  }
+  const titleText = titlesLine(state.me?.titles);
+  if (titleText) {
+    section.append(el("p", { text: titleText, className: "tend-note", data: { titles: "" } }));
+  }
   const energyCapBonus = state.control
     ? energyCapFor(state.control, profile.tribeId) - ENERGY.cap
     : 0;
@@ -3435,6 +3480,7 @@ async function init(): Promise<void> {
   void updateBadge().catch(() => undefined);
   void refreshPulse().catch(() => undefined);
   void refreshControl().catch(() => undefined);
+  void refreshSeason().catch(() => undefined);
   // Spawns re-roll on the UTC hour; redraw when the slot turns over.
   let shownSlot = encounterSlot(Date.now());
   setInterval(() => {

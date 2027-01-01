@@ -64,9 +64,13 @@ import {
   questWeek,
   regionNameFor,
   SCOUT_EGG,
+  SEASON_ANCHOR_MS,
+  SEASON_RULES,
+  type SeasonState,
   type SettlementClass,
   STARTER_ITEM_ID,
   type StatBlock,
+  seasonAt,
   settlementClassFor,
   spendEnergy,
   stepBlight,
@@ -2137,6 +2141,131 @@ export class MemoryGameRepository implements GameRepository {
       byBiome: [...biomeMap.values()],
       byTribe: [...tribeMap.entries()].map(([tribe, strength]) => ({ tribe, strength })),
       total,
+    };
+  }
+
+  /** Renown granted per UTC day (YYYY-MM-DD) for the memory season mirror. */
+  readonly renownDays = new Map<string, number>();
+  readonly seasonsOpened = new Set<number>();
+  readonly seasonArchives: Array<{
+    number: number;
+    winnerTribe: TribeId | null;
+    tribes: Array<{ tribe: TribeId; score: number; shareBp: number }>;
+    endedAt: string;
+  }> = [];
+  readonly seasonTitles = new Map<string, string[]>();
+
+  async listTitles(userId: string): Promise<string[]> {
+    return this.seasonTitles.get(userId) ?? [];
+  }
+
+  async seasonApplyTick(
+    now: number,
+  ): Promise<{ season: number; started: boolean; archived: number[] }> {
+    const clock = seasonAt(now);
+    const archived: number[] = [];
+    for (const number of this.seasonsOpened) {
+      if (number < clock.number && !this.seasonArchives.some((a) => a.number === number)) {
+        const control = await this.biomeControl(now);
+        const tribes = control.tribes.map((t) => ({
+          tribe: t.tribe,
+          score: t.score,
+          shareBp: t.shareBp,
+        }));
+        const winnerTribe = tribes[0]?.tribe ?? null;
+        this.seasonArchives.push({
+          number,
+          winnerTribe,
+          tribes,
+          endedAt: new Date(SEASON_ANCHOR_MS + number * SEASON_RULES.ms).toISOString(),
+        });
+        const ranked = [...this.profiles.values()]
+          .filter((profile) => (profile.renown ?? 0) > 0)
+          .sort((a, b) => (b.renown ?? 0) - (a.renown ?? 0) || a.id.localeCompare(b.id));
+        for (const profile of ranked) {
+          const titles = this.seasonTitles.get(profile.id) ?? [];
+          titles.push(`Season ${number} Explorer`);
+          if (winnerTribe !== null && profile.tribeId === winnerTribe) {
+            titles.push(`Season ${number} Victor`);
+            profile.prestige = (profile.prestige ?? 0) + 1;
+          }
+          if (ranked.slice(0, 10).includes(profile)) {
+            titles.push(`Season ${number} Champion`);
+            profile.prestige = (profile.prestige ?? 0) + 1;
+          }
+          this.seasonTitles.set(profile.id, titles);
+        }
+        archived.push(number);
+      }
+    }
+    let started = false;
+    if (!this.seasonsOpened.has(clock.number)) {
+      if (this.seasonsOpened.size > 0) {
+        for (const profile of this.profiles.values()) {
+          profile.renown = 0;
+        }
+        for (const guard of this.denGuards.splice(0)) {
+          const creature = this.creatureById(guard.creatureId);
+          if (creature && creature.status === "posted") {
+            creature.status = "home";
+          }
+        }
+        for (const den of this.dens.values()) {
+          den.ownerTribe = null;
+          den.strength = 0;
+        }
+      }
+      this.seasonsOpened.add(clock.number);
+      started = true;
+    }
+    return { season: clock.number, started, archived };
+  }
+
+  async seasonAddRenown(userId: string, amount: number, now: number): Promise<number> {
+    if (amount <= 0) {
+      return 0;
+    }
+    const day = new Date(now).toISOString().slice(0, 10);
+    const key = `${userId}:${day}`;
+    const used = this.renownDays.get(key) ?? 0;
+    const grant = Math.min(amount, Math.max(0, SEASON_RULES.dailyCap - used));
+    if (grant <= 0) {
+      return 0;
+    }
+    const profile = this.profiles.get(userId);
+    if (!profile) {
+      return 0;
+    }
+    profile.renown = (profile.renown ?? 0) + grant;
+    this.renownDays.set(key, used + grant);
+    return grant;
+  }
+
+  async seasonState(now: number): Promise<SeasonState> {
+    const clock = seasonAt(now);
+    const control = await this.biomeControl(now);
+    const top = [...this.profiles.values()]
+      .filter((profile) => (profile.renown ?? 0) > 0)
+      .sort((a, b) => (b.renown ?? 0) - (a.renown ?? 0) || a.id.localeCompare(b.id))
+      .slice(0, 10)
+      .map((profile) => ({
+        name: profile.displayName,
+        renown: profile.renown ?? 0,
+        tribe: profile.tribeId,
+      }));
+    return {
+      number: clock.number,
+      startsAt: new Date(clock.startsAt).toISOString(),
+      endsAt: new Date(clock.endsAt).toISOString(),
+      phase: clock.phase,
+      renownDailyCap: SEASON_RULES.dailyCap,
+      tribes: control.tribes.map((t) => ({
+        tribe: t.tribe,
+        score: t.score,
+        shareBp: t.shareBp,
+      })),
+      top,
+      archive: [...this.seasonArchives].reverse(),
     };
   }
 

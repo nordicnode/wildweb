@@ -17,6 +17,7 @@ import { noteClan } from "./clans";
 import { errorResponse } from "./errors";
 import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
+import { noteRenown } from "./seasons";
 import { type DenTargets, denTargetError, type VerifiedDen } from "./wild-sites";
 import type { PulseSource } from "./world";
 
@@ -244,6 +245,12 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
           userId,
           nowMs,
           result.outcome === "struck" ? "heart" : "cleanse",
+        );
+        await noteRenown(
+          repository,
+          userId,
+          nowMs,
+          result.outcome === "struck" ? "heartStrike" : "cleanse",
         );
         const reward =
           result.rewarded > 0 && result.heart

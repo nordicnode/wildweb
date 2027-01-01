@@ -57,6 +57,7 @@ import type {
   DenRecord,
   GameRepository,
 } from "./repository";
+import { noteRenown } from "./seasons";
 import type { ControlSource } from "./tribes";
 import { type DenTargets, denTargetError } from "./wild-sites";
 import type { PulseSource } from "./world";
@@ -563,6 +564,12 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
         continue;
       }
       if (applied.outcome === "resolved") {
+        await noteRenown(
+          repository,
+          userId,
+          nowMs,
+          applied.battle.winner === "attacker" ? "challengeWin" : "challengeLoss",
+        );
         // Best effort: a failed award never undoes or fails the battle.
         await awardSafely(
           repository,
