@@ -19,6 +19,8 @@ A browser-extension MMO (Chrome, Edge, Firefox; MV3). Every website is a place i
 - Non-negotiables (see `docs/design/contributor-brief.md`): no perma-death (KO + recovery, creatures never deleted or stolen); server-authoritative; browsing processed on-device only (the current site's domain sent only on a player action, verified and keyed with a secret pepper by the Worker, never logged or stored; ADR-0043); no remote code; cosmetic-only monetisation; fixed permission list.
 
 ## Work split and file ownership
+> **Update (2027-01-01, Mikey):** all art **and all UI** are Hark's. Code crews do coding only (server, Supabase, shared game logic, APIs, data, extension background/state logic, tests, docs); no crew edits art, sprites, palettes, atlas painting, CSS, panels, layouts, components, screens or markup structure. Expose what the UI needs (API fields, pure shared view-model helpers with tests, event hooks) and add a `Needs UI:` (and `Needs graphics:` for art) line to the Code agent log and the PR body. The split below is the original 2026-12-30 record.
+
 Mikey split the work (2026-12-30). Two teams work in parallel on the same repo:
 
 - **Graphics: Hark** (Mikey's assistant). Creature parts, variants and the quality gate; all map art, lairs and landmarks; UI art; screenshots and store imagery.
