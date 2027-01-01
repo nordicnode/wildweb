@@ -92,6 +92,8 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0132_village_claims.sql` — C9: `village_claims` table and `village_claim` RPC with the daily caps (ADR-0537)
 - `0133_village_donations.sql` — C9: `village_donations` table and `village_donate` RPC with the 50-Shells daily cap (ADR-0538)
 - `0134_village_cleanup.sql` — C9: `village_cleanup` prune for claims and donations (ADR-0537, ADR-0538); apply after 0132/0133
+- `0137_village_favour.sql` — C12: tribe favour with lazy Monday-UTC weekly reset, computed on read/write (no cron sweep)
+- `0138_village_favour_tally.sql` — C12: village favour tally; apply after 0137
 
 `0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0084) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).
 
