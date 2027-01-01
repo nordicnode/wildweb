@@ -86,8 +86,9 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0082_quests_v2_material_rewards.sql` — Quests 2.0: material rewards on claim, biome forage quests and the reward line (ADR-0255)
 - `0084_trainer_titles.sql` — titles and milestones ledger: `trainer_titles` and its record/list functions (ADR-0260)
 - `0085_clan_claim_uniqueness.sql` — one claim per player per week for the clan tiers and the warband reward, warband target frozen once reached (ADR-0184)
+- `0104_first_den_bonus.sql` — first-den bonus: Shells and a biome material once per profile, stamped in `profiles.den_bonus_at` (ADR-0315)
 
-`0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0084) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).
+`0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0104) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).
 
 `pnpm deploy:check` fails if a migration on `main` after 0030 is missing from this list or out of order. Each migration must be applied **before** the Worker that reads its tables and functions; when in doubt, apply the whole list in order, then deploy the Worker.
 

@@ -35,8 +35,7 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   // The titles ledger (ADR-0260) uses 0084 and clan claims use 0085, so 83 and
   // 86-103 stay gaps until the earlier blocks land. Backlog B-04 (ADR-0315)
   // uses 0104 from the backlog's 0104-0105 block.
-  78, 79, 80, 81, 83, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101,
-  102, 103,
+  78, 79, 80, 81, 83, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";
