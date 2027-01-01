@@ -35,8 +35,8 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   // Fair knockouts (ADR-0142) uses 0069 so it applies after challenge_apply's
   // latest definition (0050); wave 2 owns 69-81 (Heart strikes took 0072-0073). Onboarding O4 uses 0061
   // (ADR-0128); 0060 is onboarding O3 (#134, ADR-0127) until it merges.
-  44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 57, 58, 59, 60, 62, 63, 64, 65, 66, 67, 68,
-  69, 70, 71, 74, 75, 76, 77, 78, 79, 80, 81,
+  44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 57, 58, 59, 60, 62, 63, 64, 65, 66, 67, 68, 69,
+  70, 71, 74, 75, 76, 77, 78, 79, 80, 81,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";
