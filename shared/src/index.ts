@@ -38,6 +38,7 @@ export * from "./species-stats-rules";
 export * from "./starter";
 export * from "./stats-bridge";
 export * from "./tend";
+export * from "./tribes";
 export * from "./type-chart";
 export * from "./types";
 export * from "./wild-daily";

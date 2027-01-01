@@ -1,5 +1,6 @@
 import {
   advanceStreak,
+  type BiomeControlState,
   type BiomeId,
   BLIGHT_WEEK_HOURS,
   BUSTLE,
@@ -19,6 +20,7 @@ import {
   clanGoalThreshold,
   clanSizeBracket,
   clanWeeklyGoal,
+  controlWeekStart as controlWeek,
   DEN_SNAPSHOT_LIMIT,
   decodeBlightGrid,
   denCell,
@@ -1183,7 +1185,11 @@ export class MemoryGameRepository implements GameRepository {
     cost: number,
     now: number,
   ): { ok: boolean; energy: number; energyUpdatedAt: string } {
-    const result = spendEnergy(profile.energy, Date.parse(profile.energyUpdatedAt), now, cost);
+    const { byTribe, total } = this.tribeStrengths(now);
+    const mine = byTribe.find((row) => row.tribe === profile.tribeId)?.strength ?? 0;
+    const underdog = profile.tribeId !== null && total > 0 && mine / total < 0.25;
+    const cap = underdog ? ENERGY.cap + 1 : ENERGY.cap;
+    const result = spendEnergy(profile.energy, Date.parse(profile.energyUpdatedAt), now, cost, cap);
     profile.energy = result.energy;
     profile.energyUpdatedAt = new Date(result.updatedAt).toISOString();
     return { ok: result.ok, energy: result.energy, energyUpdatedAt: profile.energyUpdatedAt };
@@ -1872,6 +1878,86 @@ export class MemoryGameRepository implements GameRepository {
         owned: mine.length,
       };
     });
+  }
+
+  /** Stored weekly tallies (weekStart -> biome entries), like public.biome_control. */
+  readonly biomeControlWeeks = new Map<
+    string,
+    Array<{ biome: BiomeId; tribe: TribeId; score: number; shareBp: number }>
+  >();
+
+  private tribeStrengths(now: number): {
+    byBiome: Array<{ biome: BiomeId; tribe: TribeId; strength: number }>;
+    byTribe: Array<{ tribe: TribeId; strength: number }>;
+    total: number;
+  } {
+    const live = [...this.dens.values()].filter(
+      (den) =>
+        den.ownerTribe !== null &&
+        this.denGuards.some(
+          (guard) =>
+            guard.denDomain === den.domain && !isGuardExpired(Date.parse(guard.postedAt), now),
+        ),
+    );
+    const biomeMap = new Map<string, { biome: BiomeId; tribe: TribeId; strength: number }>();
+    const tribeMap = new Map<TribeId, number>();
+    let total = 0;
+    for (const den of live) {
+      const strength = this.effectiveStrength(den.domain, now);
+      if (strength <= 0 || den.ownerTribe === null) {
+        continue;
+      }
+      total += strength;
+      const key = `${den.biome}:${den.ownerTribe}`;
+      const current = biomeMap.get(key);
+      if (current) {
+        current.strength += strength;
+      } else {
+        biomeMap.set(key, { biome: den.biome, tribe: den.ownerTribe, strength });
+      }
+      tribeMap.set(den.ownerTribe, (tribeMap.get(den.ownerTribe) ?? 0) + strength);
+    }
+    return {
+      byBiome: [...biomeMap.values()],
+      byTribe: [...tribeMap.entries()].map(([tribe, strength]) => ({ tribe, strength })),
+      total,
+    };
+  }
+
+  async biomeControl(now: number): Promise<BiomeControlState> {
+    const weekStart = controlWeek(now);
+    const stored = this.biomeControlWeeks.get(weekStart);
+    const { byBiome, byTribe, total } = this.tribeStrengths(now);
+    const biomes = stored
+      ? [...stored]
+      : [...byBiome]
+          .sort((a, b) => b.strength - a.strength || a.tribe.localeCompare(b.tribe))
+          .filter(
+            (entry, index, all) => all.findIndex((other) => other.biome === entry.biome) === index,
+          )
+          .map((entry) => {
+            const biomeTotal = byBiome
+              .filter((row) => row.biome === entry.biome)
+              .reduce((sum, row) => sum + row.strength, 0);
+            return {
+              biome: entry.biome,
+              tribe: entry.tribe,
+              score: Math.round(entry.strength),
+              shareBp: biomeTotal > 0 ? Math.round((entry.strength / biomeTotal) * 10_000) : 0,
+            };
+          });
+    return {
+      weekStart,
+      tallied: stored !== undefined,
+      total: Math.round(total),
+      biomes,
+      tribes: byTribe.map(({ tribe, strength }) => ({
+        tribe,
+        score: Math.round(strength),
+        shareBp: total > 0 ? Math.round((strength / total) * 10_000) : 0,
+        underdog: total > 0 && strength / total < 0.25,
+      })),
+    };
   }
 
   async listDenSnapshot(now: number): Promise<DenSnapshotResult> {

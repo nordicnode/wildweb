@@ -172,6 +172,22 @@ export async function runWildActionCleanup(
   logger.info("wild_action_cleanup", { deleted: Number(deleted) || 0 });
 }
 
+/** Daily: on Sunday UTC the weekly tally writes next week's biome control
+ * from the standings at that moment (ADR-0160); no-op on other days. */
+export async function runBiomeControlTally(
+  rpc: SupabaseRpc,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const result = await rpc<{ weekStart?: string; written?: number }>("biome_control_tally", {
+    p_now: new Date(nowMs).toISOString(),
+  });
+  logger.info("biome_control_tally", {
+    weekStart: String(result?.weekStart ?? ""),
+    written: Number(result?.written) || 0,
+  });
+}
+
 /** Daily: one real write so the free Supabase project never pauses for
  * inactivity, independent of whether any player or other cron touched it
  * (ADR-0025). */
@@ -269,6 +285,7 @@ export async function runScheduledTask(
   }
   if (task === "season") {
     steps.push(["supabase_keep_alive", () => runKeepAlive(deps.rpc, logger)]);
+    steps.push(["biome_control_tally", () => runBiomeControlTally(deps.rpc, nowMs, logger)]);
     if (bustle) {
       steps.push([
         "bustle_fetch",
