@@ -37,6 +37,23 @@ describe("starter kit on /me", () => {
     expect(second.starterKit?.grantedAt).toBe(first.starterKit?.grantedAt);
   });
 
+  it("does not call the grant RPC once the kit has been granted", async () => {
+    const repository = new MemoryGameRepository();
+    await repository.createProfileIfMissing("user-1", "Ada");
+    let calls = 0;
+    const grant = repository.grantStarterKit.bind(repository);
+    repository.grantStarterKit = async (userId, nowMs) => {
+      calls += 1;
+      return grant(userId, nowMs);
+    };
+    const app = appWith(repository);
+    await app.request("/me", { headers }, env);
+    expect(calls).toBe(1);
+    await app.request("/me", { headers }, env);
+    await app.request("/me", { headers }, env);
+    expect(calls).toBe(1);
+  });
+
   it("leaves a new profile's other Shells alone and never grants twice", async () => {
     const repository = new MemoryGameRepository();
     const profile = await repository.createProfileIfMissing("user-1", "Ada");
