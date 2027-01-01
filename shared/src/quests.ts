@@ -32,7 +32,6 @@ export type QuestTrust = "server";
 export type QuestMode = "count" | "distinct" | "gauge";
 export type QuestParamKind = "biome" | "type" | "weather";
 export type QuestFamily =
-  | "explore"
   | "scout"
   | "catch"
   | "collect"
@@ -45,7 +44,6 @@ export type QuestFamily =
   | "breed";
 
 export const QUEST_FAMILIES: readonly QuestFamily[] = [
-  "explore",
   "scout",
   "catch",
   "collect",

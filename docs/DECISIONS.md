@@ -133,6 +133,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0161 — Seasons v1: four-week season clock, land-rush den reset, Renown track (capped daily), territory score, final-72h underdog boost, end rewards (titles, banner, prestige star) and season archive, `GET /season` (migration 0053)
 - ADR-0162 — Season track view model: `seasonTrack` turns the season state and the player’s Renown, tribe and underdog flag into the exact text and goals for the panel (day of 28, time left, what an action pays today, Explorer/Champion/Victor goals); pure shared helper, no migration
 - ADR-0230 — Seeded economy and battle band simulator: a deterministic day-loop ledger (`shared/src/sim/economy.ts`) over the real energy, quest, den yield, Trader and training point constants for casual/regular/grinder players, a quick seeded win-rate band check with home advantage and bought training (`shared/src/sim/battle-bands.ts`), tests that catch runaway sources and sinks, and `scripts/sim-report.ts` for the numbers (no migration)
+- ADR-0425 — Quest template coverage audit: every live quest family has a daily and a weekly template; a daily breed quest added and the dead `explore` family removed (Backlog B-26, no migration)
 - ADR-0295 — Fresh-player pacing model: `shared/src/sim/pacing.ts` simulates the first days of a brand-new account with the real energy tank, per-site encounter roll, catch chances, scout eggs and generated daily quest set; flags where a new player stalls (50% claim a day-1 quest, 0% claim all three, 1.06 of 3 day-1 quests are out of reach) (no migration)
 - ADR-0296 — Repeatable Shells sink proposals: `shared/src/sim/sinks.ts` measures three candidate sinks beside the Trader (squad tonics, Bazaar material trades, rotating season titles) against the same three lifestyles; Bazaar trades close the day-84 hoard to ≤ 4 Shells, squad tonics cut it 38–72% (no migration)
 - ADR-0297 — Season Renown in the economy ledger: `simulateEconomy` now carries the ADR-0161 Renown awards behind `SEASON_RULES.dailyCap`; every lifestyle sits at the 60/day cap after a few actions and the underdog multiplier cannot lift it (no migration)
@@ -2967,3 +2968,21 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0425 — Quest template coverage audit: every live quest family has a daily and a weekly template (Backlog B-26)
+
+Status: Accepted (2027-01-01). Data and test only: `data/quests.json`, `shared/src/quests.ts`, `shared/test/quest-coverage.test.ts`. No migration, no route, no UI.
+
+Context: `QuestFamily` lists the systems a daily or weekly quest may ask for. After Quests 2.0 (ADR-0255–0257) there was no check that every family actually had templates in both periods, so a family could exist with nothing to roll (or templates could name a family nothing produces).
+
+Decision:
+- **Audit, now a test.** `shared/test/quest-coverage.test.ts` loads `data/quests.json` through `parseQuestPool` and asserts: every family in `QUEST_FAMILIES` has at least one daily and one weekly template; every template names a known family; each period spreads over at least as many families as there are live ones; and every template metric maps to an unlockable system through `metricSystems` (so no quest asks for a counter the server never records).
+- **Gap found and filled: breeding had no daily quest.** Weekly had `w-breed`; daily had none. Added `breed-egg` (family `breed`, metric `breed`, goal [1,1], "A fresh egg" — breed two healthy creatures at level 5 or more, 20 Shells, 1 energy, 30 XP, weight 0.6), matching the existing daily trade/forage shapes.
+- **Dead family removed: `explore`.** No template used it and no `QuestEvent` produces an `explore` tag (`questTags` has no case for it; `metricSystems` returns null), so it could never be drawn. Removed from the `QuestFamily` union and `QUEST_FAMILIES`.
+
+Coverage after the change (daily / weekly templates per family): scout 4/2, catch 9/4, collect 3/2, cleanse 3/2, guard 3/2, care 2/1, battle 2/1, forage 2/1, trade 2/1, breed 1/1 — 31 daily and 17 weekly templates over 10 families. Every family has both periods.
+
+Consequences:
+- A new quest family must ship with a daily and a weekly template, or the shared suite fails.
+- A template whose metric maps to no system (or a family with nothing to roll) cannot merge again.
+- The daily pool grows by one (31); the weekly pool is unchanged (17). `shared/test/quests.test.ts` passes unchanged (its checks are ≥ thresholds).
+- No UI or copy change: the panel already renders whatever the pool rolls. **Needs UI / graphics**: none. Deploy: data only, no migration.

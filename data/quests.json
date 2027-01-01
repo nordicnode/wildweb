@@ -522,6 +522,23 @@
         "egg": false
       },
       "weight": 0.8
+    },
+    {
+      "id": "breed-egg",
+      "family": "breed",
+      "trust": "server",
+      "metric": "breed",
+      "mode": "count",
+      "goal": [1, 1],
+      "title": "A fresh egg",
+      "hint": "Breed two healthy creatures at level 5 or more.",
+      "reward": {
+        "shells": 20,
+        "energy": 1,
+        "xp": 30,
+        "egg": false
+      },
+      "weight": 0.6
     }
   ],
   "weekly": [
