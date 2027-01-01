@@ -1,4 +1,6 @@
 import {
+  BIOME_TITLES,
+  biomeSpecies,
   type CreatureGenome,
   catchSeed,
   creatureVariants,
@@ -99,6 +101,7 @@ interface DexEntryView {
   night: boolean;
   weathers: string[];
   bred: boolean;
+  where?: string;
 }
 
 async function dexOf(
@@ -195,6 +198,45 @@ describe("dex tiers through the real routes (ADR-0165)", () => {
     expect(entry.bred).toBe(false);
     expect(entry.variant).toBe(false);
     expect(entry.weathers).toEqual([]);
+  });
+
+  it("adds where-to-find hints and biome titles to /me/dex (ADR-0166)", async () => {
+    const ctx = setup();
+    await ctx.repository.createProfileIfMissing(USER, "Ada");
+    const before = await dexOf(ctx);
+    const bognewt = before.species.find((s) => s.speciesId === "bognewt") as DexEntryView & {
+      where?: string;
+    };
+    expect(bognewt.where?.startsWith("Common in Swamp · Uncommon in Reef and Jungle")).toBe(true);
+    expect(bognewt.where).toContain("Now — ");
+
+    const body = (await ctx.request("/me/dex")).body as {
+      titles: Array<{ biome: string; title: string; earned: boolean; total: number }>;
+    };
+    expect(body.titles).toHaveLength(6);
+    expect(body.titles.every((title) => title.total === 4 && !title.earned)).toBe(true);
+
+    // Catch every Swamp species (the Swamp set is also the Jungle set).
+    const at = new Date(START).toISOString();
+    for (const speciesId of biomeSpecies("swamp")) {
+      ctx.repository.dex.set(`${USER}:${speciesId}`, {
+        timesSeen: 1,
+        timesCaught: 1,
+        firstSeenAt: at,
+        firstCaughtAt: at,
+      });
+    }
+    const earned = (await ctx.request("/me/dex")).body as {
+      titles: Array<{ biome: string; title: string; earned: boolean; caught: string[] }>;
+    };
+    const byBiome = new Map(earned.titles.map((title) => [title.biome, title]));
+    expect(byBiome.get("swamp")).toMatchObject({ earned: true, title: BIOME_TITLES.swamp.title });
+    expect(byBiome.get("jungle")).toMatchObject({
+      earned: true,
+      title: BIOME_TITLES.jungle.title,
+    });
+    expect(byBiome.get("reef")?.earned).toBe(false);
+    expect(byBiome.get("swamp")?.caught).toHaveLength(4);
   });
 
   it("marks the child's species bred when two creatures breed", async () => {
