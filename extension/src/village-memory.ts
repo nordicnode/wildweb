@@ -43,7 +43,7 @@ function emptyVillages(): StoredVillages {
 }
 
 function emptyMemory(day: string): VillageMemory {
-  return { f: day, l: day, d: 0, a: 0, r: 0, k: 0 };
+  return { f: day, l: "", d: 0, a: 0, r: 0, k: 0 };
 }
 
 function validMemory(value: unknown): value is VillageMemory {
@@ -110,8 +110,11 @@ function prune(villages: Record<string, VillageMemory>): void {
   if (count() <= VILLAGE_MEMORY_MAX) {
     return;
   }
-  const byOldest = (a: string, b: string): number =>
-    (villages[a]?.l ?? "").localeCompare(villages[b]?.l ?? "");
+  const seen = (id: string): string => {
+    const entry = villages[id];
+    return entry ? (entry.l > entry.f ? entry.l : entry.f) : "";
+  };
+  const byOldest = (a: string, b: string): number => seen(a).localeCompare(seen(b));
   const loose = Object.keys(villages)
     .filter((id) => !isPinned(villages[id] as VillageMemory))
     .sort(byOldest);
@@ -168,7 +171,9 @@ export async function creditVillageVisit(
   const today = utcDay(nowMs);
   const known = stored.villages[id];
   const entry = known ?? emptyMemory(today);
-  if (known !== undefined && entry.l === today) {
+  // Only a credited day blocks: an entry created by an action (d = 0) has not
+  // earned today yet, and a clock set backwards must not re-credit old days.
+  if (known !== undefined && entry.d > 0 && today <= entry.l) {
     return { credited: false, memory: entry, tier: villageTier(entry), reason: "already_today" };
   }
   const first = entry.f === "" || today < entry.f ? today : entry.f;
@@ -207,11 +212,7 @@ export function noteVillageAction(
   denKey: string,
   nowMs: number,
 ): Promise<VillageMemory> {
-  return bumpMemory(store, denKey, nowMs, (entry) => ({
-    ...entry,
-    a: entry.a + 1,
-    l: entry.l === "" || utcDay(nowMs) > entry.l ? utcDay(nowMs) : entry.l,
-  }));
+  return bumpMemory(store, denKey, nowMs, (entry) => ({ ...entry, a: entry.a + 1 }));
 }
 
 /** Counts a finished village request (the server already paid it). */
@@ -224,7 +225,6 @@ export function noteVillageRequest(
     ...entry,
     r: entry.r + 1,
     a: entry.a + 1,
-    l: entry.l === "" || utcDay(nowMs) > entry.l ? utcDay(nowMs) : entry.l,
   }));
 }
 

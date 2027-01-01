@@ -194,6 +194,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0536 — Village memory lives on the device: 20 s real visits, distinct UTC days, LRU cap, never sent (living villages C9)
 - ADR-0537 — Village requests: one per village per day, 3 families, `village_claims` + `POST /village/claim` with 5 paid a day (migration 0132, living villages C9)
 - ADR-0538 — Village donations: Shells capped at 50 per player per day via `village_donate` + `POST /village/donate` (migration 0133, cleanup 0134; living villages C9)
+- ADR-0553 — C9 finish audit: action-first days still credit, clock-back cannot re-credit, migrations 0132-0134 idempotent, simulator pays each request family its own band (living villages C9)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -3436,3 +3437,15 @@ Consequences:
 - Donation Shells are spent and recorded without any site identity; the future prosperity/fort step reads the aggregate totals.
 - **Deploy order and dependency**: apply 0133 and 0134 before the Worker; the DEPLOY order runs C7's 0127 before 0133. If C9 lands first, 0133 still applies and donations still work (the guarded, dynamic `pending_d` write is skipped); once 0127 is applied the same RPC starts crediting prosperity with no code change. Tests: `supabase/test/village-claims.test.ts` (standalone donation and credited `pending_d` against a 0127-shaped `villages` table), `server/test/villages.test.ts`.
 - **Needs UI (Muse)**: a Donate row on the village card posting `/village/donate`, showing remaining room.
+
+## ADR-0553 — C9 finish audit: memory day-credit, idempotent migrations, simulator bands (living villages C9)
+
+Status: Accepted (2027-01-01). Finishes ADR-0536/0537/0538 on `muse/c9-village-memory` (from `feat/villages-memory-claims`); no new migration number, route or dependency.
+
+Decision:
+- **Village memory `l` means last credited day only.** `noteVillageAction`/`noteVillageRequest` no longer stamp `l`, so an action earlier today cannot block today's 20 s visit credit; a new entry starts with `l` empty and `d` 0. A credit requires today to be after the last credited day, so a clock set backwards cannot re-credit an earlier distinct day. LRU eviction sorts by the later of first-seen and last-credited day.
+- **Migrations 0132-0134 are idempotent**: `create table/index if not exists` and `create or replace function`, with a PGlite test applying each file twice more and then claiming. RLS, client-role REVOKEs and `set search_path = public` on every SECURITY DEFINER function are unchanged.
+- **Privacy test**: `server/test/villages.test.ts` captures every log line and asserts the claim/donate responses, logs and stored claim/donation rows contain neither the site domain nor any URL; the site still reaches the Worker only as the ADR-0043 player-action field and is dropped after keying.
+- **Simulator honesty**: `shared/src/sim/economy.ts` pays each request family its own data band (delivery 12-18, show 10-14, catch 12-16 at weights 4/3/2) instead of 12-18 for all, so the economy gate no longer overstates request income.
+
+Consequences: caps are unchanged (5 paid requests a day, 1 per village per day, donations 50 Shells a day); deploy order is docs/DEPLOY.md's in-flight list (0132, 0133, 0134 before the Worker). Needs UI (Muse): village-card request and Donate rows, as in ADR-0537/0538.

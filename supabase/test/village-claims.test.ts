@@ -1,3 +1,6 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProfile, createTestDb, STATS } from "./helpers";
@@ -395,5 +398,19 @@ describe("0132-0134 village claims and donations (ADR-0537/0538)", () => {
       [USER_A],
     );
     expect(donations.rows[0]?.n).toBe(0);
+  });
+
+  it("migrations 0132-0134 are idempotent: applying them again changes nothing", async () => {
+    const dir = fileURLToPath(new URL("../migrations/", import.meta.url));
+    for (const file of [
+      "0132_village_claims.sql",
+      "0133_village_donations.sql",
+      "0134_village_cleanup.sql",
+    ]) {
+      await db.exec(await readFile(join(dir, file), "utf8"));
+      await db.exec(await readFile(join(dir, file), "utf8"));
+    }
+    const res = await claim(db, USER_A, { speciesId: "bognewt", creatureId: creature });
+    expect(res.outcome).toBe("claimed");
   });
 });

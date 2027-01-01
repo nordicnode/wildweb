@@ -49,11 +49,16 @@ function setup() {
       activity: { attempts: 0, catches: 0 },
     },
   });
+  const logs: string[] = [];
   const app = createApp({
     tokenVerifier: async (token) =>
       token === "token-user" ? { userId: USER, displayName: "Ada" } : null,
     repository,
-    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    logger: {
+      info: (event, fields) => logs.push(JSON.stringify([event, fields])),
+      warn: (event, fields) => logs.push(JSON.stringify([event, fields])),
+      error: (event, fields) => logs.push(JSON.stringify([event, fields])),
+    },
     now: () => nowMs,
     gameSeed: GAME_SEED,
     rateLimiter: { consume: async () => ({ allowed: true, retryAfterSeconds: 0 }) },
@@ -78,6 +83,7 @@ function setup() {
     return body.pulse.state.day.seed;
   };
   return {
+    logs,
     repository,
     setNow: (ms: number) => {
       nowMs = ms;
@@ -304,5 +310,35 @@ describe("village requests and donations (ADR-0537/0538)", () => {
 
     const invalid = await ctx.donate({ site: landmark.domain, shells: 0 });
     expect(invalid.status).toBe(400);
+  });
+
+  it("never logs, echoes or stores the site domain or a URL (ADR-0043)", async () => {
+    const ctx = setup();
+    const profile = await ctx.repository.createProfileIfMissing(USER, "Ada");
+    profile.shells = 100;
+    const daySeed = await ctx.world();
+    const landmark = landmarks(1)[0] as (typeof LANDMARKS)[number];
+    const { req, bucket } = await prepareClaim(ctx, daySeed, landmark);
+    const claimed = await ctx.claim({
+      site: landmark.domain,
+      requestId: req.id,
+      ...(req.kind === "show" ? { creatureId: ctx.repository.creatures.at(-1)?.id } : {}),
+    });
+    expect(claimed.status).toBe(200);
+    const donated = await ctx.donate({ site: landmark.domain, shells: 5 });
+    expect(donated.status).toBe(200);
+    // The site reaches the Worker only as the ADR-0043 player-action field;
+    // nothing the server logs, returns or stores may carry it or any URL.
+    const surfaces = [
+      await claimed.text(),
+      await donated.text(),
+      ctx.logs.join("\n"),
+      JSON.stringify(ctx.repository.villageClaims),
+      JSON.stringify(ctx.repository.villageDonations),
+    ].join("\n");
+    expect(surfaces).not.toContain(landmark.domain);
+    expect(surfaces).not.toMatch(/https?:\/\//);
+    expect(ctx.repository.villageClaims[0]?.bucket16).toBe(bucket);
+    expect(bucket).toMatch(/^wilds:[a-z]+:[0-9a-f]{4}$/);
   });
 });

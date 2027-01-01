@@ -5,7 +5,7 @@
 -- attempts use, so neither table grows past a couple of days of play.
 -- Deploy order: apply 0134 after 0132 and 0133; safe before or after the Worker.
 
-create function public.village_cleanup(p_before timestamptz)
+create or replace function public.village_cleanup(p_before timestamptz)
 returns int
 language plpgsql
 security definer

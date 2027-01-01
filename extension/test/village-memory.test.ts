@@ -66,6 +66,28 @@ describe("village memory (ADR-0536)", () => {
     expect(repeat.memory?.d).toBe(2);
   });
 
+  it("an action earlier today does not block today's 20 s visit credit", async () => {
+    const store = new MemoryKeyValueStore();
+    await noteVillageAction(store, KEY_A, START);
+    const visit = await creditVillageVisit(store, KEY_A, START + 60_000, VILLAGE_VISIT_DWELL_MS);
+    expect(visit.credited).toBe(true);
+    expect(visit.memory?.d).toBe(1);
+    expect(visit.memory?.a).toBe(1);
+    expect(visit.memory?.l).toBe(utcDay(START));
+  });
+
+  it("a clock set backwards cannot re-credit an earlier distinct day", async () => {
+    const store = new MemoryKeyValueStore();
+    await creditVillageVisit(store, KEY_A, START + 2 * DAY_MS, VILLAGE_VISIT_DWELL_MS);
+    const replay = await creditVillageVisit(store, KEY_A, START, VILLAGE_VISIT_DWELL_MS);
+    expect(replay.credited).toBe(false);
+    expect(replay.reason).toBe("already_today");
+    expect(replay.memory?.d).toBe(1);
+    const next = await creditVillageVisit(store, KEY_A, START + 3 * DAY_MS, VILLAGE_VISIT_DWELL_MS);
+    expect(next.credited).toBe(true);
+    expect(next.memory?.d).toBe(2);
+  });
+
   it("earns tiers from days plus requests and never falls back", async () => {
     const store = new MemoryKeyValueStore();
     const creditDays = async (days: number): Promise<void> => {

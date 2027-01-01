@@ -7,7 +7,7 @@
 -- day; this RPC enforces it and deducts the Shells under the profile lock.
 -- Deploy order: apply 0133 before the Worker that ships POST /village/donate.
 
-create table public.village_donations (
+create table if not exists public.village_donations (
   id bigserial primary key,
   player_id uuid not null references public.profiles (id) on delete cascade,
   utc_day date not null,
@@ -18,8 +18,8 @@ create table public.village_donations (
   donated_at timestamptz not null
 );
 
-create index village_donations_day_idx on public.village_donations (player_id, utc_day);
-create index village_donations_donated_at_idx on public.village_donations (donated_at);
+create index if not exists village_donations_day_idx on public.village_donations (player_id, utc_day);
+create index if not exists village_donations_donated_at_idx on public.village_donations (donated_at);
 
 alter table public.village_donations enable row level security;
 
@@ -40,7 +40,7 @@ grant all on sequence public.village_donations_id_seq to service_role;
 -- own) the guard below skips the write, so a donation still succeeds and no
 -- dependency is needed to create or call this function. `fort` stays with
 -- walls (V6), which also checks the seat den's holding tribe.
-create function public.village_donate(
+create or replace function public.village_donate(
   p_user_id uuid,
   p_utc_day date,
   p_bucket16 text,

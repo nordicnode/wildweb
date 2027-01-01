@@ -10,7 +10,7 @@
 -- caps, the material spend and the payout atomically under the profile lock.
 -- Deploy order: apply 0132 before the Worker that ships POST /village/claim.
 
-create table public.village_claims (
+create table if not exists public.village_claims (
   player_id uuid not null references public.profiles (id) on delete cascade,
   utc_day date not null,
   bucket16 text not null check (
@@ -20,8 +20,8 @@ create table public.village_claims (
   primary key (player_id, utc_day, bucket16)
 );
 
-create index village_claims_day_idx on public.village_claims (player_id, utc_day);
-create index village_claims_claimed_at_idx on public.village_claims (claimed_at);
+create index if not exists village_claims_day_idx on public.village_claims (player_id, utc_day);
+create index if not exists village_claims_claimed_at_idx on public.village_claims (claimed_at);
 
 alter table public.village_claims enable row level security;
 
@@ -36,7 +36,7 @@ alter table public.profiles
 -- village_claim: spend the delivery materials (if any), pay 12–18 Shells,
 -- record the claim and count the help. `p_shells` is capped to the tuned band
 -- here so a buggy caller cannot mint Shells.
-create function public.village_claim(
+create or replace function public.village_claim(
   p_user_id uuid,
   p_utc_day date,
   p_bucket16 text,

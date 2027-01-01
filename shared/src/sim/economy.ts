@@ -585,14 +585,16 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
     }
 
     // Village requests (ADR-0537): up to 5 paid claims a day, 1 per village.
-    // Delivery is 4/9 of the families and consumes 2 materials; show and catch
-    // consume none. Every claim pays 12–18 Shells (below Trader value).
+    // Family weights and Shells bands are data/village-requests.json's:
+    // delivery 4/9 (12-18, consumes 2 materials), show 3/9 (10-14),
+    // catch 2/9 (12-16); all below Trader value.
     const claims = Math.min(
       VILLAGE_REQUEST_CAPS.perDay,
       expectedWhole(archetype.villageRequestsPerDay, villageRng),
     );
     for (let i = 0; i < claims; i++) {
-      const delivery = villageRng.nextFloat() < 4 / 9;
+      const roll = villageRng.nextFloat();
+      const delivery = roll < 4 / 9;
       if (delivery) {
         if (materials < 2) {
           continue;
@@ -600,7 +602,11 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
         materials -= 2;
         villageMaterialSpent += 2;
       }
-      const reward = villageRng.nextInt(12, 19);
+      const reward = delivery
+        ? villageRng.nextInt(12, 19)
+        : roll < 7 / 9
+          ? villageRng.nextInt(10, 15)
+          : villageRng.nextInt(12, 17);
       addShells("villageRequest", reward);
       villageRequestShells += reward;
     }
