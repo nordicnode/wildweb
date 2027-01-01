@@ -1011,8 +1011,17 @@ export function createApp(deps: AppDeps = {}) {
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
     const snapshot = await repository.listDenSnapshot(now());
+    // A strong validator (ADR-0080): the extension refetches every ten minutes
+    // and, when nothing changed, the browser's revalidation gets a bodiless 304.
+    const body = JSON.stringify(snapshot);
+    const etag = await snapshotEtag(body);
     c.header("Cache-Control", "public, max-age=600");
-    return c.json(snapshot);
+    c.header("ETag", etag);
+    if (etagMatches(c.req.header("if-none-match"), etag)) {
+      return c.body(null, 304);
+    }
+    c.header("Content-Type", "application/json; charset=UTF-8");
+    return c.body(body);
   });
 
   // One pulse cache per app instance (per isolate), shared by /world and catches.
@@ -1131,4 +1140,23 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   return app;
+}
+
+/** A short strong ETag for a public JSON body. */
+export async function snapshotEtag(body: string): Promise<string> {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)),
+  );
+  let hex = "";
+  for (const b of digest.subarray(0, 12)) hex += b.toString(16).padStart(2, "0");
+  return `"${hex}"`;
+}
+
+/** If-None-Match: "*", or a comma list of tags (weak tags compare by their opaque part). */
+export function etagMatches(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  return header
+    .split(",")
+    .map((t) => t.trim().replace(/^W\//, ""))
+    .some((t) => t === "*" || t === etag);
 }
