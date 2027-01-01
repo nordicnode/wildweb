@@ -57,6 +57,7 @@ describe("migrations", () => {
       "quest_claims",
       "quest_rerolls",
       "quest_streaks",
+      "quest_unlocks",
       "quest_weeks",
       "rate_limit_windows",
       "season_renown_days",
@@ -91,7 +92,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(44);
+    expect(rows.rows).toHaveLength(45);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }

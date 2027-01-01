@@ -30,6 +30,7 @@ export * from "./energy";
 export * from "./inventory";
 export * from "./map-scale";
 export * from "./materials";
+export * from "./onboarding";
 export * from "./page-classify";
 export * from "./public-suffix";
 export * from "./quests";

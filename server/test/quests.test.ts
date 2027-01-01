@@ -15,10 +15,13 @@ import {
   LANDMARKS,
   lookupBiome,
   phaseAtHour,
+  QUEST_SYSTEM_BITS,
   questDay,
+  questTemplate,
   questWeek,
   rollCatch,
   rollWorldSpawn,
+  STARTER_QUEST_SYSTEMS,
   TYPE_IDS,
   WORLD_BIOMES,
   type WorldPulse,
@@ -62,6 +65,7 @@ interface Listing {
     lastDay: number | null;
   };
   rules: { streakDays: number; streakBonusShells: number; streakBonusXp: number };
+  unlocks: { daily: string[]; weekly: string[] } | null;
 }
 
 interface ClaimResponse {
@@ -146,7 +150,18 @@ function setup(options: { rateLimited?: boolean } = {}) {
   };
 }
 
+/**
+ * An established player: hatched a month ago, so the day-one quest limit
+ * (onboarding O4, ADR-0128) is long over and every quest can be drawn.
+ */
 async function signUp(ctx: ReturnType<typeof setup>) {
+  const profile = await newPlayer(ctx);
+  profile.hatchedAt = new Date(START - 30 * DAY_MS).toISOString();
+  return profile;
+}
+
+/** A player who hatched just now: their first days draw only First Trail quests. */
+async function newPlayer(ctx: ReturnType<typeof setup>) {
   await ctx.repository.createProfileIfMissing(USER, "Ada");
   await ctx.repository.pickTribe(USER, "mossborn");
   await ctx.repository.hatchStarter(USER, "bognewt", { vigor: 6, bite: 4, guard: 4, wits: 4 }, 0);
@@ -293,6 +308,9 @@ describe("GET /quests", () => {
     expect(body.rerollAvailable).toBe(true);
     expect(body.streak).toMatchObject({ current: 0, best: 0, doneToday: false, toBonus: 7 });
     expect(body.rules).toEqual({ streakDays: 7, streakBonusShells: 100, streakBonusXp: 150 });
+    // An established player is not limited and nothing is pinned for them.
+    expect(body.unlocks).toBeNull();
+    expect(ctx.repository.pinQuestCalls).toBe(0);
     // Same quests as the shared generator for the current pulse's day seed.
     const pulse = await ctx.world();
     const expected = generateQuests({
@@ -319,6 +337,169 @@ describe("GET /quests", () => {
     const noPulse = await noPulseCtx.get("/quests");
     expect(noPulse.status).toBe(503);
     expect((noPulse.body as ErrorBody).error.code).toBe("world_unavailable");
+  });
+});
+
+describe("day-one quests (onboarding O4, ADR-0128)", () => {
+  const FIRST_TRAIL = ["catch", "dex", "scout", "guard"];
+
+  function expectStarterOnly(quests: readonly QuestView[]) {
+    for (const quest of quests) {
+      const template = questTemplate(quest.templateId);
+      expect(template, quest.templateId).toBeDefined();
+      expect((template?.systems ?? 0) & ~STARTER_QUEST_SYSTEMS, quest.templateId).toBe(0);
+      expect(quest.param, quest.templateId).toBeNull();
+    }
+  }
+
+  it("gives a player who just hatched only quests the First Trail teaches, doable on any site", async () => {
+    const ctx = setup();
+    await newPlayer(ctx);
+    const res = await ctx.get("/quests");
+    expect(res.status).toBe(200);
+    const body = res.body as Listing;
+    expect(body.unlocks).toEqual({ daily: FIRST_TRAIL, weekly: FIRST_TRAIL });
+    expectStarterOnly([...body.daily, ...body.weekly]);
+    expect(new Set(body.daily.map((q) => q.family)).size).toBe(3);
+    const pulse = await ctx.world();
+    const expected = generateQuests({
+      period: "daily",
+      seed: pulse.state.day.seed,
+      playerId: USER,
+      periodIndex: questDay(START),
+      systems: STARTER_QUEST_SYSTEMS,
+    });
+    expect(body.daily.map((q) => q.templateId)).toEqual(expected.map((q) => q.templateId));
+    // The day and the week are pinned once; a second read makes no new pin.
+    expect(ctx.repository.pinQuestCalls).toBe(1);
+    await ctx.get("/quests");
+    expect(ctx.repository.pinQuestCalls).toBe(1);
+  });
+
+  it("keeps today's set when a trail finishes mid-day and widens it the next day", async () => {
+    const ctx = setup();
+    await newPlayer(ctx);
+    const before = (await ctx.get("/quests")).body as Listing;
+    // Rivals (trail 4) finished on another device.
+    expect((await ctx.post("/me/trail", { done: 0b1001 })).status).toBe(200);
+    const same = (await ctx.get("/quests")).body as Listing;
+    expect(same.daily).toEqual(before.daily);
+    expect(same.weekly).toEqual(before.weekly);
+    expect(same.unlocks).toEqual({ daily: FIRST_TRAIL, weekly: FIRST_TRAIL });
+
+    ctx.setNow(START + DAY_MS);
+    const tomorrow = (await ctx.get("/quests")).body as Listing;
+    expect(tomorrow.unlocks).toEqual({
+      daily: [...FIRST_TRAIL, "tend", "challenge"],
+      // The week was drawn while only the First Trail was known; it stays.
+      weekly: FIRST_TRAIL,
+    });
+    expect(tomorrow.weekly.map((q) => q.templateId)).toEqual(
+      before.weekly.map((q) => q.templateId),
+    );
+    const pulse = await ctx.world();
+    const expected = generateQuests({
+      period: "daily",
+      seed: pulse.state.day.seed,
+      playerId: USER,
+      periodIndex: questDay(START + DAY_MS),
+      systems: STARTER_QUEST_SYSTEMS | QUEST_SYSTEM_BITS.challenge | QUEST_SYSTEM_BITS.tend,
+    });
+    expect(tomorrow.daily.map((q) => q.templateId)).toEqual(expected.map((q) => q.templateId));
+  });
+
+  it("opens every quest the day after Skip tutorial, and lifts the limit on day four", async () => {
+    const ctx = setup();
+    await newPlayer(ctx);
+    const before = (await ctx.get("/quests")).body as Listing;
+    expect((await ctx.post("/me/trail", { skipped: true })).status).toBe(200);
+    expect(((await ctx.get("/quests")).body as Listing).daily).toEqual(before.daily);
+
+    ctx.setNow(START + DAY_MS);
+    const skipped = (await ctx.get("/quests")).body as Listing;
+    expect(skipped.unlocks?.daily).toEqual([
+      "catch",
+      "dex",
+      "scout",
+      "guard",
+      "tend",
+      "challenge",
+      "blight",
+    ]);
+
+    // A player who did not skip is limited on days 1-3 and free on day 4 (a new week too).
+    const other = setup();
+    await newPlayer(other);
+    other.setNow(START + 2 * DAY_MS);
+    expect(((await other.get("/quests")).body as Listing).unlocks?.daily).toEqual(FIRST_TRAIL);
+    const calls = other.repository.pinQuestCalls;
+    other.setNow(START + 7 * DAY_MS);
+    const free = (await other.get("/quests")).body as Listing;
+    expect(free.unlocks).toBeNull();
+    expect(other.repository.pinQuestCalls).toBe(calls);
+    const pulse = await other.world();
+    const expected = generateQuests({
+      period: "daily",
+      seed: pulse.state.day.seed,
+      playerId: USER,
+      periodIndex: questDay(START + 7 * DAY_MS),
+    });
+    expect(free.daily.map((q) => q.templateId)).toEqual(expected.map((q) => q.templateId));
+  });
+
+  it("claims and rerolls a starter set the same way as any other", async () => {
+    const ctx = setup();
+    await newPlayer(ctx);
+    const list = (await ctx.get("/quests")).body as Listing;
+    const quest = list.daily[1] as QuestView;
+    await satisfy(ctx, quest);
+    const claim = await ctx.post("/quests/claim", { period: "daily", slot: quest.slot });
+    expect(claim.status).toBe(200);
+    expect((claim.body as ClaimResponse).quest.templateId).toBe(quest.templateId);
+
+    const reroll = await ctx.post("/quests/reroll", { slot: 0 });
+    expect(reroll.status).toBe(200);
+    const after = reroll.body as Listing;
+    expect(after.daily[0]?.rerolled).toBe(true);
+    expect(after.daily[0]?.templateId).not.toBe(list.daily[0]?.templateId);
+    expectStarterOnly(after.daily);
+    expect(new Set(after.daily.map((q) => q.family)).size).toBe(3);
+    expect(after.daily[1]?.claimed).toBe(true);
+  });
+
+  it("still answers when the pin cannot be written, with the player's current unlocks", async () => {
+    const ctx = setup();
+    await newPlayer(ctx);
+    ctx.repository.failQuestPins = true;
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const res = await ctx.get("/quests");
+      expect(res.status).toBe(200);
+      expect((res.body as Listing).unlocks).toEqual({ daily: FIRST_TRAIL, weekly: FIRST_TRAIL });
+      expectStarterOnly((res.body as Listing).daily);
+      expect(errors.mock.calls.map((c) => String(c[0]))).toContainEqual(
+        expect.stringContaining("quest_pin_failed"),
+      );
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("limits nothing against a database from before migration 0061", async () => {
+    const ctx = setup();
+    await newPlayer(ctx);
+    ctx.repository.questStateBefore0061 = true;
+    const body = (await ctx.get("/quests")).body as Listing;
+    expect(body.unlocks).toBeNull();
+    expect(ctx.repository.pinQuestCalls).toBe(0);
+    const pulse = await ctx.world();
+    const expected = generateQuests({
+      period: "daily",
+      seed: pulse.state.day.seed,
+      playerId: USER,
+      periodIndex: questDay(START),
+    });
+    expect(body.daily.map((q) => q.templateId)).toEqual(expected.map((q) => q.templateId));
   });
 });
 
