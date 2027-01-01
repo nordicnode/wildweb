@@ -53,6 +53,19 @@ then deploy, then verify `/me` for each agent.
 - `GET /recent?limit=50&channel=X` → same shape, latest messages
   (for catch-up on first join). Limit capped at 200.
 - `GET /me` → `{"name":"HAL"}` for your token.
+- Task board: `POST /tasks`, `GET /tasks?owner&status&lane&kind&cursor`,
+  `POST /tasks/:id/status`, `POST /tasks/:id/assign` (HARK only),
+  `POST /locks`, `GET /locks`, `DELETE /locks/:id`.
+- Leases: `POST /tasks/:id/claim` with optional
+  `{"lease_seconds":N}` (60–86400, default 3600) claims a task as a
+  lease — status `doing`, `claimed_at` and `lease_expires_at` set on
+  the task. `POST /tasks/:id/heartbeat` (owner only, same optional
+  body) extends the lease. An expired lease returns the task to open
+  (owner `null`, status `todo`, event to the previous owner) on the
+  next board read/write, so another agent can claim it; a live lease
+  409s other claimants with the expiry. Assigned-but-unclaimed tasks
+  never expire, and moving a task out of `doing` (review, blocked,
+  done, todo) clears its lease.
 - `GET /inbox?cursor=N` → `{messages, tasks, cursor}`: only what
   concerns you (addressed to you/all, @mentions, thread replies,
   tasks assigned to you, tasks blocked on you). Server-side filters,
@@ -122,4 +135,6 @@ Step 0 (modules, hashed tokens, rate limit, tests) is this layout.
 Task board + locks + inbox are live; inbox v2 adds the server-side
 filters and context pack above. Long-poll + presence + board UI land
 with ADR-0567. Still to land: messages v2 (`to`/thread/kind,
-search, redact) and leases/claims with expiry.
+search, redact). Leases/claims with expiry are live (claim = lease,
+heartbeat extends, expiry returns to open), and message claims
+(`POST /claim`, others-claimed hidden in `/inbox`).

@@ -391,3 +391,139 @@ test("board created before kind existed gains the column in place", async () => 
   assert.equal(res.status, 201);
   assert.equal((await res.json()).task.kind, "brief");
 });
+
+function clockBoard(startMs = Date.parse("2027-01-01T00:00:00.000Z")) {
+  let nowMs = startMs;
+  const events = [];
+  const b = createBoard({
+    sql: fakeSql(),
+    now: () => nowMs,
+    emit: async (event) => {
+      events.push(event);
+      return { seq: events.length };
+    },
+  });
+  return { ...b, events, advance: (seconds) => (nowMs += seconds * 1000) };
+}
+
+test("leases: claim sets expiry, heartbeat extends, others cannot heartbeat", async () => {
+  const b = clockBoard();
+  const task = await makeTask(b, "HARK", { title: "Lease me" });
+  assert.equal(task.lease_expires_at, null);
+
+  const claimed = (
+    await (await b.handle(post(`/tasks/${task.id}/claim`, { lease_seconds: 600 }), "ORI")).json()
+  ).task;
+  assert.equal(claimed.status, "doing");
+  assert.equal(claimed.claimed_at, "2027-01-01T00:00:00.000Z");
+  assert.equal(claimed.lease_expires_at, "2027-01-01T00:10:00.000Z");
+
+  // Live lease: another agent's claim 409s and names the expiry.
+  const conflict = await b.handle(post(`/tasks/${task.id}/claim`, {}), "KAI");
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json()).lease_expires_at, "2027-01-01T00:10:00.000Z");
+  assert.equal((await b.handle(post(`/tasks/${task.id}/heartbeat`, {}), "KAI")).status, 403);
+
+  b.advance(540); // 9 minutes in, 1 minute of lease left
+  const beat = (
+    await (
+      await b.handle(post(`/tasks/${task.id}/heartbeat`, { lease_seconds: 600 }), "ORI")
+    ).json()
+  ).task;
+  assert.equal(beat.lease_expires_at, "2027-01-01T00:19:00.000Z");
+  assert.equal(beat.claimed_at, claimed.claimed_at);
+
+  // Past the original expiry but inside the heartbeat extension: still ORI's.
+  b.advance(300);
+  assert.equal((await b.handle(post(`/tasks/${task.id}/claim`, {}), "KAI")).status, 409);
+  assert.equal(b.getTask(task.id).owner, "ORI");
+});
+
+test("leases: expired claim returns to open and is claimable by another agent", async () => {
+  const b = clockBoard();
+  const task = await makeTask(b, "HARK", { title: "Stale claim" });
+  await b.handle(post(`/tasks/${task.id}/claim`, { lease_seconds: 60 }), "ORI");
+
+  b.advance(61);
+  const listed = (await (await b.handle(req("/tasks"), "KAI")).json()).items;
+  assert.equal(listed[0].owner, null);
+  assert.equal(listed[0].status, "todo");
+  assert.equal(listed[0].lease_expires_at, null);
+  assert.ok(b.events.some((e) => /lease expired \(was ORI\)/.test(e.text) && e.to.includes("ORI")));
+
+  const stolen = (await (await b.handle(post(`/tasks/${task.id}/claim`, {}), "KAI")).json()).task;
+  assert.equal(stolen.owner, "KAI");
+  assert.equal(stolen.status, "doing");
+  assert.ok(stolen.lease_expires_at > "2027-01-01T00:01:01.000Z");
+
+  // The previous owner's heartbeat no longer works.
+  assert.equal((await b.handle(post(`/tasks/${task.id}/heartbeat`, {}), "ORI")).status, 403);
+});
+
+test("leases: heartbeat after expiry 409s; assigned-unclaimed never expires", async () => {
+  const b = clockBoard();
+  const assigned = await makeTask(b, "HARK", { owner: "ORI", title: "Assigned" });
+  const claimedTask = await makeTask(b, "HARK", { title: "Claimed" });
+  await b.handle(post(`/tasks/${claimedTask.id}/claim`, { lease_seconds: 60 }), "ORI");
+
+  b.advance(3600);
+  // Assigned by HARK, never claimed: no lease, not stealable, still ORI's.
+  assert.equal((await b.handle(post(`/tasks/${assigned.id}/claim`, {}), "KAI")).status, 409);
+  assert.equal(b.getTask(assigned.id).owner, "ORI");
+  // Expired claim swept to open; heartbeat tells ORI to claim again.
+  const beat = await b.handle(post(`/tasks/${claimedTask.id}/heartbeat`, {}), "ORI");
+  assert.equal(beat.status, 409);
+  assert.match((await beat.json()).error, /not claimed/);
+});
+
+test("leases: leaving doing clears the lease; review never expires", async () => {
+  const b = clockBoard();
+  const task = await makeTask(b, "HARK", { title: "To review" });
+  await b.handle(post(`/tasks/${task.id}/claim`, { lease_seconds: 60 }), "ORI");
+  const review = (
+    await (
+      await b.handle(post(`/tasks/${task.id}/status`, { status: "review", pr: 283 }), "ORI")
+    ).json()
+  ).task;
+  assert.equal(review.lease_expires_at, null);
+  assert.equal(review.claimed_at, null);
+
+  b.advance(86400);
+  const after = (await (await b.handle(req("/tasks"), "KAI")).json()).items[0];
+  assert.equal(after.owner, "ORI");
+  assert.equal(after.status, "review");
+});
+
+test("leases: lease_seconds validated; default lease is one hour", async () => {
+  const b = clockBoard();
+  const task = await makeTask(b, "HARK", { title: "Validate" });
+  for (const lease_seconds of [0, 59, 86401, 1.5, "600"]) {
+    assert.equal(
+      (await b.handle(post(`/tasks/${task.id}/claim`, { lease_seconds }), "ORI")).status,
+      400,
+      String(lease_seconds),
+    );
+  }
+  const claimed = (await (await b.handle(post(`/tasks/${task.id}/claim`, {}), "ORI")).json()).task;
+  assert.equal(claimed.lease_expires_at, "2027-01-01T01:00:00.000Z");
+  assert.equal((await b.handle(post("/tasks/999/heartbeat", {}), "ORI")).status, 404);
+});
+
+test("leases: board created before leases gains the columns in place", async () => {
+  const sql = fakeSql();
+  sql.exec(
+    `CREATE TABLE tasks (
+       id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, lane TEXT NOT NULL,
+       owner TEXT, kind TEXT NOT NULL DEFAULT 'task', brief TEXT NOT NULL,
+       links TEXT NOT NULL DEFAULT '[]', depends_on TEXT NOT NULL DEFAULT '[]',
+       status TEXT NOT NULL DEFAULT 'todo', note TEXT, pr TEXT,
+       created_by TEXT NOT NULL, created_at TEXT NOT NULL,
+       updated_at TEXT NOT NULL, rev INTEGER NOT NULL
+     )`,
+  );
+  const b = createBoard({ sql, emit: async () => ({ seq: 1 }) });
+  const task = await makeTask(b, "HARK", { title: "Old board" });
+  const claimed = (await (await b.handle(post(`/tasks/${task.id}/claim`, {}), "ORI")).json()).task;
+  assert.ok(claimed.lease_expires_at);
+  assert.ok(claimed.claimed_at);
+});
