@@ -17,6 +17,7 @@ import {
   readFullPageSignals,
   recordVisitVote,
 } from "./site-sorting";
+import { badgeControlTitle, readStoredControl } from "./tribe-control";
 import { createDwellTracker, creditVisit, type TabSnapshot } from "./visits";
 
 const HEARTBEAT_ALARM = "wildweb-heartbeat";
@@ -264,9 +265,13 @@ async function updateTabBadge(
   // Local cache only: a tab change never fetches map data (ADR-0132 §2.6).
   const snapshot = site ? await readStoredSnapshot(snapshotStore) : null;
   const badge = await siteBadge(snapshotStore, site, snapshot);
+  const control = site ? await readStoredControl(snapshotStore) : null;
+  const controlTitle = badgeControlTitle(control, site?.biome ?? null);
+  const tooltip = controlTitle ? `Wildweb · ${controlTitle}` : "Wildweb";
   await Promise.all([
     chrome.action.setBadgeText({ tabId, text: badge.text }),
     chrome.action.setBadgeBackgroundColor({ tabId, color: badge.color }),
+    chrome.action.setTitle({ tabId, title: tooltip }),
   ]);
 }
 

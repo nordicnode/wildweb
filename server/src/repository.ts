@@ -1,5 +1,6 @@
 import type {
   BattleSide,
+  BiomeControlState,
   BiomeId,
   CreatureGenome,
   CreatureProgressFields,
@@ -291,6 +292,12 @@ export interface MapRepository {
   listGuardedDens(userId: string, now: number): Promise<GuardedDenRecord[]>;
 }
 
+/** Weekly biome control (ADR-0160, migration 0052). */
+export interface TribeControlRepository {
+  /** Current week's control and tribal standings (biome_control_state). */
+  biomeControl(now: number): Promise<BiomeControlState>;
+}
+
 /** Real-world event storage (E1, ADR-0122, migration 0043). */
 export interface WorldEventsRepository {
   /** Replaces one source's event rows atomically; returns how many rows were written. */
@@ -314,7 +321,8 @@ export interface GameRepository
     ClanRepository,
     BustleRepository,
     MapRepository,
-    InventoryRepository {
+    InventoryRepository,
+    TribeControlRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;

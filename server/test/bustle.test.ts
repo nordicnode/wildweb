@@ -265,6 +265,7 @@ describe("bustle pipeline (ADR-0120)", () => {
     );
     expect(records.map((record) => record.event)).toEqual([
       "supabase_keep_alive",
+      "biome_control_tally",
       "bustle_fetch",
       "bustle_batch",
     ]);

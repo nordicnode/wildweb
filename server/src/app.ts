@@ -17,7 +17,6 @@ import {
   parseOrders,
   rollStarter,
   SCOUT_EGG,
-  SMALLEST_TRIBE_BONUS,
   STARTER_ITEM_ID,
   STAT7_KEYS,
   starterSeed,
@@ -52,6 +51,7 @@ import type { GameRepository, TribeCounts } from "./repository";
 import { createSupabaseRepository } from "./supabase-repository";
 import { createSupabaseRpc, hasSupabaseConfig } from "./supabase-rpc";
 import { registerTendRoutes } from "./tend";
+import { createControlSource, registerTribeRoutes } from "./tribes";
 import { createTurnstileVerifier, type TurnstileVerifier } from "./turnstile";
 import {
   isAllowedTurnstileRedirect,
@@ -442,8 +442,9 @@ export function createApp(deps: AppDeps = {}) {
 
     const gameSeed = deps.gameSeed ?? c.env.GAME_SEED ?? DEFAULT_GAME_SEED;
     const roll = rollStarter(starterSeed(gameSeed, userId));
-    const care = profile.smallestTribeBonus ? SMALLEST_TRIBE_BONUS.starterCare : 0;
-    const result = await repository.hatchStarter(userId, roll.speciesId, roll.stats, care);
+    // The old +1 Care bonus for picking the smallest tribe is gone (ADR-0160):
+    // the underdog boost in energyCapFor/biome control replaces it.
+    const result = await repository.hatchStarter(userId, roll.speciesId, roll.stats, 0);
     if (result.outcome === "profile_missing") {
       return errorResponse(c, 409, "profile_required", "Complete signup first");
     }
@@ -837,8 +838,11 @@ export function createApp(deps: AppDeps = {}) {
 
   // One pulse cache per app instance (per isolate), shared by /world and catches.
   const pulses = createPulseSource();
+  // Weekly biome control (ADR-0160), cached for a minute per isolate.
+  const control = createControlSource();
 
   registerWorldRoutes(app, { resolveRepository, pulses, now });
+  registerTribeRoutes(app, { resolveRepository, control, now });
   registerMapRoutes(app, {
     resolveRepository,
     cache: deps.mapCache === undefined ? defaultMapCache() : deps.mapCache,
@@ -853,6 +857,7 @@ export function createApp(deps: AppDeps = {}) {
     resolveGameSeed: (env) => deps.gameSeed ?? env.GAME_SEED ?? DEFAULT_GAME_SEED,
     denTargets,
     pulses,
+    control,
     now,
   });
 
@@ -897,6 +902,7 @@ export function createApp(deps: AppDeps = {}) {
     denTargets,
     battleSeed: deps.battleSeed,
     pulses,
+    control,
     logger,
     now,
   });

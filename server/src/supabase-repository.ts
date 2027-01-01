@@ -20,6 +20,7 @@ import {
   mapBits,
   normaliseTraining,
   type ProgressAward,
+  parseBiomeControlState,
   parseMapCloseTile,
   parseMapCuratedOwners,
   parseMapVillagePage,
@@ -2328,6 +2329,15 @@ export function createSupabaseRepository(
 
     async getPulse(hour): Promise<WorldPulse | null> {
       return parsePulse(await rpc<unknown>("world_pulse_at", { p_hour: iso(hour * HOUR_MS) }));
+    },
+
+    async biomeControl(now: number) {
+      const raw = await rpc<unknown>("biome_control_state", { p_now: iso(now) });
+      const parsed = parseBiomeControlState(raw);
+      if (!parsed) {
+        throw new Error("biome_control_state returned invalid data");
+      }
+      return parsed;
     },
 
     async worldEventsReplaceSource(

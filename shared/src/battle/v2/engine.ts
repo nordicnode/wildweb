@@ -97,6 +97,8 @@ export interface SideInputV2 {
   active: readonly string[];
   reserve?: readonly string[];
   defending: boolean;
+  /** Home advantage in a den in a biome this side's tribe controls (ADR-0160). */
+  home?: boolean;
 }
 
 export interface BattleInputV2 {
@@ -288,6 +290,7 @@ interface SideState {
   veils: VeilState[];
   hazards: HazardState[];
   defending: boolean;
+  home: boolean;
 }
 
 interface WeatherState {
@@ -1523,6 +1526,7 @@ function computeDamage(
   const traitBp = traitDamageBp(actor, target, tech, content);
   const itemBp = itemDamageBp(actor, target, tech, content);
   const timedBuffBp = buffProductBp(actor, { type: tech.type });
+  const homeBp = state.sides[actor.side].home ? BATTLE_V2.homeDamageBp : BP;
   const preDuskDamage = applyDamageModifiers(base, [
     stab ? BATTLE_V2.stabBp : BP,
     typeBp,
@@ -1536,6 +1540,7 @@ function computeDamage(
     traitBp,
     itemBp,
     timedBuffBp,
+    homeBp,
     options.rollBp,
   ]);
   const duskBp = duskDamageBp(options.turn);
@@ -1548,6 +1553,7 @@ function computeDamage(
   if (options.spreadBp < BP) flags |= HIT_FLAGS.spread;
   if (synergyOn) flags |= HIT_FLAGS.synergy;
   if (duskBp !== BP) flags |= HIT_FLAGS.dusk;
+  if (homeBp !== BP) flags |= HIT_FLAGS.home;
   return { damage, flags, typeBp };
 }
 
@@ -3948,8 +3954,18 @@ export function simulateBattleV2(
       phase: input.field.phase,
     },
     sides: [
-      { veils: [], hazards: [], defending: input.sides[0].defending === true },
-      { veils: [], hazards: [], defending: input.sides[1].defending === true },
+      {
+        veils: [],
+        hazards: [],
+        defending: input.sides[0].defending === true,
+        home: input.sides[0].home === true,
+      },
+      {
+        veils: [],
+        hazards: [],
+        defending: input.sides[1].defending === true,
+        home: input.sides[1].home === true,
+      },
     ],
     fighters,
   };

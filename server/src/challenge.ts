@@ -18,6 +18,7 @@ import {
   denChallengeLevel,
   effectiveLoadout,
   effectiveOrders,
+  hasHomeAdvantage,
   isItemId,
   isValidRequestId,
   KO_RECOVERY_MS,
@@ -56,6 +57,7 @@ import type {
   DenRecord,
   GameRepository,
 } from "./repository";
+import type { ControlSource } from "./tribes";
 import { type DenTargets, denTargetError } from "./wild-sites";
 import type { PulseSource } from "./world";
 
@@ -72,6 +74,8 @@ export interface ChallengeRouteContext {
   battleSeed?: (() => string) | undefined;
   /** World pulse source for the den's ambient weather (ADR-0118); absent reads clear. */
   pulses?: PulseSource | undefined;
+  /** Weekly biome control (ADR-0160); absent means no home advantage. */
+  control?: ControlSource | undefined;
   logger: Logger;
   now: () => number;
 }
@@ -255,10 +259,14 @@ function sideFor(
   active: string[],
   reserve: string[],
   defending: boolean,
+  home: boolean,
 ): SideInputV2 {
   const side: SideInputV2 = { creatures, active, defending };
   if (reserve.length > 0) {
     side.reserve = reserve;
+  }
+  if (home) {
+    side.home = true;
   }
   return side;
 }
@@ -272,6 +280,8 @@ export interface ChallengeV2Setup {
   field: BattleFieldV2;
   /** Optional attacker active pair from POST /challenge. */
   active?: readonly string[] | null | undefined;
+  /** Home advantage in the den's biome (ADR-0160): only one side can hold it. */
+  home?: { attacker: boolean; defender: boolean } | undefined;
 }
 
 /** Builds the v2 doubles battle input for a prepared challenge (ADR-0118). */
@@ -306,8 +316,20 @@ export function buildChallengeV2Input(setup: ChallengeV2Setup): BattleInputV2 {
     seed: setup.seed,
     field: setup.field,
     sides: [
-      sideFor(attackerCombatants, attackerFormation.active, attackerFormation.reserve, false),
-      sideFor(defenderCombatants, defenderFormation.active, defenderFormation.reserve, true),
+      sideFor(
+        attackerCombatants,
+        attackerFormation.active,
+        attackerFormation.reserve,
+        false,
+        setup.home?.attacker === true,
+      ),
+      sideFor(
+        defenderCombatants,
+        defenderFormation.active,
+        defenderFormation.reserve,
+        true,
+        setup.home?.defender === true,
+      ),
     ],
   };
 }
@@ -480,6 +502,16 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
       let storedInput: StoredBattleInput | StoredBattleInputV2;
       if (useV2) {
         const field = await denBattleField(repository, ctx.pulses, prepared.den.biome, nowMs);
+        // Home advantage in a biome a side's tribe controls (ADR-0160).
+        let home = { attacker: false, defender: false };
+        if (ctx.control) {
+          const control = await ctx.control.current(repository, nowMs);
+          const profile = await repository.getProfile(userId);
+          home = {
+            attacker: hasHomeAdvantage(control, profile?.tribeId ?? null, prepared.den.biome),
+            defender: hasHomeAdvantage(control, ownerTribe, prepared.den.biome),
+          };
+        }
         const input = buildChallengeV2Input({
           attackers: prepared.attackers,
           defenders: prepared.defenders,
@@ -488,6 +520,7 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
           seed,
           field,
           active,
+          home,
         });
         const result = simulateBattleV2(input);
         winner = result.winner;
