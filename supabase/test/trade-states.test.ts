@@ -75,6 +75,20 @@ describe("trade states and tallies (ADR-0525)", () => {
     });
   });
 
+  it("keeps the tallies numeric, so no domain or den key can be stored in one", async () => {
+    const cols = await db.query<{ column_name: string; data_type: string }>(`
+      select column_name, data_type from information_schema.columns
+      where table_schema = 'public' and table_name = 'trade_tallies'
+      order by column_name
+    `);
+    expect(cols.rows).toEqual([
+      { column_name: "hour", data_type: "bigint" },
+      { column_name: "kind", data_type: "smallint" },
+      { column_name: "n", data_type: "integer" },
+      { column_name: "scope", data_type: "smallint" },
+    ]);
+  });
+
   it("prunes both tables before the given hour and returns how many rows went", async () => {
     await db.query("insert into public.trade_states (hour, state) values ($1, $2), ($3, $4)", [
       100,
