@@ -608,7 +608,8 @@ function paintFarTerrain(
  */
 function hamletIcon(b: PixBuf, x: number, y: number, biome: BiomeId): void {
   if (biome === VILLAGE_BIOME) {
-    paintVillageIcon(b, x, y);
+    // Below the place label, which sits on the place centre.
+    paintVillageIcon(b, x, y + 10);
     return;
   }
   const roof = ROOF[biome];
