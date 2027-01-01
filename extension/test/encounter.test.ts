@@ -25,6 +25,7 @@ import {
   dexSummary,
   encounterState,
   encounterView,
+  firstCatchLine,
 } from "../src/encounter";
 import { guardChoices, MAX_GUARD_CHOICES } from "../src/flow";
 import { jsonResponse } from "./fakes";
@@ -256,6 +257,7 @@ describe("encounterView", () => {
     expect(catchMessage({ outcome: "caught", speciesId: "bognewt", rarity: "uncommon" })).toBe(
       "Caught! Uncommon Bognewt added to your team.",
     );
+    expect(firstCatchLine("Bognewt")).toBe("Your first wild creature! Bognewt joined your team.");
     expect(catchMessage({ outcome: "escaped", speciesId: "bognewt", rarity: "common" })).toMatch(
       /fled/,
     );

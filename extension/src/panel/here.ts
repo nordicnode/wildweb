@@ -50,9 +50,11 @@ import {
   catchMessage,
   encounterState,
   encounterView,
+  firstCatchLine,
 } from "../encounter";
 import { guardChoices } from "../flow";
 import { recordDenVisit } from "../fog";
+import { matchupLineWithAlso } from "../matchup-line";
 import { rememberDen } from "../notify";
 import {
   allKnockedOut,
@@ -104,6 +106,12 @@ export function catchSpawn(slot: number): void {
       state.notice = catchMessage(result);
       state.catchAnim = result.outcome;
       if (result.firstWild === true) {
+        if (result.outcome === "caught" && result.creature) {
+          state.firstCatch = result.creature;
+          // The celebration replaces the routine "Caught! ..." notice;
+          // showing both would say the same thing twice. catchAnim stays.
+          state.notice = null;
+        }
         void refreshMe().catch(() => undefined);
       }
       void loadQuests();
@@ -935,6 +943,19 @@ function renderForage(): HTMLElement | null {
 /** The Here tab: this site's card, its wild creature and its forage. */
 export function renderHereTab(section: HTMLElement, energy: number): void {
   const creatures = state.me?.creatures ?? [];
+  if (state.firstCatch) {
+    const celebration = el("p", {
+      className: "notice with-art",
+      data: { firstCatch: "" },
+    });
+    celebration.append(
+      creatureArt(state.firstCatch, 2),
+      el("span", {
+        text: firstCatchLine(creatureDisplayName(state.firstCatch)),
+      }),
+    );
+    section.append(celebration);
+  }
   const now = Date.now();
   if (allKnockedOut(creatures, now)) {
     section.append(renderResting(creatures, now));
@@ -954,13 +975,27 @@ function renderMatchup(scout: ScoutResult): HTMLElement {
     className: "matchup-row",
     data: { matchup: matchup.bring?.id ?? "none" },
   });
-  if (matchup.defenderTypes.length > 0) {
+  // The per-guard rows below carry each guard's chips, so the aggregate
+  // chip row only shows when no guards are listed (it would repeat them).
+  if (matchup.defenderTypes.length > 0 && matchup.defenders.length === 0) {
     box.append(renderTypeChips(typeChipViews(matchup.defenderTypes.map((type) => type.id))));
+  }
+  if (matchup.defenders.length > 0) {
+    const defenders = el("ul", { className: "matchup-defenders", data: { matchupDefenders: "" } });
+    for (const defender of matchup.defenders) {
+      const row = el("li", { className: "matchup-defender" });
+      row.append(el("span", { text: defender.name, className: "matchup-defender-name" }));
+      if (defender.types.length > 0) {
+        row.append(renderTypeChips(typeChipViews(defender.types.map((type) => type.id))));
+      }
+      defenders.append(row);
+    }
+    box.append(defenders);
   }
   const also = matchup.alsoGood.map((type) => type.name);
   box.append(
     el("p", {
-      text: also.length > 0 ? `${matchup.line} Or ${also.join(" or ")}.` : matchup.line,
+      text: matchupLineWithAlso(matchup.line, also),
       data: { matchupLine: "" },
     }),
   );

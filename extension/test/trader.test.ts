@@ -9,6 +9,8 @@ import {
   traderPriceText,
   traderPurseLine,
   traderSections,
+  traderShortLine,
+  traderVisibleRows,
 } from "../src/trader";
 import { jsonResponse } from "./fakes";
 
@@ -144,6 +146,20 @@ describe("Trader card helpers (ADR-0151)", () => {
     expect(titleLabel("bazaar-patron")).toBe("Bazaar Patron");
     expect(titleLabel("shell-collector")).toBe("Shell Collector");
     expect(titleLabel(null)).toBeNull();
+  });
+
+  it("words how many more Shells a short player needs", () => {
+    expect(traderShortLine(60, 72)).toBe("You need 12 more Shells.");
+    expect(traderShortLine(71, 72)).toBe("You need 1 more Shell.");
+    expect(traderShortLine(72, 72)).toBeNull();
+    expect(traderShortLine(90, 72)).toBeNull();
+  });
+
+  it("shows the first few rows per group until expanded", () => {
+    const rows = [1, 2, 3, 4, 5, 6];
+    expect(traderVisibleRows(rows, false)).toEqual([1, 2, 3, 4]);
+    expect(traderVisibleRows(rows, true)).toEqual(rows);
+    expect(traderVisibleRows([1, 2], false)).toEqual([1, 2]);
   });
 
   it("calls GET /trader and POST /trade through the API client", async () => {

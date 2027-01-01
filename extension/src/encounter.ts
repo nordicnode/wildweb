@@ -234,6 +234,11 @@ export function catchMessage(
     : `The ${name} broke free and fled.`;
 }
 
+/** The one-time celebration after the guaranteed first wild catch. */
+export function firstCatchLine(name: string): string {
+  return `Your first wild creature! ${name} joined your team.`;
+}
+
 /** Messages for catch errors the panel explains in its own words. */
 export function catchErrorMessage(code: string): string | null {
   switch (code) {

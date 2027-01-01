@@ -24,7 +24,7 @@ import {
   rosterLines,
 } from "../clans";
 import { barSegments } from "../pixel-icons";
-import { seasonArchiveLine, seasonLine, titlesLine } from "../seasons";
+import { seasonArchiveLine, seasonLine, seasonStandingsLine, titlesLine } from "../seasons";
 import {
   actionButton,
   api,
@@ -606,6 +606,10 @@ export function renderSeason(): HTMLElement | null {
     );
   } else {
     const list = el("ul", { className: "standing-list", data: { season: "standings" } });
+    // The standings sentence repeats the rows below it, so it is the
+    // list's aria-label for screen readers, not a visible line.
+    const standings = seasonStandingsLine(season);
+    if (standings) list.setAttribute("aria-label", standings);
     rows.forEach((row, index) => {
       const item = el("li", {
         className: `standing-row${row.tribe === tribe ? " is-mine" : ""}`,

@@ -486,7 +486,9 @@ describe("a wild site is never logged or stored (ADR-0043)", () => {
     expect(ctx.resolved).toEqual([SITE]);
     // ...yet no trace of it is left anywhere.
     const dump = everything(ctx, responses);
-    for (const fragment of [SITE, "quiet-heron", "heron", "birding"]) {
+    // Fragments stay site-specific: a bare "heron" also matches the creature
+    // part `reed-heron` in a wild genome the dump legitimately contains.
+    for (const fragment of [SITE, "quiet-heron", "quiet-heron-birding", "birding-forum"]) {
       expect(dump).not.toContain(fragment);
     }
     // The public site key (dictionary-reversible) is never stored or returned either.

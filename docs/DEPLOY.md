@@ -56,17 +56,21 @@ Two env files, two different jobs:
 
 The live database already has migrations 0001–0030 applied (Hark, 2026-12-31). Every migration on `main` after that is part of the crew wave. Apply them **in this file-name order**, one at a time, via step 1's SQL editor, before deploying the Worker that matches `main`; then release the extension with that Worker.
 
+Some of the crew-wave files sort **before** migrations already applied (for example `0054_release_to_wild.sql` sits under the applied 0084). The Supabase CLI skips files that sort below the last applied version unless told otherwise, so push the wave with `supabase db push --include-all` (or paste the files in this list's order in the SQL editor, which ignores the ordering rule).
+
 - `0040_site_sorting_stable_dens.sql` — site sorting v2 stable dens, biome on the den row, rekeyed wild dens (ADR-0135)
 - `0041_map_scale_tiles.sql` — map scale MS1: den cells, ranking, versioned map files (ADR-0132)
 - `0043_world_events.sql` — real-world events E1: `world_events` table and pulse events (ADR-0122)
 - `0044_training_points.sql` — training points from level-ups and weekly quests (ADR-0141)
 - `0046_materials_forage.sql` — inventory and forage: materials, one forage per site per UTC day (ADR-0145)
+- `0047_recipes_crafting.sql` — crafting v0: recipes, site lures, den fixtures, purifier and incubator (ADR-0146)
 - `0048_item_ownership.sql` — owned held items (`player_items`, starter Berry Pouch) (ADR-0150)
 - `0049_trader.sql` — the Trader: `trades`, atomic `trade_buy`, cosmetic title (ADR-0151)
 - `0050_den_yield.sql` — dens that pay: daily den yield, `activity_events`, guard awards (ADR-0155)
 - `0051_activity_feed.sql` — the activity Log: `activity_feed` RPC (ADR-0156)
 - `0052_biome_control.sql` — weekly biome control and its tally (ADR-0160)
 - `0053_seasons.sql` — Seasons v1: season clock, land-rush reset, Renown, titles and archive (ADR-0161)
+- `0054_release_to_wild.sql` — release a duplicate to the wild: `creature_releases` and `release_creature` (ADR-0167)
 - `0055_dex_tiers.sql` — dex tiers per species (`player_dex_tiers`) (ADR-0165)
 - `0058_creature_bond.sql` — bond on every creature: `creatures.bond`, `bond_tier`, `nickname`, `award_bond`, `set_creature_nickname` (ADR-0175)
 - `0060_first_wild.sql` — onboarding O3: a guaranteed first wild creature, server-enforced once per account (ADR-0127)
@@ -78,8 +82,12 @@ The live database already has migrations 0001–0030 applied (Hark, 2026-12-31).
 - `0069_fair_knockouts.sql` — fair knockouts: `challenge_apply` recreates with one spared creature on a first loss (ADR-0142)
 - `0072_heart_strikes.sql` — Heart strikes: `blight_heart_strikes`, `heart_strike_apply`, `heart_phase` and the `heart_ceremony` activity kind (ADR-0215)
 - `0078_trade_purchase_guards.sql` — Trader purchase guards: `trade_buy` refuses purchases that would take Shells and hand back nothing (ADR-0235)
+- `0079_function_grants.sql` — every public function is service-role only: revokes EXECUTE from the client roles (ADR-0236)
 - `0082_quests_v2_material_rewards.sql` — Quests 2.0: material rewards on claim, biome forage quests and the reward line (ADR-0255)
 - `0084_trainer_titles.sql` — titles and milestones ledger: `trainer_titles` and its record/list functions (ADR-0260)
+- `0085_clan_claim_uniqueness.sql` — one claim per player per week for the clan tiers and the warband reward, warband target frozen once reached (ADR-0184)
+
+`0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0084) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).
 
 `pnpm deploy:check` fails if a migration on `main` after 0030 is missing from this list or out of order. Each migration must be applied **before** the Worker that reads its tables and functions; when in doubt, apply the whole list in order, then deploy the Worker.
 
