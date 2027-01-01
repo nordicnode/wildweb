@@ -675,6 +675,7 @@ function mapProfile(row: DbProfile): ProfileRecord {
     ...(row.title !== undefined ? { title: row.title } : {}),
     ...(Array.isArray(row.scrolls)
       ? { scrolls: row.scrolls.filter((entry): entry is string => typeof entry === "string") }
+      : {}),
     ...(row.trail_done !== undefined
       ? {
           trail: mapTrail({
