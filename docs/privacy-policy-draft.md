@@ -22,8 +22,12 @@ The build plan's privacy rule ([docs/PLAN.md](PLAN.md), rule 3) has seven commit
 
 When you sign in (Supabase Auth with Google or GitHub), Supabase Auth stores your account email address and the identity link from the OAuth provider. Game data lives in Supabase Postgres and is written only by our Cloudflare Worker:
 
-- **Profile**: display name, chosen tribe, when the tribe was picked, when your starter creature hatched, your energy count and the timestamp it was last updated.
-- **Creatures**: species, stats (Vigor, Bite, Guard, Wits), care level and care date, status (home, posted, KO), KO recovery time, creation time.
+- **Profile**: display name, chosen tribe, when the tribe was picked, when your starter creature hatched, your energy count and the timestamp it was last updated, your Shells balance, material counts, and any cosmetic title you bought at the Trader.
+- **Creatures**: species, inherited genes and temperament, the seven stats (Vigor, Stamina, Bite, Guard, Spark, Ward and Wits), level and XP, training points and where you spent them, care level and care date, chosen techniques, saved orders, held item, breeding rest time, status (home, posted, KO), KO recovery time, creation time, and (for a Blighted creature) how many days you have tended it.
+- **Quests, goals and the Log**: your daily and weekly quest progress, claims, rerolls and streak, and an activity log of game events (dens held, taken or paid, Blight Hearts broken, weekly control changes, events started) with the tribe and a short summary. No den key and no site name is ever stored in it.
+- **Inventory and trades**: which held items you own and in what quantity, and one row per Trader purchase (item, price, time) so a retried purchase is never charged twice.
+- **Clans**: your clan and rank, the warband you are in, and your contribution counts to the weekly clan goal.
+- **Dex progress**: which of the 50 species you have seen and caught, and the six goals per species (seen, caught, variant, night, every weather, bred) — never where you caught it.
 - **Rate limiting**: a per-minute action counter keyed by your account id in Supabase Postgres, used only to throttle actions and deleted after about an hour.
 - **Daily deep-wilds counter**: how many actions you took on long-tail ("deep wilds") sites today, as a single number per day (no sites, no times), used to taper rewards after a lot of new sites in one day (ADR-0043). Deleted after two days.
 
