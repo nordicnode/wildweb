@@ -2274,3 +2274,20 @@ Consequences:
 - A trainer cannot rename into another trainer's display name; concurrent renames to the same name cannot both succeed.
 - Deliberately not changed: the Bazaar 10% discount is still chosen by the `at` den key the client sends (curated Bazaar sites only, checked against `data/domains.json`, never stored or logged) because the Worker has no presence proof by design (ADR-0043); a player can always claim to be at a Bazaar. Worth a presence rule only if the discount ever grows.
 - Follow-up (Needs UI/copy, Hark or the copy crew): add the three `GAME_ERROR_COPY` strings (`inventory_full`, `tp_overflow`, `trainer_name_taken`) to `extension/src/error-copy.ts` and the codes to `extension/test/error-copy.test.ts` once the JS bundle is back under its 1.6 MB budget, so a refusal shows the specific reason instead of the generic fallback.
+
+## ADR-0415 — KO and Tend audit: creatures are never deleted and Tend matches ADR-0036
+
+Status: Accepted (2027-01-01). Backlog B-24 (audit, tests only). No migration, no route change, no dependency, no UI.
+
+Context: the game's first rule is that creatures are never deleted, consumed or taken (ADR-0036/ADR-0042 amendment, the no-perma-death rule). That rule held in the code by convention, but nothing checked it: a future migration with a `delete from public.creatures` or a Worker route that removed a row would pass tests silently, and the Tend numbers (30 minutes off per tend, once an hour, four tends per KO, so an 8 h KO lasts at least 6 h) lived in two places (the shared `TEND` constants and the SQL defaults in `tend_creature`) with no test that compared them.
+
+Decision:
+- **Source guards** in `supabase/test/creature-integrity.test.ts`: every migration file is scanned (SQL comments stripped) for `delete from [public.]creatures`, `truncate ... creatures` and `delete from [public.]profiles` (the only cascade into creatures); every `server/src` file is scanned for a `from("creatures") ... .delete(`, a raw delete of the table, a `delete*creature*` RPC and a `DELETE .../creatures` route. Any hit fails the suite, so a reviewer sees the rule broken in CI rather than in a player's collection.
+- **PGlite walk-through** in the same file: one creature is posted as a guard (`den_guards`), knocked out, tended four times an hour apart, refused a fifth time, and left to come home. After every step the row count is still one and the row is still the same owner's; the KO end after the four tends equals `8h - 4 x 30m = 6h`, which is also what `MIN_TENDED_KO_MS` in `shared/src/tend.ts` promises. A second test leaves a KO untended and shows the row still recovers on its own.
+- **Existing Tend parity kept**: `shared/test/tend.test.ts` covers the pure state machine (cap, cooldown, never before now) and `supabase/test/tend.test.ts` covers the SQL side; this audit adds the end-to-end "nothing disappears" property on top, without changing a rule.
+
+Consequences:
+- The no-perma-death rule is now enforced by tests in both halves of the codebase: SQL and Worker source are guarded statically, and the live state machine is walked through in Postgres.
+- Nothing a player sees changes; no UI or data change.
+- Tests: `supabase/test/creature-integrity.test.ts` (6: four source guards and two PGlite walk-throughs).
+- ADR-0415 — KO and Tend audit: no migration or Worker statement deletes a creature, no route removes one, and a creature keeps its row (same owner) through posted, KO, four tends and recovery — a source guard test plus a PGlite walk-through (no migration)
