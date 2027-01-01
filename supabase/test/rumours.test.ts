@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createTestDb } from "./helpers";
+import { createProfile, createTestDb } from "./helpers";
 
 // Migration 0065 (ADR-0186): the living-world rumour sifters.
 
@@ -149,10 +149,7 @@ describe("0065 rumour sifters (ADR-0186)", () => {
 
 
   it("whispers about dens that paid, a control change and a world event", async () => {
-    await db.query(
-      "insert into public.profiles (id, display_name) values ($1, 'Ada') on conflict do nothing",
-      ["11111111-1111-4111-8111-111111111111"],
-    );
+    await createProfile(db, "11111111-1111-4111-8111-111111111111", "Ada");
     for (let i = 0; i < 3; i++) {
       await rpc(
         db,
