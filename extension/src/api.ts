@@ -7,6 +7,7 @@ import type {
   ClanBracketId,
   ClanGoalView,
   ClanRank,
+  ClanWarbandGoalView,
   CreatureGenome,
   CreatureSpeciesId,
   CreatureStatus,
@@ -268,6 +269,7 @@ export interface ClanSummaryForMe {
   weekPoints: number;
   totalPoints: number;
   goal: ClanGoalView;
+  warbandGoal: ClanWarbandGoalView;
 }
 
 export interface ClanListEntry {
@@ -354,9 +356,21 @@ export interface ClanPlayerResponse {
 export interface ClanGoalClaimResponse {
   outcome: "claimed" | "already_claimed";
   tier: number;
-  reward: { shells: number; eggSpecies: CreatureSpeciesId | null };
+  reward: {
+    shells: number;
+    material: string;
+    materialCount: number;
+    eggSpecies: CreatureSpeciesId | null;
+  };
   shells: number;
   eggSpecies: CreatureSpeciesId | null;
+}
+
+export interface ClanWarbandClaimResponse {
+  outcome: "claimed" | "already_claimed";
+  warband: number;
+  reward: { shells: number; material: string; materialCount: number };
+  shells: number;
 }
 
 export interface ClanManageResponse {
@@ -797,6 +811,7 @@ export interface ApiClient {
   getClan(clanId: string): Promise<ClanSummaryResponse>;
   getClanRoster(clanId: string, page?: number, q?: string): Promise<ClanRosterResponse>;
   claimClanGoal(tier: number): Promise<ClanGoalClaimResponse>;
+  claimClanWarbandGoal(): Promise<ClanWarbandClaimResponse>;
   manageClanMember(
     playerId: string,
     change: { rank?: ClanRank; warband?: number },
@@ -978,6 +993,8 @@ export function createApiClient(options: {
       ),
     claimClanGoal: (tier) =>
       request<ClanGoalClaimResponse>("/clans/goal/claim", { method: "POST", body: { tier } }),
+    claimClanWarbandGoal: () =>
+      request<ClanWarbandClaimResponse>("/clans/warband/claim", { method: "POST" }),
     manageClanMember: (playerId, change) =>
       request<ClanManageResponse>("/clans/members", {
         method: "POST",
