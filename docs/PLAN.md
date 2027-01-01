@@ -8,11 +8,12 @@ Source: brief from Mikey, 2026-12-30. Reference copy of the plan and its non-neg
 >
 > - **Live beyond the plan's scope:** the whole web is playable (curated sites, a ~79,000-site category
 >   table and on-device sorting, ADR-0130/0131/0135); the Hub world map with World/Region/Close views
->   (ADR-0044, 0132); the Blight, Hearts and Cleanse (ADR-0037); the procedural creatures, 50 species,
->   12 types and 7 stats (ADR-0033/0035/0040); battle engine v2 live by default for den challenges, with
+>   (ADR-0044, 0132); the Blight, Hearts and Cleanse (ADR-0037); the procedural creatures, 50 species (the six
+>   founder species plus 44 more bases from `data/creature-bases.json`), 12 types and 7 stats
+>   (ADR-0033/0035/0038/0040); battle engine v2 live by default for den challenges, with
 >   doubles + reserve, 80 techniques, 21 statuses, traits, quirks, 31 held items and orders (ADR-0113-0118);
 >   World Pulse, biome clock, weather, real-world sky events and bustle (ADR-0034, 0120, 0122); quests,
->   eggs and breeding (ADR-0100-0103); NPC-free nests — Shells and the Trader, owned held items,
+>   eggs and breeding (ADR-0100-0103); the reward layer — Shells and the Trader, owned held items,
 >   training points, camp XP, den yields, the activity Log and weekly biome control
 >   (ADR-0140/0141/0150/0151/0155/0156/0160); clans v0 with warbands and a weekly clan goal (ADR-0119);
 >   opt-in "Sharper sorting" page metadata (ADR-0135). Permissions are still the seven required ones;
