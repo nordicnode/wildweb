@@ -3,6 +3,7 @@ import { ITEMS } from "../src/battle/v2/passives";
 import { DOMAIN_BIOMES } from "../src/domains";
 import {
   cleanTrainerName,
+  eventCosmeticGoods,
   isBazaarLandmark,
   isTradeRequestId,
   TRADER,
@@ -12,6 +13,7 @@ import {
   traderGoods,
   traderPrice,
 } from "../src/trader";
+import { EVENT_PACKAGES } from "../src/world/packages";
 
 describe("Trader catalogue (ADR-0151)", () => {
   it("prices every one of the 31 held items and sells the services and titles once each", () => {
@@ -26,7 +28,9 @@ describe("Trader catalogue (ADR-0151)", () => {
     expect(goods.filter((good) => good.kind === "tonic")).toHaveLength(1);
     expect(goods.filter((good) => good.kind === "warmth")).toHaveLength(1);
     expect(goods.filter((good) => good.kind === "rename")).toHaveLength(1);
-    expect(goods.filter((good) => good.kind === "title")).toHaveLength(TRADER_TITLES.length);
+    expect(goods.filter((good) => good.kind === "title")).toHaveLength(
+      TRADER_TITLES.length + eventCosmeticGoods().length,
+    );
     const skus = goods.map((good) => good.sku);
     expect(new Set(skus).size).toBe(skus.length);
     expect(traderGood("item:not-real")).toBeUndefined();
@@ -35,6 +39,35 @@ describe("Trader catalogue (ADR-0151)", () => {
       title: "bazaar-patron",
       price: 90,
     });
+  });
+
+  it("sells every event cosmetic as a Shells title in the trainer group (ADR-0541)", () => {
+    const eventGoods = eventCosmeticGoods();
+    const cosmetics = EVENT_PACKAGES.flatMap((pkg) => (pkg.cosmetic ? [pkg.cosmetic] : []));
+    expect(eventGoods).toHaveLength(cosmetics.length);
+    for (const cosmetic of cosmetics) {
+      const good = traderGood(`title:${cosmetic.id}`);
+      expect(good, cosmetic.id).toMatchObject({
+        sku: `title:${cosmetic.id}`,
+        kind: "title",
+        group: "trainer",
+        name: cosmetic.name,
+        description: cosmetic.description,
+        price: cosmetic.cost.shells,
+        title: cosmetic.id,
+      });
+      expect(good?.price, cosmetic.id).toBeGreaterThan(0);
+    }
+    expect(traderGood("title:starwatcher")).toMatchObject({
+      kind: "title",
+      title: "starwatcher",
+      price: 120,
+    });
+    expect(traderGood("title:lantern-bearer")?.price).toBe(120);
+    expect(traderGood("title:eclipse-watcher")?.price).toBe(200);
+    expect(traderGood("title:aurora-chaser")?.price).toBe(150);
+    expect(traderGood("title:sunward")?.price).toBe(90);
+    expect(traderGood("title:equinox-balance")?.price).toBe(90);
   });
 
   it("takes 10% off at a Bazaar landmark, rounded down, and nothing elsewhere", () => {
