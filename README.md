@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo/banner.png" width="828" alt="Wildweb: the Sprout emblem and the WILDWEB wordmark above the six founder creatures, one from each biome"></p>
+
 # Wildweb
 
 **Every website is a wild place.**
