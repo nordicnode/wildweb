@@ -173,6 +173,9 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 - ADR-0184 — Clan claims are per player per week (no clan-hopping double claims) and a reached warband target stays fixed (ADR-0180 follow-up)
 - ADR-0522 — Village identity: every website is a village with a name, a patron species, a speciality and its own lines, all derived from the den key (`shared/src/village.ts`; living villages C2, no migration)
+- ADR-0543 — Village events: market day, patron's day and festival, a pure calendar from the pulse's UTC day seed and festival regions (`shared/src/village-events.ts`, migration 0135)
+- ADR-0544 — Village event effects on the Worker: 10% Trader market-day discount, 1.2x patron catch chance on patron's day, one extra festival forage roll, and the requests reward hook (no migration)
+- ADR-0545 — Village events in the economy simulator: market-day discount modelled for a before/after Shells ledger (no migration)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -3022,3 +3025,57 @@ Consequences:
 - Map place names are byte-identical to before (the atlas test stays green); a village name cannot collide with a map place name.
 - Later slices (charter size tiers and population, village memory, requests, favour) build on this identity and add their state separately; no number here changes a spawn roll, a forage roll or a reward.
 - Needs graphics (Hark/Muse): village markers and the settlement card read `villageFor(denKey, biome)` for the name, patron species icon and speciality material icon.
+
+
+## ADR-0543 — Village events: a calendar derived from the pulse and the village seed (living villages C10)
+
+Status: Accepted (2027-01-01). Living villages direction ADR-0520, reasons.md §4.4. Migration 0135. No dependency, permission, route, cron or UI/art change.
+
+Context: every village was identical from one UTC day to the next. The design gives each village up to one event a day (market day, patron's day, a regional festival) with zero per-player storage: the inputs already exist on the server (the village's seed and patron from ADR-0522, the pulse's UTC day seed, the season and the bustle festival regions).
+
+Decision:
+- **`shared/src/village-events.ts`**, pure and shared: `villageEventAt(input)` returns at most one `VillageEvent { kind, day, patron }` for a village on a UTC day, in a fixed precedence (a festival fills the square first, then patron's day, then market day):
+  - **market day**: `marketDayRoll(daySeed, season, seed)` hashes `daySeed`, season and the village seed and is 0 for one village in seven; it varies by season and day and is the same for every device and the Worker;
+  - **patron's day**: `patronsDayRoll(seed)` (the seed's first byte mod 7) equals `eventWeekday(day)` (UTC weekday, Monday 0 — day 0 was a Thursday);
+  - **festival**: the village is at least village size (`villageSizeForDenKey`: every chartered site is a village or bigger, per ADR-0520 decision 3, and every wild key is a hamlet) and its biome is in the pulse's `festivals`.
+  `villageEventForPulse(pulse, { denKey, biome, size, season })` derives the whole thing from the stored pulse and `villageFor` (the patron); the module reads no storage, no network and no domain (a source test asserts it).
+- **The pulse carries the one input the device cannot know**: migration 0135 recreates `world_tick` (main's 0064 definition, unchanged otherwise) to read the day's `bustle_region_days` festival flags and publish `state.festivals` (at most three regions, WORLD_BIOMES order), omitted when none. `PulseState.festivals` is parsed strictly by `parsePulseFestivals` (unknown, duplicate or too many regions drop the field).
+- **Effects in shared helpers** (so device and Worker read one rule): `villageEventTraderDiscountBp` (10% off, the Bazaar landmark rate), `villageEventRequestRewardBp` (150% on a market day, 100% otherwise — the hook for the requests slice), `villageEventCatchFactor` (1.2x for the patron species on its day, 1 otherwise), `villageEventForageRolls` (2 on a festival, 1 otherwise), `villageEventName` and `villageEventLine` (plain-words copy, no ids, timestamps or domains).
+- **No per-action write**: the calendar is recomputed from the stored pulse at claim time (like site of the day); the world tick is the only writer and there is no new table, column or index.
+
+Consequences:
+- A day's villages differ from each other and from yesterday with no storage and no cost: about one village in seven has a market day, every village has one patron's day a week, and a festival region holds a festival in every village.
+- **Needs UI (Hark)**: a plain line on the site card from `villageEventLine(event, { village: village.name, patron: speciesName(village.patron) })` when `villageEventForPulse(pulse, { denKey, biome, size, season })` is non-null; festival lanterns on the map for the pulse's `festivals`.
+- Deploy order: apply 0135 before the Worker that ships the parse.
+
+## ADR-0544 — Village event effects on the Worker (living villages C10)
+
+Status: Accepted (2027-01-01). Follows ADR-0543. No migration, no new route, no dependency.
+
+Context: a calendar nobody feels is decoration. The design names three effects the Worker can apply from the stored pulse at action time without trusting the client: market day (Trader 10% off, requests +50%), patron's day (patron catch bonus), festival (+1 forage roll).
+
+Decision:
+- **Market day at the Trader (`server/src/trader.ts`)**: `GET /trader` and `POST /trade` derive the venue village's event from the pulse when `at` is a curated den key. A market day gives the same 10% off as a Bazaar landmark, at any curated village (not only the Bazaar), and the response now carries `event: kind | null`; `discountBp` and every price use it. `traderPriceWithDiscountBp(good, discountBp)` is the shared price rule (`traderPrice` stays as the landmark wrapper). The client cannot buy cheaper without the stored pulse, and nothing is stored per player.
+- **Patron's day on a catch (`server/src/encounters.ts`)**: `villageEventCatchFactor(event, spawn.speciesId)` multiplies into the catch chance (1.2x when the spawn is the village's patron and the day is its patron's day), next to the Blight, taper and tribe factors.
+- **Festival forage (`server/src/materials.ts`)**: when the pulse's festival covers the biome and the site is chartered, a successful `POST /forage` rolls one more material (a second seeded roll of the biome's two, granted through the existing `grantMaterial`) and returns `event` and `bonus`; the extra roll is free and not a new daily cap.
+- **Requests hook**: `villageEventRequestRewardBp(event)` returns 15,000 on a market day; the requests slice (C9) applies it where it computes a claim reward. Nothing here touches materials/economy caps or the fixed rules.
+- **No per-action event write**: the pulse is the only world state the effects read; the only write on these paths is the action's own existing one (a trade, a catch, the forage inventory).
+
+Consequences:
+- Market day, patron's day and festivals now change what the Trader charges, what is easier to catch and what you forage, from the same stored pulse on every Worker request.
+- **Tests**: `shared/test/village-events.test.ts` (determinism, 1-in-7 market share over 10k keys, one patron's day a week, UTC day boundary, festival size gate and precedence, pulse parse, effects, plain-words lines, no storage/network in the module); `server/test/village-events.test.ts` (market-day discount and price in /trader and /trade, a non-event village at full price, no pulse write per request, festival forage bonus and its absence, a patron-day catch that would miss at 1x landing at 1.2x); `supabase/test/village-events.test.ts` (world_tick publishes the day's festivals in order, omits them when none, writes only the hourly pulse).
+
+## ADR-0545 — Village events in the economy simulator (living villages C10)
+
+Status: Accepted (2027-01-01). Follows ADR-0543/0544 and ADR-0230 (seeded economy simulator). No migration, no dependency.
+
+Context: the market-day Trader discount is a Shell effect and the economy gate requires a before/after ledger from the seeded simulator.
+
+Decision:
+- `shared/src/sim/economy.ts` learns `villageEvents?: boolean` (default on) and `marketDay`: each simulated UTC day, a player's village holds a market day with the same one-in-seven chance (drawn from its own `createRng` stream so the rest of the day is unchanged), and the Trader visit takes the 10% market-day discount just like a Bazaar day. The day ledger records `marketDay` and the summary reports `marketDays`; `villageEvents: false` reproduces the pre-event economy exactly for the before/after run.
+- `scripts/sim-report.ts` prints the market-day count in the trader line.
+- The request reward hook (+50%, ADR-0544) is modelled by the requests slice's own simulator run (requests are not on this branch); the fixed rules (best sell below cheapest buy, requests below Trader value, 5 requests a day, donations 50/day, sell 12/day) are unchanged by this slice.
+
+Consequences:
+- The market-day discount only lowers what the Trader charges on about one day in seven: it is a discount, not a faucet, and the Shells bands in `shared/test/economy-sim.test.ts` hold.
+- The before/after ledgers for the three archetypes are recorded in the branch report.

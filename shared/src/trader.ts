@@ -148,12 +148,21 @@ export function traderGood(
   return goods.find((good) => good.sku === sku);
 }
 
-/** Price after the Bazaar landmark discount (10% off, rounded down). */
-export function traderPrice(good: Pick<TraderGood, "price">, atBazaar: boolean): number {
-  if (!atBazaar) {
+/** Price after a discount in basis points (0 = the shelf price, rounded down). */
+export function traderPriceWithDiscountBp(
+  good: Pick<TraderGood, "price">,
+  discountBp: number,
+): number {
+  if (!Number.isFinite(discountBp) || discountBp <= 0) {
     return good.price;
   }
-  return Math.max(0, Math.floor((good.price * (10_000 - TRADER.bazaarDiscountBp)) / 10_000));
+  const clamped = Math.min(10_000, Math.round(discountBp));
+  return Math.max(0, Math.floor((good.price * (10_000 - clamped)) / 10_000));
+}
+
+/** Price after the Bazaar landmark discount (10% off, rounded down). */
+export function traderPrice(good: Pick<TraderGood, "price">, atBazaar: boolean): number {
+  return traderPriceWithDiscountBp(good, atBazaar ? TRADER.bazaarDiscountBp : 0);
 }
 
 /**

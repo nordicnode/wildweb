@@ -4,7 +4,11 @@ import {
   forageSeed,
   materialById,
   rollForageMaterial,
+  seasonAt,
   utcDay,
+  villageEventForageRolls,
+  villageEventForPulse,
+  villageSizeForDenKey,
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
@@ -12,6 +16,7 @@ import { errorResponse } from "./errors";
 import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
 import { type DenTargets, denTargetError } from "./wild-sites";
+import type { PulseSource } from "./world";
 
 // Forage (ADR-0145): one material per site per UTC day. The client sends the
 // site it is on (ADR-0043: verified, keyed and dropped, exactly like a catch);
@@ -25,6 +30,8 @@ export interface MaterialRouteContext {
   resolveRepository: (env: AppEnv["Bindings"]) => GameRepository | null;
   resolveGameSeed: (env: AppEnv["Bindings"]) => string;
   denTargets: DenTargets;
+  /** The stored World Pulse (C10 festivals); absent in older tests. */
+  pulses?: PulseSource;
   now: () => number;
 }
 
@@ -96,10 +103,19 @@ export function registerMaterialRoutes(app: Hono<AppEnv>, ctx: MaterialRouteCont
     const den = target.den;
     const nowMs = ctx.now();
     const day = utcDay(nowMs);
-    const material = rollForageMaterial(
-      den.biome,
-      forageSeed(ctx.resolveGameSeed(c.env), userId, den.key, day),
-    );
+    const gameSeed = ctx.resolveGameSeed(c.env);
+    const material = rollForageMaterial(den.biome, forageSeed(gameSeed, userId, den.key, day));
+    // A festival village (C10, ADR-0543/0544) adds one more forage roll.
+    const pulse = ctx.pulses ? await ctx.pulses.current(repository, nowMs) : null;
+    const event = pulse
+      ? villageEventForPulse(pulse, {
+          denKey: den.key,
+          biome: den.biome,
+          size: villageSizeForDenKey(den.key),
+          season: seasonAt(nowMs).number,
+        })
+      : null;
+    const rolls = villageEventForageRolls(event);
     const result = await repository.forageMaterial({
       userId,
       denKey: den.key,
@@ -109,12 +125,26 @@ export function registerMaterialRoutes(app: Hono<AppEnv>, ctx: MaterialRouteCont
       now: nowMs,
     });
     switch (result.outcome) {
-      case "foraged":
+      case "foraged": {
         await noteQuest(repository, userId, nowMs, {
           kind: "forage",
           material: result.material,
           biome: den.biome,
         });
+        const bonus: Array<{ material: string; name: string }> = [];
+        for (let roll = 1; roll < rolls; roll++) {
+          const extra = rollForageMaterial(
+            den.biome,
+            `${forageSeed(gameSeed, userId, den.key, day)}:festival:${roll}`,
+          );
+          const granted = await repository.grantMaterial(userId, extra, 1, nowMs);
+          if (granted.outcome === "granted") {
+            bonus.push({
+              material: granted.material,
+              name: materialById(granted.material)?.name ?? granted.material,
+            });
+          }
+        }
         return c.json({
           outcome: "foraged",
           material: result.material,
@@ -124,7 +154,10 @@ export function registerMaterialRoutes(app: Hono<AppEnv>, ctx: MaterialRouteCont
           count: result.count,
           foragesToday: result.foragesToday,
           dailyCap: FORAGE.dailyCap,
+          event: event?.kind ?? null,
+          bonus,
         });
+      }
       case "profile_missing":
         return errorResponse(c, 409, "profile_required", "Complete signup first");
       case "already_foraged":

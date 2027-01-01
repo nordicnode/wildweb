@@ -2,28 +2,41 @@ import {
   cleanTrainerName,
   isBazaarLandmark,
   isTradeRequestId,
+  lookupBiome,
+  seasonAt,
   TRADER,
   type TraderGood,
   traderGood,
   traderGoods,
-  traderPrice,
+  traderPriceWithDiscountBp,
+  type VillageEvent,
+  villageEventForPulse,
+  villageEventTraderDiscountBp,
+  villageSizeForDenKey,
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { errorResponse } from "./errors";
 import { noteQuest } from "./quests";
 import type { GameRepository, TradeBuyInput } from "./repository";
+import type { PulseSource } from "./world";
 
 // The Trader (audit #1, ADR-0151): the Shells sink. The Worker decides every
 // price from the shared catalogue (10% off at a curated Bazaar landmark), the
 // client sends only a sku and a request id, and Postgres makes the purchase
 // atomic and idempotent (migration 0049). No visited domain is ever needed:
 // the optional `at` is a curated Bazaar den key and is never logged or stored.
+//
+// Village events (C10, ADR-0543/0544): a village holding a market day gives
+// the same 10% off whenever the Trader opens there, derived from the stored
+// pulse at purchase time (never stored, never sent by the client).
 
 export interface TraderRouteContext {
   requireAuth: MiddlewareHandler<AppEnv>;
   enforceRateLimit: MiddlewareHandler<AppEnv>;
   resolveRepository: (env: AppEnv["Bindings"]) => GameRepository | null;
+  /** The stored World Pulse (C10 market days); absent in older tests. */
+  pulses?: PulseSource;
   now: () => number;
 }
 
@@ -40,14 +53,14 @@ async function readBody(c: Context<AppEnv>): Promise<Record<string, unknown> | n
   }
 }
 
-function goodView(good: TraderGood, atBazaar: boolean) {
+function goodView(good: TraderGood, discountBp: number) {
   return {
     sku: good.sku,
     kind: good.kind,
     group: good.group,
     name: good.name,
     description: good.description,
-    price: traderPrice(good, atBazaar),
+    price: traderPriceWithDiscountBp(good, discountBp),
     basePrice: good.price,
     ...(good.itemId !== undefined ? { itemId: good.itemId } : {}),
     ...(good.title !== undefined ? { title: good.title } : {}),
@@ -55,6 +68,36 @@ function goodView(good: TraderGood, atBazaar: boolean) {
 }
 
 export function registerTraderRoutes(app: Hono<AppEnv>, ctx: TraderRouteContext): void {
+  /** The village's event today when the Trader opens at a curated den key. */
+  async function venueEvent(
+    repository: GameRepository,
+    denKey: unknown,
+    nowMs: number,
+  ): Promise<VillageEvent | null> {
+    if (!ctx.pulses || typeof denKey !== "string" || denKey.length === 0 || denKey.length > 253) {
+      return null;
+    }
+    const biome = lookupBiome(denKey);
+    if (!biome) {
+      return null;
+    }
+    const pulse = await ctx.pulses.current(repository, nowMs);
+    if (!pulse) {
+      return null;
+    }
+    return villageEventForPulse(pulse, {
+      denKey,
+      biome,
+      size: villageSizeForDenKey(denKey),
+      season: seasonAt(nowMs).number,
+    });
+  }
+
+  function venueDiscountBp(atBazaar: boolean, event: VillageEvent | null): number {
+    const landmark = atBazaar ? TRADER.bazaarDiscountBp : 0;
+    return Math.max(landmark, villageEventTraderDiscountBp(event));
+  }
+
   app.get("/trader", ctx.requireAuth, ctx.enforceRateLimit, async (c) => {
     const userId = c.get("userId") as string;
     const repository = ctx.resolveRepository(c.env);
@@ -62,15 +105,18 @@ export function registerTraderRoutes(app: Hono<AppEnv>, ctx: TraderRouteContext)
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
     const atBazaar = isBazaarLandmark(c.req.query("at"));
+    const event = await venueEvent(repository, c.req.query("at"), ctx.now());
+    const discountBp = venueDiscountBp(atBazaar, event);
     const profile = await repository.getProfile(userId);
     return c.json({
       shells: profile?.shells ?? 0,
       atBazaar,
-      discountBp: atBazaar ? TRADER.bazaarDiscountBp : 0,
+      discountBp,
+      event: event?.kind ?? null,
       tonicTp: TRADER.tonicTp,
       warmthHours: TRADER.warmthHours,
       renameMaxLength: TRADER.renameMaxLength,
-      goods: traderGoods().map((good) => goodView(good, atBazaar)),
+      goods: traderGoods().map((good) => goodView(good, discountBp)),
     });
   });
 
@@ -92,7 +138,8 @@ export function registerTraderRoutes(app: Hono<AppEnv>, ctx: TraderRouteContext)
     }
 
     const atBazaar = isBazaarLandmark(body?.at);
-    const price = traderPrice(good, atBazaar);
+    const event = await venueEvent(repository, body?.at, ctx.now());
+    const price = traderPriceWithDiscountBp(good, venueDiscountBp(atBazaar, event));
     const input: TradeBuyInput = {
       userId,
       requestId,
