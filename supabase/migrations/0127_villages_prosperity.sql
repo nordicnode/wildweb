@@ -147,9 +147,12 @@ $$;
 -- The hour's prosperity step, run inside world_tick() with the hour boundary
 -- and the fresh pulse's Blight object. Updates every stored village (decay and
 -- the Blight terms with no play), inserts the villages played this hour, and
--- answers the stage changes to publish: `[[key, stage, fort], ...]` (newest
--- state of each changed village, ordered by key, at most 64 entries so the
--- pulse stays small).
+-- answers the stage changes to publish:
+-- `[[village_id, stage, fort], ...]`, at most 64 entries so the pulse stays
+-- small. `village_id` is the site-free token `substr(sha256('wildweb:village:v1:'
+-- || key), 1, 16)` — the same `villageId(denKey)` the client derives from a den
+-- key (ADR-0522) — so the public, unauthenticated pulse never carries a site
+-- key or a domain (ADR-0043, ADR-0530).
 create function public.village_tick(p_hour timestamptz, p_blight jsonb)
 returns jsonb
 language plpgsql
@@ -250,15 +253,23 @@ begin
     returning key, stage, fort, changed_hour
   )
   select coalesce(
-           jsonb_agg(jsonb_build_array(x.key, x.stage, x.fort) order by x.key),
+           jsonb_agg(
+             jsonb_build_array(x.village_id, x.stage, x.fort) order by x.village_id
+           ),
            '[]'::jsonb
          )
     into v_changed
     from (
-      select key, stage, fort
-        from saved
-       where changed_hour = v_hour_index
-       order by key
+      select substr(
+               encode(extensions.digest('wildweb:village:v1:' || s.key, 'sha256'), 'hex'),
+               1,
+               16
+             ) as village_id,
+             s.stage,
+             s.fort
+        from saved s
+       where s.changed_hour = v_hour_index
+       order by s.key
        limit 64
     ) x;
 

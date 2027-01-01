@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { blightCells, emptyBlightGrid, encodeBlightGrid, WORLD_BIOMES } from "@wildweb/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -18,6 +19,11 @@ const KEY = "example.com";
 const OTHER = "other.example";
 const WILD = "wilds:swamp:aaaa";
 const iso = (ms: number) => new Date(ms).toISOString();
+
+/** The site-free village token published in the pulse (ADR-0522 villageId). */
+function token(key: string): string {
+  return createHash("sha256").update(`wildweb:village:v1:${key}`).digest("hex").slice(0, 16);
+}
 
 interface Pulse {
   hour: number;
@@ -242,7 +248,9 @@ describe("village prosperity (0127-0128, ADR-0530/0531)", () => {
       await forageAt(db, user, KEY, BASE - 60_000 - i * 1000);
     }
     const first = await worldTick(db, BASE);
-    expect(first.state.villages).toEqual([[KEY, 1, 0]]);
+    expect(first.state.villages).toEqual([[token(KEY), 1, 0]]);
+    // The public pulse never carries the site key or a domain (ADR-0043).
+    expect(JSON.stringify(first.state)).not.toContain(KEY);
     expect(await prosperityOf(db, KEY)).toBe(290);
 
     // Next hour, no play: 290 - ceil(290 / 48) = 283 and the stage holds still,
@@ -292,7 +300,8 @@ describe("village prosperity (0127-0128, ADR-0530/0531)", () => {
     await forageAt(db, USER_A, KEY, BASE - 60_000);
     // 248 + 28 - ceil(248 / 48) = 271: stage 1, fort 3 published together.
     const pulse = await worldTick(db, BASE);
-    expect(pulse.state.villages).toEqual([[KEY, 1, 3]]);
+    expect(pulse.state.villages).toEqual([[token(KEY), 1, 3]]);
+    expect(JSON.stringify(pulse.state)).not.toContain(KEY);
   });
 
   it("charges the Blight: four Blighted cells in the biome cost 30, a besieged cell 60 more", async () => {
