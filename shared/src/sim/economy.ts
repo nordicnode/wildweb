@@ -208,7 +208,13 @@ export interface EconomySummary {
   };
   denYield: { shells: number; material: number; dens: number; averageTier: number };
   renown: { total: number; perActiveDay: number; maxDay: number; cappedDays: number };
-  trader: { spent: number; purchases: Record<string, number>; ownedItems: number };
+  trader: {
+    spent: number;
+    /** Shells spent on sink proposals, kept apart so proposal ledgers compare cleanly. */
+    proposalSpent: number;
+    purchases: Record<string, number>;
+    ownedItems: number;
+  };
   /** Day after which every one-off good is owned and TP is full, or null. */
   sinkSaturationDay: number | null;
   ledger: EconomyDay[];
@@ -297,6 +303,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
   let renamed = false;
   let sinkSaturationDay: number | null = null;
   let traderSpent = 0;
+  let proposalSpent = 0;
   const purchases: Record<string, number> = {};
   const bySource = emptyBySource();
 
@@ -614,7 +621,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
         let count = purchases[proposal.id] ?? 0;
         while (count < capacity && shells >= proposal.price) {
           shells -= proposal.price;
-          traderSpent += proposal.price;
+          proposalSpent += proposal.price;
           record.shellsSpent += proposal.price;
           count += 1;
           purchases[proposal.id] = count;
@@ -713,7 +720,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       maxDay: renownMaxDay,
       cappedDays: renownCappedDays,
     },
-    trader: { spent: traderSpent, purchases, ownedItems },
+    trader: { spent: traderSpent, proposalSpent, purchases, ownedItems },
     sinkSaturationDay,
     ledger,
   };

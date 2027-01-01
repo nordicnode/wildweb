@@ -2647,4 +2647,6 @@ Tests (`shared/test/economy-sim.test.ts`, new case): every day ≤ `SEASON_RULES
 
 Consequences:
 - Renown cannot become an uncapped source without a test failing.
+- Order checked against the live code (Hark's review): the Worker's `renownFor` multiplies the award in basis points and passes the result to `season_add_renown`, which grants `least(p_amount, 60 - used)`. The multiplier is applied before the cap, exactly as the simulator does, so the "the multiplier cannot lift the total above 60 a day" conclusion holds.
+- Proposal purchases are tracked in their own `trader.proposalSpent` field; `trader.spent` stays the real Trader spend, so the before and after sink ledgers stay comparable (Hark's review).
 - **Needs UI / graphics**: none.

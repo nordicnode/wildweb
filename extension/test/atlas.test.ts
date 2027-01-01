@@ -269,7 +269,7 @@ describe("Close view art (ADR-0049)", () => {
     // Tree outlines and canopy edges that cross the border differ from their
     // neighbour column by design; plain ground matches.
     expect(same).toBeGreaterThan(CHUNK * 0.6);
-  }, 30_000);
+  });
 
   it("meanders roads but keeps their endpoints, so roads still meet landmarks", () => {
     for (const r of features.roads.slice(0, 20)) {
