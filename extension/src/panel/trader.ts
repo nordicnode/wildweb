@@ -165,9 +165,7 @@ export function renderTrader(): HTMLElement | null {
           ),
         );
         if (short) {
-          row.append(
-            el("span", { text: short, className: "tend-note", data: { traderShort: "" } }),
-          );
+          row.append(el("p", { text: short, className: "tend-note", data: { traderShort: "" } }));
         }
       }
       list.append(row);
