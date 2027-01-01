@@ -932,10 +932,10 @@ async function playIn(ctx: BrowserContext, p: Profile): Promise<void> {
       });
 
   // ---- the other tabs ----
-  for (const tab of ["creatures", "dex", "clan", "blight", "map"])
+  for (const tab of ["team", "dex", "blight", "map"])
     await step(hub, `tab-${tab}`, `Hub tab: ${tab}`, async () => {
       await hub.locator(`[data-tab='${tab}']`).click();
-      await hub.waitForTimeout(tab === "creatures" ? 900 : 400);
+      await hub.waitForTimeout(tab === "team" ? 900 : 400);
       if (tab === "map") await settle(hub);
     });
 }
