@@ -79,6 +79,7 @@ The live database already has migrations 0001–0030 applied (Hark, 2026-12-31).
 - `0072_heart_strikes.sql` — Heart strikes: `blight_heart_strikes`, `heart_strike_apply`, `heart_phase` and the `heart_ceremony` activity kind (ADR-0215)
 - `0074_weather_forecast.sql` — weather forecast: `world_tick` chains each 3-hour weather block seed from the block before it (ADR-0220)
 - `0078_trade_purchase_guards.sql` — Trader purchase guards: `trade_buy` refuses purchases that would take Shells and hand back nothing (ADR-0235)
+- `0079_function_grants.sql` — every public function is service-role only: revokes EXECUTE from the client roles (ADR-0236)
 - `0082_quests_v2_material_rewards.sql` — Quests 2.0: material rewards on claim, biome forage quests and the reward line (ADR-0255)
 - `0084_trainer_titles.sql` — titles and milestones ledger: `trainer_titles` and its record/list functions (ADR-0260)
 
