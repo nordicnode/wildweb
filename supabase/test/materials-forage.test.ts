@@ -90,7 +90,7 @@ describe("materials and forage (migration 0046)", () => {
     expect((await forage(ghost, "wilds:abc", "peat")).outcome).toBe("profile_missing");
     expect((await forage(USER, "wilds:abc", "Peat!")).outcome).toBe("invalid");
     expect((await forage(USER, "wilds:abc", "peat", DAY, 0)).outcome).toBe("invalid");
-    expect(await covered(USER, "peat")).toBe(1 - 1);
+    expect(await covered(USER, "peat")).toBe(0);
   });
 
   it("grant_material adds Blightshards without touching the forage rule", async () => {
