@@ -1,4 +1,5 @@
 import type {
+  ActivityEventRecord,
   BattleLog,
   BattleLogV2,
   BattleSide,
@@ -580,6 +581,11 @@ export interface ApiClient {
   setOrders(creatureId: string, orders: Orders): Promise<{ creature: Creature }>;
   /** Daily and weekly quests with progress, Shells and streak (ADR-0100). */
   getQuests(): Promise<QuestsResponse>;
+  /** The activity Log events for this player plus world events (ADR-0156). */
+  getActivity(options?: {
+    limit?: number;
+    since?: number;
+  }): Promise<{ events: ActivityEventRecord[] }>;
   claimQuest(period: QuestPeriod, slot: number): Promise<QuestClaimResult>;
   rerollQuest(slot: number): Promise<QuestsResponse>;
   /** Clans v0 (ADR-0119). */
@@ -771,6 +777,13 @@ export function createApiClient(options: {
       }),
     getLandmarks: () => request<LandmarkResponse>("/landmarks"),
     getQuests: () => request<QuestsResponse>("/quests"),
+    getActivity: (options) => {
+      const query = new URLSearchParams();
+      if (options?.limit !== undefined) query.set("limit", String(options.limit));
+      if (options?.since !== undefined) query.set("since", String(options.since));
+      const suffix = query.toString();
+      return request<{ events: ActivityEventRecord[] }>(`/activity${suffix ? `?${suffix}` : ""}`);
+    },
     claimQuest: (period, slot) =>
       request<QuestClaimResult>("/quests/claim", { method: "POST", body: { period, slot } }),
     rerollQuest: (slot) =>
