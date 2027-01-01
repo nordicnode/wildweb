@@ -797,6 +797,7 @@ interface DbQuestReward {
   xp?: number;
   tp?: number;
   egg_species?: string | null;
+  material?: { id?: unknown; count?: unknown } | null;
 }
 
 interface DbStreak {
@@ -806,12 +807,18 @@ interface DbStreak {
 }
 
 function mapQuestReward(row: DbQuestReward | null | undefined) {
+  const rawMaterial = row?.material;
+  const material =
+    rawMaterial && typeof rawMaterial.id === "string" && typeof rawMaterial.count === "number"
+      ? { id: rawMaterial.id, count: rawMaterial.count }
+      : null;
   return {
     shells: Number(row?.shells ?? 0),
     energy: Number(row?.energy ?? 0),
     xp: Number(row?.xp ?? 0),
     tp: Number(row?.tp ?? 0),
     eggSpecies: row?.egg_species ?? null,
+    material,
   };
 }
 
@@ -2484,6 +2491,8 @@ export function createSupabaseRepository(
         p_xp: input.xp,
         p_tp: input.tp,
         p_egg_species: input.eggSpecies,
+        p_material: input.material ?? null,
+        p_material_count: input.materialCount ?? 0,
         p_day: input.day,
         p_now: iso(input.now),
         p_bonus_shells: input.bonusShells,
