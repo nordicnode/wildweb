@@ -30,6 +30,10 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   // gap until its crew's PR lands on main.
   44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
   68, 69, 70, 71, 72, 73, 74, 75, 76, 77,
+  // Backlog B-04 (ADR-0315) uses 0104 from the backlog's 0104-0105 block, so
+  // 78-103 stay gaps until the earlier backlog blocks land on main.
+  78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101,
+  102, 103,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";

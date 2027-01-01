@@ -38,11 +38,11 @@ describe("0104 first_den_bonus (ADR-0315)", () => {
     const row = await db.query<{
       shells: number;
       materials: Record<string, number>;
-      first_den_bonus_at: string;
-    }>("select shells, materials, first_den_bonus_at from public.profiles where id = $1", [USER]);
+      den_bonus_at: string;
+    }>("select shells, materials, den_bonus_at from public.profiles where id = $1", [USER]);
     expect(row.rows[0]?.shells).toBe(40);
     expect(row.rows[0]?.materials.vine).toBe(3);
-    expect(row.rows[0]?.first_den_bonus_at).toBeTruthy();
+    expect(row.rows[0]?.den_bonus_at).toBeTruthy();
 
     const second = await bonus(db, "swamp");
     expect(second).toEqual({ outcome: "already" });
