@@ -42,12 +42,19 @@ export function currentSpawn(
   denKey: string | null,
   nowMs: number,
   pulse: WorldPulse | null,
+  firstWild = false,
 ): WildSpawn | null {
   const live = currentPulse(pulse, nowMs);
   if (!playerId || !site || !denKey || !live) {
     return null;
   }
-  return rollWorldSpawn({ playerId, denKey, biome: site.biome, pulse: live });
+  return rollWorldSpawn({
+    playerId,
+    denKey,
+    biome: site.biome,
+    pulse: live,
+    ...(firstWild ? { firstWild: true } : {}),
+  });
 }
 
 /** What the encounter card shows for the current tab (ADR-0043 real visits and soft cap). */
@@ -72,6 +79,8 @@ export function encounterState(options: {
   nowMs: number;
   pulse: WorldPulse | null;
   visit: { creditedToday: boolean; factor: number } | null;
+  /** `/me` `firstWildReady`: the guaranteed first wild creature (onboarding O3, ADR-0127). */
+  firstWild?: boolean;
 }): EncounterState {
   const { playerId, site, siteKey, nowMs, pulse, visit } = options;
   if (!site || !siteKey) {
@@ -83,11 +92,15 @@ export function encounterState(options: {
   if (!currentPulse(pulse, nowMs)) {
     return { kind: "pulse" };
   }
-  const spawn = currentSpawn(playerId, site, siteKey, nowMs, pulse);
+  const spawn = currentSpawn(playerId, site, siteKey, nowMs, pulse, options.firstWild === true);
   if (!spawn) {
     return { kind: "empty" };
   }
-  if (!taperKeepsSpawn(playerId ?? "", siteKey, spawn.slot, visit.factor)) {
+  // The guaranteed first wild creature is never hidden by the day's soft cap.
+  if (
+    spawn.firstWild !== true &&
+    !taperKeepsSpawn(playerId ?? "", siteKey, spawn.slot, visit.factor)
+  ) {
     return { kind: "quiet" };
   }
   return { kind: "spawn", spawn };
@@ -115,6 +128,7 @@ export interface EncounterView {
   /** Hint at the odds without a number: rarer is harder. */
   oddsHint: string;
   catchLabel: string;
+  catchCost: number;
   canCatch: boolean;
   /** Shown instead of (or beside) the Catch button. */
   note: string | null;
@@ -177,11 +191,11 @@ export function encounterView(options: {
   const name = spawnName(spawn);
   let note: string | null = null;
   if (outcome === "caught") {
-    note = `${name} joined your roster!`;
+    note = `${name} joined your team!`;
   } else if (outcome === "escaped") {
     note = `The ${name} got away. Another may appear next hour.`;
   } else if (outcome === "tried") {
-    note = "You already tried for this one. Spawns change every hour.";
+    note = "You already tried for this one. New wildlife turns up each hour.";
   } else if (energy < ENCOUNTER.catchCost) {
     note = "Not enough energy to catch. It refills 1 every 20 minutes.";
   }
@@ -203,7 +217,8 @@ export function encounterView(options: {
       (blighted ? `${oddsHint(spawn.rarity, true)} (Blighted)` : oddsHint(spawn.rarity, false)) +
       (spawn.abundance === "scarce" ? ", half catch XP" : ""),
     abundance: spawn.abundance ?? null,
-    catchLabel: `Catch (${ENCOUNTER.catchCost} energy)`,
+    catchLabel: "Catch",
+    catchCost: ENCOUNTER.catchCost,
     canCatch: outcome === null && energy >= ENCOUNTER.catchCost && !options.busy,
     note,
     outcome,
@@ -217,19 +232,24 @@ export function catchMessage(
 ): string {
   const name = spawnName(result.genome ? { ...result, genome: result.genome } : result);
   return result.outcome === "caught"
-    ? `Caught! ${RARITY_LABEL[result.rarity]} ${name} added to your roster.`
+    ? `Caught! ${RARITY_LABEL[result.rarity]} ${name} added to your team.`
     : `The ${name} broke free and fled.`;
+}
+
+/** The one-time celebration after the guaranteed first wild catch. */
+export function firstCatchLine(name: string): string {
+  return `Your first wild creature! ${name} joined your team.`;
 }
 
 /** Messages for catch errors the panel explains in its own words. */
 export function catchErrorMessage(code: string): string | null {
   switch (code) {
     case "no_spawn":
-      return "The creature has wandered off. Spawns change every hour.";
+      return "The creature has wandered off. New wildlife turns up each hour.";
     case "already_attempted":
       return "You already tried for this one.";
     case "catch_cap":
-      return `You've used today's ${ENCOUNTER.dailyAttemptCap} catch attempts. More tomorrow (UTC).`;
+      return `You've used today's ${ENCOUNTER.dailyAttemptCap} catch attempts. More tomorrow.`;
     case "roster_full":
       return `Your roster is full (${ENCOUNTER.rosterCap} creatures).`;
     default:

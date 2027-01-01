@@ -13,7 +13,7 @@ import {
   WORLD_WIDTH,
 } from "@wildweb/shared";
 import { paintCloseFog } from "./close/fog";
-import { type DenFoot, paintCloseTerrain } from "./close/ground";
+import { type DenFoot, paintCloseRect, paintCloseTerrain } from "./close/ground";
 import { paintCloseRoads } from "./close/roads";
 import { type InfluenceGrid, territoryAt } from "./datasource";
 import type { AtlasFeatures, Pt, Road } from "./features";
@@ -69,7 +69,7 @@ const p4 = (...h: [string, string, string, string]): S.Pal4 => [
   hex(h[2]),
   hex(h[3]),
 ];
-const TREE_P: Record<BiomeId, S.Pal4> = {
+export const TREE_P: Record<BiomeId, S.Pal4> = {
   jungle: p4("#123d22", "#1f6430", "#3f913b", "#8fcb5c"),
   swamp: p4("#1b2b22", "#2c4433", "#4a6646", "#7a9468"),
   highlands: p4("#1d3b26", "#2e5a32", "#4f7d42", "#8fb070"),
@@ -92,7 +92,7 @@ const ROOF: Record<BiomeId, RGB> = {
 export type Layer = "terrain" | "roads" | "territory" | "fog";
 
 /** Bump when the painters change so cached chunks are repainted. */
-export const PAINT_VERSION = 5; // 4: den trails (ADR-0066); 5: shore clearance (ADR-0072)
+export const PAINT_VERSION = 6; // 4: den trails (ADR-0066); 5: shore clearance (ADR-0072); 6: seamless chunks (ADR-0076)
 
 interface Frame {
   lod: Lod;
@@ -103,8 +103,11 @@ interface Frame {
 }
 
 function frame(lod: Lod, cx: number, cy: number): Frame {
+  return frameAt(lod, cx * CHUNK, cy * CHUNK);
+}
+function frameAt(lod: Lod, ox: number, oy: number): Frame {
   const A = ART_PX[lod];
-  return { lod, A, tpp: 1 / A, ox: cx * CHUNK, oy: cy * CHUNK };
+  return { lod, A, tpp: 1 / A, ox, oy };
 }
 const w2a = (f: Frame, x: number, y: number): Pt => ({ x: x * f.A, y: y * f.A });
 const a2w = (f: Frame, ax: number, ay: number): Pt => ({ x: ax / f.A, y: ay / f.A });
@@ -148,14 +151,39 @@ export function paintTerrain(
   // which clears the ground under the page's den lairs.
   return lod === 2
     ? paintCloseTerrain(features, cx, cy, dens)
-    : paintFarTerrain(features, lod as FarLod, cx, cy);
+    : paintFarTerrain(features, lod as FarLod, cx * CHUNK, cy * CHUNK);
+}
+
+/**
+ * Paints the terrain layer over any square of art pixels with its top-left at
+ * (ox, oy). A chunk is the 256 px case; the seam test and audit paint larger
+ * squares and require the chunks to match them pixel for pixel (ADR-0076).
+ */
+export function paintTerrainRect(
+  features: AtlasFeatures,
+  lod: Lod,
+  ox: number,
+  oy: number,
+  size: number,
+  dens: readonly DenFoot[] = [],
+): PixBuf {
+  return lod === 2
+    ? paintCloseRect(features, ox, oy, size, dens)
+    : paintFarTerrain(features, lod as FarLod, ox, oy, size);
 }
 
 /** World and Region levels only; the Close view has its own painters (ADR-0049). */
 type FarLod = 0 | 1;
 
-function paintFarTerrain(features: AtlasFeatures, lod: FarLod, cx: number, cy: number): PixBuf {
-  const f = frame(lod, cx, cy);
+function paintFarTerrain(
+  features: AtlasFeatures,
+  lod: FarLod,
+  ox: number,
+  oy: number,
+  size = CHUNK,
+): PixBuf {
+  const f = frameAt(lod, ox, oy);
+  const CHUNK = size;
   const { A, tpp } = f;
   const buf = new PixBuf(CHUNK, CHUNK, f.ox, f.oy);
   // Fields on a padded grid so neighbour tests work across the chunk edge.
@@ -261,7 +289,15 @@ function paintFarTerrain(features: AtlasFeatures, lod: FarLod, cx: number, cy: n
     }
 
   // Occupancy mask (chunk + margin) so scenery keeps off rivers, roads and settlements.
-  const MARGIN = lod === 1 ? 20 : 10;
+  // The margin covers the biggest far sprite (a mountain: width up to
+  // base x 1.35 x 1.15, height 0.77 of that, shadow 0.67 of it to one side),
+  // so every sprite that reaches into the chunk is considered (ADR-0076).
+  const mtnW = Math.ceil((lod === 0 ? 7 : 15) * 1.35 * 1.15);
+  const MARGIN = Math.max(
+    lod === 1 ? 20 : 10,
+    Math.ceil(mtnW * 0.77) + 2,
+    Math.ceil(mtnW * 0.67) + 3,
+  );
   const OW = CHUNK + MARGIN * 2;
   const occ = new Uint8Array(OW * OW);
   const ox0 = f.ox - MARGIN;
@@ -356,19 +392,27 @@ function paintFarTerrain(features: AtlasFeatures, lod: FarLod, cx: number, cy: n
         const ax = Math.round(a.x);
         const ay = Math.round(a.y);
         const i = gi(ax, ay);
-        if (!buf.inside(ax, ay) && !buf.inside(ax + 5, ay)) continue;
-        const s = buf.inside(ax, ay) ? null : sample(ax * tpp, ay * tpp, fineAmp);
+        // A glyph spans x..x+5 on rows y-1..y: kept when any of it is inside.
+        if (ax + 5 < f.ox || ax >= f.ox + CHUNK || ay < f.oy || ay - 1 >= f.oy + CHUNK) continue;
+        // The anchor's class from the same pixel-centre sample the padded grid
+        // holds, so a glyph is kept or dropped alike by every chunk (ADR-0076).
+        const inG = ax >= gx0 && ay >= gy0 && ax < gx0 + GW && ay < gy0 + GW;
+        const s = inG ? null : sample((ax + 0.5) * tpp, (ay + 0.5) * tpp, fineAmp);
         const k = s ? (s.land ? 1 : s.lake ? 2 : s.reefWater ? 3 : 0) : kind[i];
         const fv = s ? s.f : F[i]!;
         if (k !== 0 || fv - LAND_EDGE < 0.12) continue;
-        const wc = mix(buf.get(ax, ay), FOAM, 0.35);
-        buf.set(ax, ay, wc);
-        buf.set(ax + 1, ay - 1, wc);
-        buf.set(ax + 2, ay - 1, wc);
-        buf.set(ax + 3, ay, wc);
+        // Each glyph pixel tints the sea under itself (never a colour read
+        // across the chunk edge).
+        const dot = (px: number, py: number): void => {
+          if (buf.inside(px, py)) buf.set(px, py, mix(buf.get(px, py), FOAM, 0.35));
+        };
+        dot(ax, ay);
+        dot(ax + 1, ay - 1);
+        dot(ax + 2, ay - 1);
+        dot(ax + 3, ay);
         if (lod > 0) {
-          buf.set(ax + 4, ay, wc);
-          buf.set(ax + 5, ay - 1, wc);
+          dot(ax + 4, ay);
+          dot(ax + 5, ay - 1);
         }
       }
   }
@@ -377,7 +421,7 @@ function paintFarTerrain(features: AtlasFeatures, lod: FarLod, cx: number, cy: n
   type Spr = { y: number; x: number; draw: () => void };
   const sprites: Spr[] = [];
   const sp = lod === 0 ? 1.25 : lod === 1 ? 0.62 : 0.32;
-  const p0 = a2w(f, f.ox - MARGIN, f.oy - MARGIN / 2);
+  const p0 = a2w(f, f.ox - MARGIN, f.oy - MARGIN);
   const p1 = a2w(f, f.ox + CHUNK + MARGIN, f.oy + CHUNK + MARGIN);
   for (let gy = Math.floor(p0.y / sp); gy <= p1.y / sp; gy++)
     for (let gx = Math.floor(p0.x / sp); gx <= p1.x / sp; gx++) {
@@ -386,15 +430,15 @@ function paintFarTerrain(features: AtlasFeatures, lod: FarLod, cx: number, cy: n
       const a = w2a(f, wx, wy);
       const ax = Math.round(a.x);
       const ay = Math.round(a.y);
-      const inPad = ax >= gx0 && ay >= gy0 && ax < gx0 + GW && ay < gy0 + GW;
-      const s: Sample | null = inPad ? null : sample(wx, wy, fineAmp);
-      const i = gi(ax, ay);
-      const land = s ? s.land : kind[i] === 1;
-      if (!land) continue;
-      const fv = s ? s.f : F[i]!;
-      const moist = s ? s.moist : M[i]!;
-      const mt = s ? s.mtn : Mt[i]!;
-      const biome = WORLD_BIOMES[s ? s.bi : Bi[i]!] as BiomeId;
+      // Selection reads one world-anchored sample at the sprite's own point,
+      // never the chunk's padded grid, so both chunks a sprite overlaps pick
+      // the same sprite (ADR-0076).
+      const s: Sample = sample(wx, wy, fineAmp);
+      if (!s.land) continue;
+      const fv = s.f;
+      const moist = s.moist;
+      const mt = s.mtn;
+      const biome = WORLD_BIOMES[s.bi] as BiomeId;
       if (fv > BEACH_EDGE - 0.02 && biome !== "reef") continue;
       if (occAt(ax, ay)) continue;
       const roll = hash2(gx, gy, 13);

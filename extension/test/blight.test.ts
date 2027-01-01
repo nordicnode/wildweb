@@ -74,7 +74,8 @@ describe("site Blight view", () => {
       nowMs: NOW,
     });
     expect(dirty).toMatchObject({ cell: SITE_CELL, blighted: true, heart: null, canCleanse: true });
-    expect(dirty?.cleanseLabel).toBe(`Cleanse (${BLIGHT.cleanseCost} energy)`);
+    expect(dirty?.cleanseLabel).toBe("Cleanse");
+    expect(dirty?.cleanseCost).toBe(BLIGHT.cleanseCost);
     const clear = siteBlightView({ pulse: pulse([]), denKey: SITE, energy: 12, nowMs: NOW });
     expect(clear).toMatchObject({ blighted: false, canCleanse: false });
   });
@@ -127,7 +128,7 @@ describe("cleanse feedback", () => {
     expect(cleanseMessage(cleanseResult({ points: 2 }))).toBe(
       "Cleansed 2 / 3. 1 more cleanse to clear it.",
     );
-    expect(cleanseMessage(cleanseResult({ points: 3 }))).toContain("next pulse");
+    expect(cleanseMessage(cleanseResult({ points: 3 }))).toContain("at the top of the next hour");
   });
 
   it("reports heart strikes and a heart breaking", () => {

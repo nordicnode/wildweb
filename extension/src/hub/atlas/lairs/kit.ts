@@ -10,7 +10,7 @@ import { type BiomeId, TRIBES, type TribeId } from "@wildweb/shared";
 import { hashString, mulberry } from "../noise";
 import { hex, mix, type RGB } from "../pix";
 import { jitter, lighten, outlineOf, type Ramp, ramp4 } from "../style";
-import { ellipseFn, type Mask, SKIRT, Sketch } from "./sketch";
+import { ellipseFn, type Mask, OUTLINE, SKIRT, Sketch } from "./sketch";
 
 export type LairTier = 0 | 1 | 2;
 
@@ -27,6 +27,8 @@ export interface LairArt {
   dropped: string[];
   /** Bounding box of the structure (not the banner), for hit tests and label space. */
   body: { x0: number; y0: number; x1: number; y1: number };
+  /** Entrance centre inside the sprite (the unclaimed lair's sparkle sits here, ADR-0077). */
+  door?: { x: number; y: number };
 }
 
 /** Den lair canvas: lairs are 64-112 px wide next to 48 px creatures (ADR-0049). */
@@ -1399,6 +1401,7 @@ export function composeLair(
   biome: BiomeId,
   tier: LairTier,
   tribe: TribeId | null,
+  unclaimed = false,
 ): LairArt {
   useCanvas(LAIR_W, LAIR_H, LAIR_GROUND);
   const rng = mulberry(hashString(`lair:v${LAIR_KIT_VERSION}:${biome}:${denKey}`));
@@ -1448,8 +1451,112 @@ export function composeLair(
   else if (tribe === "emberclaw") emberTrim(c);
   else if (tribe === "tidewalkers") tideTrim(c);
   if (tribe) banner(c, tribe);
+  // An unclaimed lair (ADR-0077) is this site's future lair: the same structure,
+  // overgrown and dimmed, with a signpost. Its own RNG leaves the lair's choices alone.
+  const waiting = unclaimed && !tribe;
+  if (waiting) {
+    const r2 = mulberry(hashString(`unclaimed:v1:${biome}:${denKey}`));
+    overgrow(c, r2);
+    signpost(c, r2);
+  }
   sk.outline();
+  if (waiting) dimStructure(sk);
   return finish(sk, [baseName, ...sk.kept.filter((k) => k !== baseName)], c);
+}
+
+// ----- unclaimed lair (ADR-0077) -----
+
+/** Part id of the signpost, so dimming leaves it bright and readable. */
+const SIGN_PART = 900;
+
+/** Vines and moss creep up the walls; grass tufts at the foot. */
+function overgrow(c: Ctx, rng: () => number): void {
+  const vine = ramp4(mix(c.m.plant[1], hex("#3f6a32"), 0.4));
+  const W0 = c.sk.w;
+  const isWall = (x: number, y: number): boolean => {
+    const p = c.sk.part[y * W0 + x]!;
+    return p >= 0 && p < SKIRT;
+  };
+  for (let x = c.bx0; x <= c.bx1; x++) {
+    if (!isWall(x, GROUND - 2) || rng() > 0.42) continue;
+    const top = c.sk.topAt(x);
+    const reach = Math.min(GROUND - 2 - top, Math.round(3 + rng() * 5 * c.S));
+    for (let k = 0; k < reach; k++) {
+      const y = GROUND - 2 - k;
+      if (!isWall(x, y)) break;
+      c.sk.dot(x, y, vine[k === reach - 1 ? 1 : k % 3 === 0 ? 2 : 3]!);
+      if (k > 1 && k % 3 === 1 && isWall(x + 1, y)) c.sk.dot(x + 1, y, vine[1]!);
+    }
+  }
+  // Moss settling on the roofline.
+  for (let x = c.bx0 + 1; x < c.bx1; x++) {
+    const top = c.sk.topAt(x);
+    if (top < 0 || rng() > 0.3) continue;
+    c.sk.dot(x, top, vine[0]!);
+    if (rng() < 0.5) c.sk.dot(x, top + 1, vine[1]!);
+  }
+  const left = c.sk.sideAt(GROUND - 2, -1);
+  const right = c.sk.sideAt(GROUND - 2, 1);
+  if (left >= 0) tuft(c, left + 1, GROUND - 1, -1);
+  if (right >= 0 && rng() < 0.7) tuft(c, right - 1, GROUND - 1, 1);
+}
+
+/** A small wooden signpost beside the lair, its board pointing at the door. */
+function signpost(c: Ctx, rng: () => number): void {
+  const side: -1 | 1 = c.ex < CX ? 1 : -1;
+  const edge = c.sk.sideAt(GROUND - 2, side);
+  if (edge < 0) return;
+  let px = Math.round(edge + side * (6 + rng() * 2));
+  for (let k = 0; k < 6 && (c.sk.filled(px, GROUND - 3) || c.sk.filled(px + 1, GROUND - 3)); k++)
+    px += side * 2;
+  const postH = Math.round(14 + c.S * 2);
+  const top = GROUND - postH;
+  const wood = ramp4(hex("#7a522e"));
+  const plank = ramp4(hex("#b88a52"));
+  const post = c.sk.mask(px, top, px + 1, GROUND - 1, () => true);
+  if (!c.sk.fill("sign-post", post, wood, { attach: true, flat: 2, partId: SIGN_PART })) return;
+  // Board: 13 x 6 with a pointed end toward the lair (-side).
+  const bw = 13;
+  const bh = 6;
+  const bx0 = px + 1 - Math.floor(bw / 2);
+  const by0 = top + 1;
+  const tip = -side;
+  const board = c.sk.mask(bx0 - 2, by0, bx0 + bw + 1, by0 + bh - 1, (x, y) => {
+    const u = x - bx0;
+    const v = y - by0;
+    const mid = Math.abs(v - (bh - 1) / 2);
+    if (tip < 0 && u < 0) return u >= -2 && mid <= 2.5 + u;
+    if (tip > 0 && u >= bw) return u <= bw + 1 && mid <= 2.5 - (u - bw + 1);
+    return u >= 0 && u < bw;
+  });
+  if (!c.sk.fill("sign-board", board, plank, { attach: true, light: 0.08, partId: SIGN_PART }))
+    return;
+  // Two carved lines of "writing".
+  const ink = hex("#4a2e1a");
+  for (const row of [by0 + 2, by0 + 4]) {
+    let x = bx0 + 2;
+    while (x < bx0 + bw - 2) {
+      const len = 1 + Math.floor(rng() * 3);
+      for (let i = 0; i < len && x + i < bx0 + bw - 2; i++) c.sk.dot(x + i, row - 1, ink);
+      x += len + 1;
+    }
+  }
+}
+
+/** Dims and cools the structure (not the signpost or the ground) so the lair reads as empty. */
+function dimStructure(sk: Sketch): void {
+  for (let i = 0; i < sk.part.length; i++) {
+    const p = sk.part[i]!;
+    if (p < 0 || p === SIGN_PART || (p >= SKIRT && p !== OUTLINE)) continue;
+    const k = i * 4;
+    const r = sk.col[k]!;
+    const g = sk.col[k + 1]!;
+    const b = sk.col[k + 2]!;
+    const l = r * 0.3 + g * 0.59 + b * 0.11;
+    sk.col[k] = Math.round((r * 0.62 + l * 0.38) * 0.84);
+    sk.col[k + 1] = Math.round((g * 0.62 + l * 0.38) * 0.86);
+    sk.col[k + 2] = Math.round((b * 0.62 + l * 0.38) * 0.92 + 4);
+  }
 }
 
 export function finish(sk: Sketch, parts: string[], c: Ctx): LairArt {
@@ -1495,6 +1602,7 @@ export function finish(sk: Sketch, parts: string[], c: Ctx): LairArt {
     parts,
     dropped: [...sk.dropped],
     body: { x0: c.bx0 - x0, y0: c.btop - y0, x1: c.bx1 - x0, y1: GROUND - y0 },
+    door: { x: Math.round(c.ex - x0), y: Math.round(GROUND - 1 - c.eh / 2 - y0) },
   };
 }
 

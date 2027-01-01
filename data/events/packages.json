@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "$comment": "Event packages (audit #15, ADR-0190): every real-world event ships as one bundle — what it drops, its quest chain and the cosmetic it can buy at the Trader. Curated copy only; validated by shared/src/world/packages.ts.",
+  "packages": [
+    {
+      "id": "starfall",
+      "name": "Starfall",
+      "category": "starfall",
+      "tags": ["starfall"],
+      "material": {
+        "id": "starshard",
+        "name": "Starshard",
+        "description": "A shard of fallen star. Crests of light cross the Highlands on Starfall nights."
+      },
+      "drop": { "material": "starshard", "chanceBp": 4000, "maxPerEvent": 3 },
+      "questChain": ["event-starfall"],
+      "cosmetic": {
+        "id": "starwatcher",
+        "title": "Starwatcher",
+        "name": "Starwatcher title",
+        "description": "A title for those who gathered fallen stars.",
+        "cost": { "shells": 240 }
+      }
+    },
+    {
+      "id": "festival",
+      "name": "Festival",
+      "category": "festival",
+      "tags": ["festival"],
+      "material": null,
+      "drop": null,
+      "questChain": ["event-festival-catch", "event-festival-trade"],
+      "cosmetic": {
+        "id": "lantern-bearer",
+        "title": "Lantern Bearer",
+        "name": "Lantern Bearer title",
+        "description": "A title for those who kept a lantern lit through the Bazaar festival.",
+        "cost": { "shells": 120 }
+      }
+    },
+    {
+      "id": "eclipse",
+      "name": "Eclipse",
+      "category": "eclipse",
+      "tags": ["eclipse"],
+      "material": null,
+      "drop": null,
+      "questChain": [],
+      "cosmetic": {
+        "id": "eclipse-watcher",
+        "title": "Eclipse Watcher",
+        "name": "Eclipse Watcher title",
+        "description": "A title for those who looked up when the light narrowed.",
+        "cost": { "shells": 200 }
+      }
+    },
+    {
+      "id": "aurora",
+      "name": "Aurora",
+      "category": "aurora",
+      "tags": ["aurora"],
+      "material": null,
+      "drop": null,
+      "questChain": [],
+      "cosmetic": {
+        "id": "aurora-chaser",
+        "title": "Aurora Chaser",
+        "name": "Aurora Chaser title",
+        "description": "A title for those who followed the ribbons over the peaks.",
+        "cost": { "shells": 150 }
+      }
+    },
+    {
+      "id": "solstice",
+      "name": "Solstice",
+      "category": "sky",
+      "tags": ["solstice"],
+      "material": null,
+      "drop": null,
+      "questChain": ["event-solstice"],
+      "cosmetic": {
+        "id": "sunward",
+        "title": "Sunward",
+        "name": "Sunward title",
+        "description": "A title for those who marked the sun's turning point.",
+        "cost": { "shells": 90 }
+      }
+    },
+    {
+      "id": "equinox",
+      "name": "Equinox",
+      "category": "sky",
+      "tags": ["equinox"],
+      "material": null,
+      "drop": null,
+      "questChain": ["event-equinox"],
+      "cosmetic": {
+        "id": "equinox-balance",
+        "title": "Equinox Balance",
+        "name": "Equinox Balance title",
+        "description": "A title for those who stood at the balance of day and night.",
+        "cost": { "shells": 90 }
+      }
+    }
+  ]
+}

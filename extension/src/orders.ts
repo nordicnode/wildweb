@@ -17,8 +17,8 @@ import { creatureLoadout } from "./loadout";
 
 export type OrdersTextParse = { ok: true; orders: Orders } | { ok: false; error: string };
 
-export function creatureOrderSlots(creature: Pick<Creature, "xp">): number {
-  return maxOrderSlots({ level: levelForXp(creature.xp ?? 0), bond: 0 });
+export function creatureOrderSlots(creature: Pick<Creature, "xp" | "bond">): number {
+  return maxOrderSlots({ level: levelForXp(creature.xp ?? 0), bond: creature.bond ?? 0 });
 }
 
 /** Pretty JSON for the text editor. */
@@ -33,13 +33,16 @@ export function parseOrdersText(
 ): OrdersTextParse {
   const trimmed = text.trim();
   if (trimmed.length === 0) {
-    return { ok: false, error: "Type orders as JSON, or pick a preset." };
+    return { ok: false, error: "Type the battle orders, or pick a preset." };
   }
   let raw: unknown;
   try {
     raw = JSON.parse(trimmed);
   } catch {
-    return { ok: false, error: "Orders must be valid JSON." };
+    return {
+      ok: false,
+      error: "The battle orders couldn't be read. Check the brackets and commas.",
+    };
   }
   const parsed = parseOrders(raw, { maxRules });
   if (!parsed.ok) {

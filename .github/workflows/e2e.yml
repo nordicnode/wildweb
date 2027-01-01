@@ -1,17 +1,18 @@
 name: E2E
 
-# Browser tests only when the extension, the shared game code or the
-# dependencies change, never for drafts (ADR-0114).
+# Browser tests on every ready pull request and every push to main (drafts
+# skip). `extension-e2e` is a required check on main, so it must always report.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: ["extension/**", "shared/**", "package.json", "pnpm-lock.yaml"]
+  # GitHub merge queue (Mikey approved 2027-01-01): the queue tests each batch before it lands on main.
+  merge_group:
   push:
     branches: [main]
-    paths: ["extension/**", "shared/**", "package.json", "pnpm-lock.yaml"]
 
 concurrency:
-  group: e2e-${{ github.ref }}
+  # Every push to main gets its own finished run (never cancelled), so each main tip shows green or red.
+  group: e2e-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:

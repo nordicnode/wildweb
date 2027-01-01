@@ -54,7 +54,10 @@ describe("0030 den snapshot cap", () => {
     ];
     const ids = domains.map(() => crypto.randomUUID());
     await db.query(
-      "insert into public.dens (domain, biome, owner_tribe, strength, updated_at) select unnest($1::text[]), 'jungle', 'mossborn', 0, $2::timestamptz",
+      `insert into public.dens (domain, biome, owner_tribe, strength, updated_at, map_score)
+       select t.dom, 'jungle', 'mossborn', 0, $2::timestamptz,
+              case when t.dom = 'zzz-strong.example' then 5000 else greatest(0, 1000 - (t.ord - 2)) end
+         from unnest($1::text[]) with ordinality as t(dom, ord)`,
       [domains, at(T0)],
     );
     await db.query(
@@ -105,7 +108,7 @@ describe("0030 den snapshot cap", () => {
       crypto.randomUUID(),
     ];
     await db.query(
-      "insert into public.dens (domain, biome, owner_tribe, strength, updated_at) values ('github.com', 'jungle', 'mossborn', 0, $1::timestamptz), ('youtube.com', 'jungle', 'mossborn', 0, $1::timestamptz), ('unowned.example', 'jungle', null, 0, $1::timestamptz), ('expired.example', 'jungle', 'mossborn', 0, $1::timestamptz)",
+      "insert into public.dens (domain, biome, owner_tribe, strength, updated_at, map_score) values ('github.com', 'jungle', 'mossborn', 0, $1::timestamptz, 10), ('youtube.com', 'jungle', 'mossborn', 0, $1::timestamptz, 5), ('unowned.example', 'jungle', null, 0, $1::timestamptz, 99), ('expired.example', 'jungle', 'mossborn', 0, $1::timestamptz, 0)",
       [at(T0)],
     );
     await db.query(

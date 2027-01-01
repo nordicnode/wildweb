@@ -28,9 +28,16 @@ import domainsSource from "../src/domains.ts?raw";
 import encounterSource from "../src/encounter.ts?raw";
 import energySource from "../src/energy.ts?raw";
 import indexSource from "../src/index.ts?raw";
+import onboardingSource from "../src/onboarding.ts?raw";
 import publicSuffixSource from "../src/public-suffix.ts?raw";
 import questsSource from "../src/quests.ts?raw";
 import rngSource from "../src/rng.ts?raw";
+import simBattleBandsSource from "../src/sim/battle-bands.ts?raw";
+import simEconomySource from "../src/sim/economy.ts?raw";
+import simIndexSource from "../src/sim/index.ts?raw";
+import simPacingSource from "../src/sim/pacing.ts?raw";
+import simSinksSource from "../src/sim/sinks.ts?raw";
+import simStreakSource from "../src/sim/streak.ts?raw";
 import speciesSource from "../src/species.ts?raw";
 import speciesStatsSource from "../src/species-stats.ts?raw";
 import speciesStatsRulesSource from "../src/species-stats-rules.ts?raw";
@@ -78,9 +85,16 @@ const sources: Record<string, string> = {
   "encounter.ts": encounterSource,
   "energy.ts": energySource,
   "index.ts": indexSource,
+  "onboarding.ts": onboardingSource,
   "public-suffix.ts": publicSuffixSource,
   "quests.ts": questsSource,
   "rng.ts": rngSource,
+  "sim/battle-bands.ts": simBattleBandsSource,
+  "sim/economy.ts": simEconomySource,
+  "sim/index.ts": simIndexSource,
+  "sim/streak.ts": simStreakSource,
+  "sim/pacing.ts": simPacingSource,
+  "sim/sinks.ts": simSinksSource,
   "species.ts": speciesSource,
   "species-stats.ts": speciesStatsSource,
   "species-stats-rules.ts": speciesStatsRulesSource,
@@ -139,6 +153,7 @@ describe("shared/ stays portable", () => {
       "./domains",
       "./encounter",
       "./energy",
+      "./onboarding",
       "./quests",
       "./rng",
       "./species",

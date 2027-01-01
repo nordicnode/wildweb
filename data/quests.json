@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "$comment": "Quest templates (ADR-0100). Validated by shared/src/quests.ts. metric is a counter tag the server records after a verified action (trust server); mode count reads one counter, distinct counts tags under the prefix, gauge is a live reading. {biome}/{type}/{weather} are filled from the quest's seed.",
+  "$comment": "Quest templates (ADR-0100). Validated by shared/src/quests.ts. metric is a counter tag the server records after a verified action (trust server); mode count reads one counter, distinct counts tags under the prefix, gauge is a live reading. {biome}/{type}/{weather} are filled from the quest's seed. Event templates (event field) are only offered while that real-world event condition is active (E1, ADR-0122).",
   "daily": [
     {
       "id": "scout-dens",
@@ -449,6 +449,79 @@
         "egg": false
       },
       "weight": 0.7
+    },
+    {
+      "id": "forage-any",
+      "family": "forage",
+      "trust": "server",
+      "metric": "forage",
+      "mode": "count",
+      "goal": [1, 2],
+      "title": "Forage {n} times",
+      "hint": "Forage on sites you visit; each site gives one material a day.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "xp": 30,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "forage-biome",
+      "family": "forage",
+      "trust": "server",
+      "metric": "forage.biome.{biome}",
+      "mode": "count",
+      "goal": [1, 2],
+      "title": "Forage in the {biomeName}",
+      "hint": "Find a {biomeName} site and forage there today.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "xp": 30,
+        "egg": false,
+        "material": {
+          "id": "biome",
+          "count": 1
+        }
+      },
+      "weight": 1,
+      "param": "biome"
+    },
+    {
+      "id": "trade-any",
+      "family": "trade",
+      "trust": "server",
+      "metric": "trade",
+      "mode": "count",
+      "goal": [1, 2],
+      "title": "Visit the Trader {n} times",
+      "hint": "Buy items, tonics or egg warmth from the Trader.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "xp": 30,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "trade-item",
+      "family": "trade",
+      "trust": "server",
+      "metric": "trade.item",
+      "mode": "count",
+      "goal": [1, 1],
+      "title": "Stock up",
+      "hint": "Buy a held item from the Trader.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "xp": 30,
+        "egg": false
+      },
+      "weight": 0.8
     }
   ],
   "weekly": [
@@ -465,6 +538,7 @@
         "shells": 80,
         "energy": 4,
         "xp": 130,
+        "tp": 2,
         "egg": true
       },
       "weight": 1.5
@@ -482,6 +556,7 @@
         "shells": 80,
         "energy": 3,
         "xp": 130,
+        "tp": 2,
         "egg": true
       },
       "weight": 1
@@ -499,6 +574,7 @@
         "shells": 90,
         "energy": 3,
         "xp": 140,
+        "tp": 2,
         "egg": true
       },
       "weight": 1
@@ -516,6 +592,7 @@
         "shells": 80,
         "energy": 3,
         "xp": 130,
+        "tp": 2,
         "egg": true
       },
       "weight": 1
@@ -533,6 +610,7 @@
         "shells": 90,
         "energy": 3,
         "xp": 140,
+        "tp": 2,
         "egg": true
       },
       "weight": 1
@@ -550,6 +628,7 @@
         "shells": 90,
         "energy": 3,
         "xp": 140,
+        "tp": 2,
         "egg": true
       },
       "weight": 1
@@ -567,6 +646,7 @@
         "shells": 80,
         "energy": 4,
         "xp": 130,
+        "tp": 2,
         "egg": true
       },
       "weight": 1.2
@@ -584,6 +664,7 @@
         "shells": 80,
         "energy": 3,
         "xp": 130,
+        "tp": 2,
         "egg": true
       },
       "weight": 1
@@ -601,6 +682,7 @@
         "shells": 70,
         "energy": 3,
         "xp": 120,
+        "tp": 2,
         "egg": true
       },
       "weight": 1
@@ -618,6 +700,7 @@
         "shells": 80,
         "energy": 3,
         "xp": 130,
+        "tp": 2,
         "egg": true
       },
       "weight": 1
@@ -635,6 +718,7 @@
         "shells": 70,
         "energy": 3,
         "xp": 120,
+        "tp": 2,
         "egg": true
       },
       "weight": 1
@@ -652,6 +736,7 @@
         "shells": 90,
         "energy": 3,
         "xp": 140,
+        "tp": 2,
         "egg": true
       },
       "weight": 1
@@ -669,6 +754,7 @@
         "shells": 90,
         "energy": 4,
         "xp": 150,
+        "tp": 2,
         "egg": true
       },
       "weight": 1
@@ -686,9 +772,211 @@
         "shells": 60,
         "energy": 3,
         "xp": 120,
+        "tp": 2,
         "egg": true
       },
       "weight": 0.6
+    },
+    {
+      "id": "w-forage",
+      "family": "forage",
+      "trust": "server",
+      "metric": "forage",
+      "mode": "count",
+      "goal": [5, 8],
+      "title": "Forager's week",
+      "hint": "Forage on sites across the web this week.",
+      "reward": {
+        "shells": 70,
+        "energy": 3,
+        "xp": 120,
+        "tp": 2,
+        "egg": true,
+        "material": {
+          "id": "amber",
+          "count": 2
+        }
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-trade",
+      "family": "trade",
+      "trust": "server",
+      "metric": "trade",
+      "mode": "count",
+      "goal": [2, 3],
+      "title": "Good customer",
+      "hint": "Buy from the Trader during the week.",
+      "reward": {
+        "shells": 70,
+        "energy": 3,
+        "xp": 120,
+        "tp": 2,
+        "egg": true,
+        "material": {
+          "id": "silk",
+          "count": 1
+        }
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-breed",
+      "family": "breed",
+      "trust": "server",
+      "metric": "breed",
+      "mode": "count",
+      "goal": [1, 1],
+      "title": "A new egg",
+      "hint": "Breed two healthy creatures at level 5 or more.",
+      "reward": {
+        "shells": 80,
+        "energy": 3,
+        "xp": 130,
+        "tp": 2,
+        "egg": true,
+        "material": {
+          "id": "wool",
+          "count": 1
+        }
+      },
+      "weight": 0.8
+    }
+  ],
+  "event": [
+    {
+      "id": "event-starfall",
+      "period": "daily",
+      "family": "catch",
+      "event": "starfall",
+      "trust": "server",
+      "metric": "catch.event.starfall",
+      "mode": "count",
+      "goal": [1, 2],
+      "title": "Starfall catch",
+      "hint": "Catch {n} creatures in the Highlands during Starfall.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "xp": 45,
+        "egg": false
+      },
+      "weight": 4
+    },
+    {
+      "id": "event-festival-catch",
+      "period": "daily",
+      "family": "catch",
+      "event": "festival",
+      "trust": "server",
+      "metric": "catch.event.festival",
+      "mode": "count",
+      "goal": [1, 2],
+      "title": "Festival catch",
+      "hint": "Catch {n} creatures in the Bazaar during the festival.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "xp": 45,
+        "egg": false
+      },
+      "weight": 4
+    },
+    {
+      "id": "event-festival-trade",
+      "period": "daily",
+      "family": "collect",
+      "event": "festival",
+      "trust": "server",
+      "metric": "catch.event.festival",
+      "mode": "count",
+      "goal": [1, 1],
+      "title": "Festival treasure",
+      "hint": "Catch a creature in the Bazaar during the festival.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "xp": 45,
+        "egg": false
+      },
+      "weight": 4
+    },
+    {
+      "id": "event-solstice",
+      "period": "daily",
+      "family": "collect",
+      "event": "solstice",
+      "trust": "server",
+      "metric": "catch.event.solstice",
+      "mode": "count",
+      "goal": [1, 1],
+      "title": "Solstice catch",
+      "hint": "Catch a creature during the solstice.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "xp": 45,
+        "egg": false
+      },
+      "weight": 4
+    },
+    {
+      "id": "event-equinox",
+      "period": "daily",
+      "family": "collect",
+      "event": "equinox",
+      "trust": "server",
+      "metric": "catch.event.equinox",
+      "mode": "count",
+      "goal": [1, 1],
+      "title": "Equinox catch",
+      "hint": "Catch a creature during the equinox.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "xp": 45,
+        "egg": false
+      },
+      "weight": 4
+    },
+    {
+      "id": "event-aurora-catch",
+      "period": "daily",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.event.aurora",
+      "mode": "count",
+      "goal": [1, 2],
+      "title": "Aurora catch",
+      "hint": "Catch a creature under the Aurora.",
+      "reward": {
+        "shells": 30,
+        "energy": 1,
+        "xp": 50,
+        "egg": false
+      },
+      "weight": 1.5,
+      "event": "aurora"
+    },
+    {
+      "id": "event-eclipse-catch",
+      "period": "daily",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.event.eclipse",
+      "mode": "count",
+      "goal": [1, 1],
+      "title": "Eclipse catch",
+      "hint": "Catch a creature during the Eclipse.",
+      "reward": {
+        "shells": 30,
+        "energy": 1,
+        "xp": 50,
+        "egg": false
+      },
+      "weight": 1.5,
+      "event": "eclipse"
     }
   ]
 }

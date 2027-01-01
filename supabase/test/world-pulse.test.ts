@@ -1,4 +1,5 @@
 import type { PGlite } from "@electric-sql/pglite";
+import { chainedBlockSeed } from "@wildweb/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProfile, createTestDb } from "./helpers";
 
@@ -83,7 +84,7 @@ describe("world pulse (0009)", () => {
     expect(await count(db)).toBe(2);
   });
 
-  it("carries the weather seed through a 3-hour block and links blocks with prev", async () => {
+  it("carries the weather seed through a 3-hour block and chains the next block (ADR-0220)", async () => {
     const h0 = await tick(db, BASE);
     const h1 = await tick(db, BASE + HOUR_MS);
     const h2 = await tick(db, BASE + 2 * HOUR_MS);
@@ -92,17 +93,19 @@ describe("world pulse (0009)", () => {
     expect(h2?.state.weather).toEqual(h0?.state.weather);
     expect(h3?.state.weather).toEqual({
       block: Math.floor(BASE_HOUR / 3) + 1,
-      seed: h3?.seed,
+      seed: chainedBlockSeed(h0?.state.weather.seed as string),
       prev: h0?.state.weather.seed,
     });
+    // The hourly pulse seed stays fresh random; only the weather block chains.
+    expect(h3?.seed).not.toBe(h3?.state.weather.seed);
   });
 
-  it("starts a new block seed after an outage that skipped the block's first hour", async () => {
+  it("chains the next block seed after an outage that skipped the block's first hour", async () => {
     const h0 = await tick(db, BASE);
     const late = await tick(db, BASE + 4 * HOUR_MS); // hour 1 of the next block
     expect(late?.state.weather.block).toBe(Math.floor(BASE_HOUR / 3) + 1);
-    expect(late?.state.weather.seed).toBe(late?.seed);
-    expect(late?.state.weather.prev).toBe(h0?.seed);
+    expect(late?.state.weather.seed).toBe(chainedBlockSeed(h0?.state.weather.seed as string));
+    expect(late?.state.weather.prev).toBe(h0?.state.weather.seed);
   });
 
   it("carries the day seed through the UTC day and draws a new one at midnight", async () => {

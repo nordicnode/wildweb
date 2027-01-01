@@ -26,6 +26,7 @@ function copySide(side: SideInputV2): SideInputV2 {
     active: [...side.active],
     ...(side.reserve !== undefined ? { reserve: [...side.reserve] } : {}),
     defending: side.defending,
+    ...(side.home === true ? { home: true } : {}),
   };
 }
 

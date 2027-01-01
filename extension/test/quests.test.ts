@@ -25,7 +25,7 @@ function quest(overrides: Partial<QuestView> = {}): QuestView {
     goal: 3,
     title: "Scout 3 dens",
     hint: "Scout dens on any sites you visit.",
-    reward: { shells: 15, energy: 1, xp: 30, egg: false, eggSpecies: null },
+    reward: { shells: 15, energy: 1, xp: 30, tp: 0, egg: false, eggSpecies: null },
     param: null,
     rerolled: false,
     progress: 1,
@@ -52,7 +52,7 @@ function listing(overrides: Partial<QuestsResponse> = {}): QuestsResponse {
         title: "Catch 2 creatures",
         metric: "catch",
         goal: 2,
-        reward: { shells: 15, energy: 2, xp: 35, egg: false, eggSpecies: null },
+        reward: { shells: 15, energy: 2, xp: 35, tp: 0, egg: false, eggSpecies: null },
         progress: 2,
         complete: true,
       }),
@@ -64,7 +64,7 @@ function listing(overrides: Partial<QuestsResponse> = {}): QuestsResponse {
         title: "Cleanse 2 blights",
         metric: "cleanse",
         goal: 2,
-        reward: { shells: 20, energy: 1, xp: 40, egg: false, eggSpecies: null },
+        reward: { shells: 20, energy: 1, xp: 40, tp: 0, egg: false, eggSpecies: null },
         progress: 2,
         complete: true,
         claimed: true,
@@ -81,7 +81,7 @@ function listing(overrides: Partial<QuestsResponse> = {}): QuestsResponse {
         title: "Catch 15 creatures",
         metric: "catch",
         goal: 15,
-        reward: { shells: 80, energy: 4, xp: 130, egg: true, eggSpecies: "bognewt" },
+        reward: { shells: 80, energy: 4, xp: 130, tp: 2, egg: true, eggSpecies: "bognewt" },
         progress: 15,
         complete: true,
       }),
@@ -97,22 +97,39 @@ function listing(overrides: Partial<QuestsResponse> = {}): QuestsResponse {
 
 describe("quest reward and progress text (ADR-0101)", () => {
   it("formats the reward line with Shells, energy and XP, and the egg when there is one", () => {
-    expect(questRewardLine({ shells: 20, energy: 1, xp: 40, egg: false, eggSpecies: null })).toBe(
-      "+20 Shells, +1 energy, +40 XP",
-    );
     expect(
-      questRewardLine({ shells: 80, energy: 4, xp: 130, egg: true, eggSpecies: "bognewt" }),
-    ).toBe("+80 Shells, +4 energy, +130 XP, +1 Bognewt egg");
-    expect(questRewardLine({ shells: 100, energy: 0, xp: 150, egg: true, eggSpecies: null })).toBe(
-      "+100 Shells, +150 XP, +1 egg",
-    );
+      questRewardLine({ shells: 20, energy: 1, xp: 40, tp: 0, egg: false, eggSpecies: null }),
+    ).toBe("+20 Shells, +1 energy, +40 XP");
+    expect(
+      questRewardLine({ shells: 80, energy: 4, xp: 130, tp: 2, egg: true, eggSpecies: "bognewt" }),
+    ).toBe("+80 Shells, +4 energy, +130 XP, +2 training points, +1 Bognewt egg");
+    expect(
+      questRewardLine({ shells: 100, energy: 0, xp: 150, tp: 0, egg: true, eggSpecies: null }),
+    ).toBe("+100 Shells, +150 XP, +1 egg");
     // Claim responses carry the egg species without the template's egg flag.
-    expect(questRewardLine({ shells: 15, energy: 1, xp: 30, eggSpecies: null })).toBe(
+    expect(questRewardLine({ shells: 15, energy: 1, xp: 30, tp: 0, eggSpecies: null })).toBe(
       "+15 Shells, +1 energy, +30 XP",
     );
-    expect(questRewardLine({ shells: 80, energy: 3, xp: 140, eggSpecies: "glowmoth" })).toBe(
+    expect(questRewardLine({ shells: 80, energy: 3, xp: 140, tp: 0, eggSpecies: "glowmoth" })).toBe(
       "+80 Shells, +3 energy, +140 XP, +1 Glowmoth egg",
     );
+  });
+
+  it("adds the material a quest pays on claim (ADR-0255)", () => {
+    expect(
+      questRewardLine({
+        shells: 70,
+        energy: 3,
+        xp: 120,
+        tp: 2,
+        egg: true,
+        eggSpecies: "bognewt",
+        material: { id: "peat", count: 2 },
+      }),
+    ).toBe("+70 Shells, +3 energy, +120 XP, +2 training points, +1 Bognewt egg, +2 Bog Peat");
+    expect(
+      questRewardLine({ shells: 15, energy: 1, xp: 30, tp: 0, eggSpecies: null, material: null }),
+    ).toBe("+15 Shells, +1 energy, +30 XP");
   });
 
   it("shows progress as n / goal", () => {
@@ -192,7 +209,7 @@ describe("quest streak and section model", () => {
       period: "weekly",
       title: "Catch 15 creatures",
       progressText: "15 / 15",
-      rewardText: "+80 Shells, +4 energy, +130 XP, +1 Bognewt egg",
+      rewardText: "+80 Shells, +4 energy, +130 XP, +2 training points, +1 Bognewt egg",
       statusText: "Complete",
       canClaim: true,
       canReroll: false,
@@ -215,7 +232,7 @@ describe("quest streak and section model", () => {
       metric: "scout.biome.",
       mode: "distinct",
       goal: 2,
-      reward: { shells: 20, energy: 1, xp: 40, egg: false, eggSpecies: null },
+      reward: { shells: 20, energy: 1, xp: 40, tp: 0, egg: false, eggSpecies: null },
       progress: 1,
     });
     const model = questSectionModel(
@@ -237,7 +254,7 @@ describe("claim notices", () => {
     outcome: "claimed",
     alreadyClaimed: false,
     quest: quest({ progress: 3, complete: true, claimed: true }),
-    reward: { shells: 15, energy: 1, xp: 30, eggSpecies: null },
+    reward: { shells: 15, energy: 1, xp: 30, tp: 0, eggSpecies: null },
     bonus: null,
     progress: { creatureId: "c1", xp: 30, tpUnspent: 0, level: 3 },
     shells: 135,
@@ -251,9 +268,9 @@ describe("claim notices", () => {
     expect(
       questClaimNotice({
         ...base,
-        reward: { shells: 80, energy: 4, xp: 130, eggSpecies: "bognewt" },
+        reward: { shells: 80, energy: 4, xp: 130, tp: 2, eggSpecies: "bognewt" },
       }),
-    ).toBe("Quest claimed: +80 Shells, +4 energy, +130 XP, +1 Bognewt egg.");
+    ).toBe("Quest claimed: +80 Shells, +4 energy, +130 XP, +2 training points, +1 Bognewt egg.");
   });
 
   it("adds the streak bonus when one was paid", () => {

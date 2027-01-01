@@ -2,11 +2,15 @@
 // secrets, no writes. Checks that the repo agrees with itself before Mikey
 // follows docs/DEPLOY.md:
 //   - supabase/migrations are in order with only the known gaps (0008, 0013, 0015 and
-//     the reserved site sorting block 0031-0039; site sorting uses 0040, ADR-0135)
+//     the reserved site sorting block 0031-0039; site sorting uses 0040, ADR-0135;
+//     map scale uses 0041, ADR-0132; real-world events use 0043, ADR-0122;
+//     crew blocks 0044-0055; onboarding O4 uses 0061, ADR-0128)
+//   - every migration after 0030 appears in docs/DEPLOY.md's crew-wave deploy order,
+//     in file-name order (the ordered checklist Hark applies live)
 //   - server/wrangler.toml schedules every cron the Worker expects (server/src/scheduled.ts)
 //   - every Worker env name in server/src/config.ts is listed in docs/DEPLOY.md
 //   - .env.production.example lists every VITE_* the extension reads (extension/src/config.ts)
-//   - warns when PRIVACY_POLICY_URL in extension/src/sidepanel.ts is empty
+//   - warns when PRIVACY_POLICY_URL in extension/src/panel/settings.ts is empty
 //
 // Usage: pnpm deploy:check
 // Runs with Node 24+'s built-in TypeScript type stripping (no build step, no dependencies).
@@ -21,7 +25,15 @@ export const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   8, 13, 15,
   // Reserved for the site sorting block; ADR-0135 uses 0040 (Hark's reservation).
-  31, 32, 33, 34, 35, 36, 37, 38, 39,
+  // Map scale uses 0041 (ADR-0132); 0042 stays reserved for map scale MS3 (ADR-0133).
+  // Real-world events use 0043 (ADR-0122).
+  31, 32, 33, 34, 35, 36, 37, 38, 39, 42,
+  // Crew migration blocks land one crew at a time: a number in 44-81 is a
+  // gap until its crew's PR lands on main. Quests 2.0 uses 0082 (ADR-0255).
+  44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+  68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
+  // The titles ledger (ADR-0260) uses 0084, so 83 stays a gap.
+  83,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";
@@ -259,7 +271,7 @@ export function checkPrivacyPolicy(sidepanelSource: string): CheckItem[] {
     return [
       {
         level: "error",
-        message: "PRIVACY_POLICY_URL constant not found in extension/src/sidepanel.ts",
+        message: "PRIVACY_POLICY_URL constant not found in extension/src/panel/settings.ts",
       },
     ];
   }
@@ -269,16 +281,85 @@ export function checkPrivacyPolicy(sidepanelSource: string): CheckItem[] {
       {
         level: "warn",
         message:
-          "PRIVACY_POLICY_URL is empty in extension/src/sidepanel.ts: the About panel hides the privacy policy link until a hosted URL is set (do not set it here)",
+          "PRIVACY_POLICY_URL is empty in extension/src/panel/settings.ts: the About panel hides the privacy policy link until a hosted URL is set (do not set it here)",
       },
     ];
   }
   return [
     {
       level: "ok",
-      message: "Privacy policy: PRIVACY_POLICY_URL is set in extension/src/sidepanel.ts",
+      message: "Privacy policy: PRIVACY_POLICY_URL is set in extension/src/panel/settings.ts",
     },
   ];
+}
+
+/** The last migration already applied to the live Supabase project before the crew wave. */
+export const LIVE_MIGRATION_BASELINE = 30;
+
+/** Migrations named in the ordered "Deploy order: crew wave migrations" list of DEPLOY.md. */
+export function parseDeployChecklist(deployDoc: string): string[] {
+  const heading = /^## Deploy order: crew wave migrations\s*$/m.exec(deployDoc);
+  if (!heading || heading.index === undefined) {
+    return [];
+  }
+  const rest = deployDoc.slice(heading.index + heading[0].length);
+  const next = /^## /m.exec(rest);
+  const section = next ? rest.slice(0, next.index) : rest;
+  return [...section.matchAll(/^- `(\d{4}_[a-z0-9_]+\.sql)`/gm)].map((m) => m[1] as string);
+}
+
+/**
+ * Every migration on main after the live baseline must be listed in DEPLOY.md's
+ * crew-wave deploy order, in file-name order, and no listed file may be unknown.
+ */
+export function checkDeployChecklist(files: readonly string[], deployDoc: string): CheckItem[] {
+  const items: CheckItem[] = [];
+  const migrationFiles = files.filter((f) => /^\d{4}_[a-z0-9_]+\.sql$/.test(f));
+  const expected = migrationFiles
+    .filter((f) => Number(f.slice(0, 4)) > LIVE_MIGRATION_BASELINE)
+    .sort();
+  const listed = parseDeployChecklist(deployDoc);
+  if (!/^## Deploy order: crew wave migrations\s*$/m.test(deployDoc)) {
+    items.push({
+      level: "error",
+      message: "No crew-wave deploy order section in docs/DEPLOY.md",
+    });
+    return items;
+  }
+  for (const file of expected) {
+    if (!listed.includes(file)) {
+      items.push({
+        level: "error",
+        message: `Migration missing from docs/DEPLOY.md crew-wave deploy order: ${file}`,
+      });
+    }
+  }
+  for (const file of listed) {
+    if (!migrationFiles.includes(file)) {
+      items.push({
+        level: "error",
+        message: `docs/DEPLOY.md crew-wave deploy order names a missing migration: ${file}`,
+      });
+    }
+  }
+  const expectedOrder = expected.filter((f) => listed.includes(f));
+  const listedOrder = listed.filter((f) => migrationFiles.includes(f));
+  if (
+    expectedOrder.length === listedOrder.length &&
+    expectedOrder.join("|") !== listedOrder.join("|")
+  ) {
+    items.push({
+      level: "error",
+      message: "docs/DEPLOY.md crew-wave deploy order is not in file-name order",
+    });
+  }
+  if (items.length === 0) {
+    items.push({
+      level: "ok",
+      message: `Deploy order: ${listed.length} crew-wave migrations after 0030 listed in docs/DEPLOY.md in file-name order`,
+    });
+  }
+  return items;
 }
 
 export interface DeployCheckOptions {
@@ -300,9 +381,10 @@ export function runDeployCheck(options: DeployCheckOptions = {}): DeployCheckRes
     message: `Missing file: ${rel}`,
   });
 
+  let migrationFiles: string[] = [];
   try {
-    const files = readdirSync(path.join(root, "supabase/migrations"));
-    items.push(...checkMigrationFiles(files));
+    migrationFiles = readdirSync(path.join(root, "supabase/migrations"));
+    items.push(...checkMigrationFiles(migrationFiles));
   } catch {
     items.push(missing("supabase/migrations"));
   }
@@ -330,6 +412,9 @@ export function runDeployCheck(options: DeployCheckOptions = {}): DeployCheckRes
   if (serverConfig !== null && deployDoc !== null) {
     items.push(...checkWorkerSecrets(serverConfig, deployDoc));
   }
+  if (deployDoc !== null) {
+    items.push(...checkDeployChecklist(migrationFiles, deployDoc));
+  }
 
   const extensionConfig = read("extension/src/config.ts");
   const envExample = read(".env.production.example");
@@ -343,9 +428,9 @@ export function runDeployCheck(options: DeployCheckOptions = {}): DeployCheckRes
     items.push(...checkExtensionEnv(extensionConfig, envExample));
   }
 
-  const sidepanel = read("extension/src/sidepanel.ts");
+  const sidepanel = read("extension/src/panel/settings.ts");
   if (sidepanel === null) {
-    items.push(missing("extension/src/sidepanel.ts"));
+    items.push(missing("extension/src/panel/settings.ts"));
   } else {
     items.push(...checkPrivacyPolicy(sidepanel));
   }

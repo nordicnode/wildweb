@@ -25,6 +25,7 @@ import {
   dexSummary,
   encounterState,
   encounterView,
+  firstCatchLine,
 } from "../src/encounter";
 import { guardChoices, MAX_GUARD_CHOICES } from "../src/flow";
 import { jsonResponse } from "./fakes";
@@ -193,7 +194,8 @@ describe("encounterView", () => {
       title: "A wild Glowmoth appeared!",
       rarityLabel: "Rare",
       oddsHint: "Hard to catch",
-      catchLabel: `Catch (${ENCOUNTER.catchCost} energy)`,
+      catchLabel: "Catch",
+      catchCost: ENCOUNTER.catchCost,
       canCatch: true,
       note: null,
       look: { speciesId: "glowmoth" },
@@ -238,7 +240,7 @@ describe("encounterView", () => {
     expect(encounterView({ spawn, energy: 5, outcome: null, busy: true }).canCatch).toBe(false);
     const caught = encounterView({ spawn, energy: 5, outcome: "caught", busy: false });
     expect(caught.canCatch).toBe(false);
-    expect(caught.note).toBe("Glowmoth joined your roster!");
+    expect(caught.note).toBe("Glowmoth joined your team!");
     expect(encounterView({ spawn, energy: 5, outcome: "escaped", busy: false }).note).toMatch(
       /got away/,
     );
@@ -254,8 +256,9 @@ describe("encounterView", () => {
 
   it("words results and known errors", () => {
     expect(catchMessage({ outcome: "caught", speciesId: "bognewt", rarity: "uncommon" })).toBe(
-      "Caught! Uncommon Bognewt added to your roster.",
+      "Caught! Uncommon Bognewt added to your team.",
     );
+    expect(firstCatchLine("Bognewt")).toBe("Your first wild creature! Bognewt joined your team.");
     expect(catchMessage({ outcome: "escaped", speciesId: "bognewt", rarity: "common" })).toMatch(
       /fled/,
     );
@@ -288,7 +291,7 @@ describe("encounterView with a genome (ADR-0038)", () => {
       busy: false,
     });
     expect(founder.title).toBe("A wild Echo Bat appeared!");
-    expect(founder.note).toBe("Echo Bat joined your roster!");
+    expect(founder.note).toBe("Echo Bat joined your team!");
     expect(
       catchMessage({
         outcome: "caught",
@@ -296,7 +299,7 @@ describe("encounterView with a genome (ADR-0038)", () => {
         rarity: "rare",
         genome: founderGenome("echo-bat"),
       }),
-    ).toBe("Caught! Rare Echo Bat added to your roster.");
+    ).toBe("Caught! Rare Echo Bat added to your team.");
   });
 });
 
@@ -439,5 +442,66 @@ describe("API client: encounters", () => {
     });
     expect(calls[1]?.[0]).toBe("https://api.wildweb.example/me/dex");
     expect(calls[1]?.[1].method).toBe("GET");
+  });
+});
+
+describe("first wild creature (onboarding O3, issue #208)", () => {
+  it("guarantees the spawn and skips the day's taper while /me says firstWildReady", async () => {
+    const site = classifySite("www.some-knitting-shop.example");
+    expect(site).not.toBeNull();
+    if (!site) return;
+    const siteKey = await siteKeyFor(site);
+    const pulse = testPulse(encounterSlot(NOW));
+    const spawn = currentSpawn(PLAYER, site, siteKey, NOW, pulse, true);
+    expect(spawn).not.toBeNull();
+    expect(spawn?.firstWild).toBe(true);
+    const state = encounterState({
+      playerId: PLAYER,
+      site,
+      siteKey,
+      nowMs: NOW,
+      pulse,
+      visit: { creditedToday: true, factor: 0 },
+      firstWild: true,
+    });
+    expect(state.kind).toBe("spawn");
+    if (state.kind === "spawn") {
+      expect(state.spawn.firstWild).toBe(true);
+    }
+    // Without the guarantee the same hour shows no spawn (empty or tapered quiet).
+    const plain = encounterState({
+      playerId: PLAYER,
+      site,
+      siteKey,
+      nowMs: NOW,
+      pulse,
+      visit: { creditedToday: true, factor: 0 },
+    }).kind;
+    expect(["empty", "quiet"]).toContain(plain);
+  });
+
+  it("still needs a real visit before the guaranteed creature shows", async () => {
+    const site = classifySite("www.some-knitting-shop.example");
+    if (!site) return;
+    const siteKey = await siteKeyFor(site);
+    const state = encounterState({
+      playerId: PLAYER,
+      site,
+      siteKey,
+      nowMs: NOW,
+      pulse: testPulse(encounterSlot(NOW)),
+      visit: { creditedToday: false, factor: 0 },
+      firstWild: true,
+    });
+    expect(state.kind).toBe("settling");
+  });
+
+  it("leaves a normal spawn unmarked once the guarantee is spent", async () => {
+    const site = classifySite("www.some-knitting-shop.example");
+    if (!site) return;
+    const siteKey = await siteKeyFor(site);
+    const pulse = testPulse(encounterSlot(NOW));
+    const spawn = currentSpawn(PLAYER, site, siteKey, NOW, pulse, false);
+    expect(spawn?.firstWild).toBeUndefined();
   });
 });

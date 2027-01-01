@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   createDwellTracker,
   creditVisit,
+  isErrorPageTitle,
   isLoadedPage,
+  normalizeTitle,
   type TabSnapshot,
   VISITS_KEY,
   visitStatus,
@@ -58,6 +60,170 @@ describe("isLoadedPage (real visits, ADR-0043)", () => {
     expect(isLoadedPage(tab({ title: "Problem loading page" }))).toBe(false);
     expect(isLoadedPage(tab({ title: "Server Not Found" }))).toBe(false);
     expect(isLoadedPage(tab({ title: "" }))).toBe(false);
+  });
+});
+
+describe("error and interstitial pages never count (ADR-0126)", () => {
+  const SITE = "https://shop.small-site-1.example/cart";
+
+  it("rejects browser-owned schemes on the committed or pending URL", () => {
+    for (const url of [
+      "chrome-error://chromewebdata/",
+      "edge-error://chromewebdata/",
+      "about:blank",
+      "about:neterror?e=dnsNotFound&u=https%3A//made-up.example/",
+      "about:certerror?e=nssBadCert",
+      "chrome://interstitials/ssl",
+      "data:text/html,<title>Shop</title>",
+      "file:///home/me/shop.html",
+      "view-source:https://shop.example/",
+      "not a url",
+    ]) {
+      expect(isLoadedPage(tab({ url, title: "Shop" })), url).toBe(false);
+    }
+    // The tab still shows the typed URL while Chrome commits its error page.
+    expect(
+      isLoadedPage(tab({ url: SITE, pendingUrl: "chrome-error://chromewebdata/", title: "Shop" })),
+    ).toBe(false);
+    // Any navigation still pending is not a finished load either.
+    expect(isLoadedPage(tab({ url: SITE, pendingUrl: `${SITE}?step=2`, title: "Shop" }))).toBe(
+      false,
+    );
+    // No pending URL, or a pending URL equal to the committed one, is fine.
+    expect(isLoadedPage(tab({ url: SITE, pendingUrl: undefined, title: "Cart" }))).toBe(true);
+    expect(isLoadedPage(tab({ url: SITE, pendingUrl: "", title: "Cart" }))).toBe(true);
+    expect(isLoadedPage(tab({ url: SITE, pendingUrl: SITE, title: "Cart" }))).toBe(true);
+  });
+
+  it("rejects certificate, network and auth interstitials shown over the site's URL", () => {
+    for (const title of [
+      "Privacy error",
+      "Your connection is not private",
+      "Your connection isn\u2019t private",
+      "This site can\u2019t be reached",
+      "This site can't be reached",
+      "This page isn\u2019t working",
+      "This site can\u2019t provide a secure connection",
+      "Can\u2019t reach this page",
+      "Hmm\u2026 can't reach this page",
+      "Secure Connection Failed",
+      "Warning: Potential Security Risk Ahead",
+      "Unable to connect",
+      "Hmm. We\u2019re having trouble finding that site.",
+      "Sign in to proxy",
+      "Sign in to proxy.corp.example:8080",
+      "Sign in to corp proxy",
+      "Proxy Authentication Required",
+      "HTTP ERROR 401",
+      "Error 403",
+      "401 Unauthorized",
+      "401 Authorization Required",
+      "403 - Forbidden: Access is denied.",
+      "407 Proxy Authentication Required",
+      "502 Bad Gateway",
+      "503 Service Temporarily Unavailable",
+      "404",
+      "Just a moment...",
+      "Attention Required! | Cloudflare",
+      // Chrome's certificate interstitial in other locales
+      "Datenschutzfehler",
+      "Erreur de confidentialit\u00e9",
+      "Error de privacidad",
+      "\u30d7\u30e9\u30a4\u30d0\u30b7\u30fc \u30a8\u30e9\u30fc",
+    ]) {
+      expect(isErrorPageTitle(title), title).toBe(true);
+      expect(isLoadedPage(tab({ url: SITE, title })), title).toBe(false);
+    }
+  });
+
+  it("is not fooled by case, spacing or apostrophe style", () => {
+    expect(normalizeTitle("  PRIVACY\u00a0  ERROR ")).toBe("privacy error");
+    expect(normalizeTitle("Can\u2019t reach this page")).toBe("can't reach this page");
+    expect(isLoadedPage(tab({ url: SITE, title: "\tprivacy   ERROR\n" }))).toBe(false);
+  });
+
+  it("rejects Chrome's host-titled network-error pages, with or without www.", () => {
+    const url = "https://www.made-up-farm-3.com/barn";
+    for (const title of [
+      "www.made-up-farm-3.com",
+      "made-up-farm-3.com",
+      "made-up-farm-3.com/",
+      "made-up-farm-3.com/barn",
+      "MADE-UP-FARM-3.COM/barn",
+      "https://www.made-up-farm-3.com/barn",
+    ]) {
+      expect(isLoadedPage(tab({ url, title })), title).toBe(false);
+    }
+  });
+
+  it("still counts real pages whose titles only look a bit like errors", () => {
+    for (const title of [
+      "500 Days of Summer (2009) - Reviews",
+      "404 Media: independent tech journalism",
+      "Privacy error codes explained | Dev blog",
+      "How to fix \u201cYour connection is not private\u201d",
+      "Sign in to your account",
+      "Sign in to Proxyman",
+      "Error handling in Rust",
+      "made-up-farm-3.com \u2013 Fresh eggs daily",
+    ]) {
+      expect(isErrorPageTitle(title), title).toBe(false);
+      expect(isLoadedPage(tab({ url: "https://www.made-up-farm-3.com/", title })), title).toBe(
+        true,
+      );
+    }
+  });
+
+  it("drops a stay that turns into an error page before the dwell time", () => {
+    let now = DAY;
+    const credits: string[] = [];
+    const timers: Array<{ fn: () => void; at: number; live: boolean }> = [];
+    const tracker = createDwellTracker({
+      now: () => now,
+      onCredit: (url) => {
+        credits.push(url);
+      },
+      setTimer: (fn, ms) => {
+        const timer = { fn, at: now + ms, live: true };
+        timers.push(timer);
+        return timer;
+      },
+      clearTimer: (handle) => {
+        (handle as { live: boolean }).live = false;
+      },
+    });
+    const advance = (ms: number) => {
+      now += ms;
+      for (const timer of timers) {
+        if (timer.live && timer.at <= now) {
+          timer.live = false;
+          timer.fn();
+        }
+      }
+    };
+    tracker.focus(tab({ url: SITE, title: "Cart" }));
+    advance(10_000);
+    // Reload hits an expired certificate: same tab, same URL, interstitial title.
+    tracker.focus(tab({ url: SITE, title: "Privacy error" }));
+    expect(tracker.current()).toBeNull();
+    advance(120_000);
+    expect(credits).toEqual([]);
+    // The DNS error page Chrome commits under chrome-error:// never starts a stay.
+    tracker.focus(
+      tab({ url: "chrome-error://chromewebdata/", title: "shop.small-site-1.example" }),
+    );
+    advance(120_000);
+    expect(credits).toEqual([]);
+  });
+
+  it("keeps the check on the device: no network, storage or messaging in the classifier", async () => {
+    const { readFileSync } = await import("node:fs");
+    const source = readFileSync(new URL("../src/visits.ts", import.meta.url), "utf8");
+    const start = source.indexOf("// Error and interstitial pages (ADR-0126)");
+    const end = source.indexOf("export interface DwellTrackerOptions");
+    expect(start).toBeGreaterThan(0);
+    const classifier = source.slice(start, end);
+    expect(classifier).not.toMatch(/fetch\(|XMLHttpRequest|sendMessage|chrome\.|store\.|\.set\(/);
   });
 });
 

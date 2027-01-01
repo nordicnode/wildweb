@@ -1,10 +1,14 @@
 import {
+  type ActivityEventRecord,
   advanceStreak,
+  type BiomeControlState,
   type BiomeId,
+  BLIGHT,
   BLIGHT_WEEK_HOURS,
   BUSTLE,
   blightedCount,
   blightGuardShiftMs,
+  bondTierOf,
   CLAN,
   CLAN_RANKS,
   type ClanBracketId,
@@ -15,23 +19,49 @@ import {
   cellBiome,
   checkTraining,
   clanGoalEggSpecies,
+  clanGoalMaterial,
   clanGoalTarget,
   clanGoalThreshold,
   clanSizeBracket,
+  clanWarbandGoal,
   clanWeeklyGoal,
+  controlWeekStart as controlWeek,
   DEN_SNAPSHOT_LIMIT,
   decodeBlightGrid,
+  denCell,
   denStrengthAt,
   denTierAt,
+  EMPTY_TRAIL_RECORD,
   ENERGY,
   encodeBlightGrid,
   energyAt,
+  HOUR_MS,
+  heartPhase,
+  isBiomeId,
   isCuratedClanName,
   isDenBlighted,
   isGuardExpired,
+  koStateAt,
   levelForXp,
+  MAP_CONTESTED_WINDOW_MS,
+  MAP_FLAG_BLIGHT,
+  MAP_FLAG_CONTESTED,
+  MAP_FLAG_FLIPPED,
+  MAP_FLIPPED_WINDOW_MS,
+  MAP_HOURS_HELD_CAP,
   MAX_POSTED_CREATURES,
+  type MapCloseCellWire,
+  type MapCloseDenWire,
+  type MapCloseTile,
+  type MapCuratedOwnersFile,
+  type MapVillagePage,
+  type MapWorldCellWire,
+  type MapWorldFile,
+  mapBits,
+  mapKeyPrefix,
+  mapScore,
   maxOrderSlots,
+  mergeTrailRecord,
   normaliseTraining,
   type ProgressAward,
   type ProgressUpdate,
@@ -43,14 +73,24 @@ import {
   questWeek,
   regionNameFor,
   SCOUT_EGG,
+  SEASON_ANCHOR_MS,
+  SEASON_RULES,
+  type SeasonState,
+  type SettlementClass,
+  STARTER_ITEM_ID,
   type StatBlock,
+  seasonAt,
+  settlementClassFor,
   spendEnergy,
   stepBlight,
+  TRAIL_DONE_MAX,
+  TRAIL_STEPS_MAX,
   TRIBE_IDS,
   TRIBES,
   type TribeId,
   trainingTotal,
   WARDEN,
+  type WorldEventRecord,
   type WorldPulse,
   wardenOrder,
   weatherBlock,
@@ -92,6 +132,8 @@ import type {
   ClanRosterResult,
   ClanSummaryInput,
   ClanSummaryResult,
+  ClanWarbandClaimInput,
+  ClanWarbandClaimResult,
   CreateClanInput,
   CreateClanResult,
   JoinClanInput,
@@ -105,8 +147,16 @@ import type {
   NoteClanResult,
 } from "../src/clans";
 import type {
+  ApplyHeartStrikeInput,
+  ApplyHeartStrikeResult,
+  HeartForStrike,
+  HeartStrikeOutcome,
+  HeartStrikeStoredRecord,
+} from "../src/heart-strike";
+import type {
   ClaimQuestInput,
   ClaimQuestResult,
+  PinQuestSystemsInput,
   QuestClaimRecord,
   QuestStateInput,
   QuestStateRecord,
@@ -122,6 +172,7 @@ import type {
   BreedCreaturesResult,
   ChallengeDefender,
   ChallengeRefusal,
+  ChronicleEntryRecord,
   CreatureRecord,
   DecayResult,
   DenGuardRecord,
@@ -129,16 +180,26 @@ import type {
   DenSnapshotResult,
   DexRecord,
   EggRecord,
+  EventMaterialRecord,
+  EventRewardGrantInput,
+  EventRewardGrantResult,
   GameRepository,
   GuardDenInput,
   GuardDenResult,
+  GuardedDenRecord,
   HatchEggInput,
   HatchEggResult,
   HatchResult,
+  InventoryItemRecord,
+  MapBackfillRow,
+  MapUnpositionedDen,
+  NoteDexTierInput,
   PickTribeResult,
   PrepareChallengeInput,
   PrepareChallengeResult,
   ProfileRecord,
+  ReleaseCreatureInput,
+  ReleaseCreatureResult,
   ScoutDenInput,
   ScoutDenResult,
   SetItemInput,
@@ -147,10 +208,16 @@ import type {
   SetLoadoutResult,
   SetOrdersInput,
   SetOrdersResult,
+  TeachScrollInput,
+  TeachScrollResult,
+  TitleRecord,
+  TradeBuyInput,
+  TradeBuyResult,
   TrainCreatureInput,
   TrainCreatureResult,
   TribeCounts,
 } from "../src/repository";
+import type { SaveTrailInput, SaveTrailResult } from "../src/trail";
 
 /** The D2 fields of a creature record, as challenge_prepare's extra read returns them. */
 export function progressOf(c: CreatureRecord): CreatureProgressFields | undefined {
@@ -166,6 +233,14 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
       };
 }
 
+import type { BondAward, BondChange } from "../src/bond";
+import type { ActiveLureRecord, CraftEffect, CraftInput, CraftResult } from "../src/crafting";
+import type {
+  ForageInput,
+  ForageResult,
+  GrantMaterialResult,
+  InventoryRecord,
+} from "../src/materials";
 import type { TendCreatureInput, TendCreatureResult } from "../src/tend";
 
 export const TEST_EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
@@ -178,6 +253,8 @@ function withProgress(c: CreatureRecord): { progress?: CreatureProgressFields } 
 function withChallengeFields(c: CreatureRecord) {
   return {
     ...withProgress(c),
+    ...(c.genome ? { genome: c.genome } : {}),
+    ...(c.knownTechniques ? { knownTechniques: [...c.knownTechniques] } : {}),
     ...(Array.isArray(c.loadout) ? { loadout: [...c.loadout] } : {}),
     ...(c.heldItem !== undefined ? { heldItem: c.heldItem } : {}),
     ...(c.orders !== undefined ? { orders: c.orders } : {}),
@@ -256,12 +333,69 @@ function simpleBustleHash(text: string): string {
   return hash.toString(16).padStart(8, "0");
 }
 
+interface MemoryMapCell {
+  cell: number;
+  total: number;
+  counts: [number, number, number];
+  topClan: string | null;
+  topClanCount: number;
+  cls: SettlementClass;
+  flags: number;
+  ver: number;
+  sig: string;
+}
+
+interface MemoryMapEntry {
+  domain: string;
+  cell: number;
+  mapBits: number;
+  active: boolean;
+  tier: number;
+  clan: string | null;
+  flags: number;
+  score: number;
+  ownerTribe: TribeId | null;
+  biome: BiomeId;
+  strength: number;
+}
+
 export class MemoryGameRepository implements GameRepository {
   readonly profiles = new Map<string, ProfileRecord>();
+  /** Materials (ADR-0145): held counts and the once-a-day-per-site forages. */
+  readonly materialInventory = new Map<string, Map<string, number>>();
+  readonly materialForages = new Map<string, Set<string>>();
+  /** Crafting (ADR-0146): site lures and den fixtures. */
+  readonly lures = new Map<
+    string,
+    { ownerId: string; biome: string; tiers: Record<string, number>; expiresAt: number }
+  >();
+  readonly fixtures = new Map<
+    string,
+    {
+      ownerId: string;
+      tribeId: string;
+      kind: string;
+      strength: number;
+      placedAt: number;
+      expiresAt: number;
+    }
+  >();
+  readonly activityEvents: ActivityEventRecord[] = [];
+  private activityId = 0;
+  readonly chronicle: ChronicleEntryRecord[] = [];
+  private chronicleId = 0;
   readonly creatures: CreatureRecord[] = [];
   readonly clans = new Map<string, MemoryClan>();
   readonly clanMembers = new Map<string, MemoryClanMember>();
   readonly clanWeeks = new Map<string, MemoryClanWeek>();
+  readonly clanWarbandWeeks = new Map<string, MemoryClanWeek & { warband: number }>();
+  readonly clanWarbandClaims: Array<{
+    clanId: string;
+    warband: number;
+    playerId: string;
+    week: number;
+    claimedAt: number;
+  }> = [];
   readonly clanClaims: Array<{
     clanId: string;
     playerId: string;
@@ -282,6 +416,14 @@ export class MemoryGameRepository implements GameRepository {
   private nextLandmarkId = 1;
   readonly dens = new Map<string, DenRecord>();
   readonly denGuards: DenGuardRecord[] = [];
+  /** Owned held items per player (ADR-0150): item id -> quantity. */
+  readonly inventory = new Map<string, Map<string, number>>();
+  /** Stored Trader purchases by "user:requestId" (ADR-0151). */
+  readonly trades = new Map<string, TradeBuyResult>();
+  /** Titles and milestones (ADR-0260): earned title id -> earned_at, per player. */
+  readonly titles = new Map<string, Map<string, string>>();
+  /** Event grant keys already paid, per player (ADR-0190). */
+  readonly eventGrants = new Map<string, Set<string>>();
   readonly eggs: Array<{
     id: string;
     ownerId: string;
@@ -292,9 +434,15 @@ export class MemoryGameRepository implements GameRepository {
     genome?: unknown;
     training?: { genes?: string; temperament?: string; xp?: number } | null;
     hatchedAt: string | null;
+    /** Set once a Warm Nest has warmed the egg (ADR-0146 review). */
+    warmNestAt?: string | null;
     requestId?: string | null;
   }> = [];
   readonly battles: BattleRecord[] = [];
+  private readonly mapPositioned = new Set<string>();
+  private readonly mapHeldSince = new Map<string, number>();
+  private memoryMapCells = new Map<number, MemoryMapCell>();
+  private memoryMapDens = new Map<string, MemoryMapEntry>();
   /** Last UTC day (YYYY-MM-DD) each Blighted creature was tended for care (ADR-0108). */
   private readonly blightCareDay = new Map<string, string>();
   /** Test hook: runs between prepare and apply (e.g. to make the den change). */
@@ -313,11 +461,45 @@ export class MemoryGameRepository implements GameRepository {
     string,
     { timesSeen: number; timesCaught: number; firstSeenAt: string; firstCaughtAt: string | null }
   >();
+  /** Dex tier facts by `player:species` (0055, ADR-0165). */
+  readonly dexTiers = new Map<
+    string,
+    { variant: boolean; night: boolean; weathers: string[]; bred: boolean }
+  >();
+  /** Release-to-the-wild rows (0054, ADR-0167). */
+  readonly creatureReleases: Array<{
+    playerId: string;
+    creatureId: string;
+    speciesId: CreatureSpeciesId;
+    biome: BiomeId;
+    shells: number;
+    releasedAt: number;
+  }> = [];
 
   /** Stored pulses by UTC hour index, like public.world_pulses (0009). */
   readonly pulses = new Map<number, WorldPulse>();
+  /** Real-world events by id, like public.world_events (0043). */
+  readonly worldEvents = new Map<string, WorldEventRecord>();
+  worldEventsReplaceCalls = 0;
   worldTickCalls = 0;
   getPulseCalls = 0;
+
+  async worldEventsReplaceSource(
+    source: string,
+    events: readonly WorldEventRecord[],
+    _now: number,
+  ): Promise<number> {
+    this.worldEventsReplaceCalls += 1;
+    for (const [id, event] of this.worldEvents) {
+      if (event.source === source) {
+        this.worldEvents.delete(id);
+      }
+    }
+    for (const event of events) {
+      this.worldEvents.set(event.id, structuredClone(event));
+    }
+    return events.length;
+  }
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -353,6 +535,13 @@ export class MemoryGameRepository implements GameRepository {
       },
     };
     pulse.state.blight = this.blightTick(hour, seed, prev);
+    const at = hour * HOUR_MS;
+    const activeEvents = [...this.worldEvents.values()]
+      .filter((event) => event.startsAt <= at && event.endsAt > at)
+      .sort((a, b) => a.startsAt - b.startsAt || a.id.localeCompare(b.id));
+    if (activeEvents.length > 0) {
+      pulse.state.events = activeEvents;
+    }
     this.clanTick(now);
     this.pulses.set(hour, pulse);
     for (const h of this.pulses.keys()) {
@@ -382,6 +571,8 @@ export class MemoryGameRepository implements GameRepository {
     }
   >();
   private nextHeartId = 1;
+  /** Stored Heart strikes by "user:requestId" (ADR-0215, idempotent requests). */
+  readonly heartStrikes = new Map<string, HeartStrikeStoredRecord>();
 
   private blightTick(hour: number, seed: string, prev: WorldPulse | null) {
     const week = Math.floor(hour / BLIGHT_WEEK_HOURS);
@@ -557,6 +748,166 @@ export class MemoryGameRepository implements GameRepository {
       energy: profile.energy,
       energyUpdatedAt: profile.energyUpdatedAt,
     };
+  }
+
+  async heartForStrike(heartId: number, now: number): Promise<HeartForStrike | null> {
+    const week = Math.floor(now / 3_600_000 / BLIGHT_WEEK_HOURS);
+    const heart = this.hearts.find((h) => h.id === heartId && h.week === week);
+    if (!heart) return null;
+    return {
+      id: heart.id,
+      cell: heart.cell,
+      biome: heart.biome,
+      hp: heart.hp,
+      maxHp: heart.maxHp,
+      defeatedAt: heart.defeatedAt,
+      week: heart.week,
+    };
+  }
+
+  async applyHeartStrike(input: ApplyHeartStrikeInput): Promise<ApplyHeartStrikeResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    const key = `${input.userId}:${input.requestId}`;
+    const existing = this.heartStrikes.get(key);
+    if (existing) return { outcome: "duplicate", stored: existing };
+    const week = Math.floor(input.now / 3_600_000 / BLIGHT_WEEK_HOURS);
+    const day = Math.floor(input.now / 86_400_000);
+    const heart = this.hearts.find((h) => h.id === input.heartId);
+    if (!heart || heart.week !== week || heart.defeatedAt !== null) {
+      return { outcome: "heart_gone" };
+    }
+    const ckey = `${input.userId}:${week}`;
+    const contrib = this.blightContributions.get(ckey);
+    if (contrib && contrib.lastAt > input.now - input.intervalMs) {
+      return {
+        outcome: "throttled",
+        retryAt: new Date(contrib.lastAt + input.intervalMs).toISOString(),
+      };
+    }
+    if (contrib && contrib.day === day && contrib.dayCount >= input.dailyCap) {
+      return { outcome: "daily_cap" };
+    }
+    const spend = this.applySpend(profile, input.cost, input.now);
+    if (!spend.ok) {
+      return {
+        outcome: "insufficient_energy",
+        energy: spend.energy,
+        energyUpdatedAt: spend.energyUpdatedAt,
+      };
+    }
+    const hpBefore = heart.hp;
+    const phaseBefore = heartPhase(hpBefore, heart.maxHp);
+    const damage = Math.min(Math.max(0, Math.floor(input.damage)), heart.hp);
+    heart.hp -= damage;
+    if (heart.hp === 0) heart.defeatedAt = new Date(input.now).toISOString();
+    const phaseAfter = heartPhase(heart.hp, heart.maxHp);
+    const hk = `${heart.id}:${input.userId}`;
+    const hc = this.heartContributions.get(hk) ?? { damage: 0, strikes: 0, rewarded: false };
+    const member = this.clanMembers.get(input.userId);
+    const strikeClan =
+      member && member.joinedAt <= input.now - 24 * 3_600_000 ? member.clanId : null;
+    hc.damage += damage;
+    hc.strikes += 1;
+    hc.clanId = hc.clanId ?? strikeClan;
+    this.heartContributions.set(hk, hc);
+    const next = contrib ?? {
+      cleanses: 0,
+      cellPoints: 0,
+      heartDamage: 0,
+      day,
+      dayCount: 0,
+      lastAt: 0,
+    };
+    next.cleanses += 1;
+    next.heartDamage += damage;
+    next.dayCount = next.day === day ? next.dayCount + 1 : 1;
+    next.day = day;
+    next.lastAt = input.now;
+    this.blightContributions.set(ckey, next);
+    let rewarded = 0;
+    let clanCredit: BlightClanCredit[] = [];
+    let namedRegion: NamedRegion | null = null;
+    if (heart.defeatedAt !== null) {
+      for (const [entryKey, entry] of this.heartContributions) {
+        const [id, player] = entryKey.split(":");
+        if (Number(id) !== heart.id || entry.rewarded) continue;
+        entry.rewarded = true;
+        rewarded++;
+        this.addEgg(
+          player as string,
+          input.rewardSpecies[heart.biome] as string,
+          `blight:heart:${heart.id}`,
+          input.now,
+        );
+        const p = this.profiles.get(player as string);
+        if (p) {
+          p.energy = 12;
+          p.energyUpdatedAt = new Date(input.now).toISOString();
+          if (input.blightshards > 0) {
+            const materials = { ...(p.materials ?? {}) };
+            materials.blightshard = Math.min(
+              1000,
+              (materials.blightshard ?? 0) + input.blightshards,
+            );
+            p.materials = materials;
+          }
+        }
+      }
+      clanCredit = this.clanCreditForHeart(heart.id);
+      if (clanCredit.length > 0) {
+        const top = clanCredit[0] as BlightClanCredit;
+        if (!this.landmarks.some((l) => l.cell === heart.cell)) {
+          const clan = this.clans.get(top.clanId);
+          this.landmarks.push({
+            id: this.nextLandmarkId++,
+            name: regionNameFor({ heartId: heart.id, cell: heart.cell, clanId: top.clanId }),
+            cell: heart.cell,
+            biome: heart.biome,
+            clanId: top.clanId,
+            clanName: clan?.name ?? top.clanName,
+            heartId: heart.id,
+            week,
+            createdAt: new Date(input.now).toISOString(),
+          });
+        }
+      }
+      namedRegion = this.landmarkAtCell(heart.cell);
+    }
+    const seasonStart = Math.floor(week / 4) * 4;
+    const chapter = this.hearts.filter(
+      (h) => h.defeatedAt !== null && h.week >= seasonStart && h.week <= week,
+    ).length;
+    const latest = this.profiles.get(input.userId) as ProfileRecord;
+    const result: HeartStrikeOutcome = {
+      outcome: "struck",
+      heart: {
+        id: heart.id,
+        cell: heart.cell,
+        biome: heart.biome,
+        hp: heart.hp,
+        maxHp: heart.maxHp,
+        defeatedAt: heart.defeatedAt,
+      },
+      damage,
+      hpBefore,
+      phaseBefore,
+      phaseAfter,
+      broke: heart.defeatedAt !== null,
+      rewarded,
+      chapter,
+      clanCredit,
+      namedRegion,
+      energy: latest.energy,
+      energyUpdatedAt: latest.energyUpdatedAt,
+    };
+    this.heartStrikes.set(key, {
+      heartId: input.heartId,
+      seed: input.seed,
+      input: input.input,
+      result,
+    });
+    return result;
   }
 
   async blightStatus(userId: string, now: number): Promise<BlightStatusRecord> {
@@ -838,8 +1189,13 @@ export class MemoryGameRepository implements GameRepository {
       hatchedAt: null,
       createdAt: created,
       smallestTribeBonus: false,
+      shells: 0,
+      title: null,
+      trail: { ...EMPTY_TRAIL_RECORD },
+      firstCatchAt: null,
     };
     this.profiles.set(userId, profile);
+    this.inventory.set(userId, new Map([[STARTER_ITEM_ID, 1]]));
     return profile;
   }
 
@@ -896,6 +1252,7 @@ export class MemoryGameRepository implements GameRepository {
       status: "home",
       koUntil: null,
       createdAt: created,
+      isStarter: true,
     };
     this.creatures.push(creature);
     return { outcome: "hatched", creature };
@@ -1097,7 +1454,11 @@ export class MemoryGameRepository implements GameRepository {
     cost: number,
     now: number,
   ): { ok: boolean; energy: number; energyUpdatedAt: string } {
-    const result = spendEnergy(profile.energy, Date.parse(profile.energyUpdatedAt), now, cost);
+    const { byTribe, total } = this.tribeStrengths(now);
+    const mine = byTribe.find((row) => row.tribe === profile.tribeId)?.strength ?? 0;
+    const underdog = profile.tribeId !== null && total > 0 && mine / total < 0.25;
+    const cap = underdog ? ENERGY.cap + 1 : ENERGY.cap;
+    const result = spendEnergy(profile.energy, Date.parse(profile.energyUpdatedAt), now, cost, cap);
     profile.energy = result.energy;
     profile.energyUpdatedAt = new Date(result.updatedAt).toISOString();
     return { ok: result.ok, energy: result.energy, energyUpdatedAt: profile.energyUpdatedAt };
@@ -1139,6 +1500,7 @@ export class MemoryGameRepository implements GameRepository {
         biome: input.biome,
         ownerTribe: null,
         strength: 0,
+        flipCount: 0,
         updatedAt: new Date(input.now).toISOString(),
       };
       this.dens.set(input.domain, den);
@@ -1164,6 +1526,7 @@ export class MemoryGameRepository implements GameRepository {
 
     den.strength = this.effectiveStrength(input.domain, input.now);
     den.updatedAt = new Date(input.now).toISOString();
+    this.mapPositioned.add(input.domain);
 
     return {
       outcome: "scouted",
@@ -1238,11 +1601,14 @@ export class MemoryGameRepository implements GameRepository {
         biome: input.biome,
         ownerTribe: profile.tribeId,
         strength: 0,
+        flipCount: 0,
         updatedAt: new Date(input.now).toISOString(),
       };
       this.dens.set(input.domain, den);
+      this.mapHeldSince.set(input.domain, input.now);
     } else if (den.ownerTribe === null) {
       den.ownerTribe = profile.tribeId;
+      this.mapHeldSince.set(input.domain, input.now);
     }
 
     const postedAt = new Date(input.now).toISOString();
@@ -1266,6 +1632,8 @@ export class MemoryGameRepository implements GameRepository {
 
     den.strength = this.effectiveStrength(input.domain, input.now);
     den.updatedAt = postedAt;
+    this.mapPositioned.add(input.domain);
+    this.recomputeMemoryMap(input.now);
 
     return {
       outcome: refresh ? "refreshed" : "guarded",
@@ -1274,6 +1642,247 @@ export class MemoryGameRepository implements GameRepository {
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,
     };
+  }
+
+  /** Mirrors 0047 craft_recipe: consume the inputs, then apply the effect. */
+  async craftRecipe(input: CraftInput): Promise<CraftResult> {
+    if (!this.profiles.has(input.userId)) {
+      return { outcome: "profile_missing" };
+    }
+    const held = this.materialInventory.get(input.userId) ?? new Map<string, number>();
+    const missing = input.inputs
+      .filter((entry) => (held.get(entry.material) ?? 0) < entry.count)
+      .map((entry) => ({
+        material: entry.material,
+        count: entry.count - (held.get(entry.material) ?? 0),
+      }));
+    const now = input.now;
+    const target = input.target;
+    let effect: CraftEffect | null = null;
+
+    if (input.kind === "lure") {
+      const denKey = target.denKey;
+      const minutes = target.minutes ?? 0;
+      if (!denKey || minutes < 1 || minutes > 240 || !target.tiers) {
+        return { outcome: "invalid" };
+      }
+      const running = this.lures.get(denKey);
+      if (running && running.expiresAt > now) {
+        const sum = (tiers: Record<string, number>) =>
+          Object.values(tiers).reduce((total, value) => total + value, 0);
+        if (sum(running.tiers) > sum(target.tiers)) {
+          return { outcome: "lure_active" };
+        }
+      }
+    } else if (input.kind === "fixture") {
+      const denKey = target.denKey;
+      const profile = this.profiles.get(input.userId);
+      const den = denKey ? this.dens.get(denKey) : undefined;
+      if (
+        !denKey ||
+        !profile?.tribeId ||
+        !target.tribe ||
+        target.tribe !== profile.tribeId ||
+        !target.strength ||
+        !target.hours
+      ) {
+        return { outcome: "invalid" };
+      }
+      if (!den || den.ownerTribe !== target.tribe) {
+        return { outcome: "den_not_owned" };
+      }
+    } else if (input.kind === "purifier") {
+      const creature = this.creatures.find(
+        (entry) => entry.id === target.creatureId && entry.ownerId === input.userId,
+      );
+      if (!creature) {
+        return { outcome: "creature_not_found" };
+      }
+      if (creature.blighted !== true || creature.cleansed === true) {
+        return { outcome: "not_blighted" };
+      }
+    } else {
+      const egg = this.eggs.find(
+        (entry) =>
+          entry.id === target.eggId && entry.ownerId === input.userId && entry.hatchedAt === null,
+      );
+      if (!egg) {
+        return { outcome: "egg_not_found" };
+      }
+      if (egg.warmNestAt) {
+        return { outcome: "egg_already_warmed" };
+      }
+    }
+    if (missing.length > 0) {
+      return { outcome: "insufficient_materials", missing };
+    }
+    for (const entry of input.inputs) {
+      held.set(entry.material, (held.get(entry.material) ?? 0) - entry.count);
+    }
+    this.materialInventory.set(input.userId, held);
+
+    if (input.kind === "lure") {
+      const denKey = target.denKey as string;
+      const minutes = target.minutes as number;
+      const existing = this.lures.get(denKey);
+      const from = existing && existing.expiresAt > now ? existing.expiresAt : now;
+      const expiresAt = from + minutes * 60_000;
+      const tiers = target.tiers as Record<string, number>;
+      this.lures.set(denKey, {
+        ownerId: input.userId,
+        biome: target.biome ?? "unknown",
+        tiers,
+        expiresAt,
+      });
+      effect = {
+        kind: "lure",
+        denKey,
+        tiers,
+        expiresAt: new Date(expiresAt).toISOString(),
+      };
+    } else if (input.kind === "fixture") {
+      const denKey = target.denKey as string;
+      const hours = target.hours as number;
+      const expiresAt = now + hours * 3_600_000;
+      this.fixtures.set(denKey, {
+        ownerId: input.userId,
+        tribeId: target.tribe as string,
+        kind: input.recipe,
+        strength: target.strength as number,
+        placedAt: now,
+        expiresAt,
+      });
+      effect = {
+        kind: "fixture",
+        denKey,
+        strength: target.strength as number,
+        expiresAt: new Date(expiresAt).toISOString(),
+      };
+    } else if (input.kind === "purifier") {
+      const creature = this.creatures.find((entry) => entry.id === target.creatureId);
+      const careDays = target.careDays ?? 0;
+      if (creature) {
+        creature.blightCareDays = Math.min(
+          BLIGHT.careDays,
+          (creature.blightCareDays ?? 0) + careDays,
+        );
+        if (creature.blightCareDays >= BLIGHT.careDays) {
+          creature.cleansed = true;
+        }
+      }
+      effect = {
+        kind: "purifier",
+        creatureId: target.creatureId as string,
+        blightCareDays: creature?.blightCareDays ?? 0,
+      };
+    } else {
+      const egg = this.eggs.find((entry) => entry.id === target.eggId);
+      const hours = target.hours ?? 0;
+      const next = egg ? Math.max(now, Date.parse(egg.hatchAt) - hours * 3_600_000) : now;
+      if (egg) {
+        egg.hatchAt = new Date(next).toISOString();
+        egg.warmNestAt = new Date(now).toISOString();
+      }
+      effect = {
+        kind: "incubator",
+        eggId: target.eggId as string,
+        hatchAt: new Date(next).toISOString(),
+      };
+    }
+    return {
+      outcome: "crafted",
+      effect,
+      inventory: [...held.entries()]
+        .filter(([, count]) => count > 0)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([material, count]) => ({ material, count })),
+    };
+  }
+
+  async getLure(denKey: string, now: number): Promise<ActiveLureRecord | null> {
+    const lure = this.lures.get(denKey);
+    if (!lure || lure.expiresAt <= now) {
+      return null;
+    }
+    return {
+      denKey,
+      biome: lure.biome,
+      tiers: lure.tiers,
+      expiresAt: new Date(lure.expiresAt).toISOString(),
+    };
+  }
+
+  async listLures(now: number): Promise<ActiveLureRecord[]> {
+    return [...this.lures.entries()]
+      .filter(([, lure]) => lure.expiresAt > now)
+      .sort(([, a], [, b]) => b.expiresAt - a.expiresAt)
+      .slice(0, 50)
+      .map(([denKey, lure]) => ({
+        denKey,
+        biome: lure.biome,
+        tiers: lure.tiers,
+        expiresAt: new Date(lure.expiresAt).toISOString(),
+      }));
+  }
+
+  /** Mirrors 0046 forage_material: one per den key per UTC day, capped per day. */
+  async forageMaterial(input: ForageInput): Promise<ForageResult> {
+    if (!this.profiles.has(input.userId)) {
+      return { outcome: "profile_missing" };
+    }
+    if (
+      input.dailyCap < 1 ||
+      input.denKey.length === 0 ||
+      !/^[a-z][a-z0-9-]*$/.test(input.material)
+    ) {
+      return { outcome: "invalid" };
+    }
+    const dayKey = `${input.day}:${input.denKey}`;
+    const seen = this.materialForages.get(input.userId) ?? new Set<string>();
+    this.materialForages.set(input.userId, seen);
+    if (seen.has(dayKey)) {
+      return { outcome: "already_foraged" };
+    }
+    const today = [...seen].filter((key) => key.startsWith(`${input.day}:`)).length;
+    if (today >= input.dailyCap) {
+      return { outcome: "daily_cap" };
+    }
+    seen.add(dayKey);
+    const held = this.materialInventory.get(input.userId) ?? new Map<string, number>();
+    this.materialInventory.set(input.userId, held);
+    const count = (held.get(input.material) ?? 0) + 1;
+    held.set(input.material, count);
+    return { outcome: "foraged", material: input.material, count, foragesToday: today + 1 };
+  }
+
+  async grantMaterial(
+    userId: string,
+    material: string,
+    count: number,
+    _now: number,
+  ): Promise<GrantMaterialResult> {
+    if (count < 1 || count > 100 || !/^[a-z][a-z0-9-]*$/.test(material)) {
+      return { outcome: "invalid" };
+    }
+    if (!this.profiles.has(userId)) {
+      return { outcome: "profile_missing" };
+    }
+    const held = this.materialInventory.get(userId) ?? new Map<string, number>();
+    this.materialInventory.set(userId, held);
+    const next = (held.get(material) ?? 0) + count;
+    held.set(material, next);
+    return { outcome: "granted", material, count: next };
+  }
+
+  async listMaterials(userId: string): Promise<InventoryRecord[]> {
+    const held = this.materialInventory.get(userId);
+    if (!held) {
+      return [];
+    }
+    return [...held.entries()]
+      .filter(([, count]) => count > 0)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([material, count]) => ({ material, count }));
   }
 
   /** Mirrors 0021 tend_creature: KO tending plus Blight care, same order, same outcomes. */
@@ -1334,6 +1943,67 @@ export class MemoryGameRepository implements GameRepository {
     };
   }
 
+  /** Every award_bond call, in order (tests read it). */
+  readonly bondAwards: Array<{ userId: string; awards: BondAward[]; now: number }> = [];
+  /** Test hook: make award_bond fail. */
+  failBond = false;
+  private bondDayState = new Map<string, { day: number; gain: number }>();
+
+  /** Mirrors award_bond (0058): partner = the first creature; same clamps. */
+  async awardBond(
+    userId: string,
+    awards: readonly BondAward[],
+    now: number,
+  ): Promise<BondChange[]> {
+    if (this.failBond) {
+      throw new Error("award_bond failed");
+    }
+    this.bondAwards.push({ userId, awards: structuredClone([...awards]), now });
+    const day = Math.floor(now / 86_400_000);
+    const changes: BondChange[] = [];
+    for (const award of awards) {
+      const target =
+        "partner" in award
+          ? (this.creatures.find((c) => c.ownerId === userId) ?? null)
+          : (this.creatureById(award.creatureId) ?? null);
+      if (!target || target.ownerId !== userId) continue;
+      const amount = Math.min(5, Math.max(0, Math.floor(award.amount)));
+      const state = this.bondDayState.get(target.id);
+      const gain = state && state.day === day ? state.gain : 0;
+      const bond = target.bond ?? 0;
+      const added = Math.min(amount, Math.max(0, 12 - gain), Math.max(0, 100 - bond));
+      if (added <= 0) continue;
+      target.bond = bond + added;
+      target.bondTier = Math.max(target.bondTier ?? 0, bondTierOf(target.bond));
+      this.bondDayState.set(target.id, { day, gain: gain + added });
+      changes.push({ creatureId: target.id, bond: target.bond, bondTier: target.bondTier, added });
+    }
+    return changes;
+  }
+
+  async setCreatureNickname(input: {
+    userId: string;
+    creatureId: string;
+    nickname: string | null;
+  }): Promise<
+    | { outcome: "updated"; creature: CreatureRecord }
+    | { outcome: "creature_not_found" | "bond_low" | "invalid_nickname" }
+  > {
+    const creature = this.creatureById(input.creatureId);
+    if (!creature || creature.ownerId !== input.userId) {
+      return { outcome: "creature_not_found" };
+    }
+    const name = input.nickname === null ? null : input.nickname.trim() || null;
+    if (name !== null && name.length > 16) {
+      return { outcome: "invalid_nickname" };
+    }
+    if (name !== null && (creature.bond ?? 0) < 30) {
+      return { outcome: "bond_low" };
+    }
+    creature.nickname = name;
+    return { outcome: "updated", creature: { ...creature } };
+  }
+
   /** Every award_progress call, in order (tests read it). */
   readonly awards: Array<{ userId: string; awards: ProgressAward[] }> = [];
   /** Test hook: make award_progress fail. */
@@ -1354,10 +2024,13 @@ export class MemoryGameRepository implements GameRepository {
           : (this.creatureById(award.target.creatureId) ?? null);
       if (!target) continue;
       const tp = normaliseTraining(target.tp);
+      const beforeLevel = levelForXp(target.xp ?? 0);
       target.xp = Math.min(59206, (target.xp ?? 0) + Math.min(200, Math.max(0, award.xp)));
+      // Every level-up pays training points (ADR-0141), mirroring award_progress.
+      const levelTp = CREATURE_STATS.tpPerLevel * Math.max(0, levelForXp(target.xp) - beforeLevel);
       target.tpUnspent = Math.min(
         CREATURE_STATS.tpTotal - trainingTotal(tp),
-        (target.tpUnspent ?? 0) + Math.min(3, Math.max(0, award.tp)),
+        (target.tpUnspent ?? 0) + Math.min(3, Math.max(0, award.tp)) + levelTp,
       );
       updates.push({
         creatureId: target.id,
@@ -1412,8 +2085,234 @@ export class MemoryGameRepository implements GameRepository {
     if (!creature) {
       return { outcome: "creature_not_found" };
     }
+    if (input.item !== null && (this.inventory.get(input.userId)?.get(input.item) ?? 0) <= 0) {
+      return { outcome: "item_not_owned" };
+    }
     creature.heldItem = input.item;
     return { outcome: "updated", creature: { ...creature, heldItem: input.item } };
+  }
+
+  async notePlayerTitles(
+    userId: string,
+    titleIds: readonly string[],
+    now: number,
+  ): Promise<string[]> {
+    if (!this.profiles.has(userId)) {
+      return [];
+    }
+    const owned = this.titles.get(userId) ?? new Map<string, string>();
+    const added: string[] = [];
+    for (const id of titleIds) {
+      if (!/^[a-z0-9-]{2,40}$/.test(id) || owned.has(id)) {
+        continue;
+      }
+      owned.set(id, new Date(now).toISOString());
+      added.push(id);
+    }
+    this.titles.set(userId, owned);
+    return added;
+  }
+
+  async listPlayerTitles(userId: string): Promise<TitleRecord[]> {
+    const owned = this.titles.get(userId) ?? new Map<string, string>();
+    return [...owned.entries()]
+      .map(([titleId, earnedAt]) => ({ titleId, earnedAt }))
+      .sort((a, b) => a.earnedAt.localeCompare(b.earnedAt) || a.titleId.localeCompare(b.titleId));
+  }
+
+  async countDenWins(userId: string): Promise<number> {
+    return this.battles.filter((b) => b.attackerId === userId && b.winner === "attacker").length;
+  }
+
+  async listOwnedTitles(userId: string): Promise<string[]> {
+    const slugs = new Set<string>();
+    for (const [key, result] of this.trades) {
+      if (!key.startsWith(`${userId}:`)) {
+        continue;
+      }
+      const title = (result as { title?: string }).title;
+      if (title) {
+        slugs.add(title);
+      }
+    }
+    return [...slugs].sort();
+  }
+
+  async setProfileTitle(userId: string, slug: string | null): Promise<ProfileRecord | null> {
+    const profile = this.profiles.get(userId);
+    if (!profile) {
+      return null;
+    }
+    profile.title = slug;
+    return profile;
+  }
+
+  async grantEventReward(input: EventRewardGrantInput): Promise<EventRewardGrantResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    const grants = this.eventGrants.get(input.userId) ?? new Set<string>();
+    const owned = profile.materials ?? {};
+    if (grants.has(input.grantKey)) {
+      return {
+        outcome: "already_granted",
+        itemId: input.itemId,
+        quantity: input.quantity,
+        balance: owned[input.itemId] ?? 0,
+        capped: false,
+      };
+    }
+    grants.add(input.grantKey);
+    this.eventGrants.set(input.userId, grants);
+    // Event materials live in the one materials purse (profiles.materials, ADR-0155).
+    const before = owned[input.itemId] ?? 0;
+    const next = Math.min(1000, before + input.quantity);
+    profile.materials = { ...owned, [input.itemId]: next };
+    return {
+      outcome: "granted",
+      itemId: input.itemId,
+      quantity: input.quantity,
+      balance: next,
+      capped: before + input.quantity > 1000,
+    };
+  }
+
+  async listEventMaterials(userId: string): Promise<EventMaterialRecord[]> {
+    const materials = this.profiles.get(userId)?.materials ?? {};
+    return Object.entries(materials)
+      .filter(([, quantity]) => quantity > 0)
+      .map(([materialId, quantity]) => ({ materialId, quantity }))
+      .sort((a, b) => a.materialId.localeCompare(b.materialId));
+  }
+
+  async tradeBuy(input: TradeBuyInput): Promise<TradeBuyResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    const shells = profile.shells ?? 0;
+    const existing = this.trades.get(`${input.userId}:${input.requestId}`);
+    if (existing) {
+      return { ...existing, outcome: "replayed", shells } as TradeBuyResult;
+    }
+    if (shells < input.price) {
+      return { outcome: "insufficient_shells", shells, price: input.price };
+    }
+    let result: TradeBuyResult;
+    switch (input.kind) {
+      case "item": {
+        const itemId = input.itemId ?? "";
+        if (!/^[a-z][a-z0-9-]{1,31}$/.test(itemId)) {
+          return { outcome: "invalid_trade" };
+        }
+        const owned = this.inventory.get(input.userId) ?? new Map<string, number>();
+        if ((owned.get(itemId) ?? 0) >= 99) {
+          return { outcome: "inventory_full" };
+        }
+        const quantity = Math.min(99, (owned.get(itemId) ?? 0) + 1);
+        owned.set(itemId, quantity);
+        this.inventory.set(input.userId, owned);
+        result = { outcome: "purchased", shells: 0, price: input.price, itemId, quantity };
+        break;
+      }
+      case "tonic": {
+        const creature = this.creatures.find(
+          (c) => c.id === input.creatureId && c.ownerId === input.userId,
+        );
+        if (!creature) {
+          return { outcome: "creature_not_found" };
+        }
+        const used = Object.values(creature.tp ?? {}).reduce((sum, n) => sum + (n ?? 0), 0);
+        const unspent = creature.tpUnspent ?? 0;
+        if (used + unspent >= 120) {
+          return { outcome: "tp_full" };
+        }
+        if (used + unspent + input.amount > 120) {
+          return { outcome: "tp_overflow" };
+        }
+        const next = unspent + input.amount;
+        creature.tpUnspent = next;
+        result = {
+          outcome: "purchased",
+          shells: 0,
+          price: input.price,
+          creatureId: creature.id,
+          tpUnspent: next,
+        };
+        break;
+      }
+      case "warmth": {
+        const egg = this.eggs.find((e) => e.id === input.eggId && e.ownerId === input.userId);
+        if (!egg) {
+          return { outcome: "egg_not_found" };
+        }
+        if (egg.hatchedAt !== null) {
+          return { outcome: "egg_hatched" };
+        }
+        const hatchMs = Date.parse(egg.hatchAt);
+        if (hatchMs <= input.now) {
+          return { outcome: "egg_ready" };
+        }
+        const next = Math.max(input.now, hatchMs - input.amount * 3600_000);
+        egg.hatchAt = new Date(next).toISOString();
+        result = {
+          outcome: "purchased",
+          shells: 0,
+          price: input.price,
+          eggId: egg.id,
+          hatchAt: egg.hatchAt,
+        };
+        break;
+      }
+      case "rename": {
+        const name = input.text ?? "";
+        if (name.length < 1 || name.length > 20) {
+          return { outcome: "invalid_trainer_name" };
+        }
+        for (const [id, other] of this.profiles) {
+          if (id !== input.userId && other.displayName.toLowerCase() === name.toLowerCase()) {
+            return { outcome: "trainer_name_taken" };
+          }
+        }
+        profile.displayName = name;
+        result = { outcome: "purchased", shells: 0, price: input.price, displayName: name };
+        break;
+      }
+      case "title": {
+        const title = input.text ?? "";
+        if (!/^[a-z][a-z0-9-]{1,31}$/.test(title)) {
+          return { outcome: "invalid_trade" };
+        }
+        profile.title = title;
+        result = { outcome: "purchased", shells: 0, price: input.price, title };
+        break;
+      }
+      default:
+        return { outcome: "invalid_trade" };
+    }
+    profile.shells = shells - input.price;
+    result.shells = profile.shells;
+    this.trades.set(`${input.userId}:${input.requestId}`, result);
+    return result;
+  }
+
+  async listInventory(userId: string): Promise<InventoryItemRecord[]> {
+    return [...(this.inventory.get(userId)?.entries() ?? [])]
+      .filter(([, quantity]) => quantity > 0)
+      .map(([itemId, quantity]) => ({ itemId, quantity }))
+      .sort((a, b) => a.itemId.localeCompare(b.itemId));
+  }
+
+  async grantItem(userId: string, itemId: string, quantity = 1): Promise<InventoryItemRecord> {
+    if (!this.profiles.has(userId)) {
+      return { itemId, quantity: 0 };
+    }
+    const owned = this.inventory.get(userId) ?? new Map<string, number>();
+    const next = Math.min(99, (owned.get(itemId) ?? 0) + quantity);
+    owned.set(itemId, next);
+    this.inventory.set(userId, owned);
+    return { itemId, quantity: next };
   }
 
   async setCreatureOrders(input: SetOrdersInput): Promise<SetOrdersResult> {
@@ -1423,7 +2322,10 @@ export class MemoryGameRepository implements GameRepository {
     if (!creature) {
       return { outcome: "creature_not_found" };
     }
-    const maxRules = maxOrderSlots({ level: levelForXp(creature.xp ?? 0), bond: 0 });
+    const maxRules = maxOrderSlots({
+      level: levelForXp(creature.xp ?? 0),
+      bond: creature.bond ?? 0,
+    });
     const parsed = parseOrders(input.orders, { maxRules });
     if (!parsed.ok) {
       return { outcome: "invalid_orders" };
@@ -1432,12 +2334,48 @@ export class MemoryGameRepository implements GameRepository {
     return { outcome: "updated", creature: { ...creature, orders: parsed.orders } };
   }
 
-  /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */
+  async teachCreatureScroll(input: TeachScrollInput): Promise<TeachScrollResult> {
+    if (!/^[a-z][a-z0-9-]{1,31}$/.test(input.technique)) {
+      return { outcome: "invalid_technique" };
+    }
+    const profile = this.profiles.get(input.userId);
+    if (!profile || !(profile.scrolls ?? []).includes(input.scrollId)) {
+      return { outcome: "missing_scroll" };
+    }
+    const creature = this.creatures.find(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (!creature) {
+      return { outcome: "creature_not_found" };
+    }
+    const taught = creature.knownTechniques ?? [];
+    if (taught.includes(input.technique)) {
+      return { outcome: "already_known", creature: { ...creature, knownTechniques: [...taught] } };
+    }
+    creature.knownTechniques = [...taught, input.technique];
+    return {
+      outcome: "taught",
+      creature: { ...creature, knownTechniques: [...creature.knownTechniques] },
+    };
+  }
+
+  /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */ /** Mirrors 0006/0012/0060 attempt_catch: same checks, same order, same outcomes. */
   async attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult> {
     const profile = this.profiles.get(input.userId);
     if (!profile) {
       return { outcome: "profile_missing" };
     }
+    // 0060: the guaranteed first wild creature is re-checked under the profile lock.
+    const everCaught = [...this.dex.entries()].some(
+      ([key, row]) => key.startsWith(`${input.userId}:`) && row.timesCaught > 0,
+    );
+    if (
+      input.firstWild === true &&
+      (profile.hatchedAt === null || (profile.firstCatchAt ?? null) !== null || everCaught)
+    ) {
+      return { outcome: "first_wild_claimed" };
+    }
+    const caught = input.caught || input.firstWild === true;
     if (
       this.encounterAttempts.some(
         (a) =>
@@ -1467,7 +2405,7 @@ export class MemoryGameRepository implements GameRepository {
       };
     }
     let creature: CreatureRecord | null = null;
-    if (input.caught) {
+    if (caught) {
       // Mirrors the 0012 creatures_genome_shape check.
       if (input.genome && input.genome.body !== input.speciesId) {
         throw new Error("creatures_genome_shape");
@@ -1497,6 +2435,9 @@ export class MemoryGameRepository implements GameRepository {
           : {}),
       };
       this.creatures.push(creature);
+      if (profile.firstCatchAt === null) {
+        profile.firstCatchAt = new Date(input.now).toISOString();
+      }
     }
     this.encounterAttempts.push({
       playerId: input.userId,
@@ -1504,7 +2445,7 @@ export class MemoryGameRepository implements GameRepository {
       slotStart: input.slotStart,
       speciesId: input.speciesId,
       rarity: input.rarity,
-      caught: input.caught,
+      caught,
       attemptedAt: input.now,
     });
     const key = `${input.userId}:${input.speciesId}`;
@@ -1516,16 +2457,70 @@ export class MemoryGameRepository implements GameRepository {
       firstCaughtAt: null as string | null,
     };
     dex.timesSeen += 1;
-    if (input.caught) {
+    if (caught) {
       dex.timesCaught += 1;
       dex.firstCaughtAt ??= at;
     }
     this.dex.set(key, dex);
     return {
-      outcome: input.caught ? "caught" : "escaped",
+      outcome: caught ? "caught" : "escaped",
       creature,
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,
+    };
+  }
+
+  // Onboarding progress (0061): a mirror of trail_save and quest_pin_systems.
+  readonly questUnlocks = new Map<string, number>();
+  pinQuestCalls = 0;
+  /** Test hook: make quest_pin_systems fail (the listing must still answer). */
+  failQuestPins = false;
+  /** Test hook: answer quest_state as a database before 0061 would (no onboarding fields). */
+  questStateBefore0061 = false;
+
+  async saveTrail(input: SaveTrailInput): Promise<SaveTrailResult> {
+    if (
+      !Number.isInteger(input.done) ||
+      input.done < 0 ||
+      input.done > TRAIL_DONE_MAX ||
+      !Number.isInteger(input.steps) ||
+      input.steps < 0 ||
+      input.steps > TRAIL_STEPS_MAX
+    ) {
+      return { outcome: "invalid" };
+    }
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    profile.trail = mergeTrailRecord(
+      profile.trail ?? EMPTY_TRAIL_RECORD,
+      {
+        done: input.done,
+        steps: input.steps,
+        ...(input.skipped ? { skipped: true as const } : {}),
+        ...(input.showEverything === null ? {} : { showEverything: input.showEverything }),
+      },
+      new Date(input.now).toISOString(),
+    );
+    return { outcome: "saved", trail: { ...profile.trail } };
+  }
+
+  async pinQuestSystems(
+    input: PinQuestSystemsInput,
+  ): Promise<{ daily: number | null; weekly: number | null } | null> {
+    this.pinQuestCalls += 1;
+    if (this.failQuestPins) throw new Error("quest_pin_systems failed");
+    if (!this.profiles.has(input.userId)) return null;
+    const dayKey = `${input.userId}:daily:${input.day}`;
+    const weekKey = `${input.userId}:weekly:${input.week}`;
+    if (input.daily !== null && !this.questUnlocks.has(dayKey)) {
+      this.questUnlocks.set(dayKey, input.daily);
+    }
+    if (input.weekly !== null && !this.questUnlocks.has(weekKey)) {
+      this.questUnlocks.set(weekKey, input.weekly);
+    }
+    return {
+      daily: this.questUnlocks.get(dayKey) ?? null,
+      weekly: this.questUnlocks.get(weekKey) ?? null,
     };
   }
 
@@ -1600,6 +2595,16 @@ export class MemoryGameRepository implements GameRepository {
       }
     }
     return {
+      ...(this.questStateBefore0061
+        ? {}
+        : {
+            onboarding: {
+              hatchedAt: profile.hatchedAt,
+              trail: { ...(profile.trail ?? EMPTY_TRAIL_RECORD) },
+              dailySystems: this.questUnlocks.get(`${input.userId}:daily:${input.day}`) ?? null,
+              weeklySystems: this.questUnlocks.get(`${input.userId}:weekly:${input.week}`) ?? null,
+            },
+          }),
       weekSeed: this.questWeeks.get(input.week) ?? null,
       shells: profile.shells ?? 0,
       rerollSlot: this.questRerolls.get(`${input.userId}:${input.day}`) ?? null,
@@ -1672,11 +2677,17 @@ export class MemoryGameRepository implements GameRepository {
       streak: this.questStreaks.get(input.userId) ?? null,
     });
     if (existing) return snapshot("already_claimed", existing.reward, null);
+    const material =
+      input.material && (input.materialCount ?? 0) > 0
+        ? { id: input.material, count: input.materialCount ?? 0 }
+        : null;
     const reward = {
       shells: input.shells,
       energy: input.energy,
       xp: input.xp,
+      tp: input.tp,
       eggSpecies: input.eggSpecies,
+      material,
     };
     this.questClaims.push({
       playerId: input.userId,
@@ -1688,6 +2699,11 @@ export class MemoryGameRepository implements GameRepository {
       claimedAt: new Date(input.now).toISOString(),
     });
     profile.shells = (profile.shells ?? 0) + input.shells;
+    if (material) {
+      const held = this.materialInventory.get(input.userId) ?? new Map<string, number>();
+      this.materialInventory.set(input.userId, held);
+      held.set(material.id, (held.get(material.id) ?? 0) + material.count);
+    }
     if (input.energy > 0) {
       const current = energyAt(profile.energy, Date.parse(profile.energyUpdatedAt), input.now);
       profile.energy = Math.min(ENERGY.cap, current + input.energy);
@@ -1734,6 +2750,110 @@ export class MemoryGameRepository implements GameRepository {
     return snapshot("claimed", reward, bonus);
   }
 
+  async noteDexTier(input: NoteDexTierInput): Promise<void> {
+    if (!this.profiles.has(input.userId)) {
+      return;
+    }
+    const key = `${input.userId}:${input.speciesId}`;
+    const prev = this.dexTiers.get(key) ?? {
+      variant: false,
+      night: false,
+      weathers: [],
+      bred: false,
+    };
+    const weathers = new Set(prev.weathers);
+    if (input.weather) {
+      weathers.add(input.weather);
+    }
+    this.dexTiers.set(key, {
+      variant: prev.variant || input.variant === true,
+      night: prev.night || input.night === true,
+      bred: prev.bred || input.bred === true,
+      weathers: [...weathers].sort(),
+    });
+  }
+
+  async releaseCreature(input: ReleaseCreatureInput): Promise<ReleaseCreatureResult> {
+    if (!this.profiles.has(input.userId)) {
+      return { outcome: "profile_missing" };
+    }
+    if (!isBiomeId(input.biome)) {
+      return { outcome: "invalid" };
+    }
+    const index = this.creatures.findIndex(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (index < 0) {
+      return { outcome: "creature_not_found" };
+    }
+    const creature = this.creatures[index] as CreatureRecord;
+    if (creature.isStarter === true) {
+      return { outcome: "starter_protected" };
+    }
+    if (this.denGuards.some((guard) => guard.creatureId === creature.id)) {
+      return { outcome: "creature_posted" };
+    }
+    const same = this.creatures.filter(
+      (c) => c.ownerId === input.userId && c.speciesId === creature.speciesId,
+    ).length;
+    if (same < 2) {
+      return { outcome: "last_of_species" };
+    }
+    const dayStart = Math.floor(input.now / 86_400_000) * 86_400_000;
+    const today = this.creatureReleases.filter(
+      (row) => row.playerId === input.userId && row.releasedAt >= dayStart,
+    ).length;
+    if (today >= input.dailyCap) {
+      return { outcome: "release_cap", retryAt: new Date(dayStart + 86_400_000).toISOString() };
+    }
+    // A creature owned for less than a day pays no Shells (ADR-0167 review).
+    const paid = Date.parse(creature.createdAt) > input.now - 24 * 3_600_000 ? 0 : input.shells;
+    const hourStart = Math.floor(input.now / 3_600_000) * 3_600_000;
+    // One counted abundance raise per player per biome per pulse hour.
+    const counts = !this.creatureReleases.some(
+      (row) =>
+        row.playerId === input.userId &&
+        row.biome === input.biome &&
+        row.releasedAt >= hourStart &&
+        row.releasedAt < hourStart + 3_600_000,
+    );
+    this.creatures.splice(index, 1);
+    this.creatureReleases.push({
+      playerId: input.userId,
+      creatureId: creature.id,
+      speciesId: creature.speciesId,
+      biome: input.biome,
+      shells: paid,
+      releasedAt: input.now,
+    });
+    const profile = this.profiles.get(input.userId) as ProfileRecord;
+    profile.shells = (profile.shells ?? 0) + paid;
+
+    let abundanceBefore: number | null = null;
+    let abundanceAfter: number | null = null;
+    const pulse = this.pulses.get(Math.floor(input.now / 3_600_000));
+    if (pulse) {
+      const abundance = pulse.state.abundance ?? {};
+      const row = abundance[input.biome] ?? {};
+      abundanceBefore = row[creature.speciesId] ?? 1000;
+      const gain = counts ? input.gain : 0;
+      abundanceAfter = Math.min(2000, Math.max(100, abundanceBefore + gain));
+      pulse.state.abundance = {
+        ...abundance,
+        [input.biome]: { ...row, [creature.speciesId]: abundanceAfter },
+      };
+    }
+    return {
+      outcome: "released",
+      speciesId: creature.speciesId,
+      biome: input.biome,
+      shellsAwarded: paid,
+      shells: profile.shells,
+      abundanceBefore,
+      abundanceAfter,
+    };
+  }
+
   async listDex(userId: string): Promise<DexRecord[]> {
     const species = new Set<CreatureSpeciesId>();
     for (const key of this.dex.keys()) {
@@ -1749,6 +2869,7 @@ export class MemoryGameRepository implements GameRepository {
       const row = this.dex.get(`${userId}:${speciesId}`);
       const mine = owned.filter((c) => c.speciesId === speciesId);
       const firstOwned = mine[0]?.createdAt ?? null;
+      const tiers = this.dexTiers.get(`${userId}:${speciesId}`);
       return {
         speciesId,
         timesSeen: row?.timesSeen ?? 0,
@@ -1756,13 +2877,247 @@ export class MemoryGameRepository implements GameRepository {
         firstSeenAt: row?.firstSeenAt ?? firstOwned,
         firstCaughtAt: row?.firstCaughtAt ?? firstOwned,
         owned: mine.length,
+        variant: tiers?.variant ?? false,
+        night: tiers?.night ?? false,
+        weathers: tiers?.weathers ?? [],
+        bred: tiers?.bred ?? false,
       };
     });
   }
 
+  /** Stored weekly tallies (weekStart -> biome entries), like public.biome_control. */
+  readonly biomeControlWeeks = new Map<
+    string,
+    Array<{ biome: BiomeId; tribe: TribeId; score: number; shareBp: number }>
+  >();
+
+  private tribeStrengths(now: number): {
+    byBiome: Array<{ biome: BiomeId; tribe: TribeId; strength: number }>;
+    byTribe: Array<{ tribe: TribeId; strength: number }>;
+    total: number;
+  } {
+    const live = [...this.dens.values()].filter(
+      (den) =>
+        den.ownerTribe !== null &&
+        this.denGuards.some(
+          (guard) =>
+            guard.denDomain === den.domain && !isGuardExpired(Date.parse(guard.postedAt), now),
+        ),
+    );
+    const biomeMap = new Map<string, { biome: BiomeId; tribe: TribeId; strength: number }>();
+    const tribeMap = new Map<TribeId, number>();
+    let total = 0;
+    for (const den of live) {
+      const strength = this.effectiveStrength(den.domain, now);
+      if (strength <= 0 || den.ownerTribe === null) {
+        continue;
+      }
+      total += strength;
+      const key = `${den.biome}:${den.ownerTribe}`;
+      const current = biomeMap.get(key);
+      if (current) {
+        current.strength += strength;
+      } else {
+        biomeMap.set(key, { biome: den.biome, tribe: den.ownerTribe, strength });
+      }
+      tribeMap.set(den.ownerTribe, (tribeMap.get(den.ownerTribe) ?? 0) + strength);
+    }
+    return {
+      byBiome: [...biomeMap.values()],
+      byTribe: [...tribeMap.entries()].map(([tribe, strength]) => ({ tribe, strength })),
+      total,
+    };
+  }
+
+  /** Renown granted per UTC day (YYYY-MM-DD) for the memory season mirror. */
+  readonly renownDays = new Map<string, number>();
+  readonly seasonsOpened = new Set<number>();
+  readonly seasonArchives: Array<{
+    number: number;
+    winnerTribe: TribeId | null;
+    tribes: Array<{ tribe: TribeId; score: number; shareBp: number }>;
+    endedAt: string;
+  }> = [];
+  readonly seasonTitles = new Map<string, string[]>();
+
+  async listTitles(userId: string): Promise<string[]> {
+    return this.seasonTitles.get(userId) ?? [];
+  }
+
+  async seasonApplyTick(
+    now: number,
+  ): Promise<{ season: number; started: boolean; archived: number[] }> {
+    const clock = seasonAt(now);
+    const archived: number[] = [];
+    for (const number of this.seasonsOpened) {
+      if (number < clock.number && !this.seasonArchives.some((a) => a.number === number)) {
+        const control = await this.biomeControl(now);
+        const tribes = control.tribes.map((t) => ({
+          tribe: t.tribe,
+          score: t.score,
+          shareBp: t.shareBp,
+        }));
+        const winnerTribe = tribes[0]?.tribe ?? null;
+        this.seasonArchives.push({
+          number,
+          winnerTribe,
+          tribes,
+          endedAt: new Date(SEASON_ANCHOR_MS + number * SEASON_RULES.ms).toISOString(),
+        });
+        const ranked = [...this.profiles.values()]
+          .filter((profile) => (profile.renown ?? 0) > 0)
+          .sort((a, b) => (b.renown ?? 0) - (a.renown ?? 0) || a.id.localeCompare(b.id));
+        for (const profile of ranked) {
+          const titles = this.seasonTitles.get(profile.id) ?? [];
+          titles.push(`Season ${number} Explorer`);
+          if (winnerTribe !== null && profile.tribeId === winnerTribe) {
+            titles.push(`Season ${number} Victor`);
+            profile.prestige = (profile.prestige ?? 0) + 1;
+          }
+          if (ranked.slice(0, 10).includes(profile)) {
+            titles.push(`Season ${number} Champion`);
+            profile.prestige = (profile.prestige ?? 0) + 1;
+          }
+          this.seasonTitles.set(profile.id, titles);
+        }
+        archived.push(number);
+      }
+    }
+    let started = false;
+    if (!this.seasonsOpened.has(clock.number)) {
+      if (this.seasonsOpened.size > 0) {
+        for (const profile of this.profiles.values()) {
+          profile.renown = 0;
+        }
+        for (const guard of this.denGuards.splice(0)) {
+          const creature = this.creatureById(guard.creatureId);
+          if (creature && creature.status === "posted") {
+            creature.status = "home";
+          }
+        }
+        for (const den of this.dens.values()) {
+          den.ownerTribe = null;
+          den.strength = 0;
+        }
+      }
+      this.seasonsOpened.add(clock.number);
+      started = true;
+    }
+    return { season: clock.number, started, archived };
+  }
+
+  async seasonAddRenown(userId: string, amount: number, now: number): Promise<number> {
+    if (amount <= 0) {
+      return 0;
+    }
+    const day = new Date(now).toISOString().slice(0, 10);
+    const key = `${userId}:${day}`;
+    const used = this.renownDays.get(key) ?? 0;
+    const grant = Math.min(amount, Math.max(0, SEASON_RULES.dailyCap - used));
+    if (grant <= 0) {
+      return 0;
+    }
+    const profile = this.profiles.get(userId);
+    if (!profile) {
+      return 0;
+    }
+    profile.renown = (profile.renown ?? 0) + grant;
+    this.renownDays.set(key, used + grant);
+    return grant;
+  }
+
+  async seasonState(now: number): Promise<SeasonState> {
+    const clock = seasonAt(now);
+    const control = await this.biomeControl(now);
+    const top = [...this.profiles.values()]
+      .filter((profile) => (profile.renown ?? 0) > 0)
+      .sort((a, b) => (b.renown ?? 0) - (a.renown ?? 0) || a.id.localeCompare(b.id))
+      .slice(0, 10)
+      .map((profile) => ({
+        name: profile.displayName,
+        renown: profile.renown ?? 0,
+        tribe: profile.tribeId,
+      }));
+    return {
+      number: clock.number,
+      startsAt: new Date(clock.startsAt).toISOString(),
+      endsAt: new Date(clock.endsAt).toISOString(),
+      phase: clock.phase,
+      renownDailyCap: SEASON_RULES.dailyCap,
+      tribes: control.tribes.map((t) => ({
+        tribe: t.tribe,
+        score: t.score,
+        shareBp: t.shareBp,
+      })),
+      top,
+      archive: [...this.seasonArchives].reverse(),
+    };
+  }
+
+  async biomeControl(now: number): Promise<BiomeControlState> {
+    const weekStart = controlWeek(now);
+    const stored = this.biomeControlWeeks.get(weekStart);
+    const { byBiome, byTribe, total } = this.tribeStrengths(now);
+    const biomes = stored
+      ? [...stored]
+      : [...byBiome]
+          .sort((a, b) => b.strength - a.strength || a.tribe.localeCompare(b.tribe))
+          .filter(
+            (entry, index, all) => all.findIndex((other) => other.biome === entry.biome) === index,
+          )
+          .map((entry) => {
+            const biomeTotal = byBiome
+              .filter((row) => row.biome === entry.biome)
+              .reduce((sum, row) => sum + row.strength, 0);
+            return {
+              biome: entry.biome,
+              tribe: entry.tribe,
+              score: Math.round(entry.strength),
+              shareBp: biomeTotal > 0 ? Math.round((entry.strength / biomeTotal) * 10_000) : 0,
+            };
+          });
+    return {
+      weekStart,
+      tallied: stored !== undefined,
+      total: Math.round(total),
+      biomes,
+      tribes: byTribe.map(({ tribe, strength }) => ({
+        tribe,
+        score: Math.round(strength),
+        shareBp: total > 0 ? Math.round((strength / total) * 10_000) : 0,
+        underdog: total > 0 && strength / total < 0.25,
+      })),
+    };
+  }
+
   async listDenSnapshot(now: number): Promise<DenSnapshotResult> {
+    this.recomputeMemoryMap(now);
     const active = [...this.dens.values()]
-      .map((den) => ({ den, strength: this.effectiveStrength(den.domain, now) }))
+      .map((den) => {
+        const strength = this.effectiveStrength(den.domain, now);
+        const tier = denTierAt(strength);
+        const entry = this.memoryMapDens.get(den.domain);
+        const heldSince = this.mapHeldSince.get(den.domain) ?? Date.parse(den.updatedAt ?? "");
+        const hours = Number.isFinite(heldSince)
+          ? Math.max(0, Math.min(MAP_HOURS_HELD_CAP, Math.floor((now - heldSince) / 3_600_000)))
+          : 0;
+        return {
+          den,
+          strength,
+          tier,
+          score:
+            entry?.score ??
+            mapScore({
+              blightHeart: false,
+              contested: false,
+              flippedRecently: false,
+              stronghold: false,
+              tier: tier as 0 | 1 | 2 | 3,
+              hoursHeld: hours,
+            }),
+          bits: entry?.mapBits ?? mapBits(den.domain),
+        };
+      })
       .filter(
         ({ den }) =>
           den.ownerTribe !== null &&
@@ -1772,15 +3127,14 @@ export class MemoryGameRepository implements GameRepository {
           ),
       )
       .sort((a, b) => {
-        if (b.strength !== a.strength) {
-          return b.strength - a.strength;
-        }
+        if (b.score !== a.score) return b.score - a.score;
+        if (b.bits !== a.bits) return b.bits - a.bits;
         return a.den.domain < b.den.domain ? -1 : a.den.domain > b.den.domain ? 1 : 0;
       });
-    const dens = active.slice(0, DEN_SNAPSHOT_LIMIT).map(({ den, strength }) => ({
+    const dens = active.slice(0, DEN_SNAPSHOT_LIMIT).map(({ den, tier }) => ({
       domain: den.domain,
       ownerTribe: den.ownerTribe as NonNullable<DenRecord["ownerTribe"]>,
-      tier: denTierAt(strength),
+      tier,
       biome: den.biome,
     }));
     return {
@@ -1793,6 +3147,370 @@ export class MemoryGameRepository implements GameRepository {
 
   async denBiome(domain: string): Promise<BiomeId | null> {
     return this.dens.get(domain)?.biome ?? null;
+  }
+
+  private recomputeMemoryMap(now: number): void {
+    const entries = new Map<
+      string,
+      {
+        domain: string;
+        cell: number;
+        mapBits: number;
+        active: boolean;
+        tier: number;
+        clan: string | null;
+        flags: number;
+        score: number;
+        ownerTribe: TribeId | null;
+        biome: BiomeId;
+        strength: number;
+      }
+    >();
+    const week = Math.floor(now / 3_600_000 / 168);
+    for (const den of this.dens.values()) {
+      if (!this.mapPositioned.has(den.domain)) {
+        continue;
+      }
+      const cell = denCell(den.domain, den.biome);
+      if (cell === null) {
+        continue;
+      }
+      const guards = this.activeGuards(den.domain, now);
+      const active = den.ownerTribe !== null && guards.length > 0;
+      const strength = this.effectiveStrength(den.domain, now);
+      const tier = denTierAt(strength);
+      const clanCounts = new Map<string, number>();
+      for (const guard of guards) {
+        const clanId = this.clanMembers.get(guard.playerId)?.clanId;
+        if (clanId) {
+          clanCounts.set(clanId, (clanCounts.get(clanId) ?? 0) + 1);
+        }
+      }
+      const clan =
+        [...clanCounts.entries()].sort(
+          (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0),
+        )[0]?.[0] ?? null;
+      let flags = 0;
+      if (
+        this.battles.some(
+          (b) =>
+            b.denDomain === den.domain && Date.parse(b.createdAt) > now - MAP_CONTESTED_WINDOW_MS,
+        )
+      ) {
+        flags |= MAP_FLAG_CONTESTED;
+      }
+      if (
+        this.battles.some(
+          (b) =>
+            b.denDomain === den.domain &&
+            b.flipped &&
+            Date.parse(b.createdAt) > now - MAP_FLIPPED_WINDOW_MS,
+        )
+      ) {
+        flags |= MAP_FLAG_FLIPPED;
+      }
+      if (this.hearts.some((h) => h.week === week && h.cell === cell)) {
+        flags |= MAP_FLAG_BLIGHT;
+      }
+      entries.set(den.domain, {
+        domain: den.domain,
+        cell,
+        mapBits: mapBits(den.domain),
+        active,
+        tier,
+        clan,
+        flags,
+        score: 0,
+        ownerTribe: den.ownerTribe,
+        biome: den.biome,
+        strength,
+      });
+    }
+
+    const cellClans = new Map<number, Map<string, number>>();
+    for (const entry of entries.values()) {
+      if (!entry.active || !entry.clan) continue;
+      let counts = cellClans.get(entry.cell);
+      if (!counts) {
+        counts = new Map();
+        cellClans.set(entry.cell, counts);
+      }
+      counts.set(entry.clan, (counts.get(entry.clan) ?? 0) + 1);
+    }
+    for (const entry of entries.values()) {
+      if (!entry.active) {
+        entry.score = 0;
+        continue;
+      }
+      const heldSince =
+        this.mapHeldSince.get(entry.domain) ??
+        Date.parse(this.dens.get(entry.domain)?.updatedAt ?? "");
+      const hours = Number.isFinite(heldSince)
+        ? Math.max(0, Math.min(MAP_HOURS_HELD_CAP, Math.floor((now - heldSince) / 3_600_000)))
+        : 0;
+      const stronghold =
+        entry.clan !== null && (cellClans.get(entry.cell)?.get(entry.clan) ?? 0) >= 3;
+      entry.score = mapScore({
+        blightHeart: (entry.flags & MAP_FLAG_BLIGHT) !== 0,
+        contested: (entry.flags & MAP_FLAG_CONTESTED) !== 0,
+        flippedRecently: (entry.flags & MAP_FLAG_FLIPPED) !== 0,
+        stronghold,
+        tier: entry.tier as 0 | 1 | 2 | 3,
+        hoursHeld: hours,
+      });
+    }
+
+    const nextCells = new Map<number, MemoryMapCell>();
+    const grouped = new Map<number, MemoryMapEntry[]>();
+    for (const entry of entries.values()) {
+      const list = grouped.get(entry.cell) ?? [];
+      if (entry.active) list.push(entry);
+      grouped.set(entry.cell, list);
+    }
+    for (const cell of this.memoryMapCells.keys()) {
+      if (!grouped.has(cell)) grouped.set(cell, []);
+    }
+    for (const [cell, list] of grouped) {
+      const counts: [number, number, number] = [0, 0, 0];
+      let flags = 0;
+      const clans = new Map<string, number>();
+      for (const entry of list) {
+        const index = TRIBE_IDS.indexOf(entry.ownerTribe as TribeId);
+        if (index >= 0 && index < 3) counts[index] = (counts[index] ?? 0) + 1;
+        flags |= entry.flags;
+        if (entry.clan) clans.set(entry.clan, (clans.get(entry.clan) ?? 0) + 1);
+      }
+      const top = [...clans.entries()].sort(
+        (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0),
+      )[0];
+      const previous = this.memoryMapCells.get(cell);
+      const cls = settlementClassFor(list.length, (previous?.cls ?? 0) as SettlementClass);
+      const sig = JSON.stringify([
+        ...list
+          .map((e) => [e.domain, e.ownerTribe, e.tier, e.clan, e.flags, e.score, e.mapBits])
+          .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+        list.length,
+        counts,
+        top ?? null,
+        cls,
+        flags,
+      ]);
+      const ver = previous && previous.sig === sig ? previous.ver : (previous?.ver ?? 0) + 1;
+      nextCells.set(cell, {
+        cell,
+        total: list.length,
+        counts,
+        topClan: top?.[0] ?? null,
+        topClanCount: top?.[1] ?? 0,
+        cls,
+        flags,
+        ver,
+        sig,
+      });
+    }
+    this.memoryMapDens = entries;
+    this.memoryMapCells = nextCells;
+  }
+
+  async mapWorld(): Promise<MapWorldFile> {
+    this.recomputeMemoryMap(this.now());
+    const cells = [...this.memoryMapCells.values()].sort((a, b) => a.cell - b.cell);
+    const clans = [
+      ...new Set(cells.flatMap((cell) => (cell.topClan ? [cell.topClan] : []))),
+    ].sort();
+    const wireCells: MapWorldCellWire[] = cells
+      .filter((cell) => cell.total > 0)
+      .map((cell) => [
+        cell.cell,
+        cell.total,
+        cell.counts[0],
+        cell.counts[1],
+        cell.counts[2],
+        cell.topClan === null ? null : clans.indexOf(cell.topClan),
+        cell.topClanCount,
+        cell.cls,
+        cell.flags,
+      ]);
+    const tv = Array.from({ length: 160 }, (_, idx) => {
+      const tx = idx % 16;
+      const ty = Math.floor(idx / 16);
+      let ver = 0;
+      for (const cell of cells) {
+        const col = cell.cell % 64;
+        const row = Math.floor(cell.cell / 64);
+        if (Math.floor(col / 4) === tx && Math.floor(row / 4) === ty) {
+          ver += cell.ver;
+        }
+      }
+      return ver;
+    });
+    return { v: 1, clans, c: wireCells, tv };
+  }
+
+  async mapCloseTile(tx: number, ty: number): Promise<MapCloseTile | null> {
+    this.recomputeMemoryMap(this.now());
+    if (tx < 0 || tx >= 16 || ty < 0 || ty >= 10) return null;
+    const cells = [...this.memoryMapCells.values()]
+      .filter((cell) => {
+        const col = cell.cell % 64;
+        const row = Math.floor(cell.cell / 64);
+        return Math.floor(col / 4) === tx && Math.floor(row / 4) === ty;
+      })
+      .sort((a, b) => a.cell - b.cell);
+    if (cells.length === 0) return null;
+    const ver = cells.reduce((sum, cell) => sum + cell.ver, 0);
+    const active = [...this.memoryMapDens.values()].filter(
+      (entry) =>
+        entry.active &&
+        Math.floor((entry.cell % 64) / 4) === tx &&
+        Math.floor(Math.floor(entry.cell / 64) / 4) === ty,
+    );
+    const clans = [...new Set(active.flatMap((e) => (e.clan ? [e.clan] : [])))].sort();
+    const wire: MapCloseCellWire[] = cells
+      .filter((cell) => cell.total > 0)
+      .map((cell) => {
+        const dens = active
+          .filter((entry) => entry.cell === cell.cell)
+          .sort(
+            (a, b) =>
+              b.score - a.score ||
+              b.mapBits - a.mapBits ||
+              (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0),
+          );
+        const top: MapCloseDenWire[] = dens
+          .slice(0, 9)
+          .map((entry) => [
+            entry.domain,
+            TRIBE_IDS.indexOf(entry.ownerTribe as TribeId),
+            entry.tier,
+            entry.clan === null ? null : clans.indexOf(entry.clan),
+            entry.flags,
+          ]);
+        const roster =
+          cell.total <= 200
+            ? [...dens]
+                .sort((a, b) => (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0))
+                .map((entry): [string, number, number] => [
+                  mapKeyPrefix(entry.domain),
+                  TRIBE_IDS.indexOf(entry.ownerTribe as TribeId),
+                  entry.tier,
+                ])
+            : null;
+        return [
+          cell.cell,
+          cell.total,
+          cell.counts[0],
+          cell.counts[1],
+          cell.counts[2],
+          cell.topClan === null ? null : clans.indexOf(cell.topClan),
+          cell.topClanCount,
+          cell.cls,
+          cell.flags,
+          cell.ver,
+          top,
+          roster,
+        ];
+      });
+    return { v: 1, tx, ty, ver, clans, c: wire };
+  }
+
+  async mapVillage(cell: number, ward: number): Promise<MapVillagePage | null> {
+    this.recomputeMemoryMap(this.now());
+    if (cell < 0 || cell >= 2560 || ward !== 0) return null;
+    const row = this.memoryMapCells.get(cell);
+    if (!row || row.total === 0) return null;
+    const dens = [...this.memoryMapDens.values()]
+      .filter((entry) => entry.active && entry.cell === cell)
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          b.mapBits - a.mapBits ||
+          (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0),
+      )
+      .slice(0, 48);
+    const clans = [...new Set(dens.flatMap((e) => (e.clan ? [e.clan] : [])))].sort();
+    return {
+      v: 1,
+      cell,
+      ward: 0,
+      ver: row.ver,
+      total: row.total,
+      clans,
+      d: dens.map((entry) => [
+        entry.domain,
+        TRIBE_IDS.indexOf(entry.ownerTribe as TribeId),
+        entry.tier,
+        entry.clan === null ? null : clans.indexOf(entry.clan),
+        entry.flags,
+      ]),
+    };
+  }
+
+  async mapCuratedOwners(now: number): Promise<MapCuratedOwnersFile> {
+    const dens = [...this.dens.values()]
+      .filter((den) => !den.domain.startsWith("wilds:"))
+      .sort((a, b) => (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0));
+    return {
+      v: 1,
+      d: dens.map((den) => [
+        den.domain,
+        den.ownerTribe === null ? null : TRIBE_IDS.indexOf(den.ownerTribe),
+        denTierAt(this.effectiveStrength(den.domain, now)),
+      ]),
+    };
+  }
+
+  async listUnpositionedDens(limit: number): Promise<MapUnpositionedDen[]> {
+    return [...this.dens.values()]
+      .filter((den) => !this.mapPositioned.has(den.domain))
+      .sort((a, b) => (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0))
+      .slice(0, Math.max(1, Math.min(1000, limit)))
+      .map((den) => ({ domain: den.domain, biome: den.biome }));
+  }
+
+  async mapBackfill(
+    rows: readonly MapBackfillRow[],
+    now: number,
+  ): Promise<{ updated: number; cells: number }> {
+    let updated = 0;
+    const cells = new Set<number>();
+    for (const row of rows) {
+      if (!this.dens.has(row.domain)) continue;
+      if (!this.mapPositioned.has(row.domain)) {
+        this.mapPositioned.add(row.domain);
+        updated++;
+      }
+      cells.add(row.cell);
+    }
+    this.recomputeMemoryMap(now);
+    return { updated, cells: cells.size };
+  }
+
+  async mapReconcile(now: number): Promise<{ cells: number }> {
+    this.recomputeMemoryMap(now);
+    return { cells: this.memoryMapCells.size };
+  }
+
+  async listGuardedDens(userId: string, now: number): Promise<GuardedDenRecord[]> {
+    const domains = new Set(
+      this.denGuards
+        .filter(
+          (guard) => guard.playerId === userId && !isGuardExpired(Date.parse(guard.postedAt), now),
+        )
+        .map((guard) => guard.denDomain),
+    );
+    const rows: GuardedDenRecord[] = [];
+    for (const domain of domains) {
+      const den = this.dens.get(domain);
+      if (!den || den.ownerTribe === null) continue;
+      rows.push({
+        domain,
+        biome: den.biome,
+        ownerTribe: den.ownerTribe,
+        tier: denTierAt(this.effectiveStrength(domain, now)),
+      });
+    }
+    return rows.sort((a, b) => (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0));
   }
 
   // Mirrors 0007 challenge_check / challenge_prepare / challenge_apply.
@@ -1945,7 +3663,7 @@ export class MemoryGameRepository implements GameRepository {
     }
     const ko = new Set(input.knockedOut);
     const guardIds = input.expectedGuards.map((g) => g.creatureId);
-    const survivors = input.creatureIds.filter((id) => !ko.has(id));
+    let survivors = input.creatureIds.filter((id) => !ko.has(id));
     const everyone = new Set([...input.creatureIds, ...guardIds]);
     if (
       [...ko].some((id) => !everyone.has(id)) ||
@@ -1955,6 +3673,35 @@ export class MemoryGameRepository implements GameRepository {
     ) {
       return { outcome: "invalid_result" };
     }
+    // Fair knockouts (ADR-0142): a first loss never knocks out the whole
+    // roster; one creature (the last in squad order) stays home instead.
+    let stayedHome: string[] = [];
+    if (input.winner === "defender") {
+      const previous = [...this.battles]
+        .filter((b) => b.attackerId === input.userId)
+        .sort(
+          (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id),
+        )[0];
+      if (previous?.winner !== "defender") {
+        const healthyHome = this.creatures.some(
+          (c) =>
+            c.ownerId === input.userId &&
+            !ko.has(c.id) &&
+            koStateAt(c.status, c.koUntil, input.now).status !== "ko",
+        );
+        if (!healthyHome) {
+          for (let i = input.creatureIds.length - 1; i >= 0; i--) {
+            const id = input.creatureIds[i] as string;
+            if (ko.has(id)) {
+              ko.delete(id);
+              stayedHome = [id];
+              break;
+            }
+          }
+        }
+      }
+    }
+    survivors = input.creatureIds.filter((id) => !ko.has(id));
     const spend = this.applySpend(profile, input.cost, input.now);
     if (!spend.ok) {
       return {
@@ -2010,6 +3757,8 @@ export class MemoryGameRepository implements GameRepository {
     if (flipped) {
       den.ownerTribe = check.attackerTribe;
       den.flippedAt = nowIso;
+      den.flipCount = (den.flipCount ?? 0) + 1;
+      this.mapHeldSince.set(input.domain, input.now);
     }
     den.strength = this.effectiveStrength(input.domain, input.now);
     den.updatedAt = nowIso;
@@ -2026,18 +3775,20 @@ export class MemoryGameRepository implements GameRepository {
       requestId: input.requestId,
       seed: input.seed,
       input: input.input,
-      knockedOut: [...input.knockedOut],
+      knockedOut: [...ko],
       createdAt: nowIso,
       version: inputV === 2 ? 2 : 1,
       ...(dataVersion !== undefined ? { dataVersion } : {}),
     };
     this.battles.push(battle);
+    this.recomputeMemoryMap(input.now);
     return {
       outcome: "resolved",
       battle,
       den: { ...den },
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,
+      stayedHome,
     };
   }
 
@@ -2062,6 +3813,81 @@ export class MemoryGameRepository implements GameRepository {
     const next = (this.wildActions.get(key) ?? 0) + 1;
     this.wildActions.set(key, next);
     return next;
+  }
+
+  async activityFeed(
+    userId: string,
+    options: { limit?: number; sinceId?: number } = {},
+  ): Promise<ActivityEventRecord[]> {
+    const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 30)));
+    const sinceId = Math.max(0, Math.floor(options.sinceId ?? 0));
+    return this.activityEvents
+      .filter((e) => e.id > sinceId)
+      .filter(
+        (e) =>
+          (e as ActivityEventRecord & { playerId?: string | null }).playerId == null ||
+          (e as ActivityEventRecord & { playerId?: string | null }).playerId === userId,
+      )
+      .sort((a, b) => b.id - a.id)
+      .slice(0, limit);
+  }
+
+  async activityEventAdd(input: {
+    playerId: string | null;
+    kind: ActivityEventRecord["kind"];
+    tribe: TribeId | null;
+    data: Record<string, unknown>;
+    now: number;
+  }): Promise<number> {
+    const id = ++this.activityId;
+    this.activityEvents.push({
+      id,
+      kind: input.kind,
+      tribe: input.tribe,
+      data: input.data,
+      createdAt: input.now,
+      ...({ playerId: input.playerId } as object),
+    } as ActivityEventRecord);
+    return id;
+  }
+
+  async chronicleAdd(input: {
+    kind: ChronicleEntryRecord["kind"];
+    text: string;
+    biome: BiomeId | null;
+    tribe: TribeId | null;
+    now: number;
+  }): Promise<number> {
+    const id = ++this.chronicleId;
+    this.chronicle.push({
+      id,
+      kind: input.kind,
+      text: input.text,
+      biome: input.biome,
+      tribe: input.tribe,
+      createdAt: input.now,
+    });
+    return id;
+  }
+
+  async chroniclePage(
+    options: { before?: number; limit?: number } = {},
+  ): Promise<ChronicleEntryRecord[]> {
+    const before = Math.max(0, Math.floor(options.before ?? 0));
+    const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 20)));
+    return this.chronicle
+      .filter((e) => before <= 0 || e.id < before)
+      .sort((a, b) => b.id - a.id)
+      .slice(0, limit);
+  }
+
+  async grantShells(userId: string, amount: number, _now: number): Promise<number | null> {
+    const profile = this.profiles.get(userId);
+    if (!profile || !Number.isFinite(amount) || amount <= 0) {
+      return null;
+    }
+    profile.shells = (profile.shells ?? 0) + Math.min(Math.floor(amount), 100);
+    return profile.shells;
   }
 
   /** Mirrors 0023 age_den_guards + the Worker's Blighted-den filter (ADR-0110). */
@@ -2100,6 +3926,62 @@ export class MemoryGameRepository implements GameRepository {
       this.clanWeeks.set(key, row);
     }
     return row;
+  }
+
+  private clanWarbandActive(clanId: string, warband: number, now: number): number {
+    return Math.max(
+      1,
+      this.clanMembersOf(clanId).filter(
+        (m) => m.warband === warband && m.lastActiveAt >= now - 7 * 86_400_000,
+      ).length,
+    );
+  }
+
+  private clanWarbandWeekRow(
+    clanId: string,
+    warband: number,
+    week: number,
+    now: number,
+  ): MemoryClanWeek & { warband: number } {
+    const key = `${clanId}:${warband}:${week}`;
+    let row = this.clanWarbandWeeks.get(key);
+    if (!row) {
+      const def = clanWarbandGoal(week, warband);
+      row = {
+        clanId,
+        warband,
+        week,
+        progress: 0,
+        target: clanGoalTarget(def.baseTarget, this.clanWarbandActive(clanId, warband, now)),
+        createdAt: now,
+      };
+      this.clanWarbandWeeks.set(key, row);
+    }
+    return row;
+  }
+
+  private clanWarbandGoalRecord(
+    clanId: string,
+    playerId: string,
+    warband: number,
+    week: number,
+    now: number,
+  ) {
+    const row = this.clanWarbandWeekRow(clanId, warband, week, now);
+    return {
+      week,
+      warband,
+      kind: clanWarbandGoal(week, warband).kind,
+      progress: row.progress,
+      target: row.target,
+      claimed: this.clanWarbandClaims.some(
+        (c) =>
+          c.clanId === clanId &&
+          c.warband === warband &&
+          c.playerId === playerId &&
+          c.week === week,
+      ),
+    };
   }
 
   private clanGoalRecord(clanId: string, week: number, now: number): ClanGoalRecord {
@@ -2181,6 +4063,7 @@ export class MemoryGameRepository implements GameRepository {
       weekPoints: member.week === week ? member.weekPoints : 0,
       totalPoints: member.totalPoints,
       goal,
+      warbandGoal: this.clanWarbandGoalRecord(clan.id, playerId, member.warband, week, now),
     };
     return { clan: record, cooldownUntil };
   }
@@ -2331,6 +4214,9 @@ export class MemoryGameRepository implements GameRepository {
         for (const key of [...this.clanWeeks.keys()]) {
           if (key.startsWith(`${clan.id}:`)) this.clanWeeks.delete(key);
         }
+        for (const key of [...this.clanWarbandWeeks.keys()]) {
+          if (key.startsWith(`${clan.id}:`)) this.clanWarbandWeeks.delete(key);
+        }
         for (const landmark of this.landmarks) {
           if (landmark.clanId === clan.id) landmark.clanId = null;
         }
@@ -2417,7 +4303,7 @@ export class MemoryGameRepository implements GameRepository {
   }
 
   async noteClanActivity(input: NoteClanInput): Promise<NoteClanResult> {
-    if (!["cleanse", "heart", "catch", "scout", "guard", "tend"].includes(input.kind)) {
+    if (!["cleanse", "heart", "catch", "scout", "guard", "tend", "yield"].includes(input.kind)) {
       return { outcome: "invalid_kind" };
     }
     const member = this.clanMembers.get(input.userId);
@@ -2432,7 +4318,10 @@ export class MemoryGameRepository implements GameRepository {
     }
     const week = questWeek(questDay(input.now));
     const def = clanWeeklyGoal(week);
-    if (input.kind !== def.kind) {
+    const warbandDef = clanWarbandGoal(week, member.warband);
+    const clanMatch = input.kind === def.kind;
+    const warbandMatch = input.kind === warbandDef.kind;
+    if (!clanMatch && !warbandMatch) {
       return { outcome: "not_goal", goalKind: def.kind };
     }
     const day = Math.floor(input.now / 86_400_000);
@@ -2453,13 +4342,27 @@ export class MemoryGameRepository implements GameRepository {
     member.dayIndex = day;
     member.dayPoints = dayPoints;
     member.lastActiveAt = input.now;
-    const row = this.clanWeekRow(member.clanId, week, input.now);
-    row.progress += amount;
+    let progress = 0;
+    let target = 0;
+    if (clanMatch) {
+      const row = this.clanWeekRow(member.clanId, week, input.now);
+      row.progress += amount;
+      progress = row.progress;
+      target = row.target;
+    }
+    if (warbandMatch) {
+      const wb = this.clanWarbandWeekRow(member.clanId, member.warband, week, input.now);
+      wb.target = clanGoalTarget(
+        warbandDef.baseTarget,
+        this.clanWarbandActive(member.clanId, member.warband, input.now),
+      );
+      wb.progress += amount;
+    }
     return {
       outcome: "counted",
       amount,
-      progress: row.progress,
-      target: row.target,
+      progress,
+      target,
       dayPoints,
     };
   }
@@ -2482,6 +4385,8 @@ export class MemoryGameRepository implements GameRepository {
       return { outcome: "incomplete", tier: input.tier, progress: row.progress, threshold };
     }
     const shells = tierDef?.shells ?? 0;
+    const material = clanGoalMaterial(week);
+    const materialCount = tierDef?.material ?? 0;
     const eggSpecies = input.tier === 3 ? clanGoalEggSpecies(week) : null;
     const existing = this.clanClaims.some(
       (c) =>
@@ -2495,6 +4400,8 @@ export class MemoryGameRepository implements GameRepository {
         outcome: "already_claimed",
         tier: input.tier,
         shells,
+        material,
+        materialCount,
         eggSpecies,
         totalShells: profile.shells ?? 0,
       };
@@ -2507,6 +4414,12 @@ export class MemoryGameRepository implements GameRepository {
       claimedAt: input.now,
     });
     profile.shells = (profile.shells ?? 0) + shells;
+    if (materialCount > 0) {
+      profile.materials = {
+        ...(profile.materials ?? {}),
+        [material]: Math.min(1000, (profile.materials?.[material] ?? 0) + materialCount),
+      };
+    }
     if (eggSpecies) {
       this.addEgg(input.userId, eggSpecies, `clan:goal:${week}:${member.clanId}`, input.now);
     }
@@ -2514,7 +4427,72 @@ export class MemoryGameRepository implements GameRepository {
       outcome: "claimed",
       tier: input.tier,
       shells,
+      material,
+      materialCount,
       eggSpecies,
+      totalShells: profile.shells,
+    };
+  }
+
+  async claimClanWarbandGoal(input: ClanWarbandClaimInput): Promise<ClanWarbandClaimResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    const member = this.clanMembers.get(input.userId);
+    if (!member) return { outcome: "not_in_clan" };
+    const week = questWeek(questDay(input.now));
+    if (input.week !== week) return { outcome: "wrong_week", week };
+    if (member.joinedAt > input.now - 24 * 3_600_000) return { outcome: "too_new" };
+    const row = this.clanWarbandWeekRow(member.clanId, member.warband, week, input.now);
+    const def = clanWarbandGoal(week, member.warband);
+    row.target = clanGoalTarget(
+      def.baseTarget,
+      this.clanWarbandActive(member.clanId, member.warband, input.now),
+    );
+    if (row.progress < row.target) {
+      return {
+        outcome: "incomplete",
+        warband: member.warband,
+        progress: row.progress,
+        target: row.target,
+      };
+    }
+    const reward = CLAN.warbandReward;
+    const material = clanGoalMaterial(week);
+    const existing = this.clanWarbandClaims.some(
+      (c) =>
+        c.clanId === member.clanId &&
+        c.warband === member.warband &&
+        c.playerId === input.userId &&
+        c.week === week,
+    );
+    if (existing) {
+      return {
+        outcome: "already_claimed",
+        warband: member.warband,
+        shells: reward.shells,
+        material,
+        materialCount: reward.material,
+        totalShells: profile.shells ?? 0,
+      };
+    }
+    this.clanWarbandClaims.push({
+      clanId: member.clanId,
+      warband: member.warband,
+      playerId: input.userId,
+      week,
+      claimedAt: input.now,
+    });
+    profile.shells = (profile.shells ?? 0) + reward.shells;
+    profile.materials = {
+      ...(profile.materials ?? {}),
+      [material]: Math.min(1000, (profile.materials?.[material] ?? 0) + reward.material),
+    };
+    return {
+      outcome: "claimed",
+      warband: member.warband,
+      shells: reward.shells,
+      material,
+      materialCount: reward.material,
       totalShells: profile.shells,
     };
   }
@@ -2865,6 +4843,7 @@ export class MemoryGameRepository implements GameRepository {
         }
         den.ownerTribe = null;
         den.strength = 0;
+        this.mapHeldSince.delete(den.domain);
       } else {
         den.strength = strength;
       }
@@ -2876,9 +4855,12 @@ export class MemoryGameRepository implements GameRepository {
         !this.hasGuards(den.domain)
       ) {
         this.dens.delete(den.domain);
+        this.mapPositioned.delete(den.domain);
+        this.mapHeldSince.delete(den.domain);
         densPruned += 1;
       }
     }
+    this.recomputeMemoryMap(now);
     return { expiredGuards, densUpdated, densCleared, densPruned };
   }
 }

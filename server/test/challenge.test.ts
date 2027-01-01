@@ -1,10 +1,14 @@
 import {
   battleLogV2For,
   CHALLENGE,
+  DEN_HELD_AWARD,
   KO_RECOVERY_MS,
+  knownTechniques,
   type StatBlock,
   type StoredBattleInputV2,
+  TECHNIQUE_IDS,
   type TribeId,
+  XP_AWARDS,
   xpForLevel,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
@@ -282,6 +286,30 @@ describe("POST /challenge rules", () => {
 });
 
 describe("POST /challenge results", () => {
+  it("fights only with techniques the creature knows, never a stale stored loadout", async () => {
+    const ctx = setup();
+    const { attackers } = await ctx.standard();
+    const attacker = attackers[0] as CreatureRecord;
+    const known = knownTechniques({ speciesId: attacker.speciesId, level: 50 });
+    const unknown = TECHNIQUE_IDS.filter((id) => !known.includes(id));
+    expect(unknown.length).toBeGreaterThan(1);
+    attacker.loadout = [unknown[0] as string, unknown[1] as string];
+    const ids = attackers.map((a) => a.id);
+    const { res, body } = await ctx.challenge({
+      denKey: DEN,
+      creatureIds: ids,
+      requestId: "req-00000001",
+    });
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    const stored = ctx.repository.battles[0]?.input as StoredBattleInputV2;
+    const mine = stored.sides[0].creatures.find((c) => c.id === attacker.id);
+    expect(mine?.techniques.length).toBeGreaterThan(0);
+    for (const id of mine?.techniques ?? []) {
+      expect(known).toContain(id);
+    }
+    expect(mine?.techniques).not.toContain(unknown[0]);
+  });
+
   it("flips the den on a win, KOs and returns the guards home, posts the attackers", async () => {
     const ctx = setup();
     const { guard, attackers } = await ctx.standard();
@@ -312,6 +340,8 @@ describe("POST /challenge results", () => {
     expect(stored.sides[0].creatures.map((c) => c.id)).toEqual(ids);
     expect(stored.sides[1].creatures.map((c) => c.id)).toEqual([guard.id]);
     expect(body.log).toEqual(battleLogV2For(SEED, stored));
+    expect(Array.isArray(body.summary)).toBe(true);
+    expect((body.summary as string[]).length).toBeGreaterThan(0);
     expect((body.log as { v: number }).v).toBe(2);
     expect(ctx.repository.battles[0]?.version).toBe(2);
     const knockedOut = (body.log as { events: Array<[number, string, ...unknown[]]> }).events
@@ -360,12 +390,19 @@ describe("POST /challenge results", () => {
     });
     expect(guard.status).toBe("posted");
     expect(ctx.repository.dens.get(DEN)?.ownerTribe).toBe("emberclaw");
+    // Fair knockouts (ADR-0142): the reserve stays home on a first loss.
+    const reserve = ids[ids.length - 1] as string;
+    expect(body.stayedHome).toEqual([reserve]);
 
     ctx.setNow(T0 + 3 * 60 * MINUTE);
     const during = await ctx.me();
     for (const creature of during.creatures) {
-      expect(creature.status).toBe("ko");
-      expect(creature.koRemainingMs).toBe(KO_RECOVERY_MS - 3 * 60 * MINUTE);
+      if (creature.id === reserve) {
+        expect(creature).toMatchObject({ status: "home", koUntil: null, koRemainingMs: 0 });
+      } else {
+        expect(creature.status).toBe("ko");
+        expect(creature.koRemainingMs).toBe(KO_RECOVERY_MS - 3 * 60 * MINUTE);
+      }
     }
 
     // Recovery is computed on read: no cron, no write.
@@ -377,6 +414,59 @@ describe("POST /challenge results", () => {
     // ...and they can fight again.
     const again = await ctx.challenge({ denKey: DEN, creatureIds: ids, requestId: "req-00000002" });
     expect(again.res.status).toBe(200);
+  });
+
+  it("pays the guards' owner XP and Shells when a challenge fails (ADR-0155)", async () => {
+    const ctx = setup();
+    await ctx.player("attacker", "mossborn");
+    await ctx.player("defender", "emberclaw");
+    const guard = ctx.creature("defender", STRONG);
+    // Below the level cap so the den-held XP shows on the guard.
+    guard.xp = xpForLevel(20);
+    await ctx.postGuard("defender", guard);
+    const attackers = [ctx.creature("attacker", WEAK)];
+    const before = guard.xp ?? 0;
+    const { res, body } = await ctx.challenge({
+      denKey: DEN,
+      creatureIds: attackers.map((a) => a.id),
+      requestId: "req-00000011",
+    });
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ winner: "defender", flipped: false, flipCount: 0 });
+    // The holding guard earns its battle win XP plus the den-held bonus.
+    expect(guard.xp).toBe(before + XP_AWARDS.battleWin.xp + XP_AWARDS.denHeld.xp);
+    expect(ctx.repository.profiles.get("defender")?.shells).toBe(DEN_HELD_AWARD.shells);
+    // The attacker is paid nothing extra.
+    expect(ctx.repository.profiles.get("attacker")?.shells ?? 0).toBe(0);
+  });
+
+  it("reports the trophy count on the challenge that wins a den (ADR-0155)", async () => {
+    const ctx = setup();
+    const { attackers } = await ctx.standard();
+    const { res, body } = await ctx.challenge({
+      denKey: DEN,
+      creatureIds: attackers.map((a) => a.id),
+      requestId: "req-00000012",
+    });
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ winner: "attacker", flipped: true, flipCount: 1 });
+  });
+
+  it("chronicles a den flip with the two tribes (ADR-0185)", async () => {
+    const ctx = setup();
+    const { attackers } = await ctx.standard();
+    const { res } = await ctx.challenge({
+      denKey: DEN,
+      creatureIds: attackers.map((a) => a.id),
+      requestId: "req-00000013",
+    });
+    expect(res.status).toBe(200);
+    const flip = ctx.repository.chronicle.find((entry) => entry.kind === "den_flip");
+    expect(flip).toBeDefined();
+    expect(flip?.text).toContain("Mossborn");
+    expect(flip?.text).toContain("Emberclaw");
+    expect(flip?.text).not.toContain(DEN);
+    expect(flip?.biome).toBe("jungle");
   });
 
   it("is idempotent: a resubmitted request id replays the stored battle and charges once", async () => {

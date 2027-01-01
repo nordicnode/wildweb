@@ -2,32 +2,43 @@ import {
   ACTION_COSTS,
   BIOMES,
   CREATURE_STATS,
+  canTeach,
   createRng,
-  effectiveLoadout,
   effectiveOrders,
+  firstWildReady,
   GAME_VERSION,
+  getScroll,
+  INVENTORY_MAX_STACK,
+  inventoryView,
   isItemId,
+  isScrollId,
   isWildDenKey,
+  knownTechniques,
   koStateAt,
   levelForXp,
+  loadoutFor,
   maxOrderSlots,
   parseLoadout,
   parseOrders,
   rollStarter,
   SCOUT_EGG,
-  SMALLEST_TRIBE_BONUS,
+  STARTER_ITEM_ID,
   STAT7_KEYS,
+  speciesTypes,
   starterSeed,
   TRIBE_IDS,
   TRIBES,
   type TribeId,
 } from "@wildweb/shared";
 import { Hono, type MiddlewareHandler } from "hono";
+import { registerActivityRoutes } from "./activity";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
 import { registerBlightRoutes } from "./blight";
+import { awardBondSafely, registerBondRoutes } from "./bond";
 import { registerBreedRoutes } from "./breeding";
 import { registerBustleRoutes } from "./bustle";
 import { registerChallengeRoutes } from "./challenge";
+import { registerChronicleRoutes } from "./chronicle";
 import { noteClan, presentClan, registerClanRoutes } from "./clans";
 import {
   configuredExtensionIds,
@@ -35,18 +46,28 @@ import {
   isAllowedExtensionOrigin,
   type ServerEnv,
 } from "./config";
+import { registerCraftRoutes } from "./crafting";
 import { registerDenBattleRoutes } from "./den-battle";
 import { registerEggRoutes } from "./eggs";
 import { registerEncounterRoutes } from "./encounters";
 import { errorResponse } from "./errors";
+import { registerHeartStrikeRoutes } from "./heart-strike";
 import { createJsonLogger, type Logger } from "./logging";
-import { grantXpSafely } from "./progress";
+import { defaultMapCache, type MapCache, registerMapRoutes } from "./map";
+import { registerMaterialRoutes } from "./materials";
+import { grantSquadXpSafely, grantXpSafely } from "./progress";
 import { noteQuest, registerQuestRoutes } from "./quests";
 import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
-import type { GameRepository, TribeCounts } from "./repository";
+import { registerReleaseRoutes } from "./release";
+import type { CreatureRecord, GameRepository, TribeCounts } from "./repository";
+import { noteRenown, registerSeasonRoutes } from "./seasons";
 import { createSupabaseRepository } from "./supabase-repository";
 import { createSupabaseRpc, hasSupabaseConfig } from "./supabase-rpc";
 import { registerTendRoutes } from "./tend";
+import { registerTitleRoutes } from "./titles";
+import { registerTraderRoutes } from "./trader";
+import { registerTrailRoutes } from "./trail";
+import { createControlSource, registerTribeRoutes } from "./tribes";
 import { createTurnstileVerifier, type TurnstileVerifier } from "./turnstile";
 import {
   isAllowedTurnstileRedirect,
@@ -86,6 +107,8 @@ export interface AppDeps {
   rateLimit?: number;
   /** DNS check for wild sites (ADR-0043); defaults to Cloudflare DNS-over-HTTPS. Tests inject one. */
   domainResolver?: DomainResolver;
+  /** Map file Cache API (ADR-0132); defaults to the Worker Cache API, tests inject one. */
+  mapCache?: MapCache | null;
   extend?: (app: Hono<AppEnv>) => void;
 }
 
@@ -125,6 +148,25 @@ export function smallestTribe(counts: TribeCounts): TribeId {
     }
   }
   return best;
+}
+
+/**
+ * The playing loadout of a stored creature (ADR-0195): its saved ids that it
+ * still knows, else the default for its own level, genome and taught moves.
+ * Every route answers this same list, and battles use it too.
+ */
+function loadoutOf(
+  creature: Pick<CreatureRecord, "speciesId" | "xp" | "genome" | "knownTechniques" | "loadout">,
+): string[] {
+  return loadoutFor(
+    {
+      speciesId: creature.speciesId,
+      level: levelForXp(creature.xp ?? 0),
+      genome: creature.genome ?? null,
+      taught: creature.knownTechniques ?? [],
+    },
+    creature.loadout ?? null,
+  );
 }
 
 export function createApp(deps: AppDeps = {}) {
@@ -329,23 +371,58 @@ export function createApp(deps: AppDeps = {}) {
     const clanView = profile
       ? await repository.clanForPlayer(userId, nowMs)
       : { clan: null, cooldownUntil: null };
+    const guardedDens = profile ? await repository.listGuardedDens(userId, nowMs) : [];
+    const inventory = profile ? await repository.listMaterials(userId) : [];
+    // Active site lures (ADR-0146): only sent when one stands, so the plain /me
+    // shape of a player with no lure is unchanged.
+    const lures = profile ? await repository.listLures(nowMs) : [];
+    const titles = profile ? await repository.listTitles(userId) : [];
+    // How many of each species the player owns: the client says why a creature
+    // cannot be released before the player taps (ADR-0167).
+    const speciesCounts = new Map<string, number>();
+    for (const creature of creatures) {
+      speciesCounts.set(creature.speciesId, (speciesCounts.get(creature.speciesId) ?? 0) + 1);
+    }
     return c.json({
       userId,
       profile,
+      // The guaranteed first wild creature is still owed (ADR-0127): the panel rolls
+      // this site's creature with `firstWild`, as the Worker will at catch time.
+      firstWildReady: firstWildReady(profile),
       creatures: creatures.map((creature) => {
-        const loadout = effectiveLoadout(creature.loadout, creature.speciesId);
-        const maxRules = maxOrderSlots({ level: levelForXp(creature.xp ?? 0), bond: 0 });
+        const level = levelForXp(creature.xp ?? 0);
+        const known = knownTechniques({
+          speciesId: creature.speciesId,
+          level,
+          genome: creature.genome ?? null,
+          taught: creature.knownTechniques ?? [],
+        });
+        const loadout = loadoutOf(creature);
+        const maxRules = maxOrderSlots({ level, bond: creature.bond ?? 0 });
         return {
           ...creature,
           ...koStateAt(creature.status, creature.koUntil, nowMs),
           loadout,
+          sameSpeciesCount: speciesCounts.get(creature.speciesId) ?? 1,
+          known,
+          taught: creature.knownTechniques ?? [],
           heldItem: creature.heldItem ?? null,
           orders: effectiveOrders(creature.orders, loadout, { maxRules }),
         };
       }),
       eggs,
+      scrolls: profile?.scrolls ?? [],
+      inventory,
+      ...(lures.length > 0 ? { lures } : {}),
       clan: clanView.clan ? presentClan(clanView.clan) : null,
       clanCooldownUntil: clanView.cooldownUntil,
+      ...(titles.length > 0 ? { titles } : {}),
+      guardedDens: guardedDens.map((den) => ({
+        domain: den.domain,
+        biome: den.biome,
+        ownerTribe: den.ownerTribe,
+        tier: den.tier,
+      })),
     });
   });
 
@@ -426,14 +503,16 @@ export function createApp(deps: AppDeps = {}) {
 
     const gameSeed = deps.gameSeed ?? c.env.GAME_SEED ?? DEFAULT_GAME_SEED;
     const roll = rollStarter(starterSeed(gameSeed, userId));
-    const care = profile.smallestTribeBonus ? SMALLEST_TRIBE_BONUS.starterCare : 0;
-    const result = await repository.hatchStarter(userId, roll.speciesId, roll.stats, care);
+    // The old +1 Care bonus for picking the smallest tribe is gone (ADR-0160):
+    // the underdog boost in energyCapFor/biome control replaces it.
+    const result = await repository.hatchStarter(userId, roll.speciesId, roll.stats, 0);
     if (result.outcome === "profile_missing") {
       return errorResponse(c, 409, "profile_required", "Complete signup first");
     }
     if (result.outcome === "already_hatched") {
       return errorResponse(c, 409, "already_hatched", "Starter already hatched");
     }
+    await noteRenown(repository, userId, now(), "hatch", control);
     return c.json({ creature: result.creature }, 201);
   });
 
@@ -486,14 +565,8 @@ export function createApp(deps: AppDeps = {}) {
       wilds: isWildDenKey(domain),
     });
     await noteClan(repository, userId, nowMs, "scout");
-    await grantXpSafely(
-      repository,
-      userId,
-      { partner: true },
-      "scout",
-      undefined,
-      logAwardFailure(userId),
-    );
+    await grantSquadXpSafely(repository, userId, "scout", { nowMs }, logAwardFailure(userId));
+    await noteRenown(repository, userId, nowMs, "scout", control);
     return c.json({
       domain: result.den.domain,
       denKey: result.den.domain,
@@ -577,6 +650,7 @@ export function createApp(deps: AppDeps = {}) {
       wilds: isWildDenKey(domain),
     });
     await noteClan(repository, userId, guardNow, "guard");
+    await noteRenown(repository, userId, guardNow, "guard", control);
     await grantXpSafely(
       repository,
       userId,
@@ -585,6 +659,18 @@ export function createApp(deps: AppDeps = {}) {
       undefined,
       logAwardFailure(userId),
     );
+    // Guarding time builds bond (ADR-0175); best effort, never fails the post.
+    const bondChanges = await awardBondSafely(
+      repository,
+      {
+        userId,
+        now: guardNow,
+        source: "guard",
+        targets: [result.guard.creatureId],
+      },
+      logAwardFailure(userId),
+    );
+    const bondChange = bondChanges.find((change) => change.creatureId === result.guard.creatureId);
     return c.json({
       domain: result.den.domain,
       denKey: result.den.domain,
@@ -600,6 +686,7 @@ export function createApp(deps: AppDeps = {}) {
       refreshed: result.outcome === "refreshed",
       energy: result.energy,
       energyUpdatedAt: result.energyUpdatedAt,
+      ...(bondChange ? { bond: bondChange.bond, bondTier: bondChange.bondTier } : {}),
     });
   });
 
@@ -660,18 +747,30 @@ export function createApp(deps: AppDeps = {}) {
     if (typeof creatureId !== "string" || !UUID_RE.test(creatureId)) {
       return errorResponse(c, 400, "bad_request", "creatureId must be a creature id");
     }
-    const parsed = parseLoadout(body?.loadout);
+    const repository = resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const creature = await repository.getCreature(userId, creatureId.toLowerCase());
+    if (!creature) {
+      return errorResponse(c, 404, "creature_not_found", "Creature not found");
+    }
+    const knownOf = (record: typeof creature) =>
+      knownTechniques({
+        speciesId: record.speciesId,
+        level: levelForXp(record.xp ?? 0),
+        genome: record.genome ?? null,
+        taught: record.knownTechniques ?? [],
+      });
+    const known = knownOf(creature);
+    const parsed = parseLoadout(body?.loadout, known);
     if (!parsed.ok) {
       return errorResponse(
         c,
         400,
         "invalid_loadout",
-        "loadout must list 1 to 4 different technique ids",
+        "loadout must list 1 to 4 different techniques this creature knows",
       );
-    }
-    const repository = resolveRepository(c.env);
-    if (!repository) {
-      return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
     const result = await repository.setCreatureLoadout({
       userId,
@@ -683,7 +782,9 @@ export function createApp(deps: AppDeps = {}) {
         return c.json({
           creature: {
             ...result.creature,
-            loadout: effectiveLoadout(result.creature.loadout, result.creature.speciesId),
+            loadout: loadoutOf(result.creature),
+            known,
+            taught: result.creature.knownTechniques ?? [],
           },
         });
       case "creature_not_found":
@@ -695,6 +796,91 @@ export function createApp(deps: AppDeps = {}) {
           "invalid_loadout",
           "loadout must list 1 to 4 different technique ids",
         );
+    }
+  });
+
+  // Teach an owned reusable technique scroll to a creature (B5, ADR-0195):
+  // the scroll's technique must match one of the creature's types or be Plain.
+  // The Worker checks the scroll and eligibility; Postgres checks ownership.
+  app.post("/creatures/teach", requireAuth, enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const body = await readJsonObject(c);
+    const creatureId = body?.creatureId;
+    const scrollId = body?.scrollId;
+    if (typeof creatureId !== "string" || !UUID_RE.test(creatureId)) {
+      return errorResponse(c, 400, "bad_request", "creatureId must be a creature id");
+    }
+    if (!isScrollId(scrollId)) {
+      return errorResponse(c, 400, "invalid_scroll", "Unknown scroll");
+    }
+    const scroll = getScroll(scrollId);
+    if (!scroll) {
+      return errorResponse(c, 400, "invalid_scroll", "Unknown scroll");
+    }
+    const repository = resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const creature = await repository.getCreature(userId, creatureId.toLowerCase());
+    if (!creature) {
+      return errorResponse(c, 404, "creature_not_found", "Creature not found");
+    }
+    if (!canTeach(speciesTypes(creature.speciesId), scroll.technique)) {
+      return errorResponse(
+        c,
+        400,
+        "invalid_scroll",
+        "That scroll does not match this creature's types",
+      );
+    }
+    const knownBefore = knownTechniques({
+      speciesId: creature.speciesId,
+      level: levelForXp(creature.xp ?? 0),
+      genome: creature.genome ?? null,
+      taught: creature.knownTechniques ?? [],
+    });
+    if (knownBefore.includes(scroll.technique)) {
+      return c.json({
+        taught: false,
+        creature: {
+          ...creature,
+          known: knownBefore,
+          taught: creature.knownTechniques ?? [],
+          loadout: loadoutOf(creature),
+        },
+      });
+    }
+    const result = await repository.teachCreatureScroll({
+      userId,
+      creatureId: creatureId.toLowerCase(),
+      scrollId: scroll.id,
+      technique: scroll.technique,
+    });
+    switch (result.outcome) {
+      case "taught":
+      case "already_known": {
+        const known = knownTechniques({
+          speciesId: result.creature.speciesId,
+          level: levelForXp(result.creature.xp ?? 0),
+          genome: result.creature.genome ?? null,
+          taught: result.creature.knownTechniques ?? [],
+        });
+        return c.json({
+          taught: result.outcome === "taught",
+          creature: {
+            ...result.creature,
+            known,
+            taught: result.creature.knownTechniques ?? [],
+            loadout: loadoutOf(result.creature),
+          },
+        });
+      }
+      case "missing_scroll":
+        return errorResponse(c, 409, "scroll_missing", "You do not own that scroll");
+      case "invalid_technique":
+        return errorResponse(c, 400, "invalid_scroll", "Unknown scroll");
+      default:
+        return errorResponse(c, 404, "creature_not_found", "Creature not found");
     }
   });
 
@@ -733,9 +919,32 @@ export function createApp(deps: AppDeps = {}) {
         });
       case "creature_not_found":
         return errorResponse(c, 404, "creature_not_found", "Creature not found");
+      case "item_not_owned":
+        return errorResponse(
+          c,
+          409,
+          "item_not_owned",
+          "You don't own that item yet. Buy it from the Trader.",
+        );
       default:
         return errorResponse(c, 400, "invalid_item", "item must be a held item id or null");
     }
+  });
+
+  // Owned held items (audit #1, ADR-0150). Every player starts with and keeps
+  // one starter item; the Trader sells more.
+  app.get("/inventory", requireAuth, enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const repository = resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const owned = await repository.listInventory(userId);
+    return c.json({
+      items: inventoryView(owned),
+      starterItemId: STARTER_ITEM_ID,
+      maxStack: INVENTORY_MAX_STACK,
+    });
   });
 
   // Save or clear a creature's orders (battle engine v2 B3, ADR-0117). Free
@@ -759,7 +968,10 @@ export function createApp(deps: AppDeps = {}) {
     if (!existing) {
       return errorResponse(c, 404, "creature_not_found", "Creature not found");
     }
-    const maxRules = maxOrderSlots({ level: levelForXp(existing.xp ?? 0), bond: 0 });
+    const maxRules = maxOrderSlots({
+      level: levelForXp(existing.xp ?? 0),
+      bond: existing.bond ?? 0,
+    });
     const rawOrders = body?.orders === null ? { rules: [] } : body?.orders;
     const parsed = parseOrders(rawOrders, { maxRules });
     if (!parsed.ok) {
@@ -772,10 +984,10 @@ export function createApp(deps: AppDeps = {}) {
     });
     switch (result.outcome) {
       case "updated": {
-        const loadout = effectiveLoadout(result.creature.loadout, result.creature.speciesId);
+        const loadout = loadoutOf(result.creature);
         const slots = maxOrderSlots({
           level: levelForXp(result.creature.xp ?? 0),
-          bond: 0,
+          bond: result.creature.bond ?? 0,
         });
         return c.json({
           creature: {
@@ -799,14 +1011,32 @@ export function createApp(deps: AppDeps = {}) {
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
     const snapshot = await repository.listDenSnapshot(now());
+    // A strong validator (ADR-0080): the extension refetches every ten minutes
+    // and, when nothing changed, the browser's revalidation gets a bodiless 304.
+    const body = JSON.stringify(snapshot);
+    const etag = await snapshotEtag(body);
     c.header("Cache-Control", "public, max-age=600");
-    return c.json(snapshot);
+    c.header("ETag", etag);
+    if (etagMatches(c.req.header("if-none-match"), etag)) {
+      return c.body(null, 304);
+    }
+    c.header("Content-Type", "application/json; charset=UTF-8");
+    return c.body(body);
   });
 
   // One pulse cache per app instance (per isolate), shared by /world and catches.
   const pulses = createPulseSource();
+  // Weekly biome control (ADR-0160), cached for a minute per isolate.
+  const control = createControlSource();
 
   registerWorldRoutes(app, { resolveRepository, pulses, now });
+  registerTribeRoutes(app, { resolveRepository, control, now });
+  registerSeasonRoutes(app, { resolveRepository, now });
+  registerMapRoutes(app, {
+    resolveRepository,
+    cache: deps.mapCache === undefined ? defaultMapCache() : deps.mapCache,
+    now,
+  });
   registerBustleRoutes(app, { resolveRepository });
 
   registerEncounterRoutes(app, {
@@ -816,11 +1046,36 @@ export function createApp(deps: AppDeps = {}) {
     resolveGameSeed: (env) => deps.gameSeed ?? env.GAME_SEED ?? DEFAULT_GAME_SEED,
     denTargets,
     pulses,
+    control,
     now,
   });
 
   registerTendRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+
+  registerMaterialRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    resolveRepository,
+    resolveGameSeed: (env) => deps.gameSeed ?? env.GAME_SEED ?? DEFAULT_GAME_SEED,
+    denTargets,
+    now,
+  });
+
+  registerCraftRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, denTargets, now });
+  registerBondRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
   registerEggRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+  registerReleaseRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    resolveRepository,
+    denTargets,
+    pulses,
+    now,
+  });
+
+  registerTraderRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+
+  registerTitleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerBlightRoutes(app, {
     requireAuth,
@@ -831,7 +1086,19 @@ export function createApp(deps: AppDeps = {}) {
     now,
   });
 
+  registerHeartStrikeRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    resolveRepository,
+    pulses,
+    battleSeed: deps.battleSeed,
+    logger,
+    now,
+  });
+
   registerQuestRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, pulses, now });
+
+  registerTrailRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerClanRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
@@ -851,11 +1118,14 @@ export function createApp(deps: AppDeps = {}) {
     denTargets,
     battleSeed: deps.battleSeed,
     pulses,
+    control,
     logger,
     now,
   });
 
   registerDenBattleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
+  registerActivityRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
+  registerChronicleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
 
   deps.extend?.(app);
 
@@ -870,4 +1140,23 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   return app;
+}
+
+/** A short strong ETag for a public JSON body. */
+export async function snapshotEtag(body: string): Promise<string> {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)),
+  );
+  let hex = "";
+  for (const b of digest.subarray(0, 12)) hex += b.toString(16).padStart(2, "0");
+  return `"${hex}"`;
+}
+
+/** If-None-Match: "*", or a comma list of tags (weak tags compare by their opaque part). */
+export function etagMatches(header: string | undefined, etag: string): boolean {
+  if (!header) return false;
+  return header
+    .split(",")
+    .map((t) => t.trim().replace(/^W\//, ""))
+    .some((t) => t === "*" || t === etag);
 }

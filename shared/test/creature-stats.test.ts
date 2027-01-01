@@ -4,7 +4,10 @@ import { simulateBattle } from "../src/battle";
 import { CREATURE_SPECIES, DEX_SPECIES_IDS } from "../src/creature-species";
 import {
   AVERAGE_GENES,
+  CAMP_XP_SHARE,
   CREATURE_STATS,
+  campAwards,
+  campXpFor,
   checkTraining,
   computeStats,
   computeStatsFrom,
@@ -515,17 +518,27 @@ describe("stats bridge into battle v1", () => {
 });
 
 describe("grantXp and progressAward (shared reward helper)", () => {
-  it("applies source defaults and reports level-ups", () => {
+  it("applies source defaults and reports level-ups, with 2 TP per level (ADR-0141)", () => {
     const r = grantXp({ xp: xpForLevel(2) - 5 }, "battleWin");
-    expect(r).toMatchObject({ addedXp: 40, addedTp: 1, previousLevel: 1, tpUnspent: 1 });
-    expect(r.level).toBeGreaterThan(1);
-    expect(r.levelsGained).toBe(r.level - 1);
+    // 1 XP + 40 = 41 XP: level 1 -> 3 (2 levels), so 1 battle TP + 2 x 2 level TP.
+    expect(r).toMatchObject({ addedXp: 40, addedTp: 5, previousLevel: 1, tpUnspent: 5 });
+    expect(r.level).toBe(3);
+    expect(r.levelsGained).toBe(2);
+    // No level gained (40 XP stays inside level 5): the award's own TP only.
+    const flat = grantXp({ xp: xpForLevel(5) + 1, tpUnspent: 0 }, "battleWin");
+    expect(flat.levelsGained).toBe(0);
+    expect(flat.addedTp).toBe(1);
+    expect(CREATURE_STATS.tpPerLevel).toBe(2);
   });
 
   it("takes explicit amounts for quest rewards, clamped like award_progress", () => {
     expect(grantXp({ xp: 0 }, "quest", 75).addedXp).toBe(75);
     expect(grantXp({ xp: 0 }, "quest", 5000).addedXp).toBe(XP_AWARDS.maxXp);
-    expect(grantXp({ xp: 0 }, "quest", { xp: 10, tp: 9 }).addedTp).toBe(XP_AWARDS.maxTp);
+    // 10 XP crosses level 2 (6 XP): the TP hard cap of 3 plus 2 per level gained.
+    expect(grantXp({ xp: 0 }, "quest", { xp: 10, tp: 9 })).toMatchObject({
+      level: 2,
+      addedTp: XP_AWARDS.maxTp + CREATURE_STATS.tpPerLevel,
+    });
     expect(grantXp({ xp: 0 }, "quest").addedXp).toBe(0);
     expect(progressAward({ creatureId: "c1" }, "scout")).toEqual({
       target: { creatureId: "c1" },
@@ -540,6 +553,73 @@ describe("grantXp and progressAward (shared reward helper)", () => {
     expect(top).toMatchObject({ xp: XP_MAX, addedXp: 3, level: 50 });
     const full = grantXp({ tp: { bite: 40, guard: 40, ward: 39 }, tpUnspent: 1 }, "battleWin");
     expect(full).toMatchObject({ tpUnspent: 1, addedTp: 0 });
+  });
+});
+
+describe("whole-team camp XP (ADR-0140)", () => {
+  const partner = {
+    id: "c1",
+    status: "home",
+    koUntil: null,
+    createdAt: "2027-01-01T00:00:00.000Z",
+  };
+  const second = { id: "c2", status: "home", koUntil: null, createdAt: "2027-01-01T01:00:00.000Z" };
+  const third = { id: "c3", status: "home", koUntil: null, createdAt: "2027-01-01T02:00:00.000Z" };
+  const now = Date.parse("2027-01-01T03:00:00.000Z");
+
+  it("pays every other healthy team member 40% of the partner's award", () => {
+    expect(CAMP_XP_SHARE).toBe(0.4);
+    expect(campXpFor(XP_AWARDS.scout.xp)).toBe(4);
+    expect(campXpFor(XP_AWARDS.catchCaught.xp)).toBe(10);
+    expect(campXpFor(XP_AWARDS.catchEscaped.xp)).toBe(4);
+    expect(campXpFor(0)).toBe(0);
+    expect(campXpFor(-5)).toBe(0);
+    expect(campXpFor(Number.NaN)).toBe(0);
+    const awards = campAwards({
+      roster: [partner, second, third],
+      partnerId: partner.id,
+      partnerXp: XP_AWARDS.scout.xp,
+      nowMs: now,
+    });
+    expect(awards).toEqual([
+      { target: { creatureId: second.id }, source: "camp", xp: 4, tp: 0 },
+      { target: { creatureId: third.id }, source: "camp", xp: 4, tp: 0 },
+    ]);
+  });
+
+  it("pays a KO'd member nothing until it recovers, and never the partner", () => {
+    const resting = { ...second, status: "ko", koUntil: "2027-01-01T06:00:00.000Z" };
+    const before = campAwards({
+      roster: [partner, resting, third],
+      partnerId: partner.id,
+      partnerXp: XP_AWARDS.catchCaught.xp,
+      nowMs: now,
+    });
+    expect(before.map((a) => ("creatureId" in a.target ? a.target.creatureId : "partner"))).toEqual(
+      [third.id],
+    );
+    // Once the KO has passed the creature counts as healthy again (computed, no write).
+    const recovered = campAwards({
+      roster: [partner, resting, third],
+      partnerId: partner.id,
+      partnerXp: XP_AWARDS.catchCaught.xp,
+      nowMs: Date.parse("2027-01-01T06:00:01.000Z"),
+    });
+    expect(recovered).toHaveLength(2);
+    // A caught creature is not at camp for the very catch that brought it in.
+    const excluded = campAwards({
+      roster: [partner, second, third],
+      partnerId: partner.id,
+      partnerXp: XP_AWARDS.catchCaught.xp,
+      excludeIds: [third.id],
+      nowMs: now,
+    });
+    expect(excluded.map((a) => ("creatureId" in a.target ? a.target.creatureId : ""))).toEqual([
+      second.id,
+    ]);
+    expect(
+      campAwards({ roster: [partner], partnerId: partner.id, partnerXp: 25, nowMs: now }),
+    ).toEqual([]);
   });
 });
 

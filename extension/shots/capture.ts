@@ -48,12 +48,16 @@ const ALL_VIEWS = [
   "region",
   "den",
   "close",
-  "creatures",
+  "team",
+  "dex-empty",
   "intro",
   "panel",
   "home",
   "breed",
   "blight",
+  "trader",
+  "tabs",
+  "dex",
 ] as const;
 // Close (Den-level) view centred on one spot per biome, no den card open.
 const CLOSE_SPOTS: Record<string, [number, number]> = {
@@ -325,12 +329,21 @@ async function hubShots(want: View[]): Promise<void> {
       console.log("wrote", file);
     }
   }
-  if (want.includes("creatures")) {
-    await page.click("[data-tab='creatures']");
+  if (want.includes("team")) {
+    await page.click("[data-tab='team']");
     await page.waitForSelector("[data-roster] .roster-card");
     await page.waitForTimeout(800); // genome sprites compose asynchronously
-    const file = path.join(out, "hub-creatures.png");
+    const file = path.join(out, "hub-team.png");
     await page.screenshot({ path: file, fullPage: true });
+    console.log("wrote", file);
+  }
+  if (want.includes("dex-empty")) {
+    // A local build has no server, so the Dex shows its signed-out state.
+    await page.click("[data-tab='dex']");
+    await page.waitForSelector("[data-dex-empty]");
+    await page.waitForTimeout(400);
+    const file = path.join(out, "hub-dex-signed-out.png");
+    await page.screenshot({ path: file });
     console.log("wrote", file);
   }
   await ctx.close();
@@ -366,7 +379,7 @@ async function panelShots(want: View[]): Promise<void> {
   await ctx.close();
 }
 
-if (views.some((v) => ["world", "region", "den", "close", "creatures", "blight"].includes(v))) {
+if (views.some((v) => ["world", "region", "den", "close", "team", "dex-empty", "blight"].includes(v))) {
   await hubShots(views);
 }
 if (views.includes("intro") || views.includes("panel")) {
@@ -374,23 +387,62 @@ if (views.includes("intro") || views.includes("panel")) {
 }
 // Signed-in panel: a second build whose API and auth URLs point at reserved
 // .invalid hosts that Playwright answers from demo-api.ts.
-async function homeShots(want: View[]): Promise<void> {
-  const build = spawnSync("pnpm", ["exec", "vite", "build", "--outDir", demoPath], {
-    cwd: fileURLToPath(new URL("..", import.meta.url)),
-    stdio: "inherit",
-    env: {
-      ...process.env,
-      VITE_API_URL: DEMO_API_URL,
-      VITE_SUPABASE_URL: DEMO_SUPABASE_URL,
-      VITE_SUPABASE_ANON_KEY: "demo-anon-key",
-      VITE_TURNSTILE_SITE_KEY: "demo-turnstile-key",
-    },
+let demoBuilt = false;
+// Grows the viewport to the page so the fixed tab bar sits at the real bottom
+// of a full-length screenshot instead of floating over the middle.
+async function fitToContent(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 360, height: 760 });
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  await page.setViewportSize({ width: 360, height: Math.max(760, height) });
+  await page.waitForTimeout(200);
+}
+// Checks the tab bar is pinned to the bottom of a 360x760 panel on a long tab
+// and that the last card scrolls clear of it, then saves that viewport.
+async function barCheck(page: Page, file: string): Promise<void> {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(200);
+  const m = await page.evaluate(() => {
+    const bar = document.querySelector("[data-tab-bar]")?.getBoundingClientRect();
+    const cards = [...document.querySelectorAll("main > *:not([data-tab-bar])")];
+    const last = cards.at(-1)?.getBoundingClientRect();
+    return {
+      position: getComputedStyle(document.querySelector("[data-tab-bar]") as Element).position,
+      barTop: bar?.top ?? 0,
+      barBottom: bar?.bottom ?? 0,
+      lastBottom: last?.bottom ?? 0,
+      innerHeight,
+    };
   });
+  const ok =
+    m.position === "fixed" &&
+    Math.abs(m.barBottom - m.innerHeight) < 1 &&
+    m.lastBottom <= m.barTop + 1;
+  console.log(ok ? "bar ok" : "BAR BROKEN", path.basename(file), JSON.stringify(m));
+  if (!ok) errors.push(`tab bar: ${JSON.stringify(m)}`);
+  await page.screenshot({ path: file });
+  console.log("wrote", file);
+}
+async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
+  const build = demoBuilt
+    ? { status: 0 }
+    : spawnSync("pnpm", ["exec", "vite", "build", "--outDir", demoPath], {
+        cwd: fileURLToPath(new URL("..", import.meta.url)),
+        stdio: "inherit",
+        env: {
+          ...process.env,
+          VITE_API_URL: DEMO_API_URL,
+          VITE_SUPABASE_URL: DEMO_SUPABASE_URL,
+          VITE_SUPABASE_ANON_KEY: "demo-anon-key",
+          VITE_TURNSTILE_SITE_KEY: "demo-turnstile-key",
+        },
+      });
   if (build.status !== 0) throw new Error("demo build failed");
+  demoBuilt = true;
   const now = Date.now();
   const { ctx, id } = await launch(
     { "wildweb.onboarding": { version: 99, seenAt: now } },
-    2,
+    dpr,
     demoPath,
     { "wildweb.auth.accessToken": "demo-token", "wildweb.auth.expiresAt": now + 86_400_000 },
   );
@@ -402,7 +454,8 @@ async function homeShots(want: View[]): Promise<void> {
   await ctx.route(`${DEMO_API_URL}/**`, (route) => {
     const req = route.request();
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
-    const res = demoResponse(req.method(), req.url(), Date.now());
+    const actions = want.includes("tabs") && !empty;
+    const res = demoResponse(req.method(), req.url(), Date.now(), { empty, actions });
     return route.fulfill({
       status: res.status,
       headers: cors,
@@ -414,15 +467,80 @@ async function homeShots(want: View[]): Promise<void> {
   const page = await ctx.newPage();
   await page.setViewportSize({ width: 400, height: 720 });
   watch(page);
+  if (want.includes("tabs")) {
+    // The panel reads the active tab; in a screenshot the panel page is that
+    // tab, so stand in a real site for it (read on the device, never sent).
+    await page.addInitScript(() => {
+      const tabs = chrome.tabs as unknown as { query: (q: unknown) => Promise<unknown> };
+      const original = tabs.query.bind(chrome.tabs);
+      const fake = async (q: unknown) =>
+        q && typeof q === "object" && "active" in q
+          ? [{ id: 987654, url: "https://github.com/", title: "GitHub", active: true }]
+          : original(q);
+      try {
+        Object.defineProperty(chrome.tabs, "query", { value: fake, configurable: true });
+      } catch {
+        tabs.query = fake;
+      }
+    });
+    await page.setViewportSize({ width: 360, height: 760 });
+  }
   await page.goto(`chrome-extension://${id}/sidepanel.html`);
-  await page.waitForSelector("[data-quests]", { timeout: 15_000 });
+  if (want.includes("tabs")) {
+    const suffix = `${empty ? "empty" : "full"}${dpr === 1 ? "" : `@${dpr}x`}`;
+    await page.waitForSelector("[data-tab-bar]", { timeout: 15_000 });
+    await page.waitForTimeout(800);
+    for (const tab of ["here", "team", "quests", "tribe"]) {
+      await page.locator(`[data-tab-bar] [data-tab='${tab}']`).click();
+      await page.waitForTimeout(500);
+      if (tab === "here" && !empty) {
+        // Populated Here: scout (den yield line) and forage (visible feedback).
+        await page.locator("[data-action='scout']").click();
+        await page.waitForSelector("[data-den-yield]:not([data-den-yield='unknown'])");
+        await page.locator("[data-action='forage']").click();
+        await page.waitForSelector("[data-forage-text='done']");
+      }
+      if (tab !== "here") {
+        await barCheck(page, path.join(out, `panel-tab-${tab}-${suffix}-scrolled.png`));
+      }
+      await fitToContent(page);
+      const file = path.join(out, `panel-tab-${tab}-${suffix}.png`);
+      await page.screenshot({ path: file });
+      console.log("wrote", file);
+    }
+    if (!empty) {
+      await page.locator("[data-action='open-trader']").first().click();
+      await page.waitForTimeout(500);
+      await fitToContent(page);
+      const file = path.join(out, `panel-tab-trader${dpr === 1 ? "" : `@${dpr}x`}.png`);
+      await page.screenshot({ path: file });
+      console.log("wrote", file);
+    }
+    await ctx.close();
+    return;
+  }
+  await page.waitForSelector("[data-tab-bar]", { timeout: 15_000 });
   await page.waitForTimeout(600);
   if (want.includes("home")) {
     const file = path.join(out, "panel-home.png");
     await page.screenshot({ path: file, fullPage: true });
     console.log("wrote", file);
   }
+  if (want.includes("trader")) {
+    await page.locator("[data-action='open-trader']").first().click();
+    const card = page.locator("[data-trader]");
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    const file = path.join(out, "panel-trader.png");
+    await card.screenshot({ path: file });
+    console.log("wrote", file);
+  }
   if (want.includes("breed")) {
+    await page
+      .locator("[data-action='trader-back']")
+      .click()
+      .catch(() => undefined);
+    await page.locator("[data-tab-bar] [data-tab='team']").click();
     await page.locator("[data-action='breed-open']").click();
     for (const c of ["c-starter", "c-ibex"]) {
       await page.locator(`[data-breed-creature='${c}'] input`).check();
@@ -434,11 +552,46 @@ async function homeShots(want: View[]): Promise<void> {
     await card.screenshot({ path: file });
     console.log("wrote", file);
   }
+  if (want.includes("dex")) {
+    // The Map's Dex tab against the demo /me/dex (4 caught, 5 seen of 50).
+    const hub = await ctx.newPage();
+    await hub.setViewportSize({ width: 1600, height: 1048 });
+    watch(hub);
+    await hub.goto(`chrome-extension://${id}/hub.html#dex`);
+    await hub.waitForSelector("[data-dex-grid] .dex-card", { timeout: 15_000 });
+    await hub.waitForTimeout(1000); // genome sprites compose asynchronously
+    let file = path.join(out, "hub-dex.png");
+    await hub.screenshot({ path: file });
+    console.log("wrote", file);
+    await hub.locator(".dex-card.is-caught .dex-card-btn").first().click();
+    await hub.waitForSelector("[data-dex-detail]");
+    await hub.waitForTimeout(500);
+    file = path.join(out, "hub-dex-detail.png");
+    await hub.screenshot({ path: file });
+    console.log("wrote", file);
+    await hub.keyboard.press("Escape");
+    await hub.locator("[data-dex-filters] [data-value='caught']").click();
+    await hub.waitForTimeout(500);
+    file = path.join(out, "hub-dex-filtered.png");
+    await hub.screenshot({ path: file, fullPage: true });
+    console.log("wrote", file);
+  }
   await ctx.close();
 }
 
-if (views.includes("home") || views.includes("breed")) {
-  await homeShots(views);
+if (
+  views.includes("home") ||
+  views.includes("breed") ||
+  views.includes("trader") ||
+  views.includes("dex")
+) {
+  await homeShots(views.filter((v) => v !== "tabs"));
+}
+if (views.includes("tabs")) {
+  // 360 px at 1x (what the panel really is), the populated set again at 2x.
+  await homeShots(["tabs"], false, 1);
+  await homeShots(["tabs"], true, 1);
+  await homeShots(["tabs"], false, 2);
 }
 if (errors.length > 0) {
   console.log("page errors:", JSON.stringify(errors));

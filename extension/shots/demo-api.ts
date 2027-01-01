@@ -5,8 +5,10 @@
 // network. Pure data: no DOM, no Playwright, unit-tested in
 // extension/test/shots-demo-api.test.ts.
 import { randomGenome } from "../../shared/src/creature-genome.ts";
+import { DEX_SPECIES_IDS } from "../../shared/src/creature-species.ts";
+import { biomeTitleProgress, whereToFindText } from "../../shared/src/dex-hints.ts";
 import { generateQuests, questDay, questWeek } from "../../shared/src/quests.ts";
-import { SPECIES_IDS } from "../../shared/src/species.ts";
+import { traderGoods, traderPrice } from "../../shared/src/trader.ts";
 
 export const DEMO_API_URL = "https://api.wildweb-demo.invalid";
 export const DEMO_SUPABASE_URL = "https://auth.wildweb-demo.invalid";
@@ -68,13 +70,24 @@ export function demoMe(now: number): unknown {
       hatchedAt: iso(now - 10 * day),
       createdAt: iso(now - 10 * day),
       smallestTribeBonus: false,
+      shells: 340,
+      renown: 42,
+      prestige: 1,
+      title: null,
+      materials: { peat: 4, vine: 2, coral: 1, silk: 3, blightshard: 1 },
     },
+    titles: ["Season 1 Explorer", "Season 1 Victor"],
+    guardedDens: [
+      { domain: "demo-den-1", biome: "swamp", ownerTribe: "mossborn", tier: 2 },
+      { domain: "demo-den-2", biome: "jungle", ownerTribe: "mossborn", tier: 1 },
+    ],
     creatures: [
       creature("c-starter", "bognewt", "shots:0", {
         care: 5,
         xp: 1280,
         cleansed: true,
         blightCareDays: 7,
+        heldItem: "berry-pouch",
       }),
       creature("c-moth", "glowmoth", "shots:3", {
         blighted: true,
@@ -127,23 +140,281 @@ export function demoQuests(now: number): unknown {
   };
 }
 
-export function demoDex(): unknown {
-  const species = SPECIES_IDS.map((speciesId, i) => ({
+export function demoActivity(now: number): unknown {
+  return {
+    events: [
+      {
+        id: 5,
+        kind: "den_taken",
+        tribe: "emberclaw",
+        data: { biome: "swamp" },
+        createdAt: now - 40 * 60_000,
+      },
+      {
+        id: 4,
+        kind: "den_held",
+        tribe: "tidewalkers",
+        data: { biome: "reef" },
+        createdAt: now - 3 * 3_600_000,
+      },
+      {
+        id: 3,
+        kind: "den_yield",
+        tribe: "mossborn",
+        data: { biome: "jungle", shells: 3, material: "vine", materialCount: 1 },
+        createdAt: now - 9 * 3_600_000,
+      },
+      {
+        id: 2,
+        kind: "heart_broken",
+        tribe: null,
+        data: { biome: "caverns" },
+        createdAt: now - 20 * 3_600_000,
+      },
+      {
+        id: 1,
+        kind: "control_changed",
+        tribe: "mossborn",
+        data: { biome: "highlands" },
+        createdAt: now - 26 * 3_600_000,
+      },
+    ],
+  };
+}
+
+export function demoDex(now = Date.UTC(2027, 0, 1, 12)): unknown {
+  const hour = Math.floor(now / 3_600_000);
+  const seed = "0123456789abcdef0123456789abcdef";
+  const pulse = {
+    hour,
+    seed,
+    state: {
+      v: 1,
+      weather: { block: Math.floor(hour / 3), seed, prev: seed },
+      day: { index: Math.floor(hour / 24), seed },
+      activity: { attempts: 0, catches: 0 },
+    },
+  } as Parameters<typeof whereToFindText>[1];
+  // All 50 kinds, as the server lists them: the four founders the demo team
+  // came from, a mid-game spread of other catches, and a few only seen.
+  const caughtAt = (i: number) => i < 4 || (i >= 6 && i % 4 === 2 && i < 40);
+  const seenAt = (i: number) => caughtAt(i) || i === 4 || (i >= 6 && i % 7 === 3);
+  const species = DEX_SPECIES_IDS.map((speciesId, i) => ({
     speciesId,
-    seen: i < 5,
-    caught: i < 4,
-    timesSeen: 6 - i,
-    timesCaught: i < 4 ? 3 - (i % 3) : 0,
+    seen: seenAt(i),
+    caught: caughtAt(i),
+    timesSeen: seenAt(i) ? 6 - (i % 5) : 0,
+    timesCaught: caughtAt(i) ? 3 - (i % 3) : 0,
     owned: i < 4 ? 1 : 0,
+    variant: i === 0 || i === 10,
+    night: i < 2 || i === 14,
+    weathers: i === 0 ? ["mist", "drizzle"] : [],
+    bred: i === 1,
+    where: whereToFindText(speciesId, pulse),
   }));
-  return { species, seen: 5, caught: 4, total: species.length };
+  const caught = species.filter((entry) => entry.caught).map((entry) => entry.speciesId);
+  return {
+    species,
+    seen: species.filter((entry) => entry.seen).length,
+    caught: caught.length,
+    total: species.length,
+    titles: biomeTitleProgress(caught),
+  };
 }
 
 /** The fixture for one API request, or a 404 the panel treats as "not available". */
-export function demoResponse(method: string, url: string, now: number): DemoResponse {
-  const { pathname } = new URL(url);
+
+/** Owned held items for the demo player (ADR-0150). */
+export function demoInventory(): unknown {
+  return {
+    items: [
+      {
+        id: "storm-totem",
+        name: "Storm Totem",
+        description: "Storm techniques deal 15% more damage.",
+        quantity: 1,
+      },
+      {
+        id: "berry-pouch",
+        name: "Berry Pouch",
+        description: "At below half HP, heals 25% of max HP once per battle.",
+        quantity: 1,
+      },
+    ],
+    starterItemId: "berry-pouch",
+  };
+}
+
+/** The Trader's goods priced for the demo player (ADR-0151). */
+export function demoTrader(atBazaar: boolean): unknown {
+  return {
+    shells: 340,
+    atBazaar,
+    discountBp: atBazaar ? 1000 : 0,
+    tonicTp: 4,
+    warmthHours: 6,
+    renameMaxLength: 20,
+    goods: traderGoods().map((good) => ({
+      sku: good.sku,
+      kind: good.kind,
+      group: good.group,
+      name: good.name,
+      description: good.description,
+      price: traderPrice(good, atBazaar),
+      basePrice: good.price,
+      ...(good.itemId !== undefined ? { itemId: good.itemId } : {}),
+      ...(good.title !== undefined ? { title: good.title } : {}),
+    })),
+  };
+}
+
+/** Weekly biome control (ADR-0160) for the Tribe tab. */
+export function demoControl(): unknown {
+  return {
+    weekStart: "2026-12-28",
+    tallied: true,
+    total: 1200,
+    biomes: [
+      { biome: "swamp", tribe: "mossborn", score: 300, shareBp: 5200 },
+      { biome: "bazaar", tribe: "emberclaw", score: 260, shareBp: 4800 },
+      { biome: "caverns", tribe: "tidewalkers", score: 180, shareBp: 4100 },
+      { biome: "reef", tribe: "tidewalkers", score: 150, shareBp: 6100 },
+      { biome: "jungle", tribe: "mossborn", score: 120, shareBp: 3900 },
+    ],
+    tribes: [
+      { tribe: "mossborn", score: 520, shareBp: 4300, underdog: false },
+      { tribe: "emberclaw", score: 430, shareBp: 3600, underdog: false },
+      { tribe: "tidewalkers", score: 250, shareBp: 2100, underdog: true },
+    ],
+  };
+}
+
+/** The season (ADR-0161) for the Tribe tab: clock, standings, archive. */
+export function demoSeason(now: number): unknown {
+  const day = 24 * 3_600_000;
+  return {
+    number: 2,
+    startsAt: iso(now - 16 * day),
+    endsAt: iso(now + 12 * day),
+    phase: "open",
+    renownDailyCap: 10,
+    tribes: [
+      { tribe: "mossborn", score: 520, shareBp: 4300 },
+      { tribe: "emberclaw", score: 430, shareBp: 3600 },
+      { tribe: "tidewalkers", score: 250, shareBp: 2100 },
+    ],
+    top: [{ name: "Mikey", renown: 42, tribe: "mossborn" }],
+    archive: [
+      {
+        number: 1,
+        winnerTribe: "emberclaw",
+        tribes: [],
+        endedAt: iso(now - 16 * day),
+      },
+    ],
+  };
+}
+
+/** A brand-new player's answers: one starter and nothing gathered yet (empty states). */
+function emptyResponse(pathname: string, now: number): DemoResponse | null {
+  if (pathname === "/me") {
+    const me = demoMe(now) as { profile: Record<string, unknown>; creatures: unknown[] };
+    return {
+      status: 200,
+      body: {
+        ...me,
+        profile: { ...me.profile, shells: 0, materials: {} },
+        titles: [],
+        creatures: me.creatures.slice(0, 1),
+        eggs: [],
+        guardedDens: [],
+      },
+    };
+  }
+  if (pathname === "/activity") return { status: 200, body: { events: [] } };
+  if (pathname === "/season") {
+    const season = demoSeason(now) as Record<string, unknown>;
+    return { status: 200, body: { ...season, tribes: [], top: [], archive: [] } };
+  }
+  if (pathname === "/quests") {
+    return { status: 200, body: { ...(demoQuests(now) as Record<string, unknown>), shells: 0 } };
+  }
+  if (pathname === "/inventory")
+    return { status: 200, body: { items: [], starterItemId: "berry-pouch" } };
+  if (pathname === "/tribes/control") {
+    return {
+      status: 200,
+      body: { weekStart: "2026-12-28", tallied: false, total: 0, biomes: [], tribes: [] },
+    };
+  }
+  return null;
+}
+
+/** The fixture for one API request, or a 404 the panel treats as "not available". */
+export function demoResponse(
+  method: string,
+  url: string,
+  now: number,
+  options: { empty?: boolean; actions?: boolean } = {},
+): DemoResponse {
+  const parsed = new URL(url);
+  const { pathname } = parsed;
+  if (options.actions && method === "POST" && pathname === "/forage") {
+    return {
+      status: 200,
+      body: {
+        outcome: "foraged",
+        material: "crystal",
+        name: "Glow Crystal",
+        biome: "caverns",
+        denKey: "github.com",
+        count: 1,
+        foragesToday: 3,
+        dailyCap: 20,
+      },
+    };
+  }
+  if (options.actions && method === "POST" && pathname === "/scout") {
+    return {
+      status: 200,
+      body: {
+        domain: "github.com",
+        denKey: "github.com",
+        biome: "caverns",
+        ownerTribe: "tidewalkers",
+        strength: 140,
+        guards: [
+          {
+            creatureId: "g-1",
+            playerId: "p-2",
+            speciesId: "bognewt",
+            postedAt: new Date(now - 3_600_000).toISOString(),
+          },
+        ],
+        egg: null,
+        energy: 6,
+        energyUpdatedAt: new Date(now).toISOString(),
+      },
+    };
+  }
+  if (options.empty && method === "GET") {
+    const empty = emptyResponse(pathname, now);
+    if (empty) return empty;
+  }
+  if (method === "GET" && pathname === "/tribes/control")
+    return { status: 200, body: demoControl() };
   if (method === "GET" && pathname === "/me") return { status: 200, body: demoMe(now) };
   if (method === "GET" && pathname === "/quests") return { status: 200, body: demoQuests(now) };
-  if (method === "GET" && pathname === "/me/dex") return { status: 200, body: demoDex() };
+  if (method === "GET" && pathname === "/activity") return { status: 200, body: demoActivity(now) };
+  if (method === "GET" && pathname === "/me/dex") {
+    return { status: 200, body: demoDex(now) };
+  }
+  if (method === "GET" && pathname === "/inventory") {
+    return { status: 200, body: demoInventory() };
+  }
+  if (method === "GET" && pathname === "/season") return { status: 200, body: demoSeason(now) };
+  if (method === "GET" && pathname === "/trader") {
+    return { status: 200, body: demoTrader(parsed.searchParams.has("at")) };
+  }
   return { status: 404, body: { error: "not_found", message: "Not in the demo" } };
 }

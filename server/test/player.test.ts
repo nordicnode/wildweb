@@ -1,4 +1,4 @@
-import { createRng, SMALLEST_TRIBE_BONUS, SPECIES, SPECIES_IDS } from "@wildweb/shared";
+import { createRng, SPECIES, SPECIES_IDS } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { createCaptureLogger } from "../src/logging";
@@ -193,10 +193,14 @@ describe("GET /me", () => {
     expect(await before.json()).toEqual({
       userId: "user-1",
       profile: null,
+      firstWildReady: false,
       creatures: [],
       eggs: [],
+      scrolls: [],
       clan: null,
       clanCooldownUntil: null,
+      guardedDens: [],
+      inventory: [],
     });
 
     await signup(app, env);
@@ -212,7 +216,13 @@ describe("GET /me", () => {
     const after = await request(app, env, "/me");
     const body = (await after.json()) as {
       userId: string;
-      profile: { displayName: string; tribeId: string; hatchedAt: string | null };
+      profile: {
+        displayName: string;
+        tribeId: string;
+        hatchedAt: string | null;
+        firstCatchAt: string | null;
+      };
+      firstWildReady: boolean;
       creatures: Array<{ id: string }>;
     };
     expect(body.userId).toBe("user-1");
@@ -221,6 +231,9 @@ describe("GET /me", () => {
     expect(body.profile.hatchedAt).not.toBeNull();
     expect(body.creatures).toHaveLength(1);
     expect(body.creatures[0]?.id).toBe(hatched.creature.id);
+    // Hatched and nothing caught yet: the first wild creature is owed (ADR-0127).
+    expect(body.profile.firstCatchAt).toBeNull();
+    expect(body.firstWildReady).toBe(true);
   });
 });
 
@@ -331,7 +344,7 @@ describe("POST /me/hatch", () => {
     expect(repository.creatures).toHaveLength(1);
   });
 
-  it("grants the smallest-tribe bonus care when the pick was the smallest tribe", async () => {
+  it("no longer grants the retired smallest-tribe Care bonus (ADR-0160)", async () => {
     const { app, env } = setup();
     await signup(app, env);
     await request(app, env, "/me/tribe", {
@@ -342,7 +355,7 @@ describe("POST /me/hatch", () => {
     const hatch = await request(app, env, "/me/hatch", { method: "POST" });
     expect(hatch.status).toBe(201);
     const body = (await hatch.json()) as { creature: { care: number } };
-    expect(body.creature.care).toBe(SMALLEST_TRIBE_BONUS.starterCare);
+    expect(body.creature.care).toBe(0);
   });
 
   it("requires a profile first", async () => {

@@ -442,7 +442,7 @@ describe("Supabase repository", () => {
       defenders: [{ creatureId: "g1", playerId: "user-2", speciesId: "glowmoth" }],
     });
     expect(selects[0]).toBe(
-      "https://example.supabase.co/rest/v1/creatures?id=in.(a1,g1)&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,loadout,held_item,orders",
+      "https://example.supabase.co/rest/v1/creatures?id=in.(a1,g1)&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,genome,known_techniques,loadout,held_item,orders,bond",
     );
     expect(prepared).toMatchObject({
       attackers: [
@@ -852,6 +852,179 @@ describe("Supabase repository: creature progress (ADR-0040)", () => {
     if (result.outcome === "updated") {
       expect(result.creature.heldItem).toBe("storm-totem");
     }
+  });
+
+  it("maps the item_not_owned refusal from set_creature_item (ADR-0150)", async () => {
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ outcome: "item_not_owned" }), {
+        status: 200,
+      })) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const result = await repo.setCreatureItem({
+      userId: "user-1",
+      creatureId: "c1",
+      item: "storm-totem",
+    });
+    expect(result).toEqual({ outcome: "item_not_owned" });
+  });
+
+  it("lists inventory rows and grants items through grant_item (ADR-0150)", async () => {
+    const calls: Array<{ url: string; body?: unknown }> = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({
+        url: String(url),
+        ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}),
+      });
+      if (String(url).includes("/rpc/grant_item")) {
+        return new Response(
+          JSON.stringify({ outcome: "granted", item_id: "shell-bell", quantity: 3 }),
+          {
+            status: 200,
+          },
+        );
+      }
+      return new Response(
+        JSON.stringify([
+          { item_id: "berry-pouch", quantity: 1 },
+          { item_id: "storm-totem", quantity: 2 },
+        ]),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    expect(await repo.listInventory("user-1")).toEqual([
+      { itemId: "berry-pouch", quantity: 1 },
+      { itemId: "storm-totem", quantity: 2 },
+    ]);
+    expect(calls[0]?.url).toBe(
+      "https://example.supabase.co/rest/v1/player_items?user_id=eq.user-1&select=item_id,quantity&order=item_id.asc",
+    );
+    expect(await repo.grantItem("user-1", "shell-bell", 2)).toEqual({
+      itemId: "shell-bell",
+      quantity: 3,
+    });
+    expect(calls[1]).toEqual({
+      url: "https://example.supabase.co/rest/v1/rpc/grant_item",
+      body: { p_user_id: "user-1", p_item_id: "shell-bell", p_quantity: 2 },
+    });
+  });
+
+  it("grants an event reward through grant_event_reward and lists event materials (ADR-0190)", async () => {
+    const calls: Array<{ url: string; body?: unknown }> = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({
+        url: String(url),
+        ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}),
+      });
+      if (String(url).includes("/rpc/grant_event_reward")) {
+        return new Response(
+          JSON.stringify({
+            outcome: "granted",
+            kind: "material",
+            item_id: "starshard",
+            quantity: 1,
+            balance: 2,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify([{ materials: { starshard: 2, peat: 4 } }]), {
+        status: 200,
+      });
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const granted = await repo.grantEventReward({
+      userId: "user-1",
+      grantKey: "perseids-2027:starshard:0",
+      eventId: "perseids-2027",
+      itemId: "starshard",
+      quantity: 1,
+      now: Date.UTC(2027, 1, 1),
+    });
+    expect(granted).toEqual({
+      outcome: "granted",
+      itemId: "starshard",
+      quantity: 1,
+      balance: 2,
+      capped: false,
+    });
+    expect(calls[0]?.url).toBe("https://example.supabase.co/rest/v1/rpc/grant_event_reward");
+    expect(calls[0]?.body).toMatchObject({
+      p_user_id: "user-1",
+      p_grant_key: "perseids-2027:starshard:0",
+      p_event_id: "perseids-2027",
+      p_kind: "material",
+      p_item_id: "starshard",
+      p_quantity: 1,
+    });
+    expect(await repo.listEventMaterials("user-1")).toEqual([
+      { materialId: "peat", quantity: 4 },
+      { materialId: "starshard", quantity: 2 },
+    ]);
+    expect(calls[1]?.url).toBe(
+      "https://example.supabase.co/rest/v1/profiles?id=eq.user-1&select=materials",
+    );
+  });
+
+  it("maps a trade_buy purchase and an insufficient_shells refusal (ADR-0151)", async () => {
+    const requests: Array<{ url: string; body: unknown }> = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      requests.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      const outcome = String(init?.body).includes("req-poor-0001")
+        ? { outcome: "insufficient_shells", shells: 5, price: 40 }
+        : {
+            outcome: "purchased",
+            kind: "item",
+            item_id: "storm-totem",
+            quantity: 1,
+            shells: 60,
+            price: 40,
+          };
+      return new Response(JSON.stringify(outcome), { status: 200 });
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const bought = await repo.tradeBuy({
+      userId: "user-1",
+      requestId: "req-buy-0001",
+      sku: "item:storm-totem",
+      kind: "item",
+      price: 40,
+      itemId: "storm-totem",
+      amount: 0,
+      now: Date.UTC(2027, 0, 1),
+    });
+    expect(bought).toEqual({
+      outcome: "purchased",
+      shells: 60,
+      price: 40,
+      itemId: "storm-totem",
+      quantity: 1,
+    });
+    expect(requests[0]?.url).toBe("https://example.supabase.co/rest/v1/rpc/trade_buy");
+    expect(requests[0]?.body).toMatchObject({
+      p_user_id: "user-1",
+      p_request_id: "req-buy-0001",
+      p_sku: "item:storm-totem",
+      p_kind: "item",
+      p_price: 40,
+      p_item_id: "storm-totem",
+      p_creature_id: null,
+      p_egg_id: null,
+      p_text: null,
+      p_amount: 0,
+    });
+
+    const poor = await repo.tradeBuy({
+      userId: "user-1",
+      requestId: "req-poor-0001",
+      sku: "item:storm-totem",
+      kind: "item",
+      price: 40,
+      itemId: "storm-totem",
+      amount: 0,
+      now: Date.UTC(2027, 0, 1),
+    });
+    expect(poor).toEqual({ outcome: "insufficient_shells", shells: 5, price: 40 });
   });
 
   it("calls set_creature_orders and maps orders back onto the creature", async () => {

@@ -185,6 +185,10 @@ describe("Supabase repository: encounters", () => {
         firstSeenAt: "a",
         firstCaughtAt: "b",
         owned: 1,
+        variant: false,
+        night: false,
+        weathers: [],
+        bred: false,
       },
     ]);
     expect(requests[0]?.url).toBe("https://example.supabase.co/rest/v1/rpc/player_dex_list");

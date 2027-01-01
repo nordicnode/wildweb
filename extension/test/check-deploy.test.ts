@@ -4,12 +4,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  checkDeployChecklist,
   checkExtensionEnv,
   checkMigrationFiles,
   checkPrivacyPolicy,
   checkWorkerSecrets,
   checkWranglerCrons,
   formatDeployCheck,
+  parseDeployChecklist,
   parseEnvExampleKeys,
   parseScheduledCrons,
   parseServerEnvKeys,
@@ -54,6 +56,89 @@ describe("deploy check: migrations (ADR-0107)", () => {
     });
     expect(checkMigrationFiles([])).toEqual([
       { level: "error", message: "No migration files found in supabase/migrations" },
+    ]);
+  });
+});
+
+describe("deploy check: crew-wave deploy order", () => {
+  const doc = [
+    "# Deploy",
+    "## Deploy order: crew wave migrations",
+    "",
+    "- `0040_site_sorting_stable_dens.sql` — stable dens",
+    "- `0041_map_scale_tiles.sql` — map tiles",
+    "- `0043_world_events.sql` — events",
+    "",
+    "## 0. Tools",
+    "",
+    "- `9999_not_a_migration.sql` — outside the section, ignored",
+  ].join("\n");
+  const files = [
+    "0040_site_sorting_stable_dens.sql",
+    "0041_map_scale_tiles.sql",
+    "0043_world_events.sql",
+  ];
+
+  it("parses the list inside the section only and accepts a complete ordered list", () => {
+    expect(parseDeployChecklist(doc)).toEqual([
+      "0040_site_sorting_stable_dens.sql",
+      "0041_map_scale_tiles.sql",
+      "0043_world_events.sql",
+    ]);
+    expect(checkDeployChecklist(files, doc)).toEqual([
+      {
+        level: "ok",
+        message:
+          "Deploy order: 3 crew-wave migrations after 0030 listed in docs/DEPLOY.md in file-name order",
+      },
+    ]);
+  });
+
+  it("reports a missing migration, an unknown file, wrong order and a missing section", () => {
+    const short = doc.replace("- `0043_world_events.sql` — events\n", "");
+    expect(checkDeployChecklist(files, short)).toContainEqual({
+      level: "error",
+      message:
+        "Migration missing from docs/DEPLOY.md crew-wave deploy order: 0043_world_events.sql",
+    });
+    const extra = doc.replace(
+      "- `0043_world_events.sql` — events",
+      "- `0043_world_events.sql` — events\n- `0049_not_real.sql` — nope",
+    );
+    expect(checkDeployChecklist(files, extra)).toContainEqual({
+      level: "error",
+      message: "docs/DEPLOY.md crew-wave deploy order names a missing migration: 0049_not_real.sql",
+    });
+    const swapped = doc
+      .replace(
+        "- `0040_site_sorting_stable_dens.sql` — stable dens",
+        "- `0041_map_scale_tiles.sql` — map tiles",
+      )
+      .replace(
+        "- `0041_map_scale_tiles.sql` — map tiles\n- `0043_world_events.sql` — events",
+        "- `0043_world_events.sql` — events\n- `0040_site_sorting_stable_dens.sql` — stable dens",
+      );
+    expect(checkDeployChecklist(files, swapped)).toContainEqual({
+      level: "error",
+      message: "docs/DEPLOY.md crew-wave deploy order is not in file-name order",
+    });
+    expect(checkDeployChecklist(files, "# Deploy\n")).toEqual([
+      { level: "error", message: "No crew-wave deploy order section in docs/DEPLOY.md" },
+    ]);
+  });
+
+  it("ignores migrations at or below the live baseline", () => {
+    expect(
+      checkDeployChecklist(
+        ["0030_den_snapshot_cap.sql", "0040_site_sorting_stable_dens.sql"],
+        "## Deploy order: crew wave migrations\n- `0040_site_sorting_stable_dens.sql` — x\n",
+      ),
+    ).toEqual([
+      {
+        level: "ok",
+        message:
+          "Deploy order: 1 crew-wave migrations after 0030 listed in docs/DEPLOY.md in file-name order",
+      },
     ]);
   });
 });
@@ -185,13 +270,13 @@ describe("deploy check: privacy policy (ADR-0107)", () => {
     ).toEqual([
       {
         level: "ok",
-        message: "Privacy policy: PRIVACY_POLICY_URL is set in extension/src/sidepanel.ts",
+        message: "Privacy policy: PRIVACY_POLICY_URL is set in extension/src/panel/settings.ts",
       },
     ]);
     expect(checkPrivacyPolicy("const OTHER = 1;\n")).toEqual([
       {
         level: "error",
-        message: "PRIVACY_POLICY_URL constant not found in extension/src/sidepanel.ts",
+        message: "PRIVACY_POLICY_URL constant not found in extension/src/panel/settings.ts",
       },
     ]);
   });

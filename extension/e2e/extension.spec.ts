@@ -132,6 +132,13 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
     await expect(page.locator("[data-signin='github']")).toBeVisible();
     await expect(page.locator("[data-signin='github']")).toBeDisabled();
     await expect(page.locator("[data-note='unconfigured']")).toBeVisible();
+    // Header (onboarding-v2 O6): Map, Guide and the gear; no duplicate site line,
+    // and the tab bar only appears once the player is in the game.
+    await expect(page.locator("[data-open-hub]")).toHaveText("Map");
+    await expect(page.locator("[data-action='help']")).toHaveText("Guide");
+    await expect(page.locator("[data-action='settings'] canvas.art-gear")).toBeVisible();
+    await expect(page.locator("[data-site]")).toHaveCount(0);
+    await expect(page.locator("[data-tab-bar]")).toHaveCount(0);
 
     await page.reload();
     await expect(page.locator("[data-state='signed-out']")).toBeVisible();
@@ -251,9 +258,18 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
     await expect(mapHost).toHaveAttribute("data-chunks-pending", "0", { timeout: 60_000 });
     await hub.locator("[data-zoom='reset']").click();
     await expect(mapHost).toHaveAttribute("data-map-detail", "world");
+    await expect(hub).toHaveTitle("Wildweb Map");
+    await expect(hub.locator("[data-tab='clan']")).toHaveCount(0);
     await hub.locator("[data-tab='dex']").click();
     await expect(hub.locator("[data-panel='dex']")).toBeVisible();
     await expect(hub.locator("[data-panel='map']")).toBeHidden();
+    // A local build has no server: the Dex says how to sign in, with a way to do it.
+    await expect(hub.locator("[data-dex-empty]")).toContainText("Sign in to see your dex");
+    await hub.locator("[data-dex-empty] [data-action='open-panel']").click();
+    await expect(hub.locator("[data-dex-status]")).not.toBeEmpty();
+    await hub.locator("[data-tab='team']").click();
+    await expect(hub.locator("[data-panel='team']")).toBeVisible();
+    await expect(hub.locator("[data-panel='team']")).toContainText("Tribe tab");
     await hub.locator("[data-tab='map']").click();
     await expect(hub.locator("[data-panel='map']")).toBeVisible();
 

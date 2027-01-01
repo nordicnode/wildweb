@@ -49,10 +49,11 @@ describe("grantXp (server path)", () => {
       "quest",
       xpForLevel(6) - xpForLevel(4),
     );
+    // Levels 4 -> 6 pay 2 TP each (ADR-0141) on top of the award's own TP.
     expect(update).toEqual({
       creatureId: second.id,
       xp: xpForLevel(6),
-      tpUnspent: 0,
+      tpUnspent: 4,
       level: 6,
     });
     expect(second.xp).toBe(xpForLevel(6));
@@ -70,10 +71,12 @@ describe("grantXp (server path)", () => {
     const { repository, make } = setup();
     const starter = make("u1");
     make("u1");
+    // 30 XP: level 1 -> 3, so 2 award TP + 2 TP per level.
     const quest = await grantXp(repository, "u1", { partner: true }, "quest", { xp: 30, tp: 2 });
-    expect(quest).toMatchObject({ creatureId: starter.id, xp: 30, tpUnspent: 2, level: 3 });
+    expect(quest).toMatchObject({ creatureId: starter.id, xp: 30, tpUnspent: 6, level: 3 });
+    // 30 -> 70 XP: level 3 -> 4 (1 level): 1 battle TP + 2 level TP.
     const win = await grantXp(repository, "u1", { creatureId: starter.id }, "battleWin");
-    expect(win).toMatchObject({ xp: 30 + XP_AWARDS.battleWin.xp, tpUnspent: 3 });
+    expect(win).toMatchObject({ xp: 30 + XP_AWARDS.battleWin.xp, tpUnspent: 9 });
   });
 
   it("clamps every grant like award_progress: 200 XP, 3 TP, level 50, 120 TP budget", async () => {

@@ -50,7 +50,7 @@ A temporary add-on is removed when Firefox restarts; load it again the same way 
 
 ## What Wildweb can see
 
-Wildweb looks at the address of the tab you are on to work out its biome and badge, on your computer only. It never reads page content or your history. The only thing it sends is the site you act on, when you press an action button such as Scout. The full privacy policy is linked from the store listing.
+Wildweb looks at the address of the tab you are on to work out its biome and badge, on your computer only. It never reads your history, forms, passwords or full page text. By default it reads the site's name and the page title; if you turn on the optional **Sharper sorting** setting in Settings it also reads page metadata on your device and discards it, never sending or storing it. The only thing it sends is the site you act on, when you press an action button such as Scout. The full privacy policy is linked from the store listing.
 
 ## Reporting bugs
 

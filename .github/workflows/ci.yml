@@ -1,18 +1,19 @@
 name: CI
 
-# Actions minutes are limited on a private repo (2,000 a month), so CI skips
-# docs-only changes and draft pull requests, and the browser tests live in
-# e2e.yml, which runs only when game code changes (ADR-0114).
+# The repo is public, so Actions minutes are free. CI runs on every ready pull
+# request (drafts skip) because `ci` is a required check on main: a path filter
+# would leave docs-only PRs waiting forever on a check that never reports.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: ["docs/**", "**/*.md"]
+  # GitHub merge queue (Mikey approved 2027-01-01): the queue tests each batch before it lands on main.
+  merge_group:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "**/*.md"]
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Every push to main gets its own finished run (never cancelled), so each main tip shows green or red.
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:

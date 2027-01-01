@@ -29,7 +29,7 @@ Shared by both: `docs/DECISIONS.md` (each side adds only its own ADRs), `docs/HA
 
 > **Owner's rule (2026-12-30).** The code agent must not touch graphical work, except really basic UI.
 >
-> **Allowed basic UI:** wiring a button to an action; showing a value or a line of text; laying out a list or card **with existing components and existing CSS classes** (for example the `el(...)` and `actionButton(...)` helpers in `extension/src/sidepanel.ts`); hiding or disabling an element.
+> **Allowed basic UI:** wiring a button to an action; showing a value or a line of text; laying out a list or card **with existing components and existing CSS classes** (for example the `el(...)` and `actionButton(...)` helpers in `extension/src/panel/core.ts`); hiding or disabling an element.
 >
 > **Forbidden:** any sprite, pixel, canvas, WebGL or PixiJS drawing code; creature rendering or anything that changes how a genome looks; map, tile, lair, landmark or atlas art; palettes and colours; fonts; new images or icons; new or changed CSS rules; restyling or theme changes; animation.
 >
@@ -146,6 +146,8 @@ Poll check runs every ~2 minutes; CI takes roughly 5–10 minutes. If main moved
 ---
 
 ## 5. Task queue (in order) — resumed 2026-12-31
+
+> **Status (2027-01-01, against main `8f88824`).** This queue is the historical record of the code-agent sessions; most of it (B1–B6, C1, L1, S3, MS1, E1, L4 quests, eggs, breeding, den tiers) has since shipped. Work now runs as parallel crews with numbered ADR and migration blocks, one merge train and a visual queue. For the current picture read [HANDOFF.md](HANDOFF.md) "State of main", [PLAN.md](PLAN.md) "Status check" and the open pull requests; [DEVELOPING.md](DEVELOPING.md) has the 10-minute contributor path, the CPU rules and the merge train.
 
 **Session 2 (from 2026-12-31 ~09:30 PT).** Mikey brought you back after Capy came back up. While you were off (Dec 30 23:18 to Dec 31 09:30), **Hark (lead dev) finished your old queue**: Task 10 species abundance (#65, ADR-0109, migration 0022), S1 guard decay in Blighted dens (#66, ADR-0110, migration 0023), S2 DNS cache (#67, ADR-0111), S3 battle engine v2 spike (#68, ADR-0112, **Proposed**, waits for Mikey; do not build it). Hark also drew the art for your text-only cards (quests, eggs, breeding, Blighted/Cleansed: ADR-0054 to 0057) and is doing graphics again from here. Read the HANDOFF Code agent log entries from 2026-12-31 before you start.
 

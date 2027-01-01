@@ -1,11 +1,18 @@
 import {
   BLIGHT,
+  biomeTitleProgress,
   buildDex,
+  catchChanceFactor,
   catchSeed,
   claimableSlot,
+  createRng,
   ENCOUNTER,
   encodeGenes,
+  eventTagsFor,
+  eventTitanbornOdds,
+  firstWildReady,
   genomeTypes,
+  grantVariant,
   isCreatureSpeciesId,
   isWildDenKey,
   phaseAtHour,
@@ -16,17 +23,22 @@ import {
   slotStartMs,
   validateGenome,
   weatherAt,
+  whereToFindText,
   wildGenomeSeed,
   wildTraining,
   XP_AWARDS,
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
+import { awardBondSafely } from "./bond";
 import { noteClan } from "./clans";
+import { genomeHasVariant, noteDexTierSafely } from "./dex";
 import { errorResponse } from "./errors";
-import { grantXpSafely } from "./progress";
+import { grantSquadXpSafely } from "./progress";
 import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
+import { noteRenown } from "./seasons";
+import type { ControlSource } from "./tribes";
 import { attemptBucketKey, type DenTargets, denTargetError } from "./wild-sites";
 import type { PulseSource } from "./world";
 
@@ -37,6 +49,12 @@ import type { PulseSource } from "./world";
 // clock and the stored World Pulse of that hour (ADR-0034: the pulse seed and the
 // biome's phase and weather), so a client cannot conjure a creature that did not
 // spawn for it. The catch itself is rolled from GAME_SEED, which the client never has.
+//
+// Guaranteed first wild creature (onboarding v2 O3, ADR-0127): while the account
+// has hatched and never caught a wild creature (`profiles.first_catch_at` is null,
+// read here, never taken from the client), the spawn roll fills an empty hour with
+// an easy creature of the site's biome and the catch always succeeds. attempt_catch
+// re-checks it under the profile lock, so it happens exactly once per account.
 
 export interface EncounterRouteContext {
   requireAuth: MiddlewareHandler<AppEnv>;
@@ -45,6 +63,8 @@ export interface EncounterRouteContext {
   resolveGameSeed: (env: AppEnv["Bindings"]) => string;
   denTargets: DenTargets;
   pulses: PulseSource;
+  /** Weekly biome control (ADR-0160); absent means no control bonus. */
+  control?: ControlSource | undefined;
   now: () => number;
 }
 
@@ -87,6 +107,21 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     }
     const den = target.den;
 
+    // Whether this account is still owed its first wild creature: the server's own
+    // record only. Best effort: if the read fails, the catch keeps the normal odds.
+    let firstWild = false;
+    try {
+      firstWild = firstWildReady(await repository.getProfile(userId));
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          event: "first_wild_read_failed",
+          name: error instanceof Error ? error.name : "UnknownError",
+        }),
+      );
+    }
+
     // Only pulses from the stored window count; without the slot's pulse nobody
     // (client included) can have computed its spawn.
     const pulse = await ctx.pulses.forHour(repository, slot, nowMs);
@@ -95,11 +130,15 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     }
     // Spawns are seeded by the site key (ADR-0043), which the device can compute
     // for a wild site before any action; the den key is the server's own.
+    // A site lure (ADR-0146) tilts the rarity bands for as long as it runs.
+    const lure = await repository.getLure(den.key, nowMs);
     const spawn = rollWorldSpawn({
       playerId: userId,
       denKey: den.siteKey,
       biome: den.biome,
       pulse,
+      ...(lure ? { lure: lure.tiers } : {}),
+      firstWild,
     });
     if (!spawn) {
       return errorResponse(c, 404, "no_spawn", "No creature here right now");
@@ -129,6 +168,21 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     // Past the day's full-odds wild actions, catch odds taper (never zero).
     const factor = await ctx.denTargets.rewardFactor(repository, userId, den, nowMs);
     const blightFactor = spawn.blighted ? BLIGHT.catchChanceFactor : 1;
+    // The tribe that controls this biome catches 10% better there (ADR-0160).
+    const control = ctx.control ? await ctx.control.current(repository, nowMs) : null;
+    const profile = control ? await repository.getProfile(userId) : null;
+    const controlFactor = catchChanceFactor(control, profile?.tribeId ?? null, den.biome);
+    const guaranteed = spawn.firstWild === true;
+    // The first wild creature is always caught (ADR-0127); every other catch keeps its odds.
+    const caught =
+      guaranteed || rollCatch(seed, spawn.rarity, blightFactor * factor * controlFactor);
+    // Eclipse weather (E1, ADR-0122): a caught wild creature can be Titanborn.
+    // The roll uses the secret catch seed; the client never knows it.
+    let genome = spawn.genome;
+    const titanbornOdds = eventTitanbornOdds(pulse.state.events, den.biome);
+    if (caught && titanbornOdds > 0 && createRng(`${seed}:titanborn`).nextFloat() < titanbornOdds) {
+      genome = grantVariant(genome, "titanborn", "titan");
+    }
     const result = await repository.attemptCatch({
       userId,
       // The attempt row names a biome and a 16-bit bucket, never the site (ADR-0043).
@@ -136,8 +190,8 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
       slotStart: slotStartMs(slot),
       speciesId: spawn.speciesId,
       rarity: spawn.rarity,
-      genome: spawn.genome,
-      caught: rollCatch(seed, spawn.rarity, blightFactor * factor),
+      genome,
+      caught,
       stats: rollCaughtStats(seed, spawn.speciesId),
       training: {
         genes: encodeGenes(training.genes),
@@ -145,6 +199,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         xp: training.xp,
       },
       blighted: spawn.blighted === true,
+      ...(guaranteed ? { firstWild: true } : {}),
       cost: ENCOUNTER.catchCost,
       now: nowMs,
       dailyCap: ENCOUNTER.dailyAttemptCap,
@@ -162,6 +217,14 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         return errorResponse(c, 409, "roster_full", "Your roster is full");
       case "insufficient_energy":
         return errorResponse(c, 409, "insufficient_energy", "Not enough energy");
+      case "first_wild_claimed":
+        // Two first catches raced; the other one won. The panel refreshes /me.
+        return errorResponse(
+          c,
+          409,
+          "first_wild_claimed",
+          "Your first creature is already on your team",
+        );
       default: {
         // Quest counters (ADR-0100): the spawn the Worker itself recomputed, after
         // the database accepted the attempt.
@@ -176,20 +239,53 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
           rarity: spawn.rarity,
           shiny: spawn.genome.shiny === true,
           blighted: spawn.blighted === true,
+          events: eventTagsFor(pulse.state.events, den.biome),
         });
         if (result.outcome === "caught") {
           await noteClan(repository, userId, nowMs, "catch");
+          // Dex tiers (ADR-0165): from the Worker's own genome and pulse.
+          await noteDexTierSafely(repository, {
+            userId,
+            speciesId: spawn.speciesId,
+            variant: genomeHasVariant(genome),
+            night: phaseAtHour(den.biome, slot) === "night",
+            weather: weatherAt(pulse, den.biome).id,
+            now: nowMs,
+          });
+          await noteRenown(repository, userId, nowMs, "catch", ctx.control);
+        } else {
+          await noteRenown(repository, userId, nowMs, "catchEscaped", ctx.control);
         }
-        // The partner earns XP for every attempt (ADR-0040); best effort.
+        // The partner earns XP for every attempt, and the healthy team at home
+        // earns camp XP alongside it (ADR-0040, ADR-0140); best effort. A
+        // creature caught by this very attempt was not at camp for it.
         const xpSource = result.outcome === "caught" ? "catchCaught" : "catchEscaped";
-        await grantXpSafely(
+        await grantSquadXpSafely(
           repository,
           userId,
-          { partner: true },
           xpSource,
-          // A Scarce species pays half the catch XP (ADR-0109).
-          spawn.abundance === "scarce" ? scaleCatchXp(XP_AWARDS[xpSource].xp, "scarce") : undefined,
+          {
+            // A Scarce species pays half the catch XP (ADR-0109).
+            amount:
+              spawn.abundance === "scarce"
+                ? scaleCatchXp(XP_AWARDS[xpSource].xp, "scarce")
+                : undefined,
+            excludeIds:
+              result.outcome === "caught" && result.creature ? [result.creature.id] : undefined,
+            nowMs,
+          },
           () => console.error(JSON.stringify({ level: "error", event: "award_progress_failed" })),
+        );
+        // Catching together builds bond with the partner (ADR-0175); best effort.
+        await awardBondSafely(
+          repository,
+          {
+            userId,
+            now: nowMs,
+            source: result.outcome === "caught" ? "catchCaught" : "catchEscaped",
+            targets: [{ partner: true }],
+          },
+          () => console.error(JSON.stringify({ level: "error", event: "award_bond_failed" })),
         );
         return c.json({
           outcome: result.outcome,
@@ -197,8 +293,10 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
           biome: den.biome,
           speciesId: spawn.speciesId,
           rarity: spawn.rarity,
-          genome: spawn.genome,
+          genome,
           blighted: spawn.blighted === true,
+          // The player's guaranteed first wild creature (ADR-0127): the panel celebrates it.
+          firstWild: guaranteed && result.outcome === "caught",
           slot,
           creature: result.creature,
           energy: result.energy,
@@ -215,6 +313,8 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
     const rows = await repository.listDex(userId);
+    // Today's pulse gives the where-to-find hints (weather, phase, abundance, ADR-0166).
+    const pulse = await ctx.pulses.current(repository, ctx.now()).catch(() => null);
     // Founders and every base species (ADR-0038); ids this build does not know are ignored.
     const known = rows.filter((row) => isCreatureSpeciesId(row.speciesId));
     const byId = new Map(known.map((row) => [row.speciesId, row]));
@@ -228,13 +328,28 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         timesSeen: row?.timesSeen ?? 0,
         timesCaught: row?.timesCaught ?? 0,
         owned: row?.owned ?? 0,
+        variant: row?.variant ?? false,
+        night: row?.night ?? false,
+        weathers: row?.weathers ?? [],
+        bred: row?.bred ?? false,
+        where: whereToFindText(entry.speciesId, pulse),
       };
     });
+    const caughtIds = entries.filter((entry) => entry.caught).map((entry) => entry.speciesId);
     return c.json({
       species: entries,
       seen: entries.filter((entry) => entry.seen).length,
       caught: entries.filter((entry) => entry.caught).length,
       total: entries.length,
+      titles: biomeTitleProgress(caughtIds).map((title) => ({
+        biome: title.biome,
+        title: title.title,
+        description: title.description,
+        species: title.species,
+        caught: title.caught,
+        total: title.total,
+        earned: title.earned,
+      })),
     });
   });
 }

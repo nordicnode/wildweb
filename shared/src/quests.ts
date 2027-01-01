@@ -2,6 +2,10 @@ import questsJson from "../../data/quests.json";
 import { BIOMES } from "./constants";
 import type { CreatureSpeciesId } from "./creature-species";
 import type { RarityTier } from "./encounter";
+
+import { biomeForageMaterials, isKnownMaterialId } from "./materials";
+import { ALL_QUEST_SYSTEMS, metricSystems, STARTER_QUEST_SYSTEMS } from "./onboarding";
+
 import { createRng, type Rng } from "./rng";
 import { TYPE_CHART, TYPE_IDS, type TypeId } from "./type-chart";
 import type { BiomeId } from "./types";
@@ -28,7 +32,17 @@ export type QuestTrust = "server";
 export type QuestMode = "count" | "distinct" | "gauge";
 export type QuestParamKind = "biome" | "type" | "weather";
 export type QuestFamily =
-  "explore" | "scout" | "catch" | "collect" | "cleanse" | "guard" | "care" | "battle";
+  | "explore"
+  | "scout"
+  | "catch"
+  | "collect"
+  | "cleanse"
+  | "guard"
+  | "care"
+  | "battle"
+  | "forage"
+  | "trade"
+  | "breed";
 
 export const QUEST_FAMILIES: readonly QuestFamily[] = [
   "explore",
@@ -39,14 +53,27 @@ export const QUEST_FAMILIES: readonly QuestFamily[] = [
   "guard",
   "care",
   "battle",
+  "forage",
+  "trade",
+  "breed",
 ];
+
+/** A material a quest pays on claim (ADR-0255); granted once with the claim. */
+export interface QuestMaterialReward {
+  id: string;
+  count: number;
+}
 
 export interface QuestReward {
   shells: number;
   energy: number;
   /** XP granted to the player's partner on claim (through grantXp, at most 200). */
   xp: number;
+  /** Training points for the partner on claim (ADR-0141): weekly quests pay 2, dailies 0. */
+  tp: number;
   egg: boolean;
+  /** Material paid with the claim (ADR-0255); absent or null on quests that pay none. */
+  material?: QuestMaterialReward | null;
 }
 
 export interface QuestTemplate {
@@ -62,6 +89,10 @@ export interface QuestTemplate {
   reward: QuestReward;
   weight: number;
   param?: QuestParamKind;
+  /** Only offered while this real-world event condition is active (E1, ADR-0122). */
+  event?: string;
+  /** Game systems the quest needs (QUEST_SYSTEM_BITS, onboarding O4, ADR-0128), from its metric. */
+  systems: number;
 }
 
 export interface Quest {
@@ -80,7 +111,11 @@ export interface Quest {
   goal: number;
   title: string;
   hint: string;
-  reward: QuestReward & { eggSpecies: CreatureSpeciesId | null };
+  reward: QuestReward & {
+    eggSpecies: CreatureSpeciesId | null;
+    /** Material the claim pays (ADR-0255); null or absent when none. */
+    material?: QuestMaterialReward | null;
+  };
   /** The filled parameter, when the template has one (a biome, a type or `biome.weather`). */
   param: string | null;
   /** True when this slot was rerolled today. */
@@ -95,11 +130,15 @@ export const QUEST = {
   /** A streak day is a UTC day with all three daily quests claimed. */
   streakDays: 7,
   /** Extra reward on every 7th streak day. */
-  streakBonus: { shells: 100, energy: 0, xp: 150, egg: true } satisfies QuestReward,
+  streakBonus: { shells: 100, energy: 0, xp: 150, tp: 0, egg: true } satisfies QuestReward,
+  /** Training points a weekly quest pays on claim (ADR-0141); dailies pay none. */
+  weeklyTp: 2,
+  /** Most of one material a single claim may pay (ADR-0255). */
+  materialRewardCap: 3,
   /** Upper bounds on a server-verified reward (all XP stays under the 200 per-award clamp). */
   serverRewardCap: {
-    daily: { shells: 40, energy: 3, xp: 60 },
-    weekly: { shells: 100, energy: 4, xp: 150 },
+    daily: { shells: 40, energy: 3, xp: 60, tp: 0 },
+    weekly: { shells: 100, energy: 4, xp: 150, tp: 3 },
   },
   /** Days of activity counters the server keeps (a week plus slack). */
   activityRetentionDays: 14,
@@ -140,6 +179,7 @@ export function weeklyResetAt(nowMs: number): number {
 const FAMILY_SET = new Set<string>(QUEST_FAMILIES);
 const METRIC_RE = /^[a-z0-9._-]+(\{(biome|type|weather)\})?[a-z0-9._-]*$/;
 const PLACEHOLDER_RE = /\{(biome|type|weather)\}/;
+const EVENT_CONDITION_RE = /^[a-z0-9-]{2,24}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -216,22 +256,58 @@ function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestT
     return fail(`${id}: hint must be 3-140 characters`);
   }
   const reward = raw.reward;
+  const rewardTp = isRecord(reward) && reward.tp !== undefined ? reward.tp : 0;
   if (
     !isRecord(reward) ||
     !isCount(reward.shells) ||
     !isCount(reward.energy) ||
     !isCount(reward.xp) ||
+    !isCount(rewardTp) ||
     typeof reward.egg !== "boolean"
   ) {
     return fail(`${id}: bad reward`);
   }
+  let material: QuestMaterialReward | null = null;
+  if (reward.material !== undefined && reward.material !== null) {
+    const rawMaterial = reward.material;
+    if (!isRecord(rawMaterial) || typeof rawMaterial.id !== "string") {
+      return fail(`${id}: reward.material must be { id, count }`);
+    }
+    const biomeMaterial = rawMaterial.id === "biome" && param === "biome";
+    const rawCount = rawMaterial.count;
+    if (
+      (!isKnownMaterialId(rawMaterial.id) && !biomeMaterial) ||
+      typeof rawCount !== "number" ||
+      !Number.isSafeInteger(rawCount) ||
+      rawCount < 1 ||
+      rawCount > QUEST.materialRewardCap
+    ) {
+      return fail(
+        `${id}: reward.material must be { id, count } with a known material and 1..${QUEST.materialRewardCap}`,
+      );
+    }
+    material = { id: rawMaterial.id, count: rawCount };
+  }
   const cap = QUEST.serverRewardCap[period];
-  if (reward.shells > cap.shells || reward.energy > cap.energy || reward.xp > cap.xp) {
+  if (
+    reward.shells > cap.shells ||
+    reward.energy > cap.energy ||
+    reward.xp > cap.xp ||
+    rewardTp > cap.tp
+  ) {
     return fail(`${id}: reward over the ${period} cap`);
   }
   const weight = raw.weight;
   if (typeof weight !== "number" || !(weight > 0) || weight > 10) {
     return fail(`${id}: weight must be in (0, 10]`);
+  }
+  const event = raw.event;
+  if (event !== undefined && (typeof event !== "string" || !EVENT_CONDITION_RE.test(event))) {
+    return fail(`${id}: bad event condition`);
+  }
+  const systems = metricSystems(metric);
+  if (systems === null) {
+    return fail(`${id}: metric needs a system in shared/src/onboarding.ts metricSystems`);
   }
   const template: QuestTemplate = {
     id,
@@ -243,18 +319,48 @@ function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestT
     goal: [goal[0], goal[1]],
     title,
     hint,
-    reward: { shells: reward.shells, energy: reward.energy, xp: reward.xp, egg: reward.egg },
+    reward: {
+      shells: reward.shells,
+      energy: reward.energy,
+      xp: reward.xp,
+      tp: rewardTp,
+      egg: reward.egg,
+      material,
+    },
     weight,
+    systems,
   };
   if (param !== undefined) {
     template.param = param;
   }
+  if (event !== undefined) {
+    template.event = event;
+  }
   return template;
+}
+
+/**
+ * The templates a player with only `systems` unlocked can get (onboarding O4,
+ * ADR-0128). ALL_QUEST_SYSTEMS is no limit: the pool comes back unchanged.
+ * Otherwise a template must need only unlocked systems and must have no
+ * biome, type or weather parameter, so every starter quest can be done on
+ * whatever site the player is on.
+ */
+export function limitedPool(
+  pool: readonly QuestTemplate[],
+  systems: number,
+): readonly QuestTemplate[] {
+  if ((systems & ALL_QUEST_SYSTEMS) === ALL_QUEST_SYSTEMS) {
+    return pool;
+  }
+  return pool.filter((t) => (t.systems & ~systems) === 0 && t.param === undefined);
 }
 
 export interface QuestPool {
   daily: readonly QuestTemplate[];
   weekly: readonly QuestTemplate[];
+  /** Event-conditioned templates (E1, ADR-0122); offered only while their event is active. */
+  event: readonly QuestTemplate[];
 }
 
 /** Validates the template file; throws naming the first problem. */
@@ -263,6 +369,7 @@ export function parseQuestPool(raw: unknown): QuestPool {
     throw new Error("data/quests.json: version must be 1");
   }
   const out: Record<QuestPeriod, QuestTemplate[]> = { daily: [], weekly: [] };
+  const eventTemplates: QuestTemplate[] = [];
   const ids = new Set<string>();
   for (const period of ["daily", "weekly"] as const) {
     const list = raw[period];
@@ -281,14 +388,49 @@ export function parseQuestPool(raw: unknown): QuestPool {
     if (families.size < QUEST.dailySlots + QUEST.rerollsPerDay) {
       throw new Error(`data/quests.json: ${period} needs quests in at least 4 families`);
     }
+    // A brand-new player's set (and the daily reroll) must fill from the
+    // First Trail's systems alone (onboarding O4, ADR-0128).
+    const starterFamilies = new Set(
+      limitedPool(out[period], STARTER_QUEST_SYSTEMS).map((t) => t.family),
+    );
+    const needed = period === "daily" ? QUEST.dailySlots + QUEST.rerollsPerDay : QUEST.weeklySlots;
+    if (starterFamilies.size < needed) {
+      throw new Error(
+        `data/quests.json: ${period} needs starter quests (catch, dex, scout, guard; no biome, type or weather) in at least ${needed} families`,
+      );
+    }
   }
-  return out;
+  const eventList = raw.event;
+  if (eventList !== undefined) {
+    if (!Array.isArray(eventList)) {
+      throw new Error("data/quests.json: event must be a list");
+    }
+    eventList.forEach((entry, i) => {
+      if (!isRecord(entry) || (entry.period !== "daily" && entry.period !== "weekly")) {
+        throw new Error(`data/quests.json event[${i}]: period must be daily or weekly`);
+      }
+      const template = parseTemplate(entry, entry.period, `event[${i}]`);
+      if (template.event === undefined) {
+        throw new Error(`data/quests.json event[${i}]: missing event condition`);
+      }
+      if (ids.has(template.id)) {
+        throw new Error(`data/quests.json: duplicate id ${template.id}`);
+      }
+      ids.add(template.id);
+      eventTemplates.push(template);
+    });
+  }
+  return { ...out, event: eventTemplates };
 }
 
 export const QUEST_POOL: QuestPool = parseQuestPool(questsJson);
 
 export function questTemplate(id: string): QuestTemplate | undefined {
-  return QUEST_POOL.daily.find((t) => t.id === id) ?? QUEST_POOL.weekly.find((t) => t.id === id);
+  return (
+    QUEST_POOL.daily.find((t) => t.id === id) ??
+    QUEST_POOL.weekly.find((t) => t.id === id) ??
+    QUEST_POOL.event.find((t) => t.id === id)
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -326,6 +468,19 @@ function pickOne<T>(rng: Rng, items: readonly T[]): T {
 
 function fill(text: string, values: Record<string, string>): string {
   return text.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match);
+}
+
+/** The material a template pays: a fixed id, or the biome's first forage material. */
+function resolveMaterial(template: QuestTemplate, biome: BiomeId): QuestMaterialReward | null {
+  const reward = template.reward.material;
+  if (!reward) {
+    return null;
+  }
+  if (reward.id !== "biome") {
+    return reward;
+  }
+  const id = biomeForageMaterials(biome)[0]?.id;
+  return id ? { id, count: reward.count } : null;
 }
 
 function instantiate(
@@ -382,6 +537,7 @@ function instantiate(
       eggSpecies: template.reward.egg
         ? (BIOMES[eggBiome].nativeSpecies as CreatureSpeciesId)
         : null,
+      material: resolveMaterial(template, eggBiome),
     },
     param,
     rerolled,
@@ -394,8 +550,14 @@ function chooseTemplate(
   pool: readonly QuestTemplate[],
   usedFamilies: ReadonlySet<QuestFamily>,
   excludeIds: ReadonlySet<string> = new Set(),
+  activeEvents: ReadonlySet<string> = new Set(),
 ): QuestTemplate {
-  const candidates = pool.filter((t) => !usedFamilies.has(t.family) && !excludeIds.has(t.id));
+  const candidates = pool.filter(
+    (t) =>
+      !usedFamilies.has(t.family) &&
+      !excludeIds.has(t.id) &&
+      (t.event === undefined || activeEvents.has(t.event)),
+  );
   const pick = pickWeighted(rng, candidates);
   if (!pick) {
     throw new Error("quest pool cannot fill a set");
@@ -421,6 +583,14 @@ export interface GenerateQuestsInput {
   periodIndex: number;
   /** The daily slot rerolled today, if any (weekly sets cannot be rerolled). */
   rerolledSlot?: number | null;
+  /** Event condition tags active today (E1, ADR-0122); event templates need theirs. */
+  activeEvents?: readonly string[];
+  /**
+   * Quest systems the player has unlocked (onboarding O4, ADR-0128).
+   * Omitted or ALL_QUEST_SYSTEMS: no limit, and the set is exactly what it was
+   * before O4.
+   */
+  systems?: number;
   pool?: QuestPool;
 }
 
@@ -431,13 +601,21 @@ export interface GenerateQuestsInput {
  * the template it replaced.
  */
 export function generateQuests(input: GenerateQuestsInput): Quest[] {
-  const pool = (input.pool ?? QUEST_POOL)[input.period];
+  const fullPool = input.pool ?? QUEST_POOL;
+  const activeEvents = new Set(input.activeEvents ?? []);
+  const eventPool = fullPool.event.filter(
+    (t) => t.period === input.period && t.event !== undefined && activeEvents.has(t.event),
+  );
+  const pool = limitedPool(
+    [...fullPool[input.period], ...eventPool],
+    input.systems ?? ALL_QUEST_SYSTEMS,
+  );
   const slots = input.period === "daily" ? QUEST.dailySlots : QUEST.weeklySlots;
   const rng = createRng(questSeed(input.period, input.seed, input.playerId, null));
   const used = new Set<QuestFamily>();
   const quests: Quest[] = [];
   for (let slot = 0; slot < slots; slot++) {
-    const template = chooseTemplate(rng, pool, used);
+    const template = chooseTemplate(rng, pool, used, new Set(), activeEvents);
     used.add(template.family);
     quests.push(instantiate(template, rng, input.period, input.periodIndex, slot, false));
   }
@@ -451,6 +629,7 @@ export function generateQuests(input: GenerateQuestsInput): Quest[] {
       pool,
       new Set([...others.map((q) => q.family), old.family]),
       new Set([old.templateId]),
+      activeEvents,
     );
     quests[rerolled] = instantiate(
       template,
@@ -522,10 +701,15 @@ export type QuestEvent =
       rarity: RarityTier;
       shiny: boolean;
       blighted: boolean;
+      /** Real-world event condition tags active for this catch (E1, ADR-0122). */
+      events?: readonly string[];
     }
   | { kind: "scout" | "guard"; biome: BiomeId; wilds: boolean }
   | { kind: "cleanse"; biome: BiomeId | null; heart: boolean }
-  | { kind: "tend" };
+  | { kind: "tend" }
+  | { kind: "forage"; material: string; biome?: BiomeId }
+  | { kind: "trade"; tradeKind: string }
+  | { kind: "breed" };
 
 const TAG_RE = /^[a-z0-9._-]{1,64}$/;
 
@@ -571,6 +755,11 @@ export function questTags(event: QuestEvent): string[] {
       if (event.shiny) {
         tags.push("catch.shiny");
       }
+      for (const tag of event.events ?? []) {
+        if (/^[a-z0-9-]{2,32}$/.test(tag)) {
+          tags.push(`catch.event.${tag}`);
+        }
+      }
       break;
     }
     case "scout":
@@ -591,6 +780,24 @@ export function questTags(event: QuestEvent): string[] {
       break;
     case "tend":
       tags.push("tend");
+      break;
+    case "forage":
+      tags.push("forage");
+      if (/^[a-z0-9-]{2,32}$/.test(event.material)) {
+        tags.push(`forage.material.${event.material}`);
+      }
+      if (event.biome) {
+        tags.push(`forage.biome.${event.biome}`);
+      }
+      break;
+    case "trade":
+      tags.push("trade");
+      if (/^[a-z0-9-]{2,24}$/.test(event.tradeKind)) {
+        tags.push(`trade.${event.tradeKind}`);
+      }
+      break;
+    case "breed":
+      tags.push("breed");
       break;
   }
   return [...new Set(tags)].filter(isQuestTag).slice(0, QUEST.maxTagsPerNote);
