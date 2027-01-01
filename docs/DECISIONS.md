@@ -130,6 +130,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0252 — The extension test suite tolerates a loaded CI runner: a 20 s vitest timeout and `--bypass-lock` on the temp-dir Firefox build so the two parallel vite builds stop clashing (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
+- ADR-0430 — Streak fairness model: `shared/src/sim/streak.ts` simulates seven play patterns over 56 days on the real `advanceStreak` / `QUEST.streakDays` / `QUEST.streakBonus`; one missed day costs up to 6 streak-days and a player who misses one day a week earns no streak bonus at all, while a one-day-per-cycle grace restores it without passing the perfect ceiling (no migration)
 
 - ADR-0225 — Site of the day: one curated landmark per biome per day picked from the pulse's day seed (`data/featured-sites.json`), featured spawns (chance ×1.5, rare weight ×1.5) applied identically on the device and the Worker, site card line and Hub list of six (no migration; CODE-AGENT-BRIEF Task 14)
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
@@ -2445,3 +2446,35 @@ Consequences:
 - **Needs graphics (Hark)**: Heart phase art/skins on the Heart marker and the Hub Heart card (data: `heartPhase(hp, maxHp)`, `phaseBefore/phaseAfter` in the strike response, hooks `data-heart`, `data-hearts`), a strike replay using the returned v2 `log` (the existing den battle replay can take it as-is), a Blightshards icon (`MATERIAL_ART` entry for id `blightshard`, which is already in `data/materials.json` `special`), and a ceremony flourish on the `heart_ceremony` Log row.
 - **Deploy order**: apply migration 0072 before the Worker that ships ADR-0215 (the route calls `heart_strike_apply`; `activity_event_add` with `heart_ceremony` needs the widened kind check). An old extension keeps working against the new Worker and the old Worker keeps working against the new schema.
 - ADR-0215 — Heart strikes: the Blight Heart as a shared raid on the v2 engine — a defender squad by phase, `POST /hearts/strike`, damage feeding the shared HP, Blightshards and a season story beat on the break, the naming ceremony in the Log, idempotent requests (migration 0072)
+## ADR-0430 — Streak fairness model: what one missed day costs on the daily streak
+
+Status: Accepted (2027-01-01). No migration. Backlog B-27 (balance and simulation stream). Dev tooling only; no UI, no art, no route, no new dependency. Uses the B-27 ADR block (0430–0434).
+
+Context: the daily streak pays `QUEST.streakBonus` (100 Shells, 150 XP, an egg) on every 7th consecutive day with all three dailies claimed (`quest_claim` in migration 0017 and `advanceStreak` in `shared/src/quests.ts`). Any missed day resets `current` to 1. Backlog B-27 asks whether that punishes a missed day too hard, measured rather than guessed.
+
+Decision:
+- **`shared/src/sim/streak.ts`** — `simulateStreak({ seed, days, pattern, graceDays })` runs the real `advanceStreak` over a completion pattern and reports bonuses, bonus Shells/XP, resets, the longest streak, the first bonus day and the worst progress lost to one miss. Seven patterns (`STREAK_PATTERNS`): perfect, miss-weekly (one missed day in seven), miss-every-4th, miss-three-straight (two 3-day gaps), alternate, random-half, random-80.
+- **A grace variant** (`graceDays`): one missed day per 7-day cycle is forgiven — the streak continues and still counts toward its bonus. `compareStreakPatterns({ seed, days })` reports the live rule beside the grace for every pattern. This is a proposal for a design call, not a change to the rule: `quest_claim` is untouched.
+
+Numbers (seed `sim:streak:v1`, 56 days, Shells from streak bonuses only):
+
+| pattern | live rule: bonuses / Shells (resets, worst loss) | one-grace: bonuses / Shells | gain |
+|---|---|---|---|
+| perfect | 8 / 800 (0, 0) | 8 / 800 | +0 |
+| miss-weekly | 0 / 0 (8, 6) | 8 / 800 | +800 |
+| miss-every-4th | 0 / 0 (14, 3) | 5 / 500 | +500 |
+| miss-three-straight | 6 / 600 (2, 6) | 6 / 600 | +0 |
+| alternate | 0 / 0 (28, 1) | 0 / 0 | +0 |
+| random-half | 0 / 0 (14, 5) | 1 / 100 | +100 |
+| random-80 | 3 / 300 (10, 6) | 4 / 400 | +100 |
+
+Findings:
+- **One missed day costs up to 6 streak-days of progress** (the cap is `QUEST.streakDays - 1`), and a player who is perfect six days a week but misses the seventh earns **zero** streak bonuses in eight weeks (perfect earns 800 Shells). An 80%-active player earns 3 bonuses (300 Shells).
+- A **one-per-cycle grace** restores the weekly misser to the full 800, gives the every-4th-day player 500, and never lets any pattern pass the perfect ceiling (8 bonuses) — so it rewards returning without making the bonus farmable.
+- Reported to the Captain as a design call (grace day in `quest_claim`/`advanceStreak`); the simulator and tests pin whichever rule is chosen.
+
+Tests (`shared/test/streak-sim.test.ts`, 6): determinism and every pattern covered; a perfect player earns exactly one bonus per 7 days and no pattern ever exceeds that ceiling; a miss loses at most 6 streak-days and two 3-day gaps still leave four clean weeks; the harsh case (weekly miss = 0 bonuses) and the grace recovery (8) are documented; the grace never pays more than a perfect run; a partial player is never punished more with a grace than without.
+
+Consequences:
+- The streak curve is now measured; a future change to `streakDays`, the bonus or the reset rule re-runs in one command (`scripts/sim-report.ts` prints the table).
+- **Needs UI / graphics**: none. Follow-up: the grace rule, if Hark wants it, is a small change in `advanceStreak` and `quest_claim` with a migration (the B-27 block reserves 0122–0123).
