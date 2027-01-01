@@ -559,6 +559,9 @@ describe("POST /quests/claim", () => {
     const starter = first(ctx.repository.creatures);
     const preview = progressPreview(starter);
     await satisfy(ctx, quest);
+    // A catch or scout quest pays XP while it is satisfied; only the claim's
+    // award is under test here.
+    ctx.repository.awards.length = 0;
     const energyBefore = energyAt(profile.energy, Date.parse(profile.energyUpdatedAt), ctx.now());
 
     const res = await ctx.post("/quests/claim", { period: "daily", slot: quest.slot });
