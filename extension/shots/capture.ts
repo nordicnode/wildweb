@@ -145,6 +145,9 @@ async function launch(
       args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],
     },
   );
+  // SHOTS_CLOCK pins the device clock (ISO time) so a shot can be taken at a
+  // night hour for the biome; the world clock needs no server.
+  if (process.env.SHOTS_CLOCK) await ctx.clock.setFixedTime(new Date(process.env.SHOTS_CLOCK));
   let [sw] = ctx.serviceWorkers();
   if (!sw) sw = await ctx.waitForEvent("serviceworker");
   const id = new URL(sw.url()).host;
