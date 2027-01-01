@@ -942,6 +942,7 @@ export type FloraKind =
   | "bloomTree"
   | "palm"
   | "pine"
+  | "pineSnow"
   | "willow"
   | "dead"
   | "bush"
@@ -958,6 +959,31 @@ export type FloraKind =
   | "fern";
 
 const VARIANTS = 6;
+/** Seeded variants per kind and biome. */
+export const FLORA_VARIANTS = VARIANTS;
+/** Every scenery kind (for reach measurements and QA). */
+export const FLORA_KINDS: readonly FloraKind[] = [
+  "tree",
+  "treeAlt",
+  "bloomTree",
+  "palm",
+  "pine",
+  "pineSnow",
+  "willow",
+  "dead",
+  "bush",
+  "bloomBush",
+  "rock",
+  "boulder",
+  "crag",
+  "cragSnow",
+  "spire",
+  "crystal",
+  "cactus",
+  "mushroom",
+  "reeds",
+  "fern",
+];
 const cache = new Map<string, SprArt[]>();
 
 /**
@@ -1019,8 +1045,12 @@ function buildAt(biome: BiomeId, kind: FloraKind, i: number): SprArt {
       });
     case "palm":
       return palm(rng, biome === "bazaar" ? LEAF.dry : LEAF.palm, BARK.palm, size);
+    // Snow lies only on pines chosen for the snowy heights (Mikey 2026-12-31:
+    // a snowed variant mixed into green forests read as a white outline).
     case "pine":
-      return pine(rng, LEAF.pine, BARK.brown, size, i % 3 === 2);
+      return pine(rng, LEAF.pine, BARK.brown, size, false);
+    case "pineSnow":
+      return pine(rng, LEAF.pine, BARK.brown, size, true);
     case "willow":
       return willow(rng, LEAF.swamp, BARK.grey, size);
     case "dead":

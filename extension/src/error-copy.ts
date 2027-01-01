@@ -49,6 +49,7 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   tribe_locked: "Your tribe is locked in for the season.",
   tribe_required: "Pick a tribe first.",
   profile_required: "Finish signing up first.",
+  title_owned: "You already own that title.",
   invalid_tribe: "That tribe doesn't exist. Pick one of the three.",
   insufficient_energy: `Not enough energy yet. You get 1 back every ${REFILL_MIN} minutes.`,
   post_cap: "You already have 3 creatures guarding. Wait for one to come home first.",

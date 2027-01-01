@@ -3,6 +3,7 @@ import { resetOnboarding } from "../onboarding";
 import { writeRoster } from "../roster";
 import { type Settings, updateSettings } from "../settings";
 import { removeSharperSortingPermission, requestSharperSortingPermission } from "../site-sorting";
+import { clearVisitedPlaces } from "../visited-places";
 import { clearWildKeys } from "../wild-keys";
 import { EVENT_CREDITS } from "../world";
 import {
@@ -44,6 +45,7 @@ export function signOut(): void {
       setKoWatch(localStore, []),
       localStore.remove("wildweb.myDens"),
       clearWildKeys(localStore),
+      clearVisitedPlaces(localStore),
       chrome.alarms.clear(KO_RECOVERY_ALARM),
     ]).catch(() => undefined);
   });
@@ -119,6 +121,22 @@ export function renderSettings(root: HTMLElement): void {
     actionButton("Show the tutorial again", { action: "replay-tutorial" }, () => {
       void resetOnboarding(localStore).catch(() => undefined);
       openOnboarding();
+    }),
+  );
+  // The visited-places list (ADR-0077) lives only on this device; this empties it.
+  const forget = actionButton("Forget my visited places", { action: "forget-visited" }, () => {
+    void clearVisitedPlaces(localStore)
+      .then(() => {
+        forget.textContent = "Visited places forgotten";
+        forget.disabled = true;
+      })
+      .catch(() => undefined);
+  });
+  section.append(
+    forget,
+    el("p", {
+      text: "Sites you visit appear as places on your own map. The list stays on this device and is never sent.",
+      data: { visitedHint: "" },
     }),
   );
   if (state.me) {

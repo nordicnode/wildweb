@@ -30,6 +30,8 @@ export type ToWorker =
       tier: LairTier;
       tribe: TribeId | null;
       landmark: boolean;
+      /** An unheld site the player visited: drawn as its unclaimed lair (ADR-0077). */
+      unclaimed?: boolean;
     };
 
 export type FromWorker =
@@ -48,5 +50,6 @@ export type FromWorker =
       anchorX?: number;
       anchorY?: number;
       body?: { x0: number; y0: number; x1: number; y1: number };
+      door?: { x: number; y: number };
     }
   | { type: "error"; id: number; message: string };
