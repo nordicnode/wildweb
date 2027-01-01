@@ -1,3 +1,4 @@
+import { clanPingLabel } from "./clan-network";
 import { BIOMES, TRIBES } from "./constants";
 import { type CreatureSpeciesId, speciesName } from "./creature-species";
 import { materialName } from "./materials";
@@ -16,6 +17,7 @@ export const ACTIVITY_KINDS = [
   "heart_broken",
   "control_changed",
   "event_start",
+  "clan_ping",
 ] as const;
 
 export type ActivityEventKind = (typeof ACTIVITY_KINDS)[number];
@@ -91,6 +93,7 @@ const PRIORITY: Record<ActivityEntryKind, number> = {
   heart_broken: 6,
   control_changed: 7,
   event_start: 8,
+  clan_ping: 10,
   den_yield: 9,
 };
 
@@ -101,6 +104,7 @@ const ACTIONS: Record<ActivityEntryKind, ActivityAction> = {
   heart_broken: { label: "See the Blight", kind: "map" },
   control_changed: { label: "Open the map", kind: "map" },
   event_start: { label: "See the event", kind: "events" },
+  clan_ping: { label: "Open the map", kind: "map" },
   egg_ready: { label: "Hatch", kind: "hatch" },
   quest_claimable: { label: "Claim", kind: "quests" },
   streak_at_risk: { label: "See quests", kind: "quests" },
@@ -149,6 +153,14 @@ export function activityText(event: ActivityEventRecord): string | null {
     case "event_start": {
       const title = typeof data.title === "string" && data.title.trim() ? data.title.trim() : null;
       return title ? `An event is starting: ${title}.` : "A real-world event is starting.";
+    }
+    case "clan_ping": {
+      const clan = typeof data.clan === "string" && data.clan.trim() ? data.clan.trim() : null;
+      const target = typeof data.target === "string" && data.target.trim() ? data.target.trim() : null;
+      if (!clan || !target) {
+        return null;
+      }
+      return `The ${clan} call ${clanPingLabel(typeof data.ping === "string" ? data.ping : "")} at ${target}.`;
     }
     default:
       return null;

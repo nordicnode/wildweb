@@ -4,6 +4,7 @@ export * from "./activity-log";
 export * from "./battle";
 export * from "./battle/v2";
 export * from "./challenge";
+export * from "./clan-network";
 export * from "./clans";
 export * from "./classify";
 export * from "./constants";
