@@ -6,9 +6,12 @@ import {
   type BattleInputV2,
   type BattleLog,
   type BattleLogV2,
+  BIOMES,
+  BOND_AWARDS,
   baseTypes,
   battleFieldFromWorld,
   battleLogV2For,
+  battleSummaryV2,
   bridgeBattleStats,
   CHALLENGE,
   type Combatant,
@@ -16,13 +19,13 @@ import {
   computeStats,
   DEN_HELD_AWARD,
   denChallengeLevel,
-  effectiveLoadout,
   effectiveOrders,
   hasHomeAdvantage,
   isItemId,
   isValidRequestId,
   KO_RECOVERY_MS,
   koUntilFrom,
+  loadoutFor,
   maxOrderSlots,
   type ProgressAward,
   phaseAt,
@@ -37,12 +40,14 @@ import {
   type StoredBattleInputV2,
   simulateBattle,
   simulateBattleV2,
+  TRIBES,
   toBattleLog,
   toStoredBattleInput,
   toStoredBattleInputV2,
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
+import { awardBondSafely } from "./bond";
 import { battleV2Enabled } from "./config";
 import { errorResponse } from "./errors";
 import type { Logger } from "./logging";
@@ -134,6 +139,52 @@ export function battleAwards(
  * owner earns den-held XP for every creature that held, and a little Shells.
  * Best effort: a failed bonus never undoes or fails the battle.
  */
+export async function awardBattleBond(
+  repository: Pick<GameRepository, "awardBond">,
+  attackerId: string,
+  attackerCreatureIds: readonly string[],
+  defenders: readonly ChallengeDefender[],
+  winner: "attacker" | "defender",
+  nowMs: number,
+  onError: () => void,
+): Promise<void> {
+  const attackerAmount = winner === "attacker" ? BOND_AWARDS.battleWin : BOND_AWARDS.battleLoss;
+  await awardBondSafely(
+    repository,
+    {
+      userId: attackerId,
+      now: nowMs,
+      source: winner === "attacker" ? "battleWin" : "battleLoss",
+      amount: attackerAmount,
+      targets: attackerCreatureIds,
+    },
+    onError,
+  );
+  const defenderAmount = winner === "defender" ? BOND_AWARDS.battleWin : BOND_AWARDS.battleLoss;
+  const byOwner = new Map<string, string[]>();
+  for (const defender of defenders) {
+    if (!defender.playerId) {
+      continue;
+    }
+    const list = byOwner.get(defender.playerId) ?? [];
+    list.push(defender.creatureId);
+    byOwner.set(defender.playerId, list);
+  }
+  for (const [ownerId, creatureIds] of byOwner) {
+    await awardBondSafely(
+      repository,
+      {
+        userId: ownerId,
+        now: nowMs,
+        source: winner === "defender" ? "battleWin" : "battleLoss",
+        amount: defenderAmount,
+        targets: creatureIds,
+      },
+      onError,
+    );
+  }
+}
+
 export async function awardHeldDefenders(
   repository: Pick<GameRepository, "awardProgress" | "grantShells">,
   defenders: readonly ChallengeDefender[],
@@ -232,9 +283,17 @@ export function buildChallengeV2Combatant(
   if (!stats) {
     throw new Error(`battle v2: unknown species ${speciesId}`);
   }
-  const loadout = effectiveLoadout(c.loadout, speciesId);
+  const loadout = loadoutFor(
+    {
+      speciesId,
+      level: progress.level,
+      genome: c.genome ?? null,
+      taught: c.knownTechniques ?? [],
+    },
+    c.loadout ?? null,
+  );
   const orders = effectiveOrders(c.orders, loadout, {
-    maxRules: maxOrderSlots({ level: progress.level, bond: 0 }),
+    maxRules: maxOrderSlots({ level: progress.level, bond: c.bond ?? 0 }),
   });
   const combatant: CombatantV2 = {
     id: c.creatureId,
@@ -247,6 +306,9 @@ export function buildChallengeV2Combatant(
   };
   if (c.heldItem && isItemId(c.heldItem)) {
     combatant.item = c.heldItem;
+  }
+  if (typeof c.bond === "number") {
+    combatant.bond = Math.min(100, Math.max(0, Math.floor(c.bond)));
   }
   if (options.postStrength !== undefined) {
     combatant.postStrength = options.postStrength;
@@ -386,6 +448,7 @@ function battleBody(
       ? new Date(createdAt + CHALLENGE.denCooldownMs).toISOString()
       : null,
     log,
+    summary: "combatants" in log ? battleSummaryV2(log).lines : null,
     energy: extra.energy,
     energyUpdatedAt: extra.energyUpdatedAt,
     createdAt: battle.createdAt,
@@ -584,11 +647,36 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
           battleAwards(prepared.attackers, prepared.defenders, winner),
           () => ctx.logger.error("award_progress_failed", { requestId: c.get("requestId") }),
         );
+        if (winner === "attacker" && applied.battle.flipped) {
+          const biome = applied.den?.biome ?? prepared.den.biome;
+          try {
+            await repository.chronicleAdd({
+              kind: "den_flip",
+              text: `${TRIBES[applied.battle.attackerTribe].name} took a ${BIOMES[biome].name} den from ${TRIBES[applied.battle.defenderTribe].name}.`,
+              biome,
+              tribe: applied.battle.attackerTribe,
+              now: nowMs,
+            });
+          } catch {
+            // Best effort: a missing Chronicle line never fails the battle.
+          }
+        }
         if (winner === "defender") {
           await awardHeldDefenders(repository, prepared.defenders, nowMs, () =>
             ctx.logger.error("award_held_failed", { requestId: c.get("requestId") }),
           );
         }
+        // Fighting side by side builds bond (ADR-0175): every creature that took
+        // part on both sides earns some, more for the side that won; best effort.
+        await awardBattleBond(
+          repository,
+          userId,
+          prepared.attackers.map((a) => a.creatureId),
+          prepared.defenders,
+          winner,
+          nowMs,
+          () => ctx.logger.error("award_bond_failed", { requestId: c.get("requestId") }),
+        );
         return c.json({
           ...battleBody(applied.battle, {
             den: applied.den,

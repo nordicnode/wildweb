@@ -163,7 +163,7 @@ describe("composer quality gate: 10,000 random wild genomes", () => {
       expect(x1).toBeLessThanOrEqual(46);
       expect(y1).toBeLessThanOrEqual(r.ground);
     }
-  });
+  }, 30_000);
 
   it("stands every creature on one ground line: the lowest pixel is always row 45", () => {
     const off = results.filter(

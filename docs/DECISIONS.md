@@ -99,6 +99,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0120 — Bustle pipeline (L1): real public traffic for region bustle on GET /world, fixed-URL sites tier table and bundled snapshot, optional Radar helper (migration 0029)
 - ADR-0121 — Explicit den snapshot cap: top 1,000 by strength with total/limit/capped metadata, no silent PostgREST truncation (migration 0030)
 - ADR-0122 — Real-world events first slice (E1): bundled sky calendar (moon phases, real eclipses, solstices/equinoxes), ~10 IMO meteor-shower peaks a year, curated festival dates and NOAA SWPC planetary K-index aurora events; `world_events` + pulse events, event weather/spawn/quest-condition/Titanborn hooks, banner and IMO/NOAA credits (migration 0043)
+- ADR-0195 — Battle v2 B5 (D7): archetype learnsets, reusable technique scrolls and ADR-0033 part techniques; `known_techniques` + `profiles.scrolls`, `POST /creatures/teach`, known-only loadouts and its view-model helpers (migration 0068)
 - ADR-0123 — Onboarding v2 direction: a playable First Trail taught by the starter, a guaranteed first catch, a Next step bar, progressive unlocks, four panel tabs and a cleaned-up Hub (design only; docs/design/onboarding-v2.md)
 - ADR-0124 — Onboarding v2 O2: pure Next step model and trail unlocks
 - ADR-0125 — Whole-game cohesion audit and quality bar: systems map, scores, core/daily/weekly/seasonal loops, the 15 highest-impact improvements, and a PR standard in AGENTS.md (design only)
@@ -125,12 +126,19 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
 - ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
 - ADR-0161 — Seasons v1: four-week season clock, land-rush den reset, Renown track (capped daily), territory score, final-72h underdog boost, end rewards (titles, banner, prestige star) and season archive, `GET /season` (migration 0053)
+- ADR-0162 — Season track view model: `seasonTrack` turns the season state and the player’s Renown, tribe and underdog flag into the exact text and goals for the panel (day of 28, time left, what an action pays today, Explorer/Champion/Victor goals); pure shared helper, no migration
 - ADR-0230 — Seeded economy and battle band simulator: a deterministic day-loop ledger (`shared/src/sim/economy.ts`) over the real energy, quest, den yield, Trader and training point constants for casual/regular/grinder players, a quick seeded win-rate band check with home advantage and bought training (`shared/src/sim/battle-bands.ts`), tests that catch runaway sources and sinks, and `scripts/sim-report.ts` for the numbers (no migration)
+- ADR-0295 — Fresh-player pacing model: `shared/src/sim/pacing.ts` simulates the first days of a brand-new account with the real energy tank, per-site encounter roll, catch chances, scout eggs and generated daily quest set; flags where a new player stalls (50% claim a day-1 quest, 0% claim all three, 1.06 of 3 day-1 quests are out of reach) (no migration)
+- ADR-0296 — Repeatable Shells sink proposals: `shared/src/sim/sinks.ts` measures three candidate sinks beside the Trader (squad tonics, Bazaar material trades, rotating season titles) against the same three lifestyles; Bazaar trades close the day-84 hoard to ≤ 4 Shells, squad tonics cut it 38–72% (no migration)
+- ADR-0297 — Season Renown in the economy ledger: `simulateEconomy` now carries the ADR-0161 Renown awards behind `SEASON_RULES.dailyCap`; every lifestyle sits at the 60/day cap after a few actions and the underdog multiplier cannot lift it (no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0252 — The extension test suite tolerates a loaded CI runner: a 20 s vitest timeout and `--bypass-lock` on the temp-dir Firefox build so the two parallel vite builds stop clashing (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
 - ADR-0430 — Streak fairness model: `shared/src/sim/streak.ts` simulates seven play patterns over 56 days on the real `advanceStreak` / `QUEST.streakDays` / `QUEST.streakBonus`; one missed day costs up to 6 streak-days and a player who misses one day a week earns no streak bonus at all, while a one-day-per-cycle grace restores it without passing the perfect ceiling (no migration)
+- ADR-0175 — Bond storage and growth: a bond 0-100 on every creature that rises with tending, guarding, fights and catches, five plain-word tiers that never decay below the tier reached, a nickname at Trusted (30) and the bond-funded order slot fixed at Devoted (60); "Care" retired from the creature card (migration 0058)
+- ADR-0190 — Event packages (audit #15): one curated bundle per real-world event (material drop, quest chain, cosmetic at the Trader); `data/events/packages.json`, shared `world/packages.ts` validation and active-package resolution; `event_grants` + `grant_event_reward` into the one materials purse `profiles.materials` (migration 0066)
+- ADR-0185 — The living world talks: herds that migrate between neighbouring biomes on a weekly route (pulse `migrations`, species weights for spawns, herd-tick arrival lines), an append-only world Chronicle (`chronicle`, `chronicle_add`, `chronicle_page`, `GET /chronicle`) fed by herd arrivals, Heart breaks, region names and den flips, and an hourly `activity_events_prune` in the existing cleanup cron (migration 0064)
 
 - ADR-0225 — Site of the day: one curated landmark per biome per day picked from the pulse's day seed (`data/featured-sites.json`), featured spawns (chance ×1.5, rare weight ×1.5) applied identically on the device and the Worker, site card line and Hub list of six (no migration; CODE-AGENT-BRIEF Task 14)
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
@@ -138,9 +146,18 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0255 — Quests 2.0: quest rewards in the new economy — a quest may pay a material with its claim (`grant_material` in the same transaction), biome forage quests pay that biome's material, and the reward line shows it (migration 0082)
 - ADR-0256 — Quests 2.0: forage, trade and breed families with server-truthful counters recorded only after the action succeeded
 - ADR-0257 — Quests 2.0: more real-world event quests (Aurora, Eclipse) offered only while their event condition is active
+- ADR-0180 — Warband goals that pay: a seeded small weekly goal per warband (12-member crew) paid in Shells and the week's material to every member who claims, a `yield` goal kind counted by the daily den yield, and materials on the clan goal tiers (migration 0062)
+- ADR-0270 — Extension JS budget: measure the 1.6 MB bundle and stop bundling Pixi's WebGPU renderer (the map runs on WebGL), freeing ~60 kB under the 1.62 MB cap; budget stays 1.62 MB (build-only, no migration)
+- ADR-0440 — Panel first-render budget (backlog B-29): a test bounds each page's first-paint JS by following static imports (side panel 602 kB, Hub 553 kB, worker 499 kB on 87f60c2) and keeps the lazy Hub map out of first paint (no migration)
 
+
+- ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)
+- ADR-0143 — One displayed stat set per creature: shared `displayStatsFor` returns the seven battle-v2 rows and a plain-words line so the hatch card and the Hub read the same numbers (issue #210, no migration)
+- ADR-0143 — One displayed stat set per creature: shared `displayStatsFor` is the single stat view model (rows, bar fill, training points, temperament lean, plain-words line) that `statPanelModel` and the hatch card both read, so the Hub and the side panel cannot disagree (issue #210, no migration)
 
 New ADRs take the next free number and are added by the PRs that own them.
+- ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
+- ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -1965,6 +1982,26 @@ Consequences:
 - **Needs graphics (Hark)**: a Train spot visual (a small marker/button on the creature card beside the text line, data hooks `data-train-spot`/`data-train-line`) and a TP pip on the quest card (the reward line already reads `+2 TP`).
 - Deploy order: apply migration 0044 before deploying the Worker that passes `p_tp` to `quest_claim`. An old Worker against the new schema keeps working (default 0).
 
+## ADR-0195 — Battle v2 B5 (D7): archetype learnsets, technique scrolls and part techniques
+
+Status: accepted (2026-12-31); adopted and renumbered by crew WILA-3 on 2027-01-01 (ADR 0195, migration 0068, per the crew numbering table; migration 0044 is `0044_training_points.sql` on main and ADR 0126 belongs to onboarding). Design: docs/design/creature-depth.md §5.4, §13 D7. No graphics, CSS, dependency, permission, `.github/workflows`, wrangler environment or cron changes.
+
+Context: until B5 every launch technique was equippable on any creature, so loadouts ignored what a creature had learned. D7 makes knowing and equipping separate: a creature knows its archetype learnset up to its level, the moves its parts unlock (ADR-0033 tags) and any scrolls it has been taught, and equips 1–4 of those. Scroll crafting materials arrive in Task 15, so the crafting side ships only as data plus one service-role hook.
+
+Decision:
+- **Bundled data (`data/archetypes.json`, `data/part-techniques.json`, `data/scrolls.json`)**: 50 archetypes, one per body-plan base creature for now (`archetype id = species id = base id`), each with its types, 2–3 signatures and a learnset at levels 1, 5, 9, 13, 17, 22, 27, 33, 40. Level 1 always teaches one Plain move and one primary-type move; every later level teaches a move of the primary type, the secondary type, Plain or a signature, never a duplicate, and every type the creature has. `part-techniques.json` is the code-owned read of ADR-0033 part tags: a genome with `wings` unlocks Gust and Updraft, `wings-stub` does the same, horn/antler features unlock Shard Shot and Crystal Lance, and fin features unlock Splash Jet. `scrolls.json` has one reusable scroll per launch technique (`id: scroll-<technique>`, type, `reusable: true`); sources will be crafting, quests/bounties and titan chests, never sold for money.
+- **Shared module (`shared/src/battle/v2/learnset.ts`, `loadout.ts`, exported through `battle/v2/index.ts`)**: strict parsers for all three data files (throwing on the first bad entry: coverage, schedule, level-1 rule, types, duplicates, signatures, scroll-to-technique type match). `learnsetAtLevel`, `partTechniquesFor(genome)`, `knownTechniques({ speciesId, level, genome, taught })` (learnset then parts then scroll-taught, unique), `canTeach(types, technique)` (matching type or any Plain technique), `scrollsForTypes`, `scrollsToLearn`, `isScrollId`/`getScroll`, `speciesTypes`. `defaultLoadout(speciesId, techniques, level = 10, genome?, taught?)` now builds the default from what the creature knows at that level (cheap hit per type, strongest hit, then the rest of its known list) rather than from all techniques; `parseLoadout(value, known?)` rejects ids outside `known` when given; `effectiveLoadout(stored, speciesId, known?, fallback?)` filters stored ids to known ones and falls back to `fallback` (the creature's own level default) or the species default; `knownFor(owner)` and `loadoutFor(owner, stored)` are the one call every reader uses, so a creature is never shown or sent into battle with a technique it has not learned.
+- **Migration 0068 (`supabase/migrations/0068_learnsets_scrolls.sql`)**: adds `creatures.known_techniques text[] not null default '{}'` (only scroll-taught ids; learnset and part moves derive on read, so existing rows need no backfill) and `profiles.scrolls text[] not null default '{}'` (the player's reusable shelf). `technique_id_list_ok(list, max)` shape check (slug ids, no duplicates, max 80) constrains both. `grant_scroll(p_user_id, p_scroll_id)` is the idempotent crafting hook (Task 15's `/craft` will call it) returning `granted` / `invalid_scroll` / `profile_missing`. `teach_creature_scroll(p_user_id, p_creature_id, p_scroll_id, p_technique)` requires the scroll on the player's shelf and the creature to be theirs, appends the technique once, never consumes the scroll, and answers `taught` / `already_known` / `missing_scroll` / `invalid_technique` / `creature_not_found`. All functions are security definer, service_role only.
+- **Server (`server/src/app.ts`, `challenge.ts`, `repository.ts`, `supabase-repository.ts`, `errors.ts`, memory repository)**: `/me` now returns each creature's `known` list and `taught` ids (computed with learnset + parts + taught), defaults its `loadout` from known moves, and includes top-level `scrolls`. Battle combatants are built with `loadoutFor` too (`buildChallengeV2Combatant`, and the challenge select now reads `genome` and `known_techniques`), so a stored loadout holding an unlearned move never fights with it. `POST /creatures/loadout` validates the 1–4 ids against what the creature knows before saving (wrong or unknown ids answer `invalid_loadout`). New `POST /creatures/teach` `{ creatureId, scrollId }` checks the scroll exists (`invalid_scroll`), the creature exists (`creature_not_found`), the scroll's technique matches the creature's types or is Plain (`invalid_scroll`), short-circuits when the move is already known (`taught: false`), otherwise calls the repository RPC and answers `{ taught, creature }` with the recomputed `known`/`loadout`; a scroll the player does not own answers 409 `scroll_missing`. New `TeachScrollInput`/`TeachScrollResult` and `GameRepository.teachCreatureScroll` with Supabase and memory implementations; `ProfileRecord.scrolls` and `CreatureRecord.knownTechniques` on read.
+- **Extension (`extension/src/api.ts`, `loadout.ts`, `error-copy.ts`, `battle-prep.ts`)**: `Creature.known`/`taught`, `MeResponse.scrolls`, `teachScroll(creatureId, scrollId)`, `knownTechniqueNames` and `teachableScrolls` helpers, `creatureLoadout` now known-only and level-aware, and `prepCreatureInput` passes the creature's genome and taught moves into the prep plan. Error copy for `invalid_loadout`, `invalid_scroll`, `scroll_missing`. No panel markup in this PR (all UI is Hark's): **Needs UI** — the creature card shows a text line `Known techniques (n): …` (`knownTechniqueNames(creature.known)`, hook `data-known`) and plain `Teach <Technique>` buttons for `teachableScrolls(creature, me.scrolls)` calling `POST /creatures/teach` and updating the creature in place; the technique picker shows only known moves (`prep.techniques[].known`).
+- **Deploy order**: apply migration 0068 before deploying the new Worker; release the extension with the Worker. No live migration/deploy, secret, dependency, permission, cron, KV/R2/DO binding, workflow or wrangler environment change.
+- **Tests**: new `shared/test/battle-v2-learnset.test.ts` (8: coverage/schedule/level-1/type/signature/duplicate rules and parser rejections, level-gated `knownTechniques` with wings/horn/fin part tags and taught scrolls, part-tag parser, known-only default loadout, one reusable scroll per technique and type matching, scroll shelf filtering); `shared/test/battle-v2.test.ts` updated for the level-10 learnset default loadouts and known-only parsing; `shared/test/battle-v2-balance.test.ts` uses the level-aware default (balance harness still green); new `supabase/test/learnsets-scrolls.test.ts` (5: defaults, shape constraints, idempotent `grant_scroll`, reusable single-teach and ownership/foreign/invalid refusals, upgrade from 0043 without touching rows); new server tests in `server/test/battle-v2-core.test.ts` (known list on `/me`, unknown move refused, scroll teach flow: wrong type, already known, taught, reusable shelf, missing scroll, bad scroll, missing creature); `extension/test/loadout.test.ts` adds known-name/teachable-scroll helpers, `POST /creatures/teach` client call and new error copy.
+
+Consequences:
+- Equipping a loadout now means choosing among moves the creature has actually learned; leveling unlocks new moves at 5, 9, 13, 17, 22, 27, 33 and 40, signature moves mark each type, and a genome's wings/horns/fins change what it can cast.
+- Existing stored loadouts that contain a move the creature has not learned fall back to the known default on read (lenient) and in battle (review fix, Hark 2027-01-01: `/challenge` and the prep plan now pass the known list, and the default loadout follows the creature's own level, genome and taught moves instead of the level-10 baseline), and nothing is deleted; scrolls are reusable and never sold for money.
+- **Needs graphics / Task 15**: scroll item art and inventory, scroll crafting recipes referencing the new `grant_scroll` hook, quest/bounty/titan-chest scroll rewards, and a styled technique/known list in the side panel (current line and buttons use existing text classes).
+- Next: B6 evolution branches (branch conditions, signature techniques, `POST /evolve` re-deriving weather and phase from the pulse, text branch preview), then Tasks 11–15 and stretch S4/S5.
 
 ## ADR-0165 — Dex tiers: six goals per species, recorded from real events
 
@@ -1987,6 +2024,7 @@ Consequences:
 
 
 ## ADR-0166 — Dex where-to-find hints and biome-completion titles
+Status: Accepted (2027-01-01). Cohesion audit #11 (`docs/design/cohesion-audit.md` §7 row 11, "The living world talks: rumours, Chronicle, migrations" — first slice), CODE-AGENT-BRIEF §5 Task 11. Migration 0064 (lore stream block 0064–0065, renumbered from 0056 when the block was reassigned; gaps 0053–0063 are listed in `scripts/check-deploy.ts` until those crews land) and ADR-0185 (block 0185–0189). No new dependencies, permissions, KV writes, cron slots or wrangler changes; no graphics-owned files.
 
 Status: Accepted (2027-01-01, crew 1 — dex with depth). Cohesion audit #8. No migration, no new route, no graphics/CSS/dependencies/permissions/workflow/deploy changes.
 
@@ -2042,10 +2080,6 @@ Consequences:
 - Follow-up: a link from the side-panel dex to the Hub tab and a "next tier" highlight once the layout lands.
 
 
-
-
-
-
 ## ADR-0142 — Fair knockouts: one creature stays home on a first loss
 
 Status: Accepted (2026-12-31). Cohesion audit #7 (ADR-0125), the KO rule. Migration 0069 (`supabase/migrations/0069_fair_knockouts.sql`). No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or art; no UI is changed in this PR (the copy helper `stayedHomeLine` and the `Needs UI:` item in the Code agent log are the hand-off to Hark).
@@ -2080,7 +2114,6 @@ Decision:
 Consequences:
 - Once wired, the status line matches what the player sees at every zoom; a fresh profile at Den view over open sea reads "No dens claimed yet. No dens in view — pan to find one." instead of being told to zoom in.
 - The same line keeps up while the player zooms or pans between levels.
-
 ## ADR-0161 — Seasons v1
 
 Status: Accepted (2027-01-01). Migration 0053 (`0053_seasons.sql`). Takes the season block's ADR 0161 and migration 0053. No CSS, graphics, dependencies, permissions, `.github/workflows`, wrangler environment or new cron slot changes.
@@ -2101,6 +2134,7 @@ Consequences:
 - The daily tick is idempotent: a missed cron day still archives and opens the right season on the next run; the archive uses the standings at the moment of the tick (before the reset). A tick before a season’s anchor archives nothing and opens nothing (`p_now >= v_start` guard; `season_state` reads `upcoming`), so an early cron run cannot wipe dens or Renown ahead of 2027-01-04; `season_apply_tick` also takes a transaction advisory lock, and prestige stars are added only when the title row is actually inserted.
 - **Needs graphics (Hark)**: season banner, season track card (Renown, day of 28, top 10), and styled title plates/prestige star icon (data hooks `data-season`, `data-season="standings"`, `data-season="archive"`, `data-titles`).
 - Follow-up: tie the season track to the "next step" bar and the Log, add season-long dex goals for a featured species, and the season's real-world events (audit §6.4).
+
 ## ADR-0230 — Seeded economy and battle band simulator: a deterministic ledger that catches runaway sources and sinks
 
 Status: Accepted (2027-01-01). No migration. Balance and simulation stream (WILA-20), cohesion audit §4 and §5.4. No new dependency, permission, cron, KV/R2/DO binding, workflow or wrangler environment; no player-visible change (no UI, no art).
@@ -2165,6 +2199,7 @@ Consequences:
 - The den card can say what a player is about to face and which type to bring, from data it already has: `buildDenMatchup(scout.guards.map(g => ({ speciesId: g.speciesId })))`.
 - **Needs UI (Hark)**: on the den card after Scout, render `matchup.defenders`/`matchup.defenderTypes` as type chips (`id`, `name`, `colour`) and the plain `matchup.line` (plus `note` when present); `alsoGood` can be shown as "or X".
 - Follow-ups: the prep screen (ADR-0170) can show the same `bring` beside the squad; per-technique effectiveness in the picker later.
+
 ## ADR-0251 — A claimed quest updates the panel's Shells and creature at once
 
 Status: Accepted (2027-01-01). Bug bash (WILA-24). No migration, no route, no new dependency, no CSS, no graphics.
@@ -2287,7 +2322,6 @@ Consequences:
 - Cost: one extra profile read per catch; no KV, no new table, no new route.
 - Deploy: apply migration 0060 with or before this Worker. The 14-argument call of an older Worker still works on the new function (the new argument defaults to false). Not applied to any live database in this PR.
 - Follow-up: O9 wires the panel (roll with `firstWild: me.firstWildReady`, a catch burst and "{Name} joined your team!" on `firstWild`, then the dex step); O4's funnel view can read `first_catch_at`.
-
 ## ADR-0081 — Logo: the Sprout emblem and the WILDWEB pixel wordmark
 
 **Status (2026-12-31, branch `graphics/logo`):** done, tests; every size inspected at 1x and scaled on dark and light backgrounds; side panel, welcome, About and Hub header checked in the built extension in headless Chromium (no console errors, no overflow).
@@ -2308,7 +2342,6 @@ Consequences:
 **Tests.** `extension/test/logo.test.ts`: the committed lockup, icon-16 and icon-32 are byte-identical to the generator's output; emblems are 16/32 squares with transparent corners and at least half the cell solid; 1-bit alpha everywhere; lockup size equals `ART_SIZES.logo`; deterministic. `manifest.test.ts` checks every manifest icon exists at its size and the action icons; `art.test.ts` checks the lockup is referenced, RGBA and the declared size.
 
 **Consequences.** Brand colours are gold (wordmark), otter brown and leaf green (emblem) on the panel navy; no tribe colour is the brand. Any later logo change edits the grids and re-runs the script; the test catches a stale PNG. Follow-ups: Chrome Web Store promo tiles (440 × 280, 1400 × 560) can be composed from the banner parts the same way when store submission comes up (needs Mikey's yes).
-## ADR-0252 — A 20 s test timeout for the extension package so heavy render tests stop flaking on CI
 ## ADR-0252 — The extension test suite tolerates a loaded CI runner: 20 s timeout and no vite project-lock clash
 
 Status: Accepted (2027-01-01). Bug bash (WILA-24, ADR block 0250-0254). No migration, no dependency, no UI or art change; one line in `extension/vitest.config.ts`.
@@ -2320,6 +2353,8 @@ A second load-shaped failure appeared in the same run: `build-safety.test.ts` ru
 Decision:
 - **`extension/vitest.config.ts` sets `testTimeout: 20_000`** for the extension package. The default was 5 s. A slow render test now has four times the headroom, and a genuinely hung test still fails well inside the CI job's 20 minute limit.
 - **`firefox.test.ts` passes `--bypass-lock` to its two temp-dir vite builds** (vite 8 `build --bypass-lock`), leaving the lock with the one build that writes the shared `extension/dist`. The two builds no longer fail each other.
+- **Shared package (added with #187):** `shared/vitest.config.ts` sets `testTimeout: 20_000` too, because the 10,000-genome `creature-quality.test.ts` sweep hit 5,174 ms on a loaded runner. Same load-shaped timeout, same cap.
+- **Supabase package (added with #187):** `supabase/vitest.config.ts` sets `testTimeout: 20_000` and `hookTimeout: 20_000`, because the PGlite migration/land-mask setup in `blight.test.ts` hit its 10 s hook timeout on a loaded runner. Same class, same cap.
 
 Consequences:
 - The atlas paint test stops failing on runner load, without touching the graphics test itself; parallel extension test files no longer trip over vite's project lock.
@@ -2371,8 +2406,6 @@ Consequences:
 - Follow-ups: O7 replaces the several "Guard with X" buttons with one Guard button and a picker; O9 adds the Next step bar under the header; O10 unlocks tabs per trail; O11 gives the Hub a real Dex (the panel keeps its Dex fold until then); season standing replaces the weekly one when Seasons v1 lands.
 
 
-
-
 ## ADR-0225 — Site of the day: a daily spotlight in every biome (Task 14)
 
 Status: Accepted (2027-01-01). No migration. Builds on the World Pulse (ADR-0034), live spawns (ADR-0038) and the curated domain list (ADR-0018). Task 14 of `docs/CODE-AGENT-BRIEF.md`, `docs/design/living-world.md` §2.4. (ADR-0116 from the brief's Task 14 header is taken on main by battle engine B2b, so the crew block 0225-0229 is used as the crew numbering table assigns.)
@@ -2394,8 +2427,6 @@ Consequences:
 - Follow-up: when materials land (Task 15), add the 2× material yield at the featured site through the same `isFeaturedSiteKey` check; a titan day can defer the spotlight by reading `pulse.state.events` here (titans wait on Mikey).
 
 
-
-
 ## ADR-0260 — Titles and milestones ledger: a reason to look back at what you have done
 
 Status: Accepted (2027-01-01). Cohesion work: titles and milestones earning across progression. Migration 0084 (`supabase/migrations/0084_trainer_titles.sql`). No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment, art or UI.
@@ -2415,7 +2446,6 @@ Consequences:
 - Follow-ups: the bond and season facts read 0 until those systems land (their titles show their hint and stay unearned); recording titles from the events themselves (a challenge win, a level-up) can replace the lazy read-time catch-up later; a Hub tab can show the whole ledger.
 - Deploy order: apply migration 0084 before the Worker that ships this PR (the Worker calls `note_trainer_titles` and `trainer_titles_list`). An old Worker against the new schema keeps working.
 - **Needs UI (Hark)**: a trainer card (side panel or Hub) showing the equipped title beside the trainer name, the `line` text ("2 of 8 titles earned. Next: …"), the title rows (name, earned or `progress of goal`, hint) and an Equip button per earned or owned title, from `GET /me/titles` and `POST /me/titles/equip`.
-
 ## ADR-0215 — Heart strikes: the Blight Heart as a shared raid on the v2 battle engine
 
 Status: Accepted (2027-01-01). Cohesion audit #14 (ADR-0125), logic side. Migration 0072 (`supabase/migrations/0072_heart_strikes.sql`). No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or art; the UI is plain text with existing classes.
@@ -2478,3 +2508,322 @@ Tests (`shared/test/streak-sim.test.ts`, 6): determinism and every pattern cover
 Consequences:
 - The streak curve is now measured; a future change to `streakDays`, the bonus or the reset rule re-runs in one command (`scripts/sim-report.ts` prints the table).
 - **Needs UI / graphics**: none. Follow-up: the grace rule, if Hark wants it, is a small change in `advanceStreak` and `quest_claim` with a migration (the B-27 block reserves 0122–0123).
+## ADR-0162 — Season track view model
+
+Status: Accepted (2027-01-01). No migration, no route, no dependency, no CSS, no graphics. Pure shared helper plus tests; UI is Hark’s.
+
+Context: ADR-0161 gave the Worker a season clock and `/season` feed and gave the extension copy lines (`seasonLine`, `seasonStandingsLine`, `seasonArchiveLine`, `titlesLine`). Those lines say where the season stands and who leads, but nothing turns the season and the player’s own numbers into a track the panel can show: how far through the four weeks the player is, what an action pays today with the underdog boost, and which of the season’s three rewards they are on course for. Hark’s panel needs one tested view model rather than re-deriving those rules in markup.
+
+Decision:
+- **`seasonTrack(input)` in `shared/src/seasons.ts`** takes `{state, nowMs, renown, tribe, underdog}` (the `SeasonState` from `/season`, the player’s profile `renown` and tribe, and the cached control `isUnderdog`) and returns a plain object with exact copy:
+  - `headline`: `"Season 1 · day 5 of 28"` in a running season, `"Season 1 · starts soon"` before the anchor.
+  - `clockLine`: `"24d 0h left"` while open, `"Land rush · 12h 0m left"` in the land rush, `"Final 72 hours · 1d 12h left"` in the last 72 hours, `"Starts in 3d 4h"` while upcoming.
+  - `progressBp`: how far through the season, 0..10000.
+  - `rateLine`: the Renown an action pays today from `RENOWN_AWARDS` and `renownFor` — `"A catch pays 5 Renown · challenge win 6 · daily cap 60"`, with `(underdog ×1.25)` or `(×1.5)` in the final 72 hours.
+  - `goals`: the three season rewards as `{key, label, hint, met}` — Explorer (1 Renown), Champion (top 10, with "N more Renown to reach the top 10" against the 10th place when ten are ranked) and Victor (the player’s tribe leads the territory score).
+- **No new route or storage**: the model reads only data that already exists (`GET /season`, `GET /me`, `GET /tribes/control`). The strings in `seasonTrack` are the source of truth for the track copy: if the panel words a goal differently, change it here and in `shared/test/season-track.test.ts` so the two never drift.
+- **Tests**: `shared/test/season-track.test.ts` (5): day count and time left, upcoming/land-rush/final clock lines, the underdog rate line in the final 72 hours, the three goals behind the top 10 and in it, and a state parsed from the wire.
+
+Consequences:
+- The panel can render the season track from one tested helper with no game rules in markup.
+- **Needs UI (Hark)**: season track block in the profile section — headline, clock line, a progress bar driven by `progressBp`, the rate line, and the three goals (check mark plus hint); call `seasonTrack({state, nowMs: Date.now(), renown: profile.renown ?? 0, tribe: profile.tribeId, underdog: isUnderdog(control, profile.tribeId)})` with `state` from `api.getSeason()`. Suggested hooks: `data-season-track`, `data-season-goal="explorer|champion|victor"`.
+ ADR-0180 — Warband goals that pay: a small weekly goal per warband, a `yield` goal counted by the daily den yield, and materials on the clan goal tiers
+
+Status: Accepted (2027-01-01). Cohesion audit #13 (`docs/design/cohesion-audit.md` §7 row 13 "Clans v1 that play"), `docs/design/clans.md` phase 2 ("Warbands ... small goals"). Migration 0062. No graphics, CSS, new dependencies, permissions, `.github/workflows` or wrangler environment changes. Clans v0 (ADR-0119) unchanged in shape: same tables, caps, anti-abuse delays (3-day account, 24 h join delay, 24 h contribution delay, 20/day member cap) and privacy rule.
+
+Context: Clans v0 gave a clan one weekly goal; the warband (up to 12 members, auto-joined on clan join) was a label on a roster. The new systems pay daily (den yields, ADR-0155: Shells + the biome's material) but the clan goal never asked for them, and its tiers paid only Shells and an egg, so a small crew inside a big clan had nothing of its own to chase.
+
+Decision:
+- **Shared rules (`shared/src/clans.ts`)** — pure, mirrored in SQL and parity tested.
+  - `ClanGoalKind` gains `"yield"` ("Bring in den yields", base 12); it joins the end of the weekly rotation, now 7 kinds (`clanWeeklyGoal(week)`).
+  - Clan goal tiers now pay the week's material as well as Shells: tier 1 = 30 Shells + 2, tier 2 = 60 + 4, tier 3 = 100 + 6 + the week's egg. `clanGoalBiome(week)` / `clanGoalMaterial(week)` = the rotating biome's primary material (`DEN_BIOME_MATERIAL`); `ClanGoalTierView` carries `material` and `materialId`.
+  - **Warband goal**: `CLAN_WARBAND_GOALS` (same verified action kinds, smaller bases 12/12/10/8/12/8/6, including `yield`), `clanWarbandGoal(week, warband)` seeded from `(week × 3 + warband) mod 7` so squads chase different targets, `clanWarbandGoalView` with target `clanGoalTarget(base, activeInWarband)`, a single reward `CLAN.warbandReward = { shells: 25, material: 3 }` per member per week, and `claimable` when the warband reached its target.
+- **Migration 0062 (`supabase/migrations/0062_clan_goals.sql`)**:
+  - Helpers recreated/extended: `clan_week_goal_kind`/`clan_week_goal_base` (7 kinds), `clan_goal_material`, `clan_goal_material_count`, `clan_warband_goal_kind`, `clan_warband_goal_base`.
+  - New tables `clan_warband_weeks (clan_id, warband, week, progress, target, created_at)` and `clan_warband_claims (clan_id, warband, player_id, week, claimed_at)`; RLS enabled, service_role only.
+  - `note_clan_activity` recreated: accepts `yield`, and a verified contribution now counts toward the clan goal and/or the contributor's warband goal when the kind matches either (same 24 h delay, same 20/day per-member cap and daily resets; a contribution can count for both when both weeks ask for the same kind). Warband row created/retargeted on demand with the current active warband count.
+  - `clan_goal_claim` recreated: grants the week's material with the Shells and the egg, returns `material`/`material_count`.
+  - `clan_warband_claim(user, week, now)`: one claim per member per current week when the warband row's progress reached its target; pays `CLAN.warbandReward`; refuses `incomplete`, `too_new` (< 24 h), `wrong_week`, `not_in_clan`.
+  - `clan_for_player` recreated: adds `warband_goal { week, warband, kind, progress, target, claimed }`.
+  - `den_yield_tick` recreated from the latest definition on main (0050) with one added line: each paid guard owner counts one `yield` toward a matching goal (`note_clan_activity(v_owner, 'yield', 1, p_now)`), best effort under the same caps.
+- **Server (`server/src/clans.ts`, `supabase-repository.ts`, test helpers)**: `ClanForPlayerRecord.warbandGoal`, `presentClan` adds `warbandGoal` (view built from the shared helper), `POST /clans/warband/claim` (`requireAuth` + `enforceRateLimit`), `ClanRepository.claimClanWarbandGoal` with Supabase RPC mapping and memory mirror; the clan goal claim response carries the material reward; `noteClan` accepts `yield`.
+- **Extension data layer (`extension/src/api.ts`, `clans.ts`)**: API types (`ClanSummaryForMe.warbandGoal`, material in `ClanGoalClaimResponse`) and the `claimClanWarbandGoal()` client call; pure view-model helpers returning exact text: `warbandGoalLine`, `warbandRewardLine`, `warbandClaimNotice` and material in `clanTierRows`/`clanGoalClaimNotice`. No UI, CSS or art (see Needs UI below).
+- **Integrates**: den yields (ADR-0155) feed the new goal kind and the material rewards; materials (crew 3) are the reward; the clan hall and weekly goal (ADR-0119) stay the way in; claiming pays Shells (Trader sink, ADR-0150/0151) and materials (forage/crafting sink).
+- **Tests**: shared `clans.test.ts` (rotation of 7, material per tier, warband seeding/target/claim); PGlite `clan-goals.test.ts` (parity of all helpers, warband contribution + claim + once per member + claimed flag in `clan_for_player` + warbands kept apart, `den_yield_tick` counting `yield` for the clan and a warband goal and the material on the tier-3 claim); server `clans.test.ts` (the goal test moved to a "tend" week; a new warband-goal route test incl. incomplete/claimed/already claimed/not in clan and contribution), `clans-adapter.test.ts` (new RPC + material mapping).
+- **Deploy order**: apply migration 0062 before the Worker that ships this ADR; release the extension with the Worker. The weekly kind for the current week changes with the 7-kind rotation (progress is kept).
+
+Consequences:
+- A warband now has a small goal of its own that pays every member who claims it, and the weekly clan goal asks for den yields and pays materials, so the dens, materials and economy loops connect to clans.
+- Warband goals are derived from the same action hooks as the clan goal (no new routes for counting, no per-member fan-out: one row per warband per week, one claim row per member per week).
+- The tier-1/2/3 clan rewards are larger now (materials added); `CLAN.warbandReward` is the only new reward constant to balance later.
+- **Needs UI (Hark)**: on the clan card, under the weekly goal tiers, show the warband goal block: `warbandGoalLine(clan.warbandGoal)` and `warbandRewardLine(clan.warbandGoal)` as plain lines, a "Claim warband reward" button when `clan.warbandGoal.claimable` and not `claimed` calling `api.claimClanWarbandGoal()`, a "Warband goal reward claimed this week." line when claimed, and the notice `warbandClaimNotice(result)` after claiming (data: `GET /me` and `GET /clans/:id` carry `warbandGoal`; `POST /clans/warband/claim`). Material icons (crew 3 art) can sit next to the reward line.
+- Follow-up: clan contributions can count toward both goals when their kinds match (intended: a catch helps your clan and your squad); revisit the warband bases once a few hundred players are active.
+## ADR-0240 — Plain words for players (copy pass 1)
+
+Status: Accepted (2027-01-01). Onboarding-v2 glossary (ADR-0123 §8.3-§9, audit #7 "jargon and internal terms in copy"). No migration, no dependency, no permission, no new route, no CSS, no layout and no art: every change is a string. ADR 0240 is the first number in this crew's block and was free on `main`.
+
+Context: player copy still used the game's internal vocabulary. Errors and empty states said "the World Pulse", "spawns", "slot", "the deep wilds" and "More tomorrow (UTC)"; the site card called a free practice fight "Spar scouted den (free, local)"; the panel and the onboarding card said "Hub" where onboarding-v2 names it Map; the battle-orders editor talked about JSON; and a resting creature read "KO" in pickers. A new player cannot know any of those words, and the glossary has one plain word for each idea.
+
+Decision:
+- **The glossary, applied**: wild creature (not spawn), this hour's wildlife (not World Pulse / slot), practice fight (not spar), Map (not Hub), the wilds (not deep wilds), resting (not KO outside the battle log), times without UTC, right now/tomorrow instead of "(UTC)".
+- **Error copy** (`extension/src/error-copy.ts`): `world_unavailable` reads "The hour has just turned. Wild creatures will be here in a moment."; `already_attempted` "New wildlife turns up each hour."; `cell_cleansing` "The Blight lifts at the top of the next hour."; `wilds_unavailable` "The wilds are closed for maintenance right now. Popular sites still work."; `post_cap` "Wait for one to come home first."; `breed_cap`, `cleanse_cap`, `quest_reroll_used` drop "(UTC)". Codes and keys are unchanged.
+- **Panel states** (`extension/src/panel-state.ts`, `extension/src/encounter.ts`, `extension/src/blight.ts`): the hourly wait, the quiet wilds, the empty spawn card, the catch messages, the catch refusals and the Blight notes use the same words; "joined your roster" is "joined your team"; the Blight lifts "at the top of the next hour"; the explore tip points at the Map.
+- **Practice fight** (`extension/src/spar.ts`): the result lines start "Practice fight vs …", "Practice fight: you need a healthy creature first." The action is still free and still on-device; the button label in the side panel is handed over in “Needs UI”.
+- **Map, not Hub** (`extension/src/onboarding.ts`): the onboarding card says "Open the Map" and "The Map shows your world." The same words for the side-panel button, the Hub page title and the Hub labels are handed to Hark as “Needs UI” (below): Hark's `feat/panel-tabs` and `feat/hub-tabs` branches own those three files, so this PR does not edit them (not even for text) and the source scan skips the exact old strings until Hark lands the new ones. File names and code identifiers stay.
+- **Battle orders** (`extension/src/orders.ts`): "Type the battle orders, or pick a preset." and "The battle orders couldn't be read. Check the brackets and commas." The JSON format itself, the rule catalogue and the presets are unchanged (the "Advanced" fold is onboarding PR O7's work); the textarea's `aria-label` ("Orders JSON") is in the handed-over list.
+- **Quests** (`extension/src/quests.ts`): a weekly quest's training points read "+2 training points" instead of "+2 TP", matching the Train spot.
+- **Resting, not KO**: the battle log keeps "knocked out"; the side-panel card and picker labels ("KO · recovers in 12m") are handed over in “Needs UI”.
+- **Not touched**: server error messages (the panel never shows them: `friendlyError` maps the code to this table), any code, key, data attribute, action name or CSS class, and every "Needs graphics" item such as energy pips on buttons ("Catch (1 energy)" stays text until Hark draws the pips).
+- **Tests**: new `extension/test/plain-words.test.ts` — the error table leaks no internal name or raw code, the panel/encounter copy contains none of the banned terms, and a source scan of `extension/src` fails if any player-facing string literal brings back "World Pulse", UTC, spawn, slot, deep wilds, spar, JSON, Hub, "the pulse" or "(free, local)". Existing tests that pinned the old wording (`spar.test.ts`, `encounter.test.ts`, `quests.test.ts`, `orders.test.ts`, `panel-state.test.ts`) were updated to the new words.
+
+Consequences:
+- A new player reads words they already know: the hour turns, new wildlife turns up, the Blight lifts at the top of the hour, the Map shows the world.
+- The guard test keeps the glossary from drifting back; any future jargon fails `pnpm --filter @wildweb/extension test`.
+- **Needs UI (Hark) — exact replacement strings for the files Hark owns**: side panel `"Spar scouted den (free, local)"` → `"Practice fight (free)"`; `"${site.domain} · Deep wilds (${biome.name})"` → `"${site.domain} · the wilds (${biome.name})"`; `"Open the Hub"` → `"Map"`; `"aria-label", "Orders JSON"` → `"Battle orders"`; `"KO · recovers in …"` → `"Resting · back in …"`; the two picker labels `"${shownName} · KO …"` → `"${shownName} · resting …"`; `"Outside the game. Nothing to claim here."` → `"Nothing to scout on this page. Open any website to play."`. Hub page (`hub.html`, `hub/main.ts`): `<title>Wildweb Hub</title>` → `<title>Wildweb Map</title>`; `aria-label="Hub sections"` → `aria-label="Wildweb sections"`; `"The Blight's reach arrives with the World Pulse."` → `"The Blight's reach arrives at the top of each hour."` (both copies); `"Hub is missing ${selector}"` → `"The page is missing ${selector}"`; the Blight help line `"3 cleanses clear a spot at the next pulse"` → `"3 cleanses clear a spot at the top of the next hour"`. `plain-words.test.ts` lists these exact old strings in `PENDING_UI` and should be emptied as each lands.
+- **Needs UI (Hark)**: energy costs are still written "Catch (1 energy)", "Scout (2 energy)", "Guard with X (2 energy)", "Challenge (3 energy)", "Strike the Heart (8 energy)", "Cleanse (4 energy)" in button text — the glossary wants pips after the label; that is a button-layout change, so it stays for the UI queue. Also still to come: the loadout/item/orders editors sit in the default creature card rather than behind "Advanced" (O7).
+- **Site of the day** (`extension/src/site-of-the-day.ts`, ADR-0225): the empty state now reads "The day's featured sites appear once this hour's update arrives." instead of "once the world pulse arrives".
+- Review follow-ups (Hark, 2027-01-01): the creature collection is called a team everywhere ("Your team is full", "isn't on your team any more"; a clan shows its members), `world_unavailable` no longer claims the hour just turned ("Wild creatures are on their way. Check back in a minute."), and the guard scans the words after a "label:" prefix instead of skipping the literal while still skipping storage keys like `spar:v2:...`.
+- Copy pass 2 (next PR): the clan card rate line ("per active"), the Hub placeholder tab copy, and the den-card attacker line that shows a raw species id and raw stats.
+
+## ADR-0510 — No timestamps in player copy (Backlog B-43)
+
+Status: Accepted (2027-01-01). Backlog B-43 (timezone and date formatting audit), first number in the item's ADR block 0510-0514; it was free on `main`. No migration, no dependency, no permission, no route, no CSS, no layout, no art: one new test file and docs.
+
+Context: the onboarding-v2 glossary (ADR-0123 §8.3) says times are shown in the player's own clock in plain words, never in UTC. ADR-0240 removed "(UTC)" from the error copy and "World Pulse" from the hourly wait. What was left unguarded was a raw timestamp or id slipping into a new string as the game grows: an ISO date, a `HH:MM:SS` clock time, a uuid or a 24-hex id, or a `toLocaleString()` call on the way to the screen. The side panel also printed one raw date in the Trader's egg picker (`new Date(egg.hatchAt).toLocaleString()`); the rest of the date copy is already relative ("Hatches in 5 h", "2d 3h left").
+
+Decision:
+- **Guard test** (`extension/test/plain-dates.test.ts`): scans every `.ts` and `.html` file in `extension/src` and fails when a string literal carries an ISO date (`YYYY-MM-DD`), a clock time with seconds, a uuid, a 24+ hex id, or a raw date call (`toLocaleString`, `toISOString`, `toUTCString`, `getUTC*`). The one Hark-owned line still printing a date from the side panel is listed in `PENDING_UI` and skipped until it lands.
+- **Behaviour pinned**: `eggHatchText` ("Hatches in 5 h", "Hatches in 40 min", "Ready to hatch"), `eggLine` ("Bognewt egg · Hatches in 5 h"), `seasonLine` ("Season 2 · 11d 12h left · Renown 12"), `formatSpan` ("2d 3h", "1h 30m") and the energy line ("Energy 2/5 · +1 in 15m") are asserted to use relative words and to contain no date, ISO fragment, `UTC` or year.
+- **No behaviour change**: the helpers and their callers are untouched; the test locks in what they already do.
+- **Needs UI (Hark)**: in `extension/src/sidepanel.ts` the Trader egg option reads `` `${speciesName(egg.speciesId)} egg (hatches ${new Date(egg.hatchAt).toLocaleString()})` ``; replace the date with `eggHatchText(egg, Date.now())` from `extension/src/eggs.ts` (already exported: "Hatches in 5 h" / "Ready to hatch"). The orders catalogue lines " (technique id)", " (type id)", " (status id)", " (weather id)", " (terrain id)" in `extension/src/orders.ts` are the JSON editor's id vocabulary and stay until that editor moves behind "Advanced" (onboarding O7).
+
+Consequences:
+- A new player's screen never shows a raw timestamp, a timezone or a database id in copy.
+- Any future PR that prints a date or an id in a string literal goes red in `extension/test/plain-dates.test.ts`; the fix is a view-model helper returning relative words.
+## ADR-0295 — Fresh-player pacing model: where a brand-new account stalls in the first three days
+
+Status: Accepted (2027-01-01). No migration. Balance and simulation stream (WILA-20), cohesion audit §5.6 (pacing holes) and the onboarding-v2 work. Dev tooling only; no UI, no art, no route, no new dependency.
+
+Context: onboarding-v2 assumed where the first session goes, but nothing measured it with the real rules. Energy, the encounter spawn chance, catch chances, scout eggs and the daily quest set all live in shared constants, so the first days can be simulated exactly: how long until a first catch, how long until a first quest and a first Shell, and how many of a new player's three daily quests they can even finish.
+
+Decision:
+- **`shared/src/sim/pacing.ts`** — `simulateFreshPlayer({ seed, playerId, dayIndex, days, biome, firstSessionMinute, sessionMinutes, sessionsPerDay, firstCatchGuaranteed })`: minute-by-minute sessions (day one: the first session, then an evening one; later days: two sessions), starting with the 12-energy tank. Each minute in a session the player acts while energy ≥ 1: a spawn rolls `ENCOUNTER.spawnChance`, a catch attempt costs `ENCOUNTER.catchCost` and rolls `CATCH_CHANCE` by rarity (curated tier weights); otherwise the player scouts (`ACTION_COSTS.scout`) and may roll a `SCOUT_EGG` egg. Every action feeds the real quest counters through `questTags`; a completed quest is claimed at once (Shells, energy, XP) and the daily set is the one `generateQuests` draws for that player and day.
+- Records milestones (first action, first scout, first catch, first egg, first quest, first Shells), a per-day ledger, a list of unclaimed quests with a plain reason (`system-locked`, `other-biome`, `energy`, `luck` or `claimed`) and the stall minutes (time inside a session with under 1 energy).
+- **`sweepFreshPlayers({ players, seed, sessionMinutes, firstCatchGuaranteed })`** runs 50–60 synthetic accounts (each with its own quest draw) and reports: first-session catch rate, day-one catch rate, share claiming any/all day-one quests, the median milestones, and the average number of day-one quests that are out of reach. `pacingDayLine`, `pacingClock` and `reachableDailyQuests` give plain-words summaries for reports and onboarding data.
+
+Numbers (seed `pacing:test:v1`; sweep seed `sim:report:sweep`, 50 accounts):
+
+| | value |
+|---|---|
+| first action / first scout | day 1 00:00 |
+| median first catch (50 accounts) | day 1 00:02 |
+| first-session catch rate | 96% (100% of players who saw a spawn once the guaranteed first catch, ADR-0127, is on) |
+| day-one catch rate | 100% |
+| players claiming any day-one quest | 50% (10-min session) / 54% (20–30-min) |
+| players claiming all three day-one quests | 0% |
+| day-one quests out of reach (of 3) | 1.06 — `cleanse`, `battle`, `guard`, `care` families and other-biome goals (ADR-0128 day-one gating has already cut this from 1.24 since the first run) |
+| first quest claimed / first Shells (single player run) | day 2 09:03 (33 h after the first action) |
+| energy stall inside sessions | 0 min at 10–30 min sessions; appears only once a session passes the 12-energy tank (45-min session: stall > 0, longest wait ≤ 20 min) |
+
+The stall the model flags: **a new player can only scout and catch, but about one of their three day-one quests usually needs a system they have not unlocked**, so most accounts earn their first Shells on day 2 rather than in the first session. The energy tank is not the limit in a normal 10–30-minute session; the quest mix is. That is onboarding and Next step data (a day-one quest drawn from the scout/catch families, or a guaranteed day-one quest, would close it).
+
+Tests (`shared/test/pacing-sim.test.ts`, 7): determinism; energy never overspends the tank and a 10-minute session never stalls; first scout and first catch inside day one; every quest has a claim or a reason and no quest is claimed below its goal; the sweep flags the partly-locked day-one set (some locked quests per account on average, < 100% claiming any, ≥ 70% first-session catches); the guaranteed first catch lifts the stragglers; a 45-minute session stalls while a 10-minute one does not.
+
+Consequences:
+- Onboarding copy and the Next step bar can quote real numbers instead of guesses; re-run `scripts/sim-report.ts` after any change to energy, spawn chance, catch chance or the quest pool.
+- **Needs UI / graphics**: none (no player-visible change). The pacing lines are written for reports and onboarding data; a UI would read `sweepFreshPlayers` / `pacingDayLine` if Hark wants them.
+
+## ADR-0296 — Repeatable Shells sink proposals: the ledger before and after, measured beside the Trader
+
+Status: Accepted (2027-01-01). No migration. Builds on ADR-0230. The Trader's own table (`shared/src/trader.ts`) is not touched — these are proposal runs in `shared/src/sim/sinks.ts` for WILA-6 to judge.
+
+Context: ADR-0230 measured that the Trader's one-off catalogue (2,110 Shells) is owned by a grinder by day 21 and a regular player by day 31; after that only tonics to the 120 TP cap and egg warmth remain, so Shells hoard (1,449 idle at day 28 and 9,521 at day 84 for a grinder). The fix has to be a sink that stays useful, and the owner of the Trader should see the numbers before any price changes.
+
+Decision:
+- **`SinkProposal`** (`shared/src/sim/economy.ts`): a candidate sink is `{ id, price, capacity? }`; the simulator buys it after the Trader policy whenever the purse allows, and a finite-capacity proposal counts toward `sinkSaturationDay` (an endless one means the sink never saturates).
+- **`shared/src/sim/sinks.ts`** holds three proposals, priced from the real catalogue where it can be: `PROPOSAL_SQUAD_TONICS` (a tonic usable on any creature: 90 purchases × the 40-Shell tonic price = 3,600 Shells), `PROPOSAL_BAZAAR_TRADES` (20 Shells → one biome material, endless), `PROPOSAL_ROTATING_TITLES` (six season titles at ~300 Shells each = 1,800 a season). `compareSinkProposals({ seed })` runs the real Trader alone and with each proposal at 28 and 84 days for the three lifestyles.
+
+Numbers (seed `sim:sinks:v1`, Shells left in the purse):
+
+| lifestyle | Trader alone @28 / @84 | + squad tonics | + Bazaar trades | + season titles |
+|---|---|---|---|---|
+| casual | 5 / 1,157 | 5 / 11 | 4 / 9 | 5 / 257 |
+| regular | 97 / 4,984 | 15 / 1,412 | 6 / 1 | 97 / 3,184 |
+| grinder | 1,493 / 9,455 | 37 / 5,879 | 2 / 4 | 293 / 7,655 |
+| sink saturates (grinder) | day 21 | day 44 | never | day 32 |
+
+Reading: the finite proposals buy time but do not close the loop — squad tonics cut the grinder's day-84 hoard 38% (regular 72%, casual 99%) and rotating titles only 19%. **An endless sink closes it completely**: a 20-Shell Bazaar trade for one material leaves every lifestyle under 10 Shells at day 84 and gives materials a second source beside forage and den yield. That is the recommendation sent to WILA-6 (with this table) as a PR comment; the Trader's price/catalogue change, the `trade_buy` branch and its migration stay with that crew.
+
+Tests (`shared/test/sink-proposals.test.ts`, 6): every proposal is priced and its capacity is sane; the comparison is deterministic and covers 3 archetypes × (none + each proposal); it documents the Trader-alone hoard; each finite proposal cuts the grinder's day-84 hoard with squad tonics adding > 3,000 Shells of shelf; the endless proposal leaves every lifestyle at ≤ 100 Shells after 84 days; a proposal is only bought when affordable and never over its capacity.
+
+Consequences:
+- WILA-6 gets a priced, measured proposal instead of a hunch, and the simulator can price any other candidate (another price, another capacity) in one call.
+- **Needs UI / graphics**: none.
+- Follow-up (owner's call): implement the chosen sink in `trader.ts` / `trade_buy` (and, for Bazaar trades, the material wallet from ADR-0145).
+
+## ADR-0297 — Season Renown in the economy ledger
+
+Status: Accepted (2027-01-01). No migration. Follows ADR-0161 (Seasons v1, merged) and ADR-0230.
+
+Context: Seasons v1 (ADR-0161) landed after the economy simulator was written: every action now pays Renown, capped at 60 a day (`SEASON_RULES.dailyCap`), ×1.25 for the underdog tribe and ×1.5 in the final 72 hours. The simulator should measure it so a seasons change cannot quietly remove the cap.
+
+Decision: `simulateEconomy` imports `RENOWN_AWARDS` and `SEASON_RULES` from `shared/src/seasons.ts` and credits the same actions it already models (catch, catch escaped, scout, guard, challenge win/loss, cleanse, quest claim); it applies `options.renownMultiplierBp` (default 10,000) and clamps the day to `SEASON_RULES.dailyCap`. The summary carries `renown: { total, perActiveDay, maxDay, cappedDays }` and each ledger day its `renownGained`. `scripts/sim-report.ts` prints it.
+
+Numbers (seed `sim:report:v1`, 28 days): a casual player earns 1,481 Renown (52.9 per active day, one day at the cap); a regular player and a grinder both earn 1,680 — 60.0 per active day, at the cap on all 28 days. No day exceeds 60, and the underdog ×1.25 multiplier lifts the raw total without lifting the cap.
+
+Tests (`shared/test/economy-sim.test.ts`, new case): every day ≤ `SEASON_RULES.dailyCap` for all three lifestyles, the ledger sums to the summary, a regular player sits at the cap on ≥ 10 of 28 days, and a ×1.25 run never exceeds the cap and never earns less than the plain run.
+
+Consequences:
+- Renown cannot become an uncapped source without a test failing.
+- Order checked against the live code (Hark's review): the Worker's `renownFor` multiplies the award in basis points and passes the result to `season_add_renown`, which grants `least(p_amount, 60 - used)`. The multiplier is applied before the cap, exactly as the simulator does, so the "the multiplier cannot lift the total above 60 a day" conclusion holds.
+- Proposal purchases are tracked in their own `trader.proposalSpent` field; `trader.spent` stays the real Trader spend, so the before and after sink ledgers stay comparable (Hark's review).
+- **Needs UI / graphics**: none.
+## ADR-0440 — Panel first-render budget: each page's first-paint JS is measured and bounded
+
+Status: Accepted (2027-01-01). Backlog B-29 (panel first-render budget, performance). No migration, no route, no dependency, no UI/CSS change; one test in `extension/test/build-safety.test.ts`.
+
+Context: the bundle budget in `build-safety.test.ts` counts every JS file in `dist`, including the lazy Hub map chunks and the atlas worker, so it says nothing about what a player actually downloads before the panel or Hub first paints. Measured on `87f60c2` by following the static `import` graph from each HTML entry (`firstPaint` in the test):
+
+| Page | First-paint JS | Files |
+|---|---|---|
+| Side panel (`sidepanel.js`) | 602,218 bytes on `87f60c2`; 640,646 on `10bd2501` | `sidepanel.js`; shared chunk (battle v2, creature data, site sorting); `stat-panel`; `tribe-control`; `fog` |
+| Hub (`hub.js`) | 552,836 on `87f60c2`; 559,566 on `10bd2501` | `hub.js`; shared chunk; `stat-panel`; `map-tile-cache`; `fog` |
+| Service worker (`background.js`) | 498,836 on `87f60c2`; 505,505 on `10bd2501` | `background.js`; shared chunk; `map-tile-cache`; `tribe-control`; `fog` |
+| Hub map (on demand) | ~400 kB+ | `atlas-view-*.js` 344.5 kB, Pixi renderer chunks, the atlas worker 350 kB: none of it in a first-paint set |
+
+The shared chunk dominates because the side panel renders creature art, the train/loadout/orders text and site sorting at startup; trimming it would need lazy-loading in `sidepanel.ts` (Hark's UI file, not touched here).
+
+Decision:
+- **New `firstPaint(entry)` helper and budget test in `build-safety.test.ts`**: follows static relative imports (`./…js` and `../…js`; dynamic `import()` is ignored so the lazy chunks stay out) from a built entry file and sums the closure. Caps, with ~6% headroom over the re-measured baseline on `10bd2501` (after ADR-0082's panel tabs, ADR-0270's WebGPU trim, ADR-0225 and ADR-0255 landed on main): side panel 680,000 (640,646 measured); Hub 590,000 (559,566); service worker 535,000 (505,505). Measured on each rebase while the PR waited: 602-641 kB side panel, 553-560 kB Hub, 499-506 kB worker, which is why the caps sit ~6% above. The test also asserts the lazy Hub map (`atlas-view-*`) is **not** in any first-paint closure and that `sidepanel.html` points at `sidepanel.js`.
+- **The total-bundle budget stays** as the outer cap (now 1.7 MB, raised by ADR-0082 for the panel tabs; the ADR-0270 WebGPU trim frees about 60 kB under it) and the lazy chunks stay counted there.
+- **No module moves in this PR**: the measurement is the deliverable, so any module that joins a first-paint closure from now on fails the test and has to be lazy-loaded instead.
+- **UI work (Hark)**: lazy-loading battle v2 (local spar) or the building/creature data is a sidepanel wiring change; the numbers here show where the next win is if the first-paint cap is ever pressed.
+
+Consequences:
+- A new heavyweight import in the panel, Hub or worker fails CI immediately with the measured byte count instead of silently growing the startup cost.
+- First-paint load is now explicit: side panel ~641 kB, Hub ~560 kB, background ~506 kB on `10bd2501` (602 / 553 / 499 kB on `87f60c2`).
+## ADR-0270 — Stop bundling Pixi's WebGPU renderer: the extension JS budget plan
+
+Status: Accepted (2027-01-01). Bundle and startup budget stream (WILA-24). No migration, no route, no dependency change, no UI/CSS change, no player-visible behaviour change. One build-only change in `extension/vite.config.ts` and one new assertion in `extension/test/build-safety.test.ts`.
+
+Context: the extension JS total (every `.js` file in `extension/dist`, as `build-safety.test.ts` sums it) had reached the 1.6 MB cap after recent feature merges (1,600,282 bytes reported on main before this PR; 1,599,962 measured locally on `87f60c2`). The measured breakdown on `87f60c2`:
+
+| Built file | Bytes | What it holds |
+|---|---|---|
+| `chunks/site-sorting-*.js` | 476,065 | shared code loaded by the side panel: battle v2 engine 89.8 kB, `data/creature-parts.json` 87.9 kB, `creature-compose` 69.8 kB, `creature-genome` 31.1 kB, `data/domains.json` 29.2 kB, `data/public-suffix.json` 28.5 kB, `data/creature-fit.json` 26.7 kB, `data/techniques.json` 24.4 kB, `creature-quality` 22.9 kB, `creature-feature-art` 19.7 kB, `battle/v2/orders` 19.1 kB, `passives` 17.3 kB, `data/creature-bases.json` 17.2 kB, `data/quests.json` 15.4 kB, 99 modules in all |
+| `chunks/worker-*.js` | 350,442 | atlas close-view painters (Hub map only) |
+| `chunks/atlas-view-*.js` | 345,134 | Hub map view + PixiJS core (277 modules) |
+| `sidepanel.js` | 72,811 | side panel logic |
+| `chunks/WebGLRenderer-*.js` | 60,121 | Pixi WebGL renderer (the one the map uses) |
+| `chunks/WebGPURenderer-*.js` | 59,154 | Pixi WebGPU renderer (never selected: webgl is first in Pixi's order) |
+| `chunks/RenderTargetSystem-*.js` | 54,054 | Pixi shared render targets (used by WebGL) |
+| `chunks/browserAll-*.js` | 43,621 | Pixi events/accessibility DOM bindings |
+| `chunks/stat-panel-*.js` | 41,188 | shared extension modules (api, auth, battle-replay, art…) |
+| `hub.js` | 31,617 | Hub page logic |
+| `chunks/CanvasRenderer-*.js` | 17,306 | Pixi canvas fallback renderer |
+| `chunks/init-*.js` | 15,886 | Pixi filters |
+| `chunks/visits-*.js` | 9,559 | visits/notify shared modules |
+| `background.js` | 9,451 | service worker |
+| remaining chunks | ~11,000 | Pixi helpers, tile cache, 60 B webworker entry |
+
+Decision:
+- **Build-time trim (`extension/vite.config.ts`, `pixiNoEval` plugin)**: Pixi's `autoDetectRenderer` tries `webgl`, then `webgpu`, then `canvas`. The Hub map has always run on WebGL (WebGL is the first choice on every browser that has it), so the WebGPU branch is switched off by replacing its condition with `false` while the module is loaded; if Pixi ever changes that line the plugin throws at build time so the check is never silently stale. A browser without WebGL now goes webgl → canvas, the same fallback as before; a browser with WebGL behaves identically.
+- **Budget**: on main when this was written the test capped the total at 1.62 MB; Hark's panel-tabs PR (#177, ADR-0082) then deliberately raised the cap to 1.7 MB (`expect(total).toBeLessThan(1_700_000)`), so after that merge this PR keeps the 1.7 MB line as it is and the trim simply adds ~60 kB of headroom under it. Added an assertion that no `WebGPURenderer-*` chunk is shipped and the `WebGLRenderer-*` chunk is, so the trim stays in place.
+- **What is left for future trimming**: the shared side-panel chunk is dominated by data the panel genuinely renders at startup (creature parts/fit for creature art, the battle content for the local spar and loadout/orders editors, domains + public suffix for site sorting); lazy-loading those would need a side-panel wiring change (Hark's UI file) and is not done here. With this trim the total sits about 60 kB below the cap.
+- **Tests**: `extension/test/build-safety.test.ts` (budget unchanged; new no-WebGPU-renderer assertions); the test builds the extension and passes on the new total.
+
+Consequences:
+- The extension JS total drops from ~1,600 kB to 1,541,033 bytes built (from 1,599,962 measured on `87f60c2`), about 60 kB saved; it sits under both the old 1.62 MB line and the current 1.7 MB cap (ADR-0082).
+- No behaviour change for players on WebGL browsers; a WebGPU-only, WebGL-less browser now uses Pixi's canvas renderer instead of the WebGPU one.
+## ADR-0175 — Bond storage and growth: a bond that rises with time together (cohesion audit #10, part 1)
+Status: Accepted (2027-01-01). Migration 0058. Builds on ADR-0036 (tending), ADR-0031/0118 (den fights), ADR-0040 (XP) and ADR-0117 (orders, whose extra slot at bond 60 was already coded but always read as 0). No new dependency, permission, cron, KV/R2/DO binding, workflow or art; basic UI with existing classes only.
+
+Context: the cohesion audit (#10) found bond was named in the design (`creature-depth` §12.2, `living-world`) but never stored: `creatures` had no bond column, the currency of the countdown was the legacy `care` number (a per-day +1 that nothing spent except the retired smallest-tribe bonus), the orders slot unlock checked `bond: 0` everywhere, and nothing gave a player a long-term reason to keep a particular creature. Bond is the bridge between the creature and the rest of the game: it is what evolution branches (ADR-0176) will ask for, and it is why the world pulse matters.
+
+Decision:
+- **Shared model (`shared/src/bond.ts`)**: `BOND` (max 100, awardMax 5, dailyCap 12, nicknameAt 30); `BOND_TIERS` — five plain-word tiers, 0 New companion, 10 Warming up, 30 Trusted, 60 Devoted, 85 Inseparable; `BOND_AWARDS` (tend 2, guard 1, battleWin 2, battleLoss 1, catchCaught 2, catchEscaped 1); pure helpers `normaliseBond`, `bondTierOf`, `bondTierFloor`, `bondTierName`, `bondTierDef`, `bondNextTier`, `bondAfterAward`, `bondText` ("Bond 34 · Trusted (26 to Devoted)"), `BOND_HOW_TO`, `nicknameAllowed`, `parseNickname` (trim, collapse spaces, 16 characters, no control characters, empty clears).
+- **Migration 0058 (`supabase/migrations/0058_creature_bond.sql`)**: `creatures.bond` (0-100, default 0), `bond_tier` (0-4, highest tier reached), `bond_day`/`bond_day_gain` (the UTC-day cap), `nickname` (1-16 characters, nullable). `bond_tier_of(int)` and `bond_tier_floor(smallint)` hold the thresholds in SQL, pinned to `BOND_TIERS` by a PGlite test. The trigger `creatures_bond_guard` raises `bond_tier` whenever bond crosses a threshold and clamps any decrease to the floor of the highest tier reached — **bond never decays below its last tier**. `award_bond(p_user_id, p_awards, p_now)` awards up to 12 targets per call (`{ creature_id }` or `{ partner: true }` = the starter, else the oldest), clamps each award to 1-5, the day to 12 per creature and bond to 100, under a row lock, and answers only the creatures that changed. `set_creature_nickname(p_user_id, p_creature_id, p_nickname)` refuses below bond 30 (`bond_low`), refuses a name over 16 characters and clears on empty. All service-role only; the client never writes bond.
+- **Server (`server/src/bond.ts`, `app.ts`, `tend.ts`, `encounters.ts`, `challenge.ts`, `repository.ts`, `supabase-repository.ts`)**: `BondRepository.awardBond` / `setCreatureNickname` on `GameRepository` with a Supabase RPC mapping and a memory mirror in the test helpers. Awards are decided by the Worker and applied after the action that earned them, best effort (`awardBondSafely`, a failure is logged and never fails the action): `POST /tend` (+2), `POST /guard` (+1, answered as `bond`/`bondTier`), `POST /encounter/catch` (+2 caught, +1 escaped, to the partner), `POST /challenge` (+2 the winning side's creatures, +1 the losing side's, both sides). `POST /creatures/nickname` (`requireAuth` + `enforceRateLimit`) validates the text and maps `bond_low` 409 / `invalid_nickname` 400 / `creature_not_found` 404. **The bond order slot is now real**: `/me`, `POST /creatures/orders` and the v2 challenge combatant builder pass the creature's actual bond to `maxOrderSlots`, so Devoted (60) creatures get the extra rule the catalogue already promised.
+- **Extension logic (`extension/src/api.ts`, `orders.ts`, `bond-view.ts`)**: `api.setNickname(creatureId, nickname)` (POST /creatures/nickname), `creatureOrderSlots` reads the creature's real bond, and the pure text helpers `bondCardLine`, `namedTitle` and `bondHowTo` (no DOM, tested) give the UI the exact strings. **No UI is changed in this PR (UI is Hark's)**: the shared helpers the UI needs are `bondText(bond)` ("Bond 34 · Trusted (26 to Devoted)"), `bondTierName`, `bondNextTier`, `BOND_HOW_TO` and `nicknameAllowed(bond)`, and the Worker answers the new bond on `POST /tend` and `POST /guard`.
+- **Integrates**: Tend (ADR-0036), den guard and challenge (ADR-0031/0118), catch (ADR-0030), orders (ADR-0117) and the creature card; evolution (ADR-0176) gates its branches on bond; the dex depth stream (crew 1) can read `bond`/`bond_tier` on the creature row without a table change. "Care" stays in the data (the Blight's care days and the legacy `care` column are untouched) but is retired from the displayed creature card.
+- **Tests**: new `shared/test/bond.test.ts` (5: tiers/thresholds/floors, clamping, next tier and text, nickname gate, award caps, nickname cleaning); new `supabase/test/bond.test.ts` (12 PGlite: defaults, award + tier, daily cap and reset, partner target, other owners, never decay below the last tier reached, 100 cap, malformed list, SQL/shared threshold parity, nickname gate/save/clear/length/unknown creature); new `server/test/bond.test.ts` (7: tend award and response, tend survives a failed award, daily cap through the repository, nickname auth/rate/bond gate/length/other owner, the bond-funded order slot refused below 60 and accepted at 60).
+- **Deploy order**: apply migration 0058 before the Worker that ships this ADR; release the extension with the Worker.
+
+Consequences:
+- Every creature now carries a number that only goes up with shared time; the tiers give a player something to read on every card and a clear next goal ("26 to Devoted").
+- The extra orders rule at bond 60 works for the first time; the never-decay-below-tier rule is enforced in Postgres, not just promised.
+- Alt attacks cannot farm bond: every creature's bond gain is capped at 12 a day across all sources, and a defender that is attacked earns only from that same daily cap.
+- **Needs UI (Hark)**: the creature card shows `bondText(bond)` in place of `Care N` (and the hatch reveal shows `BOND_HOW_TO` instead of `Care: N`); a bond tier pip/badge per tier (0 New companion, 1 Warming up, 2 Trusted, 3 Devoted, 4 Inseparable); a Name / Rename row on the card from Trusted (30) posting `api.setNickname` with plain copy ("A name unlocks at Trusted (N more bond)." before that); the creature title prefers `nickname` when set; `extension/src/hub/main.ts` still prints `Care N` on the Hub creature card and should show `bondText(bond)` too.
+- Follow-up: evolution branches (ADR-0176) consume bond; the dex can record highest bond reached; a daily bond nudge in the Log could mention a creature close to its next tier.
+## ADR-0190 — Event packages: every real-world event ships as one bundle (audit #15)
+
+Status: Accepted (2027-01-01). Migration 0066. First PR of the events-as-packages stream (ADRs 0190–0194). No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or art.
+
+Context: E1 (ADR-0122, #126) brought real-world events onto the pulse — weather, spawns, quest conditions, Titanborn odds, a banner. But an event paid nothing into the economy: Starfall hinted at a `starshard` material that had nowhere to go, festivals had a cosmetic in the design only, event quests were five loose daily templates, and nothing an event did reached the Log. The cohesion audit (ADR-0125 §7 row 15) asks for each event to arrive as one package that touches several systems at once.
+
+Decision:
+- **Curated packages (`data/events/packages.json`)**: one entry per real-world event family — `starfall`, `festival`, `eclipse`, `aurora`, `solstice`, `equinox`. Each package names its event category and tags, its material (`starshard` on Starfall: id, name, description), its drop rule (`chanceBp` 4000, `maxPerEvent` 3), its quest chain (template ids from `data/quests.json`: `event-starfall`, `event-festival-catch` → `event-festival-trade`, `event-solstice`, `event-equinox`) and its cosmetic (title slug, title, name, description, cost: 3 Starshards for the Starwatcher title; Shells for Lantern Bearer 120, Eclipse Watcher 200, Aurora Chaser 150, Sunward 90, Equinox Balance 90). Copy is curated here only.
+- **Shared contract (`shared/src/world/packages.ts`)**: strict `parseEventPackages` (rejects bad ids, categories, tags, duplicate ids, a drop or cosmetic material that does not match the package material, both currencies or a material cost without a quantity), `EVENT_PACKAGES`, `eventPackageById`, `eventPackageMaterial`, `eventPackageForEvent` (matches an event by category plus its `effect.tag ?? category`; plain moon-phase sky events stay unpackaged), `activeEventPackages(events, now)` (active packages, highest `eventPriority` first, with the curated copy title), `eventDropHits(drop, roll)` (basis-point roll), `eventDropGrantKey(eventId, materialId, index)` (idempotency key), `packageLogLine` (plain-words Log line) and `packageDropBiomes`. Pure and exported through `shared/src/world/index.ts`.
+- **Storage (migration 0066, `supabase/migrations/0066_event_packages.sql`)**: no new wallet — event materials go into the one materials purse the game already has, `profiles.materials` (jsonb, migration 0050, ADR-0155), the same `jsonb_set` pattern `den_yield` uses, so a Starshard shows up in the inventory and is spendable at the Trader (ADR-0191) with no merge step later. `event_grants (user_id, grant_key, event_id, kind material, item_id, quantity, granted_at)` keyed on `(user_id, grant_key)`, RLS on and service_role only, makes every event material one-time. `grant_event_reward(user, grant_key, event_id, kind, item_id, quantity, now)` locks the profile row, returns `already_granted` (with the current material balance) when the key was paid before, otherwise records the grant and adds the material, capped at 1000 (the purse cap) with a `capped` flag on the answer so the UI can say the purse was full. It pays materials only: a cosmetic grant is refused (`invalid_reward`), because every event title has a price and is sold at the Trader (`trade_buy`, ADR-0151, ADR-0191) — no path hands out a title for free. Refusals (`invalid_reward`, `profile_missing`) return before any write.
+- **Event titles are real titles**: the six event title slugs are registered in `shared/src/titles.ts` alongside the Trader's (`PAID_TITLE_SLUGS`, `titleNameFor`, `canEquipTitle`), so "Starwatcher" resolves to a plain-words label once owned and can be equipped through the one titles path — ownership is not kept in a second store.
+- **Repository (`server/src/repository.ts`, `supabase-repository.ts`, test helpers)**: `EventPackageRepository.grantEventReward` and `listEventMaterials` on `GameRepository` with a Supabase RPC/select mapping and a memory mirror (`eventMaterials`, `eventGrants`).
+- **Tests**: new `shared/test/event-packages.test.ts` (6: catalogue and prices, matching by category/tag including unpackaged moons, active-package ordering and window, drop roll boundaries and grant key, plain-words Log line, strict parser rejections); new `supabase/test/event-packages.test.ts` (5 PGlite: one-time material grant into `profiles.materials` and stacking, 1000 purse cap and separate materials, `capped` flag on a full purse, a cosmetic grant refused so no title is given free, bad input and missing profile write nothing, service-role-only table and RPC); adapter test for `grant_event_reward` and `listEventMaterials`; `migrations.test.ts` table count updated for `event_grants`. **Deploy order**: apply migration 0066 before the Worker that ships it.
+- **Not in this PR** (next PRs in the stream): the catch drop source and the Trader cosmetic sink (ADR-0191, migration 0067), the quest chain gating (ADR-0192), the event-start Log line through `activity_event_add` (ADR-0193), and the banner / map-pin data with the "Needs graphics:" lines (ADR-0194).
+
+Consequences:
+- Every real-world event now has one contract that names what it pays: a material, a drop, a quest chain and a cosmetic. The Worker will derive what an active event grants from the pulse and re-check it there; nothing is client-trusted.
+- Event rewards are one-time per grant key in Postgres, so a replayed catch or a retried sync cannot pay twice.
+- The purse is shared with forage, den yield and craft (ADR-0145/ADR-0155): a Starshard sits next to a Reed in `profiles.materials` and is read by the same inventory code. `listEventMaterials` reads that purse, so the Trader card and the inventory never disagree.
+- **Needs graphics (Hark)**: a Starshard material icon (16 px, four-tone ramp, in the material-icon style of ADR-0068) and a small falling-star pickup sprite; a themed title plate for the six event titles.
+## ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (audit #7)
+
+Status: Accepted (2027-01-01). Cohesion audit #7 (`docs/design/cohesion-audit.md` §7 row 7, §3.5). No migration, no new route, no dependency, no UI/CSS/art. v1 replays are unchanged.
+
+Context: a den battle answered with a v2 replay log (compact event tuples, ADR-0118) and a text log; a new player could not tell from it why a fight went the way it did. The audit asks for a three-line summary — biggest hit, type advantage, KO cause — on the battle result.
+
+Decision:
+- **Pure shared summary (`shared/src/battle/v2/summary.ts`, re-exported from the battle v2 index)**: `battleSummaryV2(log, perspective = "attacker")` reads only the v2 event log and the combatants' species/types/techniques and returns `{ lines }` (at most three plain-words lines):
+  1. **Biggest hit**: the largest `hit` damage event — "Biggest hit: your Bognewt's Sludge Spit dealt 18 to their Glowmoth."
+  2. **Type edge**: the hit with the highest (or lowest) `effectivenessBp` of its technique's type against the target's types (dual types included) — "Type edge: your Bognewt's Splash Jet landed ×2 (Crystal vs Crystal / ...) for 18."; a resisted fight names the resisted hit; when every hit was neutral: "No type edge: every hit landed for neutral damage."
+  3. **Knockout cause**: the last `ko` event and the last damage event on that victim before it — a technique hit ("Knockout: your Bognewt's Splash Jet knocked out their Glowmoth."), a status tick ("… went down to Poisoned."), recoil, a hazard or a passive; a bare "was knocked out" when none is found.
+- **Perspective**: `"attacker"` by default (the challenger = "your" side); `"defender"` reads the same fight from the defender's side; `"none"` is for a reader who fought neither side and names "the attacker's" / "the defender's" creatures instead of calling either side "your". `battleSummaryLinesV2(log, perspective)` returns the lines only. `GET /dens/battle` picks the perspective from the caller (Hark review, 2027-01-01): the battle's attacker reads "your" about the attacker side, a caller who owns a defender creature reads "your" about the defender side, and anyone else gets `"none"` — the den card is read mostly by the den's holders, so the challenger's voice was wrong for them.
+- **Server payload (`server/src/challenge.ts`, `server/src/den-battle.ts`)**: `battleBody` and `GET /dens/battle` add `summary: string[] | null` built from the log when it is v2 (`"combatants" in log`) and `null` for v1 battles. The v1 log and its replay are untouched — every stored version-1 battle still replays byte-for-byte as before (ADR-0031/ADR-0118).
+- **Extension types (`extension/src/api.ts`)**: `ChallengeResult.summary` and `DenBattleResult.summary` (optional, null on older servers).
+- **Tests**: `shared/test/battle-summary.test.ts` (7: the three lines on a decisive hit, the defender perspective, the third-person perspective, a status tick knockout, no type edge, an empty/damaged log, the chart sanity of the strong type); `server/test/challenge.test.ts` and `server/test/den-battle.test.ts` assert `summary` on the v2 payload and list it among the public fields, and `den-battle.test.ts` checks the three caller perspectives.
+
+Consequences:
+- Both battle result payloads now carry the three lines; the den card's last battle and the challenge result can show "why you won or lost" without re-reading the event log.
+- **Needs UI (Hark)**: render `result.summary` (or `denBattle.summary`) as up to three plain lines under the battle result / last battle, above the replay; when `summary` is null (v1 or older server) keep the existing log lines.
+- Follow-up: optional compact replay polish (per-line timing) stays with Hark's replay art; a "top turn" highlight can come from the same log later.
+## ADR-0185 — The living world talks: herds that migrate on a weekly route, a world Chronicle you can read, and an activity prune in the hourly cleanup
+Status: Accepted (2027-01-01). Cohesion audit #11 (`docs/design/cohesion-audit.md` §7 row 11, "The living world talks: rumours, Chronicle, migrations" — first slice), CODE-AGENT-BRIEF §5 Task 11. Migration 0064. No new dependencies, permissions, KV writes, cron slots or wrangler changes; no graphics-owned files.
+Context: the pulse told players what the world looks like now, but the world never moved and never told a story. Biome species were fixed forever, the Log only knew about the player's own dens and Hearts, and there was nothing to read about what happened while away. The `activity_events` table (ADR-0155/0156) also grew forever because its prune function was never called.
+- **Herds (`shared/src/world/herds.ts`, pure, tested)**: three migratory species (`glowmoth`, `canopy-howler`, `highland-ibex`) move along three vertical neighbour pairs (`swamp`↔`reef`, `bazaar`↔`jungle`, `caverns`↔`highlands`). Each UTC quest week (Monday boundary, `floor((day + 3) / 7)`) a deterministic week seed picks a route out of the biomes whose spawn table actually holds the species (`weeklyRoute`, `herdHomeBiomes`), so a herd only ever leaves a biome where players can meet it; `stepHerds({ prev, abundance, blightByBiome, weekSeed, now })` adds the week's three routes and a pressure move for any species thinned at home (abundance below 0.4, i.e. under 400 thousandths) whose neighbour across the strait is less Blighted, each living 48 h, capped at 16 active migrations. SQL (`herd_tick`) and TypeScript walk biomes in `BIOME_ORDER` and species in plain code order (`collate "C"`), so the two produce the same list. Moving is not moving for ever: a migration expires at `until`, which is what lets the map and the spawns go back to the biome's normal mix.
+- **Spawns read the herd**: `PulseState.migrations` (`PulseMigration { species, from, to, until }`) is parsed from the pulse document; `herdWeights(migrations, biome)` builds species weight modifiers (the destination pool gains the herd species at ×1.5 and its home pool thins to ×0.3) and `shared/src/world/spawn.ts` merges them into the existing species modifiers, so a glowing herd visibly changes what you can meet. Unknown or malformed migrations are dropped on parse, never trusted.
+- **Migration 0064 (`supabase/migrations/0064_world_stories.sql`)**: `chronicle` (append-only `id`, `kind` in `first`/`region_named`/`heart_broken`/`den_flip`/`herd`/`record`, `biome`, `tribe`, `text`, `created_at`, RLS on, revoked from `public`/`anon`/`authenticated`, readable and writable only through `service_role` (the Worker's authenticated `GET /chronicle`)); `chronicle_add(kind, text, biome, tribe, created_at)` validates kind and text (1–240 chars, no URL or domain-shaped text, refusing a link or a domain) and inserts; `chronicle_page(p_before, p_limit)` returns newest first, capped 1–50 with a `nextBefore` cursor; `herd_tick(p_prev, p_abundance, p_blight, p_week_seed, p_now)` computes the hour's migrations; `world_tick` stores them in the pulse and writes a `herd` line when a herd arrives; `world_tick` is recreated from the latest on `main` (0050) keeping every other crew's delta and adding `state.migrations` plus the herd arrival lines. `world_tick` stays the single owner of moving world state.
+- **Server**: `ChronicleRepository` on `GameRepository` (`chronicleAdd`, `chroniclePage`) with a Supabase RPC mapping and a memory mirror; `GET /chronicle?before&limit` (`requireAuth` + `enforceRateLimit`, `Cache-Control: private, max-age=60`) returns validated entries plus `nextBefore`; app routes register it. Existing writers now tell the story: a broken Blight Heart adds `heart_broken` (plus the already-derived `region_named` line), a den flip adds `den_flip` with the tribe, all best effort so a story write never fails the player's action. The hourly `decay` task gains an `activity_cleanup` step that calls the existing `activity_events_prune` with a 14-day boundary (folding in the follow-up noted on ADR-0156).
+- **Extension (code only; UI belongs to Hark)**: `getChronicle({ before, limit })` in `extension/src/api.ts` (typed client over `GET /chronicle`) and the shared pure helpers the UI will call: `parseChronicleEntries`/`ChronicleEntry` and `herdLine(migrations, biome, now)` (returns "A herd of Glowmoth is passing through" while a herd is in that biome, null otherwise). No panel, card or layout code is in this PR.
+- **Integrates**: herds feed spawns (what you meet) and the Chronicle (what you read); Heart breaks and den flips feed the Chronicle from existing systems (ADR-0037, ADR-0155); the Chronicle and the Log share the "world speaks" surface and the 14-day prune keeps the Log table bounded. Nothing here is an island: the herd you read about is the herd you can catch.
+- **Tests**: `shared/test/herds.test.ts` (10: week routes are stable and alternate, a herd only leaves a biome whose table holds its species across twelve week seeds, pressure blocks a move, 48 h lifetime and 16 cap, weights, parse drops junk, the one-line site card text only while a herd is there, worst-case pulse budget under 1.6 KB, and a distribution test that a herd into the Reef puts Glowmoths in the Reef spawns while thinning them in the Caverns); `supabase/test/herds-chronicle.test.ts` (7: `v_homes` equals `herdHomeBiomes` for all three weekly species over eight week seeds, `herd_tick` matches the TypeScript step in BIOME_ORDER (a species thinned in two biomes crosses from swamp, not bazaar), a route only starts where the table holds the species, `world_tick` writes herds once and a Chronicle line, paging and validation including refusing a URL or a domain in `chronicle_add`, no domain in any stored text); `server/test/chronicle.test.ts` (3: auth + rate limit, feed and cursor, validation); `server/test/challenge.test.ts` adds the den-flip line; `server/test/scheduled.test.ts` expects the prune call; `supabase/test/migrations.test.ts` lists the `chronicle` table.
+- **Deploy order**: apply migration 0064 before the Worker that ships this ADR; release the extension with the Worker. The migration only adds a table and functions and recreates `world_tick` (the same shape plus `migrations`). The extension JS budget moves 1.6 MB → 1.65 MB in `extension/test/build-safety.test.ts` (shared herd/Chronicle helpers join the side panel bundle; 1,601,455 bytes built).
+- **Follow-ups**: rumours (a spoken hint with a paid investigation) arrive in ADR-0186 with the `rumour` kind on `activity_events` (migration 0065); a quest that asks you to find a live herd or rumour lands next; the Chronicle `first` and `record` kinds are reserved for a first-visit and a weekly record line.
+Consequences:
+- The world now moves: three species shift between neighbouring biomes each week, blocked by blight, visible in spawns and written down in the Chronicle.
+- The Chronicle is a real history every player shares, fed by systems players already play, with a cursor to read older pages; the Log table is pruned every hour on the existing cleanup cron.
+- **Needs UI (Hark)**: (1) a Chronicle card in the side panel (a `div.site-card` with a plain-text list, an empty state that says what to do next and a "Read older" button that pages with `getChronicle({ before: nextBefore, limit })`; data: `ChronicleEntry { id, kind, text, biome, tribe, createdAt }` and `nextBefore` from `GET /chronicle`, helper `parseChronicleEntries`); (2) one plain line on the site card while a herd is passing through that biome — `herdLine(state.pulse?.state.migrations, site.biome, Date.now())` returns the exact text; (3) the Log already renders the world's rows (no work needed for the prune).
+- **Needs graphics (Hark)**: herd trails on the map for pulse `migrations` (a dotted arrow from `from` to `to` biome edge with the species dot), a small pin per Chronicle kind (`herd`, `heart_broken`, `den_flip`), and the Chronicle history layout (data fields above).
+## ADR-0143 — One displayed stat set per creature (issue #210)
+
+Status: Accepted (2027-01-01). Bug fix from the hourly playtest. No migration, no route, no dependency, no art; UI stays Hark's.
+
+Context: after hatching a starter, the side-panel hatch card listed the legacy four stats (Vigor 4, Bite 5, Guard 6, Wits 6, Care 0) while the Hub Creatures card for the same creature showed the battle-v2 rows (Lv 3, Vigor 17, Stamina 11, Bite 8, Guard 9, Spark 9, Ward 9, Wits 9). A new player's first look at their creature disagreed with every later screen.
+
+Decision:
+- **One view model for every screen (`shared/src/display-stats.ts`)**: `displayStatsFor(creature)` returns the whole card: `{ level, xpInto, xpNeeded, temperament, temperamentNote, tpUnspent, rows, line }`, where each row is `{ key, name, value, pct, gene, grade, gradeName, tp, mood }` in the seven-stat bar order and `line` is the plain-words "Vigor 17 · Stamina 11 · …" summary. `displayStatsLine(rows)` prints any row list the same way. It reads creature progress fields (genes, temperament, xp, tp) and the genome size gene, and falls back to the average genes for a legacy creature so nothing goes blank.
+- **The Hub's own model was folded in, not copied**: `statPanelModel` in `extension/src/stat-panel.ts` (what the Hub Creatures tab and the side-panel team cards render) is now a thin call to `displayStatsFor`, and its `StatRow`/`StatPanelModel` types are the shared ones. One implementation of the formula, the bar fill, the training-point column and the temperament lean, so the two screens cannot drift apart again.
+- **Tests**: `shared/test/display-stats.test.ts` (5) covers the seven rows in bar order with their gene grades, the bar fill, training points and temperament lean the card draws, a legacy four-stat creature still reading seven positive rows, the plain-words line, and an unknown species returning null; `extension/test/stat-panel.test.ts` gained a rendered-DOM parity test: it draws the Hub's `renderStatPanel(statPanelModel(c))` and the hatch card's `revealStatsList(c)` for the same creature and expects the same seven name/value pairs (that test fails on main, where the reveal listed four legacy stats).
+- **The hatch reveal is wired (`extension/src/hatch-stats.ts` + `extension/src/panel/shell.ts`)**: `revealStatsList(creature)` builds the same `<ul data-stats>`/`<li>` list the reveal always had, but each row is `Vigor: 17` from `displayStatsFor(creature).rows`; the legacy four-stat row (`REVEAL_STATS`) survives only as the fallback for a creature the shared model cannot read. No layout, CSS or new markup.
+
+Consequences:
+- The hatch card, the side-panel cards and the Hub Creatures tab read the same function, so a creature is described the same way everywhere.
+- The hatch reveal, the side-panel team cards and the Hub Creatures tab all render the same seven rows now; the reveal keeps its plain `Name: value` list, so it is a text version of the Hub card rather than a copy of its bars.

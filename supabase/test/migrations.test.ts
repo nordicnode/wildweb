@@ -35,8 +35,11 @@ describe("migrations", () => {
       "bustle_publications",
       "bustle_region_days",
       "bustle_runs",
+      "chronicle",
       "clan_members",
       "clan_reward_claims",
+      "clan_warband_claims",
+      "clan_warband_weeks",
       "clan_weeks",
       "clans",
       "creatures",
@@ -45,6 +48,7 @@ describe("migrations", () => {
       "dens",
       "eggs",
       "encounter_attempts",
+      "event_grants",
       "heartbeat",
       "landmark_names",
       "map_cells",
@@ -94,7 +98,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(47);
+    expect(rows.rows).toHaveLength(51);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }

@@ -207,5 +207,136 @@ export function parseSeasonState(raw: unknown): SeasonState | null {
   };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function shortSpan(ms: number): string {
+  const totalMinutes = Math.max(0, Math.floor(ms / 60_000));
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes - days * 60 * 24) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) {
+    return `${days}d ${hours}h`;
+  }
+  if (hours > 0) {
+    return `${hours}h ${minutes}m`;
+  }
+  return `${minutes}m`;
+}
+
+function multiplierLabel(bp: number): string {
+  return `\u00d7${Number((bp / 10_000).toFixed(2))}`;
+}
+
+export interface SeasonTrackGoal {
+  key: "explorer" | "champion" | "victor";
+  label: string;
+  hint: string;
+  met: boolean;
+}
+
+/** The season track view model (ADR-0162): the player's place in the season in plain words. */
+export interface SeasonTrack {
+  number: number;
+  phase: SeasonPhase;
+  /** "Season 1 \u00b7 day 5 of 28" */
+  headline: string;
+  /** "23d 0h left" / "Starts in 3d 4h" / "Final 72 hours \u00b7 2d 6h left" */
+  clockLine: string;
+  /** How far through the season, 0..10000. */
+  progressBp: number;
+  renown: number;
+  dailyCap: number;
+  /** What an action pays today and the daily cap. */
+  rateLine: string;
+  goals: SeasonTrackGoal[];
+}
+
+export function seasonTrack(input: {
+  state: SeasonState;
+  nowMs: number;
+  renown: number;
+  tribe: TribeId | null;
+  underdog: boolean;
+}): SeasonTrack {
+  const { state, nowMs, tribe, underdog } = input;
+  const renown = Math.max(0, Math.round(input.renown));
+  const startsAt = Date.parse(state.startsAt);
+  const endsAt = Date.parse(state.endsAt);
+  const totalDays = Math.max(1, Math.round((endsAt - startsAt) / DAY_MS));
+  const dayIndex =
+    nowMs < startsAt ? 0 : Math.min(totalDays, Math.floor((nowMs - startsAt) / DAY_MS) + 1);
+  const progressBp =
+    endsAt <= startsAt
+      ? 0
+      : Math.max(
+          0,
+          Math.min(10_000, Math.round(((nowMs - startsAt) / (endsAt - startsAt)) * 10_000)),
+        );
+  const headline =
+    state.phase === "upcoming"
+      ? `Season ${state.number} \u00b7 starts soon`
+      : `Season ${state.number} \u00b7 day ${dayIndex} of ${totalDays}`;
+  let clockLine: string;
+  if (state.phase === "upcoming") {
+    clockLine = `Starts in ${shortSpan(startsAt - nowMs)}`;
+  } else if (state.phase === "land-rush") {
+    clockLine = `Land rush \u00b7 ${shortSpan(startsAt + SEASON_RULES.landRushMs - nowMs)} left`;
+  } else if (state.phase === "final-72h") {
+    clockLine = `Final 72 hours \u00b7 ${shortSpan(endsAt - nowMs)} left`;
+  } else {
+    clockLine = `${shortSpan(endsAt - nowMs)} left`;
+  }
+  const options = { underdog, phase: state.phase };
+  const bp = renownMultiplierBp(options);
+  const rateLine = `A catch pays ${renownFor("catch", options)} Renown${
+    bp > 10_000 ? ` (underdog ${multiplierLabel(bp)})` : ""
+  } \u00b7 challenge win ${renownFor("challengeWin", options)} \u00b7 daily cap ${state.renownDailyCap}`;
+  const lastTop = state.top[state.top.length - 1];
+  const cutoff = state.top.length >= SEASON_RULES.championTop && lastTop ? lastTop.renown : null;
+  const championMet = renown > 0 && (cutoff === null || renown > cutoff);
+  const explorerMet = renown >= 1;
+  const leader = state.tribes[0]?.tribe ?? null;
+  const victorMet = tribe !== null && leader === tribe;
+  const goals: SeasonTrackGoal[] = [
+    {
+      key: "explorer",
+      label: `Season ${state.number} Explorer`,
+      hint: explorerMet
+        ? "Title plate earned \u2014 you are on the board"
+        : "Earn 1 Renown this season to get the title plate",
+      met: explorerMet,
+    },
+    {
+      key: "champion",
+      label: `Season ${state.number} Champion`,
+      hint: championMet
+        ? "Top 10 finish \u2014 title and a prestige star"
+        : cutoff === null
+          ? "Top 10 finish: title and a prestige star"
+          : `Top 10 finish: ${Math.max(1, cutoff - renown + 1)} more Renown to reach the top 10`,
+      met: championMet,
+    },
+    {
+      key: "victor",
+      label: `Season ${state.number} Victor`,
+      hint: victorMet
+        ? "Your tribe leads the season \u2014 title and a prestige star for every member"
+        : "Your tribe\u2019s den strength decides the Victor title",
+      met: victorMet,
+    },
+  ];
+  return {
+    number: state.number,
+    phase: state.phase,
+    headline,
+    clockLine,
+    progressBp,
+    renown,
+    dailyCap: state.renownDailyCap,
+    rateLine,
+    goals,
+  };
+}
+
 /** Re-exported so callers can reuse the control parser without another import. */
 export { parseBiomeControlState };
