@@ -42,6 +42,7 @@ export type ErrorCode =
   | "invalid_stat"
   | "invalid_tribe"
   | "leader_locked"
+  | "map_not_found"
   | "leave_cooldown"
   | "member_not_found"
   | "name_taken"

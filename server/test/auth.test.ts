@@ -60,6 +60,7 @@ describe("auth middleware", () => {
       eggs: [],
       clan: null,
       clanCooldownUntil: null,
+      guardedDens: [],
     });
   });
 
@@ -158,6 +159,7 @@ describe("HS256 verifier", () => {
       eggs: [],
       clan: null,
       clanCooldownUntil: null,
+      guardedDens: [],
     });
   });
 });

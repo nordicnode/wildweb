@@ -21,6 +21,7 @@ import {
   clanWeeklyGoal,
   DEN_SNAPSHOT_LIMIT,
   decodeBlightGrid,
+  denCell,
   denStrengthAt,
   denTierAt,
   ENERGY,
@@ -30,7 +31,23 @@ import {
   isDenBlighted,
   isGuardExpired,
   levelForXp,
+  MAP_CONTESTED_WINDOW_MS,
+  MAP_FLAG_BLIGHT,
+  MAP_FLAG_CONTESTED,
+  MAP_FLAG_FLIPPED,
+  MAP_FLIPPED_WINDOW_MS,
+  MAP_HOURS_HELD_CAP,
   MAX_POSTED_CREATURES,
+  type MapCloseCellWire,
+  type MapCloseDenWire,
+  type MapCloseTile,
+  type MapCuratedOwnersFile,
+  type MapVillagePage,
+  type MapWorldCellWire,
+  type MapWorldFile,
+  mapBits,
+  mapKeyPrefix,
+  mapScore,
   maxOrderSlots,
   normaliseTraining,
   type ProgressAward,
@@ -43,7 +60,9 @@ import {
   questWeek,
   regionNameFor,
   SCOUT_EGG,
+  type SettlementClass,
   type StatBlock,
+  settlementClassFor,
   spendEnergy,
   stepBlight,
   TRIBE_IDS,
@@ -132,9 +151,12 @@ import type {
   GameRepository,
   GuardDenInput,
   GuardDenResult,
+  GuardedDenRecord,
   HatchEggInput,
   HatchEggResult,
   HatchResult,
+  MapBackfillRow,
+  MapUnpositionedDen,
   PickTribeResult,
   PrepareChallengeInput,
   PrepareChallengeResult,
@@ -256,6 +278,32 @@ function simpleBustleHash(text: string): string {
   return hash.toString(16).padStart(8, "0");
 }
 
+interface MemoryMapCell {
+  cell: number;
+  total: number;
+  counts: [number, number, number];
+  topClan: string | null;
+  topClanCount: number;
+  cls: SettlementClass;
+  flags: number;
+  ver: number;
+  sig: string;
+}
+
+interface MemoryMapEntry {
+  domain: string;
+  cell: number;
+  mapBits: number;
+  active: boolean;
+  tier: number;
+  clan: string | null;
+  flags: number;
+  score: number;
+  ownerTribe: TribeId | null;
+  biome: BiomeId;
+  strength: number;
+}
+
 export class MemoryGameRepository implements GameRepository {
   readonly profiles = new Map<string, ProfileRecord>();
   readonly creatures: CreatureRecord[] = [];
@@ -295,6 +343,10 @@ export class MemoryGameRepository implements GameRepository {
     requestId?: string | null;
   }> = [];
   readonly battles: BattleRecord[] = [];
+  private readonly mapPositioned = new Set<string>();
+  private readonly mapHeldSince = new Map<string, number>();
+  private memoryMapCells = new Map<number, MemoryMapCell>();
+  private memoryMapDens = new Map<string, MemoryMapEntry>();
   /** Last UTC day (YYYY-MM-DD) each Blighted creature was tended for care (ADR-0108). */
   private readonly blightCareDay = new Map<string, string>();
   /** Test hook: runs between prepare and apply (e.g. to make the den change). */
@@ -1164,6 +1216,7 @@ export class MemoryGameRepository implements GameRepository {
 
     den.strength = this.effectiveStrength(input.domain, input.now);
     den.updatedAt = new Date(input.now).toISOString();
+    this.mapPositioned.add(input.domain);
 
     return {
       outcome: "scouted",
@@ -1241,8 +1294,10 @@ export class MemoryGameRepository implements GameRepository {
         updatedAt: new Date(input.now).toISOString(),
       };
       this.dens.set(input.domain, den);
+      this.mapHeldSince.set(input.domain, input.now);
     } else if (den.ownerTribe === null) {
       den.ownerTribe = profile.tribeId;
+      this.mapHeldSince.set(input.domain, input.now);
     }
 
     const postedAt = new Date(input.now).toISOString();
@@ -1266,6 +1321,8 @@ export class MemoryGameRepository implements GameRepository {
 
     den.strength = this.effectiveStrength(input.domain, input.now);
     den.updatedAt = postedAt;
+    this.mapPositioned.add(input.domain);
+    this.recomputeMemoryMap(input.now);
 
     return {
       outcome: refresh ? "refreshed" : "guarded",
@@ -1761,8 +1818,33 @@ export class MemoryGameRepository implements GameRepository {
   }
 
   async listDenSnapshot(now: number): Promise<DenSnapshotResult> {
+    this.recomputeMemoryMap(now);
     const active = [...this.dens.values()]
-      .map((den) => ({ den, strength: this.effectiveStrength(den.domain, now) }))
+      .map((den) => {
+        const strength = this.effectiveStrength(den.domain, now);
+        const tier = denTierAt(strength);
+        const entry = this.memoryMapDens.get(den.domain);
+        const heldSince = this.mapHeldSince.get(den.domain) ?? Date.parse(den.updatedAt ?? "");
+        const hours = Number.isFinite(heldSince)
+          ? Math.max(0, Math.min(MAP_HOURS_HELD_CAP, Math.floor((now - heldSince) / 3_600_000)))
+          : 0;
+        return {
+          den,
+          strength,
+          tier,
+          score:
+            entry?.score ??
+            mapScore({
+              blightHeart: false,
+              contested: false,
+              flippedRecently: false,
+              stronghold: false,
+              tier: tier as 0 | 1 | 2 | 3,
+              hoursHeld: hours,
+            }),
+          bits: entry?.mapBits ?? mapBits(den.domain),
+        };
+      })
       .filter(
         ({ den }) =>
           den.ownerTribe !== null &&
@@ -1772,15 +1854,14 @@ export class MemoryGameRepository implements GameRepository {
           ),
       )
       .sort((a, b) => {
-        if (b.strength !== a.strength) {
-          return b.strength - a.strength;
-        }
+        if (b.score !== a.score) return b.score - a.score;
+        if (b.bits !== a.bits) return b.bits - a.bits;
         return a.den.domain < b.den.domain ? -1 : a.den.domain > b.den.domain ? 1 : 0;
       });
-    const dens = active.slice(0, DEN_SNAPSHOT_LIMIT).map(({ den, strength }) => ({
+    const dens = active.slice(0, DEN_SNAPSHOT_LIMIT).map(({ den, tier }) => ({
       domain: den.domain,
       ownerTribe: den.ownerTribe as NonNullable<DenRecord["ownerTribe"]>,
-      tier: denTierAt(strength),
+      tier,
       biome: den.biome,
     }));
     return {
@@ -1793,6 +1874,370 @@ export class MemoryGameRepository implements GameRepository {
 
   async denBiome(domain: string): Promise<BiomeId | null> {
     return this.dens.get(domain)?.biome ?? null;
+  }
+
+  private recomputeMemoryMap(now: number): void {
+    const entries = new Map<
+      string,
+      {
+        domain: string;
+        cell: number;
+        mapBits: number;
+        active: boolean;
+        tier: number;
+        clan: string | null;
+        flags: number;
+        score: number;
+        ownerTribe: TribeId | null;
+        biome: BiomeId;
+        strength: number;
+      }
+    >();
+    const week = Math.floor(now / 3_600_000 / 168);
+    for (const den of this.dens.values()) {
+      if (!this.mapPositioned.has(den.domain)) {
+        continue;
+      }
+      const cell = denCell(den.domain, den.biome);
+      if (cell === null) {
+        continue;
+      }
+      const guards = this.activeGuards(den.domain, now);
+      const active = den.ownerTribe !== null && guards.length > 0;
+      const strength = this.effectiveStrength(den.domain, now);
+      const tier = denTierAt(strength);
+      const clanCounts = new Map<string, number>();
+      for (const guard of guards) {
+        const clanId = this.clanMembers.get(guard.playerId)?.clanId;
+        if (clanId) {
+          clanCounts.set(clanId, (clanCounts.get(clanId) ?? 0) + 1);
+        }
+      }
+      const clan =
+        [...clanCounts.entries()].sort(
+          (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0),
+        )[0]?.[0] ?? null;
+      let flags = 0;
+      if (
+        this.battles.some(
+          (b) =>
+            b.denDomain === den.domain && Date.parse(b.createdAt) > now - MAP_CONTESTED_WINDOW_MS,
+        )
+      ) {
+        flags |= MAP_FLAG_CONTESTED;
+      }
+      if (
+        this.battles.some(
+          (b) =>
+            b.denDomain === den.domain &&
+            b.flipped &&
+            Date.parse(b.createdAt) > now - MAP_FLIPPED_WINDOW_MS,
+        )
+      ) {
+        flags |= MAP_FLAG_FLIPPED;
+      }
+      if (this.hearts.some((h) => h.week === week && h.cell === cell)) {
+        flags |= MAP_FLAG_BLIGHT;
+      }
+      entries.set(den.domain, {
+        domain: den.domain,
+        cell,
+        mapBits: mapBits(den.domain),
+        active,
+        tier,
+        clan,
+        flags,
+        score: 0,
+        ownerTribe: den.ownerTribe,
+        biome: den.biome,
+        strength,
+      });
+    }
+
+    const cellClans = new Map<number, Map<string, number>>();
+    for (const entry of entries.values()) {
+      if (!entry.active || !entry.clan) continue;
+      let counts = cellClans.get(entry.cell);
+      if (!counts) {
+        counts = new Map();
+        cellClans.set(entry.cell, counts);
+      }
+      counts.set(entry.clan, (counts.get(entry.clan) ?? 0) + 1);
+    }
+    for (const entry of entries.values()) {
+      if (!entry.active) {
+        entry.score = 0;
+        continue;
+      }
+      const heldSince =
+        this.mapHeldSince.get(entry.domain) ??
+        Date.parse(this.dens.get(entry.domain)?.updatedAt ?? "");
+      const hours = Number.isFinite(heldSince)
+        ? Math.max(0, Math.min(MAP_HOURS_HELD_CAP, Math.floor((now - heldSince) / 3_600_000)))
+        : 0;
+      const stronghold =
+        entry.clan !== null && (cellClans.get(entry.cell)?.get(entry.clan) ?? 0) >= 3;
+      entry.score = mapScore({
+        blightHeart: (entry.flags & MAP_FLAG_BLIGHT) !== 0,
+        contested: (entry.flags & MAP_FLAG_CONTESTED) !== 0,
+        flippedRecently: (entry.flags & MAP_FLAG_FLIPPED) !== 0,
+        stronghold,
+        tier: entry.tier as 0 | 1 | 2 | 3,
+        hoursHeld: hours,
+      });
+    }
+
+    const nextCells = new Map<number, MemoryMapCell>();
+    const grouped = new Map<number, MemoryMapEntry[]>();
+    for (const entry of entries.values()) {
+      const list = grouped.get(entry.cell) ?? [];
+      if (entry.active) list.push(entry);
+      grouped.set(entry.cell, list);
+    }
+    for (const cell of this.memoryMapCells.keys()) {
+      if (!grouped.has(cell)) grouped.set(cell, []);
+    }
+    for (const [cell, list] of grouped) {
+      const counts: [number, number, number] = [0, 0, 0];
+      let flags = 0;
+      const clans = new Map<string, number>();
+      for (const entry of list) {
+        const index = TRIBE_IDS.indexOf(entry.ownerTribe as TribeId);
+        if (index >= 0 && index < 3) counts[index] = (counts[index] ?? 0) + 1;
+        flags |= entry.flags;
+        if (entry.clan) clans.set(entry.clan, (clans.get(entry.clan) ?? 0) + 1);
+      }
+      const top = [...clans.entries()].sort(
+        (a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0),
+      )[0];
+      const previous = this.memoryMapCells.get(cell);
+      const cls = settlementClassFor(list.length, (previous?.cls ?? 0) as SettlementClass);
+      const sig = JSON.stringify([
+        ...list
+          .map((e) => [e.domain, e.ownerTribe, e.tier, e.clan, e.flags, e.score, e.mapBits])
+          .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+        list.length,
+        counts,
+        top ?? null,
+        cls,
+        flags,
+      ]);
+      const ver = previous && previous.sig === sig ? previous.ver : (previous?.ver ?? 0) + 1;
+      nextCells.set(cell, {
+        cell,
+        total: list.length,
+        counts,
+        topClan: top?.[0] ?? null,
+        topClanCount: top?.[1] ?? 0,
+        cls,
+        flags,
+        ver,
+        sig,
+      });
+    }
+    this.memoryMapDens = entries;
+    this.memoryMapCells = nextCells;
+  }
+
+  async mapWorld(): Promise<MapWorldFile> {
+    this.recomputeMemoryMap(this.now());
+    const cells = [...this.memoryMapCells.values()].sort((a, b) => a.cell - b.cell);
+    const clans = [
+      ...new Set(cells.flatMap((cell) => (cell.topClan ? [cell.topClan] : []))),
+    ].sort();
+    const wireCells: MapWorldCellWire[] = cells
+      .filter((cell) => cell.total > 0)
+      .map((cell) => [
+        cell.cell,
+        cell.total,
+        cell.counts[0],
+        cell.counts[1],
+        cell.counts[2],
+        cell.topClan === null ? null : clans.indexOf(cell.topClan),
+        cell.topClanCount,
+        cell.cls,
+        cell.flags,
+      ]);
+    const tv = Array.from({ length: 160 }, (_, idx) => {
+      const tx = idx % 16;
+      const ty = Math.floor(idx / 16);
+      let ver = 0;
+      for (const cell of cells) {
+        const col = cell.cell % 64;
+        const row = Math.floor(cell.cell / 64);
+        if (Math.floor(col / 4) === tx && Math.floor(row / 4) === ty) {
+          ver += cell.ver;
+        }
+      }
+      return ver;
+    });
+    return { v: 1, clans, c: wireCells, tv };
+  }
+
+  async mapCloseTile(tx: number, ty: number): Promise<MapCloseTile | null> {
+    this.recomputeMemoryMap(this.now());
+    if (tx < 0 || tx >= 16 || ty < 0 || ty >= 10) return null;
+    const cells = [...this.memoryMapCells.values()]
+      .filter((cell) => {
+        const col = cell.cell % 64;
+        const row = Math.floor(cell.cell / 64);
+        return Math.floor(col / 4) === tx && Math.floor(row / 4) === ty;
+      })
+      .sort((a, b) => a.cell - b.cell);
+    if (cells.length === 0) return null;
+    const ver = cells.reduce((sum, cell) => sum + cell.ver, 0);
+    const active = [...this.memoryMapDens.values()].filter(
+      (entry) =>
+        entry.active &&
+        Math.floor((entry.cell % 64) / 4) === tx &&
+        Math.floor(Math.floor(entry.cell / 64) / 4) === ty,
+    );
+    const clans = [...new Set(active.flatMap((e) => (e.clan ? [e.clan] : [])))].sort();
+    const wire: MapCloseCellWire[] = cells
+      .filter((cell) => cell.total > 0)
+      .map((cell) => {
+        const dens = active
+          .filter((entry) => entry.cell === cell.cell)
+          .sort(
+            (a, b) =>
+              b.score - a.score ||
+              b.mapBits - a.mapBits ||
+              (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0),
+          );
+        const top: MapCloseDenWire[] = dens
+          .slice(0, 9)
+          .map((entry) => [
+            entry.domain,
+            TRIBE_IDS.indexOf(entry.ownerTribe as TribeId),
+            entry.tier,
+            entry.clan === null ? null : clans.indexOf(entry.clan),
+            entry.flags,
+          ]);
+        const roster =
+          cell.total <= 200
+            ? [...dens]
+                .sort((a, b) => (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0))
+                .map((entry): [string, number, number] => [
+                  mapKeyPrefix(entry.domain),
+                  TRIBE_IDS.indexOf(entry.ownerTribe as TribeId),
+                  entry.tier,
+                ])
+            : null;
+        return [
+          cell.cell,
+          cell.total,
+          cell.counts[0],
+          cell.counts[1],
+          cell.counts[2],
+          cell.topClan === null ? null : clans.indexOf(cell.topClan),
+          cell.topClanCount,
+          cell.cls,
+          cell.flags,
+          cell.ver,
+          top,
+          roster,
+        ];
+      });
+    return { v: 1, tx, ty, ver, clans, c: wire };
+  }
+
+  async mapVillage(cell: number, ward: number): Promise<MapVillagePage | null> {
+    this.recomputeMemoryMap(this.now());
+    if (cell < 0 || cell >= 2560 || ward !== 0) return null;
+    const row = this.memoryMapCells.get(cell);
+    if (!row || row.total === 0) return null;
+    const dens = [...this.memoryMapDens.values()]
+      .filter((entry) => entry.active && entry.cell === cell)
+      .sort(
+        (a, b) =>
+          b.score - a.score ||
+          b.mapBits - a.mapBits ||
+          (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0),
+      )
+      .slice(0, 48);
+    const clans = [...new Set(dens.flatMap((e) => (e.clan ? [e.clan] : [])))].sort();
+    return {
+      v: 1,
+      cell,
+      ward: 0,
+      ver: row.ver,
+      total: row.total,
+      clans,
+      d: dens.map((entry) => [
+        entry.domain,
+        TRIBE_IDS.indexOf(entry.ownerTribe as TribeId),
+        entry.tier,
+        entry.clan === null ? null : clans.indexOf(entry.clan),
+        entry.flags,
+      ]),
+    };
+  }
+
+  async mapCuratedOwners(now: number): Promise<MapCuratedOwnersFile> {
+    const dens = [...this.dens.values()]
+      .filter((den) => !den.domain.startsWith("wilds:"))
+      .sort((a, b) => (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0));
+    return {
+      v: 1,
+      d: dens.map((den) => [
+        den.domain,
+        den.ownerTribe === null ? null : TRIBE_IDS.indexOf(den.ownerTribe),
+        denTierAt(this.effectiveStrength(den.domain, now)),
+      ]),
+    };
+  }
+
+  async listUnpositionedDens(limit: number): Promise<MapUnpositionedDen[]> {
+    return [...this.dens.values()]
+      .filter((den) => !this.mapPositioned.has(den.domain))
+      .sort((a, b) => (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0))
+      .slice(0, Math.max(1, Math.min(1000, limit)))
+      .map((den) => ({ domain: den.domain, biome: den.biome }));
+  }
+
+  async mapBackfill(
+    rows: readonly MapBackfillRow[],
+    now: number,
+  ): Promise<{ updated: number; cells: number }> {
+    let updated = 0;
+    const cells = new Set<number>();
+    for (const row of rows) {
+      if (!this.dens.has(row.domain)) continue;
+      if (!this.mapPositioned.has(row.domain)) {
+        this.mapPositioned.add(row.domain);
+        updated++;
+      }
+      cells.add(row.cell);
+    }
+    this.recomputeMemoryMap(now);
+    return { updated, cells: cells.size };
+  }
+
+  async mapReconcile(now: number): Promise<{ cells: number }> {
+    this.recomputeMemoryMap(now);
+    return { cells: this.memoryMapCells.size };
+  }
+
+  async listGuardedDens(userId: string, now: number): Promise<GuardedDenRecord[]> {
+    const domains = new Set(
+      this.denGuards
+        .filter(
+          (guard) => guard.playerId === userId && !isGuardExpired(Date.parse(guard.postedAt), now),
+        )
+        .map((guard) => guard.denDomain),
+    );
+    const rows: GuardedDenRecord[] = [];
+    for (const domain of domains) {
+      const den = this.dens.get(domain);
+      if (!den || den.ownerTribe === null) continue;
+      rows.push({
+        domain,
+        biome: den.biome,
+        ownerTribe: den.ownerTribe,
+        tier: denTierAt(this.effectiveStrength(domain, now)),
+      });
+    }
+    return rows.sort((a, b) => (a.domain < b.domain ? -1 : a.domain > b.domain ? 1 : 0));
   }
 
   // Mirrors 0007 challenge_check / challenge_prepare / challenge_apply.
@@ -2010,6 +2455,7 @@ export class MemoryGameRepository implements GameRepository {
     if (flipped) {
       den.ownerTribe = check.attackerTribe;
       den.flippedAt = nowIso;
+      this.mapHeldSince.set(input.domain, input.now);
     }
     den.strength = this.effectiveStrength(input.domain, input.now);
     den.updatedAt = nowIso;
@@ -2032,6 +2478,7 @@ export class MemoryGameRepository implements GameRepository {
       ...(dataVersion !== undefined ? { dataVersion } : {}),
     };
     this.battles.push(battle);
+    this.recomputeMemoryMap(input.now);
     return {
       outcome: "resolved",
       battle,
@@ -2865,6 +3312,7 @@ export class MemoryGameRepository implements GameRepository {
         }
         den.ownerTribe = null;
         den.strength = 0;
+        this.mapHeldSince.delete(den.domain);
       } else {
         den.strength = strength;
       }
@@ -2876,9 +3324,12 @@ export class MemoryGameRepository implements GameRepository {
         !this.hasGuards(den.domain)
       ) {
         this.dens.delete(den.domain);
+        this.mapPositioned.delete(den.domain);
+        this.mapHeldSince.delete(den.domain);
         densPruned += 1;
       }
     }
+    this.recomputeMemoryMap(now);
     return { expiredGuards, densUpdated, densCleared, densPruned };
   }
 }

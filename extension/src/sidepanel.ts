@@ -85,7 +85,7 @@ import {
 } from "./clans";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "./creature-art";
-import { badgeFor, loadDenSnapshot } from "./dens";
+import { badgeFor, readStoredSnapshot } from "./dens";
 import { eggPalette, eggRows } from "./eggs";
 import {
   type AttemptOutcome,
@@ -792,18 +792,12 @@ function startBreed(): void {
   });
 }
 
-async function updateBadge(force = false): Promise<void> {
+async function updateBadge(_force = false): Promise<void> {
   if (state.tabId === null) {
     return;
   }
-  const snapshot = config.apiUrl
-    ? await loadDenSnapshot({
-        store: localStore,
-        fetchSnapshot: async () => (await api.getDenSnapshot()).dens,
-        now: () => Date.now(),
-        force,
-      })
-    : null;
+  // Local owner cache only: a tab change never fetches map data (ADR-0132 §2.6).
+  const snapshot = await readStoredSnapshot(localStore);
   const denKey = state.denKey;
   state.snapshotOwner =
     denKey !== null && snapshot && Object.hasOwn(snapshot.owners, denKey)

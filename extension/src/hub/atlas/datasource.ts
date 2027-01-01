@@ -38,6 +38,11 @@ export interface TribeCell {
   /** Mean den position in the cell, for the cluster marker. */
   x: number;
   y: number;
+  /** Settlement class 0-4 and cell flags (ADR-0132); used by the settlement art later. */
+  settlementClass?: number;
+  flags?: number;
+  topClanId?: string | null;
+  topClanCount?: number;
 }
 
 export interface DenPoint {
@@ -53,6 +58,9 @@ export interface DenPoint {
   tier: DenTier;
   /** True when the snapshot carried a real tier for this den (ADR-0058); false falls back to `weight`. */
   hasTier?: boolean;
+  /** Majority clan id and map flags from the close tile (ADR-0132). */
+  clanId?: string | null;
+  flags?: number;
 }
 
 export interface RegionData {

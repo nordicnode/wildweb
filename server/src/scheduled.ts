@@ -1,10 +1,10 @@
-import { CHALLENGE, utcDay } from "@wildweb/shared";
+import { CHALLENGE, denCell, mapBits, utcDay } from "@wildweb/shared";
 import { type BustleRepository, runBustleBatch, runBustleDaily } from "./bustle";
 import { ENCOUNTER_ATTEMPT_RETENTION_MS } from "./encounters";
 import type { Logger } from "./logging";
 import { questCleanupBeforeDay } from "./quests";
 import { RATE_LIMIT_RETENTION_MS } from "./rate-limit";
-import type { GameRepository } from "./repository";
+import type { GameRepository, MapRepository } from "./repository";
 import type { SupabaseRpc } from "./supabase-rpc";
 
 export const CRON_SCHEDULES = {
@@ -53,6 +53,40 @@ export async function runDecayTick(
     densCleared: result.densCleared,
     densPruned: result.densPruned,
   });
+}
+
+/** Hourly, before den decay: position up to 1,000 existing dens that predate
+ * the map cell columns (ADR-0132). Positions come from shared placeDen. */
+export async function runMapBackfill(
+  repository: Pick<MapRepository, "listUnpositionedDens" | "mapBackfill">,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const rows = await repository.listUnpositionedDens(1000);
+  if (rows.length === 0) {
+    logger.info("map_backfill", { seen: 0, updated: 0, cells: 0 });
+    return;
+  }
+  const positioned = rows.flatMap((row) => {
+    const cell = denCell(row.domain, row.biome);
+    return cell === null ? [] : [{ domain: row.domain, cell, mapBits: mapBits(row.domain) }];
+  });
+  const result = await repository.mapBackfill(positioned, nowMs);
+  logger.info("map_backfill", {
+    seen: rows.length,
+    updated: result.updated,
+    cells: result.cells,
+  });
+}
+
+/** Hourly, after den decay: recompute map cells and versions (ADR-0132). */
+export async function runMapReconcile(
+  repository: Pick<MapRepository, "mapReconcile">,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const result = await repository.mapReconcile(nowMs);
+  logger.info("map_reconcile", { cells: result.cells });
 }
 
 /** Hourly, between the pulse and den decay: guards in Blighted dens fade 1.5x
@@ -146,7 +180,8 @@ export async function runKeepAlive(rpc: SupabaseRpc, logger: Logger): Promise<vo
 }
 
 export interface ScheduledDeps {
-  repository: Pick<GameRepository, "decayDens" | "worldTick" | "ageBlightedGuards">;
+  repository: Pick<GameRepository, "decayDens" | "worldTick" | "ageBlightedGuards"> &
+    Partial<Pick<MapRepository, "listUnpositionedDens" | "mapBackfill" | "mapReconcile">>;
   rpc: SupabaseRpc;
   /** Bustle pipeline storage (migration 0029); omitted by older tests that only exercise maintenance. */
   bustle?: Pick<
@@ -177,7 +212,30 @@ export async function runScheduledTask(
   if (task === "decay") {
     steps.push(["world_tick", () => runWorldTick(deps.repository, nowMs, logger)]);
     steps.push(["blight_guard_decay", () => runBlightGuardDecay(deps.repository, nowMs, logger)]);
+    const backfill = deps.repository.listUnpositionedDens;
+    const mapBackfill = deps.repository.mapBackfill;
+    if (backfill && mapBackfill) {
+      steps.push([
+        "map_backfill",
+        () =>
+          runMapBackfill(
+            {
+              listUnpositionedDens: backfill.bind(deps.repository),
+              mapBackfill: mapBackfill.bind(deps.repository),
+            },
+            nowMs,
+            logger,
+          ),
+      ]);
+    }
     steps.push(["den_decay", () => runDecayTick(deps.repository, nowMs, logger)]);
+    const reconcile = deps.repository.mapReconcile;
+    if (reconcile) {
+      steps.push([
+        "map_reconcile",
+        () => runMapReconcile({ mapReconcile: reconcile.bind(deps.repository) }, nowMs, logger),
+      ]);
+    }
     steps.push(["rate_limit_cleanup", () => runRateLimitCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["encounter_cleanup", () => runEncounterCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["battle_cleanup", () => runBattleCleanup(deps.rpc, nowMs, logger)]);

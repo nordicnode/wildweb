@@ -9,6 +9,7 @@ import {
   type CreatureSpeciesId,
   type CreatureStatus,
   DEN_SNAPSHOT_LIMIT,
+  denCell,
   effectiveLoadout,
   HOUR_MS,
   isBiomeId,
@@ -16,8 +17,13 @@ import {
   isDenBlighted,
   isDenTier,
   levelForXp,
+  mapBits,
   normaliseTraining,
   type ProgressAward,
+  parseMapCloseTile,
+  parseMapCuratedOwners,
+  parseMapVillagePage,
+  parseMapWorldFile,
   parseOrders,
   parsePulse,
   type QuestPeriod,
@@ -97,9 +103,12 @@ import type {
   EggRecord,
   GameRepository,
   GuardDenResult,
+  GuardedDenRecord,
   HatchEggInput,
   HatchEggResult,
   HatchResult,
+  MapBackfillRow,
+  MapUnpositionedDen,
   PickTribeResult,
   PrepareChallengeInput,
   PrepareChallengeResult,
@@ -926,6 +935,8 @@ export function createSupabaseRepository(
         p_cost: input.cost,
         p_now: iso(input.now),
         p_egg_species_id: input.eggSpeciesId,
+        p_cell: denCell(input.domain, input.biome),
+        p_map_bits: mapBits(input.domain),
       });
       if (result.outcome === "scouted" && result.den) {
         return {
@@ -962,6 +973,8 @@ export function createSupabaseRepository(
         p_biome: input.biome,
         p_cost: input.cost,
         p_now: iso(input.now),
+        p_cell: denCell(input.domain, input.biome),
+        p_map_bits: mapBits(input.domain),
       });
       if (
         (result.outcome === "guarded" || result.outcome === "refreshed") &&
@@ -1045,6 +1058,122 @@ export function createSupabaseRepository(
     async denBiome(domain): Promise<BiomeId | null> {
       const biome = await rpc<string | null>("den_biome", { p_domain: domain });
       return isBiomeId(biome) ? biome : null;
+    },
+
+    async mapWorld() {
+      const raw = await rpc<unknown>("map_world", {});
+      const parsed = parseMapWorldFile(raw);
+      if (!parsed) {
+        throw new Error("map_world returned invalid data");
+      }
+      return parsed;
+    },
+
+    async mapCloseTile(tx, ty) {
+      const raw = await rpc<unknown>("map_close_tile", { p_tx: tx, p_ty: ty });
+      if (raw === null || raw === undefined) {
+        return null;
+      }
+      const parsed = parseMapCloseTile(raw);
+      if (!parsed) {
+        throw new Error("map_close_tile returned invalid data");
+      }
+      return parsed;
+    },
+
+    async mapVillage(cell, ward) {
+      const raw = await rpc<unknown>("map_village", { p_cell: cell, p_ward: ward });
+      if (raw === null || raw === undefined) {
+        return null;
+      }
+      const parsed = parseMapVillagePage(raw);
+      if (!parsed) {
+        throw new Error("map_village returned invalid data");
+      }
+      return parsed;
+    },
+
+    async mapCuratedOwners(now) {
+      const raw = await rpc<unknown>("map_curated_owners", { p_now: iso(now) });
+      const parsed = parseMapCuratedOwners(raw);
+      if (!parsed) {
+        throw new Error("map_curated_owners returned invalid data");
+      }
+      return parsed;
+    },
+
+    async listUnpositionedDens(limit): Promise<MapUnpositionedDen[]> {
+      const raw = await rpc<unknown>("map_unpositioned_dens", { p_limit: limit });
+      if (!Array.isArray(raw)) {
+        return [];
+      }
+      const rows: MapUnpositionedDen[] = [];
+      for (const row of raw) {
+        if (
+          Array.isArray(row) &&
+          typeof row[0] === "string" &&
+          row[0].length > 0 &&
+          isBiomeId(row[1])
+        ) {
+          rows.push({ domain: row[0], biome: row[1] });
+        }
+      }
+      return rows;
+    },
+
+    async mapBackfill(rows: readonly MapBackfillRow[], now) {
+      const result = await rpc<{ updated?: number; cells?: number }>("map_backfill_dens", {
+        p_rows: rows.map((row) => ({
+          domain: row.domain,
+          cell: row.cell,
+          map_bits: row.mapBits,
+        })),
+        p_now: iso(now),
+      });
+      return {
+        updated: Math.max(0, Number(result?.updated) || 0),
+        cells: Math.max(0, Number(result?.cells) || 0),
+      };
+    },
+
+    async mapReconcile(now) {
+      const result = await rpc<{ cells?: number }>("map_reconcile", { p_now: iso(now) });
+      return { cells: Math.max(0, Number(result?.cells) || 0) };
+    },
+
+    async listGuardedDens(userId, now): Promise<GuardedDenRecord[]> {
+      const raw = await rpc<unknown>("player_guarded_dens", {
+        p_user_id: userId,
+        p_now: iso(now),
+      });
+      if (!Array.isArray(raw)) {
+        return [];
+      }
+      const rows: GuardedDenRecord[] = [];
+      for (const row of raw) {
+        if (typeof row !== "object" || row === null) {
+          continue;
+        }
+        const entry = row as Record<string, unknown>;
+        const tribe = entry.owner_tribe;
+        const tier = Number(entry.tier);
+        if (
+          typeof entry.domain === "string" &&
+          entry.domain.length > 0 &&
+          isBiomeId(entry.biome) &&
+          typeof tribe === "string" &&
+          (TRIBE_IDS as readonly string[]).includes(tribe) &&
+          isDenTier(tier)
+        ) {
+          rows.push({
+            domain: entry.domain,
+            biome: entry.biome,
+            ownerTribe: tribe as TribeId,
+            tier,
+          });
+        }
+      }
+      return rows;
     },
 
     async prepareChallenge(input): Promise<PrepareChallengeResult> {

@@ -197,6 +197,7 @@ describe("GET /me", () => {
       eggs: [],
       clan: null,
       clanCooldownUntil: null,
+      guardedDens: [],
     });
 
     await signup(app, env);

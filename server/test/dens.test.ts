@@ -2,6 +2,7 @@ import {
   BIOMES,
   createRng,
   DEN_DECAY_MS,
+  mapBits,
   SCOUT_EGG,
   type SpeciesId,
   type TribeId,
@@ -507,7 +508,7 @@ describe("GET /dens/snapshot", () => {
     expect(text.length).toBeLessThan(domains.length * 80);
   });
 
-  it("caps the snapshot at the top 1,000 by strength and reports total/capped (ADR-0121)", async () => {
+  it("caps the snapshot at the top 1,000 by map score and reports total/capped (ADR-0121, ADR-0132)", async () => {
     const ctx = setup();
     const domains = [
       "zzz-strong.example",
@@ -552,8 +553,10 @@ describe("GET /dens/snapshot", () => {
       tier: 3,
       biome: "jungle",
     });
-    expect(body.dens.at(-1)?.domain).toBe("weak-0998.example");
-    expect(body.dens.some((den) => den.domain === "weak-1003.example")).toBe(false);
+    const weak = domains.slice(1);
+    const sortedWeak = [...weak].sort((a, b) => mapBits(b) - mapBits(a) || (a < b ? -1 : 1));
+    expect(body.dens.at(-1)?.domain).toBe(sortedWeak[998]);
+    expect(body.dens.some((den) => den.domain === sortedWeak[999])).toBe(false);
   });
 });
 

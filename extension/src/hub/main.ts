@@ -29,15 +29,15 @@ import {
 import { bustleBiomeValues } from "../bustle";
 import { readExtensionConfig } from "../config";
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "../creature-art";
-import { DEN_SNAPSHOT_KEY, loadDenSnapshot, readStoredSnapshot } from "../dens";
 import { friendlyError } from "../error-copy";
 import { FOG_CELL_TILES, FOG_KEY, type FogState, isRevealed, readFog } from "../fog";
+import { IndexedDbTileCache } from "../map-tile-cache";
 import { ROSTER_KEY, readRoster } from "../roster";
 import { createAuthStore, createChromeKeyValueStore } from "../session";
 import { classifySiteOnDevice } from "../site-sorting";
 import { renderStatPanel, statPanelModel } from "../stat-panel";
 import { creatureTypeChips, renderTypeChips } from "../type-chips";
-import { cachedDenKey } from "../wild-keys";
+import { cachedDenKey, listCachedDenKeys, WILD_KEYS_KEY } from "../wild-keys";
 import {
   continentSkies,
   currentPulse,
@@ -46,13 +46,14 @@ import {
   skyLegendLine,
   WORLD_PULSE_KEY,
 } from "../world";
-import { SnapshotDataSource } from "./atlas/datasource";
+import type { MapDataSource } from "./atlas/datasource";
 import type { Box } from "./atlas/labels";
 import { LEVEL_ZOOM, type LodName } from "./atlas/lod";
 import { resolveTypedSite, type SearchResult, searchNames } from "./atlas/search";
 import type { AtlasSelection, AtlasView, HerePin, LayerToggles, MapHover } from "./atlas-view";
 import { createDenCard } from "./den-card";
 import { exploredPercent } from "./model";
+import { TileDataSource } from "./tile-source";
 
 // The full-page Hub (ADR-0028, ADR-0044). The Map tab is the painted atlas:
 // World, Region and Close views with roads, names, search, a "you are here"
@@ -169,18 +170,6 @@ function renderWorldClock(pulse: WorldPulse | null): ReturnType<typeof continent
   return skies;
 }
 
-async function loadSnapshot() {
-  if (!config.apiUrl) {
-    return readStoredSnapshot(store);
-  }
-  const api = publicApi();
-  return loadDenSnapshot({
-    store,
-    fetchSnapshot: async () => (await api.getDenSnapshot()).dens,
-    now: () => Date.now(),
-  });
-}
-
 /** A site's map key as the fog uses it (ADR-0043): the cached den key, else the on-device site key. */
 async function mapKeyFor(site: SiteInfo): Promise<string> {
   return (await cachedDenKey(store, site)) ?? (await siteKeyFor(site));
@@ -230,7 +219,11 @@ async function startMap(): Promise<void> {
   const panel = query("[data-panel='map']");
   let here: HerePin | null = null;
   let fog: FogState | null = null;
-  const source = new SnapshotDataSource();
+  const source = new TileDataSource({
+    apiUrl: config.apiUrl || null,
+    cache: new IndexedDbTileCache(),
+    now: () => Date.now(),
+  });
   const card = createDenCard(cardRoot, {
     api: () => (config.apiUrl ? signedInApi : null),
     signedIn: async () => (config.apiUrl ? auth.hasSession().catch(() => false) : false),
@@ -252,8 +245,39 @@ async function startMap(): Promise<void> {
       .map((sel) => relBox(panel.querySelector(sel), host))
       .filter((b): b is Box => b !== null);
 
+  let viewTimer: number | null = null;
+  function scheduleViewRefresh(): void {
+    if (!config.apiUrl || !started) return;
+    if (viewTimer !== null) window.clearTimeout(viewTimer);
+    viewTimer = window.setTimeout(() => {
+      viewTimer = null;
+      void syncView().catch(() => undefined);
+    }, 120);
+  }
+  async function syncView(): Promise<void> {
+    const cam = map.camera();
+    const detail = map.detail();
+    const lod = detail === "close" ? 2 : detail === "region" ? 1 : 0;
+    const changed = await source.ensureView(
+      { x0: cam.x0, y0: cam.y0, x1: cam.x0 + cam.width, y1: cam.y0 + cam.height },
+      lod,
+    );
+    if (changed) {
+      map.setData(source);
+      renderLegend(source.tribeShares());
+      renderMapStatus();
+    }
+  }
+  function renderMapStatus(): void {
+    const held = source.heldCount();
+    status.textContent =
+      held === 0
+        ? "No dens claimed yet. Zoom in to explore."
+        : `${held} dens held. Zoom in to see each den.`;
+  }
   function onCamera(): void {
     if (!started) return;
+    scheduleViewRefresh();
     const cam = map.camera();
     const v = { width: host.clientWidth, height: host.clientHeight };
     // Minimap viewport.
@@ -357,16 +381,40 @@ async function startMap(): Promise<void> {
     map.setFog(fog);
     explored.textContent = `Explored: ${exploredPercent(fog)}% of the map. Browse to reveal more.`;
   };
-  async function refreshDens(fetch: boolean): Promise<void> {
-    const snapshot = fetch ? await loadSnapshot() : await readStoredSnapshot(store);
-    source.setOwners(snapshot?.owners ?? {}, snapshot?.tiers ?? {}, snapshot?.biomes ?? {});
+  async function refreshDens(force = false): Promise<void> {
+    if (config.apiUrl) {
+      await source.ensureWorld(force);
+      await syncView();
+    }
     map.setData(source);
     renderLegend(source.tribeShares());
-    const held = Object.keys(snapshot?.owners ?? {}).length;
-    status.textContent =
-      held === 0
-        ? "No dens claimed yet. Zoom in to explore."
-        : `${held} dens held. Zoom in to see each den.`;
+    renderMapStatus();
+  }
+  async function refreshPromotion(): Promise<void> {
+    const acted = (await listCachedDenKeys(store)).map(({ key, biome }) => ({ key, biome }));
+    let guarded: Array<{
+      key: string;
+      biome: BiomeId;
+      tribe: "mossborn" | "emberclaw" | "tidewalkers";
+      tier: 0 | 1 | 2 | 3;
+    }> = [];
+    let myClanId: string | null = null;
+    if (config.apiUrl && (await auth.hasSession().catch(() => false))) {
+      try {
+        const me = await signedInApi.getMe();
+        guarded = (me.guardedDens ?? []).map((den) => ({
+          key: den.domain,
+          biome: den.biome,
+          tribe: den.ownerTribe,
+          tier: den.tier,
+        }));
+        myClanId = me.clan?.id ?? null;
+      } catch {
+        guarded = [];
+      }
+    }
+    source.setPromotion({ guarded, acted, myClanId });
+    map.setData(source);
   }
   const refreshHere = async () => {
     here = await currentSite().catch(() => null);
@@ -404,12 +452,9 @@ async function startMap(): Promise<void> {
     host.dataset.skyPhases = Object.values(phasesAt(Date.now())).join(",");
   };
 
-  await Promise.all([
-    refreshFog(),
-    refreshDens(true).catch(() => refreshDens(false)),
-    refreshSky(true),
-    refreshHere(),
-  ]);
+  await Promise.all([refreshFog(), refreshSky(true), refreshHere()]);
+  await refreshPromotion().catch(() => undefined);
+  await refreshDens(true).catch(() => refreshDens(false));
   host.dataset.mapState = "ready";
   onDetail(map.detail());
   onCamera();
@@ -423,10 +468,14 @@ async function startMap(): Promise<void> {
     }
   }, 60_000);
 
+  setInterval(() => {
+    if (config.apiUrl) void refreshDens(true).catch(() => undefined);
+  }, 60_000);
+
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     if (FOG_KEY in changes) void refreshFog();
-    if (DEN_SNAPSHOT_KEY in changes) void refreshDens(false);
+    if (WILD_KEYS_KEY in changes) void refreshPromotion().catch(() => undefined);
     if (WORLD_PULSE_KEY in changes) void refreshSky(false);
   });
   chrome.tabs.onActivated?.addListener(() => void refreshHere());
@@ -467,7 +516,7 @@ function setupSearch(
   map: AtlasView,
   fogNow: () => FogState | null,
   open: (sel: AtlasSelection) => void,
-  source: SnapshotDataSource,
+  source: MapDataSource,
 ): void {
   const input = query<HTMLInputElement>("[data-search-input]");
   const list = query<HTMLUListElement>("[data-search-results]");
