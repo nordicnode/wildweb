@@ -1,4 +1,5 @@
 import { BIOMES } from "../constants";
+import { type CreatureSpeciesId, speciesName } from "../creature-species";
 import type { BiomeId } from "../types";
 import type { PulseAbundance } from "./abundance";
 
@@ -187,4 +188,20 @@ export function herdWeights(
     }
   }
   return out;
+}
+
+/** One plain-words line for the site card when a herd is passing through `biome` now. */
+export function herdLine(
+  migrations: readonly PulseMigration[] | undefined | null,
+  biome: BiomeId,
+  now: number,
+): string | null {
+  if (!migrations) {
+    return null;
+  }
+  const herd = migrations.find((m) => m.to === biome && m.until > now);
+  if (!herd) {
+    return null;
+  }
+  return `A herd of ${speciesName(herd.species as CreatureSpeciesId)} is passing through`;
 }

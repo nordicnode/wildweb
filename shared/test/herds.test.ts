@@ -2,6 +2,7 @@ import {
   encodeBlightGrid,
   HERD_NEIGHBOURS,
   HERDS,
+  herdLine,
   herdWeights,
   MIGRATORY_SPECIES,
   type PulseMigration,
@@ -144,5 +145,26 @@ describe("herd migrations (ADR-0170)", () => {
     const grid = new Uint8Array(2560);
     grid[0] = 1;
     expect(encodeBlightGrid(grid)).toMatch(/^[A-Za-z0-9+/=]+$/);
+  });
+
+  it("speaks one plain line on a site card only while a herd is there", () => {
+    const herd: PulseMigration = { species: "glowmoth", from: "swamp", to: "reef", until: 10_000 };
+    expect(herdLine([herd], "reef", 5_000)).toBe("A herd of Glowmoth is passing through");
+    expect(herdLine([herd], "reef", 10_000)).toBeNull();
+    expect(herdLine([herd], "swamp", 5_000)).toBeNull();
+    expect(herdLine(undefined, "reef", 5_000)).toBeNull();
+    expect(herdLine([{ ...herd, species: "unknown-thing" }], "reef", 5_000)).toBe(
+      "A herd of unknown-thing is passing through",
+    );
+  });
+
+  it("keeps the worst-case herd list inside the pulse budget", () => {
+    const worst = Array.from({ length: HERDS.maxActive }, (_, i) => ({
+      species: "highland-ibex",
+      from: "highlands" as const,
+      to: "caverns" as const,
+      until: 1_800_000_000_000 + i,
+    }));
+    expect(new TextEncoder().encode(JSON.stringify(worst)).length).toBeLessThan(1600);
   });
 });
