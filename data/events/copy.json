@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "$comment": "Curated world-event wording (ADR-0122). copy_key points here; feed text is never shown. No real names, places, titles or casualties.",
+  "events": {
+    "full-moon": {
+      "title": "Full Moon",
+      "banner": "The full moon rises: night spawns are doubled and the reef moon swell is strong.",
+      "rumour": "They say the moon is round and bright tonight, and the reef is restless."
+    },
+    "new-moon": {
+      "title": "New Moon",
+      "banner": "The new moon darkens the sky: Glowfall is more likely in the Caverns and the reef moon swell rises.",
+      "rumour": "The night is dark and quiet; folk whisper of glowing spores in the Caverns."
+    },
+    "moon-swell": {
+      "title": "Moon Swell",
+      "banner": "The moon swell stirs the reef: Riptide is more likely.",
+      "rumour": "The reef water heaves in a slow, steady swell."
+    },
+    "eclipse": {
+      "title": "Eclipse",
+      "banner": "A real solar eclipse dims the world: Eclipse weather falls over every biome and Titanborn odds rise.",
+      "rumour": "The light narrows to a ring. Even the wild creatures look up."
+    },
+    "starfall": {
+      "title": "Starfall",
+      "banner": "Meteor showers peak tonight: falling stars cross the Highlands and Starshards are near.",
+      "rumour": "A streak of light crossed the Highland sky, and something glittered on the ground."
+    },
+    "aurora": {
+      "title": "Aurora",
+      "banner": "A geomagnetic storm lights the Highlands: Aurora weather over the peaks.",
+      "rumour": "Ribbons of green and violet are dancing above the Highland peaks."
+    },
+    "aurora-glowfall": {
+      "title": "Aurora",
+      "banner": "A strong geomagnetic storm: Aurora over the Highlands and Glowfall in the Caverns.",
+      "rumour": "The skies burn bright over the peaks, and the Caverns glow in answer."
+    },
+    "solstice": {
+      "title": "Solstice",
+      "banner": "The sun reaches its turning point. A solstice quest set is here.",
+      "rumour": "The longest day (or the longest night) has come around again."
+    },
+    "equinox": {
+      "title": "Equinox",
+      "banner": "Day and night balance for a moment. An equinox quest set is here.",
+      "rumour": "Light and dark hang in perfect balance across the web."
+    },
+    "festival-lunar-new-year": {
+      "title": "Lunar New Year",
+      "banner": "Lanterns light the Bazaar for Lunar New Year.",
+      "rumour": "Red lanterns sway over the Bazaar stalls."
+    },
+    "festival-holi": {
+      "title": "Holi",
+      "banner": "Colours and lanterns fill the Bazaar for Holi.",
+      "rumour": "Bright powders dust the Bazaar stones in every colour."
+    },
+    "festival-nowruz": {
+      "title": "Nowruz",
+      "banner": "Spring lanterns fill the Bazaar for Nowruz.",
+      "rumour": "Fresh green shoots and lanterns welcome the spring in the Bazaar."
+    },
+    "festival-eid": {
+      "title": "Eid al-Fitr",
+      "banner": "Lanterns and sweets fill the Bazaar for Eid al-Fitr.",
+      "rumour": "A warm lantern glow and the smell of sweets drift through the Bazaar."
+    },
+    "festival-halloween": {
+      "title": "Halloween",
+      "banner": "Lanterns and playful spirits fill the Bazaar for Halloween.",
+      "rumour": "Carved lanterns grin from every Bazaar stall."
+    },
+    "festival-dia-de-muertos": {
+      "title": "Día de Muertos",
+      "banner": "Marigolds and lanterns brighten the Bazaar for Día de Muertos.",
+      "rumour": "Marigold petals and candles line the Bazaar paths."
+    },
+    "festival-diwali": {
+      "title": "Diwali",
+      "banner": "Lamps and lanterns light the Bazaar for Diwali.",
+      "rumour": "Tiny lamps glow along the Bazaar rooftops."
+    },
+    "festival-midwinter": {
+      "title": "Midwinter Lights",
+      "banner": "Lanterns warm the Bazaar for Midwinter Lights.",
+      "rumour": "Warm lanterns and evergreen garlands brighten the Bazaar."
+    }
+  }
+}

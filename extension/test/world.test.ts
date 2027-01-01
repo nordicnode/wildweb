@@ -1,4 +1,5 @@
 import {
+  eventBanner,
   generateWorld,
   HOUR_MS,
   NO_BIOME,
@@ -18,6 +19,8 @@ import { PHASE_TINT, skyPixels } from "../src/hub/model";
 import {
   continentSkies,
   currentPulse,
+  EVENT_CREDITS,
+  eventBannerFor,
   loadWorldPulse,
   readStoredPulse,
   skyLegendLine,
@@ -149,6 +152,81 @@ describe("skyView (side panel)", () => {
       }
     }
     throw new Error("no Aurora found");
+  });
+});
+
+describe("real-world event banner (E1, ADR-0122)", () => {
+  it("shows an upcoming eclipse days ahead without a pulse", () => {
+    const soon = Date.UTC(2027, 1, 5, 12);
+    const banner = eventBannerFor(soon, null);
+    expect(banner).toMatchObject({ state: "upcoming", title: "Eclipse", countdown: "27 h" });
+    expect(banner?.text).toContain("Eclipse in 27 h");
+    expect(banner?.ambient).toBe("eclipse");
+  });
+
+  it("shows an active eclipse and the Eclipse weather in the site card", () => {
+    const now = Date.UTC(2027, 1, 6, 16);
+    const hour = worldHour(now);
+    const pulse = pulseFor(hour);
+    const eclipse = {
+      id: "solar-2027-02-06",
+      kind: "real" as const,
+      category: "eclipse" as const,
+      source: "sky" as const,
+      startsAt: Date.UTC(2027, 1, 6, 15),
+      endsAt: Date.UTC(2027, 1, 6, 18),
+      biome: null,
+      intensity: 3,
+      effect: {
+        weather: "eclipse",
+        titanbornOdds: 0.05,
+        ambient: "eclipse" as const,
+        tag: "eclipse",
+      },
+      copyKey: "eclipse",
+    };
+    pulse.state.events = [eclipse];
+    const banner = eventBannerFor(now, pulse);
+    expect(banner).toMatchObject({ state: "active", title: "Eclipse", countdown: "2 h" });
+    const view = skyView("highlands", now, pulse);
+    expect(view.weather).toMatchObject({
+      id: "eclipse",
+      name: "Eclipse",
+      icon: WEATHER_ART.haze,
+      signature: true,
+    });
+    expect(eventBanner(now, pulse)?.text).toContain("Ends in 2 h.");
+  });
+
+  it("shows a fetched Aurora event from the current pulse and exposes the ambient hook", () => {
+    const now = Date.UTC(2027, 2, 15, 12, 30);
+    const hour = worldHour(now);
+    const pulse = pulseFor(hour);
+    pulse.state.events = [
+      {
+        id: "noaa-kp-505",
+        kind: "real",
+        category: "aurora",
+        source: "noaa-swpc",
+        startsAt: Date.UTC(2027, 2, 15, 12),
+        endsAt: Date.UTC(2027, 2, 15, 15),
+        biome: "highlands",
+        intensity: 1,
+        effect: { weather: { highlands: "aurora" }, ambient: "aurora", tag: "aurora" },
+        copyKey: "aurora",
+      },
+    ];
+    const banner = eventBannerFor(now, pulse);
+    expect(banner).toMatchObject({ id: "noaa-kp-505", title: "Aurora", state: "active" });
+    expect(banner?.ambient).toBe("aurora");
+    // A stale pulse from another hour is ignored; the bundled calendar still shows upcoming events.
+    expect(eventBannerFor(now, pulseFor(hour - 1))?.id).not.toBe("noaa-kp-505");
+  });
+
+  it("credits IMO and NOAA in the About panel text", () => {
+    expect(EVENT_CREDITS).toContain("Source: IMO – imo.net");
+    expect(EVENT_CREDITS).toContain("NOAA SWPC");
+    expect(EVENT_CREDITS).toContain("not endorsed by NOAA");
   });
 });
 

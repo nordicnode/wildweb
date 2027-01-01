@@ -34,6 +34,7 @@ import {
   TRIBE_IDS,
   type TribeId,
   WORLD_BIOMES,
+  type WorldEventRecord,
   type WorldPulse,
 } from "@wildweb/shared";
 import type {
@@ -2268,6 +2269,19 @@ export function createSupabaseRepository(
 
     async getPulse(hour): Promise<WorldPulse | null> {
       return parsePulse(await rpc<unknown>("world_pulse_at", { p_hour: iso(hour * HOUR_MS) }));
+    },
+
+    async worldEventsReplaceSource(
+      source: string,
+      events: readonly WorldEventRecord[],
+      now: number,
+    ): Promise<number> {
+      const result = await rpc<number>("world_events_replace_source", {
+        p_source: source,
+        p_events: events,
+        p_now: iso(now),
+      });
+      return Number(result) || 0;
     },
 
     async listDex(userId): Promise<DexRecord[]> {

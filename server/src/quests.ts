@@ -4,6 +4,7 @@ import {
   DAY_MS,
   dailyResetAt,
   ENERGY,
+  eventConditionTags,
   generateQuests,
   type ProgressUpdate,
   QUEST,
@@ -169,6 +170,8 @@ interface Periods {
   week: number;
   weekStart: number;
   daySeed: string;
+  /** Active real-world event condition tags (E1, ADR-0122). */
+  events: readonly string[];
 }
 
 function periodsFor(pulse: WorldPulse | null, nowMs: number): Periods | null {
@@ -177,7 +180,13 @@ function periodsFor(pulse: WorldPulse | null, nowMs: number): Periods | null {
     return null;
   }
   const week = questWeek(day);
-  return { day, week, weekStart: weekStartDay(week), daySeed: pulse.state.day.seed };
+  return {
+    day,
+    week,
+    weekStart: weekStartDay(week),
+    daySeed: pulse.state.day.seed,
+    events: eventConditionTags(pulse.state.events),
+  };
 }
 
 function buildSets(
@@ -191,12 +200,14 @@ function buildSets(
     playerId: userId,
     periodIndex: periods.day,
     rerolledSlot: state.rerollSlot,
+    activeEvents: periods.events,
   });
   const weekly = generateQuests({
     period: "weekly",
     seed: state.weekSeed ?? periods.daySeed,
     playerId: userId,
     periodIndex: periods.week,
+    activeEvents: periods.events,
   });
   return { daily, weekly };
 }

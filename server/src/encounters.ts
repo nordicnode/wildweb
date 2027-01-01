@@ -3,9 +3,13 @@ import {
   buildDex,
   catchSeed,
   claimableSlot,
+  createRng,
   ENCOUNTER,
   encodeGenes,
+  eventTagsFor,
+  eventTitanbornOdds,
   genomeTypes,
+  grantVariant,
   isCreatureSpeciesId,
   isWildDenKey,
   phaseAtHour,
@@ -129,6 +133,14 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     // Past the day's full-odds wild actions, catch odds taper (never zero).
     const factor = await ctx.denTargets.rewardFactor(repository, userId, den, nowMs);
     const blightFactor = spawn.blighted ? BLIGHT.catchChanceFactor : 1;
+    const caught = rollCatch(seed, spawn.rarity, blightFactor * factor);
+    // Eclipse weather (E1, ADR-0122): a caught wild creature can be Titanborn.
+    // The roll uses the secret catch seed; the client never knows it.
+    let genome = spawn.genome;
+    const titanbornOdds = eventTitanbornOdds(pulse.state.events, den.biome);
+    if (caught && titanbornOdds > 0 && createRng(`${seed}:titanborn`).nextFloat() < titanbornOdds) {
+      genome = grantVariant(genome, "titanborn", "titan");
+    }
     const result = await repository.attemptCatch({
       userId,
       // The attempt row names a biome and a 16-bit bucket, never the site (ADR-0043).
@@ -136,8 +148,8 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
       slotStart: slotStartMs(slot),
       speciesId: spawn.speciesId,
       rarity: spawn.rarity,
-      genome: spawn.genome,
-      caught: rollCatch(seed, spawn.rarity, blightFactor * factor),
+      genome,
+      caught,
       stats: rollCaughtStats(seed, spawn.speciesId),
       training: {
         genes: encodeGenes(training.genes),
@@ -176,6 +188,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
           rarity: spawn.rarity,
           shiny: spawn.genome.shiny === true,
           blighted: spawn.blighted === true,
+          events: eventTagsFor(pulse.state.events, den.biome),
         });
         if (result.outcome === "caught") {
           await noteClan(repository, userId, nowMs, "catch");
@@ -197,7 +210,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
           biome: den.biome,
           speciesId: spawn.speciesId,
           rarity: spawn.rarity,
-          genome: spawn.genome,
+          genome,
           blighted: spawn.blighted === true,
           slot,
           creature: result.creature,

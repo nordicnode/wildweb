@@ -4,8 +4,9 @@ import { ENCOUNTER_ATTEMPT_RETENTION_MS } from "./encounters";
 import type { Logger } from "./logging";
 import { questCleanupBeforeDay } from "./quests";
 import { RATE_LIMIT_RETENTION_MS } from "./rate-limit";
-import type { GameRepository, MapRepository } from "./repository";
+import type { GameRepository, MapRepository, WorldEventsRepository } from "./repository";
 import type { SupabaseRpc } from "./supabase-rpc";
+import { runWorldEventsSync } from "./world-events";
 
 export const CRON_SCHEDULES = {
   energy: "*/20 * * * *",
@@ -197,6 +198,10 @@ export interface ScheduledDeps {
   fetchImpl?: typeof fetch;
   /** Optional Cloudflare Radar token; unset until Mikey adds RADAR_API_TOKEN. */
   radarToken?: string;
+  /** Real-world event storage (E1, ADR-0122); omitted by older tests. */
+  events?: Pick<WorldEventsRepository, "worldEventsReplaceSource">;
+  /** Raw EVENT_SOURCES_OFF value for the event sync. */
+  eventSourcesOff?: string | undefined;
 }
 
 /** Runs the database work for a cron task. Each step is isolated so one
@@ -210,6 +215,18 @@ export async function runScheduledTask(
   const steps: Array<[string, () => Promise<void>]> = [];
   const bustle = deps.bustle;
   if (task === "decay") {
+    const events = deps.events;
+    if (events) {
+      steps.push([
+        "world_events_sync",
+        async () => {
+          await runWorldEventsSync(events, nowMs, logger, {
+            fetchImpl: deps.fetchImpl,
+            sourcesOff: deps.eventSourcesOff,
+          });
+        },
+      ]);
+    }
     steps.push(["world_tick", () => runWorldTick(deps.repository, nowMs, logger)]);
     steps.push(["blight_guard_decay", () => runBlightGuardDecay(deps.repository, nowMs, logger)]);
     const backfill = deps.repository.listUnpositionedDens;

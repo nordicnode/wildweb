@@ -27,6 +27,7 @@ import {
   ENERGY,
   encodeBlightGrid,
   energyAt,
+  HOUR_MS,
   isCuratedClanName,
   isDenBlighted,
   isGuardExpired,
@@ -70,6 +71,7 @@ import {
   type TribeId,
   trainingTotal,
   WARDEN,
+  type WorldEventRecord,
   type WorldPulse,
   wardenOrder,
   weatherBlock,
@@ -368,8 +370,28 @@ export class MemoryGameRepository implements GameRepository {
 
   /** Stored pulses by UTC hour index, like public.world_pulses (0009). */
   readonly pulses = new Map<number, WorldPulse>();
+  /** Real-world events by id, like public.world_events (0043). */
+  readonly worldEvents = new Map<string, WorldEventRecord>();
+  worldEventsReplaceCalls = 0;
   worldTickCalls = 0;
   getPulseCalls = 0;
+
+  async worldEventsReplaceSource(
+    source: string,
+    events: readonly WorldEventRecord[],
+    _now: number,
+  ): Promise<number> {
+    this.worldEventsReplaceCalls += 1;
+    for (const [id, event] of this.worldEvents) {
+      if (event.source === source) {
+        this.worldEvents.delete(id);
+      }
+    }
+    for (const event of events) {
+      this.worldEvents.set(event.id, structuredClone(event));
+    }
+    return events.length;
+  }
 
   constructor(private readonly now: () => number = Date.now) {}
 
@@ -405,6 +427,13 @@ export class MemoryGameRepository implements GameRepository {
       },
     };
     pulse.state.blight = this.blightTick(hour, seed, prev);
+    const at = hour * HOUR_MS;
+    const activeEvents = [...this.worldEvents.values()]
+      .filter((event) => event.startsAt <= at && event.endsAt > at)
+      .sort((a, b) => a.startsAt - b.startsAt || a.id.localeCompare(b.id));
+    if (activeEvents.length > 0) {
+      pulse.state.events = activeEvents;
+    }
     this.clanTick(now);
     this.pulses.set(hour, pulse);
     for (const h of this.pulses.keys()) {

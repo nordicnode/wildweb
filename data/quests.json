@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "$comment": "Quest templates (ADR-0100). Validated by shared/src/quests.ts. metric is a counter tag the server records after a verified action (trust server); mode count reads one counter, distinct counts tags under the prefix, gauge is a live reading. {biome}/{type}/{weather} are filled from the quest's seed.",
+  "$comment": "Quest templates (ADR-0100). Validated by shared/src/quests.ts. metric is a counter tag the server records after a verified action (trust server); mode count reads one counter, distinct counts tags under the prefix, gauge is a live reading. {biome}/{type}/{weather} are filled from the quest's seed. Event templates (event field) are only offered while that real-world event condition is active (E1, ADR-0122).",
   "daily": [
     {
       "id": "scout-dens",
@@ -689,6 +689,103 @@
         "egg": true
       },
       "weight": 0.6
+    }
+  ],
+  "event": [
+    {
+      "id": "event-starfall",
+      "period": "daily",
+      "family": "catch",
+      "event": "starfall",
+      "trust": "server",
+      "metric": "catch.event.starfall",
+      "mode": "count",
+      "goal": [1, 2],
+      "title": "Starfall catch",
+      "hint": "Catch {n} creatures in the Highlands during Starfall.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "xp": 45,
+        "egg": false
+      },
+      "weight": 4
+    },
+    {
+      "id": "event-festival-catch",
+      "period": "daily",
+      "family": "catch",
+      "event": "festival",
+      "trust": "server",
+      "metric": "catch.event.festival",
+      "mode": "count",
+      "goal": [1, 2],
+      "title": "Festival catch",
+      "hint": "Catch {n} creatures in the Bazaar during the festival.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "xp": 45,
+        "egg": false
+      },
+      "weight": 4
+    },
+    {
+      "id": "event-festival-trade",
+      "period": "daily",
+      "family": "collect",
+      "event": "festival",
+      "trust": "server",
+      "metric": "catch.event.festival",
+      "mode": "count",
+      "goal": [1, 1],
+      "title": "Festival treasure",
+      "hint": "Catch a creature in the Bazaar during the festival.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "xp": 45,
+        "egg": false
+      },
+      "weight": 4
+    },
+    {
+      "id": "event-solstice",
+      "period": "daily",
+      "family": "collect",
+      "event": "solstice",
+      "trust": "server",
+      "metric": "catch.event.solstice",
+      "mode": "count",
+      "goal": [1, 1],
+      "title": "Solstice catch",
+      "hint": "Catch a creature during the solstice.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "xp": 45,
+        "egg": false
+      },
+      "weight": 4
+    },
+    {
+      "id": "event-equinox",
+      "period": "daily",
+      "family": "collect",
+      "event": "equinox",
+      "trust": "server",
+      "metric": "catch.event.equinox",
+      "mode": "count",
+      "goal": [1, 1],
+      "title": "Equinox catch",
+      "hint": "Catch a creature during the equinox.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "xp": 45,
+        "egg": false
+      },
+      "weight": 4
     }
   ]
 }
