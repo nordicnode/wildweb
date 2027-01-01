@@ -13,6 +13,7 @@ import {
   encodeFog,
   FOG_CELL_TILES,
   FOG_COLS,
+  FOG_HERE_RADIUS,
   FOG_KEY,
   FOG_MAX_STORED_CHARS,
   FOG_ROWS,
@@ -22,6 +23,7 @@ import {
   recordVisit,
   revealAround,
   revealedCount,
+  withHerePatch,
 } from "../src/fog";
 import { rememberDenKey } from "../src/wild-keys";
 import { MemoryKeyValueStore } from "./fakes";
@@ -190,5 +192,30 @@ describe("recordVisit", () => {
       const [col, row] = cellOf(point.x, point.y);
       expect(isRevealed(fog, col, row), site.domain).toBe(true);
     }
+  });
+});
+
+describe("the pin's patch (ADR-0074)", () => {
+  it("always shows the cells around the pin, without touching the stored fog", () => {
+    const stored = emptyFog();
+    const here = { x: 209.5, y: 41.5 };
+    const shown = withHerePatch(stored, here);
+    const [c, r] = cellOf(here.x, here.y);
+    expect(isRevealed(shown, c, r)).toBe(true);
+    expect(isRevealed(shown, c + FOG_HERE_RADIUS, r)).toBe(true);
+    expect(isRevealed(shown, c + FOG_HERE_RADIUS + 1, r)).toBe(false);
+    expect(revealedCount(stored)).toBe(0);
+    expect(revealedCount(withHerePatch(stored, null))).toBe(0);
+  });
+
+  it("a first real visit to google.com clears the fog under the pin's own spot", async () => {
+    // The pin and the fog use the same on-device key, so they agree on the cell.
+    const store = new MemoryKeyValueStore();
+    const site = classifySite("https://www.google.com/search?q=x") as SiteInfo;
+    expect(site).not.toBeNull();
+    expect(await recordVisit(store, site)).toBe(true);
+    const point = denKeyPosition(site.domain)!;
+    const [c, r] = cellOf(point.x, point.y);
+    expect(isRevealed(await readFog(store), c, r)).toBe(true);
   });
 });

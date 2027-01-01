@@ -206,3 +206,18 @@ export function createVisitRecorder(store: KeyValueStore): (site: SiteInfo) => P
     return next;
   };
 }
+
+/** Radius in cells of the patch always shown around the "you are here" pin (ADR-0074). */
+export const FOG_HERE_RADIUS = 2;
+
+/**
+ * The fog as the Hub shows it (ADR-0074): the stored fog plus a patch around
+ * the "you are here" pin, so the player's current spot is never under fog even
+ * before a real visit is credited (or on a site that never counts). A copy, on
+ * the device, never written back: the stored record keeps ADR-0043's rule.
+ */
+export function withHerePatch(fog: FogState, here: { x: number; y: number } | null): FogState {
+  const shown: FogState = { cols: fog.cols, rows: fog.rows, bits: fog.bits.slice() };
+  if (here) revealAround(shown, here.x, here.y, FOG_HERE_RADIUS);
+  return shown;
+}
