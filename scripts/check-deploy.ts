@@ -22,22 +22,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 /** Migration numbers that were deliberately never used. */
-export const KNOWN_MIGRATION_GAPS: readonly number[] = [
-  8, 13, 15,
-  // Reserved for the site sorting block; ADR-0135 uses 0040 (Hark's reservation).
-  // Map scale uses 0041 (ADR-0132); 0042 stays reserved for map scale MS3 (ADR-0133).
-  // Real-world events use 0043 (ADR-0122).
-  31, 32, 33, 34, 35, 36, 37, 38, 39, 42,
-  // Crew migration blocks land one crew at a time: a number in 44-81 is a
-  // gap until its crew's PR lands on main. Quests 2.0 uses 0082 (ADR-0255).
-  44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
-  68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
-  // The titles ledger (ADR-0260) uses 0084, so 83 stays a gap.
-  83,
 export const KNOWN_MIGRATION_GAPS: number[] = [
   // Gaps in the migration numbering on this branch (regenerated from supabase/migrations).
   8, 13, 15, 31, 32, 33, 34, 35, 36, 37, 38, 39, 42, 45, 47, 54, 56, 57, 58, 59, 62, 63, 64, 65, 66,
-  67, 68, 70, 71, 72, 73, 75, 76, 77, 79, 80, 81,
+  67, 68, 70, 71, 72, 73, 75, 76, 77, 79, 80, 81, 83,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";
