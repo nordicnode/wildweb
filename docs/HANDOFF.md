@@ -216,17 +216,17 @@ Append-only. One entry per session or PR: date and time (PT), branch/PR, what ch
 ## Working with Mikey: setup and dashboards (Mikey, 2026-12-31)
 
 Mikey finds dashboard and account setup overwhelming (technical terms, buried settings, too many options). Do this work for him:
-- Do every account, dashboard, token, OAuth, secret and deploy step yourself (browser tasks, APIs, CLIs, his saved logins and connected Gmail for codes). Never hand him click-by-click instructions.
+- Do every account, dashboard, token, OAuth, secret and deploy step yourself (browser tasks, APIs, CLIs). Never hand him click-by-click instructions.
 - When something truly needs him, ask for one plain action only (e.g. "tap yes on your phone", "is it OK if I reset the Cloudflare password?"). No jargon.
 - Still ask before money, store submission and anything irreversible; his yes is the only step he takes.
-- Cloudflare: his account signs in with Google via cfapi.net, which the Hark browser refuses; a Hark-set password for dash.cloudflare.com (nordicnode@gmail.com) is in the vault since 2026-12-31.
+- Cloudflare: the account belongs to the maintainer; ask him for access when a task needs it. Do not write sign-in methods, account details or credentials into the repo.
 - 2026-12-31 15:10 PT (Hark QA specialist): ADR-0075 map playtest harness (`pnpm playtest`, `--quick` gate) + zoom fixes: lairs/landmark keeps pooled by key (no blink while zooming; flicker probe 5 blinks → 0), one wheel notch sticks (forward-only rest snap, eased goal zoom, clamped), LOD hysteresis 0.92, old level held under a level change until the new one paints (no bare background). Ranked bug list + perf numbers in the PR body.
 
 ## Hark wind-down handoff (2026-12-31 15:45 PT)
 
 Hark (lead) wound down at ~86% daily usage. A fresh Hark agent picks up from here. Read AGENTS.md (merge rules, playtest standard, "Working with Mikey") first.
 
-**Alpha backend is live (free tiers):** Supabase project `wildweb` (ref `ornsxcnzldztmkilkvit`, us-west-1, migrations 0001-0030 applied), Cloudflare Worker `https://wildweb-server.nordicnode-6d3.workers.dev` (8 secrets set), Turnstile widget, GitHub + Google sign-in (Google consent in Testing; test user nordicnode@gmail.com). Tokens/passwords are in Mikey's Hark vault (Supabase PAT expires 2027-01-07; Cloudflare deploy token expires 2027-01-30). New migrations: apply via Supabase Management API `POST /v1/projects/{ref}/database/query`, then `wrangler deploy` from `server/` with `CLOUDFLARE_ACCOUNT_ID=6d39c51576e378ba107f359b05c77051`. Never change `WILDS_SECRET_PEPPER`. Build for Mikey: `pnpm package:extension` with `.env.production` (Hark keeps one outside the repo) → give him the chrome-testers zip (id `emipdcnnlhodlaphmfnbjeodfcbhhife`).
+**Alpha backend is live (free tiers):** Supabase project `wildweb` (ref `ornsxcnzldztmkilkvit`, us-west-1, migrations 0001-0030 applied), Cloudflare Worker `https://wildweb-server.nordicnode-6d3.workers.dev`, Turnstile widget, GitHub + Google sign-in. Credentials are not kept in the repo: ask the maintainer. New migrations: apply via Supabase Management API `POST /v1/projects/{ref}/database/query`, then `wrangler deploy` from `server/` (the Cloudflare account id is supplied from the deploy environment). Never change `WILDS_SECRET_PEPPER`. Build for testers: `pnpm package:extension` with `.env.production` (kept outside the repo) → the chrome-testers zip (id `emipdcnnlhodlaphmfnbjeodfcbhhife`).
 
 **Draft PRs to verify and merge (full local check incl. e2e + `pnpm playtest`, on a quiet machine, one at a time, rebase each on main):**
 1. #115 qa/playtest (ADR-0075): playtest harness; flicker fixes (pooled lairs/keeps, LOD hysteresis); sticky wheel notch; scale bar; chunk paint retry. Last commit is unverified WIP. Merge first: others should be measured with it.
@@ -276,3 +276,5 @@ Hark (lead) wound down at ~86% daily usage. A fresh Hark agent picks up from her
 
 - 2026-12-31 17:45 PT (code agent): draft PR feat/onboarding-progress (onboarding v2 O4, ADR-0128, migration 0061): tutorial progress on the account (`profiles.trail_done` 9-bit finished trails, `trail_steps` 5 First Trail step bits, `trail_skipped_at` set once, `trail_show_everything`; `POST /me/trail` ORs bits, `GET /me` `profile.trail`); day-one quests (hatch day + 2) drawn only from unlocked systems (catch/dex/scout/guard, + challenge/Tend after Rivals, + cleanse after the Blight, no biome/type/weather templates), pinned per day/week in `quest_unlocks`; `GET /quests` `unlocks`; count-only `onboarding_funnel(p_from, p_to)` + `pnpm funnel`. Unlimited sets are unchanged (pinned against main). Deploy: apply 0061 before the Worker; not applied to any live DB. Next: O9 wires the panel (sync with O2's `mergeServerTrail`/`completedMask`, show `unlocks`).
 
+
+- 2027-01-01 04:30 UTC (code agent, Wildy crew, docs sweep): docs-only PR — removed personal/operational details before the repo goes public: Mikey's email address and sign-in method note, the Cloudflare account id, the vault/token-expiry notes and Google test-user details in `AGENTS.md`, `docs/HANDOFF.md` and `docs/GRAPHICS-AGENT-BRIEF.md`; kept the public facts (Worker URL, Supabase project ref, tester zip id) and pointed at the maintainer for access. No code, no ADR, no migration.
