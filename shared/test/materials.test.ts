@@ -7,6 +7,7 @@ import {
   FORAGE,
   FORAGE_MATERIALS,
   forageSeed,
+  isKnownMaterialId,
   isMaterialId,
   MATERIAL_PRICES,
   MATERIALS,
@@ -55,7 +56,11 @@ describe("materials data", () => {
 
   it("recognises material ids only", () => {
     expect(isMaterialId("peat")).toBe(true);
-    expect(isMaterialId("blightshard")).toBe(true);
+    // The twelve forage ids are the den-yield set; the cleanse material is known
+    // to the material table but is not one of them (ADR-0145).
+    expect(isMaterialId("blightshard")).toBe(false);
+    expect(isKnownMaterialId("blightshard")).toBe(true);
+    expect(isKnownMaterialId("peat")).toBe(true);
     expect(isMaterialId("Peat")).toBe(false);
     expect(isMaterialId("")).toBe(false);
     expect(isMaterialId(42)).toBe(false);

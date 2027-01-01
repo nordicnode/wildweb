@@ -3,7 +3,8 @@
 // follows docs/DEPLOY.md:
 //   - supabase/migrations are in order with only the known gaps (0008, 0013, 0015 and
 //     the reserved site sorting block 0031-0039; site sorting uses 0040, ADR-0135;
-//     map scale uses 0041, ADR-0132; real-world events use 0043, ADR-0122)
+//     map scale uses 0041, ADR-0132; real-world events use 0043, ADR-0122;
+//     crew blocks 0044-0049; dens and Log use 0050-0051, ADR-0155/0156)
 //   - server/wrangler.toml schedules every cron the Worker expects (server/src/scheduled.ts)
 //   - every Worker env name in server/src/config.ts is listed in docs/DEPLOY.md
 //   - .env.production.example lists every VITE_* the extension reads (extension/src/config.ts)
@@ -27,7 +28,9 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   31, 32, 33, 34, 35, 36, 37, 38, 39, 42,
   // Wave-1 crew migrations 0044-0047 are in flight (ADR-0140..0149) and land on
   // main one crew at a time; a number stops being a gap as soon as its file lands.
-  44, 45, 46, 47,
+  // 0049 is the next in-flight crew block; the dens and Log stream uses 0050-0051
+  // (ADR-0155, ADR-0156).
+  44, 45, 46, 47, 49, 51,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";

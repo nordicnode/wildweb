@@ -1,10 +1,12 @@
 import {
   battleLogV2For,
   CHALLENGE,
+  DEN_HELD_AWARD,
   KO_RECOVERY_MS,
   type StatBlock,
   type StoredBattleInputV2,
   type TribeId,
+  XP_AWARDS,
   xpForLevel,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
@@ -377,6 +379,42 @@ describe("POST /challenge results", () => {
     // ...and they can fight again.
     const again = await ctx.challenge({ denKey: DEN, creatureIds: ids, requestId: "req-00000002" });
     expect(again.res.status).toBe(200);
+  });
+
+  it("pays the guards' owner XP and Shells when a challenge fails (ADR-0155)", async () => {
+    const ctx = setup();
+    await ctx.player("attacker", "mossborn");
+    await ctx.player("defender", "emberclaw");
+    const guard = ctx.creature("defender", STRONG);
+    // Below the level cap so the den-held XP shows on the guard.
+    guard.xp = xpForLevel(20);
+    await ctx.postGuard("defender", guard);
+    const attackers = [ctx.creature("attacker", WEAK)];
+    const before = guard.xp ?? 0;
+    const { res, body } = await ctx.challenge({
+      denKey: DEN,
+      creatureIds: attackers.map((a) => a.id),
+      requestId: "req-00000011",
+    });
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ winner: "defender", flipped: false, flipCount: 0 });
+    // The holding guard earns its battle win XP plus the den-held bonus.
+    expect(guard.xp).toBe(before + XP_AWARDS.battleWin.xp + XP_AWARDS.denHeld.xp);
+    expect(ctx.repository.profiles.get("defender")?.shells).toBe(DEN_HELD_AWARD.shells);
+    // The attacker is paid nothing extra.
+    expect(ctx.repository.profiles.get("attacker")?.shells ?? 0).toBe(0);
+  });
+
+  it("reports the trophy count on the challenge that wins a den (ADR-0155)", async () => {
+    const ctx = setup();
+    const { attackers } = await ctx.standard();
+    const { res, body } = await ctx.challenge({
+      denKey: DEN,
+      creatureIds: attackers.map((a) => a.id),
+      requestId: "req-00000012",
+    });
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({ winner: "attacker", flipped: true, flipCount: 1 });
   });
 
   it("is idempotent: a resubmitted request id replays the stored battle and charges once", async () => {

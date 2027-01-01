@@ -133,6 +133,7 @@ interface DbProfile {
   created_at: string;
   smallest_tribe_bonus: boolean;
   shells?: number;
+  materials?: unknown;
 }
 
 interface DbCreature {
@@ -183,6 +184,7 @@ interface DbDen {
   strength: number | string;
   updated_at: string;
   flipped_at?: string | null;
+  flip_count?: number;
 }
 
 interface DbBattle {
@@ -296,6 +298,9 @@ function mapDen(row: DbDen): DenRecord {
   };
   if (row.flipped_at !== undefined) {
     den.flippedAt = row.flipped_at;
+  }
+  if (row.flip_count !== undefined) {
+    den.flipCount = Number(row.flip_count);
   }
   return den;
 }
@@ -616,7 +621,22 @@ function mapProfile(row: DbProfile): ProfileRecord {
     createdAt: row.created_at,
     smallestTribeBonus: row.smallest_tribe_bonus,
     ...(row.shells !== undefined ? { shells: Number(row.shells) } : {}),
+    ...(row.materials !== undefined ? { materials: mapMaterials(row.materials) } : {}),
   };
+}
+
+function mapMaterials(value: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return out;
+  }
+  for (const [id, count] of Object.entries(value as Record<string, unknown>)) {
+    const n = Number(count);
+    if (Number.isFinite(n) && n > 0) {
+      out[id] = Math.floor(n);
+    }
+  }
+  return out;
 }
 
 interface DbQuestReward {
@@ -921,6 +941,21 @@ export function createSupabaseRepository(
         throw new Error("wild_action_hit returned no count");
       }
       return value;
+    },
+
+    async grantShells(userId, amount, now): Promise<number | null> {
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return null;
+      }
+      const result = await rpc<{ outcome?: string; shells?: number }>("grant_shells", {
+        p_user_id: userId,
+        p_amount: Math.floor(amount),
+        p_now: iso(now),
+      });
+      if (result.outcome === "granted") {
+        return Number(result.shells ?? 0);
+      }
+      return null;
     },
 
     async scoutDen(input): Promise<ScoutDenResult> {
@@ -2370,12 +2405,23 @@ export function createSupabaseRepository(
     },
 
     async listMaterials(userId): Promise<InventoryRecord[]> {
-      const rows = await selectRows<{ material: string; count: number }>(
-        `inventory?owner_id=eq.${encodeURIComponent(userId)}&count=gt.0&order=material.asc`,
+      const rows = await selectRows<{ materials: Record<string, number> | null }>(
+        `profiles?id=eq.${encodeURIComponent(userId)}&select=materials&limit=1`,
       );
-      return rows.map((row) => ({ material: row.material, count: Number(row.count) }));
+      return materialRows(rows[0]?.materials ?? null);
     },
   };
+}
+
+/** The materials wallet (profiles.materials, shared with the den yield) as a sorted list. */
+function materialRows(materials: Record<string, number> | null): InventoryRecord[] {
+  if (!materials) {
+    return [];
+  }
+  return Object.entries(materials)
+    .filter(([, count]) => Number(count) > 0)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([material, count]) => ({ material, count: Number(count) }));
 }
 
 export type { PickTribeResult };

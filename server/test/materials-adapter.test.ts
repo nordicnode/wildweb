@@ -71,13 +71,10 @@ describe("Supabase repository: materials (ADR-0145)", () => {
     expect(cap.outcome).toBe("daily_cap");
   });
 
-  it("grant_material adds a cleanse material and listInventory reads positive counts", async () => {
+  it("grant_material adds a cleanse material and listMaterials reads the shared wallet", async () => {
     const { requests, repo } = fakeSupabase([
       { outcome: "granted", count: 2 },
-      [
-        { material: "blightshard", count: 2 },
-        { material: "peat", count: 1 },
-      ],
+      [{ materials: { peat: 1, blightshard: 2, reed: 0 } }],
     ]);
     const granted = await repo.grantMaterial("user-1", "blightshard", 2, NOW);
     expect(requests[0]?.url).toBe("https://example.supabase.co/rest/v1/rpc/grant_material");
@@ -90,7 +87,8 @@ describe("Supabase repository: materials (ADR-0145)", () => {
     expect(granted).toEqual({ outcome: "granted", material: "blightshard", count: 2 });
 
     const inventory = await repo.listMaterials("user-1");
-    expect(requests[1]?.url).toContain("inventory?owner_id=eq.user-1&count=gt.0");
+    expect(requests[1]?.url).toContain("profiles?id=eq.user-1&select=materials");
+    // Sorted, positive counts only: the wallet is profiles.materials (ADR-0145).
     expect(inventory).toEqual([
       { material: "blightshard", count: 2 },
       { material: "peat", count: 1 },

@@ -267,6 +267,8 @@ export const XP_AWARDS = {
   battleWin: { xp: 40, tp: 1 },
   /** Losing still pays 60% (design 4.6): KO is never a total waste. */
   battleLoss: { xp: 24, tp: 1 },
+  /** A den's guards held it against a challenge (ADR-0155). */
+  denHeld: { xp: 12, tp: 0 },
   /** Largest single award the database accepts (award_progress). */
   maxXp: 200,
   maxTp: 3,
@@ -281,6 +283,7 @@ export type XpSource =
   | "guardRefreshed"
   | "battleWin"
   | "battleLoss"
+  | "denHeld"
   | "quest"
   | "care";
 
@@ -294,6 +297,7 @@ export function defaultGrant(source: XpSource): { xp: number; tp: number } {
     case "guardRefreshed":
     case "battleWin":
     case "battleLoss":
+    case "denHeld":
       return { ...XP_AWARDS[source] };
     default:
       return { xp: 0, tp: 0 };
