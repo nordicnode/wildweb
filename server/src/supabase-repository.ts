@@ -9,6 +9,7 @@ import {
   blightGuardShiftMs,
   type ClanBracketId,
   type ClanGoalKind,
+  type HeartLedger,
   type CreatureSpeciesId,
   type CreatureStatus,
   DEN_SNAPSHOT_LIMIT,
@@ -1950,6 +1951,19 @@ export function createSupabaseRepository(
           return { outcome: result.outcome };
       }
       throw new Error(`heart_strike_apply returned ${result.outcome}`);
+    },
+
+    async blightHistory(userId, now): Promise<HeartLedger> {
+      const result = await rpc<HeartLedger>("heart_ledger", {
+        p_player_id: userId,
+        p_now: iso(now),
+      });
+      return {
+        week: Number(result.week),
+        seasonStartWeek: Number(result.seasonStartWeek),
+        chapters: result.chapters ?? [],
+        hearts: result.hearts ?? [],
+      };
     },
 
     async blightStatus(userId, now): Promise<BlightStatusRecord> {
