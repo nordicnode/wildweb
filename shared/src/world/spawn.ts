@@ -11,6 +11,7 @@ import type { BiomeId } from "../types";
 import { abundanceLevel, abundanceOf, abundanceWeights } from "./abundance";
 import { isDenBlighted } from "./blight";
 import { phaseAtHour } from "./clock";
+import { featuredSpawnModifiers, isFeaturedSiteKey } from "./featured";
 import type { WorldPulse } from "./pulse";
 import { weatherAt, worldSpawnModifiers } from "./weather";
 
@@ -40,7 +41,13 @@ export interface WorldSpawnInput {
  * the Worker side must be applied on the device too (ADR-0146).
  */
 export function rollWorldSpawn(input: WorldSpawnInput): WildSpawn | null {
-  const base = worldSpawnModifiers(input.pulse, input.biome);
+  const world = worldSpawnModifiers(input.pulse, input.biome);
+  // Site of the day (ADR-0225): the day's featured curated site in this biome
+  // spawns more and rarer creatures. The device and the Worker both pass the
+  // site key / curated domain here, so they agree without storing anything.
+  const base = isFeaturedSiteKey(input.pulse, input.biome, input.denKey)
+    ? featuredSpawnModifiers(world)
+    : world;
   const lured = lureModifiers(base, input.lure);
   // Spawn weight x abundance (ADR-0109): a thinned species spawns less, within its band.
   const weights = abundanceWeights(input.pulse, input.biome);
