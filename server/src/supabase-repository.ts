@@ -1901,6 +1901,7 @@ export function createSupabaseRepository(
     },
 
     async applyHeartStrike(input: ApplyHeartStrikeInput): Promise<ApplyHeartStrikeResult> {
+      type StrikeRaw = Parameters<typeof mapStrikeOutcome>[0];
       const result = await rpc<
         {
           outcome: string;
@@ -1908,12 +1909,12 @@ export function createSupabaseRepository(
             heart_id: number;
             seed: string;
             input: StoredBattleInputV2;
-            result: Parameters<typeof mapStrikeOutcome>[0];
+            result: StrikeRaw;
           };
           retry_at?: string;
           energy?: number;
           energy_updated_at?: string;
-        } & Partial<Parameters<typeof mapStrikeOutcome>[0]>
+        } & Partial<StrikeRaw>
       >("heart_strike_apply", {
         p_user_id: input.userId,
         p_heart_id: input.heartId,
@@ -1930,13 +1931,13 @@ export function createSupabaseRepository(
       });
       switch (result.outcome) {
         case "struck":
-          return mapStrikeOutcome(result as Parameters<typeof mapStrikeOutcome>[0]);
+          return mapStrikeOutcome(result as StrikeRaw);
         case "duplicate": {
           const stored = result.stored as {
             heart_id: number;
             seed: string;
             input: StoredBattleInputV2;
-            result: Parameters<typeof mapStrikeOutcome>[0];
+            result: StrikeRaw;
           };
           const record: HeartStrikeStoredRecord = {
             heartId: Number(stored.heart_id),
@@ -2774,6 +2775,10 @@ export function createSupabaseRepository(
           first_seen_at: string | null;
           first_caught_at: string | null;
           owned: number;
+          variant?: boolean;
+          night?: boolean;
+          weathers?: string[] | null;
+          bred?: boolean;
         }>
       >("player_dex_list", { p_user_id: userId });
       return rows.map((row) => ({
@@ -2783,6 +2788,10 @@ export function createSupabaseRepository(
         firstSeenAt: row.first_seen_at,
         firstCaughtAt: row.first_caught_at,
         owned: Number(row.owned),
+        variant: row.variant === true,
+        night: row.night === true,
+        weathers: Array.isArray(row.weathers) ? row.weathers : [],
+        bred: row.bred === true,
       }));
     },
 
@@ -2897,6 +2906,17 @@ export function createSupabaseRepository(
       });
     },
   };
+}
+
+/** The materials wallet (profiles.materials, shared with the den yield) as a sorted list. */
+function materialRows(materials: Record<string, number> | null): InventoryRecord[] {
+  if (!materials) {
+    return [];
+  }
+  return Object.entries(materials)
+    .filter(([, count]) => Number(count) > 0)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([material, count]) => ({ material, count: Number(count) }));
 }
 
 export type { PickTribeResult };
