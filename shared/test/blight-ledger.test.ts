@@ -60,9 +60,7 @@ describe("heart ledger view-model", () => {
         ],
       }),
     );
-    expect(model.seasonLine).toBe(
-      "Season story: no chapters yet (Blight week 2974).",
-    );
+    expect(model.seasonLine).toBe("Season story: no chapters yet (Blight week 2974).");
     const row = model.rows[0];
     expect(row?.title).toBe("Heart of the Caverns");
     expect(row?.state).toBe("Still beating: 120 / 300 HP.");
@@ -114,9 +112,7 @@ describe("heart ledger view-model", () => {
         ],
       }),
     );
-    expect(model.seasonLine).toBe(
-      "Season story: 1 chapter so far this season (Blight week 2974).",
-    );
+    expect(model.seasonLine).toBe("Season story: 1 chapter so far this season (Blight week 2974).");
     const row = model.rows[0];
     expect(row?.state).toBe("Broken, and the land around it is clear.");
     expect(row?.brokenLine).toBe("The breaking blow was yours.");
@@ -176,9 +172,7 @@ describe("heart ledger view-model", () => {
       }),
     );
     expect(model.rows.map((r) => r.id)).toEqual([2, 1]);
-    expect(model.rows[0]?.brokenLine).toBe(
-      "The Tidewalkers tribe struck the breaking blow.",
-    );
+    expect(model.rows[0]?.brokenLine).toBe("The Tidewalkers tribe struck the breaking blow.");
     // A Heart that is broken but not yet cleared says so.
     expect(model.rows[0]?.state).toBe("Broken. The land clears at the next pulse.");
     expect(model.rows[0]?.brokenLine).toContain("breaking blow");

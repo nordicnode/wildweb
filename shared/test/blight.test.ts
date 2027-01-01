@@ -5,12 +5,12 @@ import {
   BLIGHT_SURGE,
   type BlightGrid,
   blightBounds,
-  blightSurgeAt,
   blightCellCodes,
   blightCells,
   blightCoverage,
   blightedCount,
   blightHash,
+  blightSurgeAt,
   cellBiome,
   cellDistanceSq,
   cellOfPoint,
@@ -306,7 +306,14 @@ describe("blight simulation", () => {
     const start = initialBlight(seedAt(11));
     const surgeAt = (hour: number) =>
       blightedCount(
-        stepBlight({ prev: start, seedHex: seedAt(12), hour, cleansed: [], heartCells: [], brokenHeartCells: [] }),
+        stepBlight({
+          prev: start,
+          seedHex: seedAt(12),
+          hour,
+          cleansed: [],
+          heartCells: [],
+          brokenHeartCells: [],
+        }),
       );
     let surgeTotal = 0;
     let quietTotal = 0;

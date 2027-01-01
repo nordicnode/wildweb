@@ -57,7 +57,10 @@ function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-async function tickHearts(db: PGlite, nowMs: number): Promise<PulseRow["state"]["blight"]["hearts"]> {
+async function tickHearts(
+  db: PGlite,
+  nowMs: number,
+): Promise<PulseRow["state"]["blight"]["hearts"]> {
   const res = await db.query<{ pulse: PulseRow }>(
     "select public.world_tick($1::timestamptz) as pulse",
     [iso(nowMs)],
@@ -134,7 +137,9 @@ describe("heart ledger (0092)", () => {
   });
 
   it("records damage by tribe, the breaking blow and the season chapter", async () => {
-    const live = await db.query("update public.blight_hearts set hp = 100 where id = $1", [heartId]);
+    const live = await db.query("update public.blight_hearts set hp = 100 where id = $1", [
+      heartId,
+    ]);
     expect(live.affectedRows ?? 0).toBeGreaterThanOrEqual(0);
     await strike(db, {
       user: USER_A,

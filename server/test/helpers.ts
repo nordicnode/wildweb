@@ -915,15 +915,11 @@ export class MemoryGameRepository implements GameRepository {
     return result;
   }
 
-
   async blightHistory(userId: string, now: number): Promise<HeartLedger> {
     const week = Math.floor(now / 3_600_000 / BLIGHT_WEEK_HOURS);
     const seasonStartWeek = Math.floor(week / 4) * 4;
     const broken = this.hearts
-      .filter(
-        (h) =>
-          h.defeatedAt !== null && h.week >= seasonStartWeek && h.week <= week,
-      )
+      .filter((h) => h.defeatedAt !== null && h.week >= seasonStartWeek && h.week <= week)
       .sort(
         (a, b) =>
           Date.parse(a.defeatedAt as string) - Date.parse(b.defeatedAt as string) || a.id - b.id,

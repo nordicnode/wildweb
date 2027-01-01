@@ -241,7 +241,13 @@ describe("POST /cleanse", () => {
       hearts: Array<{ id: number; myDamage: number; rewarded: boolean; hp: number }>;
       me: { cleanses: number; heartDamage: number };
       coverage: { cells: number; land: number; pct: number };
-      surge: { active: boolean; weekHour: number; hoursUntil: number; hoursLeft: number; spreadPct: number };
+      surge: {
+        active: boolean;
+        weekHour: number;
+        hoursUntil: number;
+        hoursLeft: number;
+        spreadPct: number;
+      };
     };
     expect(status.hearts.find((h) => h.id === heart.id)).toMatchObject({
       hp: 0,
