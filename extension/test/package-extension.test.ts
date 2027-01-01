@@ -304,7 +304,10 @@ describe("extension sources", () => {
       // other URL in that file and for every other source file.
       const scannable =
         file === "about-credits.ts"
-          ? text.replace(/https:\/\/(?:creativecommons\.org|www\.imo\.net|www\.swpc\.noaa\.gov)\//g, "")
+          ? text.replace(
+              /https:\/\/(?:creativecommons\.org|www\.imo\.net|www\.swpc\.noaa\.gov)\//g,
+              "",
+            )
           : text;
       expect(scannable, file).not.toMatch(/["'`]https?:\/\/[^"'`]/);
       expect(text, file).not.toMatch(/supabase\.co|workers\.dev/);
