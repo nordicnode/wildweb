@@ -277,3 +277,4 @@ Hark (lead) wound down at ~86% daily usage. A fresh Hark agent picks up from her
 
 
 - 2027-01-01 04:30 UTC (code agent, Wildy crew, docs sweep): docs-only PR — removed personal/operational details before the repo goes public: Mikey's email address and sign-in method note, the Cloudflare account id, the vault/token-expiry notes and Google test-user details in `AGENTS.md`, `docs/HANDOFF.md` and `docs/GRAPHICS-AGENT-BRIEF.md`; kept the public facts (Worker URL, Supabase project ref, tester zip id) and pointed at the maintainer for access. No code, no ADR, no migration.
+- 2027-01-01 04:35 UTC (code agent, Wildy crew, Bug bash stream): fix/vitest-timeout (ADR-0252): the Close-terrain atlas paint test hit vitest's 5 s default on loaded CI runners (5.1-6.2 s on many PRs at once). `extension/vitest.config.ts` now sets `testTimeout: 20_000` for the extension package; the graphics-owned test file is untouched. No production code, no migration.
