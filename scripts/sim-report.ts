@@ -16,7 +16,9 @@ console.log(`Economy simulation — ${DAYS} days per archetype, seed "sim:report
 for (const archetype of ARCHETYPES) {
   const sim = simulateEconomy({ seed: "sim:report:v1", days: DAYS, archetype });
   const a = SIM_ARCHETYPES[archetype];
-  console.log(`\n=== ${archetype} (sessions ${a.sessionsPerDay}/day, dens ${a.dens} x ${a.guardsPerDen} guards)`);
+  console.log(
+    `\n=== ${archetype} (sessions ${a.sessionsPerDay}/day, dens ${a.dens} x ${a.guardsPerDen} guards)`,
+  );
   console.log(
     `energy: available ${sim.energy.available}, spent ${sim.energy.spent} (${pct(sim.energy.usedPct)}), ${fmt(sim.energy.perActiveDay)} per active day`,
   );
@@ -28,9 +30,7 @@ for (const archetype of ARCHETYPES) {
       .map(([k, v]) => `${k} ${v}`)
       .join(", ")}`,
   );
-  console.log(
-    `materials: ${sim.materials.gained} (${fmt(sim.materials.perActiveDay)}/active day)`,
-  );
+  console.log(`materials: ${sim.materials.gained} (${fmt(sim.materials.perActiveDay)}/active day)`);
   console.log(
     `tp: total ${sim.tp.earned} from battles ${sim.tp.fromBattles}, level-ups ${sim.tp.fromLevelUps}, quests ${sim.tp.fromQuests}, tonics ${sim.tp.fromTonics}; wasted at cap ${sim.tp.wastedAtCap}; filled on day ${sim.tp.filledOnDay ?? "never"}`,
   );

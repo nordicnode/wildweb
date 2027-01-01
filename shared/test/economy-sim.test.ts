@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  CREATURE_STATS,
   DEN_YIELD,
   ENERGY,
   MATERIAL_IDS,
+  SHELL_SOURCES,
   SIM_ARCHETYPES,
   type SimArchetype,
-  SHELL_SOURCES,
-  TRADER,
-  CREATURE_STATS,
   simulateEconomy,
+  TRADER,
   traderGoods,
 } from "../src/index";
 
@@ -20,7 +20,8 @@ const DAYS = 28;
 const SEED = "sim:test:v1";
 
 function run(archetype: "casual" | "regular" | "grinder", overrides?: Partial<SimArchetype>) {
-  return simulateEconomy({ seed: SEED, days: DAYS, archetype, overrides });
+  const extra = overrides ? { overrides } : {};
+  return simulateEconomy({ seed: SEED, days: DAYS, archetype, ...extra });
 }
 
 describe("economy simulator (ADR-0230)", () => {
@@ -43,7 +44,9 @@ describe("economy simulator (ADR-0230)", () => {
       expect(sim.energy.usedPct, `${archetype} used`).toBeLessThanOrEqual(1);
       // One day cannot buy more than the 12 cap plus the 72 a day regen refills.
       const perDay = ENERGY.cap + (24 * 60) / (ENERGY.regenMs / 60_000);
-      expect(sim.energy.perActiveDay, `${archetype} energy/day`).toBeLessThanOrEqual(perDay + 0.001);
+      expect(sim.energy.perActiveDay, `${archetype} energy/day`).toBeLessThanOrEqual(
+        perDay + 0.001,
+      );
       expect(sim.energy.perActiveDay, `${archetype} energy/day`).toBeGreaterThan(5);
     }
   });

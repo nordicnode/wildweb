@@ -7,7 +7,11 @@ import { BATTLE_BAND_LIMITS, runBattleBands } from "../src/index";
 // tribe control (ADR-0160) and training bought with Shells (ADR-0151).
 
 describe("battle bands (ADR-0230)", () => {
-  const bands = runBattleBands({ seed: "sim:bands-test:v1", battlesPerTier: 240, pairedBattles: 200 });
+  const bands = runBattleBands({
+    seed: "sim:bands-test:v1",
+    battlesPerTier: 240,
+    pairedBattles: 200,
+  });
 
   it("is deterministic for a seed", () => {
     const a = runBattleBands({ seed: "sim:det", battlesPerTier: 8, pairedBattles: 8 });
@@ -34,7 +38,9 @@ describe("battle bands (ADR-0230)", () => {
     expect(bands.types.length).toBeGreaterThanOrEqual(4);
     for (const row of bands.species) {
       if (row.battles < BATTLE_BAND_LIMITS.speciesRate.minAppearances) continue;
-      expect(row.rate, `species ${row.id}`).toBeGreaterThanOrEqual(BATTLE_BAND_LIMITS.speciesRate.min);
+      expect(row.rate, `species ${row.id}`).toBeGreaterThanOrEqual(
+        BATTLE_BAND_LIMITS.speciesRate.min,
+      );
       expect(row.rate, `species ${row.id}`).toBeLessThanOrEqual(BATTLE_BAND_LIMITS.speciesRate.max);
     }
     for (const row of bands.types) {

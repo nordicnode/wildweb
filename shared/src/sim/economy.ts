@@ -1,5 +1,5 @@
 import { ACTION_COSTS, ENERGY } from "../constants";
-import { CREATURE_STATS, XP_AWARDS, levelForXp } from "../creature-stats";
+import { CREATURE_STATS, levelForXp, XP_AWARDS } from "../creature-stats";
 import { type DenTier, denStrengthAt, denTierAt } from "../den";
 import { ENCOUNTER } from "../encounter";
 import { DEN_BIOME_MATERIAL, DEN_HELD_AWARD, DEN_YIELD } from "../materials";
@@ -118,12 +118,7 @@ export const SIM_ARCHETYPES: Readonly<Record<ArchetypeId, SimArchetype>> = {
 };
 
 export type ShellSource =
-  | "questDaily"
-  | "questWeekly"
-  | "streak"
-  | "denYield"
-  | "denHeld"
-  | "clanGoal";
+  "questDaily" | "questWeekly" | "streak" | "denYield" | "denHeld" | "clanGoal";
 
 export const SHELL_SOURCES: readonly ShellSource[] = [
   "questDaily",

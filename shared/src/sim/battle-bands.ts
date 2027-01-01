@@ -91,12 +91,7 @@ interface BuildOptions {
   tp?: { stat: StatKey; points: number };
 }
 
-function buildSide(
-  rng: Rng,
-  side: "a" | "d",
-  size: number,
-  options: BuildOptions,
-): Built[] {
+function buildSide(rng: Rng, side: "a" | "d", size: number, options: BuildOptions): Built[] {
   const out: Built[] = [];
   for (let n = 0; n < size; n++) {
     const speciesId = SPECIES[rng.nextInt(0, SPECIES.length)] as string;
@@ -215,7 +210,13 @@ export function runBattleBands(options: BattleBandOptions = {}): BattleBandResul
       const defenders = buildSide(rng, "d", tier, build);
       const biome = BIOMES[rng.nextInt(0, BIOMES.length)] as BiomeId;
       const weather = WEATHERS[rng.nextInt(0, WEATHERS.length)] as string;
-      const winner = fight(`${seedPrefix}:tier:${tier}:${i}`, { biome, weather }, attackers, defenders, false);
+      const winner = fight(
+        `${seedPrefix}:tier:${tier}:${i}`,
+        { biome, weather },
+        attackers,
+        defenders,
+        false,
+      );
       const attackerWon = winner === "attacker";
       if (attackerWon) {
         attackerWins += 1;
@@ -246,7 +247,13 @@ export function runBattleBands(options: BattleBandOptions = {}): BattleBandResul
     const defenders = buildSide(rng, "d", 3, build);
     const biome = BIOMES[rng.nextInt(0, BIOMES.length)] as BiomeId;
     const weather = WEATHERS[rng.nextInt(0, WEATHERS.length)] as string;
-    const winner = fight(`${seedPrefix}:newcomer:${i}`, { biome, weather }, attackers, defenders, false);
+    const winner = fight(
+      `${seedPrefix}:newcomer:${i}`,
+      { biome, weather },
+      attackers,
+      defenders,
+      false,
+    );
     if (winner === "attacker") {
       newcomerWins += 1;
     }
@@ -283,8 +290,20 @@ export function runBattleBands(options: BattleBandOptions = {}): BattleBandResul
     });
     const biome = BIOMES[rng.nextInt(0, BIOMES.length)] as BiomeId;
     const weather = WEATHERS[rng.nextInt(0, WEATHERS.length)] as string;
-    const base = fight(`${seedPrefix}:paid:${i}`, { biome, weather }, baseAttackers, defenders, false);
-    const paid = fight(`${seedPrefix}:paid:${i}`, { biome, weather }, paidAttackers, defenders, false);
+    const base = fight(
+      `${seedPrefix}:paid:${i}`,
+      { biome, weather },
+      baseAttackers,
+      defenders,
+      false,
+    );
+    const paid = fight(
+      `${seedPrefix}:paid:${i}`,
+      { biome, weather },
+      paidAttackers,
+      defenders,
+      false,
+    );
     if (base === "attacker") baseWins += 1;
     if (paid === "attacker") paidWins += 1;
   }
