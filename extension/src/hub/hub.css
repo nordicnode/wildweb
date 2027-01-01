@@ -1223,8 +1223,10 @@ body {
 
 .dex-art.is-unseen canvas,
 .dex-art.is-unseen img {
-  filter: brightness(0) drop-shadow(0 0 0 #2b3558) drop-shadow(1px 1px 0 #2b3558);
-  opacity: 0.7;
+  /* A black shape with a 1 px rim, so the outline reads on the dark card. */
+  filter: brightness(0) drop-shadow(1px 0 0 #3a4570) drop-shadow(-1px 0 0 #3a4570)
+    drop-shadow(0 1px 0 #3a4570) drop-shadow(0 -1px 0 #3a4570);
+  opacity: 0.85;
 }
 
 .dex-art.is-seen canvas,
@@ -1299,12 +1301,12 @@ body {
 
 .dex-empty-art {
   display: flex;
-  gap: 4px;
+  gap: 8px;
 }
 
 .dex-empty-art .dex-art {
-  width: 72px;
-  height: 72px;
+  width: 100px;
+  height: 100px;
 }
 
 .dex-titles {
@@ -1653,4 +1655,24 @@ body {
     animation: none;
     transition: none;
   }
+}
+
+@media (max-height: 700px) {
+  .dex-stage {
+    width: 144px;
+    height: 144px;
+  }
+  .dex-stage .dex-art {
+    width: 140px;
+    height: 140px;
+  }
+  .dex-stage .dex-art canvas,
+  .dex-stage .dex-art img {
+    width: 136px;
+    height: auto;
+  }
+}
+
+.team-panel .roster {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
 }
