@@ -133,11 +133,18 @@ describe("Firefox build (pnpm build:firefox)", () => {
     const require = createRequire(path.join(extensionRoot, "package.json"));
     const viteBin = path.join(path.dirname(require.resolve("vite/package.json")), "bin/vite.js");
     const build = (outDir: string, browser: string) =>
-      execFileSync(process.execPath, [viteBin, "build", "--outDir", outDir, "--emptyOutDir"], {
-        cwd: extensionRoot,
-        stdio: "pipe",
-        env: { ...process.env, WILDWEB_BROWSER: browser },
-      });
+      // --bypass-lock: this build writes to a temp dir, and build-safety.test.ts
+      // builds extension/dist in parallel; vite's project-wide lock made one of
+      // the two fail whenever both started together (ADR-0252).
+      execFileSync(
+        process.execPath,
+        [viteBin, "build", "--outDir", outDir, "--emptyOutDir", "--bypass-lock"],
+        {
+          cwd: extensionRoot,
+          stdio: "pipe",
+          env: { ...process.env, WILDWEB_BROWSER: browser },
+        },
+      );
     build(chromeDir, "chrome");
     build(firefoxDir, "firefox");
   }, 120_000);
