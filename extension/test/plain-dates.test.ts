@@ -81,12 +81,7 @@ describe("dates in player copy (ADR-0510)", () => {
 
 const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
 
-// Hark owns the side panel and the Hub pages. One line in the side panel still
-// prints a raw date (`toLocaleString`); it is handed over in docs/HANDOFF.md
-// ("Needs UI") and skipped here until it lands.
-const EGG_SPECIES = "$" + "{speciesName(egg.speciesId)}";
-const EGG_HATCH = "$" + "{new Date(egg.hatchAt).toLocaleString()}";
-const PENDING_UI: ReadonlySet<string> = new Set([`${EGG_SPECIES} egg (hatches ${EGG_HATCH})`]);
+const PENDING_UI: ReadonlySet<string> = new Set();
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
