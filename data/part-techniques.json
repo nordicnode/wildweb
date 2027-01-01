@@ -1,0 +1,17 @@
+{
+  "$comment": "Part techniques (battle v2 D7/B5, ADR-0126): ADR-0033 part tags read while the part is on the genome (docs/design/creature-depth.md 5.4). Slot tags apply when a genome fills the slot; feature tags apply when genome.features uses that kind. Pixels stay owned by ADR-0033.",
+  "version": 1,
+  "slots": { "wings": ["gust", "updraft"] },
+  "features": {
+    "horns-ram": ["shard-shot", "crystal-lance"],
+    "horns-spike": ["shard-shot", "crystal-lance"],
+    "horns-bull": ["shard-shot", "crystal-lance"],
+    "horn-unicorn": ["shard-shot", "crystal-lance"],
+    "antlers-stag": ["shard-shot", "crystal-lance"],
+    "antlers-moose": ["shard-shot", "crystal-lance"],
+    "fin-sail": ["splash-jet"],
+    "fin-dorsal": ["splash-jet"],
+    "fin-side": ["splash-jet"],
+    "wings-stub": ["gust", "updraft"]
+  }
+}

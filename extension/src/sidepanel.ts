@@ -7,6 +7,7 @@ import {
   ENCOUNTER,
   encounterSlot,
   formatKoRemaining,
+  getTechnique,
   isBiomeId,
   phaseAt,
   resolveFormation,
@@ -109,8 +110,10 @@ import {
   formatLoadoutInput,
   formatLoadoutText,
   itemCatalogueLines,
+  knownTechniqueNames,
   parseItemText,
   parseLoadoutText,
+  teachableScrolls,
   techniqueCatalogueLines,
 } from "./loadout";
 import { KO_RECOVERY_ALARM, rememberDen, setKoWatch } from "./notify";
@@ -1147,6 +1150,23 @@ function trainCreature(creature: Creature, stat: Stat7Key): void {
   });
 }
 
+function teachScroll(creature: Creature, scrollId: string): void {
+  void withBusy(async () => {
+    const { creature: updated, taught } = await api.teachScroll(creature.id, scrollId);
+    if (state.me) {
+      state.me = {
+        ...state.me,
+        creatures: state.me.creatures.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)),
+      };
+    }
+    const learned = getTechnique(updated.known?.at(-1) ?? "")?.name ?? "the technique";
+    state.notice = taught
+      ? `${creatureDisplayName(creature)} learned ${learned} from the scroll.`
+      : `${creatureDisplayName(creature)} already knows ${learned}.`;
+    void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
+  });
+}
+
 function saveLoadout(creature: Creature, text: string): void {
   const parsed = parseLoadoutText(text);
   if (!parsed.ok) {
@@ -1587,6 +1607,27 @@ function renderHome(section: HTMLElement): void {
       );
     }
     card.append(loadoutRow);
+    // Techniques this creature knows (ADR-0126): learnset up to its level, part
+    // moves and scrolls taught; owned scrolls teach eligible moves below.
+    if (Array.isArray(creature.known) && creature.known.length > 0) {
+      const knownRow = el("div", { className: "pick-row", data: { known: creature.id } });
+      knownRow.append(
+        el("p", {
+          text: `Known techniques (${creature.known.length}): ${knownTechniqueNames(creature.known)}`,
+          className: "tend-note",
+        }),
+      );
+      for (const scroll of teachableScrolls(creature, state.me?.scrolls ?? [])) {
+        knownRow.append(
+          actionButton(
+            `Teach ${scroll.name}`,
+            { action: "teach-scroll", creature: creature.id, scroll: scroll.id },
+            () => teachScroll(creature, scroll.id),
+          ),
+        );
+      }
+      card.append(knownRow);
+    }
     // Plain-text held item picker (ADR-0116): one item from data/items.json, blank clears.
     const heldItem = creatureItem(creature);
     const itemRow = el("div", { className: "pick-row", data: { item: creature.id } });

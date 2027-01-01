@@ -120,18 +120,19 @@ describe("POST /creatures/loadout (ADR-0113)", () => {
     const record = creature("attacker");
     const res = await post("/creatures/loadout", {
       creatureId: record.id,
-      loadout: ["zap", "ping", "mudslap", "sludge-spit"],
+      loadout: ["mudslap", "sludge-spit", "tackle", "mirefield"],
     });
     expect(res.status).toBe(200);
     expect((res.body.creature as CreatureRecord).loadout).toEqual([
-      "zap",
-      "ping",
       "mudslap",
       "sludge-spit",
+      "tackle",
+      "mirefield",
     ]);
     const listed = await me();
     const mine = listed.body.creatures.find((c) => c.id === record.id);
-    expect(mine?.loadout).toEqual(["zap", "ping", "mudslap", "sludge-spit"]);
+    expect(mine?.loadout).toEqual(["mudslap", "sludge-spit", "tackle", "mirefield"]);
+    expect(mine?.known).toEqual(["tackle", "sludge-spit", "mudslap", "mirefield"]);
   });
 
   it("shows the derived default loadout on /me until the player saves one", async () => {
@@ -191,9 +192,94 @@ describe("POST /creatures/loadout (ADR-0113)", () => {
       status: "ko",
       koUntil: new Date(T0 + 8 * 3600_000).toISOString(),
     });
-    const ok = await post("/creatures/loadout", { creatureId: ko.id, loadout: ["zap"] });
+    const ok = await post("/creatures/loadout", { creatureId: ko.id, loadout: ["sludge-spit"] });
     expect(ok.status).toBe(200);
-    expect(repository.creatures.find((c) => c.id === ko.id)?.loadout).toEqual(["zap"]);
+    expect(repository.creatures.find((c) => c.id === ko.id)?.loadout).toEqual(["sludge-spit"]);
+
+    // A technique the creature has not learned is refused, not saved.
+    const unknown = await post("/creatures/loadout", {
+      creatureId: mine.id,
+      loadout: ["zap"],
+    });
+    expect(unknown.status).toBe(400);
+    expect(unknown.body.error?.code).toBe("invalid_loadout");
+  });
+
+  it("teaches owned reusable scrolls matching the creature's types", async () => {
+    const { post, me, creature, player, repository } = setup();
+    await player("attacker");
+    const record = creature("attacker");
+    const profile = repository.profiles.get("attacker");
+    if (!profile) throw new Error("profile missing");
+    profile.scrolls = ["scroll-zap", "scroll-mudslap", "scroll-bog-surge"];
+
+    const wrongType = await post("/creatures/teach", {
+      creatureId: record.id,
+      scrollId: "scroll-zap",
+    });
+    expect(wrongType.status).toBe(400);
+    expect(wrongType.body.error?.code).toBe("invalid_scroll");
+
+    const known = await post("/creatures/teach", {
+      creatureId: record.id,
+      scrollId: "scroll-mudslap",
+    });
+    expect(known.status).toBe(200);
+    expect(known.body.taught).toBe(false);
+
+    const taught = await post("/creatures/teach", {
+      creatureId: record.id,
+      scrollId: "scroll-bog-surge",
+    });
+    expect(taught.status).toBe(200);
+    expect(taught.body.taught).toBe(true);
+    expect((taught.body.creature as CreatureRecord).known).toEqual([
+      "tackle",
+      "sludge-spit",
+      "mudslap",
+      "mirefield",
+      "bog-surge",
+    ]);
+    expect(repository.creatures.find((c) => c.id === record.id)?.knownTechniques).toEqual([
+      "bog-surge",
+    ]);
+
+    // Reusable: the scroll stays on the shelf and can teach other creatures.
+    expect(repository.profiles.get("attacker")?.scrolls).toEqual([
+      "scroll-zap",
+      "scroll-mudslap",
+      "scroll-bog-surge",
+    ]);
+    const again = await post("/creatures/teach", {
+      creatureId: record.id,
+      scrollId: "scroll-bog-surge",
+    });
+    expect(again.status).toBe(200);
+    expect(again.body.taught).toBe(false);
+    expect((await me()).body.creatures.find((c) => c.id === record.id)?.known).toContain(
+      "bog-surge",
+    );
+
+    const notOwned = await post("/creatures/teach", {
+      creatureId: record.id,
+      scrollId: "scroll-leech-mire",
+    });
+    // An unowned scroll cannot teach a move the creature has not learned yet.
+    expect(notOwned.status).toBe(409);
+    expect(notOwned.body.error?.code).toBe("scroll_missing");
+
+    const badScroll = await post("/creatures/teach", {
+      creatureId: record.id,
+      scrollId: "scroll-nope",
+    });
+    expect(badScroll.status).toBe(400);
+    expect(badScroll.body.error?.code).toBe("invalid_scroll");
+
+    const missingCreature = await post("/creatures/teach", {
+      creatureId: crypto.randomUUID(),
+      scrollId: "scroll-bog-surge",
+    });
+    expect(missingCreature.status).toBe(404);
   });
 
   it("runs /challenge on v2 behind the rule flag and stores version 2 with the battle", async () => {

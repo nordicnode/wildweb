@@ -40,6 +40,8 @@ export interface ProfileRecord {
   smallestTribeBonus: boolean;
   /** Soft currency from quests (ADR-0100); absent before migration 0017. */
   shells?: number;
+  /** Reusable technique scrolls owned by the player (ADR-0126, migration 0044). */
+  scrolls?: string[];
 }
 
 export interface CreatureRecord {
@@ -83,6 +85,8 @@ export interface CreatureRecord {
   heldItem?: string | null;
   /** Saved orders (ADR-0117, migration 0026); empty rules falls back to suggested orders. */
   orders?: Orders;
+  /** Technique ids taught by scrolls (ADR-0126, migration 0044); learnset and part moves derive on read. */
+  knownTechniques?: string[];
 }
 
 export type PickTribeResult =
@@ -573,6 +577,18 @@ export type SetOrdersResult =
   | { outcome: "updated"; creature: CreatureRecord }
   | { outcome: "creature_not_found" | "invalid_orders" };
 
+export interface TeachScrollInput {
+  userId: string;
+  creatureId: string;
+  scrollId: string;
+  /** Technique the scroll teaches, already checked against data/scrolls.json. */
+  technique: string;
+}
+
+export type TeachScrollResult =
+  | { outcome: "taught" | "already_known"; creature: CreatureRecord }
+  | { outcome: "creature_not_found" | "missing_scroll" | "invalid_technique" };
+
 export interface ProgressRepository {
   /**
    * Applies XP/TP awards (built with shared `progressAward`) for play the Worker
@@ -588,4 +604,6 @@ export interface ProgressRepository {
   setCreatureItem(input: SetItemInput): Promise<SetItemResult>;
   /** Replace a creature's orders (ADR-0117); allowed in any state, like training. */
   setCreatureOrders(input: SetOrdersInput): Promise<SetOrdersResult>;
+  /** Teach an owned reusable scroll's technique to a creature (ADR-0126). */
+  teachCreatureScroll(input: TeachScrollInput): Promise<TeachScrollResult>;
 }

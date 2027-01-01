@@ -2,12 +2,16 @@ import {
   ACTION_COSTS,
   BIOMES,
   CREATURE_STATS,
+  canTeach,
   createRng,
   effectiveLoadout,
   effectiveOrders,
   GAME_VERSION,
+  getScroll,
   isItemId,
+  isScrollId,
   isWildDenKey,
+  knownTechniques,
   koStateAt,
   levelForXp,
   maxOrderSlots,
@@ -17,6 +21,7 @@ import {
   SCOUT_EGG,
   SMALLEST_TRIBE_BONUS,
   STAT7_KEYS,
+  speciesTypes,
   starterSeed,
   TRIBE_IDS,
   TRIBES,
@@ -337,17 +342,27 @@ export function createApp(deps: AppDeps = {}) {
       userId,
       profile,
       creatures: creatures.map((creature) => {
-        const loadout = effectiveLoadout(creature.loadout, creature.speciesId);
-        const maxRules = maxOrderSlots({ level: levelForXp(creature.xp ?? 0), bond: 0 });
+        const level = levelForXp(creature.xp ?? 0);
+        const known = knownTechniques({
+          speciesId: creature.speciesId,
+          level,
+          genome: creature.genome ?? null,
+          taught: creature.knownTechniques ?? [],
+        });
+        const loadout = effectiveLoadout(creature.loadout, creature.speciesId, known);
+        const maxRules = maxOrderSlots({ level, bond: 0 });
         return {
           ...creature,
           ...koStateAt(creature.status, creature.koUntil, nowMs),
           loadout,
+          known,
+          taught: creature.knownTechniques ?? [],
           heldItem: creature.heldItem ?? null,
           orders: effectiveOrders(creature.orders, loadout, { maxRules }),
         };
       }),
       eggs,
+      scrolls: profile?.scrolls ?? [],
       clan: clanView.clan ? presentClan(clanView.clan) : null,
       clanCooldownUntil: clanView.cooldownUntil,
       guardedDens: guardedDens.map((den) => ({
@@ -670,18 +685,30 @@ export function createApp(deps: AppDeps = {}) {
     if (typeof creatureId !== "string" || !UUID_RE.test(creatureId)) {
       return errorResponse(c, 400, "bad_request", "creatureId must be a creature id");
     }
-    const parsed = parseLoadout(body?.loadout);
+    const repository = resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const creature = await repository.getCreature(userId, creatureId.toLowerCase());
+    if (!creature) {
+      return errorResponse(c, 404, "creature_not_found", "Creature not found");
+    }
+    const knownOf = (record: typeof creature) =>
+      knownTechniques({
+        speciesId: record.speciesId,
+        level: levelForXp(record.xp ?? 0),
+        genome: record.genome ?? null,
+        taught: record.knownTechniques ?? [],
+      });
+    const known = knownOf(creature);
+    const parsed = parseLoadout(body?.loadout, known);
     if (!parsed.ok) {
       return errorResponse(
         c,
         400,
         "invalid_loadout",
-        "loadout must list 1 to 4 different technique ids",
+        "loadout must list 1 to 4 different techniques this creature knows",
       );
-    }
-    const repository = resolveRepository(c.env);
-    if (!repository) {
-      return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
     const result = await repository.setCreatureLoadout({
       userId,
@@ -693,7 +720,9 @@ export function createApp(deps: AppDeps = {}) {
         return c.json({
           creature: {
             ...result.creature,
-            loadout: effectiveLoadout(result.creature.loadout, result.creature.speciesId),
+            loadout: effectiveLoadout(result.creature.loadout, result.creature.speciesId, known),
+            known,
+            taught: result.creature.knownTechniques ?? [],
           },
         });
       case "creature_not_found":
@@ -705,6 +734,91 @@ export function createApp(deps: AppDeps = {}) {
           "invalid_loadout",
           "loadout must list 1 to 4 different technique ids",
         );
+    }
+  });
+
+  // Teach an owned reusable technique scroll to a creature (B5, ADR-0126):
+  // the scroll's technique must match one of the creature's types or be Plain.
+  // The Worker checks the scroll and eligibility; Postgres checks ownership.
+  app.post("/creatures/teach", requireAuth, enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const body = await readJsonObject(c);
+    const creatureId = body?.creatureId;
+    const scrollId = body?.scrollId;
+    if (typeof creatureId !== "string" || !UUID_RE.test(creatureId)) {
+      return errorResponse(c, 400, "bad_request", "creatureId must be a creature id");
+    }
+    if (!isScrollId(scrollId)) {
+      return errorResponse(c, 400, "invalid_scroll", "Unknown scroll");
+    }
+    const scroll = getScroll(scrollId);
+    if (!scroll) {
+      return errorResponse(c, 400, "invalid_scroll", "Unknown scroll");
+    }
+    const repository = resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const creature = await repository.getCreature(userId, creatureId.toLowerCase());
+    if (!creature) {
+      return errorResponse(c, 404, "creature_not_found", "Creature not found");
+    }
+    if (!canTeach(speciesTypes(creature.speciesId), scroll.technique)) {
+      return errorResponse(
+        c,
+        400,
+        "invalid_scroll",
+        "That scroll does not match this creature's types",
+      );
+    }
+    const knownBefore = knownTechniques({
+      speciesId: creature.speciesId,
+      level: levelForXp(creature.xp ?? 0),
+      genome: creature.genome ?? null,
+      taught: creature.knownTechniques ?? [],
+    });
+    if (knownBefore.includes(scroll.technique)) {
+      return c.json({
+        taught: false,
+        creature: {
+          ...creature,
+          known: knownBefore,
+          taught: creature.knownTechniques ?? [],
+          loadout: effectiveLoadout(creature.loadout, creature.speciesId, knownBefore),
+        },
+      });
+    }
+    const result = await repository.teachCreatureScroll({
+      userId,
+      creatureId: creatureId.toLowerCase(),
+      scrollId: scroll.id,
+      technique: scroll.technique,
+    });
+    switch (result.outcome) {
+      case "taught":
+      case "already_known": {
+        const known = knownTechniques({
+          speciesId: result.creature.speciesId,
+          level: levelForXp(result.creature.xp ?? 0),
+          genome: result.creature.genome ?? null,
+          taught: result.creature.knownTechniques ?? [],
+        });
+        return c.json({
+          taught: result.outcome === "taught",
+          creature: {
+            ...result.creature,
+            known,
+            taught: result.creature.knownTechniques ?? [],
+            loadout: effectiveLoadout(result.creature.loadout, result.creature.speciesId, known),
+          },
+        });
+      }
+      case "missing_scroll":
+        return errorResponse(c, 409, "scroll_missing", "You do not own that scroll");
+      case "invalid_technique":
+        return errorResponse(c, 400, "invalid_scroll", "Unknown scroll");
+      default:
+        return errorResponse(c, 404, "creature_not_found", "Creature not found");
     }
   });
 

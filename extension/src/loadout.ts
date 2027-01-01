@@ -6,6 +6,8 @@ import {
   ITEMS,
   isItemId,
   isTechniqueId,
+  scrollsToLearn,
+  speciesTypes,
   TECHNIQUES,
 } from "@wildweb/shared";
 import type { Creature } from "./api";
@@ -75,6 +77,26 @@ export function formatLoadoutText(ids: readonly string[]): string {
 /** Ids joined for the text input ("sludge-spit, mudslap"). */
 export function formatLoadoutInput(ids: readonly string[]): string {
   return ids.join(", ");
+}
+
+/** Technique names for a known list, or "None yet" when empty. */
+export function knownTechniqueNames(known: readonly string[] | undefined): string {
+  const names: string[] = [];
+  for (const id of known ?? []) {
+    const tech = getTechnique(id);
+    if (tech && !names.includes(tech.name)) {
+      names.push(tech.name);
+    }
+  }
+  return names.length > 0 ? names.join(", ") : "None yet";
+}
+
+/** Owned scrolls that can teach this creature a technique it does not know yet. */
+export function teachableScrolls(
+  creature: Pick<Creature, "speciesId" | "known">,
+  scrollsOwned: readonly unknown[],
+): Array<{ id: string; technique: string; name: string }> {
+  return scrollsToLearn(speciesTypes(creature.speciesId), creature.known ?? [], scrollsOwned);
 }
 
 /** The effective loadout of a creature, falling back to the species default. */
