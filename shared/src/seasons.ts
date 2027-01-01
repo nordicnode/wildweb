@@ -1,4 +1,4 @@
-import { TRIBE_IDS } from "./constants";
+import { TRIBE_IDS, TRIBES } from "./constants";
 import { parseBiomeControlState } from "./tribes";
 import type { TribeId } from "./types";
 
@@ -208,6 +208,39 @@ export function parseSeasonState(raw: unknown): SeasonState | null {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** When the next rollover happens: an upcoming season opens at `startsAt`, one
+ * already running ends at `endsAt` (ADR-0361). */
+export function nextSeasonStart(nowMs: number): number {
+  const clock = seasonAt(nowMs);
+  return clock.phase === "upcoming" ? clock.startsAt : clock.endsAt;
+}
+
+export interface SeasonRollover {
+  /** True while the new season's opening day (the land rush) is running. */
+  inLandRush: boolean;
+  /** The season that opened, or null when no rollover is showing. */
+  opened: number | null;
+  /** One plain-words line for the opening day, or null. */
+  line: string | null;
+}
+
+/**
+ * The rollover view (ADR-0361): an opening day resets Renown to 0 and leaves
+ * every biome up for grabs; titles and prestige are kept. Shown only during
+ * the land rush, so every other phase returns nulls.
+ */
+export function seasonRollover(state: SeasonState): SeasonRollover {
+  if (state.phase !== "land-rush") {
+    return { inLandRush: false, opened: null, line: null };
+  }
+  const previous = state.archive.find((entry) => entry.number === state.number - 1) ?? null;
+  const winner = previous?.winnerTribe ?? null;
+  const line = `Season ${state.number} opened \u2014 Renown is back to 0 and every biome is up for grabs.${
+    previous && winner ? ` Season ${previous.number} went to the ${TRIBES[winner].name} tribe.` : ""
+  }`;
+  return { inLandRush: true, opened: state.number, line };
+}
 
 function shortSpan(ms: number): string {
   const totalMinutes = Math.max(0, Math.floor(ms / 60_000));

@@ -166,6 +166,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0236 — Schema privilege hardening from the security review: revoke EXECUTE on every function in `public` (nine legacy helpers plus the newer ones such as `profiles_guard_first_catch`) and add a PGlite regression test that no table, sequence or function is reachable by the Supabase client roles (migration 0079)
 
 - ADR-0465 — Server route auth matrix test (Backlog B-34): a table-driven test over the Worker's registered routes proves every protected route answers 401 without an account and 429 when the account is rate limited, and every public route is listed and reachable without an account (no migration)
+- ADR-0361 — Season rollover (Seasons v1 follow-up): the rollover to a new season now also clears the opening week of biome control (a Sunday tally on the old season no longer hands the new one its biomes) and prunes the finished season’s daily Renown rows; titles and prestige stay; shared `nextSeasonStart`/`seasonRollover` give the opening-day line; migration 0089
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
@@ -2967,3 +2968,22 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0361 — Season rollover: the weekly track resets with the season (Seasons v1 follow-up)
+
+Status: Accepted (2027-01-01). Seasons v1 follow-up (ADR-0161). Migration 0089 (`0089_season_rollover.sql`; 0085 went to the clans fix on main and 0086-0088 to the rumours, squads and clan network, so this takes the next free number). ADR block 0360-0364: 0361. No new dependency, permission, cron slot or workflow; no UI/art.
+
+Context: Seasons v1 already archives a finished season and opens the next with a land-rush reset of dens, guards and Renown (`season_apply_tick`, 0053). Two weekly tracks came through the boundary untouched: the Sunday `biome_control_tally` on the old season's last day wrote the opening week of the new season from the old standings, so a tribe started a fresh season already controlling biomes, and `season_renown_days` kept every finished season's per-day rows for ever. Nothing in shared code said what a rollover resets and what it keeps.
+
+Decision:
+- **Migration 0089** recreates `season_apply_tick` from 0053 and adds two deletes to the open-the-season branch: `season_renown_days where day < start of the new season` (the daily cap only ever reads today's rows) and `biome_control where week_start >= the new season's first Monday`. A mid-season tick is unchanged; the grants stay service_role only.
+- **Titles and prestige are kept** on purpose: they are trophies of the season that ended and `player_titles` is keyed by season, so nothing resets them.
+- **Shared (`shared/src/seasons.ts`)**: `nextSeasonStart(nowMs)` (the upcoming season's start while it is upcoming, else the running season's end) and `seasonRollover(state)` — the opening-day view: `{ inLandRush, opened, line }`, nulls outside the land rush, with a plain-words line naming the season that opened and, when the archive has it, the tribe that won the season before ("Season 2 opened — Renown is back to 0 and every biome is up for grabs. Season 1 went to the Mossborn tribe."). Exported through `shared/src/index.ts`.
+- **No route, repository or Worker change**: the existing `GET /season` payload already carries everything the helper needs (phase, archive), and the scheduled `season_apply_tick` call is the one that applies the reset.
+- **Tests**: `supabase/test/season-rollover.test.ts` (2: a Sunday tally writes season 2's first week, the rollover at season 2 start clears it and the old Renown days, resets Renown, keeps season 1 titles and prestige; a mid-season tick leaves the running week's control and Renown rows alone); `shared/test/season-rollover.test.ts` (4: next boundary while upcoming and while running, the line only during the land rush, the winner line, the short line without an archive). Existing `supabase/test/seasons.test.ts` (5) and `shared/test/seasons.test.ts` (3) still pass unmodified.
+
+- **Deploy order**: apply 0089 after 0088 (0085 clans, 0086 rumours, 0087 squads, 0088 clan network) and before the Worker that ships this ADR; the migration only recreates `season_apply_tick` and needs no Worker change.
+
+Consequences:
+- Every season opens with no controller and no stale daily Renown rows: the land rush is the same for every tribe, and the table that backs the 60-a-day cap stays season-sized instead of growing for ever.
+- **Needs UI (Hark)**: when the panel already shows the season line, `seasonRollover(state)` gives the opening-day sentence for the season track card (`line` is non-null only during the land rush); nothing else is needed.
+- Follow-up if Hark wants it: the rollover could also archive a season-1 line into the Chronicle (the Log) once a winner is stored; it is not needed to close the loop.
