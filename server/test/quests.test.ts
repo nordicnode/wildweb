@@ -168,6 +168,11 @@ function first<T>(items: readonly T[]): T {
   return item;
 }
 
+function named<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error("the test expected a value");
+  return value;
+}
+
 function at<T>(items: readonly T[], index: number): T {
   const item = items[index];
   if (!item) throw new Error(`the test expected item ${index}`);
@@ -792,7 +797,7 @@ describe("noteQuest after verified actions", () => {
 
     profile.energy = 12;
     profile.energyUpdatedAt = new Date(ctx.now()).toISOString();
-    const starter = ctx.repository.creatures[0]!;
+    const starter = first(ctx.repository.creatures);
     const guard = await ctx.post("/guard", { site, creatureId: starter.id });
     expect(guard.status).toBe(200);
     expect(ctx.repository.questNotes).toBe(2);
@@ -858,12 +863,14 @@ describe("noteQuest after verified actions", () => {
     expect(escapedDen).not.toBeNull();
 
     const day = questDay(ctx.now());
-    const caught = caughtDen!;
+    const caught = caughtDen;
+    if (!caught) throw new Error("the test expected a caught den");
     const res = await ctx.post("/encounter/catch", { site: caught.domain });
     expect(res.status).toBe(200);
     expect((res.body as { outcome: string }).outcome).toBe("caught");
     expect(ctx.repository.questNotes).toBe(1);
-    const counters = ctx.repository.questActivity.get(`${USER}:${day}`)!;
+    const counters = ctx.repository.questActivity.get(`${USER}:${day}`);
+    if (!counters) throw new Error("the test expected a quest counter row");
     const biome = biomeOf(caught.domain);
     expect(counters.catch).toBe(1);
     expect(counters[`catch.biome.${biome}`]).toBe(1);
@@ -880,7 +887,8 @@ describe("noteQuest after verified actions", () => {
     expect(ctx.repository.questActivity.get(`${USER}:${day}`)?.catch).toBe(1);
 
     // A common, non-shiny escape succeeded but adds no tags to count.
-    const escaped = escapedDen!;
+    const escaped = escapedDen;
+    if (!escaped) throw new Error("the test expected an escaped den");
     const esc = await ctx.post("/encounter/catch", { site: escaped.domain });
     expect(esc.status).toBe(200);
     expect((esc.body as { outcome: string }).outcome).toBe("escaped");
@@ -897,7 +905,7 @@ describe("noteQuest after verified actions", () => {
     const land = blightCells().land;
     const blighted = land.find((c) => grid[c] === 1 && !heartCells.has(c)) as number;
     const biome = cellBiome(blighted) as BiomeId;
-    const den = LANDMARKS.find((landmark) => landmark.biome === biome)!.domain;
+    const den = named(LANDMARKS.find((landmark) => landmark.biome === biome)).domain;
     const day = questDay(ctx.now());
 
     const res = await ctx.post("/cleanse", { site: den, cell: blighted });
@@ -912,7 +920,7 @@ describe("noteQuest after verified actions", () => {
     // A clean cell is refused and records nothing.
     const clean = land.find((c) => grid[c] === 0) as number;
     const cleanBiome = cellBiome(clean) as BiomeId;
-    const cleanDen = LANDMARKS.find((landmark) => landmark.biome === cleanBiome)!.domain;
+    const cleanDen = named(LANDMARKS.find((landmark) => landmark.biome === cleanBiome)).domain;
     const refused = await ctx.post("/cleanse", { site: cleanDen, cell: clean });
     expect(refused.status).toBe(409);
     expect(ctx.repository.questNotes).toBe(1);
@@ -943,7 +951,7 @@ describe("noteQuest after verified actions", () => {
     expect(ctx.repository.questActivity.get(`${USER}:${day}`)?.tend).toBe(1);
 
     // A creature that is not KO: refused, nothing recorded.
-    const starter = ctx.repository.creatures[0]!;
+    const starter = first(ctx.repository.creatures);
     const refused = await ctx.post("/tend", { creatureId: starter.id });
     expect(refused.status).toBe(409);
     expect(ctx.repository.questNotes).toBe(1);

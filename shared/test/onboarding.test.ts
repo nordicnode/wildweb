@@ -70,7 +70,9 @@ const MAIN_SETS: Record<string, string[]> = {
   "6:daily:null": ["catch-weather|1|caverns.still", "battle-win|1|null", "scout-biomes|3|null"],
   "6:daily:1": ["catch-weather|1|caverns.still", "dex-new|1|null", "scout-biomes|3|null"],
   "6:weekly:null": ["w-catch-night|5|null", "w-guard|7|null", "w-dex|5|null"],
-};\n\nconst summary = (quests: readonly Quest[]) =>
+};
+
+const summary = (quests: readonly Quest[]) =>
   quests.map((q) => `${q.templateId}|${q.goal}|${q.param}`);
 
 describe("trail record", () => {

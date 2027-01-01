@@ -27,6 +27,12 @@ import {
 const SEED = "0123456789abcdef0123456789abcdef";
 const PLAYER = "11111111-1111-4111-8111-111111111111";
 
+function firstQuest<T>(items: readonly T[]): T {
+  const item = items[0];
+  if (!item) throw new Error("the test pool is not empty");
+  return item;
+}
+
 function seedFor(i: number): string {
   return (i * 2654435761).toString(16).padStart(32, "0").slice(-32);
 }
@@ -95,43 +101,47 @@ describe("quest templates (data/quests.json)", () => {
     }
     // A reward over the period's TP cap is refused.
     const greedyTp = clone();
-    (greedyTp.daily as Array<{ reward: Record<string, number> }>)[0]!.reward.tp = 2;
+    firstQuest(greedyTp.daily as Array<{ reward: Record<string, number> }>).reward.tp = 2;
     expect(() => parseQuestPool(greedyTp)).toThrow(/cap/);
     const badTp = clone();
-    (badTp.weekly as Array<{ reward: Record<string, unknown> }>)[0]!.reward.tp = 1.5;
+    firstQuest(badTp.weekly as Array<{ reward: Record<string, unknown> }>).reward.tp = 1.5;
     expect(() => parseQuestPool(badTp)).toThrow(/bad reward/);
   });
 
   it("rejects bad templates with a clear error", () => {
     const device = clone();
-    (device.daily as Array<{ trust: string }>)[0]!.trust = "device";
+    firstQuest(device.daily as Array<{ trust: string }>).trust = "device";
     expect(() => parseQuestPool(device)).toThrow(/trust must be server/);
 
     const browsing = clone();
-    (browsing.daily as Array<{ metric: string }>)[0]!.metric = "visit.biome.";
+    firstQuest(browsing.daily as Array<{ metric: string }>).metric = "visit.biome.";
     expect(() => parseQuestPool(browsing)).toThrow(/visit/);
 
     const greedy = clone();
-    (greedy.daily as Array<{ reward: { shells: number } }>)[0]!.reward.shells = 500;
+    firstQuest(greedy.daily as Array<{ reward: { shells: number } }>).reward.shells = 500;
     expect(() => parseQuestPool(greedy)).toThrow(/cap/);
 
     const greedyXp = clone();
-    (greedyXp.daily as Array<{ reward: { xp: number } }>)[0]!.reward.xp = 201;
+    firstQuest(greedyXp.daily as Array<{ reward: { xp: number } }>).reward.xp = 201;
     expect(() => parseQuestPool(greedyXp)).toThrow(/cap/);
 
     const noXp = clone();
-    delete (noXp.daily as Array<{ reward: Record<string, unknown> }>)[0]!.reward.xp;
+    delete firstQuest(noXp.daily as Array<{ reward: Record<string, unknown> }>).reward.xp;
     expect(() => parseQuestPool(noXp)).toThrow(/bad reward/);
 
     const dupe = clone();
     const daily = dupe.daily as Array<{ id: string }>;
-    daily[1]!.id = daily[0]!.id;
+    const second = daily[1];
+    const head = daily[0];
+    if (!second || !head) throw new Error("the test pool has three dailies");
+    second.id = head.id;
     expect(() => parseQuestPool(dupe)).toThrow(/duplicate/);
 
     const mismatch = clone();
     const withBiome = (mismatch.daily as Array<{ metric: string; param?: string }>).find(
       (t) => t.param === "biome",
-    )!;
+    );
+    if (!withBiome) throw new Error("the pool has a biome template");
     withBiome.metric = withBiome.metric.replace("{biome}", "{type}");
     expect(() => parseQuestPool(mismatch)).toThrow(/placeholder/);
   });
@@ -210,7 +220,8 @@ describe("generateQuests", () => {
         playerId: PLAYER,
         periodIndex: i,
       })) {
-        const template = QUEST_POOL.daily.find((t) => t.id === q.templateId)!;
+        const template = QUEST_POOL.daily.find((t) => t.id === q.templateId);
+        if (!template) throw new Error(`${q.templateId} is in the daily pool`);
         if (template.param === "biome") expect(WORLD_BIOMES).toContain(q.param);
         if (template.param === "type") expect(TYPE_IDS).toContain(q.param);
         if (template.param === "weather") expect(QUEST_WEATHERS).toContain(q.param);
@@ -237,10 +248,13 @@ describe("generateQuests", () => {
       const after = generateQuests({ ...input, rerolledSlot: slot });
       for (const s of [0, 1, 2]) {
         if (s === slot) {
-          expect(after[s]!.templateId).not.toBe(before[s]!.templateId);
-          expect(after[s]!.family).not.toBe(before[s]!.family);
-          expect(after[s]!.rerolled).toBe(true);
-          expect(after[s]!.id).toBe(before[s]!.id);
+          const rerolled = after[s];
+          const original = before[s];
+          if (!rerolled || !original) throw new Error("three daily slots");
+          expect(rerolled.templateId).not.toBe(original.templateId);
+          expect(rerolled.family).not.toBe(original.family);
+          expect(rerolled.rerolled).toBe(true);
+          expect(rerolled.id).toBe(original.id);
         } else {
           expect(after[s]).toEqual(before[s]);
         }
