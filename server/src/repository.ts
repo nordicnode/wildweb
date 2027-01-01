@@ -28,11 +28,11 @@ import type {
   WorldPulse,
 } from "@wildweb/shared";
 import type { BlightRepository } from "./blight";
+import type { BondRepository } from "./bond";
 import type { BustleRepository } from "./bustle";
 import type { ClanRepository } from "./clans";
 import type { MaterialsRepository } from "./materials";
 import type { QuestRepository } from "./quests";
-import type { BondRepository } from "./bond";
 import type { TendRepository } from "./tend";
 import type { TrailRepository } from "./trail";
 
