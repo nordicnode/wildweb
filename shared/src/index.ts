@@ -54,6 +54,7 @@ export * from "./trader";
 export * from "./tribes";
 export * from "./type-chart";
 export * from "./types";
+export * from "./village";
 export * from "./wild-daily";
 export * from "./world";
 export * from "./worldmap";
