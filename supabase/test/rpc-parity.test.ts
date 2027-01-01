@@ -5,7 +5,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProfile, createTestDb } from "./helpers";
 
-// Backlog B-33 (ADR-0260): RPC parity suite. Every function the Worker may call
+// Backlog B-33 (ADR-0460): RPC parity suite. Every function the Worker may call
 // (granted to service_role in a migration) has a direct PGlite test — a happy
 // path and at least one refusal — and is closed to anon and authenticated.
 // The static gate below keeps a new RPC from landing without a test.
