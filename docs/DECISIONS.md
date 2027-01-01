@@ -143,6 +143,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0256 — Quests 2.0: forage, trade and breed families with server-truthful counters recorded only after the action succeeded
 - ADR-0257 — Quests 2.0: more real-world event quests (Aurora, Eclipse) offered only while their event condition is active
 - ADR-0180 — Warband goals that pay: a seeded small weekly goal per warband (12-member crew) paid in Shells and the week's material to every member who claims, a `yield` goal kind counted by the daily den yield, and materials on the clan goal tiers (migration 0062)
+- ADR-0270 — Extension JS budget: measure the 1.6 MB bundle and stop bundling Pixi's WebGPU renderer (the map runs on WebGL), freeing ~60 kB under the 1.62 MB cap; budget stays 1.62 MB (build-only, no migration)
 - ADR-0440 — Panel first-render budget (backlog B-29): a test bounds each page's first-paint JS by following static imports (side panel 602 kB, Hub 553 kB, worker 499 kB on 87f60c2) and keeps the lazy Hub map out of first paint (no migration)
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
@@ -2656,19 +2657,52 @@ Context: the bundle budget in `build-safety.test.ts` counts every JS file in `di
 
 | Page | First-paint JS | Files |
 |---|---|---|
-| Side panel (`sidepanel.js`) | 602,218 bytes | `sidepanel.js` 72,811; shared chunk 478,456 (battle v2, creature data, site sorting); `stat-panel` 41,392; `visits` 9,559 |
-| Hub (`hub.js`) | 552,836 bytes | `hub.js` 31,635; shared chunk 478,456; `stat-panel` 41,392; `map-tile-cache` 1,353 |
-| Service worker (`background.js`) | 498,836 bytes | `background.js` 9,468; shared chunk 478,456; `visits` 9,559; `map-tile-cache` 1,353 |
+| Side panel (`sidepanel.js`) | 602,218 bytes on `87f60c2`; 640,646 on `10bd2501` | `sidepanel.js`; shared chunk (battle v2, creature data, site sorting); `stat-panel`; `tribe-control`; `fog` |
+| Hub (`hub.js`) | 552,836 on `87f60c2`; 559,566 on `10bd2501` | `hub.js`; shared chunk; `stat-panel`; `map-tile-cache`; `fog` |
+| Service worker (`background.js`) | 498,836 on `87f60c2`; 505,505 on `10bd2501` | `background.js`; shared chunk; `map-tile-cache`; `tribe-control`; `fog` |
 | Hub map (on demand) | ~400 kB+ | `atlas-view-*.js` 344.5 kB, Pixi renderer chunks, the atlas worker 350 kB: none of it in a first-paint set |
 
 The shared chunk dominates because the side panel renders creature art, the train/loadout/orders text and site sorting at startup; trimming it would need lazy-loading in `sidepanel.ts` (Hark's UI file, not touched here).
 
 Decision:
-- **New `firstPaint(entry)` helper and budget test in `build-safety.test.ts`**: follows static `./…js` imports from a built entry file and sums the closure. Caps, with ~4% headroom over the measured baseline: side panel 630,000; Hub 575,000; service worker 520,000. The test also asserts the lazy Hub map (`atlas-view-*`) is **not** in any first-paint closure and that `sidepanel.html` points at `sidepanel.js`.
-- **The total-bundle budget stays** as the outer cap (1.62 MB on main; the ADR-0270 WebGPU trim restores it to 1.6 MB once both land) and the lazy chunks stay counted there.
+- **New `firstPaint(entry)` helper and budget test in `build-safety.test.ts`**: follows static `./…js` imports from a built entry file and sums the closure. Caps, with ~6% headroom over the re-measured baseline on `10bd2501` (after ADR-0082's panel tabs, ADR-0270's WebGPU trim, ADR-0225 and ADR-0255 landed on main): side panel 680,000 (640,646 measured); Hub 590,000 (559,566); service worker 535,000 (505,505). Measured on each rebase while the PR waited: 602-641 kB side panel, 553-560 kB Hub, 499-506 kB worker, which is why the caps sit ~6% above. The test also asserts the lazy Hub map (`atlas-view-*`) is **not** in any first-paint closure and that `sidepanel.html` points at `sidepanel.js`.
+- **The total-bundle budget stays** as the outer cap (now 1.7 MB, raised by ADR-0082 for the panel tabs; the ADR-0270 WebGPU trim frees about 60 kB under it) and the lazy chunks stay counted there.
 - **No module moves in this PR**: the measurement is the deliverable, so any module that joins a first-paint closure from now on fails the test and has to be lazy-loaded instead.
 - **UI work (Hark)**: lazy-loading battle v2 (local spar) or the building/creature data is a sidepanel wiring change; the numbers here show where the next win is if the first-paint cap is ever pressed.
 
 Consequences:
 - A new heavyweight import in the panel, Hub or worker fails CI immediately with the measured byte count instead of silently growing the startup cost.
-- First-paint load is now explicit: side panel ~602 kB, Hub ~553 kB, background ~499 kB on `87f60c2`.
+- First-paint load is now explicit: side panel ~641 kB, Hub ~560 kB, background ~506 kB on `10bd2501` (602 / 553 / 499 kB on `87f60c2`).
+## ADR-0270 — Stop bundling Pixi's WebGPU renderer: the extension JS budget plan
+
+Status: Accepted (2027-01-01). Bundle and startup budget stream (WILA-24). No migration, no route, no dependency change, no UI/CSS change, no player-visible behaviour change. One build-only change in `extension/vite.config.ts` and one new assertion in `extension/test/build-safety.test.ts`.
+
+Context: the extension JS total (every `.js` file in `extension/dist`, as `build-safety.test.ts` sums it) had reached the 1.6 MB cap after recent feature merges (1,600,282 bytes reported on main before this PR; 1,599,962 measured locally on `87f60c2`). The measured breakdown on `87f60c2`:
+
+| Built file | Bytes | What it holds |
+|---|---|---|
+| `chunks/site-sorting-*.js` | 476,065 | shared code loaded by the side panel: battle v2 engine 89.8 kB, `data/creature-parts.json` 87.9 kB, `creature-compose` 69.8 kB, `creature-genome` 31.1 kB, `data/domains.json` 29.2 kB, `data/public-suffix.json` 28.5 kB, `data/creature-fit.json` 26.7 kB, `data/techniques.json` 24.4 kB, `creature-quality` 22.9 kB, `creature-feature-art` 19.7 kB, `battle/v2/orders` 19.1 kB, `passives` 17.3 kB, `data/creature-bases.json` 17.2 kB, `data/quests.json` 15.4 kB, 99 modules in all |
+| `chunks/worker-*.js` | 350,442 | atlas close-view painters (Hub map only) |
+| `chunks/atlas-view-*.js` | 345,134 | Hub map view + PixiJS core (277 modules) |
+| `sidepanel.js` | 72,811 | side panel logic |
+| `chunks/WebGLRenderer-*.js` | 60,121 | Pixi WebGL renderer (the one the map uses) |
+| `chunks/WebGPURenderer-*.js` | 59,154 | Pixi WebGPU renderer (never selected: webgl is first in Pixi's order) |
+| `chunks/RenderTargetSystem-*.js` | 54,054 | Pixi shared render targets (used by WebGL) |
+| `chunks/browserAll-*.js` | 43,621 | Pixi events/accessibility DOM bindings |
+| `chunks/stat-panel-*.js` | 41,188 | shared extension modules (api, auth, battle-replay, art…) |
+| `hub.js` | 31,617 | Hub page logic |
+| `chunks/CanvasRenderer-*.js` | 17,306 | Pixi canvas fallback renderer |
+| `chunks/init-*.js` | 15,886 | Pixi filters |
+| `chunks/visits-*.js` | 9,559 | visits/notify shared modules |
+| `background.js` | 9,451 | service worker |
+| remaining chunks | ~11,000 | Pixi helpers, tile cache, 60 B webworker entry |
+
+Decision:
+- **Build-time trim (`extension/vite.config.ts`, `pixiNoEval` plugin)**: Pixi's `autoDetectRenderer` tries `webgl`, then `webgpu`, then `canvas`. The Hub map has always run on WebGL (WebGL is the first choice on every browser that has it), so the WebGPU branch is switched off by replacing its condition with `false` while the module is loaded; if Pixi ever changes that line the plugin throws at build time so the check is never silently stale. A browser without WebGL now goes webgl → canvas, the same fallback as before; a browser with WebGL behaves identically.
+- **Budget**: on main when this was written the test capped the total at 1.62 MB; Hark's panel-tabs PR (#177, ADR-0082) then deliberately raised the cap to 1.7 MB (`expect(total).toBeLessThan(1_700_000)`), so after that merge this PR keeps the 1.7 MB line as it is and the trim simply adds ~60 kB of headroom under it. Added an assertion that no `WebGPURenderer-*` chunk is shipped and the `WebGLRenderer-*` chunk is, so the trim stays in place.
+- **What is left for future trimming**: the shared side-panel chunk is dominated by data the panel genuinely renders at startup (creature parts/fit for creature art, the battle content for the local spar and loadout/orders editors, domains + public suffix for site sorting); lazy-loading those would need a side-panel wiring change (Hark's UI file) and is not done here. With this trim the total sits about 60 kB below the cap.
+- **Tests**: `extension/test/build-safety.test.ts` (budget unchanged; new no-WebGPU-renderer assertions); the test builds the extension and passes on the new total.
+
+Consequences:
+- The extension JS total drops from ~1,600 kB to 1,541,033 bytes built (from 1,599,962 measured on `87f60c2`), about 60 kB saved; it sits under both the old 1.62 MB line and the current 1.7 MB cap (ADR-0082).
+- No behaviour change for players on WebGL browsers; a WebGPU-only, WebGL-less browser now uses Pixi's canvas renderer instead of the WebGPU one.

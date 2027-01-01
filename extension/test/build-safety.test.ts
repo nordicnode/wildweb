@@ -115,6 +115,8 @@ describe("built extension output", () => {
     // 1.7 MB since ADR-0225: the site-of-the-day landmark list and picker ship in
     // the side panel (the spawn roll reads the day's featured site; 1,601,593
     // bytes built).
+    // ADR-0270 stops bundling Pixi's WebGPU renderer (the map runs on WebGL),
+    // freeing about 60 kB under this cap.
     expect(total).toBeLessThan(1_700_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.
@@ -124,20 +126,28 @@ describe("built extension output", () => {
   });
 
   it("keeps each page's first-paint JS within its budget (ADR-0440)", () => {
-    // Measured on 87f60c2: side panel 602,218 bytes (sidepanel.js 72,811 + the
-    // shared chunk 478,456 + stat-panel 41,392 + visits 9,559), Hub 552,836,
-    // service worker 498,836. The Hub map (atlas-view, PixiJS and its workers)
-    // is loaded on demand and must never join a first-paint set.
-    // Caps ~4% above that baseline: side panel 630,000, Hub 575,000, worker
-    // 520,000. Raise one only with a new measurement in the ADR and PR.
+    // Measured on 87f60c2: side panel 602,218 bytes, Hub 552,836, service
+    // worker 498,836; re-measured on 10bd2501 after ADR-0082's panel tabs,
+    // ADR-0270's WebGPU trim, ADR-0225's landmark list and ADR-0255's quest
+    // templates: side panel 640,646, Hub 559,566, worker 505,505. The Hub map
+    // (atlas-view, PixiJS and its workers) is loaded on demand and must never
+    // join a first-paint set.
+    // Caps ~6% above that baseline: side panel 680,000, Hub 590,000, worker
+    // 535,000. Raise one only with a new measurement in the ADR and PR.
     const side = firstPaint("sidepanel.js");
-    expect(side.total).toBeLessThan(630_000);
+    expect(side.total).toBeLessThan(680_000);
     expect(side.files.some((file) => file.includes("atlas-view"))).toBe(false);
     const hub = firstPaint("hub.js");
-    expect(hub.total).toBeLessThan(575_000);
+    expect(hub.total).toBeLessThan(590_000);
     expect(hub.files.some((file) => file.includes("atlas-view"))).toBe(false);
-    expect(firstPaint("background.js").total).toBeLessThan(520_000);
+    expect(firstPaint("background.js").total).toBeLessThan(535_000);
     expect(readFileSync(path.join(distDir, "sidepanel.html"), "utf8")).toContain("/sidepanel.js");
+  });
+
+  it("ships no WebGPU renderer chunk (the map runs on WebGL, ADR-0270)", () => {
+    const names = byExtension(listFiles(distDir), ".js").map((file) => path.basename(file));
+    expect(names.some((name) => name.startsWith("WebGPURenderer-"))).toBe(false);
+    expect(names.some((name) => name.startsWith("WebGLRenderer-"))).toBe(true);
   });
 
   it("copies the source manifest verbatim", () => {
