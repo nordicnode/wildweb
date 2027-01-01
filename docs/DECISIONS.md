@@ -172,6 +172,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 - ADR-0184 — Clan claims are per player per week (no clan-hopping double claims) and a reached warband target stays fixed (ADR-0180 follow-up)
 - ADR-0521 — The living villages Charter: season-sealed chartered sites with rank-band tiers and 25% hysteresis, `data/charter.json`, and wild keys pinned to hamlet ({tier: 0, category: "none"}) (living villages C1; no migration, no route)
+- ADR-0522 — Villages C1 loader: the fixed `/charter` route, the bundled copy and the weekly-TTL on-device loader (follows ADR-0521, no migration)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -2987,3 +2988,21 @@ Consequences:
 - C2–C5 can read `villageOf` on the device and in the Worker; nothing else needs the raw rank beyond `rankForBucket`.
 - The `/charter` fixed-URL route and the device loader with the weekly TTL (rest of V1) and the season workflow step (rolling 28-day median, re-seal at the season boundary, a `data/charter-deny.json` takedown list) are the next steps; this PR ships no route and touches no workflow.
 - Needs UI: none. Needs graphics: none.
+
+## ADR-0522 — Villages C1 loader: the fixed `/charter` route, the bundled copy and the weekly cache
+
+Status: Accepted (2027-01-01). Second half of living villages C1, following ADR-0521 (the Charter file, tier table and lookup). No migration, no dependency, no per-player data.
+
+Context: ADR-0521 built the Charter and its lookup but nothing serves it. The design (villages.md §1) is specific about how it reaches a device: one fixed URL with no query, fetched at most weekly, a copy bundled in each release as the offline fallback, and every tier lookup done locally — so the Worker never learns which site a player is on.
+
+Decision:
+- **One fixed public route (`server/src/charter.ts`, `GET /charter`)**: registered next to the other public routes, no auth, no repository read, `Content-Type: application/json` and `Cache-Control: public, max-age=604800` (a week; the Charter only changes at a season boundary). It returns the same body to everyone, so there is nothing per-player in it.
+- **The Worker's copy is embedded by a script (`scripts/embed-charter.ts`)**: it writes `server/src/charter-data.ts` (`CHARTER_TEXT`, the JSON exactly as `data/charter.json` holds it) and drops the bundled copy at `extension/public/charter.json`, the same pattern as `bustle-sites.txt`. A server test pins the embedded text back to `data/charter.json`, so the Worker and the release cannot ship different seasons.
+- **The on-device loader (`extension/src/charter.ts`)**: `loadCharter({ store, fetchFixed, fetchBundled, now })` returns the index plus where it came from — `cache` while the stored copy is younger than `CHARTER_TTL_MS` (7 days), `fixed` after a fetch from `/charter` (stored with its fetch time), else `bundled` when the fetch fails. A corrupt cache falls through to the fetch instead of breaking the lookup. `fetchFixed` takes no arguments, so no site, key or query can enter the request; `extension/src/api.ts` adds `getCharter()` (`GET /charter`, JSON accept, no parameters).
+- **Tests**: `server/test/charter.test.ts` (4) — the route answers 200 with a JSON body and the weekly cache header, the body is byte-identical for an anonymous and an authenticated caller, the embedded text equals `data/charter.json`, and the lookup gives a wild key a hamlet and `github.com` its tier. `extension/test/charter.test.ts` (8) — fixed-URL fetch and store, cache used inside the week, refresh at exactly the week, bundled fallback when offline, corrupt cache refetched, the fetcher is called with no arguments, malformed records rejected, and every wild key still a hamlet with the full Charter loaded.
+- **Not in this slice**: nothing fetches the Charter automatically yet — wiring `loadCharter` into panel start-up belongs with the village card (C2/M3), the first surface that shows a tier.
+
+Consequences:
+- The Charter now has one distribution path the release controls end to end: the same season seal in the Worker, in the bundle and in the local cache, with a test that fails if they could drift.
+- Privacy unchanged: the request is a constant, the cache is on the device, and the lookup never returns a domain or a rank (ADR-0043).
+- Follow-up: call `loadCharter` on start-up once the card shows tiers, and let the weekly refresh also notice a season bump in the embedded copy.

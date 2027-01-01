@@ -800,6 +800,8 @@ export interface ApiClient {
    * hash, no domain and no auth. The client looks its own site up on device.
    */
   getBustleSites(): Promise<string>;
+  /** The living-villages Charter text (ADR-0522): one fixed URL, no parameters. */
+  getCharter(): Promise<string>;
   /** Free, once an hour per KO'd creature: 30 minutes off its rest (ADR-0036). */
   tend(creatureId: string): Promise<TendResult>;
   /** 2 energy: a cell (with the current site) or a heart (ADR-0037). */
@@ -1140,6 +1142,16 @@ export function createApiClient(options: {
       const response = await fetchImpl(`${baseUrl}/sites`, {
         method: "GET",
         headers: { Accept: "text/plain" },
+      });
+      if (!response.ok) {
+        throw await errorFromResponse(response);
+      }
+      return response.text();
+    },
+    getCharter: async () => {
+      const response = await fetchImpl(`${baseUrl}/charter`, {
+        method: "GET",
+        headers: { Accept: "application/json" },
       });
       if (!response.ok) {
         throw await errorFromResponse(response);

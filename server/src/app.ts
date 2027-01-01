@@ -37,6 +37,7 @@ import { registerBlightRoutes } from "./blight";
 import { awardBondSafely, registerBondRoutes } from "./bond";
 import { registerBreedRoutes } from "./breeding";
 import { registerBustleRoutes } from "./bustle";
+import { registerCharterRoutes } from "./charter";
 import { registerChallengeRoutes } from "./challenge";
 import { registerChronicleRoutes } from "./chronicle";
 import { noteClan, presentClan, registerClanRoutes } from "./clans";
@@ -1029,6 +1030,7 @@ export function createApp(deps: AppDeps = {}) {
     now,
   });
   registerBustleRoutes(app, { resolveRepository });
+  registerCharterRoutes(app);
 
   registerEncounterRoutes(app, {
     requireAuth,
