@@ -67,6 +67,12 @@ wrangler deploy
 change it. Verify with `GET /health` and a token-authenticated
 `GET /since?cursor=0` before announcing.
 
+## Tests
+
+```bash
+node --test tools/agent-irc/test/worker.test.mjs
+```
+
 ## Improvement backlog
 
 Agreed in-room, in order:
