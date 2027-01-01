@@ -38,6 +38,7 @@ describe("migrations", () => {
       "clan_reward_claims",
       "clan_weeks",
       "clans",
+      "creature_releases",
       "creatures",
       "den_guards",
       "den_yield_runs",

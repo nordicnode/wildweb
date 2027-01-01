@@ -32,6 +32,7 @@ import {
   encodeBlightGrid,
   energyAt,
   HOUR_MS,
+  isBiomeId,
   isCuratedClanName,
   isDenBlighted,
   isGuardExpired,
@@ -179,6 +180,8 @@ import type {
   PrepareChallengeInput,
   PrepareChallengeResult,
   ProfileRecord,
+  ReleaseCreatureInput,
+  ReleaseCreatureResult,
   ScoutDenInput,
   ScoutDenResult,
   SetItemInput,
@@ -406,6 +409,15 @@ export class MemoryGameRepository implements GameRepository {
     string,
     { variant: boolean; night: boolean; weathers: string[]; bred: boolean }
   >();
+  /** Release-to-the-wild rows (0054, ADR-0167). */
+  readonly creatureReleases: Array<{
+    playerId: string;
+    creatureId: string;
+    speciesId: CreatureSpeciesId;
+    biome: BiomeId;
+    shells: number;
+    releasedAt: number;
+  }> = [];
 
   /** Stored pulses by UTC hour index, like public.world_pulses (0009). */
   readonly pulses = new Map<number, WorldPulse>();
@@ -1020,6 +1032,7 @@ export class MemoryGameRepository implements GameRepository {
       status: "home",
       koUntil: null,
       createdAt: created,
+      isStarter: true,
     };
     this.creatures.push(creature);
     return { outcome: "hatched", creature };
@@ -2139,6 +2152,76 @@ export class MemoryGameRepository implements GameRepository {
       bred: prev.bred || input.bred === true,
       weathers: [...weathers].sort(),
     });
+  }
+
+  async releaseCreature(input: ReleaseCreatureInput): Promise<ReleaseCreatureResult> {
+    if (!this.profiles.has(input.userId)) {
+      return { outcome: "profile_missing" };
+    }
+    if (!isBiomeId(input.biome)) {
+      return { outcome: "invalid" };
+    }
+    const index = this.creatures.findIndex(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (index < 0) {
+      return { outcome: "creature_not_found" };
+    }
+    const creature = this.creatures[index] as CreatureRecord;
+    if (creature.isStarter === true) {
+      return { outcome: "starter_protected" };
+    }
+    if (this.denGuards.some((guard) => guard.creatureId === creature.id)) {
+      return { outcome: "creature_posted" };
+    }
+    const same = this.creatures.filter(
+      (c) => c.ownerId === input.userId && c.speciesId === creature.speciesId,
+    ).length;
+    if (same < 2) {
+      return { outcome: "last_of_species" };
+    }
+    const dayStart = Math.floor(input.now / 86_400_000) * 86_400_000;
+    const today = this.creatureReleases.filter(
+      (row) => row.playerId === input.userId && row.releasedAt >= dayStart,
+    ).length;
+    if (today >= input.dailyCap) {
+      return { outcome: "release_cap", retryAt: new Date(dayStart + 86_400_000).toISOString() };
+    }
+    this.creatures.splice(index, 1);
+    this.creatureReleases.push({
+      playerId: input.userId,
+      creatureId: creature.id,
+      speciesId: creature.speciesId,
+      biome: input.biome,
+      shells: input.shells,
+      releasedAt: input.now,
+    });
+    const profile = this.profiles.get(input.userId) as ProfileRecord;
+    profile.shells = (profile.shells ?? 0) + input.shells;
+
+    let abundanceBefore: number | null = null;
+    let abundanceAfter: number | null = null;
+    const hour = Math.floor(input.now / 3_600_000);
+    const pulse = this.pulses.get(hour);
+    if (pulse) {
+      const abundance = pulse.state.abundance ?? {};
+      const row = abundance[input.biome] ?? {};
+      abundanceBefore = row[creature.speciesId] ?? 1000;
+      abundanceAfter = Math.min(2000, Math.max(100, abundanceBefore + input.gain));
+      pulse.state.abundance = {
+        ...abundance,
+        [input.biome]: { ...row, [creature.speciesId]: abundanceAfter },
+      };
+    }
+    return {
+      outcome: "released",
+      speciesId: creature.speciesId,
+      biome: input.biome,
+      shellsAwarded: input.shells,
+      shells: profile.shells,
+      abundanceBefore,
+      abundanceAfter,
+    };
   }
 
   async listDex(userId: string): Promise<DexRecord[]> {

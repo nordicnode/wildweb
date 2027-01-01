@@ -9,6 +9,7 @@ import {
   BLIGHT,
   battleFieldFromWorld,
   buildActivityFeed,
+  creatureVariants,
   ENCOUNTER,
   ENERGY,
   encounterSlot,
@@ -16,6 +17,7 @@ import {
   formatKoRemaining,
   isBiomeId,
   phaseAt,
+  releaseDoneText,
   resolveFormation,
   type SiteInfo,
   type Stat7Key,
@@ -177,6 +179,7 @@ import {
   TICK_ICON,
 } from "./pixel-icons";
 import { type QuestRow, questClaimNotice, questSectionModel } from "./quests";
+import { releaseControl } from "./release-control";
 import { writeRoster } from "./roster";
 import { createAuthStore, createChromeKeyValueStore } from "./session";
 import { DEFAULT_SETTINGS, loadSettings, type Settings, updateSettings } from "./settings";
@@ -1276,6 +1279,35 @@ function tendCreature(creature: Creature): void {
   });
 }
 
+/** Release one duplicate creature to the wild (ADR-0167); only on the player's confirm. */
+function releaseCreature(creature: Creature): void {
+  const site = state.site;
+  if (!site) {
+    return;
+  }
+  void withBusy(async () => {
+    const result = await api.releaseCreature(creature.id, site.domain, site.biome);
+    if (state.me) {
+      state.me = {
+        ...state.me,
+        creatures: state.me.creatures.filter((c) => c.id !== creature.id),
+        profile: state.me.profile
+          ? { ...state.me.profile, shells: (state.me.profile.shells ?? 0) + result.shellsAwarded }
+          : state.me.profile,
+      };
+    }
+    state.notice = releaseDoneText({
+      speciesName: speciesName(creature.speciesId),
+      biome: result.biome,
+      shells: result.shellsAwarded,
+      abundanceBefore: result.abundanceBefore,
+      abundanceAfter: result.abundanceAfter,
+    });
+    void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
+    void loadQuests();
+  });
+}
+
 function trainCreature(creature: Creature, stat: Stat7Key): void {
   void withBusy(async () => {
     const { creature: updated } = await api.train(creature.id, stat, 1);
@@ -1861,6 +1893,19 @@ function renderHome(section: HTMLElement): void {
       );
     }
     card.append(ordersRow);
+    const releaseBox = releaseControl({
+      creature,
+      name: creatureDisplayName(creature),
+      sameSpeciesCount: (state.me?.creatures ?? []).filter(
+        (c) => c.speciesId === creature.speciesId,
+      ).length,
+      biome: state.site?.biome ?? null,
+      variant: creature.genome ? creatureVariants(creature.genome).length > 0 : false,
+      onConfirm: () => releaseCreature(creature),
+    });
+    if (releaseBox) {
+      card.append(releaseBox);
+    }
     if (restingRow) {
       card.append(tendControl(creature, restingRow.tend, now));
     }

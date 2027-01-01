@@ -100,6 +100,8 @@ export interface CreatureRecord {
   heldItem?: string | null;
   /** Saved orders (ADR-0117, migration 0026); empty rules falls back to suggested orders. */
   orders?: Orders;
+  /** True for the player's starter creature (never released, ADR-0167). */
+  isStarter?: boolean;
 }
 
 export type PickTribeResult =
@@ -335,6 +337,7 @@ export interface WorldEventsRepository {
 
 export interface GameRepository
   extends EncounterRepository,
+    ReleaseRepository,
     ChallengeRepository,
     ProgressRepository,
     WorldRepository,
@@ -393,6 +396,43 @@ export interface GameRepository
    */
   grantShells(userId: string, amount: number, now: number): Promise<number | null>;
 }
+
+// Release to the wild (cohesion audit #8, ADR-0167).
+
+export interface ReleaseCreatureInput {
+  userId: string;
+  creatureId: string;
+  /** The biome the player is in (resolved from the site they named). */
+  biome: BiomeId;
+  now: number;
+  /** RELEASE.dailyCap from shared. */
+  dailyCap: number;
+  /** Shells the Worker computed (base + variant bonus). */
+  shells: number;
+  /** Abundance thousandths added to the species in the biome (RELEASE.abundanceGain). */
+  gain: number;
+}
+
+export type ReleaseCreatureResult =
+  | {
+      outcome: "released";
+      speciesId: CreatureSpeciesId;
+      biome: BiomeId;
+      shellsAwarded: number;
+      shells: number;
+      abundanceBefore: number | null;
+      abundanceAfter: number | null;
+    }
+  | { outcome: "release_cap"; retryAt: string }
+  | {
+      outcome:
+        | "profile_missing"
+        | "creature_not_found"
+        | "starter_protected"
+        | "creature_posted"
+        | "last_of_species"
+        | "invalid";
+    };
 
 // Wild encounters (M3-3, ADR-0030).
 
@@ -463,6 +503,11 @@ export interface EncounterRepository {
   listDex(userId: string): Promise<DexRecord[]>;
   /** Records one dex tier event (catch, hatch, breed); worker-computed values only. */
   noteDexTier(input: NoteDexTierInput): Promise<void>;
+}
+
+/** Release to the wild (ADR-0167): the one explicit choice that removes a duplicate creature. */
+export interface ReleaseRepository {
+  releaseCreature(input: ReleaseCreatureInput): Promise<ReleaseCreatureResult>;
 }
 
 // Challenges (M4-1, ADR-0031).

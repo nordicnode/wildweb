@@ -48,6 +48,7 @@ import { registerMaterialRoutes } from "./materials";
 import { grantSquadXpSafely, grantXpSafely } from "./progress";
 import { noteQuest, registerQuestRoutes } from "./quests";
 import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
+import { registerReleaseRoutes } from "./release";
 import type { GameRepository, TribeCounts } from "./repository";
 import { noteRenown, registerSeasonRoutes } from "./seasons";
 import { createSupabaseRepository } from "./supabase-repository";
@@ -882,6 +883,14 @@ export function createApp(deps: AppDeps = {}) {
     now,
   });
   registerEggRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+  registerReleaseRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    resolveRepository,
+    denTargets,
+    pulses,
+    now,
+  });
 
   registerTraderRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
