@@ -55,6 +55,7 @@ The next developer may be a model with weaker visual judgment. These rules are n
 4. **Before every creature PR** run the creature QA script and the gate tests and paste the numbers into the PR: 0 faults after the gate, 0 off the ground line, near-duplicates at or below 1.0% of 2,000 and 1.5% of 4,000, repair rate under 10%.
 5. Never change `.github/workflows`, the permission list, or anything that costs money without asking Mikey.
 6. If stuck twice on the same failure, stop: push the WIP branch, write what is blocked in the ADR's status block and in the log below, and move to the next task.
+7. **Current merge process (2027-01-01):** the standing rule in [AGENTS.md](../AGENTS.md) — one focused PR, ADR + tests, rebase on main, ready + "ready for the train", and the integrator crew batch-merges. Visual PRs go one at a time through the visual queue with `pnpm playtest --quick` and Hark's review; the Mikey-approval rule above is for graphics leads submitting new art, not for every UI text line. Local commands follow the CPU lock rules in [docs/DEVELOPING.md](DEVELOPING.md).
 
 Exact commands (from the repo root, Node 24, pnpm, ImageMagick 7 for the art scripts):
 
@@ -82,46 +83,51 @@ node --import ./scripts/art/ts-hooks.mjs scripts/art/preview-creatures.ts /tmp/w
 - `docs/DEVELOPING.md`: workspaces, commands, local dev, packaging, env vars and secrets, loading the unpacked extension.
 - `docs/PLAN.md`: milestones. `docs/DECISIONS.md`: every ADR (0001 onward). `docs/DEPLOY.md`: free-tier deploy steps. `docs/TESTERS.md`, `docs/store/`: distribution. `docs/ART.md`: art pipeline and style rules.
 - `docs/design/`: the design docs behind the roadmap:
+  - `cohesion-audit.md`: whole-game systems map, scores, the quality bar and the §7 ranking (ADR-0125); read it before any PR.
+  - `onboarding-v2.md`: the first-session flow, navigation and copy plan (ADR-0123).
   - `depth-proposal.md`: whole web, co-op and Blight story, PvP and clan wars, world map.
   - `living-world.md`: World Pulse, clock, weather, ecosystems, Blight spread, quests, economy, seasons (milestones L1-L5).
   - `creature-depth.md` + `creature-depth-data-draft.json`: 12 types, stats, 80 techniques, traits, buffs, battle engine v2, orders (milestones D1-D11).
+  - `clans.md`, `bustle.md`, `map-scale.md`, `site-sorting.md`, `world-events.md`: the designs behind clans, bustle, map tiles, site sorting and real-world events.
   - `titans.md` + `titans-brand-policy.md`: Capitals and weekly titans on the biggest sites, brand-safe rules (milestones T1-T5).
   - `contributor-brief.md`, `specialist-brief.md`: how parallel contributors work.
 
-## State of main (2026-12-30 evening PST)
-Merged earlier: sign-in, tribes, starter hatch; on-device site classifier and tab badge; dens on any site; scout/guard; pixel-art set; Hub; wild encounters, catching and dex; challenge battles with KO and den flips; rate limiting in Postgres; release kit; Firefox support; World Pulse, clock and weather (ADR-0034, migration 0009); procedural creatures from 50 bases (ADR-0033); D1 types (ADR-0035); alpha polish (ADR-0036, 0010); the Blight, Hearts and Cleanse (ADR-0037, 0011); live genomes (ADR-0038, 0012); creature parts fix and quality gate (ADR-0039); D2 creature stats (ADR-0040, 0014); creature polish (ADR-0042).
+## State of main (2027-01-01, `8f88824`)
 
-Merged most recently:
-- **#36** verified wild dens, secret pepper, real-visit rule, soft daily cap (ADR-0043, migration 0016).
-- **#37** more creature parts: 29 code-drawn feature kinds (ADR-0045).
-- **#38** map rebuild: painted atlas with World/Region/Close, rivers, roads, names, search, "you are here", den cards, procedural lairs (ADR-0044).
-- **#39** code-drawn features switched off until each reaches base-part quality (ADR-0046).
-- **#40** player-facing README with screenshots. **#41** developer guide in docs/DEVELOPING.md.
-- **#42** creature coherence: one animal per creature, families and stances, seam/split gate faults (ADR-0047).
-- **In progress (graphics): `feat/creature-variety`** (ADR-0048): variety within families (length/span/curl shape genes, kin fit, more swatches), the Titanborn crown seated on the head and a gate check that variant marks are attached. See ADR-0048's status block.
+The game loop is complete on main: sign-in, tribes, starter hatch; on-device site sorting (curated sites, a ~79,000-site category table and optional Sharper sorting) with the toolbar badge; dens on any site; Scout/Guard/Challenge with KO and recovery; the Hub map (painted atlas with World/Region/Close views, live map files and ranking, MS1); wild encounters, catching and the dex with tiers; quests, eggs and breeding; procedural creatures (50 bases, 50 species, 12 types, 7 stats, 36 traits and quirks, 31 held items, 80 techniques, 21 statuses); battle engine v2 live by default for den challenges (doubles + reserve, orders, sparring); clans v0; the Blight, Hearts and Cleanse; World Pulse, clock, weather, bustle and real-world sky events; Shells and the Trader; owned held items; training points and camp XP; den yields; the activity Log; weekly biome control.
 
-ADRs: 0043-0047 merged, 0048 in progress (graphics). 0041 is taken by `wip/l4-quests`. Migrations: 0015 is taken by `wip/l4-quests` (renumber it to the next free number, 0017 or later, when you rebase it; 0013 reserved and unused), 0016 is verified wild dens; **next free migration is 0017**.
+Merged in the crew wave (2027-01-01):
+- **#120** map scale MS1 tiles, ranking and on-device promotion (ADR-0132, migration 0041).
+- **#122/#123** design docs: onboarding v2 and the whole-game cohesion audit (ADR-0123, 0125).
+- **#126** real-world events E1: sky calendar, Starfall, Aurora, festivals (ADR-0122, migration 0043).
+- **#128** owned held items and the starter Berry Pouch (ADR-0150, migration 0048).
+- **#129** whole-team camp XP (ADR-0140). **#139** training points from level-ups and weekly quests + Train spot (ADR-0141, migration 0044).
+- **#131** weekly biome control, underdog energy cap and home advantage (ADR-0160, migration 0052).
+- **#132** dens that pay: daily yield, guard awards, activity events (ADR-0155, migration 0050).
+- **#133** dex tiers per species (ADR-0165, migration 0055).
+- **#135** the Trader: Shells sink for held items, tonics, egg warmth, rename and titles (ADR-0151, migration 0049).
+- **#137** the activity Log and actionable notifications (ADR-0156, migration 0051).
+
+Earlier merges that the old state note predates: B1–B4 battle engine v2 and its go-live flag (ADR-0113–0118), clans v0 (ADR-0119), bustle (ADR-0120), the snapshot cap (ADR-0121), stable dens and site sorting v2 (ADR-0130/0131/0135).
+
+ADRs: 0113–0165 are on main (some numbers are reserved or still on open PRs). Migrations: up to 0055 on main, with gaps for open PRs — `pnpm deploy:check` lists the known gaps.
 
 ## Deploy needs (alpha)
 - Mikey creates the free Supabase, Cloudflare and Edge/AMO accounts himself; never submit to a store without asking him.
 - Worker secret **`WILDS_SECRET_PEPPER`** (32+ random characters; see DEPLOY.md). Without it every deep-wilds action answers `503 wilds_unavailable`.
-- Apply **migration 0016 together with the Worker that ships ADR-0043**: 0016's attempt-key check rejects the old Worker's catch rows, and the old Worker accepts forged wild keys.
+- The live Supabase project has migrations **0001–0030 applied** (Hark's wind-down note). All later migrations on main — **0040, 0041, 0043, 0044, 0048, 0049, 0050, 0051, 0052, 0055** — must be applied in file-name order before deploying the Worker that matches them (each PR's Code agent log entry names its own deploy order). Never change `WILDS_SECRET_PEPPER`.
 - Set `PRIVACY_POLICY_URL`; run the Firefox smoke test in DEPLOY.md (never verified in a real Firefox).
 
 ## Next steps, in order
 
-For the **code agent** (details and acceptance criteria in docs/CODE-AGENT-BRIEF.md):
-1. **L4 quests** (`wip/l4-quests`, early stage): rebase onto main; renumber its ADR (0041 is fine to keep if still free, else take 0100+) and its migration (0015 -> 0017+); adapt to the ADR-0043 rename (`denKeyFor`/`wildDenKey` are gone: use `siteKeyFor`/`wildSiteKey` on the device, server-verified den keys on the Worker); grant quest XP through `grantXp(repository, userId, creature, source, amount)` with source `"quest"` and an explicit amount.
-2. Breeding endpoint (shape in ADR-0038; use `breedClutch` for varied eggs).
-3. Deploy plumbing for the alpha (above), then a scale PR after the alpha (quadtree `MapDataSource` tiles, per-isolate DNS cache).
-4. Bug fixes and test gaps as found. Activities/Habits stay parked.
+Work is split across crews with a numbered block each (ADRs and migrations) and a single merge train; open pull requests are the live queue. For the repo-level view:
+1. **Read the open PRs first** — seasons (ADR-0161), bond storage (ADR-0175), event packages (ADR-0190), herds and Chronicle (ADR-0185), B5 learnsets (ADR-0126), fair knockouts (ADR-0142), dex hints and release-to-the-wild (ADR-0166/0167), materials and forage (ADR-0145), the onboarding slices (ADR-0124/0127/0128), the visual queue (#99, #101, #110, #111, #113, #114, #117, #118) and the playtest harness (#115).
+2. **Do not merge your own PR** — the integrator crew batch-merges ready, non-conflicting PRs after one full check; visual PRs go one at a time with playtest and Hark's review (AGENTS.md standing merge rule).
+3. **Local checks follow the CPU rules in docs/DEVELOPING.md** (one lock, `/proc/loadavg` gate, no parallel builds).
+4. **Still not built:** gifting, squads/Rally Sites, the season reset (Seasons v1 is in flight), den upgrades, evolution (bond storage is in flight), foraging and crafting (materials already drop from dens), clan wars/strongholds, world bosses. See docs/PLAN.md's status box.
 
-For **graphics** (Hark):
-1. Finish `feat/creature-variety` (ADR-0048).
-2. Re-enable code-drawn feature kinds one at a time, each redrawn to base-part quality with a 20-body zero-defect sheet approved by Mikey (ADR-0046).
-3. Lair kit v2: the swamp nest reads boxy; landmark texture; more bases, tops and props per biome; seasonal and Blighted lairs.
-4. Map pan performance on a real GPU (headless e2e uses software GL); road meander and bridges in the Close view; fog cloud polish.
-5. Side panel dark art pass (bring it to the Hub's dark pixel theme) and hide the dev env-var note for the alpha.
+For **graphics** (Hark): the visual queue PRs above (playtest harness first), then the art lines left in the Code agent log (`Needs graphics:`). The old wind-down notes below (Hark, 2026-12-31) remain the reference for the alpha backend, accounts and the marketplace rules.
+
 
 ## Code agent log
 Append-only. One entry per session or PR: date and time (PT), branch/PR, what changed, what is blocked, what is next. Never edit earlier entries.
@@ -238,3 +244,5 @@ Hark (lead) wound down at ~86% daily usage. A fresh Hark agent picks up from her
 - 2026-12-31 18:05 PT (code agent, SCO-XP): PR feat/training-points (ADR-0141, migration 0044): training points from level-ups (2 per level, `CREATURE_STATS.tpPerLevel`, mirrored in `grantXp` and in `award_progress`) and weekly quests (2 TP on all 14 weekly templates, stored on the claim via the new trailing `p_tp` on `quest_claim`), on top of the 1-per-battle rule; a text-only Train spot on every creature (`extension/src/train-spot.ts`, one-line hook in sidepanel creature card) showing where the points went and what to do next. Deploy order: apply 0044 before the Worker. Blocked: none. Needs graphics: Train spot visual on the creature card (hooks `data-train-spot`/`data-train-line`), TP pip on the quest card. Next: ADR-0142 fair knockouts (migration 0045).
 
 - 2027-01-01 02:45 UTC (code agent, Wildy crew, Docs truth-up stream): PR feat/readme-truth (log-only, docs): README truth-up against main — battle engine v2 is live by default on `/challenge` (two active + one reserve, ADR-0118), so the "built and being tuned / coming with v2" wording is replaced with what is live; added the live systems the README was missing (real-world sky events ADR-0122, bustle ADR-0120, owned held items ADR-0150, the Trader ADR-0151, training points ADR-0141, camp XP ADR-0140, the Log ADR-0156, den yield ADR-0155, weekly biome control ADR-0160, clans v0 ADR-0119, the ~79k-site category table and opt-in Sharper sorting ADR-0135); corrected the privacy wording to say Sharper sorting reads page metadata on the device and discards it; "Coming soon" pruned to what main really lacks (livelier world, 3v3 ladder, evolution, foraging/crafting, seasons, deeper clans). Prose only, no screenshots/images touched. No code, no ADR needed (log-only).
+
+- 2027-01-01 03:00 UTC (code agent, Wildy crew, Docs truth-up stream): PR feat/handoff-state-of-main (log-only, docs): `docs/HANDOFF.md` "State of main" refreshed to `8f88824` (2027-01-01) with the crew-wave merges (#120, #126, #128, #129, #131–#133, #135, #137, #139), the deploy needs (live DB at 0001–0030; apply 0040, 0041, 0043, 0044, 0048–0052, 0055 in order before the matching Worker), next steps pointing at open PRs and the merge train instead of the stale L4-quests/breeding list, the design-doc map (cohesion-audit, onboarding-v2, clans, bustle, map-scale, site-sorting, world-events) and a merge-process pointer in "Rules for the next agent". `pnpm deploy:check`: 0 errors, 1 warning (PRIVACY_POLICY_URL) on main.
