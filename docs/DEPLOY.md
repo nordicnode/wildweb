@@ -87,6 +87,8 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0082_quests_v2_material_rewards.sql` — Quests 2.0: material rewards on claim, biome forage quests and the reward line (ADR-0255)
 - `0084_trainer_titles.sql` — titles and milestones ledger: `trainer_titles` and its record/list functions (ADR-0260)
 - `0085_clan_claim_uniqueness.sql` — one claim per player per week for the clan tiers and the warband reward, warband target frozen once reached (ADR-0184)
+- `0127_villages_prosperity.sql` — living villages C7: `villages` prosperity row, growth stages and the hourly `village_tick` (ADR-0530, ADR-0531)
+- `0128_world_tick_villages.sql` — C7: `world_tick` with the village prosperity step and `state.villages` (ADR-0530, ADR-0531); recreates the tick from 0074, apply after 0127
 
 `0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0084) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).
 
