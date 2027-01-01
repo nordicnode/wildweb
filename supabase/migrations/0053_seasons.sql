@@ -83,6 +83,12 @@ begin
   if p_amount is null or p_amount <= 0 then
     return 0;
   end if;
+  -- Lock the profile row so two concurrent actions cannot both see the same
+  -- day's total and overshoot the cap.
+  perform 1 from public.profiles where id = p_user_id for update;
+  if not found then
+    return 0;
+  end if;
   v_day := (p_now at time zone 'UTC')::date;
   select coalesce(sum(renown), 0)::int into v_used
     from public.season_renown_days
@@ -124,6 +130,9 @@ declare
   v_top record;
   v_rank int;
 begin
+  -- One tick at a time: a concurrent or retried run must never double-award.
+  perform pg_advisory_xact_lock(hashtext('season_apply_tick'));
+
   -- 1. Archive any finished, unarchived season from the standings before the reset.
   for v_old in
     select * from public.seasons
@@ -170,21 +179,22 @@ begin
     on conflict (player_id, season_number, kind) do nothing;
 
     -- The winning tribe's members get a victory title and a prestige star.
+    -- The star is added only when the title row is actually inserted, so a
+    -- retried or concurrent tick never double-stars.
     if v_winner is not null then
-      insert into public.player_titles (player_id, season_number, kind, title, awarded_at)
-      select p.id, v_old.number, 'victor', 'Season ' || v_old.number || ' Victor', p_now
-        from public.profiles p
-       where p.renown >= 1
-         and p.tribe_id = v_winner
-      on conflict (player_id, season_number, kind) do nothing;
-      update public.profiles p
-         set prestige = p.prestige + 1
-       where p.tribe_id = v_winner
-         and p.renown >= 1
-         and exists (
-           select 1 from public.player_titles t
-            where t.player_id = p.id and t.season_number = v_old.number and t.kind = 'victor'
-         );
+      for v_top in
+        select p.id
+          from public.profiles p
+         where p.renown >= 1
+           and p.tribe_id = v_winner
+      loop
+        insert into public.player_titles (player_id, season_number, kind, title, awarded_at)
+        values (v_top.id, v_old.number, 'victor', 'Season ' || v_old.number || ' Victor', p_now)
+        on conflict (player_id, season_number, kind) do nothing;
+        if found then
+          update public.profiles set prestige = prestige + 1 where id = v_top.id;
+        end if;
+      end loop;
     end if;
 
     -- Top 10 Renown players get the champion title and a prestige star.
@@ -200,9 +210,11 @@ begin
       insert into public.player_titles (player_id, season_number, kind, title, awarded_at)
       values (v_top.id, v_old.number, 'champion', 'Season ' || v_old.number || ' Champion', p_now)
       on conflict (player_id, season_number, kind) do nothing;
-      update public.profiles
-         set prestige = prestige + 1
-       where id = v_top.id;
+      if found then
+        update public.profiles
+           set prestige = prestige + 1
+         where id = v_top.id;
+      end if;
     end loop;
 
     update public.seasons
@@ -217,7 +229,9 @@ begin
   v_number := public.season_number_at(p_now);
   v_start := timestamptz '2027-01-04 00:00:00+00' + make_interval(secs => (v_number - 1) * 2419200);
   v_end := v_start + interval '28 days';
-  if not exists (select 1 from public.seasons where number = v_number) then
+  -- Never open a season before its anchor: running the cron early must not
+  -- wipe dens and Renown days ahead of the start.
+  if p_now >= v_start and not exists (select 1 from public.seasons where number = v_number) then
     insert into public.seasons (number, starts_at, ends_at) values (v_number, v_start, v_end);
     -- Land rush: guards return home (creatures are never deleted), dens unown.
     update public.creatures set status = 'home' where status = 'posted';
@@ -261,6 +275,7 @@ begin
   v_start := timestamptz '2027-01-04 00:00:00+00' + make_interval(secs => (v_number - 1) * 2419200);
   v_end := v_start + interval '28 days';
   v_phase := case
+    when p_now < v_start then 'upcoming'
     when p_now - v_start < interval '24 hours' then 'land-rush'
     when v_end - p_now <= interval '72 hours' then 'final-72h'
     else 'open'

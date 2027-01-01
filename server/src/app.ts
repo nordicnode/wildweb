@@ -456,7 +456,7 @@ export function createApp(deps: AppDeps = {}) {
     if (result.outcome === "already_hatched") {
       return errorResponse(c, 409, "already_hatched", "Starter already hatched");
     }
-    await noteRenown(repository, userId, now(), "hatch");
+    await noteRenown(repository, userId, now(), "hatch", control);
     return c.json({ creature: result.creature }, 201);
   });
 
@@ -510,7 +510,7 @@ export function createApp(deps: AppDeps = {}) {
     });
     await noteClan(repository, userId, nowMs, "scout");
     await grantSquadXpSafely(repository, userId, "scout", { nowMs }, logAwardFailure(userId));
-    await noteRenown(repository, userId, nowMs, "scout");
+    await noteRenown(repository, userId, nowMs, "scout", control);
     return c.json({
       domain: result.den.domain,
       denKey: result.den.domain,
@@ -594,7 +594,7 @@ export function createApp(deps: AppDeps = {}) {
       wilds: isWildDenKey(domain),
     });
     await noteClan(repository, userId, guardNow, "guard");
-    await noteRenown(repository, userId, guardNow, "guard");
+    await noteRenown(repository, userId, guardNow, "guard", control);
     await grantXpSafely(
       repository,
       userId,

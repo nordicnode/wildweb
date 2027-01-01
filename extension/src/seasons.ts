@@ -30,7 +30,11 @@ export function seasonLine(
   const endsAt = Date.parse(state.endsAt);
   const remaining = Number.isFinite(endsAt) ? Math.max(0, endsAt - nowMs) : 0;
   const parts: string[] = [`Season ${state.number}`];
-  if (state.phase === "land-rush") {
+  if (state.phase === "upcoming") {
+    const startsAt = Date.parse(state.startsAt);
+    const waiting = Number.isFinite(startsAt) ? Math.max(0, startsAt - nowMs) : 0;
+    parts.push(`starts in ${formatSpan(waiting)}`);
+  } else if (state.phase === "land-rush") {
     parts.push("land rush: dens reset, everyone starts equal");
   } else if (state.phase === "final-72h") {
     parts.push(`final 72 hours, ${formatSpan(remaining)} left`);

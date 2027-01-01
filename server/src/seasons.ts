@@ -10,6 +10,7 @@ import type { Hono } from "hono";
 import type { AppEnv } from "./app";
 import { errorResponse } from "./errors";
 import type { GameRepository, SeasonRepository } from "./repository";
+import type { ControlSource } from "./tribes";
 
 // Seasons v1 on the Worker (ADR-0161): the public season feed, the daily tick
 // (archive + land-rush reset, in Postgres) and the Renown hook every action
@@ -57,12 +58,15 @@ export async function noteRenown(
   userId: string,
   nowMs: number,
   source: RenownSource,
+  sourceState?: ControlSource,
 ): Promise<number> {
   try {
     const profile = await repository.getProfile(userId);
     let control = null;
     try {
-      control = await repository.biomeControl(nowMs);
+      control = sourceState
+        ? await sourceState.current(repository, nowMs)
+        : await repository.biomeControl(nowMs);
     } catch {
       control = null;
     }

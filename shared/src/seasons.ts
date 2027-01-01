@@ -36,7 +36,7 @@ export const RENOWN_AWARDS = {
 
 export type RenownSource = keyof typeof RENOWN_AWARDS;
 
-export type SeasonPhase = "land-rush" | "open" | "final-72h";
+export type SeasonPhase = "upcoming" | "land-rush" | "open" | "final-72h";
 
 export interface SeasonClock {
   /** 1-based season number. */
@@ -53,14 +53,14 @@ export function seasonAt(nowMs: number): SeasonClock {
   const number = index + 1;
   const startsAt = SEASON_ANCHOR_MS + index * ms;
   const endsAt = startsAt + ms;
-  const elapsed = Math.max(0, nowMs - startsAt);
-  const remaining = endsAt - nowMs;
   const phase: SeasonPhase =
-    elapsed < SEASON_RULES.landRushMs
-      ? "land-rush"
-      : remaining <= SEASON_RULES.finalMs
-        ? "final-72h"
-        : "open";
+    nowMs < startsAt
+      ? "upcoming"
+      : nowMs - startsAt < SEASON_RULES.landRushMs
+        ? "land-rush"
+        : endsAt - nowMs <= SEASON_RULES.finalMs
+          ? "final-72h"
+          : "open";
   return { number, startsAt, endsAt, phase };
 }
 
@@ -152,7 +152,11 @@ export function parseSeasonState(raw: unknown): SeasonState | null {
     return null;
   }
   const phase =
-    record.phase === "land-rush" || record.phase === "final-72h" ? record.phase : "open";
+    record.phase === "upcoming" ||
+    record.phase === "land-rush" ||
+    record.phase === "final-72h"
+      ? record.phase
+      : "open";
   const top: SeasonTopPlayer[] = [];
   if (Array.isArray(record.top)) {
     for (const entry of record.top) {

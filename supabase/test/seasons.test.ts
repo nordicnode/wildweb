@@ -81,6 +81,38 @@ describe("0053 seasons", () => {
     const next = await stateAt(db, T0 + 28 * 86_400_000 + 1000);
     expect(next.number).toBe(2);
     expect(Date.parse(next.startsAt)).toBe(T0 + 28 * 86_400_000);
+    // Before the anchor the season has not started yet.
+    const before = await stateAt(db, T0 - 2 * 86_400_000);
+    expect(before.number).toBe(1);
+    expect(before.phase).toBe("upcoming");
+  });
+
+  it("does not open the season or reset anything before the anchor", async () => {
+    await seedDen(db, "a.example", "jungle", "mossborn", A);
+    await db.query("update public.profiles set renown = 25 where id = $1", [A]);
+    const tick = await db.query<{ r: { started: boolean; archived: number[] } }>(
+      "select public.season_apply_tick($1::timestamptz) as r",
+      [at(T0 - 3 * 86_400_000)],
+    );
+    expect(tick.rows[0]?.r.started).toBe(false);
+    expect(tick.rows[0]?.r.archived).toEqual([]);
+    const den = await db.query<{ owner_tribe: string | null }>(
+      "select owner_tribe from public.dens where domain = 'a.example'",
+    );
+    expect(den.rows[0]?.owner_tribe).toBe("mossborn");
+    const guard = await db.query<{ n: number }>(
+      "select count(*)::int as n from public.den_guards",
+    );
+    expect(guard.rows[0]?.n).toBe(1);
+    const profile = await db.query<{ renown: number }>(
+      "select renown from public.profiles where id = $1",
+      [A],
+    );
+    expect(profile.rows[0]?.renown).toBe(25);
+    const seasons = await db.query<{ n: number }>(
+      "select count(*)::int as n from public.seasons",
+    );
+    expect(seasons.rows[0]?.n).toBe(0);
   });
 
   it("adds Renown with a 60-a-day cap and resets the day at UTC midnight", async () => {

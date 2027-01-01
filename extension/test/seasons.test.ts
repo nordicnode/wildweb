@@ -32,6 +32,12 @@ describe("season copy", () => {
       { renown: 5 },
     );
     expect(final).toContain("final 72 hours");
+    const upcoming = seasonLine(
+      { ...STATE, phase: "upcoming", startsAt: new Date(NOW + 86_400_000).toISOString() },
+      NOW,
+      null,
+    );
+    expect(upcoming).toBe("Season 1 · starts in 1d 0h");
     expect(seasonLine(null, NOW, null)).toBeNull();
   });
 

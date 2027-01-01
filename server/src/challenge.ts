@@ -569,6 +569,7 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
           userId,
           nowMs,
           applied.battle.winner === "attacker" ? "challengeWin" : "challengeLoss",
+          ctx.control,
         );
         // Best effort: a failed award never undoes or fails the battle.
         await awardSafely(

@@ -9,8 +9,7 @@ import { MemoryGameRepository, TEST_EXTENSION_ORIGIN } from "./helpers";
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
-// Season 1 starts 2027-01-04 00:00 UTC; pick a moment in the open phase.
-const OPEN_AT = Date.UTC(2027, 1, 10, 12); // in season 1's final 72h (ends 2027-02-01? no: season 1 ends 2027-02-01)
+// Season 1 starts 2027-01-04 00:00 UTC; pick moments in its open phase.
 const SEASON_ONE_OPEN = Date.UTC(2027, 0, 15, 12);
 const SEASON_ONE_FINAL = Date.UTC(2027, 0, 31, 12);
 const SEASON_TWO_START = Date.UTC(2027, 1, 1, 0, 5);

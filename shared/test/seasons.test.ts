@@ -30,8 +30,11 @@ describe("season clock", () => {
     expect(second.startsAt).toBe(SEASON_ANCHOR_MS + SEASON_RULES.ms);
     expect(second.phase).toBe("land-rush");
 
-    // Before the anchor the clock still reads season 1 at its start.
-    expect(seasonAt(SEASON_ANCHOR_MS - 10 * DAY).number).toBe(1);
+    // Before the anchor the clock reads season 1 as upcoming, never the land rush.
+    const before = seasonAt(SEASON_ANCHOR_MS - 10 * DAY);
+    expect(before.number).toBe(1);
+    expect(before.phase).toBe("upcoming");
+    expect(before.startsAt).toBe(SEASON_ANCHOR_MS);
   });
 
   it("pays the underdog x1.25 and the final-72h underdog x1.5", () => {
