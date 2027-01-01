@@ -166,6 +166,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0236 — Schema privilege hardening from the security review: revoke EXECUTE on every function in `public` (nine legacy helpers plus the newer ones such as `profiles_guard_first_catch`) and add a PGlite regression test that no table, sequence or function is reachable by the Supabase client roles (migration 0079)
 
 - ADR-0465 — Server route auth matrix test (Backlog B-34): a table-driven test over the Worker's registered routes proves every protected route answers 401 without an account and 429 when the account is rate limited, and every public route is listed and reachable without an account (no migration)
+- ADR-0355 — Abundance bounds proof: property tests over `nextAbundance`/`stepAbundance` show abundance stays inside 0.1-2.0, falls with more catches, and climbs back to the base (and leaves the pulse) once catching stops (backlog B-12, no migration)
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
@@ -2967,3 +2968,20 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0355 — Abundance bounds: a property proof for the cap and recovery
+
+Status: Accepted (2027-01-01). Backlog B-12. No migration, no route, no dependency, no CSS/art/UI changes.
+
+Context: `nextAbundance` (shared, ADR-0109) and its SQL port `abundance_tick` (migration 0022) move a species' abundance each hour between 0.1 and 2.0 (100-2000 thousandths), thinned by catches and recovering 4% of the gap to the base. Two example-based tests checked a handful of inputs; nothing proved that no combination of catches and players could drive abundance below the floor, above the ceiling, or leave it stuck off the base.
+
+Decision:
+- **New property test `shared/test/abundance-properties.test.ts`** with a deterministic LCG so any failure replays from its seed:
+  - 20,000 random and edge inputs (min/max previous values, 0 to 5,000 catches, 0 to 500 players) always land on an integer inside `[ABUNDANCE.min, ABUNDANCE.max]`;
+  - more catches never raise the result (5,000 pairs);
+  - recovery with no catches always moves toward the base and never overshoots it, for 5,000 random starting points;
+  - repeatedly stepping with no catches reaches the base and drops the species from the pulse in fewer than 400 hours, for 500 starting values.
+- No behaviour change in `shared/src/world/abundance.ts`: the pure function already clamps. The SQL port keeps its `least(2000, greatest(100, v_next))` clamp and the parity test in `supabase/test/abundance.test.ts` stays the guard for the database side.
+
+Consequences:
+- The cap and the recovery path are now pinned by property tests, so a future change to the formula, the rounding or the floor/ceiling fails a test rather than drifting in production.
+- **Needs UI / graphics**: none.
