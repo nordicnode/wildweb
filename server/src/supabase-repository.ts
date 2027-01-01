@@ -99,7 +99,8 @@ import type {
   HeartForStrike,
   HeartStrikeOutcome,
   HeartStrikeStoredRecord,
-} from "./heart-strike";import type { ForageResult, GrantMaterialResult, InventoryRecord } from "./materials";
+} from "./heart-strike";
+import type { ForageResult, GrantMaterialResult, InventoryRecord } from "./materials";
 import type { ClaimQuestResult, QuestStateRecord, RerollQuestResult } from "./quests";
 import type {
   ActivityEventInput,

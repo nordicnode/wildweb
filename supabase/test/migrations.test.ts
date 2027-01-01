@@ -96,7 +96,8 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(49);    for (const row of rows.rows) {
+    expect(rows.rows).toHaveLength(49);
+    for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }
   });
