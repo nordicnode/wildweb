@@ -8,13 +8,13 @@ import {
   TRIBES,
   type TribeId,
 } from "@wildweb/shared";
-import type { Creature } from "../api";
 import { pixelArt, TRIBE_ART } from "../art";
 import { AuthError, chromeLaunchWebAuthFlow, type OAuthProvider } from "../auth";
 import { BIOME_VOTES_KEY } from "../biome-votes";
 import { creatureArt, creatureDisplayName } from "../creature-art";
 import { eggRows } from "../eggs";
 import { applyHatch, resolveStep } from "../flow";
+import { revealStatsList } from "../hatch-stats";
 import {
   closeOnboarding,
   nextStep,
@@ -77,13 +77,6 @@ import { renderSettings, signOutButton } from "./settings";
 import { renderTeamTab } from "./team";
 import { openTrader, renderTraderView } from "./trader";
 import { renderTribeTab } from "./tribe";
-export const REVEAL_STATS: Array<{ key: keyof Creature["stats"]; label: string }> = [
-  { key: "vigor", label: "Vigor" },
-  { key: "bite", label: "Bite" },
-  { key: "guard", label: "Guard" },
-  { key: "wits", label: "Wits" },
-];
-
 export function signIn(provider: OAuthProvider): void {
   if (!signInConfigured) {
     return;
@@ -319,11 +312,7 @@ export function renderReveal(root: HTMLElement): void {
   const section = el("section", { data: { state: "reveal" } });
   section.append(creatureArt(creature, 3));
   section.append(el("h2", { text: `A ${creatureDisplayName(creature)} hatched!` }));
-  const stats = el("ul", { data: { stats: "" } });
-  for (const { key, label } of REVEAL_STATS) {
-    stats.append(el("li", { text: `${label}: ${creature.stats[key]}` }));
-  }
-  section.append(stats);
+  section.append(revealStatsList(creature));
   // The legacy Care number stays in data but is hidden until care actions exist (onboarding-v2 §8.1).
   section.append(
     actionButton("Enter Wildweb", { action: "continue" }, () => {
