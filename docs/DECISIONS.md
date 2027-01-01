@@ -145,6 +145,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0190 — Event packages (audit #15): one curated bundle per real-world event (material drop, quest chain, cosmetic at the Trader); `data/events/packages.json`, shared `world/packages.ts` validation and active-package resolution; `event_grants` + `grant_event_reward` into the one materials purse `profiles.materials` (migration 0066)
 - ADR-0185 — The living world talks: herds that migrate between neighbouring biomes on a weekly route (pulse `migrations`, species weights for spawns, herd-tick arrival lines), an append-only world Chronicle (`chronicle`, `chronicle_add`, `chronicle_page`, `GET /chronicle`) fed by herd arrivals, Heart breaks, region names and den flips, and an hourly `activity_events_prune` in the existing cleanup cron (migration 0064)
 - ADR-0290 — Creature traits stored on the row: one trait per creature from `data/traits.json` (36 ids), granted once and never replaced (`creatures.trait`, `grant_creature_trait`, migration 0096); pure seeded rules in `shared/src/traits.ts` for hatch, egg, evolution, Devoted bond and wild catch; trait read off `/me`, the v2 combatant and a card view model (Needs UI: trait line on the creature card)
+- ADR-0395 — Trait detail view-model (backlog B-20): pure traitDetail/traitDetailRows over a creature's trait (name, kind, effect, where it comes from) with snapshot tests; no migration, no route, no UI
 
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `material_forages` over the shared `profiles.materials` wallet, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
 - ADR-0146 — Crafting v0: `data/recipes.json` (lures, den fixture, purifier, incubator), `POST /craft` with `craft_recipe` consuming inputs and applying the effect, site lures tilting a site's rarity bands for 30 minutes, den fixtures adding fading guard strength that stops with the den, purifier (2 more Blight care days toward a cleanse) and incubator (6 hours off a hatch, one per egg) (migration 0047)
@@ -2986,3 +2987,19 @@ Consequences:
 - Every new creature has a trait the card and the battle engine can read, and it stays for good.
 - Migration 0096 must be applied before the Worker that reads `creatures.trait` (deploy order: 0096, then the Worker).
 - Follow-ups: wire `grantBondTraitSafely` on the bond award once ADR-0175 merges and `evolutionTraitFor` on evolution once ADR-0176 merges; the Hub team-card view model over bond, evolution branch preview and trait follows as ADR-0291.
+
+## ADR-0395 — Trait detail view-model (backlog B-20)
+
+Status: Accepted (2027-01-01, Wildy crew, creature traits stream). Backlog B-20, follows ADR-0290. No migration, no route, no new dependency, no CSS, no graphics, no Hub or side-panel edits.
+
+Context: ADR-0290 gives every creature one stored trait and a one-line card text, but a card that wants to explain the trait — what kind of trait it is, what it does, and where traits come from — had to know the data file's shape. The plain-words helpers lived only in the battle data.
+
+Decision:
+- **`extension/src/trait-detail.ts`**: `traitDetail(trait)` answers `{ traitId, title, kind, effect, source }` for a stored trait id: the trait's name, "Named trait" or "Type adept" (`TRAIT_KIND_TEXT`), its effect description through `traitLine`, and where traits come from (`TRAIT_SOURCES_TEXT`). A creature with no trait (or an unknown id) reads title "No trait yet", no kind, the empty-state effect "No trait yet. Hatch it again, evolve it, or bring its bond to Devoted." and the same source line.
+- **`traitDetailRows(trait)`** returns the rows a trait block shows top to bottom as `label` + `value`: Trait, Kind (only when the creature has one), Effect, Where it comes from.
+- **Snapshot tests** in `extension/test/trait-detail.test.ts` pin the named trait (Warden), a type adept (Mire Adept), the empty state, the unknown-id fallback and both row lists.
+- **Needs UI (Hark)**: a trait block on the creature card rendering `traitDetailRows(creature.trait)` as plain rows (no markup here). **Needs graphics**: none new beyond the trait pip and plate named in ADR-0290.
+
+Consequences:
+- The Hub team card and the side panel can show a trait's name, kind, effect and where it comes from with one call, so their words cannot drift from the data.
+- Unknown or older-server trait values degrade to the empty state instead of a blank row.
