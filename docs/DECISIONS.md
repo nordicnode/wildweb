@@ -88,6 +88,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0080 — Image caching: genome sprite bakes kept on the device (IndexedDB, hashed keys, versioned by a build-time art hash, 512 cap), cached sprites painted in the same task, side-panel `<img>` elements reused across redraws, `ETag`/304 on `GET /dens/snapshot`
 - ADR-0072 — Shore clearance: Close-view roads, door paths and den trails are routed a full shore band clear of the sea, lakes and river banks; only plank bridges cross water
 - ADR-0074 — Fog as a dithered veil: unexplored continents stay visible as dimmed, biome-tinted silhouettes at every level, sea only washed; Close fog is soft mist with small cloud banks on the edge only; the "you are here" spot is always shown
+- ADR-0079 — Blight Heart map art: a baked pixel-art spore-heart (dark purple root mass, glowing magenta core, goo, tendrils; grey cracked when broken) at tree scale up close, a small icon at Region/World, a constant-size HP bar and a hover line instead of the flat diamond and world-sized bar
 - ADR-0100 — Daily and weekly quests (L4): server-trusted quest counters, Shells, streaks, XP through grantXp, site-less quest eggs (migration 0017)
 - ADR-0101 — Quests in the extension: text-only daily/weekly quest card with Claim and Reroll in the side panel, pure view helpers and error copy
 - ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card (migration 0018)
@@ -1394,6 +1395,23 @@ Decision:
 - `PAINT_VERSION` 7 (fog output changed; terrain/roads output unchanged, the version also re-keys their cache; 6 was taken by seamless chunks, ADR-0076, while this branch waited).
 
 Consequences: a fresh map shows its six continents and the player's spot. Fog paint is cheaper than before (cold chunk, node bench: World 68 vs 100 ms, Region 39 vs 71, Close 56 vs 65). Weak spots: at Region the veil's coast is sampled every 2 art px, so it can sit a pixel off the painted coastline; the edge banks are softened mist but still oval lobes up close; the pin patch is a disc of cells, so its edge follows the cell grid softened by the noise; a player who never stays 20 s on a site still only sees the patch under the current tab.
+## ADR-0079 — Blight Heart map art
+
+**Status (2026-12-31, branch `graphics/blight-heart`; rebased by KAI as `kai/blight-heart`, supersedes #114):** done, tests; before/after shots at World, Region and Close inspected. On rebase the glow pulse moved into main's AmbientLoop (one timer, off under reduced motion) and the HP bar went 5 -> 6 px tall per Hark's review note.
+
+**Context.** Mikey (2026-12-31, screenshot): Blight Hearts on the Hub map were a placeholder — a flat purple diamond 2.8 tiles across and a red/dark HP bar 4 tiles wide, both drawn in world-tile units in `heartG`. Up close they became a giant diamond and a huge red slab over the map, and players could not tell what they were. The pulse was a no-op (`heartG.scale.set(1)`).
+
+**Decision.**
+- New `extension/src/hub/atlas/blight-heart.ts` draws the heart procedurally in the map sprite style (tinted outlines, four-tone ramp lit from the top left, hard breaks): a two-lobed spore-heart root mass growing out of a goo pool, dark purple in the Blight mark's palette (ADR-0057) with a glowing magenta core, glowing veins, spore nodules, goo drips and tapering tendrils that dive into the soil. A broken heart is the same mass gone grey, cracked, missing a lobe, with withered roots and shards and no glow.
+- Three looks: Close (44×46 art px at 40 px per tile, about 0.9 tiles tall, scaled with the map like lairs, i.e. tree scale), Region (16×17, a constant 2× sprite) and World (an 11×11 grid icon at 2×). Hearts are live data (HP changes every pulse), so they are baked once per look into cached textures and shown as screen-space sprites over the map, not painted into the terrain chunks; chunk paint, `PAINT_VERSION` and the LOD fade are untouched.
+- HP bar: a 28×6 screen-pixel bar (dark frame, red fill by HP share) 3 px above the sprite's top, the same size at every zoom, shown at Region and Close only and never for a broken heart. World shows just the icon.
+- Hover: the map's hover line reads "Blight Heart · 180 / 400 HP" (or "Blight Heart (broken)") over a heart (`MapHover.heart`). Map labels treat hearts (and their bar) as obstacles, so names no longer sit on them.
+- Pulse: the old no-op is now a glow sprite over the core whose alpha breathes on the map's ambient loop (no redraw, no new timer); off with reduced motion, when the Blight chip is off or the tab is hidden.
+- `pnpm shots … blight` seeds a demo pulse (seeded first grid, three hearts: whole, half, broken) and captures World, Region and one Close shot per heart; `SHOTS_DIST` points the script at another build for before/after shots.
+
+**Tests** (`extension/test/blight-heart.test.ts`): every look has its size, is deterministic and anchored on the ground; the Close look is at most 1.5 tiles tall; no pure-black pixel; live looks have magenta core pixels, broken looks have none and stay grey; the glow sits inside the live body and covers under a fifth of it; hover text and HP bar size.
+
+**Consequences.** Hearts draw over lairs and creatures in the same spot (they sit on Blighted cell centres). Not gated by ADR-0046 (that gate covers creature feature kinds only).
 
 ## ADR-0102 — Egg hatching: 24 h incubation on eggs, `hatch_egg` RPC under row locks, egg list in GET /me and POST /eggs/hatch, text-only Eggs card
 
