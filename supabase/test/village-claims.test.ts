@@ -310,6 +310,8 @@ describe("0132-0134 village claims and donations (ADR-0537/0538)", () => {
 
   it("credits the chartered village's pending prosperity when C7's table exists", async () => {
     // C9 runs on its own first (no villages table): a donation still succeeds.
+    // Main now carries 0127, so drop C7's table to stage the standalone case.
+    await db.exec("drop table if exists public.villages");
     await db.query("update public.profiles set shells = 100 where id = $1", [USER_A]);
     const standalone = await rpc<Record<string, unknown>>(
       db,
