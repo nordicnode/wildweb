@@ -936,7 +936,9 @@ body {
 
 /* Narrow windows: the minimap would cover the legend's "Site of the day" toggle (#237 review). */
 @media (max-width: 560px) {
-  .map-minimap { display: none; }
+  .map-minimap {
+    display: none;
+  }
 }
 
 /* ---- Tabs: counts (O11, ADR-0083) ---- */
