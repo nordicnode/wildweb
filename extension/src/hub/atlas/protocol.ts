@@ -3,6 +3,7 @@ import type { BiomeId, TribeId } from "@wildweb/shared";
 import type { DenFoot } from "./close/ground";
 import type { InfluenceGrid } from "./datasource";
 import type { AtlasFeatures } from "./features";
+import type { VillageWalkLayout, WalkGraph, WalkLair } from "./folk/walkgraph";
 import type { LairTier } from "./lairs/kit";
 import type { Lod } from "./lod";
 import type { FogField, Layer } from "./paint";
@@ -21,6 +22,14 @@ export type ToWorker =
       blob: boolean;
       /** Close terrain: the den lairs the page draws here, whose ground is cleared. */
       dens?: DenFoot[] | undefined;
+    }
+  | {
+      type: "walkgraph";
+      id: number;
+      cell: number;
+      dens: WalkLair[];
+      /** C5 village layout for the cell, when the page has one. */
+      layout?: VillageWalkLayout | undefined;
     }
   | {
       type: "lair";
@@ -52,4 +61,5 @@ export type FromWorker =
       body?: { x0: number; y0: number; x1: number; y1: number };
       door?: { x: number; y: number };
     }
+  | { type: "walkgraph"; id: number; graph: WalkGraph; ms: number }
   | { type: "error"; id: number; message: string };

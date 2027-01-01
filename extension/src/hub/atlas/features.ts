@@ -5,8 +5,11 @@
 import {
   type BiomeId,
   CONTINENTS,
+  coastToward,
   LANDMARKS,
+  mst,
   placeDen,
+  SEA_LANE_PAIRS,
   WORLD_BIOMES,
   WORLD_HEIGHT,
   WORLD_SEED,
@@ -76,16 +79,8 @@ const RIVERS_PER: Record<BiomeId, number> = {
   reef: 0,
 };
 
-/** Continent pairs joined by a sea lane. */
-export const SEA_LANE_PAIRS: readonly (readonly [BiomeId, BiomeId])[] = [
-  ["swamp", "bazaar"],
-  ["bazaar", "caverns"],
-  ["reef", "jungle"],
-  ["jungle", "highlands"],
-  ["swamp", "reef"],
-  ["bazaar", "jungle"],
-  ["caverns", "highlands"],
-];
+/** The shared sea-lane list (ADR-0524) re-exported so existing callers keep working. */
+export { SEA_LANE_PAIRS };
 
 export const PLACES_PER_BIOME = 44;
 
@@ -546,44 +541,8 @@ function pushOut(p: Pt, cx: number, cy: number): Pt {
   return opts[0]![1];
 }
 
-/** Minimum spanning tree (Prim) over points. */
-export function mst(pts: readonly Pt[]): [number, number][] {
-  if (pts.length < 2) return [];
-  const inT = new Set([0]);
-  const edges: [number, number][] = [];
-  while (inT.size < pts.length) {
-    let best = Number.POSITIVE_INFINITY;
-    let bi = -1;
-    let bj = -1;
-    for (const i of inT)
-      for (let j = 0; j < pts.length; j++)
-        if (!inT.has(j)) {
-          const d = Math.hypot(pts[i]!.x - pts[j]!.x, pts[i]!.y - pts[j]!.y);
-          if (d < best) {
-            best = d;
-            bi = i;
-            bj = j;
-          }
-        }
-    inT.add(bj);
-    edges.push([bi, bj]);
-  }
-  return edges;
-}
-
-function coastToward(planner: RoadPlanner, from: BiomeId, to: BiomeId): Pt {
-  const a = CONTINENTS[from];
-  const b = CONTINENTS[to];
-  const dx = b.cx - a.cx;
-  const dy = b.cy - a.cy;
-  const L = Math.hypot(dx, dy);
-  // Walk from the middle of the strait back towards our centre; first land wins.
-  for (let t = L / 2; t > 0; t -= 0.25) {
-    const p = { x: a.cx + (dx / L) * t, y: a.cy + (dy / L) * t };
-    if (planner.isLand(p)) return { x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5 };
-  }
-  return { x: a.cx, y: a.cy };
-}
+/** The shared MST (ADR-0524) re-exported so existing callers keep working. */
+export { mst };
 
 function buildPlaces(seed: string): Place[] {
   const places: Place[] = [];
@@ -622,8 +581,8 @@ export function buildFeatures(seed: string = WORLD_SEED): AtlasFeatures {
   const seaLanes: SeaLane[] = [];
   const harboursBy = new Map<BiomeId, Pt[]>();
   for (const [a, b] of SEA_LANE_PAIRS) {
-    const ha = coastToward(planner, a, b);
-    const hb = coastToward(planner, b, a);
+    const ha = coastToward(a, b, (p) => planner.isLand(p));
+    const hb = coastToward(b, a, (p) => planner.isLand(p));
     const mx = (ha.x + hb.x) / 2 + (hb.y - ha.y) * 0.12;
     const my = (ha.y + hb.y) / 2 - (hb.x - ha.x) * 0.12;
     seaLanes.push({ a: ha, b: hb, c: { x: mx, y: my } });
