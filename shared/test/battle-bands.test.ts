@@ -66,4 +66,34 @@ describe("battle bands (ADR-0230)", () => {
     expect(bands.paid.delta, "paid delta").toBeGreaterThanOrEqual(BATTLE_BAND_LIMITS.paidDelta.min);
     expect(bands.paid.delta, "paid delta").toBeLessThanOrEqual(BATTLE_BAND_LIMITS.paidDelta.max);
   });
+
+  it("keeps a drawn trait and quirk an edge, not a runaway", () => {
+    expect(bands.depth.trait.battles).toBeGreaterThan(0);
+    expect(bands.depth.trait.delta, "trait delta").toBeGreaterThanOrEqual(
+      BATTLE_BAND_LIMITS.traitDelta.min,
+    );
+    expect(bands.depth.trait.delta, "trait delta").toBeLessThanOrEqual(
+      BATTLE_BAND_LIMITS.traitDelta.max,
+    );
+  });
+
+  it("gives a trained bond stage no hidden stat edge", () => {
+    expect(bands.depth.bond.battles).toBeGreaterThan(0);
+    expect(bands.depth.bond.delta, "bond delta").toBeGreaterThanOrEqual(
+      BATTLE_BAND_LIMITS.bondDelta.min,
+    );
+    expect(bands.depth.bond.delta, "bond delta").toBeLessThanOrEqual(
+      BATTLE_BAND_LIMITS.bondDelta.max,
+    );
+  });
+
+  it("keeps one Trader tonic a small edge", () => {
+    expect(bands.depth.tonic.battles).toBeGreaterThan(0);
+    expect(bands.depth.tonic.delta, "tonic delta").toBeGreaterThanOrEqual(
+      BATTLE_BAND_LIMITS.tonicDelta.min,
+    );
+    expect(bands.depth.tonic.delta, "tonic delta").toBeLessThanOrEqual(
+      BATTLE_BAND_LIMITS.tonicDelta.max,
+    );
+  });
 });

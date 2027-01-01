@@ -127,6 +127,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
+- ADR-0405 — Battle balance bands after the depth and economy changes (backlog B-22): paired band checks for a drawn trait and quirk, a trained bond stage and a single Trader tonic, re-run seeded numbers and threshold bands (no migration, no UI)
 
 New ADRs take the next free number and are added by the PRs that own them.
 
@@ -2274,3 +2275,35 @@ Consequences:
 - A trainer cannot rename into another trainer's display name; concurrent renames to the same name cannot both succeed.
 - Deliberately not changed: the Bazaar 10% discount is still chosen by the `at` den key the client sends (curated Bazaar sites only, checked against `data/domains.json`, never stored or logged) because the Worker has no presence proof by design (ADR-0043); a player can always claim to be at a Bazaar. Worth a presence rule only if the discount ever grows.
 - Follow-up (Needs UI/copy, Hark or the copy crew): add the three `GAME_ERROR_COPY` strings (`inventory_full`, `tp_overflow`, `trainer_name_taken`) to `extension/src/error-copy.ts` and the codes to `extension/test/error-copy.test.ts` once the JS bundle is back under its 1.6 MB budget, so a refusal shows the specific reason instead of the generic fallback.
+## ADR-0405 — Battle balance bands after the depth and economy changes (backlog B-22)
+
+Status: Accepted (2027-01-01). No migration, no route, no dependency, no UI/CSS/art. Balance and simulation stream; extends ADR-0230 and ADR-0170.
+
+Context: the seeded band check (ADR-0230) pinned den win rates, home advantage and bought training (a Trader totem plus 20 TP). Since then the battle depth the game now gives a creature — a trait and a quirk from `data/traits.json`, a trained bond stage that unlocks saved order slots, evolution (ADR-0176), Trader tonics sold on their own — was never re-measured, so nobody knew whether any of them bends the win-rate bands by more than noise.
+
+Decision:
+- **`shared/src/sim/battle-bands.ts`** — `runBattleBands` gains `depth: { trait, bond, tonic }` (`DepthResult`), three paired checks run after the existing tiers with their own seeds (`<seed>:depth:<key>:<i>`), so the ADR-0230 numbers are unchanged. Each pair is the same attacker squad, the same opponent and the same field with one input added to the attacker: a drawn trait and quirk (`traits: true`), bond 100 (`bond: 100`), or 20 training points in Vigor (`tp: { stat: "vigor", points: 20 }`).
+- **`BATTLE_BAND_LIMITS`** gains `traitDelta` (±20pp), `bondDelta` (±10pp) and `tonicDelta` (±20pp). Widened past the measured values because a paired delta over 200 battles has a sampling spread of about ±5pp.
+- **`scripts/sim-report.ts`** prints the three deltas beside the old bands.
+- **`shared/test/battle-bands.test.ts`** gains three checks (one per delta), so a future change that turns a trait, a bond stage or a tonic into a wall fails.
+
+Numbers (seed `sim:report:v1`, 240 battles a tier, 200 paired; 2027-01-01):
+
+| check | base | boosted | delta |
+|---|---|---|---|
+| attacker win rate 1v1 / 2v2 / 3v3 | 50.8% / 51.2% / 50.0% | — | no drift from ADR-0230 |
+| newcomer (under 7 days) | 49.2% | — | no drift |
+| home advantage | 44.0% | 38.5% | -5.5pp |
+| paid training (totem + 20 TP) | 53.5% | 48.5% | -5.0pp |
+| trait + quirk | 54.0% | 51.0% | -3.0pp |
+| bond stage 100 | 47.5% | 49.0% | +1.5pp |
+| one Trader tonic (20 TP) | 52.5% | 55.5% | +3.0pp |
+
+No band moved by more than 5pp and every delta sits inside the ±5pp spread of 200 paired battles, so nothing needs a balance change. The species and type rows are the same as ADR-0230 (reed-heron still the top species at 70.0%, crystal-mole the lowest at 38.3%, every type between 45.8% and 53.6%).
+
+Consequences:
+- **Traits and quirks do not affect live battles yet.** `buildChallengeV2Combatant` (`server/src/challenge.ts`) does not send `trait`, `quirk` or `bond` — the server stores none of them — so the -3.0pp above is the engine's own number, not a live one. When storage lands (learnsets/traits are B5, bond storage is ADR-0175), the sim already measures the drift and the band test guards it.
+- **Bond only unlocks order slots, and only for saved orders.** With the default AI orders the band is flat (+1.5pp, noise), which is the intended "no hidden stat bonus".
+- **Evolution is not on main** (ADR-0176 is an open PR), so it is not in the sim: the check is a one-line addition to `runDepthChecks` once evolution lands, and the follow-up is named in the PR body.
+- Nothing player-visible changes: no UI, no copy, no route. **Needs UI: none** — numbers and a sim test only.
+

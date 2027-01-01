@@ -3,6 +3,7 @@ import { type BattleInputV2, type CombatantV2, simulateBattleV2 } from "../battl
 import type { BattleFieldV2 } from "../battle/v2/field";
 import { defaultLoadout } from "../battle/v2/loadout";
 import { effectiveOrders, maxOrderSlots } from "../battle/v2/orders";
+import { QUIRKS, TRAITS } from "../battle/v2/passives";
 import { BATTLE_CONTENT_VERSION } from "../battle/v2/techniques";
 import { computeStats } from "../creature-stats";
 import { BASE_TYPES } from "../creature-types";
@@ -75,6 +76,24 @@ export interface BattleBandResult {
   newcomerRate: number;
   home: { battles: number; awayRate: number; homeRate: number; delta: number };
   paid: { battles: number; baseRate: number; paidRate: number; delta: number };
+  depth: DepthResult;
+}
+
+export interface DepthDelta {
+  battles: number;
+  baseRate: number;
+  boostedRate: number;
+  delta: number;
+}
+
+/** Paired battles for the trait, quirk and bond checks. Default 200. */
+export interface DepthResult {
+  /** Same side, but holding a trait and quirks: does the holder gain an edge? */
+  trait: DepthDelta;
+  /** Same creature with bond 0 and bond 100 (order slots only, no stat bonus). */
+  bond: DepthDelta;
+  /** Same creature with 20 training points in one stat and nothing else bought. */
+  tonic: DepthDelta;
 }
 
 interface Built {
@@ -89,6 +108,10 @@ interface BuildOptions {
   item?: string;
   /** Training points in one stat (the Trader tonic sink). */
   tp?: { stat: StatKey; points: number };
+  /** Give every creature on this side a drawn trait and quirk (data/traits.json). */
+  traits?: boolean;
+  /** Bond value on every creature; it only unlocks extra saved order slots. */
+  bond?: number;
 }
 
 function buildSide(rng: Rng, side: "a" | "d", size: number, options: BuildOptions): Built[] {
@@ -117,9 +140,16 @@ function buildSide(rng: Rng, side: "a" | "d", size: number, options: BuildOption
       throw new Error(`sim/battle-bands: unknown species ${speciesId}`);
     }
     const loadout = defaultLoadout(speciesId);
+    const bond = options.bond ?? 0;
     const orders = effectiveOrders(undefined, loadout, {
-      maxRules: maxOrderSlots({ level: realLevel, bond: 0 }),
+      maxRules: maxOrderSlots({ level: realLevel, bond }),
     });
+    const trait = options.traits
+      ? (TRAITS[rng.nextInt(0, TRAITS.length)] as { id: string }).id
+      : undefined;
+    const quirk = options.traits
+      ? (QUIRKS[rng.nextInt(0, QUIRKS.length)] as { id: string }).id
+      : undefined;
     out.push({
       combatant: {
         id: `${side}${n}`,
@@ -129,6 +159,9 @@ function buildSide(rng: Rng, side: "a" | "d", size: number, options: BuildOption
         stats,
         techniques: loadout,
         orders,
+        ...(trait ? { trait } : {}),
+        ...(quirk ? { quirk } : {}),
+        ...(bond > 0 ? { bond } : {}),
         ...(options.item ? { item: options.item } : {}),
       },
       speciesId,
@@ -308,6 +341,8 @@ export function runBattleBands(options: BattleBandOptions = {}): BattleBandResul
     if (paid === "attacker") paidWins += 1;
   }
 
+  const depth = runDepthChecks(seedPrefix, pairedBattles, build);
+
   return {
     tiers,
     species: rows(species, 60),
@@ -320,7 +355,56 @@ export function runBattleBands(options: BattleBandOptions = {}): BattleBandResul
       paidRate: paidWins / pairedBattles,
       delta: paidWins / pairedBattles - baseWins / pairedBattles,
     },
+    depth,
   };
+}
+
+/**
+ * Paired checks for the depth inputs a real creature has (backlog B-22): a
+ * drawn trait and quirk, a trained bond stage and a single Trader tonic. Both
+ * halves of each pair fight on the same seeds with the same opponent, so the
+ * delta is the input's own edge and nothing else.
+ */
+function runDepthChecks(
+  seedPrefix: string,
+  pairedBattles: number,
+  build: { accountAgeMs: number },
+): DepthResult {
+  const checks: { key: "trait" | "bond" | "tonic"; boost: BuildOptions }[] = [
+    { key: "trait", boost: { ...build, traits: true } },
+    { key: "bond", boost: { ...build, bond: 100 } },
+    { key: "tonic", boost: { ...build, tp: { stat: "vigor", points: 20 } } },
+  ];
+  const out: DepthResult = {
+    trait: { battles: pairedBattles, baseRate: 0, boostedRate: 0, delta: 0 },
+    bond: { battles: pairedBattles, baseRate: 0, boostedRate: 0, delta: 0 },
+    tonic: { battles: pairedBattles, baseRate: 0, boostedRate: 0, delta: 0 },
+  };
+  for (const check of checks) {
+    let baseWins = 0;
+    let boostedWins = 0;
+    for (let i = 0; i < pairedBattles; i++) {
+      const rng = createRng(`${seedPrefix}:depth:${check.key}:${i}`);
+      const plain = buildSide(rng, "a", 2, build);
+      const boosted = buildSide(rng, "a", 2, check.boost);
+      const defenders = buildSide(rng, "d", 2, build);
+      const biome = BIOMES[rng.nextInt(0, BIOMES.length)] as BiomeId;
+      const weather = WEATHERS[rng.nextInt(0, WEATHERS.length)] as string;
+      const terrain = { biome, weather };
+      const seed = `${seedPrefix}:depth:${check.key}:${i}`;
+      if (fight(seed, terrain, plain, defenders, false) === "attacker") baseWins += 1;
+      if (fight(seed, terrain, boosted, defenders, false) === "attacker") boostedWins += 1;
+    }
+    const baseRate = baseWins / pairedBattles;
+    const boostedRate = boostedWins / pairedBattles;
+    out[check.key] = {
+      battles: pairedBattles,
+      baseRate,
+      boostedRate,
+      delta: boostedRate - baseRate,
+    };
+  }
+  return out;
 }
 
 export interface BattleBandBands {
@@ -336,9 +420,15 @@ export interface BattleBandBands {
   homeDelta: { min: number; max: number };
   /** Attacker win rate change from bought training (tonic TP + a totem). */
   paidDelta: { min: number; max: number };
+  /** Win-rate change for a side holding a drawn trait and quirk (ADR-0405). */
+  traitDelta: { min: number; max: number };
+  /** Win-rate change from a fully trained bond stage (ADR-0405). */
+  bondDelta: { min: number; max: number };
+  /** Win-rate change from one Trader tonic's training points, no item (ADR-0405). */
+  tonicDelta: { min: number; max: number };
 }
 
-/** Bands the tests enforce; ADR-0230 records the measured values behind them. */
+/** Bands the tests enforce; ADR-0230 and ADR-0405 record the measured values behind them. */
 export const BATTLE_BAND_LIMITS: BattleBandBands = {
   attackerRate: { min: 0.35, max: 0.6 },
   speciesRate: { min: 0.25, max: 0.72, minAppearances: 60 },
@@ -346,4 +436,7 @@ export const BATTLE_BAND_LIMITS: BattleBandBands = {
   newcomerRate: { min: 0.35, max: 0.68 },
   homeDelta: { min: -0.12, max: 0.02 },
   paidDelta: { min: -0.02, max: 0.2 },
+  traitDelta: { min: -0.2, max: 0.2 },
+  bondDelta: { min: -0.1, max: 0.1 },
+  tonicDelta: { min: -0.2, max: 0.2 },
 };

@@ -70,3 +70,13 @@ console.log(
 console.log(
   `  paid training: base ${pct(bands.paid.baseRate)} -> paid ${pct(bands.paid.paidRate)} (delta ${fmt(bands.paid.delta * 100)}pp, n=${bands.paid.battles})`,
 );
+for (const [key, label] of [
+  ["trait", "trait + quirk"],
+  ["bond", "bond stage 100"],
+  ["tonic", "one Trader tonic (20 TP)"],
+] as const) {
+  const row = bands.depth[key];
+  console.log(
+    `  ${label}: base ${pct(row.baseRate)} -> boosted ${pct(row.boostedRate)} (delta ${fmt(row.delta * 100)}pp, n=${row.battles})`,
+  );
+}
