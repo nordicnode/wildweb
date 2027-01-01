@@ -80,7 +80,6 @@ import {
   toggleBreedPick,
 } from "./breeding";
 import { bustleForSite, bustleText, loadBustleSites } from "./bustle";
-import { warbandGoalBlock } from "./clan-warband";
 import {
   bracketLabel,
   clanCooldownText,
@@ -95,7 +94,6 @@ import {
   contributorLines,
   regionLines,
   rosterLines,
-  warbandClaimNotice,
 } from "./clans";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "./creature-art";
@@ -742,14 +740,6 @@ function claimClanTier(tier: number): void {
   void withBusy(async () => {
     const result = await api.claimClanGoal(tier);
     state.notice = clanGoalClaimNotice(result);
-    await refreshMe();
-  });
-}
-
-function claimClanWarband(): void {
-  void withBusy(async () => {
-    const result = await api.claimClanWarbandGoal();
-    state.notice = warbandClaimNotice(result);
     await refreshMe();
   });
 }
@@ -2419,10 +2409,6 @@ function renderClan(): HTMLElement | null {
       tiers.append(item);
     }
     card.append(tiers);
-    const warband = warbandGoalBlock({ goal: clan.warbandGoal, onClaim: claimClanWarband });
-    if (warband) {
-      card.append(warband);
-    }
     card.append(actionButton("Clan hall", { action: "clan-summary" }, openClanSummary));
     card.append(actionButton("Roster", { action: "clan-roster" }, () => openClanRoster(1, "")));
     card.append(actionButton("Leave clan", { action: "clan-leave" }, leaveClan));
