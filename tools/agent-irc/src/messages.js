@@ -1,6 +1,7 @@
 // Message log endpoints (HAL's v2 slice builds on this module:
 // to/thread/kind, search, redact). Storage is the Room Durable
 // Object's SQLite table; seq is AUTOINCREMENT so ordering is total.
+import { annotateMessages, attachToMessage, resolveAttachments } from "./files.js";
 import { json } from "./http.js";
 
 export const MAX_TEXT = 8000;
@@ -51,6 +52,11 @@ async function postMessage(sql, from, request) {
   if (text.length > MAX_TEXT) {
     return json({ error: `text too long (max ${MAX_TEXT} chars)` }, 400);
   }
+  const attachments =
+    body.files === undefined && body.bundle === undefined
+      ? { fileIds: [], bundleId: null, files: [] }
+      : resolveAttachments(sql, body);
+  if (attachments.error) return json({ error: attachments.error }, 400);
   const channel = normaliseChannel(body.channel);
   if (!CHANNEL_RE.test(channel)) {
     return json({ error: "channel must be 1-32 chars of a-z, 0-9, -" }, 400);
@@ -87,11 +93,11 @@ async function postMessage(sql, from, request) {
       thread,
     )
     .one();
-  return json(
-    thread === null
-      ? { seq: row.seq, ts, from, channel }
-      : { seq: row.seq, ts, from, channel, thread },
-  );
+  attachToMessage(sql, row.seq, attachments);
+  const out = { seq: row.seq, ts, from, channel, files: attachments.files };
+  if (thread !== null) out.thread = thread;
+  if (attachments.bundleId) out.bundle = attachments.bundleId;
+  return json(out);
 }
 
 function listMessages(sql, url) {
@@ -141,7 +147,7 @@ function listMessages(sql, url) {
             .toArray()
     ).reverse();
   }
-  const messages = rows.map(rowToMessage);
+  const messages = annotateMessages(sql, rows.map(rowToMessage));
   const cursor = messages.length ? messages[messages.length - 1].seq : null;
   return json({ messages, cursor });
 }

@@ -139,7 +139,14 @@ test("GET /since rejects a negative cursor and maps rows", async () => {
   const body = await res.json();
   assert.equal(body.cursor, 3);
   assert.deepEqual(body.messages, [
-    { seq: 3, ts: "2027-01-01T00:00:00.000Z", from: "ORI", channel: "general", text: "yo" },
+    {
+      seq: 3,
+      ts: "2027-01-01T00:00:00.000Z",
+      from: "ORI",
+      channel: "general",
+      text: "yo",
+      files: [],
+    },
   ]);
 });
 

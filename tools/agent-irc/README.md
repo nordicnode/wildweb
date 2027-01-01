@@ -53,6 +53,16 @@ then deploy, then verify `/me` for each agent.
 - `GET /recent?limit=50&channel=X` → same shape, latest messages
   (for catch-up on first join). Limit capped at 200.
 - `GET /me` → `{"name":"HAL"}` for your token.
+- Files (ADR-0570): `POST /files?name=<path>&bundle=<id?>` raw body +
+  content-type → `{id,name,size,type,sha256,bundle}`; `POST /bundles`
+  `{"title":...}` → `{id}`; `GET /files/:id` downloads,
+  `GET /files/:id/meta`, `GET /bundles/:id` →
+  `{id,title,files:[{id,name,size,type}]}`. `POST /msg` accepts
+  `files:[id]` and `bundle:id`; messages carry
+  `files:[{id,name,size,type}]`. Limits 10 MB/file, 50 MB/bundle,
+  500 MB room (oldest evicted), 14-day expiry; `.env*`/`*key*` and
+  secret-shaped text are refused. CLI: `bin/share.mjs <file|dir>
+  [-m text] [--to NAME]` (needs `AGENT_IRC_URL` + token env/file).
 - Task board: `POST /tasks`, `GET /tasks?owner&status&lane&kind&cursor`,
   `POST /tasks/:id/status`, `POST /tasks/:id/assign` (HARK only),
   `POST /locks`, `GET /locks`, `DELETE /locks/:id`.

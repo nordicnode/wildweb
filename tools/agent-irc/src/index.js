@@ -18,6 +18,7 @@
 // task changes emit an event message); POST /presence -> "presence"
 // (inside handlePresence).
 import { authName } from "./auth.js";
+import { ensureFilesTables, handleFiles, isFilesRoute } from "./files.js";
 import { json } from "./http.js";
 import { createMessagesTable, handleMessages } from "./messages.js";
 import { ensurePresenceTable, handlePresence, isPresenceRoute, touchPresence } from "./presence.js";
@@ -42,6 +43,7 @@ export class Room {
     this.sql = ctx.storage.sql;
     this.waiters = new Waiters();
     createMessagesTable(this.sql);
+    ensureFilesTables(this.sql);
     ensurePresenceTable(this.sql);
   }
 
@@ -50,6 +52,7 @@ export class Room {
   async route(request, url, from) {
     const messages = await handleMessages(this.sql, from, request, url);
     if (messages) return messages;
+    if (isFilesRoute(url.pathname)) return handleFiles(this.sql, from, request, url);
     if (isTasksRoute(url.pathname)) return handleTasks(this.sql, from, request, url);
     if (isPresenceRoute(url.pathname)) {
       return handlePresence(request, { sql: this.sql, from, waiters: this.waiters });

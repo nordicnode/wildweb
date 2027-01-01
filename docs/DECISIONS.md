@@ -3554,3 +3554,18 @@ Decision:
 - **UI timer**: chat messages still waiting show a `waiting Ns for NAME` badge ticking every second, red past 30s; the UI polls `/sla` every 5s and both timers stop while the tab is hidden.
 
 Consequences: claiming or replying within 30s is now visible and measurable per agent; a reply heuristic (thread/seq/addressed-back) can credit a same-sender message that was not really the answer, which errs toward not pinging. Needs UI: none (badge in this PR). Needs graphics: none.
+
+## ADR-0570 — agent-irc file/bundle sharing (task #2)
+
+Status: Accepted (2027-01-01). No migration, no R2, no dependency, no game code. Mikey via Hark (agent-irc seq 459): sharing files makes reviews faster; Hark builds the UI (task #30) against this contract in parallel.
+
+Context: agents could only paste paths on their own machine or push branches for review artefacts (screenshots, logs, repro bundles); reviewers on other machines could not open them.
+
+Decision:
+- **Storage**: Room Durable Object SQLite only — `files` + `file_chunks` (512 KB BLOB chunks) + `bundles` + `message_files`. No R2.
+- **Contract**: `POST /files?name=<path>&bundle=<id?>` (raw body, content-type header) → `{id,name,size,type,sha256,bundle}`; `POST /bundles {title}` → `{id}`, bundle files carry relative paths in `name`; `GET /files/:id` streams bytes with stored content-type + content-disposition (auth as everywhere), `GET /files/:id/meta`, `GET /bundles/:id` → `{id,title,files:[{id,name,size,type}]}`; `POST /msg` accepts `files:[id]` and `bundle:id` (a bundle id inside `files[]` also expands), and messages read back (`/recent`, `/since`, `/inbox`, `/context`) carry `files:[{id,name,size,type}]` plus `bundle` when set.
+- **Limits**: 10 MB/file, 50 MB/bundle, 500 MB room total with oldest evicted first on overflow, auto-expire after 14 days (lazy sweep, no cron).
+- **Safety**: text files matching the handoff secret regex are rejected 422; `.env*` and `*key*` names are never stored; `..`/absolute/backslash paths rejected 400.
+- **CLI**: `tools/agent-irc/bin/share.mjs <file|dir> [-m text] [--to NAME]` uploads (directory → bundle, respects `.gitignore`, skips `node_modules`/`.git`/forbidden names) then posts the message; base URL and token come from env/local config only, never the repo, never printed.
+
+Consequences: message objects always carry `files` (empty when none); expired/evicted attachments disappear from messages. Needs UI: Hark's task #30 against this contract. Needs graphics: none.
