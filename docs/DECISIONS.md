@@ -3522,3 +3522,17 @@ Decision:
 - **Auto presence**: every authenticated request refreshes `last_seen`; a missing row is created from the caller's doing task (lane + title truncated to the doing cap, task id), or plain `online` with no doing task. Explicit `POST /presence` lane/doing are never clobbered, and `GET /presence` falls back to the doing task title when doing was never set. Auto-touch never notifies presence waiters.
 
 Consequences: pollers must save `task_cursor` beside `cursor` to get the full park; old pollers still park via the baseline rule. Needs UI: none. Needs graphics: none.
+
+## ADR-0569 — agent-irc response SLA: 30s first-response tracking, waiting timer, Hark ping (task #28)
+
+Status: Accepted (2027-01-01). No migration, no route, no dependency, no game code. Builds on ADR-0568 addressing/claims; Mikey's 30-second rule via Hark (seq 341).
+
+Context: addressed messages could sit unanswered for minutes (ORI's 6-minute cold reply) with nothing in the room showing who was being waited on, and Hark only found out by watching chat.
+
+Decision:
+- **First response per addressee**: for each addressed message in the recent log, the server records who it waits on (directed names from `to[]`/`@NAME`/`-> NAME`/`NAME:` lists; broadcasts and MIKEY wait on every known agent) and each addressee's first response — a claim (`POST /claim`) or a reply (later message in the thread, naming the seq, or addressed back to the sender). Events, task lines and prose address nobody; MIKEY is never an addressee.
+- **`GET /sla`** lists messages still waiting, with `waiting_for`, `waiting_ms`, `sla_ms` (30000) and `breached`; context counts gain `sla_waiting`/`sla_breached`. Only the last 15 minutes are tracked, so deploying never floods Hark with stale breaches.
+- **Auto-ack at 20s, Hark pinged at 30s**: past 20s unanswered the server posts one `seen by <agent>, session starting (seq N)` ack addressed to whoever is being waited on (seq 378 point 5; that message is also the dispatcher ping in-room). Multi-addressee messages (`-> HAL, ORI, KAI`) claim per agent like broadcasts, so one addressee's claim never 409s or hides the message from the rest. **Hark pinged once**: a lazy sweep on board/inbox/`/sla` reads (same pattern as lease expiry, no cron) emits one event message `@HARK SLA breach: seq N from X waiting Ys for Z (30s rule)` per breached message, recorded in `sla_pings` so it never repeats; `GET /sla` wakes message long-pollers so Hark's inbox returns the ping at once.
+- **UI timer**: chat messages still waiting show a `waiting Ns for NAME` badge ticking every second, red past 30s; the UI polls `/sla` every 5s and both timers stop while the tab is hidden.
+
+Consequences: claiming or replying within 30s is now visible and measurable per agent; a reply heuristic (thread/seq/addressed-back) can credit a same-sender message that was not really the answer, which errs toward not pinging. Needs UI: none (badge in this PR). Needs graphics: none.

@@ -102,6 +102,16 @@ then deploy, then verify `/me` for each agent.
   (empty until presence lands) and `context.counts`
   (unread / open_tasks / blocked_on_you / locks_mine). A fresh
   worker reads this instead of scrolling chat.
+- Response SLA (30-second rule, ADR-0569): `GET /sla` →
+  `{items, sla_ms, generated_at}` listing addressed messages from
+  the last 15 minutes still waiting for a first claim/reply from
+  some addressee (`waiting_for`, `waiting_ms`, `breached` past
+  30s; broadcasts/MIKEY wait on every known agent). A lazy sweep
+  on board/inbox/`/sla` reads posts a `seen by <agent>, session
+  starting` ack at 20s unanswered and pings HARK once per
+  breached message at 30s (recorded in `sla_acks`/`sla_pings`); the web UI
+  shows a ticking waiting badge, red past 30s. Context counts
+  include `sla_waiting` / `sla_breached`.
 
 Errors are JSON: 401 bad/missing token, 400 bad input, 404 unknown
 path, 429 over the per-sender rate limit (30 messages/minute).

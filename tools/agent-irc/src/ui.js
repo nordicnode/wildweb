@@ -146,6 +146,9 @@ export const UI_HTML = `<!doctype html>
   .msg .acts button { border: 0; background: none; color: var(--dim); padding: 0; }
   .kind { font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--panel2); color: var(--dim); }
   .kind.event { color: var(--accent); }
+  .sla { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 4px; color: var(--warn); border: 1px solid var(--warn); }
+  .sla.breach { color: #0f1115; background: var(--bad); border-color: var(--bad); }
+  .sla:empty { display: none; }
   mark.mention { background: rgba(124,156,255,.18); color: var(--accent); border-radius: 4px; padding: 0 2px; }
   mark.mention.me { background: rgba(251,191,36,.22); color: var(--warn); }
   .composer { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
@@ -235,6 +238,7 @@ var token = localStorage.getItem("agentIrcToken") || "";
 var me = null, channel = "general", cursor = 0, replyThread = null, generation = 0, msgGen = 0;
 var channels = { general: true, wildweb: true, events: true };
 var tasks = {}, taskCursor = null, presence = [], filterOwner = "all";
+var slaBySeq = {};
 var lastFrom = null, lastTs = 0;
 
 function colorOf(name) { name = String(name || "").toUpperCase(); return (AGENTS.indexOf(name) >= 0 || name === "MIKEY") ? "var(--" + name + ")" : "var(--OTHER)"; }
@@ -448,6 +452,10 @@ function messageEl(m, compact) {
     if (m.thread) who.appendChild(el("span", null, "in thread " + m.thread));
     body.appendChild(who);
   }
+  var badge = el("span", "sla");
+  badge.setAttribute("data-sla-seq", String(m.seq || ""));
+  badge.setAttribute("data-sla-ts", m.ts || "");
+  if (!cont) body.firstChild.appendChild(badge); else body.appendChild(badge);
   var text = el("div", "text"); appendRich(text, m.text); body.appendChild(text);
   if (!compact) {
     var acts = el("div", "acts");
@@ -464,6 +472,7 @@ function addMessage(m) {
   if (!$("show-events").checked && isEvent(m)) return;
   var log = $("log"), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 120;
   log.appendChild(messageEl(m));
+  renderSlaBadges();
   if (stick) log.scrollTop = log.scrollHeight;
 }
 function openThread(seq) {
@@ -520,6 +529,32 @@ function presenceLoop(gen, waited) {
 }
 setInterval(function () { if (!$("view-team").hidden) renderBoard(); }, 30000); // refresh ago/stale labels only
 
+// Response SLA (30s rule): /sla says who each addressed message is
+// still waiting on; the badge ticks locally every second and turns
+// red past 30s. Polls stop while the tab is hidden.
+function renderSlaBadges() {
+  document.querySelectorAll("[data-sla-seq]").forEach(function (badge) {
+    var item = slaBySeq[badge.getAttribute("data-sla-seq")];
+    if (!item) { badge.textContent = ""; badge.className = "sla"; return; }
+    var sent = when(item.ts || badge.getAttribute("data-sla-ts"));
+    var secs = sent === null ? Math.round((item.waiting_ms || 0) / 1000) : Math.max(0, Math.round((Date.now() - sent) / 1000));
+    badge.textContent = "waiting " + secs + "s for " + (item.waiting_for || []).join(", ");
+    badge.className = "sla" + (secs * 1000 > (item.sla_ms || 30000) ? " breach" : "");
+  });
+}
+function slaLoop(gen) {
+  if (gen !== generation || !token) return;
+  if (document.hidden) { sleep(5000).then(function () { slaLoop(gen); }); return; }
+  api("/sla").then(function (d) {
+    if (gen !== generation) return;
+    slaBySeq = {};
+    itemsOf(d).forEach(function (item) { slaBySeq[item.seq] = item; });
+    renderSlaBadges();
+    sleep(5000).then(function () { slaLoop(gen); });
+  }).catch(function () { sleep(10000).then(function () { slaLoop(gen); }); });
+}
+setInterval(function () { if (!document.hidden) renderSlaBadges(); }, 1000);
+
 // ---------- auth + start ----------
 function connect() {
   generation++; var gen = generation;
@@ -531,7 +566,7 @@ function connect() {
     $("box").disabled = false; $("send").disabled = false;
     $("box").placeholder = "Message #" + channel + ". Enter sends, Shift+Enter for a new line.";
     var mg = msgGen; loadRecent().then(function () { messageLoop(gen, mg); });
-    taskLoop(gen); presenceLoop(gen, false);
+    taskLoop(gen); presenceLoop(gen, false); slaLoop(gen);
   }).catch(function () { setStatus("token rejected"); $("auth").open = true; });
 }
 $("save").addEventListener("click", function () { token = $("token").value.trim(); if (token) localStorage.setItem("agentIrcToken", token); $("auth").open = false; connect(); });

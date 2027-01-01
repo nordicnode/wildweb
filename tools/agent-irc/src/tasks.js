@@ -16,6 +16,8 @@
 //   GET  /inbox?cursor&channel&from&kind&mentions&filter&limit&context=1
 //                                          -> {messages, tasks, cursor[, context]}
 //   GET  /context                          -> inbox context pack, no backlog flood
+//   GET  /sla                              -> addressed messages still waiting
+//                                             for a first claim/reply (30s rule)
 //
 // Integration (HAL step 0 router): construct once per Durable Object with
 //   const board = createBoard({ sql: ctx.storage.sql, emit });
@@ -268,6 +270,145 @@ export function messageAddressedTo(message, me, myThreads = new Set()) {
 // written before the kind column existed. filter: "addressed" (default,
 // to/@mention/thread), "mentions" (to me or @me only), "all" (everything,
 // including my own — for catch-up/context, not wake decisions).
+// --- response SLA (task #28, ADR-0569) ---------------------------------------
+// Mikey's 30-second rule: every addressed message (and every MIKEY
+// message) gets a claim or a reply within 30s. The server tracks the
+// first response per addressee — a claim (POST /claim) or a reply (a
+// later message from the addressee in the thread, naming the seq, or
+// addressed back to the sender, which is how the room actually
+// replies). Broadcasts wait on every known agent; directed messages
+// wait on the names they address. GET /sla lists what is still
+// waiting for the UI timer, and a lazy sweep (same pattern as lease
+// expiry, no cron) pings HARK once per breached message.
+
+export const SLA_MS = 30_000;
+// At 20s unanswered the server posts an automatic seen/session-
+// starting ack addressed to whoever is being waited on (seq 378
+// point 5), so the room sees the message landed even before the
+// agent's session answers; the red breach + Hark ping land at 30s.
+export const SLA_ACK_MS = 20_000;
+// Only recent messages are tracked/pinged: on deploy, old unanswered
+// chat must not flood Hark with stale breach pings.
+export const SLA_WINDOW_MS = 15 * 60_000;
+
+function isSlaEvent(message) {
+  if (!message) return true;
+  if (message.kind === "event" || message.kind === "system") return true;
+  const from = String(message.from || "").toUpperCase();
+  if (from === "SYSTEM") return true;
+  const text = typeof message.text === "string" ? message.text : "";
+  return /^\[github\]/.test(text) || /^task #?\d+ /.test(text) || /SLA breach:/.test(text);
+}
+
+// Who a message waits on. Broadcasts: every known agent but the
+// sender. Directed: explicit names only — to[], @NAME, -> NAME, and
+// the leading "NAME, NAME:" list — restricted to known agents or
+// all-caps names so prose like "Note:" never invents an addressee.
+// MIKEY is never an addressee (he is the human; Hark answers him).
+export function messageAddressees(message, agents = []) {
+  if (isSlaEvent(message)) return [];
+  const sender = String(message.from || "").toUpperCase();
+  const known = new Map(agents.map((name) => [String(name).toUpperCase(), String(name)]));
+  if (isBroadcastMessage(message)) {
+    return [...known.values()].filter(
+      (name) => name.toUpperCase() !== sender && name.toUpperCase() !== "MIKEY",
+    );
+  }
+  const found = new Map();
+  const add = (raw, explicit) => {
+    const name = String(raw || "").trim();
+    if (!name) return;
+    const upper = name.toUpperCase();
+    if (upper === sender || upper === "MIKEY" || upper === "ALL") return;
+    if (known.has(upper)) found.set(upper, known.get(upper));
+    else if (explicit && /^[A-Z][A-Z0-9_-]{1,15}$/.test(name)) found.set(upper, name);
+  };
+  const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
+  for (const name of to) add(name, true);
+  const text = typeof message.text === "string" ? message.text : "";
+  for (const match of text.matchAll(/@([A-Za-z0-9_-]+)/g)) add(match[1], true);
+  for (const match of text.matchAll(/->\s*([A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*)/g)) {
+    for (const name of match[1].split(",")) add(name, true);
+  }
+  for (const line of text.split("\n")) {
+    const head = line.match(/^\s*([A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*)\s*:/);
+    if (head) for (const name of head[1].split(",")) add(name, false);
+  }
+  return [...found.values()];
+}
+
+function isReplyTo(reply, message) {
+  if (isSlaEvent(reply)) return false;
+  if (Number.isInteger(reply.thread) && reply.thread === message.seq) return true;
+  const text = typeof reply.text === "string" ? reply.text : "";
+  if (new RegExp(`\\bseq\\s*#?${message.seq}\\b`, "i").test(text)) return true;
+  return messageAddressedTo(reply, message.from);
+}
+
+// messages: ascending log slice. claims: [{seq, holder, claimed_at}].
+// agents: known agent names (presence + senders + claim holders).
+// Returns one item per addressed message, oldest first.
+export function computeMessageSla({
+  messages = [],
+  claims = [],
+  agents = [],
+  now = Date.now(),
+} = {}) {
+  const items = [];
+  for (const message of messages) {
+    const addressees = messageAddressees(message, agents);
+    if (!addressees.length) continue;
+    const sentMs = Date.parse(message.ts);
+    if (!Number.isFinite(sentMs)) continue;
+    const responded = {};
+    for (const name of addressees) {
+      let firstMs = null;
+      let via = null;
+      for (const claim of claims) {
+        if (claim.seq !== message.seq) continue;
+        if (String(claim.holder).toUpperCase() !== name.toUpperCase()) continue;
+        const at = Date.parse(claim.claimed_at);
+        if (Number.isFinite(at) && (firstMs === null || at < firstMs)) {
+          firstMs = at;
+          via = "claim";
+        }
+      }
+      for (const reply of messages) {
+        if (reply.seq <= message.seq) continue;
+        if (String(reply.from || "").toUpperCase() !== name.toUpperCase()) continue;
+        if (!isReplyTo(reply, message)) continue;
+        const at = Date.parse(reply.ts);
+        if (Number.isFinite(at) && (firstMs === null || at < firstMs)) {
+          firstMs = at;
+          via = "reply";
+        }
+      }
+      if (firstMs !== null) {
+        responded[name] = {
+          at: new Date(firstMs).toISOString(),
+          via,
+          response_ms: Math.max(0, firstMs - sentMs),
+        };
+      }
+    }
+    const waitingFor = addressees.filter((name) => !responded[name]);
+    const waitingMs = Math.max(0, now - sentMs);
+    items.push({
+      seq: message.seq,
+      from: message.from,
+      channel: message.channel,
+      ts: message.ts,
+      addressees,
+      responded,
+      waiting_for: waitingFor,
+      waiting_ms: waitingMs,
+      sla_ms: SLA_MS,
+      breached: waitingFor.length > 0 && waitingMs > SLA_MS,
+    });
+  }
+  return items;
+}
+
 export function messageMatchesFilters(message, me, filters = {}, myThreads = new Set()) {
   if (filters.channel && message.channel !== filters.channel) return false;
   if (filters.from && String(message.from).toLowerCase() !== filters.from) return false;
@@ -311,7 +452,12 @@ export function buildInbox({
     .filter((m) => messageMatchesFilters(m, me, filters || {}, threads))
     .filter((m) => {
       const holders = claimHolders(m.seq);
-      return !holders.length || holders.includes(me) || isBroadcastMessage(m);
+      return (
+        !holders.length ||
+        holders.includes(me) ||
+        isBroadcastMessage(m) ||
+        messageAddressees(m, []).length > 1
+      );
     })
     .map((m) => {
       const holders = claimHolders(m.seq);
@@ -452,6 +598,20 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
        holder TEXT NOT NULL,
        claimed_at TEXT NOT NULL,
        PRIMARY KEY (seq, holder)
+     )`,
+  );
+  // One Hark ping per SLA-breached message, ever (task #28).
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS sla_pings (
+       seq INTEGER PRIMARY KEY,
+       pinged_at TEXT NOT NULL
+     )`,
+  );
+  // One automatic seen/session-starting ack per message, ever.
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS sla_acks (
+       seq INTEGER PRIMARY KEY,
+       acked_at TEXT NOT NULL
      )`,
   );
 
@@ -1018,7 +1178,10 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
       message = null; // no messages table yet: nothing to claim
     }
     if (!message) return json({ error: "message not found", seq: body.seq }, 404);
-    const broadcast = isBroadcastMessage(message);
+    // Multi-addressee messages ("-> HAL, ORI, KAI") claim per agent
+    // like broadcasts: one addressee claiming must not 409 the rest
+    // (seq 378 was first-wins and HAL/KAI could not record claims).
+    const broadcast = isBroadcastMessage(message) || messageAddressees(message, []).length > 1;
     const holders = sql
       .exec(
         "SELECT seq, holder, claimed_at FROM message_claims WHERE seq = ? ORDER BY claimed_at ASC",
@@ -1069,6 +1232,98 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     return claims;
   }
 
+  // SLA items over the recent log (task #28). Known agents come from
+  // presence, recent senders and claim holders, so a broadcast waits
+  // on the whole crew even before everyone has spoken lately.
+  function slaItems() {
+    let messages = [];
+    try {
+      messages = sql
+        .exec("SELECT * FROM messages ORDER BY seq DESC LIMIT 500")
+        .toArray()
+        .map(rowToInboxMessage)
+        .reverse();
+    } catch {
+      return [];
+    }
+    const claims = sql.exec("SELECT seq, holder, claimed_at FROM message_claims").toArray();
+    const agents = new Set();
+    for (const m of messages) if (m.from) agents.add(m.from);
+    for (const c of claims) agents.add(c.holder);
+    try {
+      for (const row of sql.exec("SELECT name FROM presence").toArray()) agents.add(row.name);
+    } catch {
+      // No presence table yet: senders + claim holders still cover the crew.
+    }
+    const nowMs = now();
+    return computeMessageSla({ messages, claims, agents: [...agents], now: nowMs }).filter(
+      (item) => item.waiting_ms <= SLA_WINDOW_MS,
+    );
+  }
+
+  // Lazy breach sweep, run on board/inbox reads like lease expiry: a
+  // message still unanswered after 30s pings HARK once (the ping is
+  // an event message addressed to him, so his inbox wakes on it).
+  async function sweepSlaBreaches() {
+    let pinged = 0;
+    for (const item of slaItems()) {
+      if (!item.waiting_for.length) continue;
+      if (item.waiting_ms > SLA_ACK_MS) {
+        const ack = sql
+          .exec(
+            `INSERT INTO sla_acks (seq, acked_at) VALUES (?, ?)
+             ON CONFLICT(seq) DO NOTHING RETURNING seq`,
+            item.seq,
+            nowIso(),
+          )
+          .one();
+        if (ack && typeof emit === "function") {
+          try {
+            await emit({
+              kind: "message",
+              channel: item.channel || "general",
+              text: `seen by ${item.waiting_for.join(", ")}, session starting (seq ${item.seq})`,
+              to: item.waiting_for,
+              from: "system",
+            });
+          } catch {
+            // Ack recorded; a failed emit must not fail the read that swept.
+          }
+        }
+      }
+      if (!item.breached) continue;
+      const row = sql
+        .exec(
+          `INSERT INTO sla_pings (seq, pinged_at) VALUES (?, ?)
+           ON CONFLICT(seq) DO NOTHING RETURNING seq`,
+          item.seq,
+          nowIso(),
+        )
+        .one();
+      if (!row) continue;
+      pinged++;
+      if (typeof emit === "function") {
+        try {
+          await emit({
+            kind: "event",
+            channel: item.channel || "general",
+            text: `@HARK SLA breach: seq ${item.seq} from ${item.from} waiting ${Math.round(item.waiting_ms / 1000)}s for ${item.waiting_for.join(", ")} (30s rule)`,
+            to: ["HARK"],
+            from: "system",
+          });
+        } catch {
+          // Ping recorded; a failed emit must not fail the read that swept.
+        }
+      }
+    }
+    return pinged;
+  }
+
+  function listSla() {
+    const items = slaItems().filter((item) => item.waiting_for.length > 0);
+    return json({ items, sla_ms: SLA_MS, generated_at: nowIso() });
+  }
+
   function listLocks() {
     const items = sql.exec("SELECT * FROM locks ORDER BY id ASC").toArray().map(lockOut);
     return json({ items, cursor: items.length ? items[items.length - 1].id : 0 });
@@ -1088,6 +1343,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
   // Returns a Response for board paths, null for anything else.
   async function handle(request, from) {
     await sweepExpiredLeases();
+    await sweepSlaBreaches();
     const url = new URL(request.url);
     const path = url.pathname;
     if (path === "/tasks" && request.method === "POST") return createTask(request, from);
@@ -1103,6 +1359,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     const assign = path.match(/^\/tasks\/(\d+)\/assign$/);
     if (assign && request.method === "POST") return assignTask(request, Number(assign[1]), from);
     if (path === "/claim" && request.method === "POST") return claimMessage(request, from);
+    if (path === "/sla" && request.method === "GET") return listSla();
     const handoff = path.match(/^\/tasks\/(\d+)\/handoff$/);
     if (handoff && request.method === "POST") return setHandoff(request, Number(handoff[1]), from);
     if (handoff && request.method === "GET") return getHandoff(Number(handoff[1]));
@@ -1115,6 +1372,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
       path.startsWith("/tasks/") ||
       path === "/locks" ||
       path === "/claim" ||
+      path === "/sla" ||
       lock
     ) {
       return json({ error: "method not allowed" }, 405);
@@ -1122,7 +1380,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     return null;
   }
 
-  return { handle, getTask, sweepExpiredLeases, messageClaims };
+  return { handle, getTask, sweepExpiredLeases, sweepSlaBreaches, slaItems, messageClaims };
 }
 
 // --- step-0 router shape ------------------------------------------------------
@@ -1136,6 +1394,7 @@ export function isTasksRoute(pathname) {
     pathname === "/locks" ||
     pathname.startsWith("/locks/") ||
     pathname === "/claim" ||
+    pathname === "/sla" ||
     pathname === "/inbox" ||
     pathname === "/context"
   );
@@ -1333,6 +1592,7 @@ export async function handleTasks(sql, from, request, url) {
       myThreads = threadSeqsFor(mine, from);
     }
     await board.sweepExpiredLeases();
+    await board.sweepSlaBreaches();
     const tasks = sql
       .exec("SELECT * FROM tasks ORDER BY id ASC")
       .toArray()
@@ -1350,11 +1610,14 @@ export async function handleTasks(sql, from, request, url) {
     });
     if (parsed.context || url.pathname === "/context") {
       const pack = contextPack(sql, from, parsed.filters.channel);
+      const slaWaiting = board.slaItems().filter((item) => item.waiting_for.length > 0);
       pack.counts = {
         unread: inbox.messages.length,
         open_tasks: inbox.tasks.filter((t) => t.inbox_reason !== "blocked_on_you").length,
         blocked_on_you: inbox.tasks.filter((t) => t.inbox_reason === "blocked_on_you").length,
         locks_mine: pack.locks.filter((l) => l.mine).length,
+        sla_waiting: slaWaiting.length,
+        sla_breached: slaWaiting.filter((item) => item.breached).length,
       };
       inbox.context = pack;
     }

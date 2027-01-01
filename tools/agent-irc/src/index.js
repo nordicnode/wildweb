@@ -61,6 +61,10 @@ export class Room {
     if (!response || response.status < 200 || response.status >= 300) return;
     if (request.method === "POST" && url.pathname === "/msg") {
       this.waiters.notify("messages");
+    } else if (request.method === "GET" && url.pathname === "/sla") {
+      // The SLA sweep may have just emitted a breach ping for Hark;
+      // wake message long-pollers so his inbox returns it at once.
+      this.waiters.notify("messages");
     } else if (
       (request.method === "POST" || request.method === "DELETE") &&
       isTasksRoute(url.pathname) &&
