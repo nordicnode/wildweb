@@ -132,8 +132,8 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
 - ADR-0430 — Streak fairness model: `shared/src/sim/streak.ts` simulates seven play patterns over 56 days on the real `advanceStreak` / `QUEST.streakDays` / `QUEST.streakBonus`; one missed day costs up to 6 streak-days and a player who misses one day a week earns no streak bonus at all, while a one-day-per-cycle grace restores it without passing the perfect ceiling (no migration)
-- ADR-0220 — Weather forecast from the pulse: `world_tick` chains each weather block's seed from the block before it (md5), and `forecastBiome`/`forecastWorld` read the next two blocks per biome on every device (migration 0074)
 
+- ADR-0220 — Weather forecast from the pulse: `world_tick` chains each weather block's seed from the block before it (md5), and `forecastBiome`/`forecastWorld` read the next two blocks per biome on every device (migration 0074)
 - ADR-0225 — Site of the day: one curated landmark per biome per day picked from the pulse's day seed (`data/featured-sites.json`), featured spawns (chance ×1.5, rare weight ×1.5) applied identically on the device and the Worker, site card line and Hub list of six (no migration; CODE-AGENT-BRIEF Task 14)
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
 - ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
@@ -2309,7 +2309,6 @@ Consequences:
 **Consequences.** Brand colours are gold (wordmark), otter brown and leaf green (emblem) on the panel navy; no tribe colour is the brand. Any later logo change edits the grids and re-runs the script; the test catches a stale PNG. Follow-ups: Chrome Web Store promo tiles (440 × 280, 1400 × 560) can be composed from the banner parts the same way when store submission comes up (needs Mikey's yes).
 ## ADR-0252 — A 20 s test timeout for the extension package so heavy render tests stop flaking on CI
 ## ADR-0252 — The extension test suite tolerates a loaded CI runner: 20 s timeout and no vite project-lock clash
-## ADR-0220 — Weather forecast from the pulse: the next two weather blocks per biome (audit #12)
 
 Status: Accepted (2027-01-01). Bug bash (WILA-24, ADR block 0250-0254). No migration, no dependency, no UI or art change; one line in `extension/vitest.config.ts`.
 
@@ -2526,6 +2525,9 @@ Consequences:
 - The tier-1/2/3 clan rewards are larger now (materials added); `CLAN.warbandReward` is the only new reward constant to balance later.
 - **Needs UI (Hark)**: on the clan card, under the weekly goal tiers, show the warband goal block: `warbandGoalLine(clan.warbandGoal)` and `warbandRewardLine(clan.warbandGoal)` as plain lines, a "Claim warband reward" button when `clan.warbandGoal.claimable` and not `claimed` calling `api.claimClanWarbandGoal()`, a "Warband goal reward claimed this week." line when claimed, and the notice `warbandClaimNotice(result)` after claiming (data: `GET /me` and `GET /clans/:id` carry `warbandGoal`; `POST /clans/warband/claim`). Material icons (crew 3 art) can sit next to the reward line.
 - Follow-up: clan contributions can count toward both goals when their kinds match (intended: a catch helps your clan and your squad); revisit the warband bases once a few hundred players are active.
+
+## ADR-0220 — Weather forecast from the pulse: the next two weather blocks per biome (audit #12)
+
 Status: Accepted (2027-01-01). Migration 0074. No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or art; no new route (the forecast reads the existing `GET /world` pulse).
 
 Context: the world changes weather every 3 hours per biome, but the player cannot plan around it: the pulse only describes this hour, and each new block drew a fresh random seed at tick time so nobody could know the next blocks. Audit #12 asks for a forecast ribbon per biome showing the next two weather blocks from the seed.
@@ -2541,3 +2543,6 @@ Consequences:
 - PGlite test `supabase/test/weather-forecast.test.ts` proves the seed chain and that a forecast read from one pulse equals the weather the next two pulses actually report.
 - **Needs UI (Hark)**: the forecast ribbon on the Hub map / continent legend and on the side-panel site card — per continent, now plus the two next weather glyphs using the existing `WEATHER_ART` icons, fed by `forecastRibbon(nowMs, pulse)` and the plain-words `forecastLine(view)` (both in `extension/src/world.ts`, PR adds them).
 - Follow-up: the site card can show the same ribbon for the current biome; event announcements could mark a block as "Eclipse expected".
+
+
+Edge case: `world_tick` chains from the last pulse it has, so if two weather blocks are skipped (an outage of 6 h+) the live block is chain¹ while a client that kept an older pulse forecasts chain² for it; the forecast is only exact when the tick runs every hour.

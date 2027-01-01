@@ -304,7 +304,9 @@ describe("forecast ribbon (ADR-0220)", () => {
     for (const entry of view) {
       expect(entry.now).toBeNull();
       expect(entry.next).toEqual([]);
-      expect(forecastLine(entry)).toBe(`${entry.name}: weather needs the world pulse.`);
+      expect(forecastLine(entry)).toBe(
+        `${entry.name}: weather shows once this hour's update arrives.`,
+      );
     }
     expect(forecastRibbon(NOW, pulseFor(HOUR - 3))[0]?.now).toBeNull();
   });

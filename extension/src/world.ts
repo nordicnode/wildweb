@@ -256,7 +256,7 @@ export function forecastRibbon(nowMs: number, pulse: WorldPulse | null): Forecas
 /** One plain-words line for a continent, e.g. "Highlands: Mist now, then Rain in 1 h". */
 export function forecastLine(view: ForecastView): string {
   if (!view.now) {
-    return `${view.name}: weather needs the world pulse.`;
+    return `${view.name}: weather shows once this hour's update arrives.`;
   }
   const rest = view.next.map((block) => `${block.name} ${block.when}`);
   return rest.length > 0
