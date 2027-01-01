@@ -125,6 +125,11 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 
+- ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
+- ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
+- ADR-0255 — Quests 2.0: quest rewards in the new economy — a quest may pay a material with its claim (`grant_material` in the same transaction), biome forage quests pay that biome's material, and the reward line shows it (migration 0082)
+- ADR-0256 — Quests 2.0: forage, trade and breed families with server-truthful counters recorded only after the action succeeded
+- ADR-0257 — Quests 2.0: more real-world event quests (Aurora, Eclipse) offered only while their event condition is active
 New ADRs take the next free number and are added by the PRs that own them.
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
@@ -2204,3 +2209,50 @@ Consequences:
 - Privacy: four small columns and one pin row per new player per day/week for about three days; no browsing data (privacy policy draft updated). Cost: `quest_state` reads the profile it already read; one extra RPC on a new player's first quest read of a day.
 - Integration: takes input from trails (O2), hatching and the dex; feeds quests (what a new player is asked to do, rewarded in Shells/XP/eggs as before) and the funnel. Follow-ups that close the loop: O9 (panel syncs the record, shows `unlocks`), O10 (Show everything setting, veterans), O13 (on-device counters).
 - Deploy: apply 0061 before this Worker (an older Worker on the new database works unchanged; this Worker on an older database limits nothing). Not applied to any live database in this PR.
+## ADR-0255 — Quests 2.0: quest rewards that pay the new economy (materials)
+
+Status: Accepted (2027-01-01, crew WILA-3, quests 2.0 — cohesion audit §3.11 and §5.4). Migration 0082 (`0082_quests_v2_material_rewards.sql`). No new route, dependency, permission, cron, workflow, wrangler environment, CSS or graphics.
+
+Context: the audit (§3.11, §5.4) found quests pay Shells, energy, XP and eggs, while the newer economy (materials, the Trader, den yield) had no quest hook, so the daily habit engine and the systems it should feed never met. The material purse already exists (`profiles.materials`, `grant_material` in 0046); weekly quests already pay training points (ADR-0141).
+
+Decision:
+- **Material reward on a quest**: `QuestReward` gains an optional `material: { id, count } | null`; `data/quests.json` templates carry it in `reward.material`. A fixed id is any known material from `data/materials.json`; the sentinel `{ "id": "biome", "count": n }` is allowed only on a template with `param: "biome"` and the generator resolves it to that biome's first forage material (so a Swamp forage quest pays Bog Peat, a Reef one Coral). Counts are 1..`QUEST.materialRewardCap` (3).
+- **Claim pays it once**: `quest_claim` (re-created in 0082 from its 0044 definition with two new trailing defaults, `p_material text default null` and `p_material_count int default 0`) grants the material inside the same transaction through `grant_material`, and stores it in the claim's reward jsonb. A repeat claim answers `already_claimed` and grants nothing; an old Worker that does not send the new parameters keeps working and pays no material.
+- **Server**: `ClaimQuestInput.material/materialCount` (optional), the Supabase repository passes `p_material`/`p_material_count` and maps `reward.material`, the memory repository mirrors the grant so route tests see it.
+- **Reward line**: `questRewardLine` (extension view-model, DOM-free) appends "+2 Bog Peat" after the egg when a material is paid; `QuestClaimResult.reward.material` is optional so older servers keep parsing.
+- **Templates**: `forage-biome` (daily, biome forage quest paying that biome's material with `{id:"biome"}`), weekly `w-forage` (Amber x2), `w-trade` (Silk x1), `w-breed` (Wool x1).
+- **Tests**: `shared/test/quests.test.ts` (biome material resolves to a real material, unknown ids and over-cap counts rejected), `supabase/test/quests.test.ts` (material granted once with the claim, repeat claim grants nothing), `server/test/quests.test.ts` (claim pays the material once through the memory repository), `extension/test/quests.test.ts` (reward line shows the material).
+
+Consequences:
+- Quests now feed the material purse (forage, the Trader, den yield) instead of only Shells; the reward line and the claim response say what was paid.
+- Deploy order: apply 0082 before the Worker that sends `p_material`.
+
+## ADR-0256 — Quests 2.0: forage, trade and breed families with server-truthful counters
+
+Status: Accepted (2027-01-01, crew WILA-3). No migration. No UI edits (all UI is Hark's; `Needs UI` in the HANDOFF log).
+
+Context: the three newest player actions (forage, the Trader, breeding) had no quest counter, so the quest engine could not ask for them; the audit (§3.11) wants quests to take input from the new systems.
+
+Decision:
+- **New families**: `forage`, `trade`, `breed` join `QUEST_FAMILIES`. `QuestEvent` gains `{ kind: "forage", material, biome? }`, `{ kind: "trade", tradeKind }` and `{ kind: "breed" }`; `questTags` emits `forage`, `forage.material.<id>`, `forage.biome.<biome>`, `trade`, `trade.<kind>` and `breed`.
+- **Counter only after the server accepts the action**: the Worker calls `noteQuest` after `forageMaterial` returned `foraged`, after `tradeBuy` returned `purchased` (never on `replayed`), and after `breed` returned `bred`. `noteQuest` stays best effort: a failed note never fails the action and logs no site.
+- **Templates** (`data/quests.json`): daily `forage-any` (Forage n times), `forage-biome` (Forage in the {biomeName}, pays the biome's material), `trade-any` (Visit the Trader n times), `trade-item` (Stock up — buy a held item); weekly `w-forage`, `w-trade`, `w-breed`.
+- **Tests**: `shared/test/quests.test.ts` (tags for the three events; templates parse and generate) and `server/test/quests.test.ts` (noteQuest records the new counters into the player's day state).
+
+Consequences:
+- Quests read the Trader and forage loops, and a daily set can ask for a forage or a purchase instead of a catch.
+- `trade.<kind>` is a stable tag prefix for later shop-specific quests (item, tonic, warmth, title).
+
+## ADR-0257 — Quests 2.0: real-world event quests (Aurora, Eclipse)
+
+Status: Accepted (2027-01-01, crew WILA-3). No migration.
+
+Context: E1 (ADR-0122) already carries event condition tags into quest generation (`eventConditionTags`, `QuestTemplate.event`), and five event templates exist (Starfall, Festival, Solstice, Equinox). The newer event categories (Aurora, Eclipse) had none.
+
+Decision:
+- **Templates** (`data/quests.json` `event`): `event-aurora-catch` (Aurora catch, `catch.event.aurora`) and `event-eclipse-catch` (Eclipse catch, `catch.event.eclipse`), both daily, weight 1.5, offered only while that event condition is active. The existing catch tags already emit `catch.event.<tag>`, so no server change is needed.
+- **Tests**: `shared/test/quests.test.ts` (no event template appears without an active event; an activated event yields its template; the pool carries the two new templates).
+
+Consequences:
+- Every event category the pulse can carry now has a quest that only shows up while it is happening.
+- Follow-up: a biome-scoped event quest (needs `event.biome` tags from `eventTagsFor`) and event rewards in materials are natural next slices.

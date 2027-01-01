@@ -8,7 +8,10 @@
       "trust": "server",
       "metric": "scout",
       "mode": "count",
-      "goal": [3, 5],
+      "goal": [
+        3,
+        5
+      ],
       "title": "Scout {n} dens",
       "hint": "Scout dens on any sites you visit.",
       "reward": {
@@ -25,7 +28,10 @@
       "trust": "server",
       "metric": "scout.biome.",
       "mode": "distinct",
-      "goal": [2, 3],
+      "goal": [
+        2,
+        3
+      ],
       "title": "Scout across {n} biomes",
       "hint": "Scout dens in {n} different biomes.",
       "reward": {
@@ -42,7 +48,10 @@
       "trust": "server",
       "metric": "scout.biome.{biome}",
       "mode": "count",
-      "goal": [2, 3],
+      "goal": [
+        2,
+        3
+      ],
       "title": "Scout the {biomeName}",
       "hint": "Scout {n} dens on {biomeName} sites.",
       "reward": {
@@ -60,7 +69,10 @@
       "trust": "server",
       "metric": "scout.wilds",
       "mode": "count",
-      "goal": [1, 2],
+      "goal": [
+        1,
+        2
+      ],
       "title": "Wilds survey",
       "hint": "Scout {n} dens in the deep wilds.",
       "reward": {
@@ -77,7 +89,10 @@
       "trust": "server",
       "metric": "catch",
       "mode": "count",
-      "goal": [2, 4],
+      "goal": [
+        2,
+        4
+      ],
       "title": "Catch {n} creatures",
       "hint": "Catch wild creatures wherever they appear.",
       "reward": {
@@ -94,7 +109,10 @@
       "trust": "server",
       "metric": "catch.biome.{biome}",
       "mode": "count",
-      "goal": [1, 2],
+      "goal": [
+        1,
+        2
+      ],
       "title": "{biomeName} catch",
       "hint": "Catch {n} creatures on {biomeName} sites.",
       "reward": {
@@ -112,7 +130,10 @@
       "trust": "server",
       "metric": "catch.type.{type}",
       "mode": "count",
-      "goal": [1, 1],
+      "goal": [
+        1,
+        1
+      ],
       "title": "Find a {typeName} creature",
       "hint": "{typeName} creatures live in the {typeBiomeName}. Catch one.",
       "reward": {
@@ -130,7 +151,10 @@
       "trust": "server",
       "metric": "catch.phase.night",
       "mode": "count",
-      "goal": [1, 2],
+      "goal": [
+        1,
+        2
+      ],
       "title": "Night catch",
       "hint": "Catch {n} creatures in a biome where it is night.",
       "reward": {
@@ -147,7 +171,10 @@
       "trust": "server",
       "metric": "catch.phase.twilight",
       "mode": "count",
-      "goal": [1, 1],
+      "goal": [
+        1,
+        1
+      ],
       "title": "Twilight catch",
       "hint": "Catch a creature at dawn or dusk in its biome.",
       "reward": {
@@ -164,7 +191,10 @@
       "trust": "server",
       "metric": "catch.weather.{weather}",
       "mode": "count",
-      "goal": [1, 1],
+      "goal": [
+        1,
+        1
+      ],
       "title": "{weatherName} hunter",
       "hint": "Catch a creature in the {biomeName} during {weatherName}.",
       "reward": {
@@ -182,7 +212,10 @@
       "trust": "server",
       "metric": "catch.blighted",
       "mode": "count",
-      "goal": [1, 1],
+      "goal": [
+        1,
+        1
+      ],
       "title": "Blighted catch",
       "hint": "Catch a Blighted creature (look for purple sites).",
       "reward": {
@@ -199,7 +232,10 @@
       "trust": "server",
       "metric": "catch.wilds",
       "mode": "count",
-      "goal": [1, 2],
+      "goal": [
+        1,
+        2
+      ],
       "title": "Wild things",
       "hint": "Catch {n} creatures on deep-wilds sites.",
       "reward": {
@@ -216,7 +252,10 @@
       "trust": "server",
       "metric": "catch.uncommon",
       "mode": "count",
-      "goal": [1, 2],
+      "goal": [
+        1,
+        2
+      ],
       "title": "Not so common",
       "hint": "Catch {n} uncommon or rare creatures.",
       "reward": {
@@ -233,7 +272,10 @@
       "trust": "server",
       "metric": "spot.rare",
       "mode": "count",
-      "goal": [1, 1],
+      "goal": [
+        1,
+        1
+      ],
       "title": "Spot a rare",
       "hint": "Find a rare creature and try to catch it.",
       "reward": {
@@ -250,7 +292,10 @@
       "trust": "server",
       "metric": "dex.new",
       "mode": "count",
-      "goal": [1, 1],
+      "goal": [
+        1,
+        1
+      ],
       "title": "New in the dex",
       "hint": "Catch a species you have never caught before.",
       "reward": {
@@ -267,7 +312,10 @@
       "trust": "server",
       "metric": "catch.curated",
       "mode": "count",
-      "goal": [1, 2],
+      "goal": [
+        1,
+        2
+      ],
       "title": "Landmark catch",
       "hint": "Catch {n} creatures on well-known sites.",
       "reward": {
@@ -284,7 +332,10 @@
       "trust": "server",
       "metric": "cleanse",
       "mode": "count",
-      "goal": [2, 4],
+      "goal": [
+        2,
+        4
+      ],
       "title": "Push back the Blight",
       "hint": "Cleanse Blighted sites {n} times.",
       "reward": {
@@ -301,7 +352,10 @@
       "trust": "server",
       "metric": "cleanse.biome.{biome}",
       "mode": "count",
-      "goal": [1, 2],
+      "goal": [
+        1,
+        2
+      ],
       "title": "Heal the {biomeName}",
       "hint": "Cleanse the Blight in the {biomeName} {n} times.",
       "reward": {
@@ -319,7 +373,10 @@
       "trust": "server",
       "metric": "cleanse.heart",
       "mode": "count",
-      "goal": [1, 3],
+      "goal": [
+        1,
+        3
+      ],
       "title": "Strike the Heart",
       "hint": "Strike a Blight Heart {n} times (Hub, Blight tab).",
       "reward": {
@@ -336,7 +393,10 @@
       "trust": "server",
       "metric": "guard",
       "mode": "count",
-      "goal": [1, 2],
+      "goal": [
+        1,
+        2
+      ],
       "title": "Stand guard",
       "hint": "Post or refresh {n} guards at dens.",
       "reward": {
@@ -353,7 +413,10 @@
       "trust": "server",
       "metric": "guard.biome.{biome}",
       "mode": "count",
-      "goal": [1, 1],
+      "goal": [
+        1,
+        1
+      ],
       "title": "Guard the {biomeName}",
       "hint": "Post a guard at a {biomeName} den.",
       "reward": {
@@ -371,7 +434,10 @@
       "trust": "server",
       "metric": "hold.hours",
       "mode": "gauge",
-      "goal": [4, 8],
+      "goal": [
+        4,
+        8
+      ],
       "title": "Hold the line",
       "hint": "Keep one guard on watch at a tribe den for {n} hours straight (a refresh restarts the clock).",
       "reward": {
@@ -388,7 +454,10 @@
       "trust": "server",
       "metric": "tend",
       "mode": "count",
-      "goal": [1, 2],
+      "goal": [
+        1,
+        2
+      ],
       "title": "Gentle hands",
       "hint": "Tend a resting creature {n} times.",
       "reward": {
@@ -405,7 +474,10 @@
       "trust": "server",
       "metric": "scout",
       "mode": "count",
-      "goal": [2, 2],
+      "goal": [
+        2,
+        2
+      ],
       "title": "Egg hunt",
       "hint": "Scout {n} dens; scouting can turn up eggs.",
       "reward": {
@@ -422,7 +494,10 @@
       "trust": "server",
       "metric": "win",
       "mode": "count",
-      "goal": [1, 1],
+      "goal": [
+        1,
+        1
+      ],
       "title": "Win a challenge",
       "hint": "Challenge an enemy den and win.",
       "reward": {
@@ -439,7 +514,10 @@
       "trust": "server",
       "metric": "flip",
       "mode": "count",
-      "goal": [1, 1],
+      "goal": [
+        1,
+        1
+      ],
       "title": "Take a den",
       "hint": "Win a den for your tribe with a challenge.",
       "reward": {
@@ -449,6 +527,91 @@
         "egg": false
       },
       "weight": 0.7
+    },
+    {
+      "id": "forage-any",
+      "family": "forage",
+      "trust": "server",
+      "metric": "forage",
+      "mode": "count",
+      "goal": [
+        1,
+        2
+      ],
+      "title": "Forage {n} times",
+      "hint": "Forage on sites you visit; each site gives one material a day.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "xp": 30,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "forage-biome",
+      "family": "forage",
+      "trust": "server",
+      "metric": "forage.biome.{biome}",
+      "mode": "count",
+      "goal": [
+        1,
+        2
+      ],
+      "title": "Forage in the {biomeName}",
+      "hint": "Find a {biomeName} site and forage there today.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "xp": 30,
+        "egg": false,
+        "material": {
+          "id": "biome",
+          "count": 1
+        }
+      },
+      "weight": 1,
+      "param": "biome"
+    },
+    {
+      "id": "trade-any",
+      "family": "trade",
+      "trust": "server",
+      "metric": "trade",
+      "mode": "count",
+      "goal": [
+        1,
+        2
+      ],
+      "title": "Visit the Trader {n} times",
+      "hint": "Buy items, tonics or egg warmth from the Trader.",
+      "reward": {
+        "shells": 12,
+        "energy": 1,
+        "xp": 25,
+        "egg": false
+      },
+      "weight": 1
+    },
+    {
+      "id": "trade-item",
+      "family": "trade",
+      "trust": "server",
+      "metric": "trade.item",
+      "mode": "count",
+      "goal": [
+        1,
+        1
+      ],
+      "title": "Stock up",
+      "hint": "Buy a held item from the Trader.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "xp": 30,
+        "egg": false
+      },
+      "weight": 0.8
     }
   ],
   "weekly": [
@@ -458,7 +621,10 @@
       "trust": "server",
       "metric": "catch",
       "mode": "count",
-      "goal": [15, 20],
+      "goal": [
+        15,
+        20
+      ],
       "title": "Big catch",
       "hint": "Catch {n} creatures this week.",
       "reward": {
@@ -476,7 +642,10 @@
       "trust": "server",
       "metric": "catch.biome.",
       "mode": "distinct",
-      "goal": [4, 5],
+      "goal": [
+        4,
+        5
+      ],
       "title": "Catch around the web",
       "hint": "Catch creatures in {n} different biomes.",
       "reward": {
@@ -494,7 +663,10 @@
       "trust": "server",
       "metric": "catch.type.",
       "mode": "distinct",
-      "goal": [5, 6],
+      "goal": [
+        5,
+        6
+      ],
       "title": "Type collector",
       "hint": "Catch creatures of {n} different types.",
       "reward": {
@@ -512,7 +684,10 @@
       "trust": "server",
       "metric": "catch.phase.night",
       "mode": "count",
-      "goal": [5, 8],
+      "goal": [
+        5,
+        8
+      ],
       "title": "Night owl",
       "hint": "Catch {n} creatures at night this week.",
       "reward": {
@@ -530,7 +705,10 @@
       "trust": "server",
       "metric": "catch.rare",
       "mode": "count",
-      "goal": [2, 3],
+      "goal": [
+        2,
+        3
+      ],
       "title": "Rare finds",
       "hint": "Catch {n} rare creatures this week.",
       "reward": {
@@ -548,7 +726,10 @@
       "trust": "server",
       "metric": "dex.new",
       "mode": "count",
-      "goal": [3, 5],
+      "goal": [
+        3,
+        5
+      ],
       "title": "Dex explorer",
       "hint": "Add {n} new species to your dex this week.",
       "reward": {
@@ -566,7 +747,10 @@
       "trust": "server",
       "metric": "cleanse",
       "mode": "count",
-      "goal": [15, 25],
+      "goal": [
+        15,
+        25
+      ],
       "title": "Blightbreaker",
       "hint": "Cleanse the Blight {n} times this week.",
       "reward": {
@@ -584,7 +768,10 @@
       "trust": "server",
       "metric": "cleanse.heart",
       "mode": "count",
-      "goal": [8, 12],
+      "goal": [
+        8,
+        12
+      ],
       "title": "Heart hunter",
       "hint": "Strike Blight Hearts {n} times this week.",
       "reward": {
@@ -602,7 +789,10 @@
       "trust": "server",
       "metric": "scout",
       "mode": "count",
-      "goal": [15, 20],
+      "goal": [
+        15,
+        20
+      ],
       "title": "Pathfinder",
       "hint": "Scout {n} dens this week.",
       "reward": {
@@ -620,7 +810,10 @@
       "trust": "server",
       "metric": "scout.biome.",
       "mode": "distinct",
-      "goal": [6, 6],
+      "goal": [
+        6,
+        6
+      ],
       "title": "Six-biome survey",
       "hint": "Scout dens in all six biomes this week.",
       "reward": {
@@ -638,7 +831,10 @@
       "trust": "server",
       "metric": "guard",
       "mode": "count",
-      "goal": [6, 10],
+      "goal": [
+        6,
+        10
+      ],
       "title": "Sentinel",
       "hint": "Post or refresh {n} guards this week.",
       "reward": {
@@ -656,7 +852,10 @@
       "trust": "server",
       "metric": "hold.hours",
       "mode": "gauge",
-      "goal": [24, 24],
+      "goal": [
+        24,
+        24
+      ],
       "title": "The long watch",
       "hint": "Keep one guard on watch at a tribe den for a full day.",
       "reward": {
@@ -674,7 +873,10 @@
       "trust": "server",
       "metric": "win",
       "mode": "count",
-      "goal": [3, 5],
+      "goal": [
+        3,
+        5
+      ],
       "title": "Champion",
       "hint": "Win {n} challenges this week.",
       "reward": {
@@ -692,7 +894,10 @@
       "trust": "server",
       "metric": "tend",
       "mode": "count",
-      "goal": [5, 5],
+      "goal": [
+        5,
+        5
+      ],
       "title": "Caretaker",
       "hint": "Tend resting creatures {n} times this week.",
       "reward": {
@@ -703,6 +908,81 @@
         "egg": true
       },
       "weight": 0.6
+    },
+    {
+      "id": "w-forage",
+      "family": "forage",
+      "trust": "server",
+      "metric": "forage",
+      "mode": "count",
+      "goal": [
+        5,
+        8
+      ],
+      "title": "Forager's week",
+      "hint": "Forage on sites across the web this week.",
+      "reward": {
+        "shells": 70,
+        "energy": 3,
+        "xp": 120,
+        "tp": 2,
+        "egg": true,
+        "material": {
+          "id": "amber",
+          "count": 2
+        }
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-trade",
+      "family": "trade",
+      "trust": "server",
+      "metric": "trade",
+      "mode": "count",
+      "goal": [
+        2,
+        3
+      ],
+      "title": "Good customer",
+      "hint": "Buy from the Trader during the week.",
+      "reward": {
+        "shells": 70,
+        "energy": 3,
+        "xp": 120,
+        "tp": 2,
+        "egg": true,
+        "material": {
+          "id": "silk",
+          "count": 1
+        }
+      },
+      "weight": 1
+    },
+    {
+      "id": "w-breed",
+      "family": "breed",
+      "trust": "server",
+      "metric": "breed",
+      "mode": "count",
+      "goal": [
+        1,
+        1
+      ],
+      "title": "A new egg",
+      "hint": "Breed two healthy creatures at level 5 or more.",
+      "reward": {
+        "shells": 80,
+        "energy": 3,
+        "xp": 130,
+        "tp": 2,
+        "egg": false,
+        "material": {
+          "id": "wool",
+          "count": 1
+        }
+      },
+      "weight": 0.8
     }
   ],
   "event": [
@@ -714,7 +994,10 @@
       "trust": "server",
       "metric": "catch.event.starfall",
       "mode": "count",
-      "goal": [1, 2],
+      "goal": [
+        1,
+        2
+      ],
       "title": "Starfall catch",
       "hint": "Catch {n} creatures in the Highlands during Starfall.",
       "reward": {
@@ -733,7 +1016,10 @@
       "trust": "server",
       "metric": "catch.event.festival",
       "mode": "count",
-      "goal": [1, 2],
+      "goal": [
+        1,
+        2
+      ],
       "title": "Festival catch",
       "hint": "Catch {n} creatures in the Bazaar during the festival.",
       "reward": {
@@ -752,7 +1038,10 @@
       "trust": "server",
       "metric": "catch.event.festival",
       "mode": "count",
-      "goal": [1, 1],
+      "goal": [
+        1,
+        1
+      ],
       "title": "Festival treasure",
       "hint": "Catch a creature in the Bazaar during the festival.",
       "reward": {
@@ -771,7 +1060,10 @@
       "trust": "server",
       "metric": "catch.event.solstice",
       "mode": "count",
-      "goal": [1, 1],
+      "goal": [
+        1,
+        1
+      ],
       "title": "Solstice catch",
       "hint": "Catch a creature during the solstice.",
       "reward": {
@@ -790,7 +1082,10 @@
       "trust": "server",
       "metric": "catch.event.equinox",
       "mode": "count",
-      "goal": [1, 1],
+      "goal": [
+        1,
+        1
+      ],
       "title": "Equinox catch",
       "hint": "Catch a creature during the equinox.",
       "reward": {
@@ -800,6 +1095,50 @@
         "egg": false
       },
       "weight": 4
+    },
+    {
+      "id": "event-aurora-catch",
+      "period": "daily",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.event.aurora",
+      "mode": "count",
+      "goal": [
+        1,
+        2
+      ],
+      "title": "Aurora catch",
+      "hint": "Catch a creature under the Aurora.",
+      "reward": {
+        "shells": 30,
+        "energy": 1,
+        "xp": 50,
+        "egg": false
+      },
+      "weight": 1.5,
+      "event": "aurora"
+    },
+    {
+      "id": "event-eclipse-catch",
+      "period": "daily",
+      "family": "catch",
+      "trust": "server",
+      "metric": "catch.event.eclipse",
+      "mode": "count",
+      "goal": [
+        1,
+        1
+      ],
+      "title": "Eclipse catch",
+      "hint": "Catch a creature during the Eclipse.",
+      "reward": {
+        "shells": 30,
+        "energy": 1,
+        "xp": 50,
+        "egg": false
+      },
+      "weight": 1.5,
+      "event": "eclipse"
     }
   ]
 }

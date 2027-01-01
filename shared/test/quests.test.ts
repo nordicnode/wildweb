@@ -347,3 +347,82 @@ describe("days, weeks and streaks", () => {
     expect(streakView(null, 5)).toEqual({ current: 0, best: 0, doneToday: false, toBonus: 7 });
   });
 });
+
+describe("quests 2.0 (ADR-0255): new families, tags, materials and event quests", () => {
+  it("tags forage, trade and breed actions so the new families can count them", () => {
+    expect(questTags({ kind: "forage", material: "peat", biome: "swamp" })).toEqual([
+      "forage",
+      "forage.material.peat",
+      "forage.biome.swamp",
+    ]);
+    expect(questTags({ kind: "trade", tradeKind: "item" })).toEqual(["trade", "trade.item"]);
+    expect(questTags({ kind: "breed" })).toEqual(["breed"]);
+  });
+
+  it("pays a biome's own forage material on a biome forage quest", () => {
+    const template = QUEST_POOL.daily.find((t) => t.id === "forage-biome");
+    expect(template?.reward.material).toEqual({ id: "biome", count: 1 });
+    let found = 0;
+    for (let i = 0; i < 200 && found === 0; i++) {
+      const quests = generateQuests({
+        period: "daily",
+        seed: seedFor(i),
+        playerId: PLAYER,
+        periodIndex: 20_820,
+      });
+      const quest = quests.find((q) => q.templateId === "forage-biome");
+      if (quest) {
+        found += 1;
+        const [first] = quest.metric.split(".").slice(-1);
+        expect(quest.param).not.toBeNull();
+        expect(quest.reward.material?.id).toBeTruthy();
+        expect(quest.reward.material?.count).toBe(1);
+        expect(quest.metric).toBe(`forage.biome.${quest.param}`);
+        expect(String(first).length).toBeGreaterThan(0);
+      }
+    }
+    expect(found).toBe(1);
+  });
+
+  it("rejects a material reward for an unknown material or an unreasonable count", () => {
+    const badMaterial = clone();
+    const daily = badMaterial.daily as Array<Record<string, unknown>>;
+    (daily[0]?.reward as Record<string, unknown>).material = { id: "unobtainium", count: 1 };
+    expect(() => parseQuestPool(badMaterial)).toThrow(/reward.material/);
+    const badCount = clone();
+    const daily2 = badCount.daily as Array<Record<string, unknown>>;
+    (daily2[0]?.reward as Record<string, unknown>).material = { id: "peat", count: 99 };
+    expect(() => parseQuestPool(badCount)).toThrow(/reward.material/);
+  });
+
+  it("offers event quests only while their real-world event condition is active", () => {
+    const templates = QUEST_POOL.event.map((t) => `${t.id}:${t.event}`);
+    expect(templates).toContain("event-aurora-catch:aurora");
+    expect(templates).toContain("event-eclipse-catch:eclipse");
+    let withoutEvent = 0;
+    let withEvent = 0;
+    for (let i = 0; i < 400; i++) {
+      const plain = generateQuests({
+        period: "daily",
+        seed: seedFor(i),
+        playerId: PLAYER,
+        periodIndex: 20_820,
+      });
+      if (plain.some((q) => q.templateId.startsWith("event-"))) {
+        withoutEvent += 1;
+      }
+      const active = generateQuests({
+        period: "daily",
+        seed: seedFor(i),
+        playerId: PLAYER,
+        periodIndex: 20_820,
+        activeEvents: ["aurora", "eclipse"],
+      });
+      if (active.some((q) => q.templateId === "event-aurora-catch" || q.templateId === "event-eclipse-catch")) {
+        withEvent += 1;
+      }
+    }
+    expect(withoutEvent).toBe(0);
+    expect(withEvent).toBeGreaterThan(0);
+  });
+});

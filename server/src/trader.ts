@@ -11,6 +11,7 @@ import {
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { errorResponse } from "./errors";
+import { noteQuest } from "./quests";
 import type { GameRepository, TradeBuyInput } from "./repository";
 
 // The Trader (audit #1, ADR-0151): the Shells sink. The Worker decides every
@@ -143,6 +144,9 @@ export function registerTraderRoutes(app: Hono<AppEnv>, ctx: TraderRouteContext)
     }
 
     const result = await repository.tradeBuy(input);
+    if (result.outcome === "purchased") {
+      await noteQuest(repository, userId, input.now, { kind: "trade", tradeKind: good.kind });
+    }
     switch (result.outcome) {
       case "purchased":
       case "replayed":

@@ -13,6 +13,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { noteDexTierSafely } from "./dex";
 import { errorResponse } from "./errors";
+import { noteQuest } from "./quests";
 import type { Logger } from "./logging";
 import type { CreatureRecord, GameRepository } from "./repository";
 
@@ -137,6 +138,7 @@ export function registerBreedRoutes(app: Hono<AppEnv>, ctx: BreedRouteContext): 
             bred: true,
             now: nowMs,
           });
+          await noteQuest(repository, userId, nowMs, { kind: "breed" });
         }
         return c.json({
           egg: { ...result.egg, bred: true },

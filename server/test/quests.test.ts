@@ -23,6 +23,7 @@ import {
   rollWorldSpawn,
   STARTER_QUEST_SYSTEMS,
   TYPE_IDS,
+  weekStartDay,
   WORLD_BIOMES,
   type WorldPulse,
   weatherAt,
@@ -30,7 +31,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";
 import { createCaptureLogger, type LogRecord } from "../src/logging";
-import type { QuestView } from "../src/quests";
+import { noteQuest, type QuestView } from "../src/quests";
 import type { CreatureRecord } from "../src/repository";
 import { MemoryGameRepository, TEST_EXTENSION_ORIGIN } from "./helpers";
 
@@ -971,5 +972,85 @@ describe("quests keep the site out of storage", () => {
       expect(stored).not.toContain(fragment);
     }
     expect(ctx.repository.questActivity.get(`${USER}:${questDay(START)}`)?.scout).toBe(1);
+  });
+});
+
+describe("quests 2.0 (ADR-0255): material rewards and the new counters", () => {
+  it("records forage, trade and breed counters through noteQuest", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const now = ctx.now();
+    await noteQuest(ctx.repository, USER, now, {
+      kind: "forage",
+      material: "peat",
+      biome: "swamp",
+    });
+    await noteQuest(ctx.repository, USER, now, { kind: "trade", tradeKind: "item" });
+    await noteQuest(ctx.repository, USER, now, { kind: "breed" });
+    const res = await ctx.get("/quests");
+    expect(res.status).toBe(200);
+    const state = await ctx.repository.questState({
+      userId: USER,
+      day: questDay(now),
+      week: questWeek(questDay(now)),
+      weekStartDay: weekStartDay(questWeek(questDay(now))),
+      weekSeed: "seed",
+      now,
+    });
+    expect(state?.dayCounters.forage).toBe(1);
+    expect(state?.dayCounters["forage.material.peat"]).toBe(1);
+    expect(state?.dayCounters["forage.biome.swamp"]).toBe(1);
+    expect(state?.dayCounters.trade).toBe(1);
+    expect(state?.dayCounters["trade.item"]).toBe(1);
+    expect(state?.dayCounters.breed).toBe(1);
+  });
+
+  it("pays the quest's material with its claim, once", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const now = ctx.now();
+    const result = await ctx.repository.claimQuest({
+      userId: USER,
+      periodKind: "daily",
+      period: questDay(now),
+      slot: 0,
+      templateId: "forage-biome",
+      shells: 15,
+      energy: 0,
+      xp: 30,
+      tp: 0,
+      eggSpecies: null,
+      material: "peat",
+      materialCount: 1,
+      day: questDay(now),
+      now,
+      bonusShells: 100,
+      bonusEggSpecies: null,
+    });
+    expect(result.outcome).toBe("claimed");
+    if (result.outcome === "claimed") {
+      expect(result.reward.material).toEqual({ id: "peat", count: 1 });
+    }
+    const again = await ctx.repository.claimQuest({
+      userId: USER,
+      periodKind: "daily",
+      period: questDay(now),
+      slot: 0,
+      templateId: "forage-biome",
+      shells: 15,
+      energy: 0,
+      xp: 30,
+      tp: 0,
+      eggSpecies: null,
+      material: "peat",
+      materialCount: 1,
+      day: questDay(now),
+      now,
+      bonusShells: 100,
+      bonusEggSpecies: null,
+    });
+    expect(again.outcome).toBe("already_claimed");
+    const held = await ctx.repository.listMaterials(USER);
+    expect(held.find((row) => row.material === "peat")?.count).toBe(1);
   });
 });

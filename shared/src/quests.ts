@@ -1,5 +1,6 @@
 import questsJson from "../../data/quests.json";
 import { BIOMES } from "./constants";
+import { biomeForageMaterials, isKnownMaterialId } from "./materials";
 import type { CreatureSpeciesId } from "./creature-species";
 import type { RarityTier } from "./encounter";
 import { ALL_QUEST_SYSTEMS, metricSystems, STARTER_QUEST_SYSTEMS } from "./onboarding";
@@ -29,7 +30,17 @@ export type QuestTrust = "server";
 export type QuestMode = "count" | "distinct" | "gauge";
 export type QuestParamKind = "biome" | "type" | "weather";
 export type QuestFamily =
-  "explore" | "scout" | "catch" | "collect" | "cleanse" | "guard" | "care" | "battle";
+  | "explore"
+  | "scout"
+  | "catch"
+  | "collect"
+  | "cleanse"
+  | "guard"
+  | "care"
+  | "battle"
+  | "forage"
+  | "trade"
+  | "breed";
 
 export const QUEST_FAMILIES: readonly QuestFamily[] = [
   "explore",
@@ -40,7 +51,16 @@ export const QUEST_FAMILIES: readonly QuestFamily[] = [
   "guard",
   "care",
   "battle",
+  "forage",
+  "trade",
+  "breed",
 ];
+
+/** A material a quest pays on claim (ADR-0255); granted once with the claim. */
+export interface QuestMaterialReward {
+  id: string;
+  count: number;
+}
 
 export interface QuestReward {
   shells: number;
@@ -50,6 +70,8 @@ export interface QuestReward {
   /** Training points for the partner on claim (ADR-0141): weekly quests pay 2, dailies 0. */
   tp: number;
   egg: boolean;
+  /** Material paid with the claim (ADR-0255); absent or null on quests that pay none. */
+  material?: QuestMaterialReward | null;
 }
 
 export interface QuestTemplate {
@@ -87,7 +109,10 @@ export interface Quest {
   goal: number;
   title: string;
   hint: string;
-  reward: QuestReward & { eggSpecies: CreatureSpeciesId | null };
+  reward: QuestReward & {
+    eggSpecies: CreatureSpeciesId | null;
+    material: QuestMaterialReward | null;
+  };
   /** The filled parameter, when the template has one (a biome, a type or `biome.weather`). */
   param: string | null;
   /** True when this slot was rerolled today. */
@@ -105,6 +130,8 @@ export const QUEST = {
   streakBonus: { shells: 100, energy: 0, xp: 150, tp: 0, egg: true } satisfies QuestReward,
   /** Training points a weekly quest pays on claim (ADR-0141); dailies pay none. */
   weeklyTp: 2,
+  /** Most of one material a single claim may pay (ADR-0255). */
+  materialRewardCap: 3,
   /** Upper bounds on a server-verified reward (all XP stays under the 200 per-award clamp). */
   serverRewardCap: {
     daily: { shells: 40, energy: 3, xp: 60, tp: 0 },
@@ -237,6 +264,24 @@ function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestT
   ) {
     return fail(`${id}: bad reward`);
   }
+  let material: QuestMaterialReward | null = null;
+  if (reward.material !== undefined && reward.material !== null) {
+    const rawMaterial = reward.material;
+    const biomeMaterial = rawMaterial.id === "biome" && param === "biome";
+    if (
+      !isRecord(rawMaterial) ||
+      typeof rawMaterial.id !== "string" ||
+      (!isKnownMaterialId(rawMaterial.id) && !biomeMaterial) ||
+      !Number.isSafeInteger(rawMaterial.count) ||
+      (rawMaterial.count as number) < 1 ||
+      (rawMaterial.count as number) > QUEST.materialRewardCap
+    ) {
+      return fail(
+        `${id}: reward.material must be { id, count } with a known material and 1..${QUEST.materialRewardCap}`,
+      );
+    }
+    material = { id: rawMaterial.id, count: rawMaterial.count as number };
+  }
   const cap = QUEST.serverRewardCap[period];
   if (
     reward.shells > cap.shells ||
@@ -274,6 +319,7 @@ function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestT
       xp: reward.xp,
       tp: rewardTp,
       egg: reward.egg,
+      material,
     },
     weight,
     systems,
@@ -418,6 +464,22 @@ function fill(text: string, values: Record<string, string>): string {
   return text.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match);
 }
 
+/** The material a template pays: a fixed id, or the biome's first forage material. */
+function resolveMaterial(
+  template: QuestTemplate,
+  biome: BiomeId,
+): QuestMaterialReward | null {
+  const reward = template.reward.material;
+  if (!reward) {
+    return null;
+  }
+  if (reward.id !== "biome") {
+    return reward;
+  }
+  const id = biomeForageMaterials(biome)[0]?.id;
+  return id ? { id, count: reward.count } : null;
+}
+
 function instantiate(
   template: QuestTemplate,
   rng: Rng,
@@ -472,6 +534,7 @@ function instantiate(
       eggSpecies: template.reward.egg
         ? (BIOMES[eggBiome].nativeSpecies as CreatureSpeciesId)
         : null,
+      material: resolveMaterial(template, eggBiome),
     },
     param,
     rerolled,
@@ -640,7 +703,10 @@ export type QuestEvent =
     }
   | { kind: "scout" | "guard"; biome: BiomeId; wilds: boolean }
   | { kind: "cleanse"; biome: BiomeId | null; heart: boolean }
-  | { kind: "tend" };
+  | { kind: "tend" }
+  | { kind: "forage"; material: string; biome?: BiomeId }
+  | { kind: "trade"; tradeKind: string }
+  | { kind: "breed" };
 
 const TAG_RE = /^[a-z0-9._-]{1,64}$/;
 
@@ -711,6 +777,24 @@ export function questTags(event: QuestEvent): string[] {
       break;
     case "tend":
       tags.push("tend");
+      break;
+    case "forage":
+      tags.push("forage");
+      if (/^[a-z0-9-]{2,32}$/.test(event.material)) {
+        tags.push(`forage.material.${event.material}`);
+      }
+      if (event.biome) {
+        tags.push(`forage.biome.${event.biome}`);
+      }
+      break;
+    case "trade":
+      tags.push("trade");
+      if (/^[a-z0-9-]{2,24}$/.test(event.tradeKind)) {
+        tags.push(`trade.${event.tradeKind}`);
+      }
+      break;
+    case "breed":
+      tags.push("breed");
       break;
   }
   return [...new Set(tags)].filter(isQuestTag).slice(0, QUEST.maxTagsPerNote);

@@ -33,9 +33,15 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   // migration pair (44-45, 46-47, 48-49, 50-51, 52-53, 54-55) and the next wave
   // holds 56-61, so a number in that range is a gap until its crew's PR lands.
   // Fair knockouts (ADR-0142) uses 0069 so it applies after challenge_apply's
+<<<<<<< HEAD
   // latest definition (0050); 62-68 are in flight too. Onboarding O4 uses 0061
   // (ADR-0128); 0060 is onboarding O3 (#134, ADR-0127) until it merges.
   44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 57, 58, 59, 60, 62, 63, 64, 65, 66, 67, 68,
+=======
+  // latest definition (0050); 62-68 are in flight too, and Quests 2.0 uses 0082
+  // (ADR-0255), so 70-81 stay gaps until their crews land.
+  44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
+>>>>>>> ff5437c (feat(quests): Quests 2.0 — material rewards, forage/trade/breed counters, aurora and eclipse event quests (ADR-0255-0257, migration 0082))
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";

@@ -583,6 +583,8 @@ export interface QuestClaimResult {
     xp: number;
     tp: number;
     eggSpecies: CreatureSpeciesId | null;
+    /** Material paid with the claim (ADR-0255); null or absent when none. */
+    material?: { id: string; count: number } | null;
   };
   bonus: { days: number; shells: number; eggSpecies: CreatureSpeciesId | null } | null;
   progress: { creatureId: string; xp: number; tpUnspent: number; level: number } | null;
