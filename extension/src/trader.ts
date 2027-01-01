@@ -1,4 +1,5 @@
-import type { TradeResult, TraderGoodView, TraderResponse } from "./api";
+import type { Egg, TradeResult, TraderGoodView, TraderResponse } from "./api";
+import { eggRemainingMs } from "./eggs";
 
 // Trader card helpers (audit #1, ADR-0151). Pure, so they are unit-tested
 // without a DOM; the side panel draws them with existing classes.
@@ -124,6 +125,15 @@ export const TRADER_PREVIEW_COUNT = 4;
 /** The rows a group shows: the first few, or all when expanded. */
 export function traderVisibleRows<T>(rows: readonly T[], expanded: boolean): readonly T[] {
   return expanded ? rows : rows.slice(0, TRADER_PREVIEW_COUNT);
+}
+
+/**
+ * The eggs Incubator Warmth may be bought for (#244): only eggs still
+ * incubating. An egg already ready to hatch is left out, so the picker can
+ * never default to one the Worker would refuse with `egg_ready`.
+ */
+export function warmthEggs<T extends Pick<Egg, "hatchAt">>(eggs: readonly T[], now: number): T[] {
+  return eggs.filter((egg) => eggRemainingMs(egg, now) > 0);
 }
 
 /** "You need 12 more Shells." when short, else null. */

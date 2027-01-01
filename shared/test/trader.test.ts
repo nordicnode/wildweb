@@ -9,6 +9,7 @@ import {
   TRADER,
   TRADER_ITEM_PRICES,
   TRADER_TITLES,
+  TRADER_UNSOLD_ITEM_IDS,
   traderGood,
   traderGoods,
   traderPrice,
@@ -19,11 +20,16 @@ describe("Trader catalogue (ADR-0151)", () => {
   it("prices every one of the 31 held items and sells the services and titles once each", () => {
     const goods = traderGoods();
     const itemGoods = goods.filter((good) => good.kind === "item");
-    expect(itemGoods).toHaveLength(ITEMS.length);
-    expect(itemGoods.map((good) => good.itemId)).toEqual(ITEMS.map((item) => item.id));
+    const sellable = ITEMS.filter((item) => !TRADER_UNSOLD_ITEM_IDS.includes(item.id));
+    expect(itemGoods).toHaveLength(sellable.length);
+    expect(itemGoods.map((good) => good.itemId)).toEqual(sellable.map((item) => item.id));
     for (const item of ITEMS) {
       expect(TRADER_ITEM_PRICES[item.id], item.id).toBeGreaterThan(0);
-      expect(traderGood(`item:${item.id}`)?.price).toBe(TRADER_ITEM_PRICES[item.id]);
+      if (TRADER_UNSOLD_ITEM_IDS.includes(item.id)) {
+        expect(traderGood(`item:${item.id}`), item.id).toBeUndefined();
+      } else {
+        expect(traderGood(`item:${item.id}`)?.price).toBe(TRADER_ITEM_PRICES[item.id]);
+      }
     }
     expect(goods.filter((good) => good.kind === "tonic")).toHaveLength(1);
     expect(goods.filter((good) => good.kind === "warmth")).toHaveLength(1);
@@ -39,6 +45,29 @@ describe("Trader catalogue (ADR-0151)", () => {
       title: "bazaar-patron",
       price: 90,
     });
+  });
+
+  it("does not sell items whose effect is not wired yet, and shows no dev notes (#243)", () => {
+    expect([...TRADER_UNSOLD_ITEM_IDS].sort()).toEqual([
+      "bond-ribbon",
+      "lucky-clover",
+      "stillstone",
+    ]);
+    const goods = traderGoods();
+    for (const id of TRADER_UNSOLD_ITEM_IDS) {
+      expect(
+        goods.some((good) => good.sku === `item:${id}`),
+        id,
+      ).toBe(false);
+      expect(traderGood(`item:${id}`), id).toBeUndefined();
+    }
+    // No player-facing description carries a dev note, sold or not.
+    for (const item of ITEMS) {
+      expect(item.description, item.id).not.toMatch(/wired|later task|B6|progression effect/i);
+    }
+    for (const good of goods) {
+      expect(good.description, good.sku).not.toMatch(/wired|later task|B6/i);
+    }
   });
 
   it("sells every event cosmetic as a Shells title in the trainer group (ADR-0541)", () => {

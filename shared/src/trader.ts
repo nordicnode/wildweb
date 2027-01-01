@@ -40,6 +40,21 @@ export interface TraderGood {
   title?: string;
 }
 
+/**
+ * Held items whose effect is not wired yet (#243, ADR-0558): progression
+ * effects (XP, evolution, bond) exist only as data descriptors, so selling
+ * them would take Shells for nothing. They stay out of the catalogue —
+ * `GET /trader` never lists them and `POST /trade` refuses their sku as
+ * `invalid_sku` — until the task that wires each effect removes it here.
+ * Prices below stay recorded for that day; no migration is needed because
+ * the Worker is the authority on what is sellable.
+ */
+export const TRADER_UNSOLD_ITEM_IDS: readonly ItemId[] = [
+  "lucky-clover",
+  "stillstone",
+  "bond-ribbon",
+];
+
 /** Price in Shells of each of the 31 held items (data/items.json order). */
 export const TRADER_ITEM_PRICES: Readonly<Record<ItemId, number>> = {
   "mire-totem": 40,
@@ -108,10 +123,13 @@ export function eventCosmeticGoods(): TraderGood[] {
   return goods;
 }
 
-/** Every Skins good: all 31 held items, the tonic, warmth, rename, titles and event titles. */
+/** Every sellable good: the wired held items, the tonic, warmth, rename, titles and event titles. */
 export function traderGoods(extra: readonly TraderGood[] = []): TraderGood[] {
   const goods: TraderGood[] = [];
   for (const item of ITEMS) {
+    if (TRADER_UNSOLD_ITEM_IDS.includes(item.id)) {
+      continue;
+    }
     goods.push({
       sku: `item:${item.id}`,
       kind: "item",

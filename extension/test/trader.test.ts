@@ -12,6 +12,7 @@ import {
   traderSections,
   traderShortLine,
   traderVisibleRows,
+  warmthEggs,
 } from "../src/trader";
 import { jsonResponse } from "./fakes";
 
@@ -194,6 +195,26 @@ describe("Trader card helpers (ADR-0151)", () => {
     expect(traderShortLine(71, 72)).toBe("You need 1 more Shell.");
     expect(traderShortLine(72, 72)).toBeNull();
     expect(traderShortLine(90, 72)).toBeNull();
+  });
+
+  it("offers Incubator Warmth only for eggs still incubating (#244)", () => {
+    const now = Date.UTC(2027, 0, 1, 12, 0, 0);
+    const eggs = [
+      { id: "ready", hatchAt: new Date(now - 3_600_000).toISOString() },
+      { id: "exactly-ready", hatchAt: new Date(now).toISOString() },
+      { id: "incubating", hatchAt: new Date(now + 14 * 3_600_000).toISOString() },
+      { id: "unreadable", hatchAt: "not-a-date" },
+    ];
+    expect(warmthEggs(eggs, now).map((egg) => egg.id)).toEqual(["incubating"]);
+    expect(warmthEggs([], now)).toEqual([]);
+    expect(warmthEggs([eggs[0] as (typeof eggs)[number]], now)).toEqual([]);
+  });
+
+  it("cannot afford anything at 0 Shells, so every Buy is disabled (#209)", () => {
+    for (const good of TRADER.goods) {
+      expect(canAfford(0, good.price), good.sku).toBe(false);
+      expect(traderShortLine(0, good.price), good.sku).toBe(`You need ${good.price} more Shells.`);
+    }
   });
 
   it("shows the first few rows per group until expanded", () => {
