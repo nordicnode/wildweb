@@ -19,6 +19,7 @@ import {
   BIOME_ART,
   CREATURE_ART,
   CREATURE_PARTS_ART,
+  LOGO_ART,
   MATERIAL_ART,
   PHASE_ART,
   TRIBE_ART,
@@ -90,6 +91,12 @@ describe("pixel-art asset manifest", () => {
     }
   });
 
+  it("ships the logo lockup at its declared size, transparent (ADR-0081)", () => {
+    const png = readPng(LOGO_ART.lockup);
+    expect({ width: png.width, height: png.height }).toEqual(ART_SIZES.logo);
+    expect(png.colourType).toBe(6);
+  });
+
   it("ships no art file that the manifest does not reference", () => {
     const referenced = new Set(
       [
@@ -101,6 +108,7 @@ describe("pixel-art asset manifest", () => {
         CREATURE_PARTS_ART,
         ...Object.values(TYPE_ART),
         ...Object.values(MATERIAL_ART),
+        ...Object.values(LOGO_ART),
       ].map((relative) => path.join(publicDir, relative)),
     );
     for (const file of listFiles(artDir)) {
