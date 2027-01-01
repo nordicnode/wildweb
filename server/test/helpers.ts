@@ -1,4 +1,5 @@
 import {
+  type ActivityEventRecord,
   advanceStreak,
   type BiomeControlState,
   type BiomeId,
@@ -321,6 +322,8 @@ export class MemoryGameRepository implements GameRepository {
   /** Materials (ADR-0145): held counts and the once-a-day-per-site forages. */
   readonly materialInventory = new Map<string, Map<string, number>>();
   readonly materialForages = new Map<string, Set<string>>();
+  readonly activityEvents: ActivityEventRecord[] = [];
+  private activityId = 0;
   readonly creatures: CreatureRecord[] = [];
   readonly clans = new Map<string, MemoryClan>();
   readonly clanMembers = new Map<string, MemoryClanMember>();
@@ -2722,6 +2725,42 @@ export class MemoryGameRepository implements GameRepository {
     const next = (this.wildActions.get(key) ?? 0) + 1;
     this.wildActions.set(key, next);
     return next;
+  }
+
+  async activityFeed(
+    userId: string,
+    options: { limit?: number; sinceId?: number } = {},
+  ): Promise<ActivityEventRecord[]> {
+    const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 30)));
+    const sinceId = Math.max(0, Math.floor(options.sinceId ?? 0));
+    return this.activityEvents
+      .filter((e) => e.id > sinceId)
+      .filter(
+        (e) =>
+          (e as ActivityEventRecord & { playerId?: string | null }).playerId == null ||
+          (e as ActivityEventRecord & { playerId?: string | null }).playerId === userId,
+      )
+      .sort((a, b) => b.id - a.id)
+      .slice(0, limit);
+  }
+
+  async activityEventAdd(input: {
+    playerId: string | null;
+    kind: ActivityEventRecord["kind"];
+    tribe: TribeId | null;
+    data: Record<string, unknown>;
+    now: number;
+  }): Promise<number> {
+    const id = ++this.activityId;
+    this.activityEvents.push({
+      id,
+      kind: input.kind,
+      tribe: input.tribe,
+      data: input.data,
+      createdAt: input.now,
+      ...({ playerId: input.playerId } as object),
+    } as ActivityEventRecord);
+    return id;
   }
 
   async grantShells(userId: string, amount: number, _now: number): Promise<number | null> {

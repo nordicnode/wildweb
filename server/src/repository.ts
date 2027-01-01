@@ -1,4 +1,6 @@
 import type {
+  ActivityEventKind,
+  ActivityEventRecord,
   BattleSide,
   BiomeControlState,
   BiomeId,
@@ -322,7 +324,8 @@ export interface GameRepository
     BustleRepository,
     MapRepository,
     InventoryRepository,
-    TribeControlRepository {
+    TribeControlRepository,
+    ActivityRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
@@ -625,4 +628,25 @@ export interface ProgressRepository {
   setCreatureItem(input: SetItemInput): Promise<SetItemResult>;
   /** Replace a creature's orders (ADR-0117); allowed in any state, like training. */
   setCreatureOrders(input: SetOrdersInput): Promise<SetOrdersResult>;
+}
+
+// Activity feed (ADR-0156).
+
+export interface ActivityEventInput {
+  /** null records a world-wide event everyone can read. */
+  playerId: string | null;
+  kind: ActivityEventKind;
+  tribe: TribeId | null;
+  data: Record<string, unknown>;
+  now: number;
+}
+
+export interface ActivityRepository {
+  /** The player's own events plus world events, newest first. */
+  activityFeed(
+    userId: string,
+    options?: { limit?: number; sinceId?: number },
+  ): Promise<ActivityEventRecord[]>;
+  /** Records one event (den held/taken, Heart broke, seasons/control) and answers its id. */
+  activityEventAdd(input: ActivityEventInput): Promise<number>;
 }

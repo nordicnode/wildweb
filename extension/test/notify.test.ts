@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEN_SNAPSHOT_KEY } from "../src/dens";
 import {
+  activityNotifyEvents,
   addMyDen,
   checkDenFlips,
   checkRecoveries,
@@ -10,7 +11,9 @@ import {
   type MyDen,
   NOTIFY_LIMITS,
   NOTIFY_LOG_KEY,
+  type NotifyDeps,
   type NotifyEvent,
+  notifyActivityFeed,
   recoveryEvents,
   rememberDen,
   retakeUrl,
@@ -196,5 +199,58 @@ describe("background checks", () => {
     const run = deps(store);
     await checkRecoveries(run.deps);
     expect(run.shown).toHaveLength(1);
+  });
+});
+
+describe("activity Log notifications (ADR-0156)", () => {
+  it("notifies only the top three Log kinds", () => {
+    const events = activityNotifyEvents([
+      { id: "event:1", kind: "den_taken", text: "The Emberclaw tribe took your Swamp den." },
+      {
+        id: "event:2",
+        kind: "den_held",
+        text: "The Emberclaw tribe challenged your Swamp den — your guards held.",
+      },
+      { id: "egg:e1", kind: "egg_ready", text: "A Bognewt egg is ready to hatch." },
+      { id: "event:3", kind: "den_yield", text: "Your Swamp den paid 2 Shells." },
+      { id: "quests:claimable", kind: "quest_claimable", text: "2 quests are ready to claim." },
+    ]);
+    expect(events.map((event) => event.kind)).toEqual(["activity", "activity", "activity"]);
+    expect(events.map((event) => event.title)).toEqual([
+      "Your den was taken",
+      "Your guards held",
+      "An egg is ready",
+    ]);
+    expect(events.every((event) => event.key.startsWith("activity:"))).toBe(true);
+  });
+
+  it("honours the Settings toggle and the daily cap", async () => {
+    const store = new MemoryKeyValueStore();
+    const shown: NotifyEvent[] = [];
+    const run: NotifyDeps = {
+      store,
+      now: () => NOW,
+      show: async (event) => {
+        shown.push(event);
+      },
+    };
+    // Notifications off: nothing is shown or logged.
+    await store.set(SETTINGS_KEY, { notifications: false });
+    expect(
+      await notifyActivityFeed(run, [
+        { id: "egg:1", kind: "egg_ready", text: "A Bognewt egg is ready to hatch." },
+      ]),
+    ).toEqual([]);
+    expect(shown).toHaveLength(0);
+
+    // Notifications on: the existing caps apply (at most 3 in an hour, 10 a day).
+    await store.set(SETTINGS_KEY, { notifications: true });
+    for (let i = 0; i < 12; i++) {
+      await notifyActivityFeed(run, [
+        { id: `egg:${i}`, kind: "egg_ready", text: "A Bognewt egg is ready to hatch." },
+      ]);
+    }
+    expect(shown).toHaveLength(NOTIFY_LIMITS.perHour);
+    expect(NOTIFY_LIMITS.perHour).toBeLessThanOrEqual(NOTIFY_LIMITS.perDay);
   });
 });

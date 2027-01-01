@@ -1,10 +1,14 @@
 import "./sidepanel.css";
 import {
   ACTION_COSTS,
+  type ActivityActionKind,
+  type ActivityEntry,
+  type ActivityEventRecord,
   BIOMES,
   type BiomeControlState,
   BLIGHT,
   battleFieldFromWorld,
+  buildActivityFeed,
   ENCOUNTER,
   ENERGY,
   encounterSlot,
@@ -23,6 +27,7 @@ import {
   type TribeId,
   type WorldPulse,
 } from "@wildweb/shared";
+import { renderActivityCard } from "./activity-card";
 import {
   ApiError,
   type BreedResult,
@@ -118,7 +123,7 @@ import {
   parseLoadoutText,
   techniqueCatalogueLines,
 } from "./loadout";
-import { KO_RECOVERY_ALARM, rememberDen, setKoWatch } from "./notify";
+import { KO_RECOVERY_ALARM, notifyActivityFeed, rememberDen, setKoWatch } from "./notify";
 import {
   closeOnboarding,
   markOnboardingSeen,
@@ -271,6 +276,8 @@ interface UiState {
   dex: DexResponse | null;
   /** Today's daily and weekly quests (ADR-0101), or null until fetched. */
   quests: QuestsResponse | null;
+  /** Activity Log events from GET /activity (ADR-0156), or null until fetched. */
+  activity: ActivityEventRecord[] | null;
   /** Spawns already tried this panel session, by `attemptKey`. */
   attempts: Map<string, AttemptOutcome>;
   /** Drives the catch animation on the encounter card. */
@@ -332,6 +339,7 @@ const state: UiState = {
   notice: null,
   dex: null,
   quests: null,
+  activity: null,
   attempts: new Map(),
   catchAnim: null,
   snapshotOwner: null,
@@ -419,6 +427,7 @@ async function refreshMe(): Promise<void> {
     void loadDex();
     void loadQuests();
     void loadInventory();
+    void loadActivity();
     void trackCreatures(me.creatures);
   }
 }
@@ -490,6 +499,71 @@ async function loadQuests(): Promise<void> {
   } catch {
     // Quests are a bonus panel; the next action or reopen refreshes them.
   }
+}
+
+/** Builds the Log entries from the server events and what the device knows (ADR-0156). */
+function activityEntries(): ActivityEntry[] {
+  const quests = state.quests;
+  const claimable = quests
+    ? [...quests.daily, ...quests.weekly].filter((q) => q.complete && !q.claimed).length
+    : 0;
+  const streakAtRisk = quests ? quests.streak.current > 0 && !quests.streak.doneToday : false;
+  return buildActivityFeed({
+    now: Date.now(),
+    events: state.activity ?? [],
+    eggs: (state.me?.eggs ?? []).map((egg) => ({
+      id: egg.id,
+      speciesId: egg.speciesId,
+      hatchAt: egg.hatchAt,
+    })),
+    quests: quests ? { claimable, streakAtRisk } : null,
+    limit: 12,
+  });
+}
+
+/** Fetches the activity Log and notifies the top three kinds (ADR-0156). */
+async function loadActivity(): Promise<void> {
+  try {
+    const { events } = await api.getActivity({ limit: 20 });
+    state.activity = events;
+    render();
+    void deliverActivityNotifications();
+  } catch {
+    // Older server or a blip: the Log stays hidden until the next open refresh.
+  }
+}
+
+async function deliverActivityNotifications(): Promise<void> {
+  try {
+    const entries = activityEntries();
+    await notifyActivityFeed(
+      {
+        store: localStore,
+        now: () => Date.now(),
+        show: (event) =>
+          chrome.notifications.create(`wildweb-${event.kind}-${Date.now()}`, {
+            type: "basic",
+            iconUrl: chrome.runtime.getURL("icon-128.png"),
+            title: event.title,
+            message: event.message,
+          }),
+      },
+      entries,
+    );
+  } catch {
+    // Notifications are optional (ADR-0036); a failure never blocks the panel.
+  }
+}
+
+/** One action per Log row: jump to the card it names, or open the Hub map. */
+function runActivityAction(kind: ActivityActionKind): void {
+  if (kind === "map" || kind === "events") {
+    void openHub().catch(() => undefined);
+    return;
+  }
+  const selector = kind === "hatch" ? "[data-eggs]" : "[data-quests]";
+  const target = document.querySelector<HTMLElement>(selector);
+  target?.scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
 /** Refreshes the quests after an action without throwing or redrawing. */
@@ -1507,6 +1581,9 @@ function renderHome(section: HTMLElement): void {
   const encounter = renderEncounter(energy.energy);
   if (encounter) {
     section.append(encounter);
+  }
+  if (state.activity !== null) {
+    section.append(renderActivityCard({ entries: activityEntries(), onAction: runActivityAction }));
   }
   const quests = renderQuests();
   if (quests) {
