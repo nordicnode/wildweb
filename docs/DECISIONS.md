@@ -125,6 +125,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0230 — Seeded economy and battle band simulator: a deterministic day-loop ledger (`shared/src/sim/economy.ts`) over the real energy, quest, den yield, Trader and training point constants for casual/regular/grinder players, a quick seeded win-rate band check with home advantage and bought training (`shared/src/sim/battle-bands.ts`), tests that catch runaway sources and sinks, and `scripts/sim-report.ts` for the numbers (no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
+- ADR-0430 — Streak fairness: a simulation of the daily streak bonus curve proves a missed day costs at most one bonus a week and finds the 6-days-a-week player earns none; proposal for a stamp-card counter (no migration, no behaviour change)
 
 New ADRs take the next free number and are added by the PRs that own them.
 
@@ -2225,3 +2226,21 @@ Consequences:
 - Cost: one extra profile read per catch; no KV, no new table, no new route.
 - Deploy: apply migration 0060 with or before this Worker. The 14-argument call of an older Worker still works on the new function (the new argument defaults to false). Not applied to any live database in this PR.
 - Follow-up: O9 wires the panel (roll with `firstWild: me.firstWildReady`, a catch burst and "{Name} joined your team!" on `firstWild`, then the dex step); O4's funnel view can read `first_catch_at`.
+
+## ADR-0430 — Streak fairness: what a missed day really costs
+
+Status: Proposed (2027-01-01, backlog B-27). Tests and a simulation only; no behaviour, balance or schema change (migrations 0122-0123 unused). No dependency, permission, cron, binding, workflow, art or UI.
+
+Context: the daily streak pays a bonus (100 Shells, 150 XP and an egg) every 7th streak day and a missed day restarts the count (`advanceStreak`, `QUEST.streakDays`, ADR-0100). Players say a missed day "wipes the streak", so the fair question is how much a miss actually costs, and whether the curve ever punishes a player far out of proportion to the one day they missed.
+
+Decision:
+- **A simulator on the real rules (`shared/src/sim/streak-fairness.ts`)**: `simulateStreak(completed[])` runs an adherence pattern through `advanceStreak` and `QUEST.streakBonus` and reports streak days, bonuses, bonus Shells / XP / eggs, best and the live streak at the end; `streakFairnessReport(days)` compares seven real habits (every day, one miss, two misses, misses every 7th day, misses every 10th day, skips two days a week, plays every other day) against the every-day baseline; `worstSingleMissCost(days)` puts one rest day at every position of the window and keeps the worst.
+- **What the numbers say (28-day window, bonus 100 Shells + 150 XP + 1 egg)**: every day 4 bonuses (400 Shells); one miss 3 (-1); two misses 2 (-2); missing every 10th day 3 (-1); **missing every 7th day 0 (-4)**; skipping two days a week 0 (-4); playing every other day 0 (-4). `worstSingleMissCost` is 1 in a 28-day window and stays 1 over 56 days: a single missed day costs at most the one bonus the broken streak was building toward, and never a bonus already paid.
+- **The finding**: the curve is gentle for a player who misses now and then (at most one bonus per week lost), but it is not fair for the steady 6-days-a-week player: a rest day that lands every 7th day restarts the count before it ever reaches 7, so that habit earns **zero** bonuses forever while playing 24 of 28 days. The same is true for anyone whose miss cadence is shorter than 7 days.
+- **Proposal for the Captain (not applied)**: keep `QUEST.streakDays = 7` and the same bonus, but count *completed* streak days on a counter that does not reset on a miss (a stamp card: every 7 completed streak days pays, whenever they happen). Numbers: every-day 4 of 4 bonuses in 28 days (unchanged), one miss 3 (unchanged), two misses 2 (unchanged), 6-days-a-week **3 of 4 instead of 0** (+300 Shells, +450 XP, +3 eggs a month), every-other-day 2 of 4 instead of 0. A separate "longest streak" leaderboard can still read `best` for the uninterrupted run. Alternative if a reset must stay: one grace day per 7-day streak window keeps the count alive.
+- **Tests**: `shared/test/streak-fairness.test.ts` (6: the every-day curve and its amounts, one missed day costs at most one bonus in 28 days and one in 56, a miss never takes back a paid bonus, the 6-days-a-week zero finding, every habit's bonuses bounded by its streak days, a miss leaving the live streak at 0 while `best` stays).
+
+Consequences:
+- The curve is measured, not assumed: a change to `QUEST.streakDays`, the bonus amounts or the reset rule now moves a test and a report row.
+- Nothing changes in the game until the Captain rules on the proposal; the simulator is already wired for the comparison.
+- Follow-up if the stamp card is accepted: one column on `quest_streaks` (completed streak days not reset by a miss) and a small change to `advanceStreak` plus `quest_claim`; the tests here become the acceptance numbers.
