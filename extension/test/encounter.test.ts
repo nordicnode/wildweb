@@ -238,7 +238,7 @@ describe("encounterView", () => {
     expect(encounterView({ spawn, energy: 5, outcome: null, busy: true }).canCatch).toBe(false);
     const caught = encounterView({ spawn, energy: 5, outcome: "caught", busy: false });
     expect(caught.canCatch).toBe(false);
-    expect(caught.note).toBe("Glowmoth joined your roster!");
+    expect(caught.note).toBe("Glowmoth joined your team!");
     expect(encounterView({ spawn, energy: 5, outcome: "escaped", busy: false }).note).toMatch(
       /got away/,
     );
@@ -254,7 +254,7 @@ describe("encounterView", () => {
 
   it("words results and known errors", () => {
     expect(catchMessage({ outcome: "caught", speciesId: "bognewt", rarity: "uncommon" })).toBe(
-      "Caught! Uncommon Bognewt added to your roster.",
+      "Caught! Uncommon Bognewt added to your team.",
     );
     expect(catchMessage({ outcome: "escaped", speciesId: "bognewt", rarity: "common" })).toMatch(
       /fled/,
@@ -288,7 +288,7 @@ describe("encounterView with a genome (ADR-0038)", () => {
       busy: false,
     });
     expect(founder.title).toBe("A wild Echo Bat appeared!");
-    expect(founder.note).toBe("Echo Bat joined your roster!");
+    expect(founder.note).toBe("Echo Bat joined your team!");
     expect(
       catchMessage({
         outcome: "caught",
@@ -296,7 +296,7 @@ describe("encounterView with a genome (ADR-0038)", () => {
         rarity: "rare",
         genome: founderGenome("echo-bat"),
       }),
-    ).toBe("Caught! Rare Echo Bat added to your roster.");
+    ).toBe("Caught! Rare Echo Bat added to your team.");
   });
 });
 
