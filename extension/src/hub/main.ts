@@ -232,6 +232,9 @@ function describeHover(hover: MapHover | null): string {
   if (!hover) {
     return "";
   }
+  if (hover.heart) {
+    return hover.heart;
+  }
   if (hover.landmark) {
     return hover.landmark;
   }

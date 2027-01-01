@@ -74,6 +74,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0070 — Held item icons: 31 code-drawn 16 px icons, one per id in data/items.json (12 type totems share a carved post crowned with the type emblem), material-icon style with tinted outlines, `ITEM_ICONS` / `itemIcon(id)` PixelIcon lookup; no UI wired
 - ADR-0071 — Shiny wings and markings stay clean: trim hues kept out of olive and khaki, a chroma floor on coloured trim, and every ramp's steps held near its middle hue
 - ADR-0072 — Shore clearance: Close-view roads, door paths and den trails are routed a full shore band clear of the sea, lakes and river banks; only plank bridges cross water
+- ADR-0079 — Blight Heart map art: a baked pixel-art spore-heart (dark purple root mass, glowing magenta core, goo, tendrils; grey cracked when broken) at tree scale up close, a small icon at Region/World, a constant-size HP bar and a hover line instead of the flat diamond and world-sized bar
 - ADR-0075 — Map playtest harness and steady zoom: `pnpm playtest` drives the built extension like a player (fresh and veteran profiles, screenshots, console/page errors, frame times, settle times, heap), lairs and landmark keeps pooled by key so zooming never blanks them, one wheel notch sticks (forward-only rest snap), level hysteresis, and the old level held under a level change until the new one is painted
 - ADR-0081 — Logo: the Sprout emblem (16/32 px hand-placed grids) and a custom WILDWEB pixel wordmark, drawn in code; manifest icons 16/32/48/128, README banner, side panel/Hub/welcome/About
 - ADR-0082 — Side-panel tabs and homes for the new systems (onboarding-v2 O5+O6): `sidepanel.ts` split into `extension/src/panel/*`, a bottom tab bar Here · Team · Quests · Tribe with code-drawn 16 px icons, a header with Map / Guide / gear plus energy pips and Shells on every tab, forage and den yield on Here, a compact roster with a drawn Train spot and a Bag on Team, Log icons on Quests, weekly biome control and standing on Tribe, the Trader from every Shells display
@@ -1237,6 +1238,23 @@ Only Shiny colours change; plain creatures are untouched.
 
 **Consequences.** One more demo den (a lair wedged between two lake arms) has no trail (six of the demo set, was five): its door stands in the shore band. Bridges are straighter spans. Lairs themselves may still stand close to water (`lairSpot` is unchanged).
 
+## ADR-0079 — Blight Heart map art
+
+**Status (2026-12-31, branch `graphics/blight-heart`):** done, tests; before/after shots at World, Region and Close inspected.
+
+**Context.** Mikey (2026-12-31, screenshot): Blight Hearts on the Hub map were a placeholder — a flat purple diamond 2.8 tiles across and a red/dark HP bar 4 tiles wide, both drawn in world-tile units in `heartG`. Up close they became a giant diamond and a huge red slab over the map, and players could not tell what they were. The pulse was a no-op (`heartG.scale.set(1)`).
+
+**Decision.**
+- New `extension/src/hub/atlas/blight-heart.ts` draws the heart procedurally in the map sprite style (tinted outlines, four-tone ramp lit from the top left, hard breaks): a two-lobed spore-heart root mass growing out of a goo pool, dark purple in the Blight mark's palette (ADR-0057) with a glowing magenta core, glowing veins, spore nodules, goo drips and tapering tendrils that dive into the soil. A broken heart is the same mass gone grey, cracked, missing a lobe, with withered roots and shards and no glow.
+- Three looks: Close (44×46 art px at 40 px per tile, about 0.9 tiles tall, scaled with the map like lairs, i.e. tree scale), Region (16×17, a constant 2× sprite) and World (an 11×11 grid icon at 2×). Hearts are live data (HP changes every pulse), so they are baked once per look into cached textures and shown as screen-space sprites over the map, not painted into the terrain chunks; chunk paint, `PAINT_VERSION` and the LOD fade are untouched.
+- HP bar: a 28×5 screen-pixel bar (dark frame, red fill by HP share) 3 px above the sprite's top, the same size at every zoom, shown at Region and Close only and never for a broken heart. World shows just the icon.
+- Hover: the map's hover line reads "Blight Heart · 180 / 400 HP" (or "Blight Heart (broken)") over a heart (`MapHover.heart`). Map labels treat hearts (and their bar) as obstacles, so names no longer sit on them.
+- Pulse: the old no-op is now a glow sprite over the core whose alpha breathes on the existing 120 ms blight timer (no redraw, no new timer); off with reduced motion, when the Blight chip is off or the tab is hidden, and not started when every heart is broken.
+- `pnpm shots … blight` seeds a demo pulse (seeded first grid, three hearts: whole, half, broken) and captures World, Region and one Close shot per heart; `SHOTS_DIST` points the script at another build for before/after shots.
+
+**Tests** (`extension/test/blight-heart.test.ts`): every look has its size, is deterministic and anchored on the ground; the Close look is at most 1.5 tiles tall; no pure-black pixel; live looks have magenta core pixels, broken looks have none and stay grey; the glow sits inside the live body and covers under a fifth of it; hover text and HP bar size.
+
+**Consequences.** Hearts draw over lairs and creatures in the same spot (they sit on Blighted cell centres). Not gated by ADR-0046 (that gate covers creature feature kinds only).
 ## ADR-0075 — Map playtest harness and steady zoom
 
 **Status (2026-12-31, branch `qa/playtest`):** done, tests; before/after frame strips inspected.
