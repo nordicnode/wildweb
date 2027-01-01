@@ -119,6 +119,8 @@ describe("built extension output", () => {
     // the forecast ribbon view model join the extension bundle.
     // ADR-0270 stops bundling Pixi's WebGPU renderer (the map runs on WebGL),
     // freeing about 60 kB under this cap.
+    // ADR-0083 adds the Map page's Dex grid and Team tab (~18 KB in hub.js)
+    // under the same line (1,655,134 bytes built with both).
     expect(total).toBeLessThan(1_700_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.
@@ -136,6 +138,8 @@ describe("built extension output", () => {
     // join a first-paint set.
     // Caps ~6% above that baseline: side panel 680,000, Hub 590,000, worker
     // 535,000. Raise one only with a new measurement in the ADR and PR.
+    // ADR-0083 loads the Dex grid and Team tab on first open, so the Hub first
+    // paint stays at 575,189 bytes (below the 577,298 measured on main).
     // ADR-0542 loads the Hub den card on the first site selection: on 9a5b7f55
     // (after this branch's build) the side panel is 666,099 bytes, the Hub
     // 569,226 (from 582,807 before) and the worker 527,507.
