@@ -69,7 +69,6 @@ import {
   turnstileConfigured,
   updateBadge,
   withBusy,
-  refreshMe,
 } from "./core";
 import { renderBattle, renderHereTab } from "./here";
 import { GEAR_ICON, TAB_ICONS, TAB_LABELS } from "./icons";
