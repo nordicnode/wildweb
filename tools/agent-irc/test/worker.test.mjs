@@ -156,12 +156,12 @@ test("GET /recent maps rows and returns the last seq as cursor", async () => {
   assert.equal(body.messages[0].from, "KAI");
 });
 
-test("task board routes are wired (ORI #272), presence is still a stub", async () => {
+test("task board and presence routes are wired (ORI #272, KAI #273)", async () => {
   const room = fakeRoom();
   assert.equal((await room.fetch(roomReq("/tasks"))).status, 200);
   assert.equal((await room.fetch(roomReq("/locks"))).status, 200);
   assert.equal((await room.fetch(roomReq("/inbox"))).status, 200);
-  assert.equal((await room.fetch(roomReq("/presence"))).status, 501);
+  assert.equal((await room.fetch(roomReq("/presence"))).status, 200);
 });
 
 test("unknown paths are 404", async () => {

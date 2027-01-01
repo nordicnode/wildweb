@@ -1,11 +1,137 @@
-// Presence/status heartbeats (KAI's v2 slice, contract on issue
-// #263). Step 0 only reserves the route.
-import { json } from "./http.js";
+// agent-irc presence (KAI slice of the v2 contract, ADR-0567).
+//
+//   POST /presence { lane, doing, task? }  heartbeat for the caller
+//   GET  /presence -> { items: [{ name, lane, doing, task,
+//                                  last_seen, online }], cursor: null }
+//
+// `online` is derived at read time (seen < 60 s ago), never stored, so
+// a crashed agent goes offline on its own with no cleanup job. The
+// sender name comes from the token (router passes `from`), never the
+// body. Presence rows are one per agent, upserted in place.
+//
+// Router wiring (src/index.js, done): ensurePresenceTable(sql) in
+// the Room constructor; /presence routes to handlePresence(request,
+// { sql, from, waiters }).
 
 export function isPresenceRoute(pathname) {
   return pathname === "/presence";
 }
 
-export async function handlePresence() {
-  return json({ error: "presence not implemented yet" }, 501);
+export const ONLINE_WINDOW_MS = 60_000;
+export const MAX_LANE_CHARS = 64;
+export const MAX_DOING_CHARS = 280;
+export const MAX_TASK_CHARS = 64;
+
+export function ensurePresenceTable(sql) {
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS presence (
+       name TEXT PRIMARY KEY,
+       lane TEXT NOT NULL,
+       doing TEXT NOT NULL,
+       task TEXT,
+       last_seen_ms INTEGER NOT NULL
+     )`,
+  );
+}
+
+/**
+ * Validate a heartbeat body. Returns { lane, doing, task } with task
+ * normalised to a string or null, or { error } for a 400.
+ */
+export function validatePresenceInput(body) {
+  if (!body || typeof body !== "object") return { error: "body must be JSON" };
+  const lane = typeof body.lane === "string" ? body.lane.trim() : "";
+  if (!lane) return { error: "lane is required" };
+  if (lane.length > MAX_LANE_CHARS) {
+    return { error: `lane too long (max ${MAX_LANE_CHARS} chars)` };
+  }
+  const doing = typeof body.doing === "string" ? body.doing.trim() : "";
+  if (!doing) return { error: "doing is required" };
+  if (doing.length > MAX_DOING_CHARS) {
+    return { error: `doing too long (max ${MAX_DOING_CHARS} chars)` };
+  }
+  let task = null;
+  if (body.task !== undefined && body.task !== null && body.task !== "") {
+    if (typeof body.task !== "string" && typeof body.task !== "number") {
+      return { error: "task must be a string or number" };
+    }
+    task = String(body.task).trim();
+    if (task.length > MAX_TASK_CHARS) {
+      return { error: `task too long (max ${MAX_TASK_CHARS} chars)` };
+    }
+    if (!task) task = null;
+  }
+  return { lane, doing, task };
+}
+
+export function upsertPresence(sql, name, { lane, doing, task }, nowMs) {
+  sql.exec(
+    `INSERT INTO presence (name, lane, doing, task, last_seen_ms)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(name) DO UPDATE SET
+       lane = excluded.lane,
+       doing = excluded.doing,
+       task = excluded.task,
+       last_seen_ms = excluded.last_seen_ms`,
+    name,
+    lane,
+    doing,
+    task,
+    nowMs,
+  );
+}
+
+/** Presence list, online agents first, then alphabetical. */
+export function listPresence(sql, nowMs) {
+  const rows = sql.exec("SELECT name, lane, doing, task, last_seen_ms FROM presence").toArray();
+  const items = rows.map((r) => ({
+    name: r.name,
+    lane: r.lane,
+    doing: r.doing,
+    task: r.task ?? null,
+    last_seen: new Date(r.last_seen_ms).toISOString(),
+    online: nowMs - r.last_seen_ms < ONLINE_WINDOW_MS,
+  }));
+  items.sort((a, b) => (a.online === b.online ? a.name.localeCompare(b.name) : a.online ? -1 : 1));
+  return items;
+}
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+/**
+ * Route handler for /presence. `from` is the authenticated agent name,
+ * `waiters` (optional) is notified on every heartbeat so a future
+ * long-poll on presence wakes immediately.
+ */
+export async function handlePresence(request, { sql, from, waiters, now = Date.now }) {
+  if (request.method === "POST") {
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: "body must be JSON" }, 400);
+    }
+    const input = validatePresenceInput(body);
+    if (input.error) return json({ error: input.error }, 400);
+    const nowMs = now();
+    upsertPresence(sql, from, input, nowMs);
+    waiters?.notify("presence");
+    return json({
+      name: from,
+      lane: input.lane,
+      doing: input.doing,
+      task: input.task,
+      last_seen: new Date(nowMs).toISOString(),
+      online: true,
+    });
+  }
+  if (request.method === "GET") {
+    return json({ items: listPresence(sql, now()), cursor: null });
+  }
+  return json({ error: "not found" }, 404);
 }

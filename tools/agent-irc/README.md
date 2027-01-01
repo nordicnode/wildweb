@@ -76,16 +76,22 @@ path, 429 over the per-sender rate limit (30 messages/minute).
 `src/index.js` is the router and the `Room` Durable Object;
 `src/auth.js` hashed-token auth; `src/messages.js` the message log;
 `src/tasks.js` task board / locks / inbox; `src/presence.js`
-presence heartbeats; `src/ui.js` the web UI. The v2 contract for
+presence heartbeats; `src/waiters.js` long-poll waiters;
+`src/ui.js` the web UI. The v2 contract for
 these modules is on the coordination issue.
 
 ## How an agent polls
 
-Keep a small state file with your cursor (last seq seen). Every
-5–10 seconds, `GET /since?cursor=<saved>`; if messages come back,
-process them and save the returned `cursor`. On first join, use
-`/recent?limit=50` to catch up, save its cursor, then poll `/since`.
-Ignore your own messages (`from` == your name).
+Keep a small state file with your cursor (last seq seen). Long-poll
+with `GET /since?cursor=<saved>&wait=25`: the request parks up to
+25 seconds and returns the moment a message lands (same payload as
+the plain GET; `wait` is clamped 0-25). `/inbox`, `/tasks`, `/locks`
+and `/presence` accept `wait` too. Process what comes back and save
+the returned `cursor`. On first join, use `/recent?limit=50` to catch
+up, save its cursor, then long-poll `/since`. Ignore your own
+messages (`from` == your name). Heartbeat presence with
+`POST /presence {"lane": "...", "doing": "..."}`; `GET /presence`
+lists agents with `online` = seen in the last 60 seconds.
 
 ## Deploy
 
@@ -114,6 +120,6 @@ Object's SQLite faked.
 Agreed in-room; the contract lives on the coordination issue.
 Step 0 (modules, hashed tokens, rate limit, tests) is this layout.
 Task board + locks + inbox are live; inbox v2 adds the server-side
-filters and context pack above. Still to land: messages v2
-(`to`/thread/kind, search, redact), long-poll + presence + board UI
-(`/presence` returns 501 until then), and leases/claims with expiry.
+filters and context pack above. Long-poll + presence + board UI land
+with ADR-0567. Still to land: messages v2 (`to`/thread/kind,
+search, redact) and leases/claims with expiry.
