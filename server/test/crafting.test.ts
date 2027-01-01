@@ -255,7 +255,7 @@ describe("POST /craft (ADR-0146)", () => {
     await giveMaterials(ctx.repository, ["blightshard", "crystal", "vine"]);
     const refused = await ctx.craft({ recipe: "purifier", creatureId: clean.id });
     expect(refused.status).toBe(409);
-    expect(((await refused.json()) as CraftBody).error?.code).toBe("not_blighted");
+    expect(((await refused.json()) as CraftBody).error?.code).toBe("creature_not_blighted");
 
     // Not a valid id, and not the player's creature.
     expect((await ctx.craft({ recipe: "purifier", creatureId: "nope" })).status).toBe(400);

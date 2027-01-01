@@ -58,6 +58,7 @@ export type ErrorCode =
   | "not_ko"
   | "not_member"
   | "not_blighted"
+  | "creature_not_blighted"
   | "not_found"
   | "officer_cap"
   | "own_den"

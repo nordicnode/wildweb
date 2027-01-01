@@ -181,7 +181,12 @@ export function registerCraftRoutes(app: Hono<AppEnv>, ctx: CraftRouteContext): 
       case "den_not_owned":
         return errorResponse(c, 409, "den_not_owned", "Your tribe must hold that den");
       case "not_blighted":
-        return errorResponse(c, 409, "not_blighted", "That creature is not Blighted");
+        return errorResponse(
+          c,
+          409,
+          "creature_not_blighted",
+          "That creature is not Blighted, so it needs no purifier",
+        );
       case "creature_not_found":
         return errorResponse(c, 404, "creature_not_found", "Creature not found");
       case "egg_not_found":
