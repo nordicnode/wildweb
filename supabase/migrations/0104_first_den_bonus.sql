@@ -1,6 +1,6 @@
 -- Backlog B-04 (ADR-0315): the first den a player guards pays a one-time bonus
 -- (Shells + the biome's material) so holding early matters. One per profile:
--- `profiles.first_den_bonus_at` is set once inside the same locked update that
+-- `profiles.den_bonus_at` is set once inside the same locked update that
 -- pays, so two parallel guards cannot pay twice.
 --
 --   first_den_bonus(p_user_id, p_biome, p_now) -> jsonb
@@ -15,7 +15,7 @@
 -- Deploy order: apply 0104 before the Worker that calls first_den_bonus.
 
 alter table public.profiles
-  add column if not exists first_den_bonus_at timestamptz null;
+  add column if not exists den_bonus_at timestamptz null;
 
 create function public.first_den_bonus(
   p_user_id uuid,
@@ -40,7 +40,7 @@ begin
   if not found then
     return jsonb_build_object('outcome', 'profile_missing');
   end if;
-  if v_profile.first_den_bonus_at is not null then
+  if v_profile.den_bonus_at is not null then
     return jsonb_build_object('outcome', 'already');
   end if;
   v_material := case p_biome
@@ -53,7 +53,7 @@ begin
     else null
   end;
   update public.profiles
-     set first_den_bonus_at = coalesce(p_now, now())
+     set den_bonus_at = coalesce(p_now, now())
    where id = p_user_id;
   perform public.grant_shells(p_user_id, v_shells, coalesce(p_now, now()));
   if v_material is not null then
