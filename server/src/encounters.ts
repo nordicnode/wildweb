@@ -28,7 +28,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { noteClan } from "./clans";
 import { errorResponse } from "./errors";
-import { grantXpSafely } from "./progress";
+import { grantSquadXpSafely } from "./progress";
 import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
 import { attemptBucketKey, type DenTargets, denTargetError } from "./wild-sites";
@@ -193,15 +193,24 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         if (result.outcome === "caught") {
           await noteClan(repository, userId, nowMs, "catch");
         }
-        // The partner earns XP for every attempt (ADR-0040); best effort.
+        // The partner earns XP for every attempt, and the healthy team at home
+        // earns camp XP alongside it (ADR-0040, ADR-0140); best effort. A
+        // creature caught by this very attempt was not at camp for it.
         const xpSource = result.outcome === "caught" ? "catchCaught" : "catchEscaped";
-        await grantXpSafely(
+        await grantSquadXpSafely(
           repository,
           userId,
-          { partner: true },
           xpSource,
-          // A Scarce species pays half the catch XP (ADR-0109).
-          spawn.abundance === "scarce" ? scaleCatchXp(XP_AWARDS[xpSource].xp, "scarce") : undefined,
+          {
+            // A Scarce species pays half the catch XP (ADR-0109).
+            amount:
+              spawn.abundance === "scarce"
+                ? scaleCatchXp(XP_AWARDS[xpSource].xp, "scarce")
+                : undefined,
+            excludeIds:
+              result.outcome === "caught" && result.creature ? [result.creature.id] : undefined,
+            nowMs,
+          },
           () => console.error(JSON.stringify({ level: "error", event: "award_progress_failed" })),
         );
         return c.json({
