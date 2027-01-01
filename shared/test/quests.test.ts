@@ -369,6 +369,40 @@ describe("days, weeks and streaks", () => {
     expect(streakView(s, 202)).toEqual({ current: 0, best: 9, doneToday: false, toBonus: 7 });
     expect(streakView(null, 5)).toEqual({ current: 0, best: 0, doneToday: false, toBonus: 7 });
   });
+
+  it("offers a herd quest only while a herd is on the move", () => {
+    const seen = (activeEvents: string[]) => {
+      const ids = new Set<string>();
+      for (let i = 0; i < 60; i++) {
+        for (const q of generateQuests({
+          period: "daily",
+          seed: seedFor(i),
+          playerId: PLAYER,
+          periodIndex: 20_000,
+          activeEvents,
+        })) {
+          ids.add(q.templateId);
+        }
+      }
+      return ids;
+    };
+    expect(seen([]).has("event-herd")).toBe(false);
+    const withHerd = [...seen(["herd"])];
+    expect(withHerd).toContain("event-herd");
+    const quests = generateQuests({
+      period: "daily",
+      seed: seedFor(7),
+      playerId: PLAYER,
+      periodIndex: 20_000,
+      activeEvents: ["herd"],
+    });
+    for (const q of quests) {
+      if (q.templateId === "event-herd") {
+        expect(q.metric).toBe("catch.event.herd");
+        expect(q.title).toBe("Follow the herd");
+      }
+    }
+  });
 });
 
 describe("quests 2.0 (ADR-0255): new families, tags, materials and event quests", () => {

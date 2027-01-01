@@ -846,6 +846,25 @@
   ],
   "event": [
     {
+      "id": "event-herd",
+      "period": "daily",
+      "family": "catch",
+      "event": "herd",
+      "trust": "server",
+      "metric": "catch.event.herd",
+      "mode": "count",
+      "goal": [1, 2],
+      "title": "Follow the herd",
+      "hint": "Catch {n} creatures while a herd is passing through your biome.",
+      "reward": {
+        "shells": 25,
+        "energy": 1,
+        "xp": 45,
+        "egg": false
+      },
+      "weight": 4
+    },
+    {
       "id": "event-starfall",
       "period": "daily",
       "family": "catch",

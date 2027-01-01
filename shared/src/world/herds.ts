@@ -215,18 +215,43 @@ export function herdWeights(
   return out;
 }
 
+function liveHerd(
+  migrations: readonly PulseMigration[] | undefined | null,
+  biome: BiomeId,
+  now: number,
+): PulseMigration | null {
+  if (!migrations) {
+    return null;
+  }
+  return migrations.find((m) => m.to === biome && m.until > now) ?? null;
+}
+
 /** One plain-words line for the site card when a herd is passing through `biome` now. */
 export function herdLine(
   migrations: readonly PulseMigration[] | undefined | null,
   biome: BiomeId,
   now: number,
 ): string | null {
-  if (!migrations) {
-    return null;
-  }
-  const herd = migrations.find((m) => m.to === biome && m.until > now);
+  const herd = liveHerd(migrations, biome, now);
   if (!herd) {
     return null;
   }
   return `A herd of ${speciesName(herd.species as CreatureSpeciesId)} is passing through`;
+}
+
+/** Event condition tag (`herd`) while a herd is passing through `biome` now. */
+export function herdTagsFor(
+  migrations: readonly PulseMigration[] | undefined | null,
+  biome: BiomeId,
+  now: number,
+): string[] {
+  return liveHerd(migrations, biome, now) ? ["herd"] : [];
+}
+
+/** True while any herd is on the move (quest condition eligibility). */
+export function hasLiveHerd(
+  migrations: readonly PulseMigration[] | undefined | null,
+  now: number,
+): boolean {
+  return (migrations ?? []).some((m) => m.until > now);
 }
