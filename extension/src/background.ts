@@ -1,7 +1,7 @@
 import { readExtensionConfig } from "./config";
 import { readStoredSnapshot, siteBadge } from "./dens";
-import { refreshMapFeeds } from "./map-feeds";
 import { createVisitRecorder } from "./fog";
+import { refreshMapFeeds } from "./map-feeds";
 import { checkDenFlips, checkRecoveries, KO_RECOVERY_ALARM, type NotifyEvent } from "./notify";
 import { titleOnlySignals } from "./page-signals";
 import {
@@ -18,8 +18,8 @@ import {
   recordVisitVote,
 } from "./site-sorting";
 import { badgeControlTitle, readStoredControl } from "./tribe-control";
-import { createDwellTracker, creditVisit, type TabSnapshot } from "./visits";
 import { creditVillageVisit } from "./village-memory";
+import { createDwellTracker, creditVisit, type TabSnapshot } from "./visits";
 import { cachedDenInfo } from "./wild-keys";
 
 const HEARTBEAT_ALARM = "wildweb-heartbeat";
