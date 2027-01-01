@@ -34,6 +34,7 @@ import {
   isCuratedClanName,
   isDenBlighted,
   isGuardExpired,
+  koStateAt,
   levelForXp,
   MAP_CONTESTED_WINDOW_MS,
   MAP_FLAG_BLIGHT,
@@ -2878,7 +2879,7 @@ export class MemoryGameRepository implements GameRepository {
     }
     const ko = new Set(input.knockedOut);
     const guardIds = input.expectedGuards.map((g) => g.creatureId);
-    const survivors = input.creatureIds.filter((id) => !ko.has(id));
+    let survivors = input.creatureIds.filter((id) => !ko.has(id));
     const everyone = new Set([...input.creatureIds, ...guardIds]);
     if (
       [...ko].some((id) => !everyone.has(id)) ||
@@ -2888,6 +2889,35 @@ export class MemoryGameRepository implements GameRepository {
     ) {
       return { outcome: "invalid_result" };
     }
+    // Fair knockouts (ADR-0142): a first loss never knocks out the whole
+    // roster; one creature (the last in squad order) stays home instead.
+    let stayedHome: string[] = [];
+    if (input.winner === "defender") {
+      const previous = [...this.battles]
+        .filter((b) => b.attackerId === input.userId)
+        .sort(
+          (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id.localeCompare(a.id),
+        )[0];
+      if (previous?.winner !== "defender") {
+        const healthyHome = this.creatures.some(
+          (c) =>
+            c.ownerId === input.userId &&
+            !ko.has(c.id) &&
+            koStateAt(c.status, c.koUntil, input.now).status !== "ko",
+        );
+        if (!healthyHome) {
+          for (let i = input.creatureIds.length - 1; i >= 0; i--) {
+            const id = input.creatureIds[i] as string;
+            if (ko.has(id)) {
+              ko.delete(id);
+              stayedHome = [id];
+              break;
+            }
+          }
+        }
+      }
+    }
+    survivors = input.creatureIds.filter((id) => !ko.has(id));
     const spend = this.applySpend(profile, input.cost, input.now);
     if (!spend.ok) {
       return {
@@ -2961,7 +2991,7 @@ export class MemoryGameRepository implements GameRepository {
       requestId: input.requestId,
       seed: input.seed,
       input: input.input,
-      knockedOut: [...input.knockedOut],
+      knockedOut: [...ko],
       createdAt: nowIso,
       version: inputV === 2 ? 2 : 1,
       ...(dataVersion !== undefined ? { dataVersion } : {}),
@@ -2974,6 +3004,7 @@ export class MemoryGameRepository implements GameRepository {
       den: { ...den },
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,
+      stayedHome,
     };
   }
 

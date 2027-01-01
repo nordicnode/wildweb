@@ -235,6 +235,7 @@ interface DbChallengeResult {
   retry_at?: string;
   energy?: number;
   energy_updated_at?: string;
+  stayed_home?: string | null;
 }
 
 function mapBattle(row: DbBattle): BattleRecord {
@@ -1410,6 +1411,7 @@ export function createSupabaseRepository(
           den: mapDen(result.den),
           energy: Number(result.energy),
           energyUpdatedAt: result.energy_updated_at ?? iso(input.now),
+          stayedHome: result.stayed_home ? [result.stayed_home] : [],
         };
       }
       if (result.outcome === "duplicate" && result.battle) {

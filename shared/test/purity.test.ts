@@ -31,6 +31,9 @@ import indexSource from "../src/index.ts?raw";
 import publicSuffixSource from "../src/public-suffix.ts?raw";
 import questsSource from "../src/quests.ts?raw";
 import rngSource from "../src/rng.ts?raw";
+import simBattleBandsSource from "../src/sim/battle-bands.ts?raw";
+import simEconomySource from "../src/sim/economy.ts?raw";
+import simIndexSource from "../src/sim/index.ts?raw";
 import speciesSource from "../src/species.ts?raw";
 import speciesStatsSource from "../src/species-stats.ts?raw";
 import speciesStatsRulesSource from "../src/species-stats-rules.ts?raw";
@@ -81,6 +84,9 @@ const sources: Record<string, string> = {
   "public-suffix.ts": publicSuffixSource,
   "quests.ts": questsSource,
   "rng.ts": rngSource,
+  "sim/battle-bands.ts": simBattleBandsSource,
+  "sim/economy.ts": simEconomySource,
+  "sim/index.ts": simIndexSource,
   "species.ts": speciesSource,
   "species-stats.ts": speciesStatsSource,
   "species-stats-rules.ts": speciesStatsRulesSource,
