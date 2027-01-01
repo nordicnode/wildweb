@@ -274,7 +274,10 @@ describe("village requests and donations (ADR-0537/0538)", () => {
       donatedToday: 40,
       remaining: 10,
       shells: 60,
+      pendingCredited: true,
     });
+    // A chartered village key is passed to C7's pending prosperity (never a wild key).
+    expect(ctx.repository.villagePendingD.get(landmark.domain)).toBe(40);
 
     // Asking for 20 more trims to the 10 Shells of room and hits the cap.
     const trimmed = await ctx.donate({ site: landmark.domain, shells: 20 });
@@ -283,6 +286,7 @@ describe("village requests and donations (ADR-0537/0538)", () => {
     expect(second.spentShells).toBe(10);
     expect(second.remaining).toBe(0);
     expect(second.shells).toBe(50);
+    expect(ctx.repository.villagePendingD.get(landmark.domain)).toBe(50);
 
     const capped = await ctx.donate({ site: landmark.domain, shells: 5 });
     expect(capped.status).toBe(409);

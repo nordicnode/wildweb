@@ -1,4 +1,5 @@
 import {
+  isWildDenKey,
   RENOWN_AWARDS,
   requestFor,
   utcDay,
@@ -63,6 +64,8 @@ export interface VillageDonateInput {
   bucket16: string;
   shells: number;
   now: number;
+  /** Chartered village key (a curated site key), null for a hashed wild den. */
+  villageKey: string | null;
 }
 
 export type VillageDonateResult =
@@ -72,6 +75,8 @@ export type VillageDonateResult =
       donatedToday: number;
       remaining: number;
       shells: number;
+      /** True when the donation was added to the village's pending prosperity. */
+      pendingCredited: boolean;
     }
   | { outcome: "daily_cap"; donatedToday: number; remaining: number }
   | { outcome: "insufficient_shells"; shells: number; remaining: number }
@@ -222,6 +227,7 @@ export function registerVillageRoutes(app: Hono<AppEnv>, ctx: VillageRouteContex
       bucket16,
       shells,
       now: nowMs,
+      villageKey: isWildDenKey(den.key) ? null : den.key,
     });
     switch (result.outcome) {
       case "donated":
@@ -231,6 +237,7 @@ export function registerVillageRoutes(app: Hono<AppEnv>, ctx: VillageRouteContex
           donatedToday: result.donatedToday,
           remaining: result.remaining,
           shells: result.shells,
+          pendingCredited: result.pendingCredited,
         });
       case "daily_cap":
         return errorResponse(c, 409, "daily_limit", "You have already given 50 Shells today");

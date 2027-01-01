@@ -385,6 +385,8 @@ export class MemoryGameRepository implements GameRepository {
     donatedAt: number;
   }> = [];
   readonly villageHelps = new Map<string, number>();
+  /** C7 villages.pending_d credited by donations (chartered keys only). */
+  readonly villagePendingD = new Map<string, number>();
   /** Crafting (ADR-0146): site lures and den fixtures. */
   readonly lures = new Map<
     string,
@@ -2038,12 +2040,21 @@ export class MemoryGameRepository implements GameRepository {
       donatedAt: input.now,
     });
     profile.shells = (profile.shells ?? 0) - take;
+    let pendingCredited = false;
+    if (input.villageKey !== null && !input.villageKey.startsWith("wilds:")) {
+      this.villagePendingD.set(
+        input.villageKey,
+        (this.villagePendingD.get(input.villageKey) ?? 0) + take,
+      );
+      pendingCredited = true;
+    }
     return {
       outcome: "donated",
       spentShells: take,
       donatedToday: used + take,
       remaining: 50 - (used + take),
       shells: profile.shells,
+      pendingCredited,
     };
   }
 

@@ -3032,7 +3032,7 @@ Decision:
 
 Consequences:
 - Requests give a reason to carry goods between biomes and a material + Shells sink; every cap (5/day, 1/village/day, 48 h pruning) lives in Postgres.
-- **Deploy order**: apply 0132 and 0134 before the Worker. Tests: `shared/test/village-requests.test.ts` (5), `server/test/villages.test.ts` (5), `supabase/test/village-claims.test.ts` (7, with 0133), `shared/test/economy-sim.test.ts` (+1).
+- **Deploy order and C7 dependency**: apply 0132 and 0134 before the Worker. 0133 depends on C7's `villages` table (migration 0127) for the donation credit (ADR-0538); the DEPLOY order runs 0127 before 0133, and the donation RPC is safe without 0127 (see ADR-0538). Tests: `shared/test/village-requests.test.ts` (5), `server/test/villages.test.ts` (5), `supabase/test/village-claims.test.ts` (8, with 0133), `shared/test/economy-sim.test.ts` (+1).
 - **Needs UI (Muse)**: the panel request row "Today <village> wants…" reads `requestFor(pulse.state.day.seed, denKey, biome)` and posts `/village/claim`; `noteVillageRequest` on success.
 
 ## ADR-0538 — Village donations: Shells capped at 50 per player per day (living villages C9, migration 0133)
@@ -3042,12 +3042,14 @@ Status: Accepted (2027-01-01). Living villages direction ADR-0520, villages.md 6
 Context: donating Shells to a village is a real sink (villages.md: 10 Shells = 1 fort point), but without a cap a whale could buy a fortress. The fixed rule is 50 Shells per player per day.
 
 Decision:
-- **Migration 0133** adds `village_donations (id, player_id, utc_day, bucket16, shells, donated_at)` with the same 16-bit bucket format (no domain, no full den key), RLS on, grants to service_role only. `village_donate(p_user_id, p_utc_day, p_bucket16, p_shells, p_now)` locks the profile, refuses more than 50 Shells of donations per player per UTC day, trims a request to the remaining room, refuses a short purse (`insufficient_shells`) and deducts the Shells atomically.
-- **`POST /village/donate`** (`requireAuth` + `enforceRateLimit`): body `{ site, shells }` with a whole number 1–50, resolves the site via `denTargets`, calls the RPC and answers `{ spentShells, donatedToday, remaining, shells }`.
+- **Migration 0133** adds `village_donations (id, player_id, utc_day, bucket16, shells, donated_at)` with the same 16-bit bucket format (no domain, no full den key), RLS on, grants to service_role only. `village_donate(p_user_id, p_utc_day, p_bucket16, p_shells, p_now, p_village_key)` locks the profile, refuses more than 50 Shells of donations per player per UTC day, trims a request to the remaining room, refuses a short purse (`insufficient_shells`) and deducts the Shells atomically.
+- **C7 prosperity credit (WILA-43)**: the Worker passes `p_village_key` = the chartered site key for a curated den and null for a `wilds:` hashed den (privacy ADR-0043; C7 keeps rows for chartered villages only, so a wild donation succeeds without a row). When C7's `villages` table (migration 0127, `pending_d`, consumed and zeroed by `village_tick`) is present, `village_donate` upserts `pending_d = pending_d + v_take` on that row (inserting the row with the current hour when absent); a rejected wild key returns `invalid`. `fort` is not written here: villages.md 6.3 gives it to walls (V6), which also checks the seat den's holding tribe.
+- **Safe if C9 merges before C7**: the write is guarded by `to_regclass('public.villages') is not null` and issued as dynamic SQL, so creating and calling `village_donate` never depends on 0127 existing; the donation succeeds and answers `pending_credited: false` until C7 lands, after which the same call credits `pending_d`. The `villages.key` rule (`!~ '^wilds:'`) means a wild donation can never create a prosperity row.
+- **`POST /village/donate`** (`requireAuth` + `enforceRateLimit`): body `{ site, shells }` with a whole number 1–50, resolves the site via `denTargets`, derives the chartered key (null for wild), calls the RPC and answers `{ spentShells, donatedToday, remaining, shells, pendingCredited }`.
 - **Economy gate**: the simulator's new sink is capped at 50 Shells/day per player; over 28 days a regular player donates 280 Shells and a grinder 1,400 (see ADR-0537 table and the C9 log entry for the full ledger before/after). Donations remain a sink, never income.
 - **Cleanup**: migration 0134 prunes donation rows older than 48 h with the claim rows.
 
 Consequences:
 - Donation Shells are spent and recorded without any site identity; the future prosperity/fort step reads the aggregate totals.
-- **Deploy order**: apply 0133 and 0134 before the Worker. Tests: `supabase/test/village-claims.test.ts`, `server/test/villages.test.ts`.
+- **Deploy order and dependency**: apply 0133 and 0134 before the Worker; the DEPLOY order runs C7's 0127 before 0133. If C9 lands first, 0133 still applies and donations still work (the guarded, dynamic `pending_d` write is skipped); once 0127 is applied the same RPC starts crediting prosperity with no code change. Tests: `supabase/test/village-claims.test.ts` (standalone donation and credited `pending_d` against a 0127-shaped `villages` table), `server/test/villages.test.ts`.
 - **Needs UI (Muse)**: a Donate row on the village card posting `/village/donate`, showing remaining room.
