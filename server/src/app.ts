@@ -516,6 +516,13 @@ export function createApp(deps: AppDeps = {}) {
     await noteClan(repository, userId, nowMs, "scout");
     await grantSquadXpSafely(repository, userId, "scout", { nowMs }, logAwardFailure(userId));
     await noteRenown(repository, userId, nowMs, "scout", control);
+    // Clan banner and stronghold of this den (ADR-0181), best effort.
+    let clanNetwork: Awaited<ReturnType<typeof repository.clanDenNetwork>> | null = null;
+    try {
+      clanNetwork = await repository.clanDenNetwork(domain, nowMs);
+    } catch {
+      clanNetwork = null;
+    }
     return c.json({
       domain: result.den.domain,
       denKey: result.den.domain,
@@ -528,6 +535,7 @@ export function createApp(deps: AppDeps = {}) {
         speciesId: guard.speciesId,
         postedAt: guard.postedAt,
       })),
+      ...(clanNetwork ? { clanNetwork } : {}),
       egg: result.egg,
       energy: result.energy,
       energyUpdatedAt: result.energyUpdatedAt,

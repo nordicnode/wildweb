@@ -67,8 +67,11 @@ import type {
   ClanForPlayerRecord,
   ClanGoalClaimInput,
   ClanGoalClaimResult,
+  ClanDenNetworkRecord,
   ClanGoalRecord,
   ClanListEntryRecord,
+  ClanPingInput,
+  ClanPingResult,
   ClanListInput,
   ClanListResult,
   ClanPlayerViewRecord,
@@ -489,6 +492,17 @@ interface DbClanList {
     rate_bp: number;
     goal?: DbClanGoal;
   }>;
+}
+
+interface DbClanNetwork {
+  clan_id?: string | null;
+  clan_name?: string | null;
+  banner_seed?: string | null;
+  guards?: number;
+  total_guards?: number;
+  banner?: boolean;
+  nearby_dens?: number;
+  stronghold?: boolean;
 }
 
 interface DbClanCredit {
@@ -2296,6 +2310,62 @@ export function createSupabaseRepository(
         week: Number(row.week),
         createdAt: row.created_at,
       }));
+    },
+
+    async clanDenNetwork(domain: string, now: number): Promise<ClanDenNetworkRecord> {
+      const raw = await rpc<DbClanNetwork | null>("clan_den_network", {
+        p_domain: domain,
+        p_now: iso(now),
+      });
+      return {
+        clanId: raw?.clan_id ?? null,
+        clanName: raw?.clan_name ?? null,
+        bannerSeed: raw?.banner_seed ?? null,
+        guards: Number(raw?.guards ?? 0),
+        totalGuards: Number(raw?.total_guards ?? 0),
+        banner: raw?.banner === true,
+        nearbyDens: Number(raw?.nearby_dens ?? 0),
+        stronghold: raw?.stronghold === true,
+      };
+    },
+
+    async pingClan(input: ClanPingInput): Promise<ClanPingResult> {
+      const result = await rpc<{
+        outcome: string;
+        id?: number;
+        clan_name?: string;
+        kind?: string;
+        target_kind?: string;
+        target?: string;
+        retry_at?: string;
+      }>("clan_ping_add", {
+        p_user_id: input.userId,
+        p_kind: input.kind,
+        p_target_kind: input.targetKind,
+        p_target_label: input.targetLabel,
+        p_now: iso(input.now),
+      });
+      switch (result.outcome) {
+        case "sent":
+          return {
+            outcome: "sent",
+            id: Number(result.id ?? 0),
+            clanName: result.clan_name ?? "",
+            kind: result.kind ?? input.kind,
+            targetKind: result.target_kind ?? input.targetKind,
+            targetLabel: result.target ?? input.targetLabel,
+          };
+        case "cooldown":
+          return { outcome: "cooldown", retryAt: result.retry_at ?? iso(input.now) };
+        case "rate_limited":
+        case "invalid_kind":
+        case "invalid_target":
+        case "not_in_clan":
+        case "too_new":
+          return { outcome: result.outcome };
+        default:
+          throw new Error(`clan_ping_add returned ${result.outcome}`);
+      }
     },
 
     async noteQuestActivity(userId, day, tags, now): Promise<void> {

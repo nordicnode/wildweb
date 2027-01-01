@@ -3,7 +3,10 @@ import {
   CLAN_RANKS,
   type ClanBracketId,
   type ClanGoalKind,
+  type ClanPingKind,
   clanGoalView,
+  isClanPingKind,
+  isClanPingTarget,
   clanNameChoices,
   clanSizeBracket,
   clanWarbandGoalView,
@@ -14,6 +17,7 @@ import {
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
+import { resolveDenKey } from "./domains";
 import { errorResponse } from "./errors";
 import type { GameRepository } from "./repository";
 
@@ -307,6 +311,38 @@ export type ClanListResult =
     }
   | { outcome: "profile_missing" | "tribe_required" };
 
+export interface ClanDenNetworkRecord {
+  clanId: string | null;
+  clanName: string | null;
+  bannerSeed: string | null;
+  guards: number;
+  totalGuards: number;
+  banner: boolean;
+  nearbyDens: number;
+  stronghold: boolean;
+}
+
+export interface ClanPingInput {
+  userId: string;
+  kind: ClanPingKind;
+  targetKind: "landmark" | "den";
+  targetLabel: string;
+  now: number;
+}
+
+export type ClanPingResult =
+  | {
+      outcome: "sent";
+      id: number;
+      clanName: string;
+      kind: string;
+      targetKind: string;
+      targetLabel: string;
+    }
+  | { outcome: "cooldown"; retryAt: string }
+  | { outcome: "rate_limited" }
+  | { outcome: "invalid_kind" | "invalid_target" | "not_in_clan" | "too_new" };
+
 export interface LandmarkRecord {
   name: string;
   cell: number;
@@ -331,6 +367,8 @@ export interface ClanRepository {
   clanRoster(input: ClanRosterInput): Promise<ClanRosterResult>;
   clanList(input: ClanListInput): Promise<ClanListResult>;
   listLandmarks(): Promise<LandmarkRecord[]>;
+  clanDenNetwork(domain: string, now: number): Promise<ClanDenNetworkRecord>;
+  pingClan(input: ClanPingInput): Promise<ClanPingResult>;
 }
 
 export interface ClanRouteContext {
@@ -853,5 +891,105 @@ export function registerClanRoutes(app: Hono<AppEnv>, ctx: ClanRouteContext): vo
     const landmarks = await repository.listLandmarks();
     c.header("Cache-Control", "private, max-age=300");
     return c.json({ landmarks });
+  });
+
+  // The clan banner and stronghold of one den (ADR-0181). Den keys only, never
+  // a site or a domain: the answer is public game data (clan name, guard share).
+  app.get("/dens/clan", ctx.requireAuth, ctx.enforceRateLimit, async (c) => {
+    const denKey = c.req.query("denKey");
+    if (typeof denKey !== "string" || denKey.length === 0) {
+      return errorResponse(c, 400, "bad_request", "denKey is required");
+    }
+    const resolved = resolveDenKey(denKey);
+    if (!resolved) {
+      return errorResponse(c, 400, "bad_request", "Invalid den key");
+    }
+    const repository = ctx.resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const network = await repository.clanDenNetwork(resolved.key, ctx.now());
+    c.header("Cache-Control", "no-store");
+    return c.json({ denKey: resolved.key, ...network });
+  });
+
+  // A preset coordination ping ("hold", "help", "strike") at a curated landmark
+  // or one of the clan's own dens (ADR-0182). No free text: the target label is
+  // validated against the curated landmark names or the six den labels.
+  app.post("/clans/ping", ctx.requireAuth, ctx.enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const body = await readBody(c);
+    const kind = body?.kind;
+    if (!isClanPingKind(kind)) {
+      return errorResponse(c, 400, "invalid_ping", "kind must be hold, help or strike");
+    }
+    const targetKind = body?.targetKind;
+    const label = typeof body?.label === "string" ? body.label.trim() : "";
+    if (
+      typeof targetKind !== "string" ||
+      !isClanPingTarget(targetKind, label)
+    ) {
+      return errorResponse(
+        c,
+        400,
+        "invalid_ping_target",
+        "Pick a named landmark or one of your dens",
+      );
+    }
+    const repository = ctx.resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const nowMs = ctx.now();
+    const result = await repository.pingClan({
+      userId,
+      kind,
+      targetKind: targetKind as "landmark" | "den",
+      targetLabel: label,
+      now: nowMs,
+    });
+    switch (result.outcome) {
+      case "sent":
+        c.header("Cache-Control", "no-store");
+        return c.json({
+          outcome: "sent",
+          id: result.id,
+          clanName: result.clanName,
+          kind: result.kind,
+          targetKind: result.targetKind,
+          target: result.targetLabel,
+        });
+      case "cooldown": {
+        const seconds = Math.max(1, Math.ceil((Date.parse(result.retryAt) - nowMs) / 1000));
+        c.header("Retry-After", String(seconds));
+        return c.json(
+          {
+            error: { code: "ping_cooldown", message: "You can call out again in a few minutes" },
+            retryAt: result.retryAt,
+          },
+          429,
+        );
+      }
+      case "rate_limited":
+        return errorResponse(c, 429, "ping_rate_limited", "Your clan has called out a lot lately");
+      case "not_in_clan":
+        return errorResponse(c, 409, "not_in_clan", "You are not in a clan");
+      case "too_new":
+        return errorResponse(
+          c,
+          409,
+          "too_new",
+          "Calls start 24 hours after joining a clan",
+        );
+      case "invalid_kind":
+        return errorResponse(c, 400, "invalid_ping", "kind must be hold, help or strike");
+      case "invalid_target":
+        return errorResponse(
+          c,
+          400,
+          "invalid_ping_target",
+          "Pick a named landmark or one of your dens",
+        );
+    }
   });
 }

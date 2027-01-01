@@ -213,7 +213,12 @@ function accountAgeMs(nowMs: number, createdAt: string | undefined): number {
  */
 export function buildChallengeV2Combatant(
   c: ChallengeAttacker,
-  options: { nowMs: number; ownerCreatedAt?: string | undefined; postStrength?: number },
+  options: {
+    nowMs: number;
+    ownerCreatedAt?: string | undefined;
+    postStrength?: number;
+    stronghold?: boolean;
+  },
 ): CombatantV2 {
   const progress = readProgress(c.progress ?? {});
   const speciesId = c.speciesId;
@@ -222,7 +227,7 @@ export function buildChallengeV2Combatant(
     progress.level,
     accountAgeMs(options.nowMs, options.ownerCreatedAt),
   );
-  const stats = computeStats({
+  const rolled = computeStats({
     speciesId,
     genes: progress.genes,
     temperament: progress.temperament,
@@ -230,9 +235,11 @@ export function buildChallengeV2Combatant(
     level,
     size: progress.size,
   });
-  if (!stats) {
+  if (!rolled) {
     throw new Error(`battle v2: unknown species ${speciesId}`);
   }
+  // Stronghold guards (ADR-0181) fight with 10% stronger stats.
+  const stats = options.stronghold === true ? strongholdStats(rolled) : rolled;
   const loadout = effectiveLoadout(c.loadout, speciesId);
   const orders = effectiveOrders(c.orders, loadout, {
     maxRules: maxOrderSlots({ level: progress.level, bond: 0 }),
@@ -283,6 +290,8 @@ export interface ChallengeV2Setup {
   active?: readonly string[] | null | undefined;
   /** Home advantage in the den's biome (ADR-0160): only one side can hold it. */
   home?: { attacker: boolean; defender: boolean } | undefined;
+  /** The den is a clan stronghold (ADR-0181): its guards fight 10% stronger. */
+  stronghold?: boolean | undefined;
 }
 
 /** Builds the v2 doubles battle input for a prepared challenge (ADR-0118). */
@@ -308,6 +317,7 @@ export function buildChallengeV2Input(setup: ChallengeV2Setup): BattleInputV2 {
       nowMs: setup.nowMs,
       ownerCreatedAt: d.ownerCreatedAt ?? setup.accountCreatedAt,
       postStrength: postStrengthAt(Date.parse(d.postedAt), setup.nowMs),
+      stronghold: setup.stronghold === true,
     }),
   );
   return {
@@ -508,6 +518,13 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
       let winner: BattleRecord["winner"];
       let knockedOut: string[];
       let storedInput: StoredBattleInput | StoredBattleInputV2;
+      let stronghold = false;
+      try {
+        const network = await repository.clanDenNetwork(domain, nowMs);
+        stronghold = network.stronghold === true;
+      } catch {
+        stronghold = false;
+      }
       if (useV2) {
         const field = await denBattleField(repository, ctx.pulses, prepared.den.biome, nowMs);
         // Home advantage in a biome a side's tribe controls (ADR-0160).
@@ -529,6 +546,7 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
           field,
           active,
           home,
+          stronghold,
         });
         const result = simulateBattleV2(input);
         winner = result.winner;
@@ -543,7 +561,7 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
         const defenders: Combatant[] = prepared.defenders.map((d) => ({
           creatureId: d.creatureId,
           speciesId: d.speciesId,
-          stats: combatantStats(d),
+          stats: stronghold ? strongholdStats(combatantStats(d)) : combatantStats(d),
           postStrength: postStrengthAt(Date.parse(d.postedAt), nowMs),
         }));
         const input: BattleInput = { denBiome: biome, attackers, defenders, seed };

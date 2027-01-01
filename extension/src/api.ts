@@ -5,7 +5,9 @@ import type {
   BattleSide,
   BiomeId,
   ClanBracketId,
+  ClanDenNetwork,
   ClanGoalView,
+  ClanPingKind,
   ClanRank,
   ClanWarbandGoalView,
   CreatureGenome,
@@ -25,6 +27,7 @@ import {
   parseBiomeControlState,
   parseSeasonState,
   type SeasonState,
+  parseClanDenNetwork,
 } from "@wildweb/shared";
 import type { AuthManager } from "./auth";
 
@@ -381,9 +384,20 @@ export interface ScoutResult {
   ownerTribe: TribeId | null;
   strength: number;
   guards: DenGuard[];
+  /** Clan banner and stronghold of this den (ADR-0181); absent from older servers. */
+  clanNetwork?: ClanDenNetwork;
   egg: { speciesId: CreatureSpeciesId } | null;
   energy: number;
   energyUpdatedAt: string;
+}
+
+export interface ClanPingResponse {
+  outcome: "sent";
+  id: number;
+  clanName: string;
+  kind: ClanPingKind;
+  targetKind: "landmark" | "den";
+  target: string;
 }
 
 export interface GuardResult {
@@ -713,6 +727,12 @@ export interface ApiClient {
   getClanRoster(clanId: string, page?: number, q?: string): Promise<ClanRosterResponse>;
   claimClanGoal(tier: number): Promise<ClanGoalClaimResponse>;
   claimClanWarbandGoal(): Promise<ClanWarbandClaimResponse>;
+  sendClanPing(
+    kind: ClanPingKind,
+    targetKind: "landmark" | "den",
+    label: string,
+  ): Promise<ClanPingResponse>;
+  getDenClan(denKey: string): Promise<ClanDenNetwork>;
   manageClanMember(
     playerId: string,
     change: { rank?: ClanRank; warband?: number },
@@ -886,6 +906,17 @@ export function createApiClient(options: {
       request<ClanGoalClaimResponse>("/clans/goal/claim", { method: "POST", body: { tier } }),
     claimClanWarbandGoal: () =>
       request<ClanWarbandClaimResponse>("/clans/warband/claim", { method: "POST" }),
+    sendClanPing: (kind, targetKind, label) =>
+      request<ClanPingResponse>("/clans/ping", {
+        method: "POST",
+        body: { kind, targetKind, label },
+      }),
+    getDenClan: async (denKey) => {
+      const raw = await request<Record<string, unknown>>(
+        `/dens/clan?denKey=${encodeURIComponent(denKey)}`,
+      );
+      return parseClanDenNetwork(raw) ?? parseClanDenNetwork({})!;
+    },
     manageClanMember: (playerId, change) =>
       request<ClanManageResponse>("/clans/members", {
         method: "POST",

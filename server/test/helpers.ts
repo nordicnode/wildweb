@@ -126,6 +126,9 @@ import type {
   ClanRankRecord,
   ClanRosterInput,
   ClanRosterResult,
+  ClanDenNetworkRecord,
+  ClanPingInput,
+  ClanPingResult,
   ClanSummaryInput,
   ClanSummaryResult,
   ClanWarbandClaimInput,
@@ -363,6 +366,17 @@ export class MemoryGameRepository implements GameRepository {
   }> = [];
   readonly landmarks: MemoryLandmark[] = [];
   readonly clanLeftAt = new Map<string, number>();
+  readonly denCells = new Map<string, number>();
+  readonly clanPings: Array<{
+    id: number;
+    clanId: string;
+    playerId: string;
+    kind: string;
+    targetKind: string;
+    targetLabel: string;
+    createdAt: number;
+  }> = [];
+  private clanPingId = 0;
   readonly bustleRuns = new Map<number, MemoryBustleRun>();
   readonly bustleDomains = new Map<
     number,
@@ -4020,6 +4034,152 @@ export class MemoryGameRepository implements GameRepository {
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id)
       .slice(0, CLAN.maxLandmarks)
       .map(({ id: _id, ...rest }) => rest);
+  }
+
+  async clanDenNetwork(domain: string, now: number): Promise<ClanDenNetworkRecord> {
+    const none: ClanDenNetworkRecord = {
+      clanId: null,
+      clanName: null,
+      bannerSeed: null,
+      guards: 0,
+      totalGuards: 0,
+      banner: false,
+      nearbyDens: 0,
+      stronghold: false,
+    };
+    const active = this.activeGuards(domain, now);
+    if (active.length === 0) {
+      return none;
+    }
+    const byClan = new Map<string, number>();
+    for (const guard of active) {
+      const clanId = this.clanMembers.get(guard.playerId)?.clanId;
+      if (clanId) {
+        byClan.set(clanId, (byClan.get(clanId) ?? 0) + 1);
+      }
+    }
+    const ranked = [...byClan.entries()].sort(
+      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0]),
+    );
+    const top = ranked[0];
+    if (!top || top[1] * 10_000 < 5_001 * active.length) {
+      return { ...none, totalGuards: active.length };
+    }
+    const [clanId, guards] = top;
+    const clan = this.clans.get(clanId);
+    if (!clan) {
+      return { ...none, totalGuards: active.length };
+    }
+    const cell = this.denCells.get(domain);
+    let nearby = 1;
+    if (cell !== undefined) {
+      const col = cell % 64;
+      const row = Math.floor(cell / 64);
+      nearby = [...this.dens.keys()].filter((other) => {
+        const c = this.denCells.get(other);
+        if (c === undefined) {
+          return false;
+        }
+        if (Math.abs((c % 64) - col) > 1 || Math.abs(Math.floor(c / 64) - row) > 1) {
+          return false;
+        }
+        const otherGuards = this.activeGuards(other, now);
+        if (otherGuards.length === 0) {
+          return false;
+        }
+        const counts = new Map<string, number>();
+        for (const g of otherGuards) {
+          const cid = this.clanMembers.get(g.playerId)?.clanId;
+          if (cid) counts.set(cid, (counts.get(cid) ?? 0) + 1);
+        }
+        return (counts.get(clanId) ?? 0) * 10_000 >= 5_001 * otherGuards.length;
+      }).length;
+    }
+    return {
+      clanId,
+      clanName: clan.name,
+      bannerSeed: clan.bannerSeed,
+      guards,
+      totalGuards: active.length,
+      banner: true,
+      nearbyDens: nearby,
+      stronghold: nearby >= 3,
+    };
+  }
+
+  async pingClan(input: ClanPingInput): Promise<ClanPingResult> {
+    if (!["hold", "help", "strike"].includes(input.kind)) {
+      return { outcome: "invalid_kind" };
+    }
+    const denLabels = [
+      "Swamp den",
+      "Bazaar den",
+      "Caverns den",
+      "Reef den",
+      "Jungle den",
+      "Highlands den",
+    ];
+    const label = input.targetLabel.trim();
+    if (input.targetKind === "den") {
+      if (!denLabels.includes(label)) return { outcome: "invalid_target" };
+    } else if (input.targetKind === "landmark") {
+      if (!this.landmarks.some((l) => l.name === label) && !/^[A-Z][a-z]{2,15} [A-Z][a-z]{2,15}$/.test(label)) {
+        return { outcome: "invalid_target" };
+      }
+    } else {
+      return { outcome: "invalid_target" };
+    }
+    const member = this.clanMembers.get(input.userId);
+    if (!member) return { outcome: "not_in_clan" };
+    if (member.joinedAt > input.now - 24 * 3_600_000) return { outcome: "too_new" };
+    const last = this.clanPings
+      .filter((p) => p.playerId === input.userId)
+      .reduce((max, p) => Math.max(max, p.createdAt), 0);
+    if (last > 0 && last + 10 * 60_000 > input.now) {
+      return { outcome: "cooldown", retryAt: new Date(last + 10 * 60_000).toISOString() };
+    }
+    const recent = this.clanPings.filter(
+      (p) => p.clanId === member.clanId && p.createdAt > input.now - 3_600_000,
+    ).length;
+    if (recent >= 6) return { outcome: "rate_limited" };
+    const clan = this.clans.get(member.clanId);
+    const id = ++this.clanPingId;
+    this.clanPings.push({
+      id,
+      clanId: member.clanId,
+      playerId: input.userId,
+      kind: input.kind,
+      targetKind: input.targetKind,
+      targetLabel: label,
+      createdAt: input.now,
+    });
+    const kept = this.clanPings
+      .filter((p) => p.clanId === member.clanId)
+      .sort((a, b) => b.id - a.id);
+    for (const old of kept.slice(50)) {
+      const i = this.clanPings.indexOf(old);
+      if (i >= 0) this.clanPings.splice(i, 1);
+    }
+    this.activityEvents.push({
+      id: ++this.activityId,
+      kind: "clan_ping",
+      tribe: clan?.tribeId ?? null,
+      data: {
+        clan: clan?.name ?? "",
+        ping: input.kind,
+        target_kind: input.targetKind,
+        target: label,
+      },
+      createdAt: input.now,
+    });
+    return {
+      outcome: "sent",
+      id,
+      clanName: clan?.name ?? "",
+      kind: input.kind,
+      targetKind: input.targetKind,
+      targetLabel: label,
+    };
   }
 
   clanTick(now: number): void {
