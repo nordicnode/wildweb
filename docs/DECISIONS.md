@@ -140,6 +140,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0252 — The extension test suite tolerates a loaded CI runner: a 20 s vitest timeout and `--bypass-lock` on the temp-dir Firefox build so the two parallel vite builds stop clashing (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
+- ADR-0415 — KO and Tend audit: only ADR-0167's explicit release removes a creature row (no other migration, no Worker delete, no DELETE route), and a creature keeps its row (same owner) through posted, KO, four tends and recovery — a source guard test plus a PGlite walk-through (no migration)
 - ADR-0430 — Streak fairness model: `shared/src/sim/streak.ts` simulates seven play patterns over 56 days on the real `advanceStreak` / `QUEST.streakDays` / `QUEST.streakBonus`; one missed day costs up to 6 streak-days and a player who misses one day a week earns no streak bonus at all, while a one-day-per-cycle grace restores it without passing the perfect ceiling (no migration)
 - ADR-0175 — Bond storage and growth: a bond 0-100 on every creature that rises with tending, guarding, fights and catches, five plain-word tiers that never decay below the tier reached, a nickname at Trusted (30) and the bond-funded order slot fixed at Devoted (60); "Care" retired from the creature card (migration 0058)
 - ADR-0190 — Event packages (audit #15): one curated bundle per real-world event (material drop, quest chain, cosmetic at the Trader); `data/events/packages.json`, shared `world/packages.ts` validation and active-package resolution; `event_grants` + `grant_event_reward` into the one materials purse `profiles.materials` (migration 0066)
@@ -2967,3 +2968,18 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0415 — KO and Tend audit: creatures are never deleted and Tend matches ADR-0036
+
+Status: Accepted (2027-01-01). Backlog B-24 (audit, tests only). No migration, no route change, no dependency, no UI. Amended on rebase: 0054's release-to-wild (ADR-0167) is the single allowed deletion path.
+
+Context: the game's first rule is that creatures are never deleted, consumed or taken (ADR-0036/ADR-0042 amendment, the no-perma-death rule). That rule held in the code by convention, but nothing checked it: a future migration with a `delete from public.creatures` or a Worker route that removed a row would pass tests silently, and the Tend numbers (30 minutes off per tend, once an hour, four tends per KO, so an 8 h KO lasts at least 6 h) lived in two places (the shared `TEND` constants and the SQL defaults in `tend_creature`) with no test that compared them.
+
+Decision:
+- **Source guards** in `supabase/test/creature-integrity.test.ts`: every migration file is scanned (SQL comments stripped) for `delete from [public.]creatures`, `truncate ... creatures` and `delete from [public.]profiles` (the only cascade into creatures) — the only hit allowed is `0054_release_to_wild.sql`, the player-chosen release with its ownership, starter, posted and daily-cap guards (ADR-0167); every `server/src` file is scanned for a `from("creatures") ... .delete(`, a raw delete of the table, a `delete*creature*` RPC and a `DELETE .../creatures` route, and the one SQL call that can drop a row must be `release_creature` from the repository only. Any other hit fails the suite, so a reviewer sees the rule broken in CI rather than in a player's collection.
+- **PGlite walk-through** in the same file: one creature is posted as a guard (`den_guards`), knocked out, tended four times an hour apart, refused a fifth time, and left to come home. After every step the row count is still one and the row is still the same owner's; the KO end after the four tends equals `8h - 4 x 30m = 6h`, which is also what `MIN_TENDED_KO_MS` in `shared/src/tend.ts` promises. A second test leaves a KO untended and shows the row still recovers on its own.
+- **Existing Tend parity kept**: `shared/test/tend.test.ts` covers the pure state machine (cap, cooldown, never before now) and `supabase/test/tend.test.ts` covers the SQL side; this audit adds the end-to-end "nothing disappears" property on top, without changing a rule.
+
+Consequences:
+- The no-perma-death rule is now enforced by tests in both halves of the codebase: SQL and Worker source are guarded statically, and the live state machine is walked through in Postgres.
+- Nothing a player sees changes; no UI or data change.
+- Tests: `supabase/test/creature-integrity.test.ts` (6: four source guards and two PGlite walk-throughs).
