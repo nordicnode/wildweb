@@ -171,6 +171,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 - ADR-0184 — Clan claims are per player per week (no clan-hopping double claims) and a reached warband target stays fixed (ADR-0180 follow-up)
+- ADR-0425 — Every quest family is offered daily and weekly (Backlog B-26): a daily "breed-any" template fills the missing breed daily, and a coverage test guards both quest systems and families
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -2967,3 +2968,18 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+
+## ADR-0425 — Every quest family is offered daily and weekly (Backlog B-26)
+
+Context: daily and weekly quest boards draw from `data/quests.json`. Auditing the templates against the live quest systems (`QUEST_SYSTEMS` in `shared/src/onboarding.ts`) and the quest families (`QUEST_FAMILIES` in `shared/src/quests.ts`) showed every system already had at least one daily and one weekly template, but the `breed` family appeared only in the weekly board (`w-breed`). A player who bred creatures every day never saw a breeding quest on the daily board, so a whole system's core action had no daily reason to come back.
+
+Decision: add one daily template, `breed-any` (family `breed`, trust `server`, metric `breed`, count mode, goal 1, reward 20 shells / 1 energy / 40 xp, weight 0.6), matching the `w-breed` counter that the server already reports, so no server or counter change is needed. Add `shared/test/quest-coverage.test.ts` as a standing gate: every quest system has a daily and a weekly template, every quest family appears in both pools, and the daily and weekly breed templates share the `breed` metric.
+
+`explore` stays out of both pools on purpose: it has no server counter and never will, because a quest built on the sites a player visited would read browsing data, which ADR-0043 forbids (`shared/src/quests.ts` already refuses every `visit.*` metric). The coverage test names that exclusion so a future template cannot quietly reintroduce it.
+
+Consequences:
+- Every quest family except the privacy-blocked `explore` can appear on both boards; breeding now has a daily entry point and its weekly follow-up.
+- A new quest family or system without both a daily and a weekly template fails the test instead of shipping one-sided.
+- Data and test only: no migration, no route, no new client code.
+- **Needs UI**: none.
+
