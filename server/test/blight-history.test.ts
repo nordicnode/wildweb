@@ -109,6 +109,8 @@ describe("GET /blight/history", () => {
 
   it("starts with this week's Hearts and no chapters", async () => {
     const ctx = setup();
+    // The pulse places this week's Hearts; the ledger reads them back.
+    await ctx.heartId();
     const res = await ctx.history();
     expect(res.status).toBe(200);
     const body = (await res.json()) as HeartLedger;

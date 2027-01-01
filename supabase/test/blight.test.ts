@@ -232,15 +232,16 @@ describe("blight (0011)", () => {
 
   it("steps into the weekly surge (ADR-0281) exactly like the shared spec", async () => {
     const seed = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+    // Week hours 120..143 are the surge; ask for those hours of this week.
+    const weekStartHour = WEEK_START / HOUR_MS - ((WEEK_START / HOUR_MS) % WEEK_HOURS);
     const pct = await db.query<{ p: number }>(
       "select public.blight_surge_pct($1::bigint) as p",
-      [WEEK_START / HOUR_MS + 130],
+      [weekStartHour + 130],
     );
-    // 120..143 of the week is the surge; 130 is inside it, 200 is the next week's 32.
     expect(pct.rows[0]?.p).toBe(160);
     const quiet = await db.query<{ p: number }>(
       "select public.blight_surge_pct($1::bigint) as p",
-      [WEEK_START / HOUR_MS + 119],
+      [weekStartHour + 119],
     );
     expect(quiet.rows[0]?.p).toBe(100);
 
