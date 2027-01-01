@@ -1,4 +1,11 @@
-import { baseTypes, computeStats, defaultLoadout, parseOrders, xpForLevel } from "@wildweb/shared";
+import {
+  BATTLE_CONTENT_VERSION,
+  baseTypes,
+  computeStats,
+  defaultLoadout,
+  parseOrders,
+  xpForLevel,
+} from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import type { Creature, DenGuard } from "../src/api";
 import {
@@ -6,7 +13,13 @@ import {
   buildGhostCombatant,
   SPAR_GHOST_LEVEL,
   sparAgainstGuards,
+  sparFromSnapshot,
 } from "../src/spar";
+import {
+  buildGhostSnapshot,
+  readGhostSnapshot,
+  SPAR_GHOST_SNAPSHOT_VERSION,
+} from "../src/spar-ghost";
 
 const FIELD = {
   biome: "swamp" as const,
@@ -134,6 +147,82 @@ describe("client-side sparring vs den ghosts (ADR-0117)", () => {
     if (result.ok) {
       expect(result.text).toContain("Practice fight vs 3 guards:");
       expect(result.knockedOut.length).toBeLessThanOrEqual(6);
+    }
+  });
+});
+
+describe("ghost snapshots for sparring (backlog B-23, ADR-0410)", () => {
+  it("stores a snapshot with the snapshot and battle content versions", () => {
+    const snapshot = buildGhostSnapshot(
+      "wilds:swamp:abc",
+      [guard()],
+      "2027-01-01T00:00:00.000Z",
+      "battle-v2:techniques-80",
+    );
+    expect(snapshot.version).toBe(SPAR_GHOST_SNAPSHOT_VERSION);
+    expect(snapshot.contentVersion).toBe("battle-v2:techniques-80");
+    expect(snapshot.denKey).toBe("wilds:swamp:abc");
+    expect(snapshot.guards).toEqual([guard()]);
+    const read = readGhostSnapshot(snapshot, "battle-v2:techniques-80");
+    expect(read.ok).toBe(true);
+    if (read.ok) {
+      expect(read.snapshot.guards).toEqual([guard()]);
+    }
+  });
+
+  it("refuses a snapshot taken under older battle data and says what to do", () => {
+    const snapshot = buildGhostSnapshot("den", [guard()], "2027-01-01T00:00:00.000Z", "old");
+    const read = readGhostSnapshot(snapshot, "new");
+    expect(read.ok).toBe(false);
+    if (!read.ok) {
+      expect(read.reason).toBe("stale");
+      expect(read.text).toContain("Scout the den again");
+    }
+  });
+
+  it("refuses a snapshot from another snapshot version", () => {
+    const snapshot = { ...buildGhostSnapshot("den", [guard()]), version: 99 };
+    const read = readGhostSnapshot(snapshot);
+    expect(read.ok).toBe(false);
+    if (!read.ok) {
+      expect(read.reason).toBe("unsupported");
+    }
+  });
+
+  it("refuses a missing or damaged snapshot", () => {
+    expect(readGhostSnapshot(null)).toMatchObject({ ok: false, reason: "missing" });
+    expect(readGhostSnapshot(undefined)).toMatchObject({ ok: false, reason: "missing" });
+    expect(
+      readGhostSnapshot({
+        version: 1,
+        contentVersion: BATTLE_CONTENT_VERSION,
+        denKey: "d",
+        guards: [{ creatureId: "g1" }],
+      }),
+    ).toMatchObject({ ok: false, reason: "invalid" });
+    expect(
+      readGhostSnapshot({
+        version: 1,
+        contentVersion: BATTLE_CONTENT_VERSION,
+        denKey: "d",
+        guards: [],
+      }),
+    ).toMatchObject({ ok: false, reason: "invalid" });
+    expect(readGhostSnapshot("not a snapshot")).toMatchObject({ ok: false, reason: "invalid" });
+  });
+
+  it("will not spar against a stale snapshot, and spars against a fresh one", () => {
+    const stale = buildGhostSnapshot("den", [guard()], "2027-01-01T00:00:00.000Z", "old");
+    const refused = sparFromSnapshot([creature()], stale, { seed: "spar-stale", field: FIELD });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.error).toContain("Scout the den again");
+    }
+    const fresh = buildGhostSnapshot("den", [guard()]);
+    const played = sparFromSnapshot([creature()], fresh, { seed: "spar-fresh", field: FIELD });
+    expect(played.ok).toBe(true);
+    if (played.ok) {
+      expect(played.text).toContain("Practice fight vs the guard:");
     }
   });
 });

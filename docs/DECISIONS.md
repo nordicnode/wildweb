@@ -171,6 +171,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 - ADR-0184 — Clan claims are per player per week (no clan-hopping double claims) and a reached warband target stays fixed (ADR-0180 follow-up)
+- ADR-0410 — Sparring ghost snapshots carry a version and a stale one is refused (Backlog B-23): `buildGhostSnapshot`/`readGhostSnapshot` in `extension/src/spar-ghost.ts` stamp the snapshot version and `BATTLE_CONTENT_VERSION`, and `sparFromSnapshot` returns a plain-words refusal instead of fighting stale ghosts (no migration, no UI)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -2967,3 +2968,19 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0410 — Sparring ghost snapshots carry a version and a stale one is refused (backlog B-23)
+
+Status: Accepted (2027-01-01). No migration, no route, no dependency, no UI/CSS/art. Extends ADR-0117 (client-side sparring).
+
+Context: sparring runs on the device against ghosts of the scouted den guards (ADR-0117, `extension/src/spar.ts`). The guards a panel holds were plain data with no version of their own, so a report scouted before a battle-data change (a new technique, a new status, a rebalanced type chart) kept sparring against ghosts built from today's content and could promise a fight the real den would not give. Backlog B-23 asks for scouted ghosts stored with a version and refused when stale.
+
+Decision:
+- **`extension/src/spar-ghost.ts`** — `SparGhostSnapshot` holds `version: SPAR_GHOST_SNAPSHOT_VERSION` (1), `contentVersion` (`BATTLE_CONTENT_VERSION` when the den was scouted), `denKey`, `guards` and `scoutedAt`. `buildGhostSnapshot(denKey, guards, scoutedAt?, contentVersion?)` stamps a snapshot; `readGhostSnapshot(raw, currentContentVersion?)` validates one and answers `{ ok: true, snapshot }` or `{ ok: false, reason, error, text }` with `reason: "missing" | "invalid" | "unsupported" | "stale"` and a plain-words line that always names the next step ("Scout the den again to practice against its guards.").
+- **`extension/src/spar.ts`** — `sparFromSnapshot(attackers, raw, options)` reads the snapshot and refuses a missing, damaged, foreign-version or stale one with the same `SparOutcome` shape the panel already renders, instead of running a battle against ghosts that no longer match the den. `sparAgainstGuards` is unchanged for callers that hand it guards directly.
+- **Tests** — `extension/test/spar.test.ts` gains 5 (round-trip with versions, stale content version refused with its line, other snapshot version refused, missing and malformed snapshots refused, and `sparFromSnapshot` refuses a stale snapshot while playing a fresh one).
+
+Consequences:
+- **Needs UI**: the panel stores the snapshot from `buildGhostSnapshot(denKey, scout.guards)` in place of the bare guard list and calls `sparFromSnapshot`; a refusal shows `result.text` and offers Scout again.
+- No server change: sparring stays on the device with no knockouts and no rewards (ADR-0117). Content version drift is the only staleness this catches; a guard who left the den is still refreshed by the next Scout.
+- Follow-up: if sparring ever remembers more than the species (levels, loadout, orders), the same snapshot carries it and the version bump is the migration path.
+

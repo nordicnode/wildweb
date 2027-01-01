@@ -18,6 +18,7 @@ import {
 import type { Creature, DenGuard } from "./api";
 import { creatureLoadout } from "./loadout";
 import { creatureOrders } from "./orders";
+import { readGhostSnapshot } from "./spar-ghost";
 
 // Free client-side sparring against scouted den ghosts (design 10.3, D5/B3,
 // ADR-0117). Pure: no network, no server writes, no KO or rewards. Ghosts use
@@ -188,4 +189,21 @@ export function sparAgainstGuards(
     knockedOut: result.knockedOut,
     text,
   };
+}
+
+/**
+ * Spars against a stored scouting snapshot (ADR-0410, backlog B-23). A
+ * snapshot taken under older battle data or an older snapshot version is
+ * refused with its plain-words line instead of fighting stale ghosts.
+ */
+export function sparFromSnapshot(
+  attackers: readonly Creature[],
+  raw: unknown,
+  options: SparOptions,
+): SparOutcome {
+  const read = readGhostSnapshot(raw);
+  if (!read.ok) {
+    return { ok: false, error: read.error, text: read.text };
+  }
+  return sparAgainstGuards(attackers, read.snapshot.guards, options);
 }
