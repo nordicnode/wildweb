@@ -138,6 +138,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0430 — Streak fairness model: `shared/src/sim/streak.ts` simulates seven play patterns over 56 days on the real `advanceStreak` / `QUEST.streakDays` / `QUEST.streakBonus`; one missed day costs up to 6 streak-days and a player who misses one day a week earns no streak bonus at all, while a one-day-per-cycle grace restores it without passing the perfect ceiling (no migration)
 - ADR-0175 — Bond storage and growth: a bond 0-100 on every creature that rises with tending, guarding, fights and catches, five plain-word tiers that never decay below the tier reached, a nickname at Trusted (30) and the bond-funded order slot fixed at Devoted (60); "Care" retired from the creature card (migration 0058)
 - ADR-0190 — Event packages (audit #15): one curated bundle per real-world event (material drop, quest chain, cosmetic at the Trader); `data/events/packages.json`, shared `world/packages.ts` validation and active-package resolution; `event_grants` + `grant_event_reward` into the one materials purse `profiles.materials` (migration 0066)
+- ADR-0400 — Technique picker view-model: one row per launch technique with type, cost, power and plain-words why-good / why-bad notes (`buildTechniquePicker`); pure shared data for the loadout editor and prep screen (no migration)
 
 - ADR-0225 — Site of the day: one curated landmark per biome per day picked from the pulse's day seed (`data/featured-sites.json`), featured spawns (chance ×1.5, rare weight ×1.5) applied identically on the device and the Worker, site card line and Hub list of six (no migration; CODE-AGENT-BRIEF Task 14)
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
@@ -2790,3 +2791,21 @@ Consequences:
 - Both battle result payloads now carry the three lines; the den card's last battle and the challenge result can show "why you won or lost" without re-reading the event log.
 - **Needs UI (Hark)**: render `result.summary` (or `denBattle.summary`) as up to three plain lines under the battle result / last battle, above the replay; when `summary` is null (v1 or older server) keep the existing log lines.
 - Follow-up: optional compact replay polish (per-line timing) stays with Hark's replay art; a "top turn" highlight can come from the same log later.
+## ADR-0400 — Technique picker view-model: one row per launch technique with type, cost, power and why-good / why-bad notes (backlog B-21)
+
+Status: Accepted (2027-01-01). Backlog B-21 (`~/.capy/drive/captain-wildy/plans/backlog.md` §F), cohesion audit #7. No migration, no route, no dependency, no UI/CSS/art.
+
+Context: the loadout editor and the Battle prep screen (ADR-0170) list all 80 launch techniques with a type chip and cost, but a player picking four techniques has no plain-words reason to choose one over another. B-21 asks for picker rows from the loadout and technique data with type, cost, power and why-good / why-bad notes.
+
+Decision:
+- **Pure shared module (`shared/src/battle/v2/technique-picker.ts`, exported from the battle v2 index)**: `buildTechniquePicker({ types?, loadout?, targetTypes? })` returns one `TechniquePickerRow` per launch technique (all `TECHNIQUES`, covered by tests): `id`, `name`, `typeId`/`typeName`/`typeColour`, class, power, stamina, accuracy, cooldown, priority, `equipped`, `sameType`, `vsTargetBp`/`vsTarget` (`strong`/`neutral`/`weak` or null without a target), `whyGood`, `whyBad`, a `verdict` (`good`/`mixed`/`poor`) and a plain `line` ("Sludge Spit · Mire special · 40 power · 6 STA").
+- **Why-good notes**: same-type bonus from `BATTLE_V2.stabBp` ("Same type: +50% damage."), super-effective against `targetTypes` with the multiplier, high power (70+), cheap stamina (5 or less), first strike (swift/quick priority), and effect notes from the data: status inflicted (name from `statuses.json`), drain/heal percent, multi-hit count, high crit, conditional power, stat stage change.
+- **Why-bad notes**: accuracy below 100 ("Can miss (90% accurate)."), cooldown turns between uses, expensive stamina (12+), resisted by `targetTypes` with the multiplier, recoil, and "Deals no damage." for a status move.
+- **Verdict**: status moves are `good` (or `mixed` when resisted); damaging moves are `poor` when they have two or more drawbacks, zero power or are resisted with nothing going for them; `good` when super effective or cleanly positive; `mixed` otherwise. Rows sort equipped first, then verdict, then power, then cheaper stamina, then name.
+- **`techniquePickerCounts(rows)`** returns `{ good, mixed, poor }` for a plain-words summary ("12 good picks").
+- **Tests (`shared/test/technique-picker.test.ts`, 6)**: full coverage of `TECHNIQUES` with one row each and the data's type/cost/power, same-type markers and equipped-first sort, target effectiveness notes, status move notes, inaccurate/cooldown/expensive/recoil flags, verdict ordering and counts.
+
+Consequences:
+- One tested data source for both the per-creature loadout editor and the Battle prep screen; the same `targetTypes` from the den matchup hint (ADR-0171) rates every technique against the actual guard.
+- **Needs UI (Hark)**: render `buildTechniquePicker({ types, loadout, targetTypes })` rows in the technique picker with the type colour (`typeColour`), the `line`, `whyGood`/`whyBad` as short notes and the verdict as a marker; show `techniquePickerCounts(rows)` above the list when useful.
+- Follow-up: per-technique learnset filtering once B5 learnsets (ADR-0195) land; the picker already takes any technique list as its second argument.
