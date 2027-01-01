@@ -25,6 +25,7 @@ describe("migrations", () => {
       "activity_events",
       "battles",
       "biome_control",
+      "biome_control",
       "blight_cell_points",
       "blight_cells",
       "blight_contributions",
@@ -85,7 +86,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(37);
+    expect(rows.rows).toHaveLength(38);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }
