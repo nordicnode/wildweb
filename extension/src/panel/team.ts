@@ -521,7 +521,10 @@ function creatureDetail(
   // Care number, and a Name/Rename row unlocks at Trusted.
   card.append(renderBondRow(creature));
   const nameState = nicknameRowState(creature);
-  const nameRow = el("div", { className: "pick-row nickname-row", data: { nickname: creature.id } });
+  const nameRow = el("div", {
+    className: "pick-row nickname-row",
+    data: { nickname: creature.id },
+  });
   if (!nameState.allowed) {
     nameRow.append(el("p", { text: nameState.lockedText ?? "", className: "tend-note" }));
   } else if (state.nicknameEdit === creature.id) {
