@@ -2267,6 +2267,36 @@ export class MemoryGameRepository implements GameRepository {
     return { outcome: "evolved", creature: { ...creature } };
   }
 
+  /** Mirrors player_recent_den_biomes (0139): catch, guard and challenge records. */
+  async recentDenActionBiomes(userId: string, sinceMs: number): Promise<BiomeId[]> {
+    const biomes = new Set<BiomeId>();
+    const add = (denKey: string) => {
+      // Den row first; catch rows name wilds:<biome>:<bucket> (ADR-0043) and
+      // legacy battle keys wilds:<biome>:<hash>, both naming the biome.
+      const named = /^wilds:([a-z]+):[0-9a-f]{4,64}$/.exec(denKey)?.[1];
+      const biome = this.dens.get(denKey)?.biome ?? named;
+      if (biome && isBiomeId(biome)) {
+        biomes.add(biome);
+      }
+    };
+    for (const attempt of this.encounterAttempts) {
+      if (attempt.playerId === userId && attempt.attemptedAt >= sinceMs) {
+        add(attempt.denKey);
+      }
+    }
+    for (const guard of this.denGuards) {
+      if (guard.playerId === userId && Date.parse(guard.postedAt) >= sinceMs) {
+        add(guard.denDomain);
+      }
+    }
+    for (const battle of this.battles) {
+      if (battle.attackerId === userId && Date.parse(battle.createdAt) >= sinceMs) {
+        add(battle.denDomain);
+      }
+    }
+    return [...biomes];
+  }
+
   /** Every award_progress call, in order (tests read it). */
   readonly awards: Array<{ userId: string; awards: ProgressAward[] }> = [];
   /** Test hook: make award_progress fail. */

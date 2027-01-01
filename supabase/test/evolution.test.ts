@@ -105,6 +105,53 @@ describe("evolution (migration 0139, ADR-0176)", () => {
     expect((await evolve(db, USER, cold.id, { minBond: 60 })).outcome).toBe("bond_low");
   });
 
+  it("player_recent_den_biomes reads catch, guard and challenge records in the window", async () => {
+    const creature = await insertCreature(db, USER);
+    // Catch attempt in the reef an hour ago (rows name wilds:<biome>:<bucket>).
+    await db.query(
+      `insert into public.encounter_attempts (player_id, den_key, slot_start, species_id, rarity, caught, attempted_at)
+       values ($1, 'wilds:reef:abcd', '2027-01-01T11:00:00Z', 'bognewt', 'common', true, '2027-01-01T11:10:00Z')`,
+      [USER],
+    );
+    // Guard post at a jungle den two hours ago (biome from the den row).
+    await db.query("insert into public.dens (domain, biome) values ('jungle.example', 'jungle')");
+    await db.query(
+      `insert into public.den_guards (den_domain, creature_id, player_id, posted_at)
+       values ('jungle.example', $1, $2, '2027-01-01T10:10:00Z')`,
+      [creature.id, USER],
+    );
+    // Challenge at a caverns den three hours ago.
+    await db.query("insert into public.dens (domain, biome) values ('caverns.example', 'caverns')");
+    await db.query(
+      `insert into public.battles (attacker_id, attacker_tribe, defender_tribe, den_domain, winner, flipped, request_id, seed, input, created_at)
+       values ($1, 'emberclaw', 'mossborn', 'caverns.example', 'attacker', true, 'req-evo-0001', 'seed', '{}'::jsonb, '2027-01-01T09:10:00Z')`,
+      [USER],
+    );
+    // Stale catch (25 h ago) and another player's recent catch do not count.
+    await db.query(
+      `insert into public.encounter_attempts (player_id, den_key, slot_start, species_id, rarity, caught, attempted_at)
+       values ($1, 'wilds:swamp:abcd', '2026-12-31T11:00:00Z', 'bognewt', 'common', true, '2026-12-31T11:10:00Z')`,
+      [USER],
+    );
+    await db.query(
+      `insert into public.encounter_attempts (player_id, den_key, slot_start, species_id, rarity, caught, attempted_at)
+       values ($1, 'wilds:highlands:abcd', '2027-01-01T11:00:00Z', 'bognewt', 'common', true, '2027-01-01T11:10:00Z')`,
+      [OTHER],
+    );
+
+    const res = await db.query<{ r: string[] }>(
+      "select public.player_recent_den_biomes($1, $2::timestamptz) as r",
+      [USER, "2026-12-31T12:10:00Z"], // NOW minus the 24 h window
+    );
+    expect([...(res.rows[0]?.r ?? [])].sort()).toEqual(["caverns", "jungle", "reef"]);
+
+    const empty = await db.query<{ r: string[] }>(
+      "select public.player_recent_den_biomes($1, $2::timestamptz) as r",
+      [OTHER, "2027-01-02T12:10:00Z"],
+    );
+    expect(empty.rows[0]?.r).toEqual([]);
+  });
+
   it("refuses another player's creature and a malformed branch", async () => {
     const theirs = await insertCreature(db, OTHER, { xp: 5000, bond: 60 });
     expect((await evolve(db, USER, theirs.id)).outcome).toBe("creature_not_found");

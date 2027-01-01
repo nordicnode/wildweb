@@ -1934,6 +1934,17 @@ export function createSupabaseRepository(
       return { outcome: "creature_not_found" };
     },
 
+    async recentDenActionBiomes(userId, sinceMs): Promise<BiomeId[]> {
+      const rows = await rpc<unknown>("player_recent_den_biomes", {
+        p_user_id: userId,
+        p_since: iso(sinceMs),
+      });
+      if (!Array.isArray(rows)) {
+        return [];
+      }
+      return rows.filter((row): row is BiomeId => isBiomeId(row));
+    },
+
     async awardProgress(userId, awards) {
       if (awards.length === 0) {
         return [];

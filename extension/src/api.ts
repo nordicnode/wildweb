@@ -857,8 +857,12 @@ export interface ApiClient {
   setOrders(creatureId: string, orders: Orders): Promise<{ creature: Creature }>;
   /** Give a creature a nickname, or clear it with null (ADR-0175; unlocks at bond 30). */
   setNickname(creatureId: string, nickname: string | null): Promise<{ creature: Creature }>;
-  /** Evolve a creature down one branch (ADR-0176); `biome` is where the player stands. */
-  evolve(creatureId: string, branch: string, biome?: BiomeId): Promise<EvolveResult>;
+  /**
+   * Evolve a creature down one branch (ADR-0176). No biome is sent: the
+   * server derives weather/phase from the species' home biome and a biome
+   * branch from the player's recent den actions.
+   */
+  evolve(creatureId: string, branch: string): Promise<EvolveResult>;
   /** Daily and weekly quests with progress, Shells and streak (ADR-0100). */
   getQuests(): Promise<QuestsResponse>;
   /** The activity Log events for this player plus world events (ADR-0156). */
@@ -1049,10 +1053,10 @@ export function createApiClient(options: {
         method: "POST",
         body: { creatureId, orders },
       }),
-    evolve: (creatureId, branch, biome) =>
+    evolve: (creatureId, branch) =>
       request<EvolveResult>("/evolve", {
         method: "POST",
-        body: biome === undefined ? { creatureId, branch } : { creatureId, branch, biome },
+        body: { creatureId, branch },
       }),
     setNickname: (creatureId, nickname) =>
       request<{ creature: Creature }>("/creatures/nickname", {

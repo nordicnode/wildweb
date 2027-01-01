@@ -12,8 +12,12 @@
 // prior form in `evolved_from`, so the old form stays valid and readable and
 // old genomes keep drawing exactly as before.
 //
-// The Worker re-derives weather and phase from the stored pulse (the client
-// only sends the creature, the branch and the biome it is standing in).
+// The Worker never reads a biome from the client (the client only sends the
+// creature and the branch): weather and phase are re-derived from the stored
+// pulse in the species' home biome, and a biome branch needs a den action by
+// the player in that biome within EVOLUTION.recentDenActionMs, from the
+// server's own records (catch attempts, guard posts, challenges). A held
+// item is checked for the item branch but never consumed.
 
 import { ITEMS } from "./battle/v2/passives";
 import { TECHNIQUES } from "./battle/v2/techniques";
@@ -30,6 +34,11 @@ export const EVOLUTION = {
   statBonusBp: 1100,
   /** Branch key shape stored on the creature row: `kind:value`. */
   keyPattern: /^[a-z]+:[a-z0-9-]{1,32}$/,
+  /**
+   * How recent a den action in a biome must be to open its biome branch:
+   * 24 h, the same day window as MAP_FLIPPED_WINDOW_MS and the quest day.
+   */
+  recentDenActionMs: 24 * 60 * 60 * 1000,
 } as const;
 
 export type EvolutionKind = "weather" | "phase" | "biome" | "item";
@@ -147,11 +156,11 @@ function branchName(speciesId: string, kind: EvolutionKind, value: string): stri
 function conditionText(kind: EvolutionKind, value: string): string {
   switch (kind) {
     case "weather":
-      return `${weatherWord(value)} weather in the biome you stand in`;
+      return `${weatherWord(value)} weather in its home biome`;
     case "phase":
-      return `the ${value === "night" ? "night" : value} phase in the biome you stand in`;
+      return `the ${value === "night" ? "night" : value} phase in its home biome`;
     case "biome":
-      return `standing in the ${BIOMES[value as keyof typeof BIOMES]?.name ?? value}`;
+      return `guarding, catching or challenging at a den in the ${BIOMES[value as keyof typeof BIOMES]?.name ?? value} in the last day`;
     case "item":
       return `holding a ${itemName(value)}`;
     default:
@@ -230,11 +239,15 @@ export interface EvolutionContext {
   level: number;
   bond: number;
   heldItem: string | null;
-  /** The biome the player stands in right now (weather and phase are read there). */
+  /**
+   * The biome a recent den action puts the player in, for the biome branch.
+   * The server derives it from its own records; a client preview may pass
+   * where the player stands, but that claim never decides the evolve.
+   */
   biome: string;
-  /** The weather of that biome, re-derived from the World Pulse by the server. */
+  /** The weather in the species' home biome, re-derived from the pulse. */
   weather: string;
-  /** The phase of day in that biome at the same moment. */
+  /** The phase of day in the species' home biome at the same moment. */
   phase: string;
 }
 

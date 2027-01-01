@@ -135,6 +135,7 @@ describe("evolution branches (ADR-0176)", () => {
 
   it("pins the stat bonus and the stored key shape", () => {
     expect(EVOLUTION.statBonusBp).toBe(1100);
+    expect(EVOLUTION.recentDenActionMs).toBe(24 * 60 * 60 * 1000);
     expect(levelForXp(xpForLevel(16))).toBe(16);
   });
 });

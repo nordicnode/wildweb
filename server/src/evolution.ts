@@ -1,7 +1,8 @@
 import {
+  type BiomeId,
   branchPreview,
+  EVOLUTION,
   findEvolutionBranch,
-  isBiomeId,
   isEvolutionKey,
   levelForXp,
   phaseAtHour,
@@ -17,11 +18,15 @@ import type { CreatureRecord, GameRepository } from "./repository";
 import type { PulseSource } from "./world";
 
 // Evolution on the Worker (creature depth D8 / B6, ADR-0176). The client sends
-// the creature, the branch it picked and the biome it is standing in; the Worker
-// re-derives the weather and the phase of that biome from the stored World
-// Pulse (never from the request), checks every gate with the shared branch
-// model and calls evolve_creature (migration 0139), which re-checks the level,
-// the bond and the one-way stage under a row lock.
+// only the creature and the branch it picked; a biome in the body is never
+// read. Weather and phase are re-derived from the stored World Pulse in the
+// species' home biome, and a biome branch needs a den action by the player in
+// that biome within EVOLUTION.recentDenActionMs (24 h) in the server's own
+// records (catch attempts, guard posts, challenges; scouting leaves no
+// per-player row, so it does not count). The Worker checks every gate with
+// the shared branch model and calls evolve_creature (migration 0139), which
+// re-checks the level, the bond and the one-way stage under a row lock. A
+// held item is checked for the item branch but never consumed.
 
 export interface EvolveCreatureInput {
   userId: string;
@@ -40,6 +45,12 @@ export type EvolveCreatureResult =
 
 export interface EvolutionRepository {
   evolveCreature(input: EvolveCreatureInput): Promise<EvolveCreatureResult>;
+  /**
+   * Biomes where the player acted at a den at or after `sinceMs` (catch
+   * attempt, guard post or challenge), from server records only. The biome
+   * comes from the den row or the biome named in the stored den key.
+   */
+  recentDenActionBiomes(userId: string, sinceMs: number): Promise<BiomeId[]>;
 }
 
 export interface EvolutionRouteContext {
@@ -113,16 +124,29 @@ export function registerEvolutionRoutes(app: Hono<AppEnv>, ctx: EvolutionRouteCo
       c.header("Cache-Control", "no-store");
       return errorResponse(c, 503, "world_unavailable", "The world pulse is not ready yet");
     }
-    const rawBiome = body?.biome;
-    const biome = isBiomeId(rawBiome) ? rawBiome : (speciesBiome(existing.speciesId) ?? "swamp");
+    // Server-derived biomes only: weather/phase read in the species' home
+    // biome; the biome branch opens only on a recent den action there, so
+    // its context biome is the branch biome when that record exists and
+    // empty (never matching) when it does not.
+    const homeBiome = speciesBiome(existing.speciesId) ?? "swamp";
+    let actionBiome = "";
+    if (branchDef.kind === "biome") {
+      const recent = await repository.recentDenActionBiomes(
+        userId,
+        nowMs - EVOLUTION.recentDenActionMs,
+      );
+      if (recent.includes(branchDef.value as BiomeId)) {
+        actionBiome = branchDef.value;
+      }
+    }
     const hour = worldHour(nowMs);
     const preview = branchPreview(branchDef, {
       level: levelForXp(existing.xp ?? 0),
       bond: existing.bond ?? 0,
       heldItem: existing.heldItem ?? null,
-      biome,
-      weather: weatherAt(pulse, biome).id,
-      phase: phaseAtHour(biome, hour),
+      biome: actionBiome,
+      weather: weatherAt(pulse, homeBiome).id,
+      phase: phaseAtHour(homeBiome, hour),
     });
     if (!preview.available) {
       return errorResponse(c, 409, "evolution_unmet", preview.reason);
