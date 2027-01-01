@@ -20,7 +20,7 @@ Declared in `browser_specific_settings.gecko.data_collection_permissions`, all *
 |---|---|
 | `authenticationInfo` | Wildweb is an account-based game: players sign in with GitHub or Google through Supabase Auth, and the extension keeps the game session tokens. Passwords are never seen. |
 | `personallyIdentifyingInfo` | Supabase Auth stores the account email address from the sign-in provider; the profile stores a display name. |
-| `browsingActivity` | When the player presses an action (Scout, Guard) on a site, that site's den key is sent: the domain for about 1,000 curated popular sites, otherwise a peppered hash of the domain plus its coarse biome. Only on that click; never in the background, never a list of visited pages. |
+| `browsingActivity` | When the player presses an action (Scout, Guard, Catch, Challenge or Cleanse) on a site, that site's den key is sent: the domain for about 1,000 curated popular sites, otherwise a peppered hash of the domain plus its coarse biome. Only on that click; never in the background, never a list of visited pages. |
 
 Not collected: website content, website activity, search terms, bookmarks, location, health, financial, personal communications, technical and interaction data. No analytics.
 
@@ -40,7 +40,7 @@ Not collected: website content, website activity, search terms, bookmarks, locat
 
 ## Permissions (AMO shows them from the manifest)
 
-`activeTab`, `tabs`, `identity`, `storage`, `alarms`, `notifications`: the shared set minus Chrome's `sidePanel` (Firefox's `sidebar_action` needs no permission). No host permissions, no content scripts, `incognito: not_allowed`. Justifications are the same as the Edge table in `docs/store/edge-listing.md`.
+`activeTab`, `tabs`, `identity`, `storage`, `alarms`, `notifications`: the shared set minus Chrome's `sidePanel` (Firefox's `sidebar_action` needs no permission). No required host permissions, no content scripts, `incognito: not_allowed`. Optional `scripting` and `<all_urls>` are requested only when the player turns on Sharper sorting, to read page metadata on the device and discard it. Justifications are the same as the Edge table in `docs/store/edge-listing.md`.
 
 ## Source code (AMO asks because the package is bundled with Vite)
 
