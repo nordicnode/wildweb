@@ -2941,3 +2941,6 @@ Context: the world changes weather every 3 hours per biome, but the player canno
 - **Needs UI (Hark)**: the forecast ribbon on the Hub map / continent legend and on the side-panel site card — per continent, now plus the two next weather glyphs using the existing `WEATHER_ART` icons, fed by `forecastRibbon(nowMs, pulse)` and the plain-words `forecastLine(view)` (both in `extension/src/world.ts`, PR adds them).
 - Follow-up: the site card can show the same ribbon for the current biome; event announcements could mark a block as "Eclipse expected".
 Edge case: `world_tick` chains from the last pulse it has, so if two weather blocks are skipped (an outage of 6 h+) the live block is chain¹ while a client that kept an older pulse forecasts chain² for it; the forecast is only exact when the tick runs every hour.
+## ADR-0520 — Living villages: every website is a village (direction)
+
+Accepted 2027-01-01 (lead). Direction for villages sized by the public Charter, stateless folk, a shared route graph and trade, village identity and familiarity. Full decisions and roadmap: [docs/design/living-villages.md](design/living-villages.md). Each slice lands as its own PR with its own ADR.
