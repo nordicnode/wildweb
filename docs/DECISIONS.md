@@ -122,6 +122,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0165 — Dex tiers: six pips per species (seen, caught, variant, night, every weather, bred) recorded server-side from catches, hatches and breeds in `player_dex_tiers`, exposed on `GET /me/dex` (migration 0055)
 - ADR-0166 — Dex where-to-find hints from spawn tables and the World Pulse, and biome-completion titles (`GET /me/dex` adds `where` per species and `titles`)
 - ADR-0260 — Titles and milestones ledger: one ledger of what a trainer has done (levels, dens taken, tribe, bond, seasons) that pays free cosmetic titles, recorded once in `trainer_titles`, equipping earned or bought titles on `profile.title` (migration 0084)
+- ADR-0450 — Playtest regression guard: the last `pnpm playtest` frame numbers are stored and a run whose p95 is more than 15% worse fails `pnpm playtest:guard` (backlog B-31, no migration)
 - ADR-0168 — Hub Dex tab view model: `dexTabModel` over `GET /me/dex` (summary, entries with tiers/hints, titles, signed-out and empty copy); no Hub markup — layout and tier pips are Hark's
 - ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
@@ -2967,3 +2968,21 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0450 — Playtest regression guard: p95 frame time cannot quietly get 15% worse (backlog B-31)
+
+Status: Accepted (2027-01-01). Backlog B-31, tooling only. No migration, no production code, no new dependency.
+
+Context: the playtest harness (ADR-0075) prints p50/p95 frame times while panning and zooming, and the playtest standard in `AGENTS.md` says performance is part of the game — "no regressions". Nothing remembered yesterday's numbers, so a change that made the map a fifth slower passed review as long as the screenshots looked right.
+
+Decision:
+- **A guard script (`scripts/playtest-guard.ts`, `pnpm playtest:guard`)**: reads a run's `metrics.json` (the file the harness writes), compares the p95 of every measured pan/zoom run with `docs/playtest-baseline.json` keyed by profile, map level and kind, and prints a table of before / after / change with a PASS or FAIL verdict. It exits 1 when any run is more than **15%** worse (`P95_REGRESSION_LIMIT`), 0 otherwise.
+- **The baseline is a versioned file**: `--update` stores the whole run as the new baseline (with the capture time and a note on how it was produced), so raising the bar is a visible commit someone reviews rather than a silent drift.
+- **Honest comparisons**: a run the baseline never measured is reported as `new` and does not fail — a new profile or level has to be measured once before it can regress. A faster run is reported as `better`.
+- **Tests (`extension/test/playtest-guard.test.ts`, 9)**: the baseline row set, a run at the limit (12.5% worse) still passing, a 17.5% regression failing, a faster run, a new run, the printed verdict, storing then comparing through `runPlaytestGuard`, running the real script through `node` as the package script does, and refusing a metrics file with no frame samples.
+- **Not in CI**: the harness needs a headless Chromium and a quiet machine, so the guard is a local gate — run `pnpm playtest --quick` and then `pnpm playtest:guard --metrics <out>/metrics.json`, and compare runs on the same machine (frame times on a software-rendered box are a floor).
+- **The committed baseline (`docs/playtest-baseline.json`)** was captured on 2027-01-01 from a `pnpm playtest --quick` run on this machine: 12 pan/zoom runs (fresh and veteran, world / region / close), 179 steps with 0 page errors or failed checks, p95 from 150.1 ms (veteran close pan) to 433.4 ms (fresh world zoom) on software-rendered headless Chromium; the same run compared against itself passes.
+
+Consequences:
+- A performance regression in the map shows up as a failed command with the exact run and percentage, not as a feeling in a screenshot pass.
+- The baseline lives in the repo, so "what did main measure last time" has one answer.
+- Follow-up: when the harness grows heap and settle budgets (ADR-0075 already records them), they can join the same comparison without a new script.

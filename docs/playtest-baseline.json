@@ -1,0 +1,90 @@
+{
+  "capturedAt": "2027-01-01T07:22:58.128Z",
+  "note": "pnpm playtest on linux",
+  "runs": [
+    {
+      "profile": "fresh",
+      "level": "world",
+      "kind": "pan",
+      "p50": 16.7,
+      "p95": 183.3
+    },
+    {
+      "profile": "fresh",
+      "level": "world",
+      "kind": "zoom",
+      "p50": 183.4,
+      "p95": 433.4
+    },
+    {
+      "profile": "fresh",
+      "level": "region",
+      "kind": "pan",
+      "p50": 16.7,
+      "p95": 183.2
+    },
+    {
+      "profile": "fresh",
+      "level": "region",
+      "kind": "zoom",
+      "p50": 166.7,
+      "p95": 216.6
+    },
+    {
+      "profile": "fresh",
+      "level": "close",
+      "kind": "pan",
+      "p50": 16.7,
+      "p95": 216.6
+    },
+    {
+      "profile": "fresh",
+      "level": "close",
+      "kind": "zoom",
+      "p50": 200,
+      "p95": 233.4
+    },
+    {
+      "profile": "veteran",
+      "level": "world",
+      "kind": "pan",
+      "p50": 16.8,
+      "p95": 183.4
+    },
+    {
+      "profile": "veteran",
+      "level": "world",
+      "kind": "zoom",
+      "p50": 199.9,
+      "p95": 250
+    },
+    {
+      "profile": "veteran",
+      "level": "region",
+      "kind": "pan",
+      "p50": 16.7,
+      "p95": 233.3
+    },
+    {
+      "profile": "veteran",
+      "level": "region",
+      "kind": "zoom",
+      "p50": 150,
+      "p95": 183.4
+    },
+    {
+      "profile": "veteran",
+      "level": "close",
+      "kind": "pan",
+      "p50": 16.7,
+      "p95": 150.1
+    },
+    {
+      "profile": "veteran",
+      "level": "close",
+      "kind": "zoom",
+      "p50": 149.9,
+      "p95": 183.3
+    }
+  ]
+}

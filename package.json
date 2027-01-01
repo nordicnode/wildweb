@@ -19,7 +19,8 @@
     "funnel": "node scripts/funnel-report.ts",
     "extension:key": "node scripts/extension-key.ts",
     "shots": "pnpm --filter @wildweb/extension shots",
-    "playtest": "pnpm --filter @wildweb/extension playtest"
+    "playtest": "pnpm --filter @wildweb/extension playtest",
+    "playtest:guard": "node scripts/playtest-guard.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
