@@ -210,7 +210,16 @@ export function metricSystems(metric: string): number | null {
   if (starts("tend")) {
     return QUEST_SYSTEM_BITS.tend;
   }
-  if (starts("win") || starts("flip")) {
+  // Quests 2.0 families (ADR-0256) ride the closest existing system until they
+  // get bits of their own: foraging is a catch-side world action, breeding sits
+  // with Tend, and the Trader with the challenge-side choices.
+  if (starts("forage")) {
+    return QUEST_SYSTEM_BITS.catch;
+  }
+  if (starts("breed")) {
+    return QUEST_SYSTEM_BITS.tend;
+  }
+  if (starts("trade") || starts("win") || starts("flip")) {
     return QUEST_SYSTEM_BITS.challenge;
   }
   return null;

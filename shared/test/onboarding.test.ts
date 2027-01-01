@@ -157,13 +157,16 @@ describe("quest systems", () => {
     expect(names("tend")).toEqual(["tend"]);
     expect(names("win")).toEqual(["challenge"]);
     expect(names("flip")).toEqual(["challenge"]);
-    expect(metricSystems("breed")).toBeNull();
+    expect(names("forage")).toEqual(["catch"]);
+    expect(names("breed")).toEqual(["tend"]);
+    expect(names("trade.item")).toEqual(["challenge"]);
+    expect(metricSystems("mystery")).toBeNull();
     expect(metricSystems("catcher")).toBeNull();
   });
 
   it("refuses a template whose counter no system owns", () => {
     const raw = JSON.parse(JSON.stringify(questsJson)) as { daily: Array<Record<string, unknown>> };
-    (raw.daily[0] as Record<string, unknown>).metric = "breed";
+    (raw.daily[0] as Record<string, unknown>).metric = "mystery";
     expect(() => parseQuestPool(raw)).toThrow(/metricSystems/);
   });
 

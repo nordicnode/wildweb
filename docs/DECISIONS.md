@@ -2242,6 +2242,7 @@ Decision:
 Consequences:
 - Quests read the Trader and forage loops, and a daily set can ask for a forage or a purchase instead of a catch.
 - `trade.<kind>` is a stable tag prefix for later shop-specific quests (item, tonic, warmth, title).
+- Onboarding quest-system gating (ADR-0128) knows the three counters: `forage` rides `catch`, `breed` rides `tend` and `trade` rides `challenge` until the families get bits of their own, so a brand-new player still sees only the First Trail's families.
 
 ## ADR-0257 — Quests 2.0: real-world event quests (Aurora, Eclipse)
 
