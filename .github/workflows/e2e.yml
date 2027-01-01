@@ -9,7 +9,8 @@ on:
     branches: [main]
 
 concurrency:
-  group: e2e-${{ github.ref }}
+  # Every push to main gets its own finished run (never cancelled), so each main tip shows green or red.
+  group: e2e-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
