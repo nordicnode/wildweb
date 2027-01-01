@@ -297,7 +297,16 @@ describe("extension sources", () => {
     expect(sources.length).toBeGreaterThan(0);
     for (const file of sources) {
       const text = readFileSync(path.join(srcDir, file), "utf8");
-      expect(text, file).not.toMatch(/["'`]https?:\/\/[^"'`]/);
+      // Narrow allow-list: about-credits.ts alone may hard-code the public
+      // credit/licence pages it links to (Creative Commons, IMO, NOAA SWPC).
+      // These are attribution links shown to players, not service endpoints;
+      // stripping only those known hosts keeps the guard intact for any
+      // other URL in that file and for every other source file.
+      const scannable =
+        file === "about-credits.ts"
+          ? text.replace(/https:\/\/(?:creativecommons\.org|www\.imo\.net|www\.swpc\.noaa\.gov)\//g, "")
+          : text;
+      expect(scannable, file).not.toMatch(/["'`]https?:\/\/[^"'`]/);
       expect(text, file).not.toMatch(/supabase\.co|workers\.dev/);
     }
     const config = readFileSync(path.join(srcDir, "config.ts"), "utf8");
