@@ -166,6 +166,8 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0236 — Schema privilege hardening from the security review: revoke EXECUTE on every function in `public` (nine legacy helpers plus the newer ones such as `profiles_guard_first_catch`) and add a PGlite regression test that no table, sequence or function is reachable by the Supabase client roles (migration 0079)
 
 - ADR-0465 — Server route auth matrix test (Backlog B-34): a table-driven test over the Worker's registered routes proves every protected route answers 401 without an account and 429 when the account is rate limited, and every public route is listed and reachable without an account (no migration)
+- ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)- ADR-0310 — Day-one quest gating review: a template test that a new player's first three quests only ask for the First Trail actions (catch, dex, scout, guard) and never a biome, type or weather parameter (Backlog B-03; no migration)
+
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
@@ -2967,3 +2969,15 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+
+## ADR-0310 — Day-one quest gating review: prove the first three quests ask only for actions a new player has
+
+Status: Accepted (2027-01-01). Backlog B-03. Numbers: ADR-0310 (0310–0314 block). **No migration**: the gating is the existing `limitedPool` rule from ADR-0128, and this PR only proves it with a template test. Shared tests only.
+
+Context: onboarding v2 limits a new player's quests to the systems the First Trail teaches (catch, dex, scout, guard) and drops templates with a biome, type or weather parameter (ADR-0128, `limitedPool`). Nothing pinned that promise to the templates in `data/quests.json`: adding a starter-system template with a biome parameter, or reclassifying a metric, could silently hand a new player a quest they cannot do.
+
+Decision: `shared/test/quest-gating.test.ts` (4 tests) checks, against the real pool: every template `limitedPool` offers a starter needs only the starter systems and has no `param` and no `event`; over 200 seeds on the hatch day and the two days after it, a daily set drawn with `systems: STARTER_QUEST_SYSTEMS` has three quests, each from that starter pool, with no URL or domain in its title; the daily starter pool still covers at least four families (a set of three plus its reroll); and templates that do need a later system exist, so the limit is real rather than vacuous.
+
+Consequences:
+- The day-one promise in ADR-0128 is now enforced by a test: a template edit that breaks it fails CI before it reaches a player.
+- No code, data, route or schema change; the reserved 0311–0314 ADRs stay free.
