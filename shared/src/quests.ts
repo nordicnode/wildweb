@@ -2,11 +2,10 @@ import questsJson from "../../data/quests.json";
 import { BIOMES } from "./constants";
 import type { CreatureSpeciesId } from "./creature-species";
 import type { RarityTier } from "./encounter";
-<<<<<<< HEAD
-import { ALL_QUEST_SYSTEMS, metricSystems, STARTER_QUEST_SYSTEMS } from "./onboarding";
-=======
+
 import { biomeForageMaterials, isKnownMaterialId } from "./materials";
->>>>>>> 6ae3ea7 (style(quests): biome formatting and drop the unused challenge import from main)
+import { ALL_QUEST_SYSTEMS, metricSystems, STARTER_QUEST_SYSTEMS } from "./onboarding";
+
 import { createRng, type Rng } from "./rng";
 import { TYPE_CHART, TYPE_IDS, type TypeId } from "./type-chart";
 import type { BiomeId } from "./types";
