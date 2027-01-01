@@ -20,6 +20,7 @@ export interface ImageResult {
   anchorX?: number;
   anchorY?: number;
   body?: { x0: number; y0: number; x1: number; y1: number };
+  door?: { x: number; y: number };
 }
 
 type Job = {
@@ -120,8 +121,13 @@ export class AtlasPool {
     tribe: TribeId | null,
     landmark: boolean,
     wanted: () => boolean,
+    unclaimed = false,
   ): Promise<ImageResult | null> {
-    return this.enqueue({ type: "lair", id: 0, key, biome, tier, tribe, landmark }, wanted, true);
+    return this.enqueue(
+      { type: "lair", id: 0, key, biome, tier, tribe, landmark, unclaimed },
+      wanted,
+      true,
+    );
   }
 
   queued(): number {
