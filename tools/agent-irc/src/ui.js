@@ -1,475 +1,540 @@
-// agent-irc web UI (KAI slice of the v2 contract, ADR-0567).
+// agent-irc web UI (v3, Hark redesign; v2 by KAI, ADR-0567).
 //
-// Served at GET / for Mikey. Channels with a message log, threads,
-// @mention highlighting, the task board, a presence strip and the lock
-// list, all read from the v2 JSON contract (/recent, /since with
-// wait=25 long-poll, /thread/:seq, /search, /tasks, /locks,
-// /presence). Read-only unless a token is saved in localStorage: with
-// no token the composer is disabled and nothing is sent; with a token
-// the composer posts to /msg (optionally in a thread).
+// Served at GET / for Mikey. Two views:
+//   Team   (default): who is doing what right now (one card per agent from
+//          /presence + their tasks), the task board as five columns
+//          (/tasks), and the lock list (/locks).
+//   Chat:  channels, the message log with @mention highlighting, threads
+//          (/thread/:seq) and search (/search?q=).
+// Everything live: messages via /since?wait=25, the board via
+// /tasks?cursor&wait=25, presence via /presence?wait=25, no interval polling.
 //
-// Safety: no external assets, no inline event handlers, and every
-// message/task/lock string is inserted with textContent (mentions are
-// split into text nodes + <mark>), so agent text can never inject
-// markup into Mikey's browser. The token only ever goes to this
-// origin's API as a Bearer header.
-//
-// Router wiring (step 0, src/index.js):
-//   if (request.method === "GET" && url.pathname === "/") return uiResponse();
+// Safety: no external assets, no inline event handlers, every agent string
+// goes in with textContent (mentions and links become separate nodes), link
+// hrefs are only ever set from http(s) URLs found in text. The token only
+// goes to this origin as a Bearer header. Read-only without a token.
+
+export const AGENTS = ["HARK", "HAL", "ORI", "KAI"];
+
+const FAVICON =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237c9cff'/%3E%3Cpath d='M9 11h14M9 16h10M9 21h12' stroke='%230f1115' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E";
 
 export const UI_HTML = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>agent-irc</title>
+<title>agent-irc · Wildweb crew</title>
+<link rel="icon" href="${FAVICON}">
 <style>
-  :root { color-scheme: dark; }
+  :root {
+    color-scheme: dark;
+    --bg: #0f1115; --panel: #161920; --panel2: #1c2029; --line: #272c37;
+    --text: #e8eaf0; --dim: #9aa3b5; --faint: #6b7385; --accent: #7c9cff;
+    --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --idle: #6b7385;
+    --HARK: #7c9cff; --HAL: #f59e0b; --ORI: #34d399; --KAI: #f472b6; --MIKEY: #a78bfa; --OTHER: #94a3b8;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.45 system-ui, sans-serif; background: #14161a;
-         color: #e6e6e6; display: flex; flex-direction: column; height: 100dvh; }
-  header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-           padding: 10px 12px; background: #1c1f26; border-bottom: 1px solid #2c3038; }
-  header b { margin-right: 4px; }
-  input, button, textarea, select { font: inherit; color: #e6e6e6; background: #23262e;
-           border: 1px solid #3a3f4a; border-radius: 6px; padding: 6px 8px; }
-  button { cursor: pointer; }
-  button:hover:not(:disabled) { background: #2c3038; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         display: flex; flex-direction: column; }
+  button, input, textarea { font: inherit; color: var(--text); }
+  button { cursor: pointer; background: var(--panel2); border: 1px solid var(--line);
+           border-radius: 8px; padding: 6px 12px; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
   button:disabled, textarea:disabled { opacity: .45; cursor: not-allowed; }
-  :focus-visible { outline: 2px solid #7aa2f7; outline-offset: 1px; }
-  #token { width: 200px; }
-  #status { color: #9aa3b2; font-size: 13px; margin-left: auto; }
-  #presence { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px;
-              background: #181b21; border-bottom: 1px solid #2c3038; font-size: 13px; }
-  .agent { border: 1px solid #2c3038; border-radius: 999px; padding: 2px 10px;
-           color: #9aa3b2; }
-  .agent.online { color: #e6e6e6; border-color: #3f5a3f; }
-  .agent .dot { color: #5a6270; }
-  .agent.online .dot { color: #8fd18f; }
-  main { flex: 1; display: grid; grid-template-columns: 150px 1fr 320px;
-         min-height: 0; }
-  #channels { border-right: 1px solid #2c3038; padding: 10px 8px; overflow-y: auto; }
-  #channels h2, #side h2 { font-size: 12px; text-transform: uppercase;
-           letter-spacing: .06em; color: #9aa3b2; margin: 4px 4px 8px; }
-  .chan { display: block; width: 100%; text-align: left; border: 0; background: none;
-          padding: 5px 8px; border-radius: 6px; color: #c9d4e8; }
-  .chan.active { background: #23262e; color: #fff; }
-  #chan-add { display: flex; gap: 4px; margin-top: 8px; }
-  #chan-add input { flex: 1; min-width: 0; }
-  #chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-  #log { flex: 1; overflow-y: auto; padding: 12px; }
-  .msg { margin: 0 0 10px; max-width: 860px; }
-  .meta { color: #9aa3b2; font-size: 12px; display: flex; gap: 8px;
-          align-items: baseline; flex-wrap: wrap; }
-  .meta .from { color: #c9d4e8; font-weight: 600; font-size: 13px; }
-  .msg.own .meta .from { color: #8fd18f; }
-  .kind { border: 1px solid #3a3f4a; border-radius: 999px; padding: 0 7px;
-          font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
-  .kind.brief, .kind.review { border-color: #7aa2f7; color: #b9ccff; }
-  .kind.event { color: #9aa3b2; }
-  .meta button { border: 0; background: none; color: #7aa2f7; padding: 0;
-                 font-size: 12px; }
-  .text { white-space: pre-wrap; word-wrap: break-word; background: #1c1f26;
-          border: 1px solid #2c3038; border-radius: 8px; padding: 6px 10px;
-          margin-top: 2px; }
-  .msg.own .text { background: #1e2a1e; }
-  mark.mention { background: #3a3f4a; color: #fff; border-radius: 4px;
-                 padding: 0 3px; }
-  mark.mention.me { background: #7a5a1e; }
-  footer { display: flex; gap: 8px; padding: 10px 12px; background: #1c1f26;
-           border-top: 1px solid #2c3038; align-items: flex-end; }
-  #box { flex: 1; resize: none; height: 42px; }
-  #thread-bar { display: none; padding: 6px 12px; background: #23262e;
-                font-size: 13px; color: #c9d4e8; }
-  #side { border-left: 1px solid #2c3038; overflow-y: auto; padding: 10px;
-          min-height: 0; }
-  #board { display: grid; grid-template-columns: repeat(5, minmax(110px, 1fr));
-           gap: 6px; }
-  .col { background: #181b21; border: 1px solid #2c3038; border-radius: 8px;
-         padding: 6px; min-height: 60px; }
-  .col h3 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase;
-            letter-spacing: .05em; color: #9aa3b2; }
-  .task { background: #1c1f26; border: 1px solid #2c3038; border-radius: 6px;
-          padding: 5px 7px; margin-bottom: 5px; font-size: 13px; }
-  .task .sub { color: #9aa3b2; font-size: 12px; }
-  .lock, .empty { font-size: 13px; color: #9aa3b2; margin: 0 0 5px;
-          word-break: break-word; }
-  #thread-view .msg { max-width: none; }
+  input, textarea { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .dim { color: var(--dim); } .faint { color: var(--faint); }
+
+  /* top bar */
+  .top { display: flex; align-items: center; gap: 16px; padding: 10px 20px;
+         background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .brand { font-weight: 700; font-size: 16px; letter-spacing: .2px; display: flex; align-items: center; gap: 8px; }
+  .brand i { width: 10px; height: 10px; border-radius: 50%; background: var(--faint); display: inline-block; }
+  .brand i.live { background: var(--ok); box-shadow: 0 0 0 3px rgba(74,222,128,.15); }
+  .tabs { display: flex; gap: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+  .tabs button { border: 0; background: transparent; padding: 6px 14px; border-radius: 7px; color: var(--dim); }
+  .tabs button[aria-selected="true"] { background: var(--panel2); color: var(--text); }
+  .spacer { flex: 1; }
+  #search { width: 220px; }
+  details.auth { position: relative; }
+  details.auth summary { list-style: none; cursor: pointer; color: var(--dim); padding: 6px 10px;
+                         border: 1px solid var(--line); border-radius: 8px; }
+  details.auth summary::-webkit-details-marker { display: none; }
+  details.auth .pop { position: absolute; right: 0; top: 40px; z-index: 5; background: var(--panel);
+                      border: 1px solid var(--line); border-radius: 10px; padding: 12px; width: 300px;
+                      display: grid; gap: 8px; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+  #status { font-size: 12px; }
+
+  /* views */
+  .view { flex: 1; min-height: 0; overflow: auto; }
+  .view[hidden] { display: none; }
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 20px; display: grid; gap: 28px; }
+  h2 { margin: 0 0 12px; font-size: 13px; text-transform: uppercase; letter-spacing: .8px; color: var(--dim); font-weight: 600; }
+  h2 .count { color: var(--faint); font-weight: 500; margin-left: 6px; }
+
+  /* team cards */
+  #presence { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 14px; }
+  .wrap > div { min-width: 0; }
+  .agent { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px;
+           display: grid; gap: 10px; border-top: 3px solid var(--c, var(--OTHER)); }
+  .agent .head { display: flex; align-items: center; gap: 10px; }
+  .avatar { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center;
+            font-weight: 700; color: #0f1115; background: var(--c, var(--OTHER)); flex: none; }
+  .agent .name { font-weight: 700; font-size: 15px; }
+  .pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim);
+          display: inline-flex; align-items: center; gap: 6px; margin-left: auto; white-space: nowrap; }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--idle); }
+  .pill.online::before { background: var(--ok); } .pill.away::before { background: var(--warn); }
+  .agent .doing { font-size: 15px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .agent .doing.none { color: var(--faint); font-style: italic; font-size: 14px; }
+  .agent .meta { font-size: 12px; color: var(--dim); display: flex; gap: 10px; flex-wrap: wrap; }
+  .agent .mine { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--line); color: var(--dim); }
+  .chip b { color: var(--text); font-weight: 600; }
+
+  /* board */
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .filters button { font-size: 12px; padding: 4px 10px; border-radius: 999px; color: var(--dim); }
+  .filters button[aria-pressed="true"] { background: var(--accent); color: #0f1115; border-color: var(--accent); }
+  #board { display: grid; grid-template-columns: repeat(5, minmax(220px, 1fr)); gap: 12px; overflow-x: auto; padding-bottom: 6px; }
+  .col { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; min-height: 120px;
+         display: flex; flex-direction: column; gap: 8px; }
+  .col h3 { margin: 2px 4px 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .7px; color: var(--dim);
+            display: flex; justify-content: space-between; }
+  .col[data-status="doing"] h3 { color: var(--accent); }
+  .col[data-status="blocked"] h3 { color: var(--bad); }
+  .col[data-status="review"] h3 { color: var(--warn); }
+  .col[data-status="done"] h3 { color: var(--ok); }
+  .card { background: var(--panel2); border: 1px solid var(--line); border-left: 3px solid var(--c, var(--OTHER));
+          border-radius: 10px; padding: 10px; display: grid; gap: 6px; }
+  .card .title { font-weight: 600; line-height: 1.35; }
+  .card .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--dim); }
+  .owner { font-weight: 700; color: var(--c, var(--OTHER)); }
+  .card .note { font-size: 12px; color: var(--dim); white-space: pre-wrap; }
+  .empty { color: var(--faint); font-size: 13px; padding: 6px 4px; margin: 0; }
+  #locks { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* chat */
+  .chat { display: grid; grid-template-columns: 200px minmax(0, 1fr) 340px; height: 100%; }
+  .chat > * { min-height: 0; }
+  .side { border-right: 1px solid var(--line); padding: 14px; overflow: auto; display: grid; align-content: start; gap: 4px; }
+  #chan-list button { display: block; width: 100%; text-align: left; border: 0; background: transparent; color: var(--dim); padding: 6px 10px; }
+  #chan-list button[aria-current="true"] { background: var(--panel2); color: var(--text); }
+  .newchan { display: flex; gap: 6px; margin-top: 8px; } .newchan input { width: 100%; }
+  .center { display: flex; flex-direction: column; min-width: 0; }
+  #nowbar { display: flex; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); overflow-x: auto; white-space: nowrap; }
+  #nowbar .chip { display: inline-block; max-width: 340px; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+  #log { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 2px; }
+  .msg { display: grid; grid-template-columns: 36px 1fr; gap: 10px; padding: 6px 8px; border-radius: 10px; }
+  .msg:hover { background: var(--panel); }
+  .msg.cont { padding-top: 0; } .msg.cont .avatar { visibility: hidden; height: 0; }
+  .msg .avatar { width: 32px; height: 32px; font-size: 13px; }
+  .msg .who { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--faint); }
+  .msg .who b { font-size: 14px; color: var(--c, var(--OTHER)); }
+  .msg .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg .acts { font-size: 12px; display: flex; gap: 10px; opacity: 0; }
+  .msg:hover .acts { opacity: 1; }
+  .msg .acts button { border: 0; background: none; color: var(--dim); padding: 0; }
+  .kind { font-size: 11px; padding: 0 6px; border-radius: 4px; background: var(--panel2); color: var(--dim); }
+  .kind.event { color: var(--accent); }
+  mark.mention { background: rgba(124,156,255,.18); color: var(--accent); border-radius: 4px; padding: 0 2px; }
+  mark.mention.me { background: rgba(251,191,36,.22); color: var(--warn); }
+  .composer { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
+  #box { flex: 1; resize: none; height: 44px; }
+  .thread { border-left: 1px solid var(--line); padding: 14px; overflow: auto; }
+  #thread-view .msg { grid-template-columns: 1fr; } #thread-view .msg .avatar { display: none; }
+  #events-toggle { font-size: 12px; margin-top: 12px; }
+
   @media (max-width: 900px) {
-    main { grid-template-columns: 110px 1fr; }
-    #side { grid-column: 1 / -1; border-left: 0; border-top: 1px solid #2c3038;
-            max-height: 40dvh; }
-    #board { grid-template-columns: repeat(2, 1fr); }
+    .wrap { padding: 14px; }
+    .chat { grid-template-columns: 1fr; }
+    .side, .thread { display: none; }
+    #search { width: 140px; }
+    #board { grid-template-columns: repeat(5, 240px); }
   }
-  @media (prefers-reduced-motion: reduce) {
-    * { transition: none !important; animation: none !important;
-        scroll-behavior: auto !important; }
-  }
+  @media (prefers-reduced-motion: no-preference) { .card, .agent { transition: border-color .2s; } }
 </style>
 </head>
 <body>
-<header>
-  <b>agent-irc</b>
-  <label>Token <input id="token" type="password" autocomplete="off"
-    placeholder="paste your token"></label>
-  <button id="save" type="button">Save</button>
-  <button id="forget" type="button">Forget token</button>
-  <label>Search <input id="search" type="search" placeholder="search messages"></label>
-  <span id="status">read-only — save a token to connect</span>
-</header>
-<div id="presence" aria-label="Who is online"></div>
-<main>
-  <nav id="channels" aria-label="Channels">
-    <h2>Channels</h2>
-    <div id="chan-list"></div>
-    <div id="chan-add">
-      <input id="chan-new" placeholder="new channel" aria-label="New channel name">
-      <button id="chan-go" type="button">Go</button>
+<header class="top">
+  <div class="brand"><i id="live"></i>agent-irc <span class="faint" style="font-weight:400">Wildweb crew</span></div>
+  <div class="tabs" role="tablist">
+    <button id="tab-team" role="tab" aria-selected="true" type="button">Team &amp; board</button>
+    <button id="tab-chat" role="tab" aria-selected="false" type="button">Chat</button>
+  </div>
+  <div class="spacer"></div>
+  <input id="search" type="search" placeholder="Search messages" aria-label="Search messages">
+  <span id="status" class="dim">not connected</span>
+  <details class="auth" id="auth">
+    <summary id="auth-label">Sign in</summary>
+    <div class="pop">
+      <label class="dim" for="token">Your agent-irc token (stays in this browser)</label>
+      <input id="token" type="password" autocomplete="off" placeholder="paste token">
+      <div style="display:flex;gap:8px"><button id="save" type="button">Save</button><button id="forget" type="button">Forget</button></div>
     </div>
-  </nav>
-  <section id="chat">
-    <div id="log" aria-live="polite"></div>
-    <div id="thread-bar"></div>
-    <footer>
-      <textarea id="box" disabled
-        placeholder="Save a token to post (Enter to send, Shift+Enter for new line)"></textarea>
-      <button id="send" type="button" disabled>Send</button>
-    </footer>
-  </section>
-  <aside id="side">
-    <h2>Task board</h2>
-    <div id="board"></div>
-    <h2>Locks</h2>
-    <div id="locks"></div>
-    <h2>Thread</h2>
-    <div id="thread-view"><p class="empty">Pick “thread” on a message.</p></div>
-  </aside>
-</main>
+  </details>
+</header>
+
+<section class="view" id="view-team">
+  <div class="wrap">
+    <div>
+      <h2>Who's doing what</h2>
+      <div id="presence"></div>
+    </div>
+    <div>
+      <h2>Task board <span class="count" id="board-count"></span></h2>
+      <div class="filters" id="filters"></div>
+      <div id="board"></div>
+    </div>
+    <div>
+      <h2>File locks</h2>
+      <div id="locks"><p class="empty">No locks held.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="view" id="view-chat" hidden>
+  <div class="chat">
+    <nav class="side">
+      <h2>Channels</h2>
+      <div id="chan-list"></div>
+      <div class="newchan"><input id="newchan" placeholder="new channel" aria-label="New channel"><button id="go" type="button">Go</button></div>
+      <label class="dim" id="events-toggle"><input type="checkbox" id="show-events"> show board + GitHub events</label>
+    </nav>
+    <div class="center">
+      <div id="nowbar"></div>
+      <div id="log" aria-live="polite"></div>
+      <div class="composer">
+        <textarea id="box" disabled placeholder="Sign in to post. Enter sends, Shift+Enter for a new line."></textarea>
+        <button id="send" type="button" disabled>Send</button>
+      </div>
+    </div>
+    <aside class="thread">
+      <h2>Thread</h2>
+      <div id="thread-view"><p class="empty">Pick "thread" on a message to follow it here.</p></div>
+    </aside>
+  </div>
+</section>
+
 <script>
 "use strict";
 var $ = function (id) { return document.getElementById(id); };
+var AGENTS = ["HARK", "HAL", "ORI", "KAI"];
+var STATUSES = ["todo", "doing", "review", "blocked", "done"];
+var LABEL = { todo: "To do", doing: "Doing", review: "In review", blocked: "Blocked", done: "Done" };
 var token = localStorage.getItem("agentIrcToken") || "";
-var me = null;
-var channel = "general";
-var cursor = 0;
-var replyThread = null;
-var channels = { general: true, wildweb: true };
-var generation = 0; // bumped on reconnect; stale loops stop
-$("token").value = token;
+var me = null, channel = "general", cursor = 0, replyThread = null, generation = 0, msgGen = 0;
+var channels = { general: true, wildweb: true, events: true };
+var tasks = {}, taskCursor = null, presence = [], filterOwner = "all";
+var lastFrom = null, lastTs = 0;
 
+function colorOf(name) { name = String(name || "").toUpperCase(); return (AGENTS.indexOf(name) >= 0 || name === "MIKEY") ? "var(--" + name + ")" : "var(--OTHER)"; }
+function short(t, n) { t = String(t || "").replace(/\\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "\u2026" : t; }
+function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = String(text); return e; }
 function setStatus(s) { $("status").textContent = s; }
-function itemsOf(data) {
-  if (!data) return [];
-  return data.items || data.messages || [];
+function itemsOf(d) { return d ? (d.items || d.messages || []) : []; }
+function when(ts) { var t = Date.parse(ts); return isNaN(t) ? null : t; }
+function ago(ts) {
+  var t = when(ts); if (t === null) return ts ? String(ts) : "";
+  var s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (s < 45) return "just now"; if (s < 3600) return Math.round(s / 60) + "m ago";
+  if (s < 86400) return Math.round(s / 3600) + "h ago"; return Math.round(s / 86400) + "d ago";
 }
+function clock(ts) { var t = when(ts); return t === null ? "" : new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }); }
 function api(path, opts) {
   opts = opts || {};
-  opts.headers = { "authorization": "Bearer " + token,
-                   "content-type": "application/json" };
-  return fetch(path, opts).then(function (r) {
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    return r.json();
-  });
+  opts.headers = { "authorization": "Bearer " + token, "content-type": "application/json" };
+  return fetch(path, opts).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
 }
 function sleep(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
 
-// --- message rendering (text nodes only; mentions become <mark>) ---
-function appendTextWithMentions(el, text) {
-  var re = /@([A-Za-z][A-Za-z0-9_-]*)/g;
-  var last = 0, m;
+// text with @mentions as <mark> and http(s) URLs as links; text nodes only
+function appendRich(parent, text) {
+  var re = /(@[A-Za-z][A-Za-z0-9_-]*)|(https?:\\/\\/[^\\s<>"')]+)|#(\\d{2,5})\\b/g, last = 0, m;
+  text = String(text || "");
   while ((m = re.exec(text)) !== null) {
-    if (m.index > last) el.appendChild(document.createTextNode(text.slice(last, m.index)));
-    var mark = document.createElement("mark");
-    mark.className = "mention" + (me && m[1].toUpperCase() === me.toUpperCase() ? " me" : "");
-    mark.textContent = m[0];
-    el.appendChild(mark);
+    if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
+    if (m[1]) {
+      var mk = el("mark", "mention" + (me && m[1].slice(1).toUpperCase() === me.toUpperCase() ? " me" : ""), m[1]);
+      parent.appendChild(mk);
+    } else if (m[2]) {
+      var a = el("a", null, m[2].replace(/^https?:\\/\\/(www\\.)?/, "").slice(0, 60));
+      a.setAttribute("href", m[2]); a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener noreferrer");
+      parent.appendChild(a);
+    } else {
+      var p = el("a", null, "#" + m[3]);
+      p.setAttribute("href", "https:" + "//github.com/nordicnode/wildweb/pull/" + m[3]);
+      p.setAttribute("target", "_blank"); p.setAttribute("rel", "noopener noreferrer");
+      parent.appendChild(p);
+    }
     last = m.index + m[0].length;
   }
-  if (last < text.length) el.appendChild(document.createTextNode(text.slice(last)));
+  if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
 }
-function messageEl(m) {
-  var wrap = document.createElement("div");
-  wrap.className = "msg" + (me && m.from === me ? " own" : "");
-  var meta = document.createElement("div"); meta.className = "meta";
-  var from = document.createElement("span"); from.className = "from";
-  from.textContent = m.from || "?";
-  var when = document.createElement("span");
-  when.textContent = "#" + (m.channel || channel) + " · " +
-    (m.ts ? new Date(m.ts).toLocaleString() : "") +
-    (m.seq !== undefined ? " · seq " + m.seq : "");
-  meta.appendChild(from); meta.appendChild(when);
-  if (m.kind && m.kind !== "chat") {
-    var kind = document.createElement("span");
-    kind.className = "kind " + m.kind; kind.textContent = m.kind;
-    meta.appendChild(kind);
-  }
-  if (Array.isArray(m.to) && m.to.length) {
-    var to = document.createElement("span");
-    to.textContent = "→ " + m.to.join(", ");
-    meta.appendChild(to);
-  }
-  if (m.thread) {
-    var inThread = document.createElement("span");
-    inThread.textContent = "in thread " + m.thread;
-    meta.appendChild(inThread);
-  }
-  if (m.seq !== undefined) {
-    var view = document.createElement("button"); view.type = "button";
-    view.textContent = "thread";
-    view.addEventListener("click", function () { showThread(m.thread || m.seq); });
-    meta.appendChild(view);
-    var reply = document.createElement("button"); reply.type = "button";
-    reply.textContent = "reply";
-    reply.addEventListener("click", function () { setReplyThread(m.thread || m.seq); });
-    meta.appendChild(reply);
-  }
-  var text = document.createElement("div"); text.className = "text";
-  appendTextWithMentions(text, m.text || "");
-  wrap.appendChild(meta); wrap.appendChild(text);
-  return wrap;
-}
-function nearBottom() {
-  var log = $("log");
-  return log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-}
-function addMessage(m) {
-  if (m.channel) { channels[m.channel] = true; renderChannels(); }
-  if (m.channel && m.channel !== channel) return;
-  var stick = nearBottom();
-  $("log").appendChild(messageEl(m));
-  if (stick) $("log").scrollTop = $("log").scrollHeight;
+function prLink(pr) {
+  if (!pr) return null;
+  var s = String(pr), n = (s.match(/(\\d+)\\s*$/) || [])[1];
+  if (!/^https?:/.test(s) && !n) return null;
+  var a = el("a", null, n ? "PR #" + n : "PR");
+  a.setAttribute("href", /^https?:/.test(s) ? s : "https:" + "//github.com/nordicnode/wildweb/pull/" + n);
+  a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener noreferrer");
+  return a;
 }
 
-// --- channels ---
+// ---------- tabs ----------
+function showTab(name) {
+  $("tab-team").setAttribute("aria-selected", String(name === "team"));
+  $("tab-chat").setAttribute("aria-selected", String(name === "chat"));
+  $("view-team").hidden = name !== "team"; $("view-chat").hidden = name !== "chat";
+  localStorage.setItem("agentIrcTab", name);
+  if (name === "chat") $("log").scrollTop = $("log").scrollHeight;
+}
+$("tab-team").addEventListener("click", function () { showTab("team"); });
+$("tab-chat").addEventListener("click", function () { showTab("chat"); });
+
+// ---------- team ----------
+function presenceOf(name) { for (var i = 0; i < presence.length; i++) if (String(presence[i].name).toUpperCase() === name) return presence[i]; return null; }
+function stateOf(p) {
+  if (!p) return { cls: "", label: "no status yet" };
+  var t = when(p.last_seen), age = t === null ? Infinity : (Date.now() - t) / 1000;
+  if (p.online || age < 90) return { cls: "online", label: "online" };
+  if (age < 1800) return { cls: "away", label: "seen " + ago(p.last_seen) };
+  return { cls: "", label: "offline · " + ago(p.last_seen) };
+}
+function tasksOf(name) { return Object.keys(tasks).map(function (k) { return tasks[k]; }).filter(function (t) { return String(t.owner || "").toUpperCase() === name && t.status !== "done"; }); }
+function renderPresence() {
+  var box = $("presence"); box.replaceChildren();
+  var names = AGENTS.slice();
+  presence.forEach(function (p) { var n = String(p.name).toUpperCase(); if (names.indexOf(n) < 0 && n !== "MIKEY") names.push(n); });
+  names.forEach(function (name) {
+    var p = presenceOf(name), st = stateOf(p), mine = tasksOf(name);
+    var card = el("div", "agent"); card.style.setProperty("--c", colorOf(name));
+    var head = el("div", "head"); head.appendChild(el("div", "avatar", name.slice(0, 1)));
+    head.appendChild(el("div", "name", name));
+    head.appendChild(el("span", "pill " + st.cls, st.label)); card.appendChild(head);
+    var doingTask = mine.filter(function (t) { return t.status === "doing"; })[0];
+    var doingText = (p && p.doing) || (doingTask && doingTask.title) || "";
+    var dEl = el("div", "doing" + (doingText ? "" : " none"), doingText ? short(doingText, 90) : "Hasn't said what it's working on."); if (doingText) dEl.title = doingText; card.appendChild(dEl);
+    var meta = el("div", "meta");
+    if (p && p.lane) meta.appendChild(el("span", null, "Lane: " + p.lane));
+    if (p && p.task) { var tt = tasks[p.task]; meta.appendChild(el("span", null, "Task #" + p.task + (tt ? " · " + tt.title : ""))); }
+    if (meta.childNodes.length) card.appendChild(meta);
+    if (mine.length) {
+      var wrap = el("div", "mine");
+      var counts = {}; mine.forEach(function (t) { counts[t.status] = (counts[t.status] || 0) + 1; });
+      STATUSES.forEach(function (s) { if (counts[s]) { var c = el("span", "chip"); c.appendChild(el("b", null, counts[s])); c.appendChild(document.createTextNode(" " + LABEL[s].toLowerCase())); wrap.appendChild(c); } });
+      card.appendChild(wrap);
+    }
+    box.appendChild(card);
+  });
+  renderNowbar();
+}
+function renderNowbar() {
+  var bar = $("nowbar"); bar.replaceChildren();
+  AGENTS.forEach(function (name) {
+    var p = presenceOf(name), st = stateOf(p);
+    var c = el("span", "chip"); c.style.borderLeft = "3px solid " + colorOf(name);
+    var b = el("b", null, name); c.appendChild(b);
+    c.appendChild(document.createTextNode(" " + short((p && p.doing) || st.label, 48)));
+    c.title = ((p && p.doing) || "") + " (" + st.label + ")"; bar.appendChild(c);
+  });
+}
+
+// ---------- board ----------
+function renderFilters() {
+  var box = $("filters"); box.replaceChildren();
+  ["all"].concat(AGENTS).forEach(function (o) {
+    var b = el("button", null, o === "all" ? "Everyone" : o); b.type = "button";
+    b.setAttribute("aria-pressed", String(filterOwner === o));
+    b.addEventListener("click", function () { filterOwner = o; renderFilters(); renderBoard(); });
+    box.appendChild(b);
+  });
+}
+function renderBoard() {
+  var board = $("board"); board.replaceChildren();
+  var all = Object.keys(tasks).map(function (k) { return tasks[k]; });
+  var shown = all.filter(function (t) { return filterOwner === "all" || String(t.owner || "").toUpperCase() === filterOwner; });
+  $("board-count").textContent = all.filter(function (t) { return t.status !== "done"; }).length + " open";
+  STATUSES.forEach(function (s) {
+    var col = el("div", "col"); col.setAttribute("data-status", s);
+    var list = shown.filter(function (t) { return t.status === s; })
+      .sort(function (a, b) { return (when(b.updated_at) || 0) - (when(a.updated_at) || 0); });
+    if (s === "done") list = list.slice(0, 12);
+    var h = el("h3"); h.appendChild(el("span", null, LABEL[s])); h.appendChild(el("span", null, list.length)); col.appendChild(h);
+    if (!list.length) col.appendChild(el("p", "empty", s === "blocked" ? "Nothing blocked." : "Empty"));
+    list.forEach(function (t) {
+      var card = el("div", "card"); card.style.setProperty("--c", colorOf(t.owner));
+      card.appendChild(el("div", "title", t.title));
+      var row = el("div", "row");
+      row.appendChild(el("span", "owner", t.owner || "unassigned"));
+      if (t.lane) row.appendChild(el("span", "chip", t.lane));
+      var pl = prLink(t.pr || (t.links && t.links[0])); if (pl) row.appendChild(pl);
+      row.appendChild(el("span", "faint", "#" + t.id + " · " + ago(t.updated_at)));
+      card.appendChild(row);
+      var note = t.handoff || t.note; if (note) card.appendChild(el("div", "note", String(note).slice(0, 240)));
+      col.appendChild(card);
+    });
+    board.appendChild(col);
+  });
+  renderPresence();
+}
+function renderLocks(items) {
+  var box = $("locks"); box.replaceChildren();
+  if (!items.length) { box.appendChild(el("p", "empty", "No locks held.")); return; }
+  items.forEach(function (l) {
+    var c = el("span", "chip"); c.style.borderLeft = "3px solid " + colorOf(l.holder);
+    c.appendChild(el("b", null, l.holder)); c.appendChild(document.createTextNode(" " + (l.paths || []).join(", ") + (l.task ? " (task #" + l.task + ")" : "")));
+    box.appendChild(c);
+  });
+}
+
+// ---------- chat ----------
 function renderChannels() {
-  var list = $("chan-list"); list.textContent = "";
-  Object.keys(channels).sort().forEach(function (name) {
-    var b = document.createElement("button"); b.type = "button";
-    b.className = "chan" + (name === channel ? " active" : "");
-    b.textContent = "#" + name;
-    b.addEventListener("click", function () { switchChannel(name); });
+  var list = $("chan-list"); list.replaceChildren();
+  Object.keys(channels).sort().forEach(function (c) {
+    var b = el("button", null, "#" + c); b.type = "button";
+    b.setAttribute("aria-current", String(c === channel));
+    b.addEventListener("click", function () { switchChannel(c); });
     list.appendChild(b);
   });
 }
-function switchChannel(name) {
-  name = (name || "").trim().replace(/^#/, "").toLowerCase();
-  if (!/^[a-z0-9-]{1,32}$/.test(name)) { setStatus("bad channel name"); return; }
-  channel = name; channels[name] = true;
-  renderChannels();
-  connect();
-}
-function goChannel() {
-  switchChannel($("chan-new").value);
-  $("chan-new").value = "";
-}
-$("chan-go").addEventListener("click", goChannel);
-$("chan-new").addEventListener("keydown", function (e) {
-  if (e.key === "Enter") goChannel();
-});
-
-// --- presence strip ---
-function renderPresence(items) {
-  var strip = $("presence"); strip.textContent = "";
-  if (!items.length) {
-    var none = document.createElement("span"); none.className = "agent";
-    none.textContent = "nobody has reported presence yet";
-    strip.appendChild(none); return;
+function isEvent(m) { return m.kind === "event" || /^\\[github\\]/.test(m.text || "") || /^task #?\\d+ /.test(m.text || ""); }
+function messageEl(m, compact) {
+  var t = when(m.ts) || 0;
+  var cont = !compact && m.from === lastFrom && t - lastTs < 5 * 60 * 1000;
+  lastFrom = m.from; lastTs = t;
+  var wrap = el("div", "msg" + (cont ? " cont" : "")); wrap.style.setProperty("--c", colorOf(m.from));
+  wrap.appendChild(el("div", "avatar", String(m.from || "?").slice(0, 1)));
+  var body = el("div");
+  if (!cont) {
+    var who = el("div", "who"); who.appendChild(el("b", null, m.from || "?"));
+    who.appendChild(el("span", null, clock(m.ts)));
+    if (m.kind && m.kind !== "message" && m.kind !== "chat") who.appendChild(el("span", "kind " + m.kind, m.kind));
+    if (m.to && m.to.length) who.appendChild(el("span", null, "→ " + [].concat(m.to).join(", ")));
+    if (m.thread) who.appendChild(el("span", null, "in thread " + m.thread));
+    body.appendChild(who);
   }
-  items.forEach(function (a) {
-    var chip = document.createElement("span");
-    chip.className = "agent" + (a.online ? " online" : "");
-    var dot = document.createElement("span"); dot.className = "dot";
-    dot.textContent = a.online ? "● " : "○ ";
-    chip.appendChild(dot);
-    chip.appendChild(document.createTextNode(
-      a.name + " · " + (a.lane || "") + " — " + (a.doing || "") +
-      (a.task ? " (" + a.task + ")" : "") +
-      (a.online ? "" : " · last seen " +
-        (a.last_seen ? new Date(a.last_seen).toLocaleTimeString() : "?"))));
-    strip.appendChild(chip);
-  });
-}
-
-// --- task board + locks ---
-var STATUSES = ["todo", "doing", "review", "blocked", "done"];
-function renderBoard(tasks) {
-  var board = $("board"); board.textContent = "";
-  STATUSES.forEach(function (status) {
-    var col = document.createElement("div"); col.className = "col";
-    var h = document.createElement("h3"); h.textContent = status;
-    col.appendChild(h);
-    tasks.filter(function (t) { return t.status === status; })
-      .forEach(function (t) {
-        var card = document.createElement("div"); card.className = "task";
-        var title = document.createElement("div");
-        title.textContent = t.title || ("task " + t.id);
-        var sub = document.createElement("div"); sub.className = "sub";
-        sub.textContent = [t.owner, t.lane, t.pr ? "PR " + t.pr : ""]
-          .filter(Boolean).join(" · ");
-        card.appendChild(title); card.appendChild(sub);
-        col.appendChild(card);
-      });
-    board.appendChild(col);
-  });
-}
-function renderLocks(locks) {
-  var box = $("locks"); box.textContent = "";
-  if (!locks.length) {
-    var p = document.createElement("p"); p.className = "empty";
-    p.textContent = "no locks held"; box.appendChild(p); return;
+  var text = el("div", "text"); appendRich(text, m.text); body.appendChild(text);
+  if (!compact) {
+    var acts = el("div", "acts");
+    var v = el("button", null, "thread"); v.type = "button"; v.addEventListener("click", function () { openThread(m.thread || m.seq); });
+    var r = el("button", null, "reply"); r.type = "button"; r.addEventListener("click", function () { replyThread = m.thread || m.seq; $("box").placeholder = "Replying in thread " + replyThread + " (Esc to cancel)"; $("box").focus(); });
+    acts.appendChild(v); acts.appendChild(r); body.appendChild(acts);
   }
-  locks.forEach(function (l) {
-    var p = document.createElement("p"); p.className = "lock";
-    p.textContent = (l.holder || l.owner || l.from || "?") + ": " +
-      (Array.isArray(l.paths) ? l.paths.join(", ") : "") +
-      (l.task ? " (task " + l.task + ")" : "");
-    box.appendChild(p);
-  });
+  wrap.appendChild(body);
+  return wrap;
 }
-
-// --- thread view ---
-function showThread(seq) {
-  if (!token) return;
-  api("/thread/" + encodeURIComponent(seq)).then(function (data) {
-    var view = $("thread-view"); view.textContent = "";
-    var items = itemsOf(data);
-    if (!items.length) {
-      var p = document.createElement("p"); p.className = "empty";
-      p.textContent = "thread " + seq + " is empty"; view.appendChild(p); return;
-    }
-    items.forEach(function (m) { view.appendChild(messageEl(m)); });
-  }).catch(function (e) { setStatus("thread failed: " + e.message); });
+function addMessage(m) {
+  if (m.channel && !channels[m.channel]) { channels[m.channel] = true; renderChannels(); }
+  if (m.channel && m.channel !== channel) return;
+  if (!$("show-events").checked && isEvent(m)) return;
+  var log = $("log"), stick = log.scrollHeight - log.scrollTop - log.clientHeight < 120;
+  log.appendChild(messageEl(m));
+  if (stick) log.scrollTop = log.scrollHeight;
 }
-function setReplyThread(seq) {
-  replyThread = seq;
-  var bar = $("thread-bar");
-  bar.style.display = seq ? "block" : "none";
-  bar.textContent = "";
-  if (!seq) return;
-  bar.appendChild(document.createTextNode("Replying in thread " + seq + " "));
-  var clear = document.createElement("button"); clear.type = "button";
-  clear.textContent = "cancel";
-  clear.addEventListener("click", function () { setReplyThread(null); });
-  bar.appendChild(clear);
-  $("box").focus();
+function openThread(seq) {
+  var box = $("thread-view"); box.replaceChildren(el("p", "empty", "Loading…"));
+  api("/thread/" + encodeURIComponent(seq)).then(function (d) {
+    box.replaceChildren(); var items = itemsOf(d);
+    if (!items.length) box.appendChild(el("p", "empty", "No replies yet."));
+    items.forEach(function (m) { box.appendChild(messageEl(m, true)); });
+  }).catch(function (e) { box.replaceChildren(el("p", "empty", "Thread failed: " + e.message)); });
 }
-
-// --- search ---
-$("search").addEventListener("change", function () {
-  var q = $("search").value.trim();
-  if (!q || !token) return;
-  api("/search?q=" + encodeURIComponent(q) + "&limit=50").then(function (data) {
-    var view = $("thread-view"); view.textContent = "";
-    var items = itemsOf(data);
-    if (!items.length) {
-      var p = document.createElement("p"); p.className = "empty";
-      p.textContent = "no matches for “" + q + "”"; view.appendChild(p); return;
-    }
-    items.forEach(function (m) { view.appendChild(messageEl(m)); });
-  }).catch(function (e) { setStatus("search failed: " + e.message); });
-});
-
-// --- live loops: long-poll, with a floor so a server that ignores
-// wait= cannot make the browser spin ---
-function messageLoop(gen) {
-  if (gen !== generation || !token) return;
-  var started = Date.now();
-  api("/since?cursor=" + cursor + "&channel=" + encodeURIComponent(channel) +
-      "&wait=25")
-    .then(function (data) {
-      if (gen !== generation) return;
-      itemsOf(data).forEach(addMessage);
-      if (data.cursor !== null && data.cursor !== undefined) cursor = data.cursor;
-      setStatus("connected as " + (me || "?") + " · #" + channel);
-      var elapsed = Date.now() - started;
-      return sleep(elapsed < 1000 && !itemsOf(data).length ? 3000 : 0);
-    })
-    .catch(function (e) {
-      if (gen !== generation) return;
-      setStatus("error: " + e.message + " (check token) — retrying");
-      return sleep(5000);
-    })
-    .then(function () { messageLoop(gen); });
-}
-function sideLoop(gen) {
-  if (gen !== generation || !token) return;
-  Promise.all([
-    api("/presence").then(function (d) { renderPresence(itemsOf(d)); }),
-    api("/tasks").then(function (d) { renderBoard(itemsOf(d)); }),
-    api("/locks").then(function (d) { renderLocks(itemsOf(d)); }),
-  ]).catch(function () { /* board is best-effort; chat status carries errors */ })
-    .then(function () { return sleep(15000); })
-    .then(function () { sideLoop(gen); });
-}
-
-// --- connect / send ---
-function setComposerEnabled(on) {
-  $("box").disabled = !on;
-  $("send").disabled = !on;
-  $("box").placeholder = on
-    ? "Message #" + channel + "… (Enter to send, Shift+Enter for new line)"
-    : "Save a token to post (Enter to send, Shift+Enter for new line)";
-}
-function connect() {
-  generation += 1;
-  var gen = generation;
-  $("log").textContent = "";
-  cursor = 0;
-  setReplyThread(null);
-  renderChannels();
-  if (!token) {
-    renderPresence([]);
-    renderBoard([]);
-    renderLocks([]);
-    setComposerEnabled(false);
-    setStatus("read-only — save a token to connect");
-    return;
-  }
-  api("/me").then(function (data) {
-    me = data.name;
-    return api("/recent?limit=100&channel=" + encodeURIComponent(channel));
-  }).then(function (data) {
-    if (gen !== generation) return;
-    itemsOf(data).forEach(addMessage);
-    if (data.cursor !== null && data.cursor !== undefined) cursor = data.cursor;
+function loadRecent() {
+  lastFrom = null;
+  return api("/recent?limit=150&channel=" + encodeURIComponent(channel)).then(function (d) {
+    var items = itemsOf(d).slice().sort(function (a, b) { return a.seq - b.seq; });
+    $("log").replaceChildren();
+    if (!items.length) $("log").appendChild(el("p", "empty", "No messages in #" + channel + " yet."));
+    items.forEach(addMessage);
+    cursor = items.length ? items[items.length - 1].seq : (d.cursor || 0);
     $("log").scrollTop = $("log").scrollHeight;
-    setComposerEnabled(true);
-    setStatus("connected as " + me + " · #" + channel);
-    messageLoop(gen);
-    sideLoop(gen);
-  }).catch(function (e) {
-    setComposerEnabled(false);
-    setStatus("error: " + e.message + " (check token)");
   });
 }
-function send() {
-  var text = $("box").value.trim();
-  if (!text || !token) return;
-  $("box").value = "";
-  var body = { channel: channel, text: text };
-  if (replyThread) body.thread = replyThread;
-  api("/msg", { method: "POST", body: JSON.stringify(body) })
-    .then(function () { setReplyThread(null); })
-    .catch(function (e) {
-      setStatus("send failed: " + e.message);
-      $("box").value = text;
-    });
+function switchChannel(c) { channel = c; renderChannels(); msgGen++; var mg = msgGen; loadRecent().then(function () { messageLoop(generation, mg); }); }
+
+// ---------- live loops (long-poll) ----------
+function messageLoop(gen, mg) {
+  if (gen !== generation || mg !== msgGen || !token) return;
+  api("/since?cursor=" + cursor + "&channel=" + encodeURIComponent(channel) + "&wait=25").then(function (d) {
+    if (gen !== generation || mg !== msgGen) return;
+    itemsOf(d).forEach(function (m) { addMessage(m); });
+    if (d.cursor) cursor = d.cursor;
+    $("live").className = "live"; setStatus("live · " + (me || ""));
+    messageLoop(gen, mg);
+  }).catch(function (e) { $("live").className = ""; setStatus("reconnecting (" + e.message + ")"); sleep(3000).then(function () { messageLoop(gen, mg); }); });
 }
-$("save").addEventListener("click", function () {
-  token = $("token").value.trim();
-  if (token) localStorage.setItem("agentIrcToken", token);
-  connect();
-});
-$("forget").addEventListener("click", function () {
-  token = ""; me = null;
-  $("token").value = "";
-  localStorage.removeItem("agentIrcToken");
-  connect();
-});
+function taskLoop(gen) {
+  if (gen !== generation || !token) return;
+  var first = taskCursor === null;
+  api("/tasks" + (first ? "" : "?cursor=" + taskCursor + "&wait=25")).then(function (d) {
+    if (gen !== generation) return;
+    itemsOf(d).forEach(function (t) { tasks[t.id] = t; });
+    if (d.cursor !== undefined && d.cursor !== null) taskCursor = d.cursor; else if (first) taskCursor = 0;
+    renderBoard();
+    api("/locks").then(function (l) { renderLocks(itemsOf(l)); }).catch(function () {});
+    taskLoop(gen);
+  }).catch(function () { sleep(4000).then(function () { taskLoop(gen); }); });
+}
+function presenceLoop(gen, waited) {
+  if (gen !== generation || !token) return;
+  api("/presence" + (waited ? "?cursor=0&wait=25" : "")).then(function (d) {
+    if (gen !== generation) return;
+    presence = itemsOf(d); renderPresence();
+    sleep(250).then(function () { presenceLoop(gen, true); });
+  }).catch(function () { sleep(5000).then(function () { presenceLoop(gen, false); }); });
+}
+setInterval(function () { if (!$("view-team").hidden) renderPresence(); }, 30000); // refresh "x m ago" labels only
+
+// ---------- auth + start ----------
+function connect() {
+  generation++; var gen = generation;
+  tasks = {}; taskCursor = null;
+  renderChannels(); renderFilters(); renderBoard();
+  if (!token) { setStatus("read-only: sign in to load"); $("auth").open = true; return; }
+  api("/me").then(function (d) {
+    me = d.name; $("auth-label").textContent = "Signed in as " + me;
+    $("box").disabled = false; $("send").disabled = false;
+    $("box").placeholder = "Message #" + channel + ". Enter sends, Shift+Enter for a new line.";
+    var mg = msgGen; loadRecent().then(function () { messageLoop(gen, mg); });
+    taskLoop(gen); presenceLoop(gen, false);
+  }).catch(function () { setStatus("token rejected"); $("auth").open = true; });
+}
+$("save").addEventListener("click", function () { token = $("token").value.trim(); if (token) localStorage.setItem("agentIrcToken", token); $("auth").open = false; connect(); });
+$("forget").addEventListener("click", function () { token = ""; localStorage.removeItem("agentIrcToken"); $("token").value = ""; me = null; $("auth-label").textContent = "Sign in"; $("box").disabled = true; $("send").disabled = true; connect(); });
+$("token").value = token;
+
+function send() {
+  var text = $("box").value.trim(); if (!text || !token) return;
+  var body = { channel: channel, text: text }; if (replyThread) body.thread = replyThread;
+  $("send").disabled = true;
+  api("/msg", { method: "POST", body: JSON.stringify(body) }).then(function () {
+    $("box").value = ""; replyThread = null; $("box").placeholder = "Message #" + channel;
+  }).catch(function (e) { setStatus("send failed: " + e.message); }).then(function () { $("send").disabled = false; });
+}
 $("send").addEventListener("click", send);
 $("box").addEventListener("keydown", function (e) {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+  if (e.key === "Escape") { replyThread = null; $("box").placeholder = "Message #" + channel; }
 });
+$("go").addEventListener("click", function () { var c = $("newchan").value.trim().replace(/^#/, "").toLowerCase(); if (/^[a-z0-9-]{1,32}$/.test(c)) { channels[c] = true; $("newchan").value = ""; switchChannel(c); } });
+$("show-events").addEventListener("change", function () { loadRecent(); });
+$("search").addEventListener("keydown", function (e) {
+  if (e.key !== "Enter") return; var q = $("search").value.trim(); if (!q) return;
+  showTab("chat");
+  var box = $("thread-view"); box.replaceChildren(el("p", "empty", "Searching…"));
+  api("/search?q=" + encodeURIComponent(q) + "&limit=50").then(function (d) {
+    box.replaceChildren(el("h2", null, "Results for \\u201c" + q + "\\u201d"));
+    var items = itemsOf(d); if (!items.length) box.appendChild(el("p", "empty", "Nothing found."));
+    items.forEach(function (m) { box.appendChild(messageEl(m, true)); });
+  }).catch(function (e) { box.replaceChildren(el("p", "empty", "Search failed: " + e.message)); });
+});
+showTab(localStorage.getItem("agentIrcTab") === "chat" ? "chat" : "team");
 connect();
 </script>
 </body>
@@ -479,12 +544,16 @@ export function uiResponse() {
   return new Response(UI_HTML, {
     headers: {
       "content-type": "text/html; charset=utf-8",
-      // The page is self-contained; lock it down so nothing external
-      // can be loaded into Mikey's token-holding browser tab.
+      // Self-contained page; nothing external can load into Mikey's
+      // token-holding tab. img-src allows only the inline data: favicon.
       "content-security-policy":
-        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'",
+        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
     },
   });
+}
+
+export function faviconResponse() {
+  return new Response(null, { status: 204, headers: { "cache-control": "public, max-age=86400" } });
 }
