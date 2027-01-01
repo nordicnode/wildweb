@@ -6,6 +6,7 @@ import {
   BLIGHT_SHARDS,
   blightBounds,
   cellBiome,
+  type HeartLedger,
   HOUR_MS,
   landCellCount,
   pulseBlightGrid,
@@ -120,6 +121,8 @@ export interface BlightStatusRecord {
 export interface BlightRepository {
   cleanse(input: CleanseInput): Promise<CleanseResult>;
   blightStatus(userId: string, now: number): Promise<BlightStatusRecord>;
+  /** The Heart history ledger and season story chapters (ADR-0280). */
+  blightHistory(userId: string, now: number): Promise<HeartLedger>;
 }
 
 export interface BlightRouteContext {
@@ -321,6 +324,19 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
       case "not_blighted":
         return errorResponse(c, 409, "not_blighted", "That cell is not Blighted");
     }
+  });
+
+  // The Heart history ledger and the season story chapters (ADR-0280).
+  app.get("/blight/history", ctx.requireAuth, ctx.enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const repository = ctx.resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const nowMs = ctx.now();
+    const history = await repository.blightHistory(userId, nowMs);
+    c.header("Cache-Control", "no-store");
+    return c.json(history);
   });
 
   app.get("/blight", ctx.requireAuth, ctx.enforceRateLimit, async (c) => {

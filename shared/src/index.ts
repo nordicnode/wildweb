@@ -2,6 +2,7 @@ export const GAME_VERSION = "0.1.0";
 
 export * from "./activity-log";
 export * from "./battle";
+export * from "./blight-ledger";
 export * from "./battle/v2";
 export * from "./challenge";
 export * from "./clans";
