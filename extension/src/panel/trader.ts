@@ -3,6 +3,7 @@ import { speciesName } from "@wildweb/shared";
 import type { TradeRequest, TraderGoodView } from "../api";
 import { newRequestId } from "../battle-replay";
 import { creatureDisplayName } from "../creature-art";
+import { eggHatchText } from "../eggs";
 import { itemIcon } from "../item-icons";
 import { iconCanvas, SHELL_ICON } from "../pixel-icons";
 import {
@@ -115,12 +116,7 @@ export function renderTrader(): HTMLElement | null {
           for (const egg of eggs) {
             const option = document.createElement("option");
             option.value = egg.id;
-            const hatches = new Date(egg.hatchAt).toLocaleString(undefined, {
-              weekday: "short",
-              hour: "numeric",
-              minute: "2-digit",
-            });
-            option.textContent = `${speciesName(egg.speciesId)} egg (hatches ${hatches})`;
+            option.textContent = `${speciesName(egg.speciesId)} egg (${eggHatchText(egg, Date.now(), { lowercase: true })})`;
             select.append(option);
           }
           row.append(select);
