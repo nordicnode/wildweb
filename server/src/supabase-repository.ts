@@ -149,6 +149,7 @@ interface DbProfile {
   trail_steps?: number;
   trail_skipped_at?: string | null;
   trail_show_everything?: boolean;
+  first_catch_at?: string | null;
 }
 
 interface DbTrail {
@@ -681,6 +682,7 @@ function mapProfile(row: DbProfile): ProfileRecord {
           }),
         }
       : {}),
+    ...(row.first_catch_at !== undefined ? { firstCatchAt: row.first_catch_at } : {}),
   };
 }
 
@@ -1756,6 +1758,8 @@ export function createSupabaseRepository(
         p_genome: input.genome,
         p_training: input.training ?? null,
         p_blighted: input.blighted === true,
+        // Sent only when set, so a database before 0060 keeps taking every other catch.
+        ...(input.firstWild === true ? { p_first_wild: true } : {}),
       });
       switch (result.outcome) {
         case "caught":
@@ -1775,6 +1779,7 @@ export function createSupabaseRepository(
         case "already_attempted":
         case "daily_cap":
         case "roster_full":
+        case "first_wild_claimed":
           return { outcome: result.outcome };
         default:
           return { outcome: "profile_missing" };
