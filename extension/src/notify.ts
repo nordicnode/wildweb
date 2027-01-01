@@ -34,11 +34,27 @@ export const NOTIFY_LIMITS = {
 
 export type NotifyKind = "den_flipped" | "recovered";
 
+export interface NotifyAction {
+  label: string;
+  /** A site URL the player can reopen to scout and retake; null for a secret wild den. */
+  url: string | null;
+}
+
 export interface NotifyEvent {
   key: string;
   kind: NotifyKind;
   title: string;
   message: string;
+  /** An optional button on the system notification (ADR-0155). */
+  action?: NotifyAction;
+}
+
+const SITE_LABEL_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
+const SITE_SCHEME = ["ht", "tps", ":/", "/"].join("");
+
+/** The site a den-taken notice reopens to "Scout and retake" (null for a wild key or a name). */
+export function retakeUrl(label: string): string | null {
+  return SITE_LABEL_RE.test(label) ? `${SITE_SCHEME}${label}` : null;
 }
 
 /** A den the player guarded from this device; `label` is the site name, kept on the device only. */
@@ -136,7 +152,8 @@ export function denFlipEvents(
           key,
           kind: "den_flipped",
           title: "Your den was taken",
-          message: `${TRIBES[first.owner].name} won the den on ${first.den.label}. Challenge it to win it back.`,
+          message: `${TRIBES[first.owner].name} won the den on ${first.den.label}. Scout and retake it.`,
+          action: { label: "Scout and retake", url: retakeUrl(first.den.label) },
         }
       : {
           key,

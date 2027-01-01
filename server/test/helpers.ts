@@ -1225,6 +1225,7 @@ export class MemoryGameRepository implements GameRepository {
         biome: input.biome,
         ownerTribe: null,
         strength: 0,
+        flipCount: 0,
         updatedAt: new Date(input.now).toISOString(),
       };
       this.dens.set(input.domain, den);
@@ -1325,6 +1326,7 @@ export class MemoryGameRepository implements GameRepository {
         biome: input.biome,
         ownerTribe: profile.tribeId,
         strength: 0,
+        flipCount: 0,
         updatedAt: new Date(input.now).toISOString(),
       };
       this.dens.set(input.domain, den);
@@ -2510,6 +2512,7 @@ export class MemoryGameRepository implements GameRepository {
     if (flipped) {
       den.ownerTribe = check.attackerTribe;
       den.flippedAt = nowIso;
+      den.flipCount = (den.flipCount ?? 0) + 1;
       this.mapHeldSince.set(input.domain, input.now);
     }
     den.strength = this.effectiveStrength(input.domain, input.now);
@@ -2564,6 +2567,15 @@ export class MemoryGameRepository implements GameRepository {
     const next = (this.wildActions.get(key) ?? 0) + 1;
     this.wildActions.set(key, next);
     return next;
+  }
+
+  async grantShells(userId: string, amount: number, _now: number): Promise<number | null> {
+    const profile = this.profiles.get(userId);
+    if (!profile || !Number.isFinite(amount) || amount <= 0) {
+      return null;
+    }
+    profile.shells = (profile.shells ?? 0) + Math.min(Math.floor(amount), 100);
+    return profile.shells;
   }
 
   /** Mirrors 0023 age_den_guards + the Worker's Blighted-den filter (ADR-0110). */
