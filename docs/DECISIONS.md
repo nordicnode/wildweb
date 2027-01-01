@@ -166,6 +166,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0236 — Schema privilege hardening from the security review: revoke EXECUTE on every function in `public` (nine legacy helpers plus the newer ones such as `profiles_guard_first_catch`) and add a PGlite regression test that no table, sequence or function is reachable by the Supabase client roles (migration 0079)
 
 - ADR-0465 — Server route auth matrix test (Backlog B-34): a table-driven test over the Worker's registered routes proves every protected route answers 401 without an account and 429 when the account is rate limited, and every public route is listed and reachable without an account (no migration)
+- ADR-0305 — One-time starter kit: 30 Shells granted once per profile (`profiles.starter_kit_at`, `grant_starter_kit`, service_role only), exposed as `starterKit` on `GET /me` (migration 0102, backlog B-02)
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
@@ -2967,3 +2968,19 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0305 — One-time starter kit: 30 Shells
+
+Status: Accepted (2027-01-01). Backlog B-02. Migration 0102 (`0102_starter_kit.sql`). No route, no dependency, no CSS/art, no UI markup.
+
+Context: a new profile starts with 0 Shells and only the starter held item (`berry-pouch`, granted by the trigger from migration 0048). A first visit to the Trader or a first quest claim is the first time the player sees Shells, and there is nothing to spend at the start. The backlog asked for a starter item, 2 lures and 30 Shells; the starter item already exists and lures are not an item in the game, so this ADR grants the Shells part and returns the lures to Hark as an item design.
+
+Decision:
+- **Migration 0102**: `profiles.starter_kit_at timestamptz` (the one-time marker) and `grant_starter_kit(p_user_id uuid, p_now timestamptz default now()) returns jsonb`. The function locks the profile row, returns `profile_missing` if there is none, returns `already_granted` with the current Shells when the marker is set, otherwise adds 30 Shells, sets the marker and returns `granted` with the new balance and the date. Service_role only.
+- **Server**: `GameRepository.grantStarterKit(userId, nowMs)` (`STARTER_KIT_SHELLS = 30`), Supabase RPC and the memory mirror. `GET /me` calls it when the profile exists, re-reads the profile when it was just granted, and adds `starterKit: { shells: 30, grantedAt }` to the response. The response shape is unchanged when there is no profile.
+- **Tests**: `supabase/test/starter-kit.test.ts` (4): grant once then `already_granted` with unchanged Shells, the kit adds on top of existing Shells, unknown profile returns `profile_missing`, function privileges are service_role only. `server/test/starter-kit.test.ts` (2): `/me` grants 30 Shells once and reports `starterKit`; existing Shells are kept and a second call never grants again.
+
+Consequences:
+- Every new player starts with 30 Shells on their first `/me`, which gives the Trader and the first shop items a real choice; no double grant is possible, even under concurrent calls.
+- **Needs design (Hark)**: the 2 starter lures in B-02 have no item in `data/items.json`; they are not invented here and wait for an item design (name, effect, source).
+- **Needs UI (Hark)**: `starterKit.grantedAt` on `GET /me` can show a one-line "Starter kit: 30 Shells" notice on the first visit; no markup in this PR.
+- Deploy order: apply 0102 before the Worker that calls `grant_starter_kit`.
