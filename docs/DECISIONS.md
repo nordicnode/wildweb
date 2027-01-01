@@ -2641,7 +2641,7 @@ Context: Seasons v1 (ADR-0161) landed after the economy simulator was written: e
 
 Decision: `simulateEconomy` imports `RENOWN_AWARDS` and `SEASON_RULES` from `shared/src/seasons.ts` and credits the same actions it already models (catch, catch escaped, scout, guard, challenge win/loss, cleanse, quest claim); it applies `options.renownMultiplierBp` (default 10,000) and clamps the day to `SEASON_RULES.dailyCap`. The summary carries `renown: { total, perActiveDay, maxDay, cappedDays }` and each ledger day its `renownGained`. `scripts/sim-report.ts` prints it.
 
-Numbers (seed `sim:report:v1`, 28 days) — see the PR body for the exact run: a casual, regular and grinder player all reach the 60 Renown cap on most active days within the first actions; no day exceeds 60 and the underdog ×1.25 multiplier lifts the raw total without lifting the cap.
+Numbers (seed `sim:report:v1`, 28 days): a casual player earns 1,481 Renown (52.9 per active day, one day at the cap); a regular player and a grinder both earn 1,680 — 60.0 per active day, at the cap on all 28 days. No day exceeds 60, and the underdog ×1.25 multiplier lifts the raw total without lifting the cap.
 
 Tests (`shared/test/economy-sim.test.ts`, new case): every day ≤ `SEASON_RULES.dailyCap` for all three lifestyles, the ledger sums to the summary, a regular player sits at the cap on ≥ 10 of 28 days, and a ×1.25 run never exceeds the cap and never earns less than the plain run.
 

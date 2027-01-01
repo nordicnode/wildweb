@@ -4,8 +4,8 @@ import { type DenTier, denStrengthAt, denTierAt } from "../den";
 import { ENCOUNTER } from "../encounter";
 import { DEN_BIOME_MATERIAL, DEN_HELD_AWARD, DEN_YIELD, FORAGE } from "../materials";
 import { QUEST, QUEST_POOL, type QuestTemplate } from "../quests";
-import { RENOWN_AWARDS, SEASON_RULES } from "../seasons";
 import { createRng, type Rng } from "../rng";
+import { RENOWN_AWARDS, SEASON_RULES } from "../seasons";
 import { TRADER, type TraderGood, traderGoods, traderPrice } from "../trader";
 import { BLIGHT } from "../world/blight";
 
@@ -645,10 +645,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
 
     const renownCap = SEASON_RULES.dailyCap;
     const renownMultiplier = options.renownMultiplierBp ?? 10_000;
-    const renownGained = Math.min(
-      renownCap,
-      Math.floor((renownRaw * renownMultiplier) / 10_000),
-    );
+    const renownGained = Math.min(renownCap, Math.floor((renownRaw * renownMultiplier) / 10_000));
     record.renownGained = renownGained;
     renownTotal += renownGained;
     renownMaxDay = Math.max(renownMaxDay, renownGained);
