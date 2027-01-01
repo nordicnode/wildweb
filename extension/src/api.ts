@@ -4,6 +4,7 @@ import type {
   BattleLogV2,
   BattleSide,
   BiomeId,
+  ChronicleEntry,
   ClanBracketId,
   ClanGoalView,
   ClanRank,
@@ -820,6 +821,11 @@ export interface ApiClient {
     limit?: number;
     since?: number;
   }): Promise<{ events: ActivityEventRecord[] }>;
+  /** One page of the Chronicle, newest first (ADR-0185). */
+  getChronicle(options?: {
+    before?: number;
+    limit?: number;
+  }): Promise<{ entries: ChronicleEntry[]; nextBefore: number | null }>;
   claimQuest(period: QuestPeriod, slot: number): Promise<QuestClaimResult>;
   rerollQuest(slot: number): Promise<QuestsResponse>;
   /** Clans v0 (ADR-0119). */
@@ -1037,6 +1043,15 @@ export function createApiClient(options: {
       }),
     getLandmarks: () => request<LandmarkResponse>("/landmarks"),
     getQuests: () => request<QuestsResponse>("/quests"),
+    getChronicle: (options) => {
+      const query = new URLSearchParams();
+      if (options?.before !== undefined) query.set("before", String(options.before));
+      if (options?.limit !== undefined) query.set("limit", String(options.limit));
+      const suffix = query.toString();
+      return request<{ entries: ChronicleEntry[]; nextBefore: number | null }>(
+        `/chronicle${suffix ? `?${suffix}` : ""}`,
+      );
+    },
     getActivity: (options) => {
       const query = new URLSearchParams();
       if (options?.limit !== undefined) query.set("limit", String(options.limit));

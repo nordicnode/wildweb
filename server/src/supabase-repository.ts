@@ -7,6 +7,7 @@ import {
   type BustleHistoryEntry,
   type BustleTrendSource,
   blightGuardShiftMs,
+  type ChronicleKind,
   type ClanBracketId,
   type ClanGoalKind,
   type CreatureSpeciesId,
@@ -116,6 +117,8 @@ import type {
   BreedCreaturesResult,
   BreedEggRecord,
   ChallengeRefusal,
+  ChronicleEntryRecord,
+  ChronicleInput,
   CreatureRecord,
   DecayResult,
   DenGuardRecord,
@@ -776,6 +779,45 @@ const ACTIVITY_KINDS_LOCAL = new Set<ActivityEventKind>([
   "event_start",
 ]);
 
+export function parseChronicleRows(raw: unknown): ChronicleEntryRecord[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const out: ChronicleEntryRecord[] = [];
+  for (const row of raw) {
+    if (typeof row !== "object" || row === null) continue;
+    const r = row as Record<string, unknown>;
+    const id = Number(r.id);
+    const createdAt = Number(r.createdAt);
+    if (!Number.isFinite(id) || !Number.isFinite(createdAt)) continue;
+    if (typeof r.kind !== "string" || typeof r.text !== "string") continue;
+    if (!(CHRONICLE_KINDS_LOCAL as readonly string[]).includes(r.kind)) continue;
+    const biome = typeof r.biome === "string" && isBiomeId(r.biome) ? r.biome : null;
+    const tribe =
+      typeof r.tribe === "string" && (TRIBE_IDS as readonly string[]).includes(r.tribe)
+        ? (r.tribe as TribeId)
+        : null;
+    out.push({
+      id,
+      kind: r.kind as ChronicleKind,
+      text: r.text.slice(0, 240),
+      biome,
+      tribe,
+      createdAt,
+    });
+  }
+  return out;
+}
+
+const CHRONICLE_KINDS_LOCAL: readonly ChronicleKind[] = [
+  "heart_broken",
+  "region_named",
+  "den_flip",
+  "herd",
+  "first",
+  "record",
+];
+
 export function parseActivityEvents(raw: unknown): ActivityEventRecord[] {
   if (!Array.isArray(raw)) {
     return [];
@@ -1198,6 +1240,26 @@ export function createSupabaseRepository(
         p_created_at: iso(input.now),
       });
       return Number(id);
+    },
+
+    async chronicleAdd(input: ChronicleInput): Promise<number> {
+      const id = await rpc<number | string>("chronicle_add", {
+        p_kind: input.kind,
+        p_text: input.text,
+        p_biome: input.biome,
+        p_tribe: input.tribe,
+        p_created_at: iso(input.now),
+      });
+      return Number(id);
+    },
+
+    async chroniclePage(
+      options: { before?: number; limit?: number } = {},
+    ): Promise<ChronicleEntryRecord[]> {
+      const before = Math.max(0, Math.floor(options.before ?? 0));
+      const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 20)));
+      const raw = await rpc<unknown>("chronicle_page", { p_before: before, p_limit: limit });
+      return parseChronicleRows(raw);
     },
 
     async scoutDen(input): Promise<ScoutDenResult> {

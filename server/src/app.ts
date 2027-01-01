@@ -38,6 +38,7 @@ import { awardBondSafely, registerBondRoutes } from "./bond";
 import { registerBreedRoutes } from "./breeding";
 import { registerBustleRoutes } from "./bustle";
 import { registerChallengeRoutes } from "./challenge";
+import { registerChronicleRoutes } from "./chronicle";
 import { noteClan, presentClan, registerClanRoutes } from "./clans";
 import {
   configuredExtensionIds,
@@ -1073,6 +1074,7 @@ export function createApp(deps: AppDeps = {}) {
 
   registerDenBattleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
   registerActivityRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
+  registerChronicleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
 
   deps.extend?.(app);
 

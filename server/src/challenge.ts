@@ -6,6 +6,7 @@ import {
   type BattleInputV2,
   type BattleLog,
   type BattleLogV2,
+  BIOMES,
   BOND_AWARDS,
   baseTypes,
   battleFieldFromWorld,
@@ -39,6 +40,7 @@ import {
   type StoredBattleInputV2,
   simulateBattle,
   simulateBattleV2,
+  TRIBES,
   toBattleLog,
   toStoredBattleInput,
   toStoredBattleInputV2,
@@ -645,6 +647,20 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
           battleAwards(prepared.attackers, prepared.defenders, winner),
           () => ctx.logger.error("award_progress_failed", { requestId: c.get("requestId") }),
         );
+        if (winner === "attacker" && applied.battle.flipped) {
+          const biome = applied.den?.biome ?? prepared.den.biome;
+          try {
+            await repository.chronicleAdd({
+              kind: "den_flip",
+              text: `${TRIBES[applied.battle.attackerTribe].name} took a ${BIOMES[biome].name} den from ${TRIBES[applied.battle.defenderTribe].name}.`,
+              biome,
+              tribe: applied.battle.attackerTribe,
+              now: nowMs,
+            });
+          } catch {
+            // Best effort: a missing Chronicle line never fails the battle.
+          }
+        }
         if (winner === "defender") {
           await awardHeldDefenders(repository, prepared.defenders, nowMs, () =>
             ctx.logger.error("award_held_failed", { requestId: c.get("requestId") }),
