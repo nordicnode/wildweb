@@ -56,7 +56,7 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   creature_posted: "That creature is already guarding another den.",
   last_of_species: "Keep at least one of every species.",
   starter_protected: "Your first partner stays with you.",
-  release_cap: "You've released as many creatures as you can today. More tomorrow (UTC).",
+  release_cap: "You've released as many creatures as you can today. More tomorrow.",
   creature_not_found: "That creature isn't on your team any more. Reopen the panel.",
   own_den: "Your tribe already holds this den.",
   den_unowned: "Nobody holds this den yet. Guard it to claim it.",
