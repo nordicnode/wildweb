@@ -2120,7 +2120,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     scenePaths = lairSpurs(features, dens, near).map((pts) => [...pts]);
     for (const r of features.roads) {
       if (r.kind === "ferry") continue;
-      const pts = closeRoadPts(r);
+      const pts = closeRoadPts(r, features);
       // Road stretches in view, cut into walks of ~4 tiles.
       let run: { x: number; y: number }[] = [];
       for (const p of pts) {
