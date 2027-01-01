@@ -102,6 +102,7 @@ import type {
 } from "./clans";
 import type { ServerEnv } from "./config";
 import type { ActiveLureRecord, CraftEffect, CraftResult } from "./crafting";
+import type { EvolveCreatureResult } from "./evolution";
 import type {
   ApplyHeartStrikeInput,
   ApplyHeartStrikeResult,
@@ -240,6 +241,10 @@ interface DbCreature {
   bond?: number;
   bond_tier?: number;
   nickname?: string | null;
+  stage?: number;
+  evolution?: string | null;
+  evolved_from?: Record<string, unknown> | null;
+  evolved_at?: string | null;
 }
 
 interface DbEgg {
@@ -1067,6 +1072,10 @@ function mapCreature(row: DbCreature): CreatureRecord {
     ...(row.bond !== undefined ? { bond: normaliseBond(row.bond) } : {}),
     ...(row.bond_tier !== undefined ? { bondTier: Number(row.bond_tier) } : {}),
     ...(row.nickname !== undefined ? { nickname: row.nickname } : {}),
+    ...(row.stage !== undefined ? { stage: Number(row.stage) } : {}),
+    ...(row.evolution !== undefined ? { evolution: row.evolution } : {}),
+    ...(row.evolved_from !== undefined ? { evolvedFrom: row.evolved_from } : {}),
+    ...(row.evolved_at !== undefined ? { evolvedAt: row.evolved_at } : {}),
   };
 }
 
@@ -1886,6 +1895,38 @@ export function createSupabaseRepository(
       }
       if (result.outcome === "invalid_nickname") {
         return { outcome: "invalid_nickname" };
+      }
+      return { outcome: "creature_not_found" };
+    },
+
+    async evolveCreature(input): Promise<EvolveCreatureResult> {
+      const result = await rpc<{ outcome: string; branch?: string | null; creature?: DbCreature }>(
+        "evolve_creature",
+        {
+          p_user_id: input.userId,
+          p_creature_id: input.creatureId,
+          p_branch: input.branch,
+          p_min_xp: input.minXp,
+          p_min_bond: input.minBond,
+          p_signature: input.signature,
+          p_now: iso(input.now),
+        },
+      );
+      if (result.outcome === "evolved" && result.creature) {
+        return { outcome: "evolved", creature: mapCreature(result.creature) };
+      }
+      if (result.outcome === "already_evolved" && result.creature) {
+        return {
+          outcome: "already_evolved",
+          branch: result.branch ?? result.creature.evolution ?? null,
+          creature: mapCreature(result.creature),
+        };
+      }
+      if (result.outcome === "too_early" || result.outcome === "bond_low") {
+        return { outcome: result.outcome };
+      }
+      if (result.outcome === "invalid_branch") {
+        return { outcome: "invalid_branch" };
       }
       return { outcome: "creature_not_found" };
     },
