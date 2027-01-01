@@ -3,6 +3,7 @@ import { ITEMS } from "../src/battle/v2/passives";
 import { DOMAIN_BIOMES } from "../src/domains";
 import {
   cleanTrainerName,
+  eventCosmeticGoods,
   isBazaarLandmark,
   isTradeRequestId,
   TRADER,
@@ -84,5 +85,35 @@ describe("Trader catalogue (ADR-0151)", () => {
     for (const bad of ["short", "", "has space 123", "a".repeat(65), "slash/12345", 42, null]) {
       expect(isTradeRequestId(bad), JSON.stringify(bad)).toBe(false);
     }
+  });
+});
+
+describe("Trader event cosmetics (ADR-0191)", () => {
+  it("sells one cosmetic good per package, priced in its material or in Shells", () => {
+    const cosmetics = eventCosmeticGoods();
+    expect(cosmetics.map((good) => good.sku)).toEqual([
+      "cosmetic:starwatcher",
+      "cosmetic:lantern-bearer",
+      "cosmetic:eclipse-watcher",
+      "cosmetic:aurora-chaser",
+      "cosmetic:sunward",
+      "cosmetic:equinox-balance",
+    ]);
+    expect(traderGood("cosmetic:starwatcher")).toMatchObject({
+      kind: "cosmetic",
+      group: "trainer",
+      price: 0,
+      title: "starwatcher",
+      material: { id: "starshard", quantity: 3 },
+    });
+    expect(traderGood("cosmetic:lantern-bearer")).toMatchObject({
+      kind: "cosmetic",
+      price: 120,
+      title: "lantern-bearer",
+    });
+    expect(traderGood("cosmetic:lantern-bearer")?.material).toBeUndefined();
+    expect(traderGoods().filter((good) => good.kind === "cosmetic")).toHaveLength(cosmetics.length);
+    // The Bazaar discount never touches a material price.
+    expect(traderPrice(traderGood("cosmetic:starwatcher") as never, true)).toBe(0);
   });
 });

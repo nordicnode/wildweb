@@ -56,6 +56,7 @@ export type ErrorCode =
   | "invalid_scroll"
   | "invalid_stat"
   | "insufficient_shells"
+  | "insufficient_material"
   | "invalid_tribe"
   | "last_of_species"
   | "inventory_full"

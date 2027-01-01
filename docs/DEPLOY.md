@@ -79,6 +79,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0064_world_stories.sql` — the living world talks: herd migrations, the world Chronicle and an hourly activity prune (ADR-0185)
 - `0066_event_packages.sql` — event packages: `event_grants` and the idempotent `grant_event_reward` (ADR-0190)
 - `0068_learnsets_scrolls.sql` — B5: creature learnsets, scroll-taught techniques and `profiles.scrolls` (ADR-0195)
+- `0067_event_rewards.sql` — event rewards: the idempotent `trade_buy_cosmetic` sinks event materials at the Trader (ADR-0191)
 - `0069_fair_knockouts.sql` — fair knockouts: `challenge_apply` recreates with one spared creature on a first loss (ADR-0142)
 - `0072_heart_strikes.sql` — Heart strikes: `blight_heart_strikes`, `heart_strike_apply`, `heart_phase` and the `heart_ceremony` activity kind (ADR-0215)
 - `0078_trade_purchase_guards.sql` — Trader purchase guards: `trade_buy` refuses purchases that would take Shells and hand back nothing (ADR-0235)

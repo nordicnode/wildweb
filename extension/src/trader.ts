@@ -30,15 +30,36 @@ export function traderSections(trader: TraderResponse): TraderSection[] {
   return sections;
 }
 
-/** "40 Shells" or "36 Shells (Bazaar deal, 40 normally)". */
+/** "40 Shells", "36 Shells (Bazaar deal, 40 normally)" or "3 Starshards". */
 export function traderPriceText(
-  good: Pick<TraderGoodView, "price" | "basePrice">,
+  good: Pick<TraderGoodView, "price" | "basePrice" | "material">,
   atBazaar: boolean,
 ): string {
+  if (good.material) {
+    const { quantity, name } = good.material;
+    return `${quantity} ${name}${quantity === 1 ? "" : "s"}`;
+  }
   if (atBazaar && good.price < good.basePrice) {
     return `${good.price} Shells (Bazaar deal, ${good.basePrice} normally)`;
   }
   return `${good.price} Shells`;
+}
+
+/** "Event materials: 2 Starshards." or null when the player holds none (ADR-0191). */
+export function traderMaterialsLine(
+  trader: Pick<TraderResponse, "goods" | "materials">,
+): string | null {
+  const held = (trader.materials ?? []).filter((entry) => entry.quantity > 0);
+  if (held.length === 0) {
+    return null;
+  }
+  const parts = held.map((entry) => {
+    const name =
+      trader.goods.find((good) => good.material?.id === entry.materialId)?.material?.name ??
+      entry.materialId;
+    return `${entry.quantity} ${name}${entry.quantity === 1 ? "" : "s"}`;
+  });
+  return `Event materials: ${parts.join(", ")}.`;
 }
 
 /** The purse line: what you have, or what to do when it is empty. */
@@ -79,6 +100,10 @@ export function tradeNotice(
       return `Bought ${good.name} for ${paid}. You are now ${result.displayName ?? "renamed"}.`;
     case "title":
       return `Bought ${good.name} for ${paid}. Your new title shows beside your name.`;
+    case "cosmetic":
+      return result.material
+        ? `Bought ${good.name} with ${result.material.quantity} of its event material. Your new title shows beside your name.`
+        : `Bought ${good.name} for ${paid}. Your new title shows beside your name.`;
   }
 }
 

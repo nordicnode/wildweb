@@ -213,6 +213,8 @@ import type {
   TitleRecord,
   TradeBuyInput,
   TradeBuyResult,
+  TradeCosmeticInput,
+  TradeCosmeticResult,
   TrainCreatureInput,
   TrainCreatureResult,
   TribeCounts,
@@ -2184,6 +2186,68 @@ export class MemoryGameRepository implements GameRepository {
       .filter(([, quantity]) => quantity > 0)
       .map(([materialId, quantity]) => ({ materialId, quantity }))
       .sort((a, b) => a.materialId.localeCompare(b.materialId));
+  }
+
+  async countEventGrants(userId: string, eventId: string, materialId: string): Promise<number> {
+    const prefix = `${eventId}:${materialId}:`;
+    let count = 0;
+    for (const key of this.eventGrants.get(userId) ?? []) {
+      if (key.startsWith(prefix)) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  async tradeBuyCosmetic(input: TradeCosmeticInput): Promise<TradeCosmeticResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    const shells = profile.shells ?? 0;
+    const existing = this.trades.get(`${input.userId}:${input.requestId}`);
+    if (existing) {
+      return {
+        outcome: "replayed",
+        shells,
+        title: input.title,
+        materialId: input.materialId,
+        quantity: input.quantity,
+        balance: 0,
+      };
+    }
+    const owned = profile.materials ?? {};
+    const balance = owned[input.materialId] ?? 0;
+    if (balance < input.quantity) {
+      return {
+        outcome: "insufficient_material",
+        materialId: input.materialId,
+        balance,
+        cost: input.quantity,
+      };
+    }
+    const left = balance - input.quantity;
+    profile.materials = { ...owned, [input.materialId]: left };
+    profile.title = input.title;
+    const titles = this.titles.get(input.userId) ?? new Map<string, string>();
+    if (!titles.has(input.title)) {
+      titles.set(input.title, new Date(input.now).toISOString());
+      this.titles.set(input.userId, titles);
+    }
+    this.trades.set(`${input.userId}:${input.requestId}`, {
+      outcome: "purchased",
+      shells,
+      price: 0,
+      title: input.title,
+    });
+    return {
+      outcome: "purchased",
+      shells,
+      title: input.title,
+      materialId: input.materialId,
+      quantity: input.quantity,
+      balance: left,
+    };
   }
 
   async tradeBuy(input: TradeBuyInput): Promise<TradeBuyResult> {

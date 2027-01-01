@@ -1,4 +1,6 @@
+import type { WorldEventRecord } from "@wildweb/shared";
 import {
+  activeEventPackages,
   BLIGHT,
   biomeTitleProgress,
   buildDex,
@@ -8,6 +10,8 @@ import {
   createRng,
   ENCOUNTER,
   encodeGenes,
+  eventDropGrantKey,
+  eventDropHits,
   eventTagsFor,
   eventTitanbornOdds,
   firstWildReady,
@@ -80,6 +84,67 @@ async function readBody(c: Context<AppEnv>): Promise<Record<string, unknown> | n
   } catch {
     return null;
   }
+}
+
+export interface EventDropNotice {
+  eventId: string;
+  packageId: string;
+  materialId: string;
+  name: string;
+  /** Material balance after the drop. */
+  balance: number;
+}
+
+/**
+ * One event package drop for a caught creature (ADR-0191): the highest-priority
+ * active package with a drop is rolled once from the catch seed; the grant is
+ * idempotent and capped by the package's maxPerEvent. Best effort: a failed
+ * grant never fails the catch.
+ */
+async function grantEventDrop(
+  repository: GameRepository,
+  userId: string,
+  seed: string,
+  events: readonly WorldEventRecord[] | undefined,
+  nowMs: number,
+): Promise<EventDropNotice | null> {
+  for (const entry of activeEventPackages(events, nowMs)) {
+    const drop = entry.package.drop;
+    if (!drop) {
+      continue;
+    }
+    const roll = createRng(`${seed}:eventdrop:${entry.package.id}`).nextFloat();
+    if (!eventDropHits(drop, roll)) {
+      return null;
+    }
+    try {
+      const count = await repository.countEventGrants(userId, entry.event.id, drop.material);
+      if (count >= drop.maxPerEvent) {
+        return null;
+      }
+      const granted = await repository.grantEventReward({
+        userId,
+        grantKey: eventDropGrantKey(entry.event.id, drop.material, count),
+        eventId: entry.event.id,
+        itemId: drop.material,
+        quantity: 1,
+        now: nowMs,
+      });
+      if (granted.outcome === "granted" || granted.outcome === "already_granted") {
+        return {
+          eventId: entry.event.id,
+          packageId: entry.package.id,
+          materialId: drop.material,
+          name: entry.package.material?.name ?? drop.material,
+          balance: granted.balance,
+        };
+      }
+    } catch {
+      console.error(JSON.stringify({ level: "error", event: "event_drop_failed" }));
+    }
+    return null;
+  }
+  return null;
 }
 
 export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteContext): void {
@@ -256,6 +321,13 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         } else {
           await noteRenown(repository, userId, nowMs, "catchEscaped", ctx.control);
         }
+        // Event package drop (ADR-0191): a caught creature can drop the active
+        // event's material, rolled from the same secret seed as the catch and
+        // capped per event. The grant key makes it one-time in Postgres.
+        const eventDrop =
+          result.outcome === "caught"
+            ? await grantEventDrop(repository, userId, seed, pulse.state.events, nowMs)
+            : null;
         // The partner earns XP for every attempt, and the healthy team at home
         // earns camp XP alongside it (ADR-0040, ADR-0140); best effort. A
         // creature caught by this very attempt was not at camp for it.
@@ -301,6 +373,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
           creature: result.creature,
           energy: result.energy,
           energyUpdatedAt: result.energyUpdatedAt,
+          ...(eventDrop !== null ? { eventDrop } : {}),
         });
       }
     }

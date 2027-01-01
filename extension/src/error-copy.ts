@@ -102,6 +102,8 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   item_not_owned: "You don't own that item yet. Earn Shells from quests and buy it at the Trader.",
   insufficient_shells:
     "Not enough Shells. Earn Shells by completing quests and claiming clan goals.",
+  insufficient_material:
+    "You don't have enough of that event material yet. Catch creatures while the event is on.",
   invalid_sku: "The Trader doesn't sell that.",
   invalid_trainer_name: "Pick a name of 1 to 20 characters.",
   egg_ready: "That egg is ready to hatch already.",

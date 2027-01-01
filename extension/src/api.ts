@@ -134,7 +134,7 @@ export interface InventoryResponse {
 /** One Trader good as GET /trader lists it (ADR-0151). */
 export interface TraderGoodView {
   sku: string;
-  kind: "item" | "tonic" | "warmth" | "rename" | "title";
+  kind: "item" | "tonic" | "warmth" | "rename" | "title" | "cosmetic";
   group: "items" | "training" | "trainer";
   name: string;
   description: string;
@@ -142,12 +142,16 @@ export interface TraderGoodView {
   price: number;
   /** Price in Shells before the Bazaar discount. */
   basePrice: number;
+  /** Event material price instead of Shells (ADR-0191). */
+  material?: { id: string; name: string; quantity: number };
   itemId?: string;
   title?: string;
 }
 
 export interface TraderResponse {
   shells: number;
+  /** Event materials the player holds (ADR-0191). */
+  materials?: Array<{ materialId: string; quantity: number }>;
   atBazaar: boolean;
   discountBp: number;
   tonicTp: number;
@@ -210,6 +214,8 @@ export interface TradeResult {
   hatchAt?: string;
   displayName?: string;
   title?: string;
+  /** Event material paid and the balance left after it (ADR-0191). */
+  material?: { id: string; quantity: number; balance: number };
 }
 
 export interface TradeRequest {
@@ -634,6 +640,14 @@ export interface CatchResult {
   creature: Creature | null;
   energy: number;
   energyUpdatedAt: string;
+  /** An event package drop from this catch (ADR-0191). */
+  eventDrop?: {
+    eventId: string;
+    packageId: string;
+    materialId: string;
+    name: string;
+    balance: number;
+  };
 }
 
 export interface DexResponse {

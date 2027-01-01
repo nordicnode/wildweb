@@ -6,6 +6,7 @@ import {
   titleLabel,
   tradeNotice,
   traderIntro,
+  traderMaterialsLine,
   traderPriceText,
   traderPurseLine,
   traderSections,
@@ -160,6 +161,46 @@ describe("Trader card helpers (ADR-0151)", () => {
     expect(traderVisibleRows(rows, false)).toEqual([1, 2, 3, 4]);
     expect(traderVisibleRows(rows, true)).toEqual(rows);
     expect(traderVisibleRows([1, 2], false)).toEqual([1, 2]);
+  });
+
+  it("prices an event cosmetic in its material and names the materials held (ADR-0191)", () => {
+    const good = {
+      sku: "cosmetic:starwatcher",
+      kind: "cosmetic" as const,
+      group: "trainer" as const,
+      name: "Starwatcher title",
+      description: "A title for those who gathered fallen stars.",
+      price: 0,
+      basePrice: 0,
+      material: { id: "starshard", name: "Starshard", quantity: 3 },
+      title: "starwatcher",
+    };
+    expect(traderPriceText(good, false)).toBe("3 Starshards");
+    expect(traderPriceText(good, true)).toBe("3 Starshards");
+    expect(traderPriceText({ price: 40, basePrice: 40 }, false)).toBe("40 Shells");
+    expect(
+      traderMaterialsLine({ goods: [good], materials: [{ materialId: "starshard", quantity: 2 }] }),
+    ).toBe("Event materials: 2 Starshards.");
+    expect(
+      traderMaterialsLine({ goods: [good], materials: [{ materialId: "starshard", quantity: 1 }] }),
+    ).toBe("Event materials: 1 Starshard.");
+    expect(traderMaterialsLine({ goods: [good], materials: [] })).toBeNull();
+  });
+
+  it("writes plain feedback for an event cosmetic bought with its material", () => {
+    const bought: TradeResult = {
+      outcome: "purchased",
+      sku: "cosmetic:starwatcher",
+      kind: "cosmetic",
+      name: "Starwatcher title",
+      price: 0,
+      shells: 0,
+      title: "starwatcher",
+      material: { id: "starshard", quantity: 3, balance: 0 },
+    };
+    expect(tradeNotice(bought, { name: "Starwatcher title" })).toBe(
+      "Bought Starwatcher title with 3 of its event material. Your new title shows beside your name.",
+    );
   });
 
   it("calls GET /trader and POST /trade through the API client", async () => {

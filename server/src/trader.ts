@@ -1,5 +1,6 @@
 import {
   cleanTrainerName,
+  eventPackageMaterial,
   isBazaarLandmark,
   isTradeRequestId,
   TRADER,
@@ -41,6 +42,13 @@ async function readBody(c: Context<AppEnv>): Promise<Record<string, unknown> | n
 }
 
 function goodView(good: TraderGood, atBazaar: boolean) {
+  const material = good.material
+    ? {
+        id: good.material.id,
+        name: eventPackageMaterial(good.material.id)?.name ?? good.material.id,
+        quantity: good.material.quantity,
+      }
+    : undefined;
   return {
     sku: good.sku,
     kind: good.kind,
@@ -49,6 +57,7 @@ function goodView(good: TraderGood, atBazaar: boolean) {
     description: good.description,
     price: traderPrice(good, atBazaar),
     basePrice: good.price,
+    ...(material !== undefined ? { material } : {}),
     ...(good.itemId !== undefined ? { itemId: good.itemId } : {}),
     ...(good.title !== undefined ? { title: good.title } : {}),
   };
@@ -63,8 +72,10 @@ export function registerTraderRoutes(app: Hono<AppEnv>, ctx: TraderRouteContext)
     }
     const atBazaar = isBazaarLandmark(c.req.query("at"));
     const profile = await repository.getProfile(userId);
+    const materials = await repository.listEventMaterials(userId);
     return c.json({
       shells: profile?.shells ?? 0,
+      materials,
       atBazaar,
       discountBp: atBazaar ? TRADER.bazaarDiscountBp : 0,
       tonicTp: TRADER.tonicTp,
@@ -91,13 +102,56 @@ export function registerTraderRoutes(app: Hono<AppEnv>, ctx: TraderRouteContext)
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
 
+    if (good.kind === "cosmetic" && good.material) {
+      const result = await repository.tradeBuyCosmetic({
+        userId,
+        requestId,
+        sku: good.sku,
+        title: good.title ?? good.sku,
+        materialId: good.material.id,
+        quantity: good.material.quantity,
+        now: ctx.now(),
+      });
+      switch (result.outcome) {
+        case "purchased":
+        case "replayed":
+          return c.json({
+            outcome: result.outcome,
+            sku: good.sku,
+            kind: good.kind,
+            name: good.name,
+            price: 0,
+            shells: result.shells,
+            title: result.title,
+            material: {
+              id: result.materialId,
+              quantity: result.quantity,
+              balance: result.balance,
+            },
+          });
+        case "insufficient_material": {
+          const materialName = eventPackageMaterial(result.materialId)?.name ?? "event material";
+          return errorResponse(
+            c,
+            409,
+            "insufficient_material",
+            `Not enough ${materialName}s for that yet`,
+          );
+        }
+        case "profile_missing":
+          return errorResponse(c, 409, "profile_required", "Complete signup first");
+        default:
+          return errorResponse(c, 400, "bad_request", "That trade couldn't be made");
+      }
+    }
+
     const atBazaar = isBazaarLandmark(body?.at);
     const price = traderPrice(good, atBazaar);
     const input: TradeBuyInput = {
       userId,
       requestId,
       sku: good.sku,
-      kind: good.kind,
+      kind: good.kind === "cosmetic" ? "title" : good.kind,
       price,
       amount: 0,
       now: ctx.now(),
@@ -139,6 +193,7 @@ export function registerTraderRoutes(app: Hono<AppEnv>, ctx: TraderRouteContext)
         break;
       }
       case "title":
+      case "cosmetic":
         input.text = good.title ?? null;
         break;
     }

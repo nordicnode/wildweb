@@ -480,3 +480,115 @@ describe("Eclipse Titanborn catch", () => {
     expect(counters).toMatchObject({ "catch.event.eclipse": 1 });
   });
 });
+
+describe("Starfall event drop (ADR-0191)", () => {
+  function appFor(repository: MemoryGameRepository, pulse: WorldPulse, now: number) {
+    const hour = encounterSlot(now);
+    repository.pulses.set(hour, pulse);
+    return createApp({
+      tokenVerifier: async (token) =>
+        token === "token-user" ? { userId: USER, displayName: "Ada" } : null,
+      repository,
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      gameSeed: GAME_SEED,
+      now: () => now,
+      domainResolver: async () => "no_records",
+      rateLimiter: { consume: async () => ({ allowed: true, retryAfterSeconds: 0 }) },
+    });
+  }
+
+  function findStarfallDen(now: number, pulse: WorldPulse): string | null {
+    const hour = encounterSlot(now);
+    for (const denKey of Object.keys(DOMAIN_BIOMES).sort()) {
+      const biome = lookupBiome(denKey);
+      if (!biome) continue;
+      const spawn = rollWorldSpawn({ playerId: USER, denKey, biome, pulse });
+      if (!spawn) continue;
+      const seed = catchSeed(GAME_SEED, USER, denKey, hour);
+      if (!rollCatch(seed, spawn.rarity, 1)) continue;
+      if (createRng(`${seed}:eventdrop:starfall`).nextFloat() < 0.4) {
+        return denKey;
+      }
+    }
+    return null;
+  }
+
+  it("drops a Starshard on a caught creature during Starfall", async () => {
+    const now = STARFALL_DAY + 10 * HOUR;
+    const pulse = pulseAt(encounterSlot(now), [starfall()]);
+    const repository = new MemoryGameRepository(() => now);
+    await repository.createProfileIfMissing(USER, "Ada");
+    const denKey = findStarfallDen(now, pulse);
+    expect(denKey).not.toBeNull();
+    if (!denKey) throw new Error("no starfall drop fixture den found");
+    const app = appFor(repository, pulse, now);
+    const env = { EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN, WILDS_SECRET_PEPPER: PEPPER };
+    const res = await app.request(
+      "/encounter/catch",
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer token-user",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ denKey }),
+      },
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      outcome: string;
+      eventDrop?: { materialId: string; name: string; balance: number };
+    };
+    expect(body.outcome).toBe("caught");
+    expect(body.eventDrop).toMatchObject({
+      materialId: "starshard",
+      name: "Starshard",
+      balance: 1,
+    });
+    expect(await repository.listEventMaterials(USER)).toEqual([
+      { materialId: "starshard", quantity: 1 },
+    ]);
+  });
+
+  it("stops dropping once the package cap is reached", async () => {
+    const now = STARFALL_DAY + 10 * HOUR;
+    const pulse = pulseAt(encounterSlot(now), [starfall()]);
+    const repository = new MemoryGameRepository(() => now);
+    await repository.createProfileIfMissing(USER, "Ada");
+    const denKey = findStarfallDen(now, pulse);
+    expect(denKey).not.toBeNull();
+    if (!denKey) throw new Error("no starfall drop fixture den found");
+    for (let index = 0; index < 3; index += 1) {
+      await repository.grantEventReward({
+        userId: USER,
+        grantKey: `perseids-2027:starshard:${index}`,
+        eventId: "perseids-2027",
+        itemId: "starshard",
+        quantity: 1,
+        now,
+      });
+    }
+    const app = appFor(repository, pulse, now);
+    const env = { EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN, WILDS_SECRET_PEPPER: PEPPER };
+    const res = await app.request(
+      "/encounter/catch",
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer token-user",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ denKey }),
+      },
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { outcome: string; eventDrop?: unknown };
+    expect(body.outcome).toBe("caught");
+    expect(body.eventDrop).toBeUndefined();
+    expect(await repository.listEventMaterials(USER)).toEqual([
+      { materialId: "starshard", quantity: 3 },
+    ]);
+  });
+});

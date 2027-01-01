@@ -737,7 +737,7 @@ export interface InventoryRepository {
 
 // The Trader (audit #1, ADR-0151).
 
-export type TradeKind = "item" | "tonic" | "warmth" | "rename" | "title";
+export type TradeKind = "item" | "tonic" | "warmth" | "rename" | "title" | "cosmetic";
 
 export interface TradeBuyInput {
   userId: string;
@@ -786,9 +786,35 @@ export type TradeBuyResult =
         | "invalid_request";
     };
 
+export interface TradeCosmeticInput {
+  userId: string;
+  requestId: string;
+  sku: string;
+  /** Title slug stored on profiles.title. */
+  title: string;
+  materialId: string;
+  quantity: number;
+  now: number;
+}
+
+export type TradeCosmeticResult =
+  | {
+      outcome: "purchased" | "replayed";
+      shells: number;
+      title: string;
+      materialId: string;
+      quantity: number;
+      /** Material balance after the purchase. */
+      balance: number;
+    }
+  | { outcome: "insufficient_material"; materialId: string; balance: number; cost: number }
+  | { outcome: "profile_missing" | "invalid_trade" | "invalid_request" };
+
 export interface TraderRepository {
   /** One idempotent Trader purchase under row locks (ADR-0151). */
   tradeBuy(input: TradeBuyInput): Promise<TradeBuyResult>;
+  /** One idempotent event cosmetic bought with an event material (ADR-0191). */
+  tradeBuyCosmetic(input: TradeCosmeticInput): Promise<TradeCosmeticResult>;
 }
 
 // Titles and milestones (ADR-0260).
@@ -901,6 +927,8 @@ export interface EventPackageRepository {
   grantEventReward(input: EventRewardGrantInput): Promise<EventRewardGrantResult>;
   /** Event materials the player holds, by id. */
   listEventMaterials(userId: string): Promise<EventMaterialRecord[]>;
+  /** Event drops already granted to this player for one event and material (ADR-0191). */
+  countEventGrants(userId: string, eventId: string, materialId: string): Promise<number>;
 }
 
 export interface ActivityRepository {

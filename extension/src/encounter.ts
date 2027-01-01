@@ -239,6 +239,11 @@ export function firstCatchLine(name: string): string {
   return `Your first wild creature! ${name} joined your team.`;
 }
 
+/** Plain words for an event package drop from a catch (ADR-0191). */
+export function eventDropMessage(drop: { name: string; balance: number }): string {
+  return `A ${drop.name} dropped! You now have ${drop.balance} ${drop.name}${drop.balance === 1 ? "" : "s"}.`;
+}
+
 /** Messages for catch errors the panel explains in its own words. */
 export function catchErrorMessage(code: string): string | null {
   switch (code) {

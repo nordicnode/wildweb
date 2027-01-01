@@ -1,5 +1,6 @@
 import { ITEMS, type ItemId } from "./battle/v2/passives";
 import { DOMAIN_BIOMES } from "./domains";
+import { EVENT_PACKAGES } from "./world/packages";
 
 // The Trader (audit #1, ADR-0151): the Shells sink. Every price lives here;
 // the Worker decides what a purchase costs and the database never trusts a
@@ -21,7 +22,7 @@ export const TRADER = {
   requestIdMax: 64,
 } as const;
 
-export type TraderKind = "item" | "tonic" | "warmth" | "rename" | "title";
+export type TraderKind = "item" | "tonic" | "warmth" | "rename" | "title" | "cosmetic";
 export type TraderGroup = "items" | "training" | "trainer";
 
 export interface TraderGood {
@@ -37,6 +38,8 @@ export interface TraderGood {
   itemId?: ItemId;
   /** For kind "title": the title slug shown after the trainer name. */
   title?: string;
+  /** Event cosmetic (ADR-0191) paid with an event material instead of Shells. */
+  material?: { id: string; quantity: number };
 }
 
 /** Price in Shells of each of the 31 held items (data/items.json order). */
@@ -81,7 +84,49 @@ export const TRADER_TITLES: ReadonlyArray<{ slug: string; name: string; price: n
   { slug: "shell-collector", name: "Shell Collector", price: 150 },
 ];
 
-/** Every Skins good: all 31 held items, the tonic, warmth, rename and titles. */
+/**
+ * Event cosmetics from the packages (ADR-0191): a title paid in the event's
+ * material (Starwatcher, 3 Starshards) or in Shells (Lantern Bearer, 120).
+ */
+export function eventCosmeticGoods(): TraderGood[] {
+  const goods: TraderGood[] = [];
+  for (const pkg of EVENT_PACKAGES) {
+    const cosmetic = pkg.cosmetic;
+    if (!cosmetic) {
+      continue;
+    }
+    if (cosmetic.cost.material !== undefined && cosmetic.cost.quantity !== undefined) {
+      goods.push({
+        sku: `cosmetic:${cosmetic.id}`,
+        kind: "cosmetic",
+        group: "trainer",
+        name: cosmetic.name,
+        description: cosmetic.description,
+        price: 0,
+        title: cosmetic.id,
+        material: { id: cosmetic.cost.material, quantity: cosmetic.cost.quantity },
+      });
+      continue;
+    }
+    goods.push({
+      sku: `cosmetic:${cosmetic.id}`,
+      kind: "cosmetic",
+      group: "trainer",
+      name: cosmetic.name,
+      description: cosmetic.description,
+      price: cosmetic.cost.shells ?? 0,
+      title: cosmetic.id,
+    });
+  }
+  return goods;
+}
+
+/** True when a good is paid with an event material rather than Shells. */
+export function isMaterialGood(good: Pick<TraderGood, "material">): boolean {
+  return good.material !== undefined;
+}
+
+/** Every Skins good: all 31 held items, the tonic, warmth, rename, titles and event cosmetics. */
 export function traderGoods(extra: readonly TraderGood[] = []): TraderGood[] {
   const goods: TraderGood[] = [];
   for (const item of ITEMS) {
@@ -131,6 +176,9 @@ export function traderGoods(extra: readonly TraderGood[] = []): TraderGood[] {
       price: title.price,
       title: title.slug,
     });
+  }
+  for (const good of eventCosmeticGoods()) {
+    goods.push(good);
   }
   for (const good of extra) {
     goods.push(good);

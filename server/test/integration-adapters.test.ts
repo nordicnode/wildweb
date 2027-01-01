@@ -966,6 +966,65 @@ describe("Supabase repository: creature progress (ADR-0040)", () => {
     );
   });
 
+  it("maps trade_buy_cosmetic and the event grant count (ADR-0191)", async () => {
+    const calls: Array<{ url: string; body?: unknown }> = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({
+        url: String(url),
+        ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}),
+      });
+      if (String(url).includes("/rpc/trade_buy_cosmetic")) {
+        return new Response(
+          JSON.stringify({
+            outcome: "purchased",
+            kind: "cosmetic",
+            title: "starwatcher",
+            material_id: "starshard",
+            material_quantity: 3,
+            material_balance: 1,
+            price: 0,
+            shells: 12,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify([{ grant_key: "perseids-2027:starshard:0" }]), {
+        status: 200,
+      });
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const bought = await repo.tradeBuyCosmetic({
+      userId: "user-1",
+      requestId: "req-cosmetic-001",
+      sku: "cosmetic:starwatcher",
+      title: "starwatcher",
+      materialId: "starshard",
+      quantity: 3,
+      now: Date.UTC(2027, 1, 1),
+    });
+    expect(bought).toEqual({
+      outcome: "purchased",
+      shells: 12,
+      title: "starwatcher",
+      materialId: "starshard",
+      quantity: 3,
+      balance: 1,
+    });
+    expect(calls[0]?.url).toBe("https://example.supabase.co/rest/v1/rpc/trade_buy_cosmetic");
+    expect(calls[0]?.body).toMatchObject({
+      p_user_id: "user-1",
+      p_request_id: "req-cosmetic-001",
+      p_sku: "cosmetic:starwatcher",
+      p_title: "starwatcher",
+      p_material_id: "starshard",
+      p_quantity: 3,
+    });
+    expect(await repo.countEventGrants("user-1", "perseids-2027", "starshard")).toBe(1);
+    expect(calls[1]?.url).toBe(
+      "https://example.supabase.co/rest/v1/event_grants?user_id=eq.user-1&event_id=eq.perseids-2027&kind=eq.material&item_id=eq.starshard&select=grant_key",
+    );
+  });
+
   it("maps a trade_buy purchase and an insufficient_shells refusal (ADR-0151)", async () => {
     const requests: Array<{ url: string; body: unknown }> = [];
     const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {

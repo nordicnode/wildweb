@@ -444,3 +444,79 @@ describe("POST /trade (ADR-0151)", () => {
     expect(repository.profiles.get("attacker")?.shells).toBe(100);
   });
 });
+
+describe("event cosmetics at the Trader (ADR-0191)", () => {
+  it("lists the Starwatcher for 3 Starshards and buys it with the material", async () => {
+    const { get, post, player, repository } = setup();
+    await player("attacker", 0);
+    await repository.grantEventReward({
+      userId: "attacker",
+      grantKey: "perseids-2027:starshard:0",
+      eventId: "perseids-2027",
+      itemId: "starshard",
+      quantity: 3,
+      now: T0,
+    });
+    const listing = await get("/trader");
+    expect(listing.body.materials).toEqual([{ materialId: "starshard", quantity: 3 }]);
+    const good = (
+      listing.body.goods as Array<{
+        sku: string;
+        kind: string;
+        price: number;
+        material?: { id: string; name: string; quantity: number };
+      }>
+    ).find((entry) => entry.sku === "cosmetic:starwatcher");
+    expect(good).toMatchObject({
+      kind: "cosmetic",
+      price: 0,
+      material: { id: "starshard", name: "Starshard", quantity: 3 },
+    });
+
+    const bought = await post("/trade", {
+      sku: "cosmetic:starwatcher",
+      requestId: "req-cosmetic-001",
+    });
+    expect(bought.status).toBe(200);
+    expect(bought.body).toMatchObject({
+      outcome: "purchased",
+      kind: "cosmetic",
+      title: "starwatcher",
+      material: { id: "starshard", quantity: 3, balance: 0 },
+    });
+    expect(repository.profiles.get("attacker")?.title).toBe("starwatcher");
+    expect(repository.profiles.get("attacker")?.shells).toBe(0);
+
+    const refused = await post("/trade", {
+      sku: "cosmetic:starwatcher",
+      requestId: "req-cosmetic-002",
+    });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error?.code).toBe("insufficient_material");
+
+    const replay = await post("/trade", {
+      sku: "cosmetic:starwatcher",
+      requestId: "req-cosmetic-001",
+    });
+    expect(replay.status).toBe(200);
+    expect(replay.body).toMatchObject({ outcome: "replayed", title: "starwatcher" });
+  });
+
+  it("sells the Lantern Bearer title for Shells like any other title", async () => {
+    const { post, player, repository } = setup();
+    await player("attacker", 200);
+    const bought = await post("/trade", {
+      sku: "cosmetic:lantern-bearer",
+      requestId: "req-cosmetic-010",
+    });
+    expect(bought.status).toBe(200);
+    expect(bought.body).toMatchObject({
+      outcome: "purchased",
+      kind: "cosmetic",
+      title: "lantern-bearer",
+      price: 120,
+      shells: 80,
+    });
+    expect(repository.profiles.get("attacker")?.title).toBe("lantern-bearer");
+  });
+});

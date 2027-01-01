@@ -148,6 +148,7 @@ import type {
   ScoutDenResult,
   TitleRecord,
   TradeBuyResult,
+  TradeCosmeticResult,
   TribeCounts,
 } from "./repository";
 import { supabaseServiceHeaders } from "./supabase-rpc";
@@ -2016,6 +2017,48 @@ export function createSupabaseRepository(
       return Object.entries(materials)
         .map(([materialId, quantity]) => ({ materialId, quantity }))
         .sort((a, b) => a.materialId.localeCompare(b.materialId));
+    },
+
+    async countEventGrants(userId, eventId, materialId): Promise<number> {
+      const rows = await selectRows<{ grant_key: string }>(
+        `event_grants?user_id=eq.${encodeURIComponent(userId)}&event_id=eq.${encodeURIComponent(eventId)}&kind=eq.material&item_id=eq.${encodeURIComponent(materialId)}&select=grant_key`,
+      );
+      return rows.length;
+    },
+
+    async tradeBuyCosmetic(input): Promise<TradeCosmeticResult> {
+      const result = await rpc<Record<string, unknown>>("trade_buy_cosmetic", {
+        p_user_id: input.userId,
+        p_request_id: input.requestId,
+        p_sku: input.sku,
+        p_title: input.title,
+        p_material_id: input.materialId,
+        p_quantity: input.quantity,
+        p_now: iso(input.now),
+      });
+      const outcome = String(result.outcome ?? "");
+      if (outcome === "purchased" || outcome === "replayed") {
+        return {
+          outcome,
+          shells: Number(result.shells ?? 0),
+          title: String(result.title ?? input.title),
+          materialId: String(result.material_id ?? input.materialId),
+          quantity: Number(result.material_quantity ?? input.quantity),
+          balance: Number(result.material_balance ?? 0),
+        };
+      }
+      if (outcome === "insufficient_material") {
+        return {
+          outcome: "insufficient_material",
+          materialId: String(result.material_id ?? input.materialId),
+          balance: Number(result.quantity ?? 0),
+          cost: Number(result.cost ?? input.quantity),
+        };
+      }
+      if (outcome === "profile_missing" || outcome === "invalid_request") {
+        return { outcome };
+      }
+      return { outcome: "invalid_trade" };
     },
 
     async tradeBuy(input): Promise<TradeBuyResult> {
