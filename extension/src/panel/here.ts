@@ -53,6 +53,7 @@ import {
 } from "../encounter";
 import { guardChoices } from "../flow";
 import { recordDenVisit } from "../fog";
+import { matchupLineWithAlso } from "../matchup-line";
 import { rememberDen } from "../notify";
 import {
   allKnockedOut,
@@ -974,10 +975,7 @@ function renderMatchup(scout: ScoutResult): HTMLElement {
   const also = matchup.alsoGood.map((type) => type.name);
   box.append(
     el("p", {
-      text:
-        also.length > 0
-          ? `${matchup.line.replace(/\.$/, "")}, or ${also.join(" or ")}.`
-          : matchup.line,
+      text: matchupLineWithAlso(matchup.line, also),
       data: { matchupLine: "" },
     }),
   );
