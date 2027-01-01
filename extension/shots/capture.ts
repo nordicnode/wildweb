@@ -411,7 +411,9 @@ async function panelShots(want: View[]): Promise<void> {
   await ctx.close();
 }
 
-if (views.some((v) => ["world", "region", "den", "close", "team", "dex-empty", "blight"].includes(v))) {
+if (
+  views.some((v) => ["world", "region", "den", "close", "team", "dex-empty", "blight"].includes(v))
+) {
   await hubShots(views);
 }
 if (views.includes("intro") || views.includes("panel")) {

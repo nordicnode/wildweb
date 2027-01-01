@@ -78,6 +78,48 @@ describe("Blight Heart art (ADR-0079)", () => {
     }
   });
 
+  it("is one connected piece per look, with no floating pixels", () => {
+    for (const look of looks)
+      for (const broken of [false, true]) {
+        const a = heartArt(look, broken);
+        const seen = new Uint8Array(a.w * a.h);
+        let largest = 0;
+        let total = 0;
+        for (let y = 0; y < a.h; y++)
+          for (let x = 0; x < a.w; x++) {
+            const i = y * a.w + x;
+            if ((a.data[i * 4 + 3] ?? 0) === 0) continue;
+            total++;
+            if (seen[i]) continue;
+            let size = 0;
+            const stack = [i];
+            seen[i] = 1;
+            while (stack.length) {
+              const c = stack.pop()!;
+              size++;
+              const cx = c % a.w;
+              const cy = Math.floor(c / a.w);
+              for (const [nx, ny] of [
+                [cx + 1, cy],
+                [cx - 1, cy],
+                [cx, cy + 1],
+                [cx, cy - 1],
+              ] as const) {
+                if (nx < 0 || ny < 0 || nx >= a.w || ny >= a.h) continue;
+                const n = ny * a.w + nx;
+                if (!seen[n] && (a.data[n * 4 + 3] ?? 0) > 0) {
+                  seen[n] = 1;
+                  stack.push(n);
+                }
+              }
+            }
+            largest = Math.max(largest, size);
+          }
+        // Goo pool, tendrils and shards touch the body; at most a few stray px.
+        expect(largest / total).toBeGreaterThan(0.95);
+      }
+  });
+
   it("names the heart and its HP for the hover line, with a small fixed HP bar", () => {
     expect(heartHoverText({ broken: false, label: "180 / 400" })).toBe(
       "Blight Heart · 180 / 400 HP",
@@ -85,6 +127,6 @@ describe("Blight Heart art (ADR-0079)", () => {
     expect(heartHoverText({ broken: true, label: "0 / 400" })).toBe("Blight Heart (broken)");
     expect(HEART_BAR.w).toBeGreaterThanOrEqual(24);
     expect(HEART_BAR.w).toBeLessThanOrEqual(32);
-    expect(HEART_BAR.h).toBeLessThanOrEqual(6);
+    expect(HEART_BAR.h).toBe(6); // Hark: 5 px read thin beside the Close heart
   });
 });

@@ -331,4 +331,4 @@ export function heartHoverText(heart: { broken: boolean; label: string }): strin
 }
 
 /** HP bar geometry in screen pixels: constant size whatever the zoom. */
-export const HEART_BAR = { w: 28, h: 5 } as const;
+export const HEART_BAR = { w: 28, h: 6 } as const;
