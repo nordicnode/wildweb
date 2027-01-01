@@ -1,9 +1,17 @@
-import { firstWildTableSpawn, rollSpawn, type WildSpawn, withWildGenome } from "../encounter";
-import type { BiomeId } from "../types";
+import {
+  firstWildTableSpawn,
+  RARITY_TIERS,
+  type RarityTier,
+  rollSpawn,
+  SPAWN_TABLES,
+  type WildSpawn,
+  withWildGenome,
+} from "../encounter";
+import type { BiomeId, SpeciesId } from "../types";
 import { abundanceLevel, abundanceOf, abundanceWeights } from "./abundance";
 import { isDenBlighted } from "./blight";
 import { phaseAtHour } from "./clock";
-import { featuredSpawnModifiers, isFeaturedSiteKey } from "./featured";
+import { herdWeights } from "./herds";
 import type { WorldPulse } from "./pulse";
 import { weatherAt, worldSpawnModifiers } from "./weather";
 
@@ -27,13 +35,7 @@ export interface WorldSpawnInput {
  * (ADR-0038). Both the extension and the Worker call this.
  */
 export function rollWorldSpawn(input: WorldSpawnInput): WildSpawn | null {
-  const world = worldSpawnModifiers(input.pulse, input.biome);
-  // Site of the day (ADR-0225): the day's featured curated site in this biome
-  // spawns more and rarer creatures. The device and the Worker both pass the
-  // site key / curated domain here, so they agree without storing anything.
-  const base = isFeaturedSiteKey(input.pulse, input.biome, input.denKey)
-    ? featuredSpawnModifiers(world)
-    : world;
+  const base = worldSpawnModifiers(input.pulse, input.biome);
   // Spawn weight x abundance (ADR-0109): a thinned species spawns less, within its band.
   const weights = abundanceWeights(input.pulse, input.biome);
   const modifiers =
@@ -51,13 +53,46 @@ export function rollWorldSpawn(input: WorldSpawnInput): WildSpawn | null {
             ),
           },
         };
+  const herds = herdWeights(input.pulse.state.migrations, input.biome);
+  const withHerds =
+    Object.keys(herds).length === 0
+      ? modifiers
+      : {
+          ...modifiers,
+          species: {
+            ...modifiers.species,
+            ...Object.fromEntries(
+              Object.entries(herds).map(([id, w]) => [
+                id,
+                ((modifiers.species as Record<string, number> | undefined)?.[id] ?? 1) * w,
+              ]),
+            ),
+          },
+        };
+  const extraSpecies: Partial<Record<RarityTier, SpeciesId[]>> = {};
+  for (const m of input.pulse.state.migrations ?? []) {
+    if (m.to !== input.biome) {
+      continue;
+    }
+    for (const rarity of RARITY_TIERS) {
+      if (
+        (SPAWN_TABLES[m.from as keyof typeof SPAWN_TABLES][rarity] as readonly string[]).includes(
+          m.species,
+        )
+      ) {
+        extraSpecies[rarity] = [...(extraSpecies[rarity] ?? []), m.species as SpeciesId];
+        break;
+      }
+    }
+  }
   const tableInput = {
     playerId: input.playerId,
     denKey: input.denKey,
     biome: input.biome,
     slot: input.pulse.hour,
     pulseSeed: input.pulse.seed,
-    modifiers,
+    modifiers: withHerds,
+    ...(Object.keys(extraSpecies).length > 0 ? { extraSpecies } : {}),
   };
   const rolled = rollSpawn(tableInput);
   // The guaranteed first wild creature (ADR-0127) never changes a creature that
@@ -79,7 +114,7 @@ export function rollWorldSpawn(input: WorldSpawnInput): WildSpawn | null {
   const wild = withWildGenome(spawn, {
     pulseSeed: input.pulse.seed,
     denKey: input.denKey,
-    modifiers,
+    modifiers: withHerds,
     context,
   });
   const level = abundanceLevel(abundanceOf(input.pulse, input.biome, spawn.speciesId));
