@@ -35,6 +35,8 @@
 // a board-wide `rev` that increases on every change, so GET /tasks?cursor=N
 // returns exactly the tasks changed since N (not just newly created ones).
 
+import { annotateMessages } from "./files.js";
+
 export const TASK_STATUSES = ["todo", "doing", "review", "blocked", "done"];
 export const TASK_KINDS = ["task", "brief"];
 // A claim is a lease, not ownership forever: claiming a task (status
@@ -1522,6 +1524,7 @@ function contextPack(sql, me, channel) {
       .toArray()
       .map(rowToInboxMessage)
       .reverse();
+    annotateMessages(sql, recent);
   }
   let locks = [];
   try {
@@ -1585,10 +1588,13 @@ export async function handleTasks(sql, from, request, url) {
     let messages = [];
     let myThreads = new Set();
     if (columns.has("seq")) {
-      messages = sql
-        .exec("SELECT * FROM messages WHERE seq > ? ORDER BY seq ASC LIMIT 500", cursor)
-        .toArray()
-        .map(rowToInboxMessage);
+      messages = annotateMessages(
+        sql,
+        sql
+          .exec("SELECT * FROM messages WHERE seq > ? ORDER BY seq ASC LIMIT 500", cursor)
+          .toArray()
+          .map(rowToInboxMessage),
+      );
       const mine = sql
         .exec("SELECT * FROM messages WHERE sender = ?", from)
         .toArray()
