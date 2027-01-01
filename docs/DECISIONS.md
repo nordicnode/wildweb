@@ -163,6 +163,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
+- ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
@@ -2873,3 +2874,24 @@ Decision:
 Consequences:
 - The whole `public` schema is reachable only through the Worker's service role, and that invariant is now tested on every future migration instead of being checked by eye.
 - An unknown client role calling a legacy helper through PostgREST now gets `permission denied` instead of a deterministic value.
+
+
+## ADR-0460 — RPC parity suite: every service-role RPC has a direct test and stays closed to clients (backlog B-33)
+
+Status: Accepted (2027-01-01). Backlog B-33 (ADR block 0460-0464, no migration). Test-only change: `supabase/test/rpc-parity.test.ts`, plus a Code agent log entry.
+
+Context: 144 functions are granted to `service_role` across the migrations and the Worker calls 72 of them directly. Most already had PGlite tests inside feature suites, but two entry points (`clan_for_player`, `map_reconcile`) had none, and nothing stopped a new RPC from landing with no test or, worse, with `execute` still open to `anon`/`authenticated` through the Supabase default privileges.
+
+Decision:
+- **`supabase/test/rpc-parity.test.ts`** (three gates and two direct suites, all on a fresh PGlite built from every migration):
+  1. **Coverage gate**: parses every `grant execute on function public.<name>(...) to service_role` in `supabase/migrations/*.sql` and requires the name to appear as a direct call (`public.<name>(`) in a `supabase/test/*.test.ts` file. Internal helpers called only from another RPC (for example `blight_tick`, `clan_touch`, `world_pulse_json`) are listed in `INTERNAL_HELPERS` with the owning RPC covering them; the list is the coverage record for this ADR. A new RPC that is neither tested nor listed fails the suite.
+  2. **Privilege gate**: for every service-role RPC name, `has_function_privilege` must be false for `anon` and `authenticated` and true for `service_role` — the uniform "one refusal" check for every RPC (a migration that forgets the revoke fails here).
+  3. **Direct tests for the two gaps**: `clan_for_player` (a clan member gets the clan, goal and member fields; a player with no clan gets `clan: null`, and a ghost id is refused likewise) and `map_reconcile` (zero cells on an empty map, one cell after a positioned den, and an `anon` call is refused with permission denied).
+- No production code, migration, route, dependency or UI change.
+
+Coverage list (internal helpers covered through their owning RPC): `abundance_tick`, `blight_count`, `blight_dist_sq`, `blight_grow`, `blight_initial`, `blight_mul32`, `blight_neighbours`, `blight_tick`, `challenge_check`, `challenge_existing`, `clan_credit_for_heart`, `clan_goal_share`, `clan_goal_shells`, `clan_rank_json`, `clan_successor`, `clan_tick`, `clan_touch`, `creature_orders_ok`, `den_yield_tick`, `dens_map_bits_set`, `eggs_strip_wild_key`, `expire_den_guards`, `map_den_clan`, `map_den_flags`, `map_hash32`, `map_tribe_index`, `quest_grant_energy`, `quest_readings`, `technique_id_list_ok` (the CHECK-constraint helper of the 0068 learnsets/scrolls tables), `tribe_biome_strength`, `tribe_weekly_strength`, `world_events_active_json`, `world_pulse_json`. All other service-role RPCs are directly exercised in the feature suites named in their migrations.
+
+Consequences:
+- A new RPC without a test, or with client execute left open, now fails the suite on every PR.
+- Test cost: one PGlite boot plus a metadata query over `pg_proc`; no behaviour change to any route or table.
+- Deploy: none — test-only.
