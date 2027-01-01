@@ -75,6 +75,7 @@ import {
   renderTurnstilePage,
   turnstilePageCsp,
 } from "./turnstile-page";
+import { registerVillageRoutes } from "./villages";
 import {
   createDenTargets,
   createDohResolver,
@@ -1117,6 +1118,16 @@ export function createApp(deps: AppDeps = {}) {
   registerDenBattleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
   registerActivityRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
   registerChronicleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
+
+  registerVillageRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    resolveRepository,
+    resolveGameSeed: (env) => deps.gameSeed ?? env.GAME_SEED ?? DEFAULT_GAME_SEED,
+    denTargets,
+    pulses,
+    now,
+  });
 
   deps.extend?.(app);
 

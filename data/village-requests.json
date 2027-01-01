@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "caps": {
+    "perDay": 5,
+    "perVillagePerDay": 1,
+    "donationShellsPerDay": 50
+  },
+  "renown": 5,
+  "families": [
+    {
+      "id": "delivery",
+      "weight": 4,
+      "quantity": 2,
+      "bonus": 1,
+      "shellsMin": 12,
+      "shellsMax": 18,
+      "templates": [
+        "Wanted: {quantity} {material} for the {village} stalls.",
+        "The {village} market is short of {material} — {quantity} would fill the gap.",
+        "{village} asks for {quantity} {material} on the trade road."
+      ]
+    },
+    {
+      "id": "show",
+      "weight": 3,
+      "shellsMin": 10,
+      "shellsMax": 14,
+      "templates": [
+        "Show us your {species} at {village}.",
+        "{village} would love to see a {species}.",
+        "Bring a {species} past {village} to show the villagers."
+      ]
+    },
+    {
+      "id": "catch",
+      "weight": 2,
+      "shellsMin": 12,
+      "shellsMax": 16,
+      "templates": [
+        "Catch a {species} near {village} today.",
+        "{village} hopes someone catches a {species} here today.",
+        "A {species} has been seen near {village} — catch one today."
+      ]
+    }
+  ]
+}
