@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { md5Hex } from "../src/md5";
 import { BIOMES } from "../src/constants";
+import { md5Hex } from "../src/md5";
 import type { BiomeId } from "../src/types";
 import {
   type BiomeForecast,
@@ -8,8 +8,8 @@ import {
   forecastBiome,
   forecastWorld,
   WEATHER_FORECAST_BLOCKS,
-  weatherBlock,
   type WorldPulse,
+  weatherBlock,
   worldHour,
 } from "../src/world";
 import { WORLD_BIOMES } from "../src/worldmap";
@@ -45,7 +45,8 @@ function nextBlockPulse(from: WorldPulse, blocksAhead = 1): WorldPulse {
   let seed = from.state.weather.seed;
   for (let i = 0; i < blocksAhead; i++) seed = chainedBlockSeed(seed);
   const hour = (from.state.weather.block + blocksAhead) * 3;
-  const prev = blocksAhead === 1 ? from.state.weather.seed : chainedBlockSeed(from.state.weather.seed);
+  const prev =
+    blocksAhead === 1 ? from.state.weather.seed : chainedBlockSeed(from.state.weather.seed);
   return pulse(hour, seed, prev);
 }
 

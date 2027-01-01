@@ -1,10 +1,5 @@
 import type { PGlite } from "@electric-sql/pglite";
-import {
-  chainedBlockSeed,
-  forecastBiome,
-  type WorldPulse,
-  weatherAt,
-} from "@wildweb/shared";
+import { chainedBlockSeed, forecastBiome, type WorldPulse, weatherAt } from "@wildweb/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb } from "./helpers";
 

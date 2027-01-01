@@ -2,7 +2,13 @@ import { md5Hex } from "../md5";
 import type { BiomeId } from "../types";
 import { WORLD_BIOMES } from "../worldmap";
 import type { WorldPulse } from "./pulse";
-import { rollWeather, type WeatherDef, WEATHER_BLOCK_HOURS, weatherAt, weatherBlock } from "./weather";
+import {
+  rollWeather,
+  WEATHER_BLOCK_HOURS,
+  type WeatherDef,
+  weatherAt,
+  weatherBlock,
+} from "./weather";
 
 // Weather forecast (ADR-0220, audit #12): the next two weather blocks per biome,
 // computed from the current pulse. Future blocks are not random: `world_tick()`
