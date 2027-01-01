@@ -4,7 +4,9 @@
 //   - supabase/migrations are in order with only the known gaps (0008, 0013, 0015 and
 //     the reserved site sorting block 0031-0039; site sorting uses 0040, ADR-0135;
 //     map scale uses 0041, ADR-0132; real-world events use 0043, ADR-0122;
-//     crew blocks 0044-0054; onboarding O4 uses 0061, ADR-0128)
+//     crew blocks 0044-0055; onboarding O4 uses 0061, ADR-0128)
+//   - every migration after 0030 appears in docs/DEPLOY.md's crew-wave deploy order,
+//     in file-name order (the ordered checklist Hark applies live)
 //   - server/wrangler.toml schedules every cron the Worker expects (server/src/scheduled.ts)
 //   - every Worker env name in server/src/config.ts is listed in docs/DEPLOY.md
 //   - .env.production.example lists every VITE_* the extension reads (extension/src/config.ts)
@@ -289,6 +291,75 @@ export function checkPrivacyPolicy(sidepanelSource: string): CheckItem[] {
   ];
 }
 
+/** The last migration already applied to the live Supabase project before the crew wave. */
+export const LIVE_MIGRATION_BASELINE = 30;
+
+/** Migrations named in the ordered "Deploy order: crew wave migrations" list of DEPLOY.md. */
+export function parseDeployChecklist(deployDoc: string): string[] {
+  const heading = /^## Deploy order: crew wave migrations\s*$/m.exec(deployDoc);
+  if (!heading || heading.index === undefined) {
+    return [];
+  }
+  const rest = deployDoc.slice(heading.index + heading[0].length);
+  const next = /^## /m.exec(rest);
+  const section = next ? rest.slice(0, next.index) : rest;
+  return [...section.matchAll(/^- `(\d{4}_[a-z0-9_]+\.sql)`/gm)].map((m) => m[1] as string);
+}
+
+/**
+ * Every migration on main after the live baseline must be listed in DEPLOY.md's
+ * crew-wave deploy order, in file-name order, and no listed file may be unknown.
+ */
+export function checkDeployChecklist(files: readonly string[], deployDoc: string): CheckItem[] {
+  const items: CheckItem[] = [];
+  const migrationFiles = files.filter((f) => /^\d{4}_[a-z0-9_]+\.sql$/.test(f));
+  const expected = migrationFiles
+    .filter((f) => Number(f.slice(0, 4)) > LIVE_MIGRATION_BASELINE)
+    .sort();
+  const listed = parseDeployChecklist(deployDoc);
+  if (!/^## Deploy order: crew wave migrations\s*$/m.test(deployDoc)) {
+    items.push({
+      level: "error",
+      message: "No crew-wave deploy order section in docs/DEPLOY.md",
+    });
+    return items;
+  }
+  for (const file of expected) {
+    if (!listed.includes(file)) {
+      items.push({
+        level: "error",
+        message: `Migration missing from docs/DEPLOY.md crew-wave deploy order: ${file}`,
+      });
+    }
+  }
+  for (const file of listed) {
+    if (!migrationFiles.includes(file)) {
+      items.push({
+        level: "error",
+        message: `docs/DEPLOY.md crew-wave deploy order names a missing migration: ${file}`,
+      });
+    }
+  }
+  const expectedOrder = expected.filter((f) => listed.includes(f));
+  const listedOrder = listed.filter((f) => migrationFiles.includes(f));
+  if (
+    expectedOrder.length === listedOrder.length &&
+    expectedOrder.join("|") !== listedOrder.join("|")
+  ) {
+    items.push({
+      level: "error",
+      message: "docs/DEPLOY.md crew-wave deploy order is not in file-name order",
+    });
+  }
+  if (items.length === 0) {
+    items.push({
+      level: "ok",
+      message: `Deploy order: ${listed.length} crew-wave migrations after 0030 listed in docs/DEPLOY.md in file-name order`,
+    });
+  }
+  return items;
+}
+
 export interface DeployCheckOptions {
   root?: string;
 }
@@ -308,9 +379,10 @@ export function runDeployCheck(options: DeployCheckOptions = {}): DeployCheckRes
     message: `Missing file: ${rel}`,
   });
 
+  let migrationFiles: string[] = [];
   try {
-    const files = readdirSync(path.join(root, "supabase/migrations"));
-    items.push(...checkMigrationFiles(files));
+    migrationFiles = readdirSync(path.join(root, "supabase/migrations"));
+    items.push(...checkMigrationFiles(migrationFiles));
   } catch {
     items.push(missing("supabase/migrations"));
   }
@@ -337,6 +409,9 @@ export function runDeployCheck(options: DeployCheckOptions = {}): DeployCheckRes
   }
   if (serverConfig !== null && deployDoc !== null) {
     items.push(...checkWorkerSecrets(serverConfig, deployDoc));
+  }
+  if (deployDoc !== null) {
+    items.push(...checkDeployChecklist(migrationFiles, deployDoc));
   }
 
   const extensionConfig = read("extension/src/config.ts");
