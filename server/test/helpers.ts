@@ -89,6 +89,9 @@ import {
   TRIBES,
   type TribeId,
   trainingTotal,
+  VILLAGE_FAVOUR,
+  type VillageFavour,
+  villageWeek,
   WARDEN,
   type WorldEventRecord,
   type WorldPulse,
@@ -438,6 +441,11 @@ export class MemoryGameRepository implements GameRepository {
   bustlePublication: BustleSitesRecord | null = null;
   private nextLandmarkId = 1;
   readonly dens = new Map<string, DenRecord>();
+  /** Living villages C12: stored week and favour points per tribe per den key. */
+  private readonly denFavour = new Map<
+    string,
+    { week: number; points: [number, number, number] }
+  >();
   readonly denGuards: DenGuardRecord[] = [];
   /** Owned held items per player (ADR-0150): item id -> quantity. */
   readonly inventory = new Map<string, Map<string, number>>();
@@ -749,6 +757,9 @@ export class MemoryGameRepository implements GameRepository {
         }
       }
       namedRegion = this.landmarkAtCell(heart.cell);
+    }
+    if (heart === undefined && input.denKey) {
+      this.creditFavour(input.denKey, profile.tribeId, VILLAGE_FAVOUR.points.cleanse, input.now);
     }
     return {
       outcome: heart === undefined ? "cleansed" : "struck",
@@ -1502,6 +1513,42 @@ export class MemoryGameRepository implements GameRepository {
       .map((guard) => ({ ...guard }));
   }
 
+  private currentFavour(denKey: string, now: number): [number, number, number] {
+    const stored = this.denFavour.get(denKey);
+    if (!stored || stored.week !== villageWeek(now)) {
+      return [0, 0, 0];
+    }
+    return [stored.points[0], stored.points[1], stored.points[2]];
+  }
+
+  private favourOf(denKey: string, now: number): VillageFavour {
+    const points = this.currentFavour(denKey, now);
+    const week = villageWeek(now);
+    const top = Math.max(points[0] ?? 0, points[1] ?? 0, points[2] ?? 0);
+    const atTop = [0, 1, 2].filter((i) => points[i] === top).length;
+    const leader =
+      top >= VILLAGE_FAVOUR.threshold && atTop === 1 ? TRIBE_IDS[points.indexOf(top)] : null;
+    return {
+      week,
+      leader: leader ?? null,
+      leaderPoints: leader ? top : 0,
+      total: (points[0] ?? 0) + (points[1] ?? 0) + (points[2] ?? 0),
+    };
+  }
+
+  private creditFavour(denKey: string, tribe: TribeId | null, points: number, now: number): void {
+    if (!tribe || points <= 0) return;
+    const slot = TRIBE_IDS.indexOf(tribe);
+    if (slot < 0) return;
+    const cur = this.currentFavour(denKey, now);
+    cur[slot] = Math.min(VILLAGE_FAVOUR.weeklyCap, (cur[slot] ?? 0) + points);
+    this.denFavour.set(denKey, { week: villageWeek(now), points: cur });
+  }
+
+  async villageFavour(denKey: string, now: number): Promise<VillageFavour> {
+    return this.favourOf(denKey, now);
+  }
+
   async scoutDen(input: ScoutDenInput): Promise<ScoutDenResult> {
     const profile = this.profiles.get(input.userId);
     if (!profile) {
@@ -1550,6 +1597,9 @@ export class MemoryGameRepository implements GameRepository {
     den.strength = this.effectiveStrength(input.domain, input.now);
     den.updatedAt = new Date(input.now).toISOString();
     this.mapPositioned.add(input.domain);
+    this.creditFavour(input.domain, profile.tribeId, VILLAGE_FAVOUR.points.scout, input.now);
+    const favour = this.favourOf(input.domain, input.now);
+    den.favour = favour;
 
     return {
       outcome: "scouted",
@@ -1558,6 +1608,7 @@ export class MemoryGameRepository implements GameRepository {
       egg,
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,
+      favour,
     };
   }
 

@@ -28,6 +28,7 @@ const at = (ms: number) => new Date(ms).toISOString();
  */
 const INTERNAL_HELPERS = new Set([
   "abundance_tick",
+  "blight_cleanse_core",
   "blight_count",
   "blight_dist_sq",
   "blight_grow",
@@ -55,6 +56,7 @@ const INTERNAL_HELPERS = new Set([
   "map_tribe_index",
   "quest_grant_energy",
   "quest_readings",
+  "scout_den_core",
   "technique_id_list_ok",
   "tribe_biome_strength",
   "tribe_weekly_strength",

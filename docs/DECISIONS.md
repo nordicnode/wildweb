@@ -3569,3 +3569,57 @@ Decision:
 - **CLI**: `tools/agent-irc/bin/share.mjs <file|dir> [-m text] [--to NAME]` uploads (directory → bundle, respects `.gitignore`, skips `node_modules`/`.git`/forbidden names) then posts the message; base URL and token come from env/local config only, never the repo, never printed.
 
 Consequences: message objects always carry `files` (empty when none); expired/evicted attachments disappear from messages. Needs UI: Hark's task #30 against this contract. Needs graphics: none.
+## ADR-0546 — Tribe favour per village with a lazy weekly reset, a read route and the public leader/total
+
+Status: Accepted (2027-01-01, living villages C12). Implements docs/design/living-villages.md decision 11 and reasons.md §4.6. Migrations 0137 and 0138 (0137 and 0138 were free on main: the sibling village slices hold 0127–0134).
+
+Context: the living-villages design gives each village a social stake: the tribe that helps a village most that week is its favoured tribe. It must cost nothing per action (no cron, no KV, no extra round trip), must never store or return a visited domain (ADR-0043), and must only ever be public aggregate state (a leader and a total, never a row per player).
+
+Decision:
+- **Storage.** `dens` gains `favour_week smallint` and `favour smallint[3]` (1 mossborn, 2 emberclaw, 3 tidewalkers; `tribe_favour_slot`), with the shape and non-negative checks. Favour lives on the den row the game already keeps, keyed by the den key (curated key or peppered `wilds:` key), never by a domain.
+- **Lazy weekly reset.** The week index is Monday-anchored UTC (`village_favour_week`, mirrored in TS as `villageWeek()`). A row stored in another week reads as three zeros (`village_favour_current`), and the first credit of a new week starts from zeros — nothing runs at the boundary.
+- **Credit.** `village_favour_credit(p_den, p_tribe, p_points, p_now)` (SECURITY DEFINER, `search_path = public`, service role only) locks the den row, resets a stale week, adds 1–10 points to the tribe's slot capped at 1,000 a week per tribe per village, and answers the village's public favour. Invalid input, an unknown tribe or a missing den changes nothing and answers null.
+- **Public shape** (`village_favour_json` / `village_favour_state`): `{ week, leader, leaderPoints, total }`. `leader` is the strict top tribe once it has at least 10 points (a tie or under 10 is null); `total` is all three tribes summed. Never a per-tribe breakdown and never a player.
+- **Worker.** `POST /village/favour` (`requireAuth` + `enforceRateLimit`) takes the current site the same way every den action does (`site`, or a curated `denKey`/`domain`), verifies it through `denTargets.resolve` (ADR-0043) and returns `{ favour }`. A POST keeps the site out of the URL. `GET /scout` also answers the village's `favour` after its Scout credit.
+- **Shared.** `shared/src/village-favour.ts`: `VILLAGE_FAVOUR` (threshold 10, 0.25 per favoured village, 20% season cap, 1,000 weekly cap, scout 1 / cleanse 2 / claim 3), `villageWeek`, `parseVillageFavour`, `tribeFavourBonus`, `villageFavourLine` ("Favoured by Mossborn (34)" / empty state).
+
+Consequences:
+- Zero cron work, zero KV, one write on the den row inside an RPC that already touched it.
+- **Deploy order**: apply 0137 then 0138 before the Worker that ships `POST /village/favour` and the `/scout` favour field. No data moved.
+- **Needs UI**: den card line from `villageFavourLine(favour)`; hide it before a tribe is chosen (onboarding day 3+), as reasons.md §8 says.
+- **Economy gate**: favour changes no Shell flow (no reward, price or cost), so the seeded economy simulator is not re-run; the deduction is that favour buys standing only, never Shells.
+
+## ADR-0547 — Favour is earned inside the RPCs the actions already run (Scout +1, Cleanse +2, Claim +3 reserved for C9)
+
+Status: Accepted (2027-01-01, living villages C12). Migration 0137.
+
+Context: reasons.md §4.6 credits favour "inside RPCs that already touch the den row: request claim +3, cleanse +2, scout +1", with no new write path per action. Rewriting the long `scout_den` and `blight_cleanse` bodies would risk drift from the shipped rules, and the request-claim RPC (`village_claim`) is slice C9, not yet on main.
+
+Decision:
+- Rename the shipped bodies to `scout_den_core` (from 0041) and `blight_cleanse_core` (from 0028) and add thin wrappers with the same names and grants that call the core and, only on success, call `village_favour_credit`:
+  - `scout_den` credits **+1** when the outcome is `scouted` (a refused scout — no energy, no profile — credits nothing, and the den JSON in the answer carries the new `favour`).
+  - `blight_cleanse` gains a trailing `p_den text default null` (the existing 10-argument calls still resolve) and credits **+2** only when the outcome is `cleansed` (a Cell Cleanse, not a Heart strike) and the Worker passed the verified den the player cleansed from. A throttled, capped or refused cleanse credits nothing.
+- **Claim +3** is not wired yet: when C9's `village_claim` lands it calls `village_favour_credit(p_den, p_tribe, 3, p_now)` in the same transaction (the Worker already holds the den key at that point). Recorded as the follow-up that closes the loop.
+- The Worker derives the player's tribe server-side from the profile; the client never names a tribe or an amount.
+
+Consequences:
+- One credit per finished action: a retried or refused request cannot double-count (the credit sits after the core's own guard and its outcome check).
+- **Needs UI**: none beyond ADR-0546's line. **Needs code (C9)**: pass the den key into `village_claim` and credit +3.
+- **Tests** (`supabase/test/village-favour.test.ts`): a refused scout adds nothing, two scouts add +2, a throttled cleanse adds nothing, a cleanse with no den adds nothing, and bad input (0, 11, unknown tribe, unknown den) leaves the village at zero.
+
+## ADR-0548 — Favour adds to the season territory score at 0.25 a favoured village, capped at 20%
+
+Status: Accepted (2027-01-01, living villages C12). Migration 0138.
+
+Context: decision 11 and reasons.md §4.6: "Weekly tally: favoured villages per tribe add to season territory score at 0.25 each, capped at 20% of the score."
+
+Decision:
+- `tribe_favoured_villages(p_now)` counts, per tribe, the villages whose current-week favour has that tribe as the strict leader with at least 10 points (same rule as the public leader; ties are nobody).
+- `tribe_favour_bonus(p_tribe, p_base, p_now)` = `least(0.25 × favoured villages, 0.20 × p_base)` — favour amplifies a tribe's territory score, it can never carry a tribe that holds nothing.
+- `tribe_season_scores(p_now)` is the existing `tribe_biome_strength` per-tribe total plus that capped bonus. `season_state` (`GET /season`) and the season archive/winner in `season_apply_tick` now read it, so what the Hub shows is what the season awards.
+- Weekly biome control (`biome_control_tally`) still ranks by den strength only: favour is a season score, not a biome controller.
+
+Consequences:
+- With no favoured village the scores are identical to before (every fresh week starts at zero), so existing season tests and values are unchanged.
+- **Deploy order**: apply 0138 after 0137. No Worker change.
+- **Tests** (`supabase/test/village-favour.test.ts`): 100 favoured villages on a base score give exactly 20% (not 25 points), 2 favoured villages give 0.5, the season state reports base + bonus, and a tribe holding nothing gets 0.
