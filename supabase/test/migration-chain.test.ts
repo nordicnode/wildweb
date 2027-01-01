@@ -67,7 +67,12 @@ describe("migration chain", () => {
         "select proname from pg_proc where pronamespace = 'public'::regnamespace",
       );
       const names = new Set(fns.rows.map((r) => r.proname));
-      for (const fn of ["world_tick", "challenge_apply", "den_snapshot_capped", "biome_control_tally"]) {
+      for (const fn of [
+        "world_tick",
+        "challenge_apply",
+        "den_snapshot_capped",
+        "biome_control_tally",
+      ]) {
         expect(names.has(fn), `missing function after the chain: ${fn}`).toBe(true);
       }
     } finally {
