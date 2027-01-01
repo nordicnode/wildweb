@@ -153,7 +153,9 @@ describe("RPC parity (B-33)", () => {
       [USER_A, "Amber Wardens", at(T0)],
     );
     expect(created.rows[0]?.r.outcome).toBe("created");
-    const clanId = (created.rows[0]?.r.clan as { id: string }).id;
+    const createdClan = created.rows[0]?.r.clan as { id?: string } | undefined;
+    const clanId = createdClan?.id ?? "";
+    expect(clanId).not.toBe("");
 
     const joined = await db.query<{ r: Record<string, unknown> }>(
       "select public.clan_for_player($1::uuid, $2::timestamptz) as r",
