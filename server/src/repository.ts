@@ -30,6 +30,7 @@ import type {
 import type { BlightRepository } from "./blight";
 import type { BustleRepository } from "./bustle";
 import type { ClanRepository } from "./clans";
+import type { HeartStrikeRepository } from "./heart-strike";
 import type { MaterialsRepository } from "./materials";
 import type { QuestRepository } from "./quests";
 import type { TendRepository } from "./tend";
@@ -345,7 +346,6 @@ export interface GameRepository
     WorldRepository,
     WorldEventsRepository,
     TendRepository,
-    MaterialsRepository,
     BlightRepository,
     QuestRepository,
     TrailRepository,
@@ -356,7 +356,9 @@ export interface GameRepository
     TribeControlRepository,
     ActivityRepository,
     TraderRepository,
-    SeasonRepository {
+    MaterialsRepository,
+    SeasonRepository,
+    HeartStrikeRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
@@ -456,31 +458,12 @@ export interface DexRecord {
   firstCaughtAt: string | null;
   /** Creatures of this species the player owns now (starter included). */
   owned: number;
-  /** Dex tier facts (ADR-0165): a variant caught or hatched, caught at night, weathers caught in, bred. */
-  variant: boolean;
-  night: boolean;
-  weathers: string[];
-  bred: boolean;
-}
-
-/** One real dex event for a species (ADR-0165); every flag only turns on. */
-export interface NoteDexTierInput {
-  userId: string;
-  speciesId: CreatureSpeciesId;
-  variant?: boolean;
-  night?: boolean;
-  /** Weather id the species was caught in. */
-  weather?: string | null;
-  bred?: boolean;
-  now: number;
 }
 
 export interface EncounterRepository {
   attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult>;
   /** Recorded dex rows merged with owned species; species never met are absent. */
   listDex(userId: string): Promise<DexRecord[]>;
-  /** Records one dex tier event (catch, hatch, breed); worker-computed values only. */
-  noteDexTier(input: NoteDexTierInput): Promise<void>;
 }
 
 // Challenges (M4-1, ADR-0031).

@@ -29,6 +29,7 @@ describe("migrations", () => {
       "blight_cells",
       "blight_contributions",
       "blight_heart_contributions",
+      "blight_heart_strikes",
       "blight_hearts",
       "bustle_domains",
       "bustle_publications",
