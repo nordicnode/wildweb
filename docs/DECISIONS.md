@@ -166,6 +166,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0236 — Schema privilege hardening from the security review: revoke EXECUTE on every function in `public` (nine legacy helpers plus the newer ones such as `profiles_guard_first_catch`) and add a PGlite regression test that no table, sequence or function is reachable by the Supabase client roles (migration 0079)
 
 - ADR-0465 — Server route auth matrix test (Backlog B-34): a table-driven test over the Worker's registered routes proves every protected route answers 401 without an account and 429 when the account is rate limited, and every public route is listed and reachable without an account (no migration)
+- ADR-0340 — Festival biome bonus matrix: every curated festival in the 2026 and 2027 calendars stays bazaar-only, inside its length/intensity bands, its spawn multipliers within 0.8-1.5, its bundle drop odds <= 50% and cosmetic price reachable in the seeded economy sim (backlog B-09, no migration)
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
@@ -2967,3 +2968,20 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0340 — Festival biome bonus matrix (backlog B-09)
+
+Status: Accepted (2027-01-01). Backlog B-09. No migration, no route, no dependency, no CSS/art/UI change; a shared test only.
+
+Context: the curated festivals in `data/events/calendar-2026.json` and `calendar-2027.json` each name a biome and an effect, and the event packages in `data/events/packages.json` add a drop and a cosmetic. Nothing checked that a festival's bonus stayed small or that its reward was reachable; a future calendar edit could put a large spawn multiplier on a biome or price a cosmetic out of reach without a test failing.
+
+Decision:
+- **New matrix test `shared/test/festival-bonus-matrix.test.ts`** over every `category: "festival"` event in both bundled years:
+  - the event is `bazaar`-only, lasts between 1 and 14 days (midwinter runs 13; the rest run 2-3), has intensity at most 3 and carries the `festival` tag in the bazaar only;
+  - `eventSpawnModifiers` for the festival is empty in the five other biomes and, in the bazaar, every species multiplier sits inside 0.8-1.5 for both day and night phases;
+  - the festival bundle's drop chance (when it has one) is at most 5,000 bp (half a catch), and its cosmetic costs at most 250 Shells or 4 materials;
+  - on the seeded economy sim (`simulateEconomy({seed: "sim:festival-matrix:v1", days: 28, archetype: "regular"})`), a festival cosmetic costs no more than 3 days of a regular player's Shell income.
+- **No game change**: the test reads the real events, packages and sim; every band passes on today's data (the longest festival is midwinter at 13 days, the festival cosmetic is 120 Shells, and festivals apply no spawn multiplier).
+
+Consequences:
+- A calendar or package edit that would make a festival's biome bonus or reward too large fails this test instead of slipping into the live game.
+- **Needs UI / graphics**: none. Follow-up if a festival ever adds a spawn multiplier: extend the matrix with its measured rate on the sim.
