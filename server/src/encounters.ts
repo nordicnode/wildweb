@@ -10,6 +10,7 @@ import {
   encodeGenes,
   eventTagsFor,
   eventTitanbornOdds,
+  firstWildReady,
   genomeTypes,
   grantVariant,
   isCreatureSpeciesId,
@@ -47,6 +48,12 @@ import type { PulseSource } from "./world";
 // clock and the stored World Pulse of that hour (ADR-0034: the pulse seed and the
 // biome's phase and weather), so a client cannot conjure a creature that did not
 // spawn for it. The catch itself is rolled from GAME_SEED, which the client never has.
+//
+// Guaranteed first wild creature (onboarding v2 O3, ADR-0127): while the account
+// has hatched and never caught a wild creature (`profiles.first_catch_at` is null,
+// read here, never taken from the client), the spawn roll fills an empty hour with
+// an easy creature of the site's biome and the catch always succeeds. attempt_catch
+// re-checks it under the profile lock, so it happens exactly once per account.
 
 export interface EncounterRouteContext {
   requireAuth: MiddlewareHandler<AppEnv>;
@@ -99,6 +106,21 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     }
     const den = target.den;
 
+    // Whether this account is still owed its first wild creature: the server's own
+    // record only. Best effort: if the read fails, the catch keeps the normal odds.
+    let firstWild = false;
+    try {
+      firstWild = firstWildReady(await repository.getProfile(userId));
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          event: "first_wild_read_failed",
+          name: error instanceof Error ? error.name : "UnknownError",
+        }),
+      );
+    }
+
     // Only pulses from the stored window count; without the slot's pulse nobody
     // (client included) can have computed its spawn.
     const pulse = await ctx.pulses.forHour(repository, slot, nowMs);
@@ -112,6 +134,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
       denKey: den.siteKey,
       biome: den.biome,
       pulse,
+      firstWild,
     });
     if (!spawn) {
       return errorResponse(c, 404, "no_spawn", "No creature here right now");
@@ -145,7 +168,9 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     const control = ctx.control ? await ctx.control.current(repository, nowMs) : null;
     const profile = control ? await repository.getProfile(userId) : null;
     const controlFactor = catchChanceFactor(control, profile?.tribeId ?? null, den.biome);
-    const caught = rollCatch(seed, spawn.rarity, blightFactor * factor * controlFactor);
+    const guaranteed = spawn.firstWild === true;
+    // The first wild creature is always caught (ADR-0127); every other catch keeps its odds.
+    const caught = guaranteed || rollCatch(seed, spawn.rarity, blightFactor * factor * controlFactor);
     // Eclipse weather (E1, ADR-0122): a caught wild creature can be Titanborn.
     // The roll uses the secret catch seed; the client never knows it.
     let genome = spawn.genome;
@@ -169,6 +194,7 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         xp: training.xp,
       },
       blighted: spawn.blighted === true,
+      ...(guaranteed ? { firstWild: true } : {}),
       cost: ENCOUNTER.catchCost,
       now: nowMs,
       dailyCap: ENCOUNTER.dailyAttemptCap,
@@ -186,6 +212,14 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         return errorResponse(c, 409, "roster_full", "Your roster is full");
       case "insufficient_energy":
         return errorResponse(c, 409, "insufficient_energy", "Not enough energy");
+      case "first_wild_claimed":
+        // Two first catches raced; the other one won. The panel refreshes /me.
+        return errorResponse(
+          c,
+          409,
+          "first_wild_claimed",
+          "Your first creature is already on your team",
+        );
       default: {
         // Quest counters (ADR-0100): the spawn the Worker itself recomputed, after
         // the database accepted the attempt.
@@ -245,6 +279,8 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
           rarity: spawn.rarity,
           genome,
           blighted: spawn.blighted === true,
+          // The player's guaranteed first wild creature (ADR-0127): the panel celebrates it.
+          firstWild: guaranteed && result.outcome === "caught",
           slot,
           creature: result.creature,
           energy: result.energy,
