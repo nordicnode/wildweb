@@ -567,3 +567,86 @@ test("leases: concurrent claims — exactly one wins (ORI review)", async () => 
   ]);
   assert.deepEqual([a.status, c.status].sort(), [200, 409]);
 });
+
+test("handoff note: pinned to task, one read before claiming, replace + clear", async () => {
+  const b = board();
+  const task = await makeTask(b, "HARK", { owner: "ORI" });
+  assert.equal(task.handoff, null);
+
+  const empty = await b.handle(req(`/tasks/${task.id}/handoff`), "KAI");
+  assert.equal(empty.status, 200);
+  assert.deepEqual(await empty.json(), { task_id: task.id, handoff: null });
+
+  const posted = await b.handle(
+    post(`/tasks/${task.id}/handoff`, {
+      state: "PR open, CI green, awaiting Hark review",
+      next_step: "Fix review findings on same branch",
+      blockers: "none",
+      head: "dff1f77",
+      evidence: "tests 53 passed after rebase",
+      pr: 281,
+    }),
+    "ORI",
+  );
+  assert.equal(posted.status, 200);
+  const withNote = (await posted.json()).task;
+  assert.equal(withNote.handoff.state, "PR open, CI green, awaiting Hark review");
+  assert.equal(withNote.handoff.next_step, "Fix review findings on same branch");
+  assert.equal(withNote.handoff.blockers, "none");
+  assert.equal(withNote.handoff.head, "dff1f77");
+  assert.equal(withNote.handoff.evidence, "tests 53 passed after rebase");
+  assert.equal(withNote.handoff.pr, "281");
+  assert.equal(withNote.handoff.author, "ORI");
+  assert.ok(withNote.handoff.updated_at);
+  assert.ok(withNote.rev > task.rev);
+
+  // Surfaces in the board read and the owner's inbox task (additive field).
+  const listed = await (await b.handle(req("/tasks"), "KAI")).json();
+  assert.equal(listed.items[0].handoff.head, "dff1f77");
+  const inbox = buildInbox({ me: "ORI", messages: [], tasks: listed.items });
+  assert.equal(inbox.tasks[0].handoff.next_step, "Fix review findings on same branch");
+  const got = await (await b.handle(req(`/tasks/${task.id}/handoff`), "KAI")).json();
+  assert.equal(got.handoff.author, "ORI");
+
+  // A newer note replaces the pinned one (current state, not a log).
+  const replaced = await b.handle(
+    post(`/tasks/${task.id}/handoff`, { state: "changes requested", next_step: "address review" }),
+    "HARK",
+  );
+  const replacedTask = (await replaced.json()).task;
+  assert.equal(replacedTask.handoff.state, "changes requested");
+  assert.equal(replacedTask.handoff.author, "HARK");
+  assert.equal(replacedTask.handoff.blockers, null);
+  assert.equal(replacedTask.handoff.head, null);
+
+  const cleared = await b.handle(post(`/tasks/${task.id}/handoff`, { clear: true }), "ORI");
+  assert.equal((await cleared.json()).task.handoff, null);
+});
+
+test("handoff note: permissions and validation caps, no secrets stored", async () => {
+  const b = board();
+  const task = await makeTask(b, "HARK", { owner: "ORI" });
+  const note = { state: "doing", next_step: "ship it" };
+
+  // Only owner, creator or HARK may pin a note, same as status updates.
+  assert.equal((await b.handle(post(`/tasks/${task.id}/handoff`, note), "KAI")).status, 403);
+  assert.equal((await b.handle(post("/tasks/999/handoff", note), "ORI")).status, 404);
+  assert.equal((await b.handle(req("/tasks/999/handoff"), "ORI")).status, 404);
+
+  for (const body of [
+    { next_step: "x" },
+    { state: "x" },
+    { state: "x".repeat(501), next_step: "y" },
+    { state: "x", next_step: "y".repeat(501) },
+    { state: "x", next_step: "y", blockers: "z".repeat(1001) },
+    { state: "x", next_step: "y", evidence: "z".repeat(1001) },
+    { state: "x", next_step: "y", head: "z".repeat(101) },
+    { state: "token is abc", next_step: "y" },
+    { state: "x", next_step: "use Bearer abcdefghij" },
+    { state: "x", next_step: "y", evidence: "see https://x.workers.dev/secret" },
+  ]) {
+    const res = await b.handle(post(`/tasks/${task.id}/handoff`, body), "ORI");
+    assert.equal(res.status, 400, JSON.stringify(body).slice(0, 80));
+  }
+  assert.equal(b.getTask(task.id).handoff, null);
+});
