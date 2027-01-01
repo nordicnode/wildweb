@@ -128,6 +128,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
 
+- ADR-0305 — One-time starter kit: 30 Shells granted once per profile (`profiles.starter_kit_at`, `grant_starter_kit`, service_role only), exposed as `starterKit` on `GET /me` (migration 0102, backlog B-02)
 New ADRs take the next free number and are added by the PRs that own them.
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
@@ -2030,10 +2031,6 @@ Consequences:
 - Follow-up: a link from the side-panel dex to the Hub tab and a "next tier" highlight once the layout lands.
 
 
-
-
-
-
 ## ADR-0142 — Fair knockouts: one creature stays home on a first loss
 
 Status: Accepted (2026-12-31). Cohesion audit #7 (ADR-0125), the KO rule. Migration 0069 (`supabase/migrations/0069_fair_knockouts.sql`). No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or art; no UI is changed in this PR (the copy helper `stayedHomeLine` and the `Needs UI:` item in the Code agent log are the hand-off to Hark).
@@ -2274,3 +2271,20 @@ Consequences:
 - A trainer cannot rename into another trainer's display name; concurrent renames to the same name cannot both succeed.
 - Deliberately not changed: the Bazaar 10% discount is still chosen by the `at` den key the client sends (curated Bazaar sites only, checked against `data/domains.json`, never stored or logged) because the Worker has no presence proof by design (ADR-0043); a player can always claim to be at a Bazaar. Worth a presence rule only if the discount ever grows.
 - Follow-up (Needs UI/copy, Hark or the copy crew): add the three `GAME_ERROR_COPY` strings (`inventory_full`, `tp_overflow`, `trainer_name_taken`) to `extension/src/error-copy.ts` and the codes to `extension/test/error-copy.test.ts` once the JS bundle is back under its 1.6 MB budget, so a refusal shows the specific reason instead of the generic fallback.
+
+## ADR-0305 — One-time starter kit: 30 Shells
+
+Status: Accepted (2027-01-01). Backlog B-02. Migration 0102 (`0102_starter_kit.sql`). No route, no dependency, no CSS/art, no UI markup.
+
+Context: a new profile starts with 0 Shells and only the starter held item (`berry-pouch`, granted by the trigger from migration 0048). A first visit to the Trader or a first quest claim is the first time the player sees Shells, and there is nothing to spend at the start. The backlog asked for a starter item, 2 lures and 30 Shells; the starter item already exists and lures are not an item in the game, so this ADR grants the Shells part and returns the lures to Hark as an item design.
+
+Decision:
+- **Migration 0102**: `profiles.starter_kit_at timestamptz` (the one-time marker) and `grant_starter_kit(p_user_id uuid, p_now timestamptz default now()) returns jsonb`. The function locks the profile row, returns `profile_missing` if there is none, returns `already_granted` with the current Shells when the marker is set, otherwise adds 30 Shells, sets the marker and returns `granted` with the new balance and the date. Service_role only.
+- **Server**: `GameRepository.grantStarterKit(userId, nowMs)` (`STARTER_KIT_SHELLS = 30`), Supabase RPC and the memory mirror. `GET /me` calls it when the profile exists, re-reads the profile when it was just granted, and adds `starterKit: { shells: 30, grantedAt }` to the response. The response shape is unchanged when there is no profile.
+- **Tests**: `supabase/test/starter-kit.test.ts` (4): grant once then `already_granted` with unchanged Shells, the kit adds on top of existing Shells, unknown profile returns `profile_missing`, function privileges are service_role only. `server/test/starter-kit.test.ts` (2): `/me` grants 30 Shells once and reports `starterKit`; existing Shells are kept and a second call never grants again.
+
+Consequences:
+- Every new player starts with 30 Shells on their first `/me`, which gives the Trader and the first shop items a real choice; no double grant is possible, even under concurrent calls.
+- **Needs design (Hark)**: the 2 starter lures in B-02 have no item in `data/items.json`; they are not invented here and wait for an item design (name, effect, source).
+- **Needs UI (Hark)**: `starterKit.grantedAt` on `GET /me` can show a one-line "Starter kit: 30 Shells" notice on the first visit; no markup in this PR.
+- Deploy order: apply 0102 before the Worker that calls `grant_starter_kit`.

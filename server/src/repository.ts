@@ -35,6 +35,15 @@ import type { QuestRepository } from "./quests";
 import type { TendRepository } from "./tend";
 import type { TrailRepository } from "./trail";
 
+/** The starter kit Shells (B-02, ADR-0305). */
+export const STARTER_KIT_SHELLS = 30;
+
+export interface StarterKitResult {
+  outcome: "granted" | "already_granted" | "profile_missing";
+  shells?: number;
+  grantedAt?: string;
+}
+
 export interface ProfileRecord {
   id: string;
   displayName: string;
@@ -62,6 +71,8 @@ export interface ProfileRecord {
    * guaranteed first wild creature is still owed, absent before 0060.
    */
   firstCatchAt?: string | null;
+  /** When the one-time 30 Shells starter kit was granted (B-02, ADR-0305). */
+  starterKitAt?: string | null;
 }
 
 export interface CreatureRecord {
@@ -358,6 +369,8 @@ export interface GameRepository
     TraderRepository,
     SeasonRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
+  /** One-time starter kit (B-02, ADR-0305): 30 Shells, granted once per profile. */
+  grantStarterKit(userId: string, nowMs: number): Promise<StarterKitResult>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
   pickTribe(userId: string, tribeId: TribeId): Promise<PickTribeResult>;

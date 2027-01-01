@@ -150,6 +150,7 @@ interface DbProfile {
   trail_skipped_at?: string | null;
   trail_show_everything?: boolean;
   first_catch_at?: string | null;
+  starter_kit_at?: string | null;
 }
 
 interface DbTrail {
@@ -672,6 +673,7 @@ function mapProfile(row: DbProfile): ProfileRecord {
     ...(row.shells !== undefined ? { shells: Number(row.shells) } : {}),
     ...(row.materials !== undefined ? { materials: mapMaterials(row.materials) } : {}),
     ...(row.title !== undefined ? { title: row.title } : {}),
+    ...(row.starter_kit_at !== undefined ? { starterKitAt: row.starter_kit_at ?? null } : {}),
     ...(row.trail_done !== undefined
       ? {
           trail: mapTrail({
@@ -901,6 +903,23 @@ export function createSupabaseRepository(
         `profiles?id=eq.${encodeURIComponent(userId)}&limit=1`,
       );
       return rows[0] ? mapProfile(rows[0]) : null;
+    },
+
+    async grantStarterKit(userId, nowMs) {
+      const raw = await rpc<{
+        outcome?: string;
+        shells?: number;
+        grantedAt?: string;
+      }>("grant_starter_kit", { p_user_id: userId, p_now: iso(nowMs) });
+      const outcome =
+        raw?.outcome === "granted" || raw?.outcome === "already_granted"
+          ? raw.outcome
+          : "profile_missing";
+      return {
+        outcome,
+        ...(raw?.shells !== undefined ? { shells: Number(raw.shells) } : {}),
+        ...(typeof raw?.grantedAt === "string" ? { grantedAt: raw.grantedAt } : {}),
+      };
     },
 
     async listCreatures(userId) {

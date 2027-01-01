@@ -49,7 +49,7 @@ import { registerMaterialRoutes } from "./materials";
 import { grantSquadXpSafely, grantXpSafely } from "./progress";
 import { noteQuest, registerQuestRoutes } from "./quests";
 import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
-import type { GameRepository, TribeCounts } from "./repository";
+import { type GameRepository, STARTER_KIT_SHELLS, type TribeCounts } from "./repository";
 import { noteRenown, registerSeasonRoutes } from "./seasons";
 import { createSupabaseRepository } from "./supabase-repository";
 import { createSupabaseRpc, hasSupabaseConfig } from "./supabase-rpc";
@@ -332,7 +332,11 @@ export function createApp(deps: AppDeps = {}) {
     if (!repository) {
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
-    const profile = await repository.getProfile(userId);
+    let profile = await repository.getProfile(userId);
+    const starterKit = profile ? await repository.grantStarterKit(userId, now()) : null;
+    if (starterKit?.outcome === "granted") {
+      profile = await repository.getProfile(userId);
+    }
     const creatures = profile ? await repository.listCreatures(userId) : [];
     const eggs = profile ? await repository.listEggs(userId) : [];
     // KO recovery is computed on read (ADR-0031): a KO whose time has passed
@@ -366,6 +370,14 @@ export function createApp(deps: AppDeps = {}) {
       clan: clanView.clan ? presentClan(clanView.clan) : null,
       clanCooldownUntil: clanView.cooldownUntil,
       ...(titles.length > 0 ? { titles } : {}),
+      ...(starterKit
+        ? {
+            starterKit: {
+              shells: STARTER_KIT_SHELLS,
+              grantedAt: starterKit.grantedAt ?? profile?.starterKitAt ?? null,
+            },
+          }
+        : {}),
       guardedDens: guardedDens.map((den) => ({
         domain: den.domain,
         biome: den.biome,

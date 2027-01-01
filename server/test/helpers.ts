@@ -931,6 +931,28 @@ export class MemoryGameRepository implements GameRepository {
     return this.profiles.get(userId) ?? null;
   }
 
+  async grantStarterKit(
+    userId: string,
+    nowMs: number,
+  ): Promise<{ outcome: "granted" | "already_granted" | "profile_missing"; shells?: number; grantedAt?: string }> {
+    const profile = this.profiles.get(userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    if (profile.starterKitAt) {
+      return {
+        outcome: "already_granted",
+        shells: profile.shells ?? 0,
+        grantedAt: profile.starterKitAt,
+      };
+    }
+    const grantedAt = new Date(nowMs).toISOString();
+    profile.shells = (profile.shells ?? 0) + 30;
+    profile.starterKitAt = grantedAt;
+    this.profiles.set(userId, profile);
+    return { outcome: "granted", shells: profile.shells, grantedAt };
+  }
+
   async listCreatures(userId: string): Promise<CreatureRecord[]> {
     return this.creatures
       .filter((creature) => creature.ownerId === userId)
