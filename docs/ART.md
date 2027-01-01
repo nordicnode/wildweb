@@ -438,6 +438,12 @@ The Hub atlas paints its scenery, lairs, landmarks and icons in code (`extension
 
 **Lair kit (v2).** `lairs/kit.ts` composes a lair from its den key: ground skirt, one of three base structures per biome, entrance (round, arch, slit, or the base's own opening), 1-2 top growths, side props standing on the ground line, tribe trims and the banner. Every part either touches what is already drawn (or the ground line) or is dropped, so nothing floats. Size tiers 0-2 scale the parts. `LAIR_KIT_VERSION` must be bumped when the kit changes (it keys the on-device chunk cache). Preview: `/workspace/work/ww-previews/map-built/lairs.png` (60 lairs) and `lair-vs-creature.png`.
 
+**Village buildings (art kit trial B).** `atlas/buildings/kit.ts` composes the first six settlement pieces from a seed: house in three sizes, market stall, tavern, shrine, dock and a wall with a gate (`BuildingKind`). Every piece is built from the same primitives as the lairs (walls, timber beams, gabled roofs, lit doors and windows, biome paraphernalia), uses the biome's own ramps (four tones, top-left light), gets the 1 px hue-tinted outline, attaches every part (nothing floats) and casts a flat contact shadow offset bottom-right (the dock, which stands in water, casts none). Sizes stay in the creature close view's range (about 30-70 px wide) and pieces are anchored bottom-centre on the ground line. `BUILDING_KIT_VERSION` must be bumped when the kit changes. Preview sheets:
+```sh
+BUILDING_PREVIEW_DIR=<out-dir> pnpm --filter @wildweb/extension exec vitest run test/buildings-preview.test.ts
+```
+writes `buildings-1x.png`, `buildings-4x.png` and `buildings-1x-grass.png` — rows are the pieces in `BUILDING_KINDS` order, columns are swamp, bazaar, caverns, reef, jungle, highlands. `extension/test/buildings.test.ts` checks determinism, one connected piece, a closed dark outline, the shadow alpha, size budgets, six distinct biome variants and pins the 48 pixel hashes.
+
 **Landmarks.** `lairs/landmarks.ts` hand-composes one grand lair per biome from the same parts (jungle ancient tree with a lair in its roots, swamp mud warren under a drowned willow, bazaar sandstone warren with awnings and a palm, caverns crystal cave, reef giant conch among coral, highlands great cairn with standing stones). `lairs/icons.ts` draws their small World/Region icons.
 
 ## Licensing
