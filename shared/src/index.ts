@@ -33,6 +33,7 @@ export * from "./page-classify";
 export * from "./public-suffix";
 export * from "./quests";
 export * from "./recipes";
+export * from "./materials-view";
 export * from "./rng";
 export * from "./site-table";
 export * from "./species";

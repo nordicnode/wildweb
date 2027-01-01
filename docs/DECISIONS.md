@@ -104,6 +104,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `material_forages` over the shared `profiles.materials` wallet, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
 - ADR-0146 — Crafting v0: `data/recipes.json` (lures, den fixture, purifier, incubator), `POST /craft` with `craft_recipe` consuming inputs and applying the effect, site lures tilting a site's rarity bands for 30 minutes, den fixtures adding fading guard strength that stops with the den, purifier (2 fewer Blight care days) and incubator (6 hours off a hatch) (migration 0047)
+- ADR-0147 — Materials and crafting view models, client API and refusal copy: pure `materialsView`/`recipeRows`/`inventoryText`/`lureLine` helpers returning every string and disabled state the panel needs, `forage`/`craft` client calls, plain-word refusal copy (no markup, no migration)
 New ADRs take the next free number and are added by the PRs that own them.
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
@@ -1977,3 +1978,20 @@ Consequences:
 - Every species now has six visible goals that pull from the world (weather and phase from the World Pulse), variants, and breeding; the data is ready for the dex row pips in the side panel and the Hub Dex tab (later PRs in this stream: where-to-find hints and biome titles, release to the wild, Hub dex module).
 - Cost is one small upsert per catch, hatch or breed and a few extra columns on `/me/dex` (no size-budget issue: at most 50 rows).
 - Ceiling for a full dex rises from 50 catches to 300 tier ticks; no change to catch odds, XP, abundance, spawn tables or existing quests.
+
+## ADR-0147 — Materials and crafting view models, client API and refusal copy (cohesion #5, Task 15, part 3)
+
+Status: accepted (2027-01-01). Stream: Materials, forage and crafting. No migration, no new route, no dependency, permission, workflow, cron or KV/R2/DO binding, no CSS and no markup (all UI work is Hark's, per the 2026-01-01 rule).
+
+Context: forage and crafting landed as server features (ADR-0145, ADR-0146) with no player-facing way to see them. Crews no longer build panels; the rule is to hand Hark everything the panel needs — the client calls, the exact text, the disabled states — so the panel is a thin renderer over tested pure functions.
+
+Decision:
+- **`shared/src/materials-view.ts`** (pure, no DOM): `inventoryText` ("Bog Peat ×2 · Amber ×1", null when empty), `MATERIALS_EMPTY` ("Nothing gathered yet. Forage a site you are on to gather your first material."), `recipeNeedsText` ("Marsh Reed ×2 · Amber ×1"), `recipeEffectText` (one plain sentence per recipe kind), `craftTarget` (whether a recipe has a target right now and the hint when it does not), `recipeRows` (id, name, needs, effect, target, targetLine, hint, canCraft, action label), `lureLine` ("A lure draws rarer creatures here for 12 more minutes.", null when none runs), `lureOnSite`, and `materialsView(...)` which returns the whole card as plain strings: title, inventory line, lure line, the forage control (label, hint, enabled) and the recipe rows.
+- **Extension client (`extension/src/api.ts`)**: `MeResponse.inventory` (`{ material, count }[]`), `MeResponse.lures`, `ForageResult`, `CraftResult`, and the `forage(site)` / `craft(body)` calls on `ApiClient`, so the panel only calls these and never builds a request itself.
+- **Refusal copy (`extension/src/error-copy.ts`)**: plain-word strings for `already_foraged`, `forage_cap`, `insufficient_materials`, `den_not_owned` and `creature_not_blighted`.
+- **Tests**: `shared/test/materials-view.test.ts` (6) pins every string and every enabled/disabled decision, including the empty state, the short-inputs hint, the lure countdown and the full `materialsView` object.
+
+Consequences:
+- The panel Hark builds is a renderer: one `materialsView` call gives every string; the Forage and Craft buttons' disabled state is `forage.enabled` and `row.canCraft`.
+- **Needs UI (Hark)**: a Materials & Crafting card in the side panel showing the held materials line (or the empty-state line), the lure line when one runs here, a Forage button (`forage.enabled`, calls `forage(site)`), the recipe list (name, needs, effect, targetLine, hint) with a Craft button per row (`row.canCraft`, calls `craft({ recipe, site } | { recipe, creatureId } | { recipe, eggId })`), and the Blightshard count from cleansing. Data hooks suggested: `data-materials`, `data-materials-inventory`, `data-forage`, `data-recipe`, `data-recipe-craft`.
+- No player-visible change ships in this PR on its own: the helpers are the handoff to Hark, and the client calls are ready for the panel.

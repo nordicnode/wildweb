@@ -178,6 +178,15 @@ export interface MeResponse {
   creatures: Creature[];
   /** Unhatched eggs; absent from older servers. */
   eggs?: Egg[];
+  /** Materials held (ADR-0145); absent from older servers. */
+  inventory?: Array<{ material: string; count: number }>;
+  /** Site lures still running (ADR-0146); only sent while one stands. */
+  lures?: Array<{
+    denKey: string;
+    biome: string;
+    tiers: Record<string, number>;
+    expiresAt: string;
+  }>;
   /** The player's clan (ADR-0119); null when none or from older servers. */
   clan?: ClanSummaryForMe | null;
   /** When the 24 h leave cooldown ends, if the player recently left a clan. */
@@ -346,6 +355,38 @@ export interface DenGuard {
   playerId: string;
   speciesId: CreatureSpeciesId;
   postedAt: string;
+}
+
+/** POST /forage (ADR-0145): one material from the site's biome, once a day. */
+export interface ForageResult {
+  outcome: "foraged";
+  material: string;
+  name: string;
+  biome: BiomeId;
+  denKey: string;
+  count: number;
+  foragesToday: number;
+  dailyCap: number;
+}
+
+/** POST /craft (ADR-0146): the recipe crafted and what it did. */
+export interface CraftResult {
+  outcome: "crafted";
+  recipe: string;
+  kind: "lure" | "fixture" | "purifier" | "incubator";
+  name: string;
+  effect: {
+    kind: string;
+    denKey?: string;
+    tiers?: Record<string, number>;
+    expiresAt?: string;
+    strength?: number;
+    creatureId?: string;
+    blightCareDays?: number;
+    eggId?: string;
+    hatchAt?: string;
+  };
+  inventory: Array<{ material: string; count: number }>;
 }
 
 export interface ScoutResult {
@@ -605,6 +646,16 @@ export interface ApiClient {
    * which neither logs nor stores it.
    */
   scout(site: string, biome?: BiomeId): Promise<ScoutResult>;
+  /** Forage the current site (free, once per site per day, ADR-0145). */
+  forage(site: string, biome?: BiomeId): Promise<ForageResult>;
+  /** Craft one recipe (ADR-0146); the target depends on the recipe's kind. */
+  craft(body: {
+    recipe: string;
+    site?: string;
+    biome?: BiomeId;
+    creatureId?: string;
+    eggId?: string;
+  }): Promise<CraftResult>;
   guard(site: string, creatureId: string, biome?: BiomeId): Promise<GuardResult>;
   /** `requestId` makes a resubmit safe: the server replays the first result (ADR-0031). */
   challenge(
@@ -777,6 +828,12 @@ export function createApiClient(options: {
         method: "POST",
         body: biome ? { site, biome } : { site },
       }),
+    forage: (site, biome) =>
+      request<ForageResult>("/forage", {
+        method: "POST",
+        body: biome ? { site, biome } : { site },
+      }),
+    craft: (body) => request<CraftResult>("/craft", { method: "POST", body }),
     guard: (site, creatureId, biome) =>
       request<GuardResult>("/guard", {
         method: "POST",
