@@ -1932,7 +1932,7 @@ Consequences:
 
 ## ADR-0195 — Battle v2 B5 (D7): archetype learnsets, technique scrolls and part techniques
 
-Status: accepted (2026-12-31). Design: docs/design/creature-depth.md §5.4, §13 D7. Takes the next free non-sorting code ADR (0126; 0124 is left for onboarding O2 and 0130–0139 stay reserved for scale/sorting) and migration 0068. No graphics, CSS, dependency, permission, `.github/workflows`, wrangler environment or cron changes.
+Status: accepted (2026-12-31); adopted and renumbered by crew WILA-3 on 2027-01-01 (ADR 0195, migration 0068, per the crew numbering table; migration 0044 is `0044_training_points.sql` on main and ADR 0126 belongs to onboarding). Design: docs/design/creature-depth.md §5.4, §13 D7. No graphics, CSS, dependency, permission, `.github/workflows`, wrangler environment or cron changes.
 
 Context: until B5 every launch technique was equippable on any creature, so loadouts ignored what a creature had learned. D7 makes knowing and equipping separate: a creature knows its archetype learnset up to its level, the moves its parts unlock (ADR-0033 tags) and any scrolls it has been taught, and equips 1–4 of those. Scroll crafting materials arrive in Task 15, so the crafting side ships only as data plus one service-role hook.
 
