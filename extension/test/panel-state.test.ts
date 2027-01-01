@@ -76,9 +76,9 @@ describe("energy status", () => {
 });
 
 describe("empty states", () => {
-  it("explains the wait for the World Pulse in plain words", () => {
-    expect(pulseWaitingText()).toContain("World Pulse");
-    expect(pulseWaitingText()).not.toMatch(/null|pulse_|error/i);
+  it("explains the wait for the new hour in plain words", () => {
+    expect(pulseWaitingText()).toContain("The hour has just turned");
+    expect(pulseWaitingText()).not.toMatch(/pulse|null|error/i);
   });
 
   it("says when a new spawn may appear", () => {

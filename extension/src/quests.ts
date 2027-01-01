@@ -24,7 +24,7 @@ export function questRewardLine(reward: QuestRewardLike): string {
   }
   parts.push(`+${reward.xp} XP`);
   if ((reward.tp ?? 0) > 0) {
-    parts.push(`+${reward.tp} TP`);
+    parts.push(`+${reward.tp} training point${reward.tp === 1 ? "" : "s"}`);
   }
   if (reward.egg === true || reward.eggSpecies != null) {
     parts.push(reward.eggSpecies ? `+1 ${speciesName(reward.eggSpecies)} egg` : "+1 egg");
