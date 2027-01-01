@@ -7,6 +7,7 @@ import {
   type BustleHistoryEntry,
   type BustleTrendSource,
   blightGuardShiftMs,
+  type ChronicleKind,
   type ClanBracketId,
   type ClanGoalKind,
   type CreatureSpeciesId,
@@ -22,6 +23,7 @@ import {
   isDenTier,
   levelForXp,
   mapBits,
+  normaliseBond,
   normaliseTraining,
   type ProgressAward,
   parseBiomeControlState,
@@ -52,6 +54,7 @@ import type {
   HeartRecord,
   NamedRegion,
 } from "./blight";
+import type { SetNicknameResult } from "./bond";
 import type {
   BustleApplyBatchInput,
   BustleApplyBatchResult,
@@ -114,6 +117,8 @@ import type {
   BreedCreaturesResult,
   BreedEggRecord,
   ChallengeRefusal,
+  ChronicleEntryRecord,
+  ChronicleInput,
   CreatureRecord,
   DecayResult,
   DenGuardRecord,
@@ -121,6 +126,8 @@ import type {
   DenSnapshotResult,
   DexRecord,
   EggRecord,
+  EventMaterialRecord,
+  EventRewardGrantResult,
   GameRepository,
   GuardDenResult,
   GuardedDenRecord,
@@ -158,6 +165,7 @@ interface DbProfile {
   shells?: number;
   materials?: unknown;
   title?: string | null;
+  scrolls?: unknown;
   trail_done?: number;
   trail_steps?: number;
   trail_skipped_at?: string | null;
@@ -220,6 +228,10 @@ interface DbCreature {
   loadout?: unknown;
   held_item?: string | null;
   orders?: unknown;
+  known_techniques?: unknown;
+  bond?: number;
+  bond_tier?: number;
+  nickname?: string | null;
 }
 
 interface DbEgg {
@@ -741,6 +753,9 @@ function mapProfile(row: DbProfile): ProfileRecord {
     ...(row.shells !== undefined ? { shells: Number(row.shells) } : {}),
     ...(row.materials !== undefined ? { materials: mapMaterials(row.materials) } : {}),
     ...(row.title !== undefined ? { title: row.title } : {}),
+    ...(Array.isArray(row.scrolls)
+      ? { scrolls: row.scrolls.filter((entry): entry is string => typeof entry === "string") }
+      : {}),
     ...(row.trail_done !== undefined
       ? {
           trail: mapTrail({
@@ -763,6 +778,45 @@ const ACTIVITY_KINDS_LOCAL = new Set<ActivityEventKind>([
   "control_changed",
   "event_start",
 ]);
+
+export function parseChronicleRows(raw: unknown): ChronicleEntryRecord[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const out: ChronicleEntryRecord[] = [];
+  for (const row of raw) {
+    if (typeof row !== "object" || row === null) continue;
+    const r = row as Record<string, unknown>;
+    const id = Number(r.id);
+    const createdAt = Number(r.createdAt);
+    if (!Number.isFinite(id) || !Number.isFinite(createdAt)) continue;
+    if (typeof r.kind !== "string" || typeof r.text !== "string") continue;
+    if (!(CHRONICLE_KINDS_LOCAL as readonly string[]).includes(r.kind)) continue;
+    const biome = typeof r.biome === "string" && isBiomeId(r.biome) ? r.biome : null;
+    const tribe =
+      typeof r.tribe === "string" && (TRIBE_IDS as readonly string[]).includes(r.tribe)
+        ? (r.tribe as TribeId)
+        : null;
+    out.push({
+      id,
+      kind: r.kind as ChronicleKind,
+      text: r.text.slice(0, 240),
+      biome,
+      tribe,
+      createdAt,
+    });
+  }
+  return out;
+}
+
+const CHRONICLE_KINDS_LOCAL: readonly ChronicleKind[] = [
+  "heart_broken",
+  "region_named",
+  "den_flip",
+  "herd",
+  "first",
+  "record",
+];
 
 export function parseActivityEvents(raw: unknown): ActivityEventRecord[] {
   if (!Array.isArray(raw)) {
@@ -913,6 +967,16 @@ function mapCreature(row: DbCreature): CreatureRecord {
       : {}),
     ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
     ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
+    ...(Array.isArray(row.known_techniques)
+      ? {
+          knownTechniques: row.known_techniques.filter(
+            (entry): entry is string => typeof entry === "string",
+          ),
+        }
+      : {}),
+    ...(row.bond !== undefined ? { bond: normaliseBond(row.bond) } : {}),
+    ...(row.bond_tier !== undefined ? { bondTier: Number(row.bond_tier) } : {}),
+    ...(row.nickname !== undefined ? { nickname: row.nickname } : {}),
   };
 }
 
@@ -925,10 +989,15 @@ interface DbProgressRow {
   tp_unspent?: number;
   /** genome->size, for the size lean (ADR-0040); null for a creature without a genome. */
   size?: unknown;
+  /** Genome and scroll-taught techniques: what the battle loadout may hold (ADR-0195). */
+  genome?: unknown;
+  known_techniques?: unknown;
   /** Loadout, held item and saved orders for v2 challenge combatants (ADR-0118). */
   loadout?: unknown;
   held_item?: string | null;
   orders?: unknown;
+  /** Bond 0-100 (ADR-0175). */
+  bond?: number;
 }
 
 function awardBody(award: ProgressAward): Record<string, unknown> {
@@ -1171,6 +1240,26 @@ export function createSupabaseRepository(
         p_created_at: iso(input.now),
       });
       return Number(id);
+    },
+
+    async chronicleAdd(input: ChronicleInput): Promise<number> {
+      const id = await rpc<number | string>("chronicle_add", {
+        p_kind: input.kind,
+        p_text: input.text,
+        p_biome: input.biome,
+        p_tribe: input.tribe,
+        p_created_at: iso(input.now),
+      });
+      return Number(id);
+    },
+
+    async chroniclePage(
+      options: { before?: number; limit?: number } = {},
+    ): Promise<ChronicleEntryRecord[]> {
+      const before = Math.max(0, Math.floor(options.before ?? 0));
+      const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 20)));
+      const raw = await rpc<unknown>("chronicle_page", { p_before: before, p_limit: limit });
+      return parseChronicleRows(raw);
     },
 
     async scoutDen(input): Promise<ScoutDenResult> {
@@ -1451,7 +1540,7 @@ export function createSupabaseRepository(
         const progressRows =
           ids.length > 0
             ? await selectRows<DbProgressRow>(
-                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,loadout,held_item,orders`,
+                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,genome,known_techniques,loadout,held_item,orders,bond`,
               )
             : [];
         const progress = new Map(
@@ -1471,8 +1560,22 @@ export function createSupabaseRepository(
                 ...(Array.isArray(row.loadout)
                   ? { loadout: row.loadout.filter((id): id is string => typeof id === "string") }
                   : {}),
+                ...(row.genome !== undefined
+                  ? {
+                      genome:
+                        row.genome !== null && isCreatureGenome(row.genome) ? row.genome : null,
+                    }
+                  : {}),
+                ...(Array.isArray(row.known_techniques)
+                  ? {
+                      knownTechniques: row.known_techniques.filter(
+                        (id): id is string => typeof id === "string",
+                      ),
+                    }
+                  : {}),
                 ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
                 ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
+                ...(row.bond !== undefined ? { bond: Number(row.bond) } : {}),
               },
             ] as const;
           }),
@@ -1642,6 +1745,59 @@ export function createSupabaseRepository(
       return { outcome: "profile_missing" };
     },
 
+    async awardBond(userId, awards, now) {
+      if (awards.length === 0) {
+        return [];
+      }
+      const result = await rpc<{
+        outcome: string;
+        creatures?: Array<{
+          creature_id: string;
+          bond: number;
+          bond_tier: number;
+          added: number;
+        }>;
+      }>("award_bond", {
+        p_user_id: userId,
+        p_awards: awards.map((award) =>
+          "partner" in award
+            ? { partner: true, amount: award.amount }
+            : { creature_id: award.creatureId, amount: award.amount },
+        ),
+        p_now: iso(now),
+      });
+      if (result.outcome !== "ok" || !Array.isArray(result.creatures)) {
+        return [];
+      }
+      return result.creatures.map((row) => ({
+        creatureId: row.creature_id,
+        bond: Number(row.bond),
+        bondTier: Number(row.bond_tier),
+        added: Number(row.added),
+      }));
+    },
+
+    async setCreatureNickname(input): Promise<SetNicknameResult> {
+      const result = await rpc<{ outcome: string; creature?: DbCreature }>(
+        "set_creature_nickname",
+        {
+          p_user_id: input.userId,
+          p_creature_id: input.creatureId,
+          p_nickname: input.nickname,
+        },
+      );
+      if (result.outcome === "updated" && result.creature) {
+        return { outcome: "updated", creature: mapCreature(result.creature) };
+      }
+      if (result.outcome === "bond_low") {
+        return { outcome: "bond_low" };
+      }
+      if (result.outcome === "invalid_nickname") {
+        return { outcome: "invalid_nickname" };
+      }
+      return { outcome: "creature_not_found" };
+    },
+
     async awardProgress(userId, awards) {
       if (awards.length === 0) {
         return [];
@@ -1739,6 +1895,48 @@ export function createSupabaseRepository(
       return { itemId, quantity: Number(result.quantity ?? quantity) };
     },
 
+    async grantEventReward(input): Promise<EventRewardGrantResult> {
+      const result = await rpc<{
+        outcome: string;
+        item_id?: string;
+        quantity?: number;
+        balance?: number;
+        capped?: boolean;
+      }>("grant_event_reward", {
+        p_user_id: input.userId,
+        p_grant_key: input.grantKey,
+        p_event_id: input.eventId,
+        p_kind: "material",
+        p_item_id: input.itemId,
+        p_quantity: input.quantity,
+        p_now: iso(input.now),
+      });
+      if (result.outcome === "granted" || result.outcome === "already_granted") {
+        return {
+          outcome: result.outcome,
+          itemId: result.item_id ?? input.itemId,
+          quantity: Number(result.quantity ?? input.quantity),
+          balance: Number(result.balance ?? 0),
+          capped: result.capped === true,
+        };
+      }
+      if (result.outcome === "profile_missing") {
+        return { outcome: "profile_missing" };
+      }
+      return { outcome: "invalid_reward" };
+    },
+
+    async listEventMaterials(userId): Promise<EventMaterialRecord[]> {
+      // Event materials live in the one materials purse (profiles.materials, ADR-0155).
+      const rows = await selectRows<{ materials: unknown }>(
+        `profiles?id=eq.${encodeURIComponent(userId)}&select=materials`,
+      );
+      const materials = mapMaterials(rows[0]?.materials);
+      return Object.entries(materials)
+        .map(([materialId, quantity]) => ({ materialId, quantity }))
+        .sort((a, b) => a.materialId.localeCompare(b.materialId));
+    },
+
     async tradeBuy(input): Promise<TradeBuyResult> {
       const result = await rpc<Record<string, unknown>>("trade_buy", {
         p_user_id: input.userId,
@@ -1792,6 +1990,28 @@ export function createSupabaseRepository(
         return { outcome };
       }
       return { outcome: "invalid_trade" };
+    },
+
+    async teachCreatureScroll(input) {
+      const result = await rpc<{ outcome: string; creature?: DbCreature }>(
+        "teach_creature_scroll",
+        {
+          p_user_id: input.userId,
+          p_creature_id: input.creatureId,
+          p_scroll_id: input.scrollId,
+          p_technique: input.technique,
+        },
+      );
+      if ((result.outcome === "taught" || result.outcome === "already_known") && result.creature) {
+        return { outcome: result.outcome, creature: mapCreature(result.creature) };
+      }
+      switch (result.outcome) {
+        case "missing_scroll":
+        case "invalid_technique":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "creature_not_found" };
+      }
     },
 
     async setCreatureOrders(input) {

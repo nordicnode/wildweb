@@ -7,6 +7,7 @@ import {
   BUSTLE,
   blightedCount,
   blightGuardShiftMs,
+  bondTierOf,
   CLAN,
   CLAN_RANKS,
   type ClanBracketId,
@@ -169,6 +170,7 @@ import type {
   BreedCreaturesResult,
   ChallengeDefender,
   ChallengeRefusal,
+  ChronicleEntryRecord,
   CreatureRecord,
   DecayResult,
   DenGuardRecord,
@@ -176,6 +178,9 @@ import type {
   DenSnapshotResult,
   DexRecord,
   EggRecord,
+  EventMaterialRecord,
+  EventRewardGrantInput,
+  EventRewardGrantResult,
   GameRepository,
   GuardDenInput,
   GuardDenResult,
@@ -199,6 +204,8 @@ import type {
   SetLoadoutResult,
   SetOrdersInput,
   SetOrdersResult,
+  TeachScrollInput,
+  TeachScrollResult,
   TitleRecord,
   TradeBuyInput,
   TradeBuyResult,
@@ -222,6 +229,7 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
       };
 }
 
+import type { BondAward, BondChange } from "../src/bond";
 import type {
   ForageInput,
   ForageResult,
@@ -240,6 +248,8 @@ function withProgress(c: CreatureRecord): { progress?: CreatureProgressFields } 
 function withChallengeFields(c: CreatureRecord) {
   return {
     ...withProgress(c),
+    ...(c.genome ? { genome: c.genome } : {}),
+    ...(c.knownTechniques ? { knownTechniques: [...c.knownTechniques] } : {}),
     ...(Array.isArray(c.loadout) ? { loadout: [...c.loadout] } : {}),
     ...(c.heldItem !== undefined ? { heldItem: c.heldItem } : {}),
     ...(c.orders !== undefined ? { orders: c.orders } : {}),
@@ -351,6 +361,8 @@ export class MemoryGameRepository implements GameRepository {
   readonly materialForages = new Map<string, Set<string>>();
   readonly activityEvents: ActivityEventRecord[] = [];
   private activityId = 0;
+  readonly chronicle: ChronicleEntryRecord[] = [];
+  private chronicleId = 0;
   readonly creatures: CreatureRecord[] = [];
   readonly clans = new Map<string, MemoryClan>();
   readonly clanMembers = new Map<string, MemoryClanMember>();
@@ -389,6 +401,8 @@ export class MemoryGameRepository implements GameRepository {
   readonly trades = new Map<string, TradeBuyResult>();
   /** Titles and milestones (ADR-0260): earned title id -> earned_at, per player. */
   readonly titles = new Map<string, Map<string, string>>();
+  /** Event grant keys already paid, per player (ADR-0190). */
+  readonly eventGrants = new Map<string, Set<string>>();
   readonly eggs: Array<{
     id: string;
     ownerId: string;
@@ -1715,6 +1729,67 @@ export class MemoryGameRepository implements GameRepository {
     };
   }
 
+  /** Every award_bond call, in order (tests read it). */
+  readonly bondAwards: Array<{ userId: string; awards: BondAward[]; now: number }> = [];
+  /** Test hook: make award_bond fail. */
+  failBond = false;
+  private bondDayState = new Map<string, { day: number; gain: number }>();
+
+  /** Mirrors award_bond (0058): partner = the first creature; same clamps. */
+  async awardBond(
+    userId: string,
+    awards: readonly BondAward[],
+    now: number,
+  ): Promise<BondChange[]> {
+    if (this.failBond) {
+      throw new Error("award_bond failed");
+    }
+    this.bondAwards.push({ userId, awards: structuredClone([...awards]), now });
+    const day = Math.floor(now / 86_400_000);
+    const changes: BondChange[] = [];
+    for (const award of awards) {
+      const target =
+        "partner" in award
+          ? (this.creatures.find((c) => c.ownerId === userId) ?? null)
+          : (this.creatureById(award.creatureId) ?? null);
+      if (!target || target.ownerId !== userId) continue;
+      const amount = Math.min(5, Math.max(0, Math.floor(award.amount)));
+      const state = this.bondDayState.get(target.id);
+      const gain = state && state.day === day ? state.gain : 0;
+      const bond = target.bond ?? 0;
+      const added = Math.min(amount, Math.max(0, 12 - gain), Math.max(0, 100 - bond));
+      if (added <= 0) continue;
+      target.bond = bond + added;
+      target.bondTier = Math.max(target.bondTier ?? 0, bondTierOf(target.bond));
+      this.bondDayState.set(target.id, { day, gain: gain + added });
+      changes.push({ creatureId: target.id, bond: target.bond, bondTier: target.bondTier, added });
+    }
+    return changes;
+  }
+
+  async setCreatureNickname(input: {
+    userId: string;
+    creatureId: string;
+    nickname: string | null;
+  }): Promise<
+    | { outcome: "updated"; creature: CreatureRecord }
+    | { outcome: "creature_not_found" | "bond_low" | "invalid_nickname" }
+  > {
+    const creature = this.creatureById(input.creatureId);
+    if (!creature || creature.ownerId !== input.userId) {
+      return { outcome: "creature_not_found" };
+    }
+    const name = input.nickname === null ? null : input.nickname.trim() || null;
+    if (name !== null && name.length > 16) {
+      return { outcome: "invalid_nickname" };
+    }
+    if (name !== null && (creature.bond ?? 0) < 30) {
+      return { outcome: "bond_low" };
+    }
+    creature.nickname = name;
+    return { outcome: "updated", creature: { ...creature } };
+  }
+
   /** Every award_progress call, in order (tests read it). */
   readonly awards: Array<{ userId: string; awards: ProgressAward[] }> = [];
   /** Test hook: make award_progress fail. */
@@ -1858,6 +1933,45 @@ export class MemoryGameRepository implements GameRepository {
     return profile;
   }
 
+  async grantEventReward(input: EventRewardGrantInput): Promise<EventRewardGrantResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    const grants = this.eventGrants.get(input.userId) ?? new Set<string>();
+    const owned = profile.materials ?? {};
+    if (grants.has(input.grantKey)) {
+      return {
+        outcome: "already_granted",
+        itemId: input.itemId,
+        quantity: input.quantity,
+        balance: owned[input.itemId] ?? 0,
+        capped: false,
+      };
+    }
+    grants.add(input.grantKey);
+    this.eventGrants.set(input.userId, grants);
+    // Event materials live in the one materials purse (profiles.materials, ADR-0155).
+    const before = owned[input.itemId] ?? 0;
+    const next = Math.min(1000, before + input.quantity);
+    profile.materials = { ...owned, [input.itemId]: next };
+    return {
+      outcome: "granted",
+      itemId: input.itemId,
+      quantity: input.quantity,
+      balance: next,
+      capped: before + input.quantity > 1000,
+    };
+  }
+
+  async listEventMaterials(userId: string): Promise<EventMaterialRecord[]> {
+    const materials = this.profiles.get(userId)?.materials ?? {};
+    return Object.entries(materials)
+      .filter(([, quantity]) => quantity > 0)
+      .map(([materialId, quantity]) => ({ materialId, quantity }))
+      .sort((a, b) => a.materialId.localeCompare(b.materialId));
+  }
+
   async tradeBuy(input: TradeBuyInput): Promise<TradeBuyResult> {
     const profile = this.profiles.get(input.userId);
     if (!profile) {
@@ -1994,7 +2108,10 @@ export class MemoryGameRepository implements GameRepository {
     if (!creature) {
       return { outcome: "creature_not_found" };
     }
-    const maxRules = maxOrderSlots({ level: levelForXp(creature.xp ?? 0), bond: 0 });
+    const maxRules = maxOrderSlots({
+      level: levelForXp(creature.xp ?? 0),
+      bond: creature.bond ?? 0,
+    });
     const parsed = parseOrders(input.orders, { maxRules });
     if (!parsed.ok) {
       return { outcome: "invalid_orders" };
@@ -2003,7 +2120,32 @@ export class MemoryGameRepository implements GameRepository {
     return { outcome: "updated", creature: { ...creature, orders: parsed.orders } };
   }
 
-  /** Mirrors 0006/0012/0060 attempt_catch: same checks, same order, same outcomes. */
+  async teachCreatureScroll(input: TeachScrollInput): Promise<TeachScrollResult> {
+    if (!/^[a-z][a-z0-9-]{1,31}$/.test(input.technique)) {
+      return { outcome: "invalid_technique" };
+    }
+    const profile = this.profiles.get(input.userId);
+    if (!profile || !(profile.scrolls ?? []).includes(input.scrollId)) {
+      return { outcome: "missing_scroll" };
+    }
+    const creature = this.creatures.find(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (!creature) {
+      return { outcome: "creature_not_found" };
+    }
+    const taught = creature.knownTechniques ?? [];
+    if (taught.includes(input.technique)) {
+      return { outcome: "already_known", creature: { ...creature, knownTechniques: [...taught] } };
+    }
+    creature.knownTechniques = [...taught, input.technique];
+    return {
+      outcome: "taught",
+      creature: { ...creature, knownTechniques: [...creature.knownTechniques] },
+    };
+  }
+
+  /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */ /** Mirrors 0006/0012/0060 attempt_catch: same checks, same order, same outcomes. */
   async attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult> {
     const profile = this.profiles.get(input.userId);
     if (!profile) {
@@ -3412,6 +3554,36 @@ export class MemoryGameRepository implements GameRepository {
       ...({ playerId: input.playerId } as object),
     } as ActivityEventRecord);
     return id;
+  }
+
+  async chronicleAdd(input: {
+    kind: ChronicleEntryRecord["kind"];
+    text: string;
+    biome: BiomeId | null;
+    tribe: TribeId | null;
+    now: number;
+  }): Promise<number> {
+    const id = ++this.chronicleId;
+    this.chronicle.push({
+      id,
+      kind: input.kind,
+      text: input.text,
+      biome: input.biome,
+      tribe: input.tribe,
+      createdAt: input.now,
+    });
+    return id;
+  }
+
+  async chroniclePage(
+    options: { before?: number; limit?: number } = {},
+  ): Promise<ChronicleEntryRecord[]> {
+    const before = Math.max(0, Math.floor(options.before ?? 0));
+    const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 20)));
+    return this.chronicle
+      .filter((e) => before <= 0 || e.id < before)
+      .sort((a, b) => b.id - a.id)
+      .slice(0, limit);
   }
 
   async grantShells(userId: string, amount: number, _now: number): Promise<number | null> {

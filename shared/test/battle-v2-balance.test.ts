@@ -102,7 +102,7 @@ function combatantFor(
   if (!stats || !speciesBaseStats7(speciesId)) {
     throw new Error(`balance: unknown species ${speciesId}`);
   }
-  const loadout = defaultLoadout(speciesId);
+  const loadout = defaultLoadout(speciesId, undefined, realLevel);
   const orders = effectiveOrders(undefined, loadout, {
     maxRules: maxOrderSlots({ level: realLevel, bond: 0 }),
   });

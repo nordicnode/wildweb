@@ -4,7 +4,6 @@ import {
   ambientWeatherFor,
   BATTLE_CONTENT,
   BATTLE_CONTENT_VERSION,
-  BATTLE_STAT_KEYS,
   BATTLE_V2,
   type BattleEventV2,
   type BattleFieldV2,
@@ -27,7 +26,6 @@ import {
   STATUS_MAP,
   STATUSES,
   StatusDataError,
-  type StatusId,
   simulateBattleV2,
   stageBp,
   TECHNIQUES,
@@ -36,13 +34,24 @@ import {
   type Technique,
   TYPE_CHART,
   TYPE_IDS,
-  type TypeId,
   terrainDamageBp,
   toBattleLogV2,
   WEATHER_PCT,
   WEATHER_RULES,
   weatherDamageBp,
 } from "../src/index";
+
+function at<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`expected an item at ${index}`);
+  return item;
+}
+
+function first<T extends { id?: string }>(items: readonly T[], id: string): T {
+  const item = items.find((candidate) => candidate.id === id);
+  if (item === undefined) throw new Error(`expected ${id}`);
+  return item;
+}
 
 const STATS = {
   vigor: 500,
@@ -204,16 +213,16 @@ describe("battle v2 status data (ADR-0115)", () => {
     missing.statuses = missing.statuses.slice(1);
     expect(() => parseStatuses(missing)).toThrow(/status poisoned is missing/);
     const duplicate = baseJson();
-    duplicate.statuses = [...duplicate.statuses, duplicate.statuses[0]!];
+    duplicate.statuses = [...duplicate.statuses, at(duplicate.statuses, 0)];
     expect(() => parseStatuses(duplicate)).toThrow(/duplicated/);
     const unknownFlag = baseJson();
     unknownFlag.statuses[0] = { ...unknownFlag.statuses[0], flags: ["explode"] };
     expect(() => parseStatuses(unknownFlag)).toThrow(/flags\[0\] is unknown/);
     const untilUsed = baseJson();
-    untilUsed.statuses.find((status) => status.id === "focused")!.duration = 2;
+    first(untilUsed.statuses, "focused").duration = 2;
     expect(() => parseStatuses(untilUsed)).toThrow(/untilUsed and must have duration 0/);
     const badMax = baseJson();
-    badMax.statuses.find((status) => status.id === "asleep")!.maxDuration = 4;
+    first(badMax.statuses, "asleep").maxDuration = 4;
     expect(() => parseStatuses(badMax)).toThrow(/maxDuration must not exceed duration/);
     const selfBlocked = baseJson();
     selfBlocked.statuses[0] = { ...selfBlocked.statuses[0], blockedByStatus: ["poisoned"] };
@@ -845,10 +854,10 @@ describe("battle v2 statuses (ADR-0115)", () => {
       content,
     );
     const fHits = hitsOf(fractured.events);
-    expect(fHits[0]![5]).toBeGreaterThanOrEqual(96);
-    expect(fHits[0]![5]).toBeLessThanOrEqual(107);
-    expect(fHits[1]![5]).toBeGreaterThanOrEqual(110);
-    expect(fHits[1]![5]).toBeLessThanOrEqual(123);
+    expect(at(fHits, 0)[5]).toBeGreaterThanOrEqual(96);
+    expect(at(fHits, 0)[5]).toBeLessThanOrEqual(107);
+    expect(at(fHits, 1)[5]).toBeGreaterThanOrEqual(110);
+    expect(at(fHits, 1)[5]).toBeLessThanOrEqual(123);
 
     const soakedAttacker = mon({
       id: "a",
@@ -861,10 +870,10 @@ describe("battle v2 statuses (ADR-0115)", () => {
       content,
     );
     const sHits = hitsOf(soaked.events);
-    expect(sHits[0]![5]).toBeGreaterThanOrEqual(96);
-    expect(sHits[0]![5]).toBeLessThanOrEqual(107);
-    expect(sHits[1]![5]).toBeGreaterThanOrEqual(125);
-    expect(sHits[1]![5]).toBeLessThanOrEqual(139);
+    expect(at(sHits, 0)[5]).toBeGreaterThanOrEqual(96);
+    expect(at(sHits, 0)[5]).toBeLessThanOrEqual(107);
+    expect(at(sHits, 1)[5]).toBeGreaterThanOrEqual(125);
+    expect(at(sHits, 1)[5]).toBeLessThanOrEqual(139);
   });
 
   it("applies stat modifiers and status-driven behaviour (Scorched, Rattled, Shocked, Buffeted, Snared, Blighted)", () => {
@@ -934,10 +943,10 @@ describe("battle v2 statuses (ADR-0115)", () => {
       content,
     );
     const scHits = hitsOf(scorched.events);
-    expect(scHits[0]![5]).toBeGreaterThanOrEqual(96);
-    expect(scHits[0]![5]).toBeLessThanOrEqual(107);
-    expect(scHits[1]![5]).toBeGreaterThanOrEqual(67);
-    expect(scHits[1]![5]).toBeLessThanOrEqual(75);
+    expect(at(scHits, 0)[5]).toBeGreaterThanOrEqual(96);
+    expect(at(scHits, 0)[5]).toBeLessThanOrEqual(107);
+    expect(at(scHits, 1)[5]).toBeGreaterThanOrEqual(67);
+    expect(at(scHits, 1)[5]).toBeLessThanOrEqual(75);
 
     const rattleAttacker = mon({
       id: "a",
@@ -954,8 +963,8 @@ describe("battle v2 statuses (ADR-0115)", () => {
       content,
     );
     const rHits = hitsOf(rattled.events);
-    expect(rHits[0]![5]).toBeGreaterThanOrEqual(112);
-    expect(rHits[0]![5]).toBeLessThanOrEqual(125);
+    expect(at(rHits, 0)[5]).toBeGreaterThanOrEqual(112);
+    expect(at(rHits, 0)[5]).toBeLessThanOrEqual(125);
 
     const quickAttacker = mon({
       id: "a",
@@ -1118,9 +1127,9 @@ describe("battle v2 statuses (ADR-0115)", () => {
       (e) => e[1] === "tick" && e[3] === "regenerating" && e[0] <= 3,
     ) as Array<[number, "tick", number, string, number, number]>;
     expect(regenTicks).toHaveLength(2);
-    expect(regenTicks[0]![0]).toBe(2);
-    expect(regenTicks[1]![0]).toBe(3);
-    expect(regenTicks[0]![4]).toBe(30);
+    expect(at(regenTicks, 0)[0]).toBe(2);
+    expect(at(regenTicks, 1)[0]).toBe(3);
+    expect(at(regenTicks, 0)[4]).toBe(30);
 
     const invigSupporter = mon({
       id: "a1",
@@ -1276,9 +1285,9 @@ describe("battle v2 field effects in the engine (ADR-0115)", () => {
     );
     expect(set.events).toContainEqual([1, "terrain", "mirefield", 5]);
     const setHits = hitsOf(set.events);
-    expect(setHits[0]![0]).toBe(2);
-    expect(setHits[0]![5]).toBeGreaterThanOrEqual(125);
-    expect(setHits[0]![5]).toBeLessThanOrEqual(139);
+    expect(at(setHits, 0)[0]).toBe(2);
+    expect(at(setHits, 0)[5]).toBeGreaterThanOrEqual(125);
+    expect(at(setHits, 0)[5]).toBeLessThanOrEqual(139);
   });
 
   it("applies Mirefield entry Wits -1 to a reserve creature entering mid-battle", () => {
@@ -1490,10 +1499,10 @@ describe("battle v2 field effects in the engine (ADR-0115)", () => {
       battle([snowPhys], [snowDefender], { seed: "snowguard-0", field: { weather: "clear" } }),
       content,
     );
-    expect(hitsOf(snow.events)[0]![5]).toBeGreaterThanOrEqual(80);
-    expect(hitsOf(snow.events)[0]![5]).toBeLessThanOrEqual(89);
-    expect(hitsOf(clear.events)[0]![5]).toBeGreaterThanOrEqual(96);
-    expect(hitsOf(clear.events)[0]![5]).toBeLessThanOrEqual(107);
+    expect(at(hitsOf(snow.events), 0)[5]).toBeGreaterThanOrEqual(80);
+    expect(at(hitsOf(snow.events), 0)[5]).toBeLessThanOrEqual(89);
+    expect(at(hitsOf(clear.events), 0)[5]).toBeGreaterThanOrEqual(96);
+    expect(at(hitsOf(clear.events), 0)[5]).toBeLessThanOrEqual(107);
   });
 
   it("sets technique weather for 5 turns, boosts it +30%, and returns to ambient weather", () => {
@@ -1515,9 +1524,9 @@ describe("battle v2 field effects in the engine (ADR-0115)", () => {
     );
     expect(result.events).toContainEqual([1, "weather", "drizzle", 5]);
     const hits = hitsOf(result.events);
-    expect(hits[0]![0]).toBe(2);
-    expect(hits[0]![5]).toBeGreaterThanOrEqual(125);
-    expect(hits[0]![5]).toBeLessThanOrEqual(139);
+    expect(at(hits, 0)[0]).toBe(2);
+    expect(at(hits, 0)[5]).toBeGreaterThanOrEqual(125);
+    expect(at(hits, 0)[5]).toBeLessThanOrEqual(139);
     expect(result.events).toContainEqual([5, "weather", "clear", 0]);
 
     const storm = mon({
@@ -1568,9 +1577,9 @@ describe("battle v2 buffs, veils, hazards and actions (ADR-0115)", () => {
     expect(result.events).toContainEqual([1, "stage", 0, "spark", 1, 1, 500]);
     expect(result.events).toContainEqual([1, "buff", 0, "charged", 50, 2]);
     const hits = hitsOf(result.events);
-    expect(hits[0]![0]).toBe(2);
-    expect(hits[0]![5]).toBeGreaterThanOrEqual(178);
-    expect(hits[0]![5]).toBeLessThanOrEqual(198);
+    expect(at(hits, 0)[0]).toBe(2);
+    expect(at(hits, 0)[5]).toBeGreaterThanOrEqual(178);
+    expect(at(hits, 0)[5]).toBeLessThanOrEqual(198);
     expect(result.events).toContainEqual([2, "buff", 0, "charged", 0, 0]);
   });
 
@@ -1631,10 +1640,10 @@ describe("battle v2 buffs, veils, hazards and actions (ADR-0115)", () => {
     const wall = simulateBattleV2(battle([attacker], [walled], { seed: "facetwall-0" }), content);
     expect(wall.events).toContainEqual([1, "veil", 1, "facet-wall", 4]);
     const wallHits = hitsOf(wall.events);
-    expect(wallHits[0]![5]).toBeGreaterThanOrEqual(66);
-    expect(wallHits[0]![5]).toBeLessThanOrEqual(74);
-    expect(wallHits[1]![5]).toBeGreaterThanOrEqual(66);
-    expect(wallHits[1]![5]).toBeLessThanOrEqual(74);
+    expect(at(wallHits, 0)[5]).toBeGreaterThanOrEqual(66);
+    expect(at(wallHits, 0)[5]).toBeLessThanOrEqual(74);
+    expect(at(wallHits, 1)[5]).toBeGreaterThanOrEqual(66);
+    expect(at(wallHits, 1)[5]).toBeLessThanOrEqual(74);
     expect(wall.events).toContainEqual([4, "veil", 1, "facet-wall", 0]);
 
     const capUser = mon({
@@ -1651,7 +1660,7 @@ describe("battle v2 buffs, veils, hazards and actions (ADR-0115)", () => {
     const veilEvents = eventsOf(capped.events, "veil").filter((e) => e[0] <= 3);
     expect(veilEvents.filter((e) => (e[4] as number) > 0)).toHaveLength(3);
     expect(veilEvents.filter((e) => e[4] === 0)).toHaveLength(1);
-    expect(veilEvents[veilEvents.length - 2]![4]).toBe(0);
+    expect(at(veilEvents, veilEvents.length - 2)[4]).toBe(0);
   });
 
   it("places Shardfield on the foe side and damages entering reserves 1/8 max HP", () => {
@@ -1698,7 +1707,7 @@ describe("battle v2 buffs, veils, hazards and actions (ADR-0115)", () => {
     });
     const brace = simulateBattleV2(battle([attacker], [bracer], { seed: "brace" }), content);
     expect(brace.events).toContainEqual([1, "block", 0, 1, 0, "brace"]);
-    expect(hitsOf(brace.events)[0]![0]).toBe(2);
+    expect(at(hitsOf(brace.events), 0)[0]).toBe(2);
 
     const feinter = mon({
       id: "a",
@@ -1721,7 +1730,7 @@ describe("battle v2 buffs, veils, hazards and actions (ADR-0115)", () => {
     const evade = simulateBattleV2(battle([attacker], [evader], { seed: "evade" }), content);
     expect(evade.events).toContainEqual([1, "block", 0, 1, 0, "evading"]);
     expect(evade.events).toContainEqual([1, "status", 1, "evading", 0, 5000]);
-    expect(hitsOf(evade.events)[0]![0]).toBe(2);
+    expect(at(hitsOf(evade.events), 0)[0]).toBe(2);
   });
 
   it("redirects a single-target attack to a Covering ally", () => {

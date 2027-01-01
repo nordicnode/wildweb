@@ -4,6 +4,7 @@ import type {
   BattleLogV2,
   BattleSide,
   BiomeId,
+  ChronicleEntry,
   ClanBracketId,
   ClanGoalView,
   ClanRank,
@@ -39,6 +40,8 @@ export interface Profile {
   hatchedAt: string | null;
   createdAt: string;
   smallestTribeBonus: boolean;
+  /** When the first wild catch happened (onboarding O3, ADR-0127); null while owed. */
+  firstCatchAt?: string | null;
   /** Soft currency from quests, clan goals and dens (ADR-0100); absent from older servers. */
   shells?: number;
   /** Material counts by id (ADR-0155); absent from older servers. */
@@ -88,6 +91,15 @@ export interface Creature {
   heldItem?: string | null;
   /** Effective orders (ADR-0117); absent from older servers. */
   orders?: Orders;
+  /** Techniques this creature knows (ADR-0195); absent from older servers. */
+  known?: string[];
+  /** Technique ids taught by scrolls (ADR-0195); absent from older servers. */
+  taught?: string[];
+  /** Bond 0-100 and its highest tier (ADR-0175); absent from older servers. */
+  bond?: number;
+  bondTier?: number;
+  /** Player-given name, unlocks at bond 30 (ADR-0175); absent from older servers. */
+  nickname?: string | null;
 }
 
 /** One owned held item from GET /inventory (ADR-0150). */
@@ -239,6 +251,8 @@ export interface MeResponse {
   creatures: Creature[];
   /** Unhatched eggs; absent from older servers. */
   eggs?: Egg[];
+  /** Reusable technique scrolls the player owns (ADR-0195); absent from older servers. */
+  scrolls?: string[];
   /** The player's clan (ADR-0119); null when none or from older servers. */
   clan?: ClanSummaryForMe | null;
   /** When the 24 h leave cooldown ends, if the player recently left a clan. */
@@ -471,6 +485,8 @@ export interface ChallengeResult {
   koUntil: string | null;
   cooldownUntil: string | null;
   log: BattleLog | BattleLogV2;
+  /** Three plain-words lines from the v2 log (ADR-0172); null for v1 or older servers. */
+  summary?: string[] | null;
   /** Null when this is a replay of an attempt already applied. */
   energy: number | null;
   energyUpdatedAt: string | null;
@@ -496,6 +512,8 @@ export interface DenBattleResult {
   defenderTribe: TribeId;
   createdAt: string;
   log: BattleLog | BattleLogV2;
+  /** Three plain-words lines from the v2 log (ADR-0172); null for v1 or older servers. */
+  summary?: string[] | null;
 }
 
 /** `GET /world` (ADR-0034): the current World Pulse, public and cached until the hour ends. */
@@ -777,6 +795,10 @@ export interface ApiClient {
   train(creatureId: string, stat: Stat7Key, points?: number): Promise<{ creature: Creature }>;
   /** Equip 1-4 technique ids on a creature (ADR-0113). */
   setLoadout(creatureId: string, loadout: string[]): Promise<{ creature: Creature }>;
+  teachScroll(
+    creatureId: string,
+    scrollId: string,
+  ): Promise<{ creature: Creature; taught: boolean }>;
   setItem(creatureId: string, item: string | null): Promise<{ creature: Creature }>;
   /** Owned held items (ADR-0150). */
   getInventory(): Promise<InventoryResponse>;
@@ -792,6 +814,8 @@ export interface ApiClient {
   equipTitle(titleId: string | null): Promise<EquipTitleResult>;
   /** Save or clear a creature's orders (ADR-0117). */
   setOrders(creatureId: string, orders: Orders): Promise<{ creature: Creature }>;
+  /** Give a creature a nickname, or clear it with null (ADR-0175; unlocks at bond 30). */
+  setNickname(creatureId: string, nickname: string | null): Promise<{ creature: Creature }>;
   /** Daily and weekly quests with progress, Shells and streak (ADR-0100). */
   getQuests(): Promise<QuestsResponse>;
   /** The activity Log events for this player plus world events (ADR-0156). */
@@ -799,6 +823,11 @@ export interface ApiClient {
     limit?: number;
     since?: number;
   }): Promise<{ events: ActivityEventRecord[] }>;
+  /** One page of the Chronicle, newest first (ADR-0185). */
+  getChronicle(options?: {
+    before?: number;
+    limit?: number;
+  }): Promise<{ entries: ChronicleEntry[]; nextBefore: number | null }>;
   claimQuest(period: QuestPeriod, slot: number): Promise<QuestClaimResult>;
   rerollQuest(slot: number): Promise<QuestsResponse>;
   /** Clans v0 (ADR-0119). */
@@ -945,6 +974,11 @@ export function createApiClient(options: {
         method: "POST",
         body: { creatureId, loadout },
       }),
+    teachScroll: (creatureId, scrollId) =>
+      request<{ creature: Creature; taught: boolean }>("/creatures/teach", {
+        method: "POST",
+        body: { creatureId, scrollId },
+      }),
     setItem: (creatureId, item) =>
       request<{ creature: Creature }>("/creatures/item", {
         method: "POST",
@@ -966,6 +1000,11 @@ export function createApiClient(options: {
       request<{ creature: Creature }>("/creatures/orders", {
         method: "POST",
         body: { creatureId, orders },
+      }),
+    setNickname: (creatureId, nickname) =>
+      request<{ creature: Creature }>("/creatures/nickname", {
+        method: "POST",
+        body: { creatureId, nickname },
       }),
     cleanse: (target) => request<CleanseResult>("/cleanse", { method: "POST", body: target }),
     strikeHeart: (input) =>
@@ -1006,6 +1045,15 @@ export function createApiClient(options: {
       }),
     getLandmarks: () => request<LandmarkResponse>("/landmarks"),
     getQuests: () => request<QuestsResponse>("/quests"),
+    getChronicle: (options) => {
+      const query = new URLSearchParams();
+      if (options?.before !== undefined) query.set("before", String(options.before));
+      if (options?.limit !== undefined) query.set("limit", String(options.limit));
+      const suffix = query.toString();
+      return request<{ entries: ChronicleEntry[]; nextBefore: number | null }>(
+        `/chronicle${suffix ? `?${suffix}` : ""}`,
+      );
+    },
     getActivity: (options) => {
       const query = new URLSearchParams();
       if (options?.limit !== undefined) query.set("limit", String(options.limit));

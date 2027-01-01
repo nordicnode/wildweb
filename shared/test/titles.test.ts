@@ -85,11 +85,17 @@ describe("titles and milestones (ADR-0260)", () => {
     expect(canEquipTitle("bazaar-patron", [], [])).toBe(false);
     expect(canEquipTitle("not-a-title", [], ["bazaar-patron"])).toBe(false);
     expect(PAID_TITLE_SLUGS).toContain("bazaar-patron");
+    // Event titles are bought at the Trader like the other paid titles (ADR-0190).
+    expect(PAID_TITLE_SLUGS).toContain("starwatcher");
+    expect(canEquipTitle("starwatcher", [], ["starwatcher"])).toBe(true);
+    expect(canEquipTitle("starwatcher", [], [])).toBe(false);
   });
 
   it("names resolve for earned and paid titles", () => {
     expect(titleNameFor("rising-star")).toBe("Rising Star");
     expect(titleNameFor("shell-collector")).toBe("Shell Collector");
+    expect(titleNameFor("starwatcher")).toBe("Starwatcher");
+    expect(titleNameFor("lantern-bearer")).toBe("Lantern Bearer");
     expect(titleNameFor("nope")).toBeNull();
     expect(titleNameFor(null)).toBeNull();
     expect(TITLES.every((t) => t.id === t.id.toLowerCase())).toBe(true);

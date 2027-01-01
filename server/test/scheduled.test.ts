@@ -164,6 +164,11 @@ describe("scheduled database maintenance", () => {
         name: "quest_cleanup",
         body: { p_before_day: Math.floor(NOW / 86_400_000) - 14 },
       },
+      // Activity Log rows older than 14 days (ADR-0156, ADR-0185).
+      {
+        name: "activity_events_prune",
+        body: { p_before: new Date(NOW - 14 * 24 * 60 * 60 * 1000).toISOString() },
+      },
     ]);
     expect(records.find((r) => r.event === "wild_action_cleanup")?.fields.deleted).toBe(4);
     expect(records.find((r) => r.event === "quest_cleanup")?.fields.deleted).toBe(5);
@@ -221,6 +226,7 @@ describe("scheduled database maintenance", () => {
       "battle_cleanup",
       "wild_action_cleanup",
       "quest_cleanup",
+      "activity_events_prune",
     ]);
     expect(records.find((r) => r.event === "cron_step_failed")).toMatchObject({
       level: "error",
