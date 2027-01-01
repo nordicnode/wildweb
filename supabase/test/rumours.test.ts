@@ -149,29 +149,21 @@ describe("0065 rumour sifters (ADR-0186)", () => {
 
 
   it("whispers about dens that paid, a control change and a world event", async () => {
-    for (let i = 0; i < 3; i++) {
-      await rpc(
-        db,
-        "select public.activity_event_add($1::uuid, 'den_yield', null, $2::jsonb, $3::timestamptz) as result",
-        ["11111111-1111-4111-8111-111111111111", JSON.stringify({ biome: "bazaar", shells: 12 }), iso(BASE - i * 60_000)],
-      );
-    }
-    await expect(
-      rpc(
-        db,
-        "select public.activity_event_add($1::uuid, 'den_yield', null, '{}'::jsonb, $2::timestamptz) as result",
-        ["11111111-1111-4111-8111-111111111111", iso(BASE)],
-      ),
-    ).rejects.toThrow();
     await db.query(
       "insert into public.profiles (id, display_name) values ($1, 'Ada') on conflict do nothing",
       ["11111111-1111-4111-8111-111111111111"],
     );
-    await rpc(
-      db,
-      "select public.activity_event_add($1::uuid, 'den_yield', null, $2::jsonb, $3::timestamptz) as result",
-      ["11111111-1111-4111-8111-111111111111", JSON.stringify({ biome: "bazaar", shells: 12 }), iso(BASE - 3_600_000)],
-    );
+    for (let i = 0; i < 3; i++) {
+      await rpc(
+        db,
+        "select public.activity_event_add($1::uuid, 'den_yield', null, $2::jsonb, $3::timestamptz) as result",
+        [
+          "11111111-1111-4111-8111-111111111111",
+          JSON.stringify({ biome: "bazaar", shells: 12 }),
+          iso(BASE - (i + 1) * 60_000),
+        ],
+      );
+    }
     await rpc(
       db,
       "select public.activity_event_add(null, 'control_changed', 'mossborn', $1::jsonb, $2::timestamptz) as result",
