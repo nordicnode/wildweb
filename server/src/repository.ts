@@ -31,6 +31,7 @@ import type { BlightRepository } from "./blight";
 import type { BustleRepository } from "./bustle";
 import type { ClanRepository } from "./clans";
 import type { CraftRepository } from "./crafting";
+import type { HeartStrikeRepository } from "./heart-strike";
 import type { MaterialsRepository } from "./materials";
 import type { QuestRepository } from "./quests";
 import type { TendRepository } from "./tend";
@@ -359,7 +360,8 @@ export interface GameRepository
     ActivityRepository,
     TraderRepository,
     SeasonRepository,
-    TitleRepository {
+    TitleRepository,
+    HeartStrikeRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;

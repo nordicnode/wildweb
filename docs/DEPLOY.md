@@ -72,6 +72,7 @@ The live database already has migrations 0001–0030 applied (Hark, 2026-12-31).
 - `0060_first_wild.sql` — onboarding O3: a guaranteed first wild creature, server-enforced once per account (ADR-0127)
 - `0061_onboarding_progress.sql` — onboarding O4: tutorial progress on the account, day-one quests and count-only funnel (ADR-0128)
 - `0069_fair_knockouts.sql` — fair knockouts: `challenge_apply` recreates with one spared creature on a first loss (ADR-0142)
+- `0072_heart_strikes.sql` — Heart strikes: `blight_heart_strikes`, `heart_strike_apply`, `heart_phase` and the `heart_ceremony` activity kind (ADR-0215)
 - `0078_trade_purchase_guards.sql` — Trader purchase guards: `trade_buy` refuses purchases that would take Shells and hand back nothing (ADR-0235)
 - `0082_quests_v2_material_rewards.sql` — Quests 2.0: material rewards on claim, biome forage quests and the reward line (ADR-0255)
 - `0084_trainer_titles.sql` — titles and milestones ledger: `trainer_titles` and its record/list functions (ADR-0260)

@@ -18,6 +18,8 @@ export type ErrorCode =
   | "cell_cleansing"
   | "cleanse_cap"
   | "cleanse_throttled"
+  | "strike_cap"
+  | "strike_throttled"
   | "conflict"
   | "cors_forbidden"
   | "creature_ko"

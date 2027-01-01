@@ -29,6 +29,7 @@ describe("migrations", () => {
       "blight_cells",
       "blight_contributions",
       "blight_heart_contributions",
+      "blight_heart_strikes",
       "blight_hearts",
       "bustle_domains",
       "bustle_publications",
@@ -95,8 +96,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(48);
-    for (const row of rows.rows) {
+    expect(rows.rows).toHaveLength(49);    for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }
   });

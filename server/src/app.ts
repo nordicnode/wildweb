@@ -44,6 +44,7 @@ import { registerDenBattleRoutes } from "./den-battle";
 import { registerEggRoutes } from "./eggs";
 import { registerEncounterRoutes } from "./encounters";
 import { errorResponse } from "./errors";
+import { registerHeartStrikeRoutes } from "./heart-strike";
 import { createJsonLogger, type Logger } from "./logging";
 import { defaultMapCache, type MapCache, registerMapRoutes } from "./map";
 import { registerMaterialRoutes } from "./materials";
@@ -905,6 +906,16 @@ export function createApp(deps: AppDeps = {}) {
     resolveRepository,
     denTargets,
     pulses,
+    now,
+  });
+
+  registerHeartStrikeRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    resolveRepository,
+    pulses,
+    battleSeed: deps.battleSeed,
+    logger,
     now,
   });
 
