@@ -5,6 +5,7 @@ import {
   BLIGHT,
   cellBiome,
   denPosition,
+  featuredBonusPercent,
   LANDMARKS,
   phasesAt,
   pulseBlightGrid,
@@ -154,8 +155,10 @@ async function loadPulse(fetch: boolean): Promise<WorldPulse | null> {
 /** Site of the day list in the map legend: text only, from the pulse seed. */
 function renderFeaturedSites(pulse: WorldPulse | null): void {
   const model = featuredPanelModel(pulse);
-  query("[data-featured-title]").textContent = model.title;
   const rows = featuredRows(pulse);
+  // The bonus is said once, in the summary; rows are just biome and site.
+  query("[data-featured-title]").textContent =
+    rows.length > 0 ? `${model.title} · ${featuredBonusPercent()}% more creatures` : model.title;
   const list = query("[data-featured-sites]");
   if (model.lines.length === 0) {
     const item = document.createElement("li");
@@ -165,10 +168,10 @@ function renderFeaturedSites(pulse: WorldPulse | null): void {
     return;
   }
   list.replaceChildren(
-    ...model.lines.map((line, index) => {
+    ...rows.map((row) => {
       const item = document.createElement("li");
-      item.dataset.featuredBiome = rows[index]?.biome ?? "";
-      item.textContent = line;
+      item.dataset.featuredBiome = row.biome;
+      item.textContent = `${BIOMES[row.biome as BiomeId]?.name ?? row.biome} · ${row.domain}`;
       return item;
     }),
   );

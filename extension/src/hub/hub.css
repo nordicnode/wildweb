@@ -421,6 +421,10 @@ body {
     13px Silkscreen,
     monospace;
   z-index: 2;
+  /* Never grow under the search bar (top 16px + 46px tall) or past the
+     bottom edge: scroll inside the legend instead. */
+  max-height: calc(100% - 96px);
+  overflow-y: auto;
 }
 
 .map-legend p {
@@ -792,6 +796,25 @@ body {
   font-weight: 700;
 }
 
+/* Site of the day rows: body font, mixed case, one line each. */
+.featured-sites {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font:
+    0.8rem Jersey10,
+    system-ui,
+    sans-serif;
+  text-transform: none;
+}
+
+.featured-sites li {
+  margin: 2px 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Creatures tab (ADR-0033) */
 .roster {
   list-style: none;
@@ -905,4 +928,8 @@ body {
    stat rows take tighter em columns and stay inside the 140px cards. */
 .roster-card .stat-row {
   grid-template-columns: 3.8em 1fr 1.7em 1.4em;
+}
+
+.featured-sites li[data-featured-biome=""] {
+  white-space: normal;
 }
