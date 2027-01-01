@@ -115,13 +115,10 @@ describe("built extension output", () => {
     // 1.7 MB since ADR-0225: the site-of-the-day landmark list and picker ship in
     // the side panel (the spawn roll reads the day's featured site; 1,601,593
     // bytes built).
-<<<<<<< HEAD
     // 1.7 MB since ADR-0220: the shared weather forecast (block seed chain) and
     // the forecast ribbon view model join the extension bundle.
-=======
     // ADR-0270 stops bundling Pixi's WebGPU renderer (the map runs on WebGL),
     // freeing about 60 kB under this cap.
->>>>>>> origin/main
     expect(total).toBeLessThan(1_700_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.

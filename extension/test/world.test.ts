@@ -295,7 +295,7 @@ describe("forecast ribbon (ADR-0220)", () => {
       expect(entry.next[0]?.when).toBe("in 3 h");
       expect(entry.next[1]?.when).toBe("in 6 h");
       expect(entry.next[0]?.weather.icon.length).toBeGreaterThan(0);
-      expect(forecastLine(entry)).toContain(entry.now!.name);
+      expect(forecastLine(entry)).toContain(entry.now?.name);
     }
   });
 
