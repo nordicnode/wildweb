@@ -13,7 +13,6 @@ const T_1M = "2027-01-01T00:01:00.000Z";
 const T_5M = "2027-01-01T00:05:00.000Z";
 const T_11M = "2027-01-01T00:11:00.000Z";
 const T_12M = "2027-01-01T00:12:00.000Z";
-const T_20M = "2027-01-01T00:20:00.000Z";
 const KO_UNTIL = "2027-01-01T08:01:00.000Z";
 const DEN = "youtube.com";
 const STATS = JSON.stringify({ vigor: 5, bite: 5, guard: 3, wits: 4 });
