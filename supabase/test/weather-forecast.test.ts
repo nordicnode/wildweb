@@ -53,6 +53,29 @@ describe("weather block seed chain (0074)", () => {
     expect(afterNext?.state.weather.seed).toBe(chainedBlockSeed(nextBlock!.state.weather.seed));
   });
 
+  it("keeps herd migrations alongside the weather chain (0074 on top of 0064)", async () => {
+    // The 0064 herd functions when this chain does not include them yet; a no-op
+    // replace when it does, so the combined behaviour is always exercised.
+    await db.exec(`
+      create or replace function public.herd_tick(
+        p_prev jsonb, p_abundance jsonb, p_blight jsonb, p_week_seed text, p_now timestamptz
+      ) returns jsonb language sql as $$
+        select '[{"species":"glowmoth","from":"jungle","to":"highlands"}]'::jsonb
+      $$;
+      create or replace function public.chronicle_add(
+        p_kind text, p_text text, p_biome text, p_tribe text, p_created_at timestamptz
+      ) returns bigint language sql as $$ select 1::bigint $$;
+    `);
+    const first = await tick(db, BASE);
+    const state = first!.state as unknown as {
+      migrations?: unknown;
+      weather: WorldPulse["state"]["weather"];
+    };
+    expect(state.migrations).toEqual([{ species: "glowmoth", from: "jungle", to: "highlands" }]);
+    const nextBlock = await tick(db, BASE + 3 * HOUR_MS);
+    expect(nextBlock?.state.weather.seed).toBe(chainedBlockSeed(first!.state.weather.seed));
+  });
+
   it("forecasts the weather the world actually reports for the next two blocks", async () => {
     const first = await tick(db, BASE);
     const nextBlock = await tick(db, BASE + 3 * HOUR_MS);

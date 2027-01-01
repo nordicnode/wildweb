@@ -1,13 +1,16 @@
--- Weather forecast (ADR-0220, audit #12): the next two weather blocks per biome
--- can be read from the current pulse. `world_tick()` chains each weather block's
--- seed from the block before it with md5('wildweb:wxblock:v1:' || previous seed),
--- the same hash `shared/src/world/forecast.ts` computes (chainedBlockSeed), so the
--- forecast matches what the world does when the block arrives. Only the seed of a
--- new weather block changes; the hourly pulse seed, blight, abundance, events,
--- clan tick and den yield are exactly the 0050 definition.
+-- Weather forecast (ADR-0220, audit #12), applied on top of the latest world_tick:
+-- 0064_world_stories.sql (herds, migrations state, Chronicle). This recreates
+-- `world_tick()` with exactly one delta: a new 3-hour weather block's seed is
+-- chained from the block before it with md5('wildweb:wxblock:v1:' || previous
+-- seed), the same hash `shared/src/world/forecast.ts` computes (chainedBlockSeed),
+-- so the forecast matches what the world does when the block arrives. The hourly
+-- pulse seed, blight, abundance, events, herd migrations, Chronicle lines, clan
+-- tick and den yield are the 0064 definition unchanged.
+--
+-- 0064 < 0074, so both apply in this order whenever the herds stream lands. The
+-- herd call is wrapped in a to_regprocedure guard so 0074 also applies on a
+-- database without 0064 yet (the migrations list is then simply empty).
 
--- world_tick (0043) with the daily den yield: same pulse, plus one call to
--- den_yield_tick on the first pulse of each UTC day.
 create or replace function public.world_tick(p_now timestamptz)
 returns jsonb
 language plpgsql
@@ -19,6 +22,7 @@ declare
   v_hour timestamptz := to_timestamp(v_hour_index * 3600);
   v_block bigint := floor(v_hour_index / 3.0)::bigint;
   v_day bigint := floor(v_hour_index / 24.0)::bigint;
+  v_week bigint := floor((v_day + 3) / 7.0)::bigint;
   v_row public.world_pulses;
   v_prev public.world_pulses;
   v_seed text;
@@ -29,6 +33,10 @@ declare
   v_blight jsonb;
   v_abundance jsonb;
   v_events jsonb;
+  v_migrations jsonb;
+  v_week_seed text;
+  v_item jsonb;
+  v_label text;
 begin
   select * into v_row from public.world_pulses where hour = v_hour;
   if found then
@@ -90,8 +98,50 @@ begin
 
   v_events := public.world_events_active_json(v_hour);
 
+  if to_regprocedure('public.herd_tick(jsonb, jsonb, jsonb, text, timestamp with time zone)') is not null then
+    select coalesce(
+             (select seed from public.quest_weeks where week = v_week),
+             v_day_state ->> 'seed'
+           )
+      into v_week_seed;
+
+    v_migrations := public.herd_tick(
+      v_prev.state -> 'migrations', v_abundance, v_blight, v_week_seed, v_hour
+    );
+  else
+    v_migrations := '[]'::jsonb;
+  end if;
+
   perform public.clan_tick(p_now);
   perform public.den_yield_tick(v_hour, p_now);
+
+  -- Chronicle the herds that just arrived (not the ones carried over).
+  for v_item in select value from jsonb_array_elements(v_migrations) loop
+    if exists (
+      select 1 from jsonb_array_elements(coalesce(v_prev.state -> 'migrations', '[]'::jsonb)) e
+       where e ->> 'species' = v_item ->> 'species'
+         and e ->> 'from' = v_item ->> 'from'
+         and e ->> 'to' = v_item ->> 'to'
+    ) then
+      continue;
+    end if;
+    v_label := case v_item ->> 'species'
+      when 'bognewt' then 'Bognewts'
+      when 'gilded-magpie' then 'Gilded Magpies'
+      when 'glowmoth' then 'Glowmoths'
+      when 'reef-puffer' then 'Reef Puffers'
+      when 'canopy-howler' then 'Canopy Howlers'
+      when 'highland-ibex' then 'Highland Ibex'
+      else initcap(replace(v_item ->> 'species', '-', ' '))
+    end;
+    perform public.chronicle_add(
+      'herd',
+      'A herd of ' || v_label || ' is crossing into the ' || initcap(v_item ->> 'to') || '.',
+      v_item ->> 'to',
+      null,
+      v_hour
+    );
+  end loop;
 
   insert into public.world_pulses (hour, seed, state)
   values (
@@ -109,6 +159,9 @@ begin
     end || case
       when v_events = '[]'::jsonb then '{}'::jsonb
       else jsonb_build_object('events', v_events)
+    end || case
+      when v_migrations = '[]'::jsonb then '{}'::jsonb
+      else jsonb_build_object('migrations', v_migrations)
     end
   );
 
@@ -119,6 +172,5 @@ begin
   return public.world_pulse_json(v_row);
 end;
 $$;
-
 revoke execute on function public.world_tick(timestamptz) from public, anon, authenticated;
 grant execute on function public.world_tick(timestamptz) to service_role;
