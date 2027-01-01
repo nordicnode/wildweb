@@ -96,6 +96,12 @@ export interface Spawn {
   slot: number;
   /** A Blighted variant: the den's cell is Blighted this hour (ADR-0037). Catch odds are lower. */
   blighted?: boolean;
+  /**
+   * The player's guaranteed first wild creature (onboarding v2 O3, ADR-0127):
+   * set only when the roll was asked for one (`firstWild`), and the catch
+   * always succeeds. Absent on every other spawn.
+   */
+  firstWild?: true;
 }
 
 /**
@@ -208,6 +214,57 @@ function pickSpecies(
     }
   }
   return pool[pool.length - 1] as SpeciesId;
+}
+
+// --- guaranteed first wild creature (onboarding v2 O3, ADR-0127) -----------
+
+/**
+ * A new player's first wild creature is guaranteed: after hatching, the first
+ * real visit to any playable site always has a wild creature, and catching it
+ * always works. It happens once per account: the server keys it on its own
+ * record of the account's first wild catch (`profiles.first_catch_at`), never
+ * on anything the device says.
+ */
+export const FIRST_WILD = {
+  /** The band of the creature that fills an otherwise empty hour: the easiest to catch. */
+  rarity: "common",
+} as const satisfies { rarity: RarityTier };
+
+/** What decides the guarantee, as the server stores it (GET /me `profile`). */
+export interface FirstWildState {
+  /** The starter hatch; null before hatching. */
+  hatchedAt: string | null;
+  /**
+   * The account's first wild catch (migration 0060). `null` means none yet;
+   * `undefined` means the server predates migration 0060, which never grants it.
+   */
+  firstCatchAt?: string | null;
+}
+
+/** True while the account's guaranteed first wild creature is still waiting for it. */
+export function firstWildReady(state: FirstWildState | null | undefined): boolean {
+  return state != null && state.hatchedAt !== null && state.firstCatchAt === null;
+}
+
+/**
+ * The table spawn that fills an empty hour for a player owed their first wild
+ * creature: the biome's common band (its native founder), picked with the
+ * hour's species weights. Deterministic from the same inputs as `rollSpawn`,
+ * so the device and the Worker agree on it.
+ */
+export function firstWildTableSpawn(input: SpawnInput): Spawn {
+  if (!Number.isInteger(input.slot)) {
+    throw new RangeError(`slot must be an integer, got ${input.slot}`);
+  }
+  const rng = createRng(
+    `first-wild:v1:${spawnSeed(input.playerId, input.denKey, input.slot, input.pulseSeed)}`,
+  );
+  const pool = SPAWN_TABLES[input.biome][FIRST_WILD.rarity];
+  return {
+    speciesId: pickSpecies(rng.nextFloat(), pool, input.modifiers?.species),
+    rarity: FIRST_WILD.rarity,
+    slot: input.slot,
+  };
 }
 
 /** Server-only seed for the catch roll and the caught creature's stats. */

@@ -963,6 +963,7 @@ export class MemoryGameRepository implements GameRepository {
       shells: 0,
       title: null,
       trail: { ...EMPTY_TRAIL_RECORD },
+      firstCatchAt: null,
     };
     this.profiles.set(userId, profile);
     this.inventory.set(userId, new Map([[STARTER_ITEM_ID, 1]]));
@@ -1778,12 +1779,23 @@ export class MemoryGameRepository implements GameRepository {
     };
   }
 
-  /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */
+  /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */ /** Mirrors 0006/0012/0060 attempt_catch: same checks, same order, same outcomes. */
   async attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult> {
     const profile = this.profiles.get(input.userId);
     if (!profile) {
       return { outcome: "profile_missing" };
     }
+    // 0060: the guaranteed first wild creature is re-checked under the profile lock.
+    const everCaught = [...this.dex.entries()].some(
+      ([key, row]) => key.startsWith(`${input.userId}:`) && row.timesCaught > 0,
+    );
+    if (
+      input.firstWild === true &&
+      (profile.hatchedAt === null || (profile.firstCatchAt ?? null) !== null || everCaught)
+    ) {
+      return { outcome: "first_wild_claimed" };
+    }
+    const caught = input.caught || input.firstWild === true;
     if (
       this.encounterAttempts.some(
         (a) =>
@@ -1813,7 +1825,7 @@ export class MemoryGameRepository implements GameRepository {
       };
     }
     let creature: CreatureRecord | null = null;
-    if (input.caught) {
+    if (caught) {
       // Mirrors the 0012 creatures_genome_shape check.
       if (input.genome && input.genome.body !== input.speciesId) {
         throw new Error("creatures_genome_shape");
@@ -1843,6 +1855,9 @@ export class MemoryGameRepository implements GameRepository {
           : {}),
       };
       this.creatures.push(creature);
+      if (profile.firstCatchAt === null) {
+        profile.firstCatchAt = new Date(input.now).toISOString();
+      }
     }
     this.encounterAttempts.push({
       playerId: input.userId,
@@ -1850,7 +1865,7 @@ export class MemoryGameRepository implements GameRepository {
       slotStart: input.slotStart,
       speciesId: input.speciesId,
       rarity: input.rarity,
-      caught: input.caught,
+      caught,
       attemptedAt: input.now,
     });
     const key = `${input.userId}:${input.speciesId}`;
@@ -1862,13 +1877,13 @@ export class MemoryGameRepository implements GameRepository {
       firstCaughtAt: null as string | null,
     };
     dex.timesSeen += 1;
-    if (input.caught) {
+    if (caught) {
       dex.timesCaught += 1;
       dex.firstCaughtAt ??= at;
     }
     this.dex.set(key, dex);
     return {
-      outcome: input.caught ? "caught" : "escaped",
+      outcome: caught ? "caught" : "escaped",
       creature,
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,

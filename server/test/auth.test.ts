@@ -56,6 +56,7 @@ describe("auth middleware", () => {
     expect(await res.json()).toEqual({
       userId: "user-1",
       profile: null,
+      firstWildReady: false,
       creatures: [],
       eggs: [],
       scrolls: [],
@@ -157,6 +158,7 @@ describe("HS256 verifier", () => {
     expect(await res.json()).toEqual({
       userId: "user-1",
       profile: null,
+      firstWildReady: false,
       creatures: [],
       eggs: [],
       scrolls: [],

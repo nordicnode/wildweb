@@ -46,7 +46,7 @@ Mikey: "Every system must be cohesive, everything must integrate nicely, and the
 ## Working with Mikey: setup and dashboards (Mikey, 2026-12-31)
 
 Mikey finds dashboard and account setup overwhelming (technical terms, buried settings, too many options). Do this work for him:
-- Do every account, dashboard, token, OAuth, secret and deploy step yourself (browser tasks, APIs, CLIs, his saved logins and connected Gmail for codes). Never hand him click-by-click instructions.
+- Do every account, dashboard, token, OAuth, secret and deploy step yourself (browser tasks, APIs, CLIs). Never hand him click-by-click instructions.
 - When something truly needs him, ask for one plain action only (e.g. "tap yes on your phone", "is it OK if I reset the Cloudflare password?"). No jargon.
 - Still ask before money, store submission and anything irreversible; his yes is the only step he takes.
-- Cloudflare: his account signs in with Google via cfapi.net, which the Hark browser refuses; a Hark-set password for dash.cloudflare.com (nordicnode@gmail.com) is in the vault since 2026-12-31.
+- Cloudflare: the account belongs to the maintainer; ask him for access when a task needs it. Do not write sign-in methods, account details or credentials into the repo.

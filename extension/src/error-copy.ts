@@ -65,6 +65,7 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   no_battle: "No battle has been fought here yet.",
   no_spawn: "The creature has wandered off. A new one may appear next hour.",
   already_attempted: "You already tried for this one. Spawns change every hour.",
+  first_wild_claimed: "Your first creature is already on your team. Keep exploring for more.",
   catch_cap: `You've used today's ${ENCOUNTER.dailyAttemptCap} catch attempts. More tomorrow.`,
   roster_full: `Your roster is full (${ENCOUNTER.rosterCap} creatures).`,
   not_ko: "That creature is already up and about.",

@@ -6,6 +6,7 @@ import {
   createRng,
   effectiveLoadout,
   effectiveOrders,
+  firstWildReady,
   GAME_VERSION,
   getScroll,
   INVENTORY_MAX_STACK,
@@ -351,6 +352,9 @@ export function createApp(deps: AppDeps = {}) {
     return c.json({
       userId,
       profile,
+      // The guaranteed first wild creature is still owed (ADR-0127): the panel rolls
+      // this site's creature with `firstWild`, as the Worker will at catch time.
+      firstWildReady: firstWildReady(profile),
       creatures: creatures.map((creature) => {
         const level = levelForXp(creature.xp ?? 0);
         const known = knownTechniques({

@@ -59,6 +59,11 @@ export interface ProfileRecord {
   scrolls?: string[];
   /** Tutorial progress (onboarding O4, ADR-0128); absent before migration 0061. */
   trail?: TrailRecord;
+  /**
+   * The account's first wild catch (ADR-0127, migration 0060); null while the
+   * guaranteed first wild creature is still owed, absent before 0060.
+   */
+  firstCatchAt?: string | null;
 }
 
 export interface CreatureRecord {
@@ -418,6 +423,12 @@ export interface AttemptCatchInput {
   training?: { genes: string; temperament: string; xp: number } | null;
   /** True when the Worker's spawn was Blighted (ADR-0108); sets blighted_at on the catch. */
   blighted?: boolean;
+  /**
+   * The Worker's spawn is the player's guaranteed first wild creature (ADR-0127).
+   * The database re-checks that it is still owed (`first_wild_claimed` if not)
+   * and records a catch whatever `caught` says.
+   */
+  firstWild?: boolean;
   cost: number;
   now: number;
   dailyCap: number;
@@ -432,7 +443,14 @@ export type AttemptCatchResult =
       energyUpdatedAt: string;
     }
   | { outcome: "insufficient_energy"; energy: number; energyUpdatedAt: string }
-  | { outcome: "profile_missing" | "already_attempted" | "daily_cap" | "roster_full" };
+  | {
+      outcome:
+        | "profile_missing"
+        | "already_attempted"
+        | "daily_cap"
+        | "roster_full"
+        | "first_wild_claimed";
+    };
 
 export interface DexRecord {
   speciesId: CreatureSpeciesId;
