@@ -909,6 +909,67 @@ describe("Supabase repository: creature progress (ADR-0040)", () => {
     });
   });
 
+  it("maps a trade_buy purchase and an insufficient_shells refusal (ADR-0151)", async () => {
+    const requests: Array<{ url: string; body: unknown }> = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      requests.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      const outcome = String(init?.body).includes("req-poor-0001")
+        ? { outcome: "insufficient_shells", shells: 5, price: 40 }
+        : {
+            outcome: "purchased",
+            kind: "item",
+            item_id: "storm-totem",
+            quantity: 1,
+            shells: 60,
+            price: 40,
+          };
+      return new Response(JSON.stringify(outcome), { status: 200 });
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const bought = await repo.tradeBuy({
+      userId: "user-1",
+      requestId: "req-buy-0001",
+      sku: "item:storm-totem",
+      kind: "item",
+      price: 40,
+      itemId: "storm-totem",
+      amount: 0,
+      now: Date.UTC(2027, 0, 1),
+    });
+    expect(bought).toEqual({
+      outcome: "purchased",
+      shells: 60,
+      price: 40,
+      itemId: "storm-totem",
+      quantity: 1,
+    });
+    expect(requests[0]?.url).toBe("https://example.supabase.co/rest/v1/rpc/trade_buy");
+    expect(requests[0]?.body).toMatchObject({
+      p_user_id: "user-1",
+      p_request_id: "req-buy-0001",
+      p_sku: "item:storm-totem",
+      p_kind: "item",
+      p_price: 40,
+      p_item_id: "storm-totem",
+      p_creature_id: null,
+      p_egg_id: null,
+      p_text: null,
+      p_amount: 0,
+    });
+
+    const poor = await repo.tradeBuy({
+      userId: "user-1",
+      requestId: "req-poor-0001",
+      sku: "item:storm-totem",
+      kind: "item",
+      price: 40,
+      itemId: "storm-totem",
+      amount: 0,
+      now: Date.UTC(2027, 0, 1),
+    });
+    expect(poor).toEqual({ outcome: "insufficient_shells", shells: 5, price: 40 });
+  });
+
   it("calls set_creature_orders and maps orders back onto the creature", async () => {
     const requests: Array<{ url: string; body: unknown }> = [];
     const saved: Orders = {

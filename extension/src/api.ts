@@ -36,6 +36,8 @@ export interface Profile {
   shells?: number;
   /** Material counts by id (ADR-0155); absent from older servers. */
   materials?: Record<string, number>;
+  /** Cosmetic title slug bought at the Trader (ADR-0151); absent from older servers. */
+  title?: string | null;
 }
 
 export interface Creature {
@@ -90,6 +92,57 @@ export interface InventoryResponse {
   items: InventoryItem[];
   /** Every player owns this item from signup and keeps it. */
   starterItemId: string;
+}
+
+/** One Trader good as GET /trader lists it (ADR-0151). */
+export interface TraderGoodView {
+  sku: string;
+  kind: "item" | "tonic" | "warmth" | "rename" | "title";
+  group: "items" | "training" | "trainer";
+  name: string;
+  description: string;
+  /** Price in Shells now (Bazaar discount applied). */
+  price: number;
+  /** Price in Shells before the Bazaar discount. */
+  basePrice: number;
+  itemId?: string;
+  title?: string;
+}
+
+export interface TraderResponse {
+  shells: number;
+  atBazaar: boolean;
+  discountBp: number;
+  tonicTp: number;
+  warmthHours: number;
+  renameMaxLength: number;
+  goods: TraderGoodView[];
+}
+
+/** The Trader's answer to POST /trade. */
+export interface TradeResult {
+  outcome: "purchased" | "replayed";
+  sku: string;
+  kind: TraderGoodView["kind"];
+  name: string;
+  price: number;
+  shells: number;
+  item?: { id: string; quantity: number };
+  creatureId?: string;
+  tpUnspent?: number;
+  eggId?: string;
+  hatchAt?: string;
+  displayName?: string;
+  title?: string;
+}
+
+export interface TradeRequest {
+  sku: string;
+  requestId: string;
+  creatureId?: string;
+  eggId?: string;
+  name?: string;
+  at?: string;
 }
 
 /** `POST /breed` (ADR-0103): the egg laid by two parents. */
@@ -577,6 +630,10 @@ export interface ApiClient {
   setItem(creatureId: string, item: string | null): Promise<{ creature: Creature }>;
   /** Owned held items (ADR-0150). */
   getInventory(): Promise<InventoryResponse>;
+  /** The Trader's goods and prices (ADR-0151); `at` is a curated Bazaar den key. */
+  getTrader(at?: string | null): Promise<TraderResponse>;
+  /** One Trader purchase; `requestId` makes a resubmit safe. */
+  trade(input: TradeRequest): Promise<TradeResult>;
   /** Save or clear a creature's orders (ADR-0117). */
   setOrders(creatureId: string, orders: Orders): Promise<{ creature: Creature }>;
   /** Daily and weekly quests with progress, Shells and streak (ADR-0100). */
@@ -737,6 +794,9 @@ export function createApiClient(options: {
         body: { creatureId, item },
       }),
     getInventory: () => request<InventoryResponse>("/inventory"),
+    getTrader: (at) =>
+      request<TraderResponse>(at ? `/trader?at=${encodeURIComponent(at)}` : "/trader"),
+    trade: (input) => request<TradeResult>("/trade", { method: "POST", body: input }),
     setOrders: (creatureId, orders) =>
       request<{ creature: Creature }>("/creatures/orders", {
         method: "POST",
