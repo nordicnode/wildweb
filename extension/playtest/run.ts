@@ -943,10 +943,10 @@ async function settle(page: Page, timeout = settleTimeout): Promise<void> {
       .getAttribute("data-chunks-pending")
       .catch(() => "?");
     throw new Error(
-      `map did not settle in ${timeout / 1000}s: chunksPending ${pending}, queue ${s.queue}, neededLoading ${s.neededLoading}, needed ${s.needed}, painted ${s.chunksPainted} (${e instanceof Error ? e.message.split("\n")[0] : e})`,
+      `map did not settle in ${timeout / 1000}s: chunksPending ${pending}, queue ${s.queue}, fading ${s.fading}, neededLoading ${s.neededLoading}, needed ${s.needed}, painted ${s.chunksPainted} (${e instanceof Error ? e.message.split("\n")[0] : e})`,
     );
   });
-  await page.waitForTimeout(300); // cross-fade (FADE_MS) and the zoom snap
+  await page.waitForTimeout(300); // the last frame of the fade and any wheel rest nudge
 }
 
 async function waitSettled(page: Page, timeout: number): Promise<void> {
@@ -956,7 +956,9 @@ async function waitSettled(page: Page, timeout: number): Promise<void> {
       const m = (window as unknown as PtWindow).wildwebMap;
       if (!host || !m) return false;
       if (host.closest("[hidden]")) return true;
-      return host.dataset.chunksPending === "0" && m.stats().queue === 0;
+      const st = m.stats();
+      // ...and the level cross-fade has finished, so a screenshot shows the new level.
+      return host.dataset.chunksPending === "0" && st.queue === 0 && !st.fading;
     },
     null,
     { timeout, polling: 200 },

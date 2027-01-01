@@ -2040,6 +2040,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         neededMissing: [...needed].filter((k) => !chunks.has(k)).length,
         needed: needed.size,
         queue: pool.queued(),
+        fading: fadeFrom !== null ? 1 : 0,
         blankMarkerFrames: perf.blankMarkerFrames,
         markerRebuilds: markerStats.rebuilds,
         markersReused: markerStats.reused,
