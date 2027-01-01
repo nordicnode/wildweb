@@ -127,6 +127,8 @@ export interface UiState {
   reveal: Creature | null;
   /** Positive feedback (catches); `message` stays for errors. */
   notice: string | null;
+  /** The first wild catch, celebrated once in the Here tab until the next action. */
+  firstCatch: Creature | null;
   dex: DexResponse | null;
   /** Today's daily and weekly quests (ADR-0101), or null until fetched. */
   quests: QuestsResponse | null;
@@ -203,6 +205,7 @@ export const state: UiState = {
   nudge: null,
   reveal: null,
   notice: null,
+  firstCatch: null,
   dex: null,
   quests: null,
   activity: null,
@@ -286,6 +289,7 @@ export async function withBusy(task: () => Promise<void>): Promise<void> {
   state.busy = true;
   state.message = null;
   state.notice = null;
+  state.firstCatch = null;
   state.retry = null;
   render();
   try {

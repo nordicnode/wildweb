@@ -19,15 +19,19 @@ export function canHatchEgg(egg: Pick<Egg, "hatchAt">, now: number): boolean {
 }
 
 /** "Hatches in 5 h", "Hatches in 40 min" or "Ready to hatch". */
-export function eggHatchText(egg: Pick<Egg, "hatchAt">, now: number): string {
+export function eggHatchText(
+  egg: Pick<Egg, "hatchAt">,
+  now: number,
+  options: { lowercase?: boolean } = {},
+): string {
   const remaining = eggRemainingMs(egg, now);
-  if (remaining <= 0) {
-    return "Ready to hatch";
-  }
-  if (remaining >= 3_600_000) {
-    return `Hatches in ${Math.ceil(remaining / 3_600_000)} h`;
-  }
-  return `Hatches in ${Math.max(1, Math.ceil(remaining / 60_000))} min`;
+  const text =
+    remaining <= 0
+      ? "Ready to hatch"
+      : remaining >= 3_600_000
+        ? `Hatches in ${Math.ceil(remaining / 3_600_000)} h`
+        : `Hatches in ${Math.max(1, Math.ceil(remaining / 60_000))} min`;
+  return options.lowercase ? text.charAt(0).toLowerCase() + text.slice(1) : text;
 }
 
 /** "Bognewt egg · Hatches in 5 h" (a bred egg says so). */
