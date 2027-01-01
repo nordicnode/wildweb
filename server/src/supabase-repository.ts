@@ -71,9 +71,6 @@ import type {
   ClanGoalClaimResult,
   ClanGoalRecord,
   ClanListEntryRecord,
-  ClanWarbandClaimInput,
-  ClanWarbandClaimResult,
-  ClanWarbandGoalRecord,
   ClanListInput,
   ClanListResult,
   ClanPlayerViewRecord,
@@ -82,6 +79,9 @@ import type {
   ClanRosterResult,
   ClanSummaryInput,
   ClanSummaryResult,
+  ClanWarbandClaimInput,
+  ClanWarbandClaimResult,
+  ClanWarbandGoalRecord,
   CreateClanInput,
   CreateClanResult,
   JoinClanInput,
@@ -548,7 +548,10 @@ function mapClanGoal(raw: DbClanGoal | undefined): ClanGoalRecord {
   };
 }
 
-function mapClanWarbandGoal(raw: DbClanWarbandGoal | undefined, warband: number): ClanWarbandGoalRecord {
+function mapClanWarbandGoal(
+  raw: DbClanWarbandGoal | undefined,
+  warband: number,
+): ClanWarbandGoalRecord {
   return {
     week: Number(raw?.week ?? 0),
     warband: Number(raw?.warband ?? warband),

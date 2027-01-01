@@ -336,9 +336,7 @@ describe("Supabase repository clans adapter", () => {
       eggSpecies: "bognewt",
       totalShells: 130,
     });
-    expect(
-      await repo.claimClanWarbandGoal({ userId: PLAYER_ID, week: 2975, now: NOW }),
-    ).toEqual({
+    expect(await repo.claimClanWarbandGoal({ userId: PLAYER_ID, week: 2975, now: NOW })).toEqual({
       outcome: "claimed",
       warband: 1,
       shells: 25,

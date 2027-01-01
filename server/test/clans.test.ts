@@ -536,7 +536,12 @@ describe("clans routes (ADR-0119)", () => {
     expect(claim1.status).toBe(200);
     const claimBody = (await claim1.json()) as {
       outcome: string;
-      reward: { shells: number; material: string; materialCount: number; eggSpecies: string | null };
+      reward: {
+        shells: number;
+        material: string;
+        materialCount: number;
+        eggSpecies: string | null;
+      };
       shells: number;
     };
     expect(claimBody.outcome).toBe("claimed");
@@ -625,7 +630,6 @@ describe("clans routes (ADR-0119)", () => {
     expect(((await tooNew.json()) as ErrorBody).error.code).toBe("too_new");
   });
 
-
   it("gives each warband its own weekly goal that pays Shells and the week's material", async () => {
     const ctx = setup();
     await prepare(ctx, "token-a");
@@ -663,9 +667,8 @@ describe("clans routes (ADR-0119)", () => {
     expect(((await early.json()) as ErrorBody).error.code).toBe("clan_warband_incomplete");
 
     const row = required(
-      ctx.repository.clanWarbandWeeks.get(
-        `${clanId}:1:${questWeek(questDay(START))}`,
-      ) ?? ctx.repository.clanWarbandWeeks.get(""),
+      ctx.repository.clanWarbandWeeks.get(`${clanId}:1:${questWeek(questDay(START))}`) ??
+        ctx.repository.clanWarbandWeeks.get(""),
     );
     row.progress = row.target;
 
@@ -683,9 +686,9 @@ describe("clans routes (ADR-0119)", () => {
     expect(claimBody.reward.material).toBe(clanGoalMaterial(questWeek(questDay(START))));
     expect(claimBody.reward.materialCount).toBe(CLAN.warbandReward.material);
     expect(claimBody.shells).toBe(CLAN.warbandReward.shells);
-    expect(
-      ctx.repository.profiles.get(USER_A)?.materials?.[claimBody.reward.material],
-    ).toBe(CLAN.warbandReward.material);
+    expect(ctx.repository.profiles.get(USER_A)?.materials?.[claimBody.reward.material]).toBe(
+      CLAN.warbandReward.material,
+    );
 
     const again = (await (
       await ctx.request("/clans/warband/claim", { method: "POST", token: "token-a" })
@@ -700,7 +703,10 @@ describe("clans routes (ADR-0119)", () => {
 
     // Not in a clan, and too-new members are refused.
     await prepare(ctx, "token-c");
-    const outsider = await ctx.request("/clans/warband/claim", { method: "POST", token: "token-c" });
+    const outsider = await ctx.request("/clans/warband/claim", {
+      method: "POST",
+      token: "token-c",
+    });
     expect(outsider.status).toBe(409);
     expect(((await outsider.json()) as ErrorBody).error.code).toBe("not_in_clan");
 
