@@ -49,8 +49,8 @@ export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
   },
   {
     id: "hub",
-    title: "Open the Hub",
-    body: "The Hub shows your world map. Places you visit light up on it. Tap ? any time to see this again.",
+    title: "Open the Map",
+    body: "The Map shows your world. Places you visit light up on it. Tap ? any time to see this again.",
     art: [BIOME_ART.highlands],
     artKind: "biome",
   },
