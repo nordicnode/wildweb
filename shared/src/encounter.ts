@@ -193,9 +193,11 @@ export function rollSpawn(input: SpawnInput): Spawn | null {
     TIER_WEIGHTS[siteTierForDenKey(input.denKey)],
     mods.tiers,
   );
-  const base = SPAWN_TABLES[input.biome][rarity];
-  const extra = (input.extraSpecies?.[rarity] ?? []).filter((id) => !base.includes(id));
-  const pool = extra.length > 0 ? [...base, ...extra] : base;
+  const base: readonly SpeciesId[] = SPAWN_TABLES[input.biome][rarity];
+  const extra: SpeciesId[] = (input.extraSpecies?.[rarity] ?? []).filter(
+    (id) => !base.includes(id),
+  );
+  const pool: readonly SpeciesId[] = extra.length > 0 ? [...base, ...extra] : base;
   return { speciesId: pickSpecies(rng.nextFloat(), pool, mods.species), rarity, slot: input.slot };
 }
 
