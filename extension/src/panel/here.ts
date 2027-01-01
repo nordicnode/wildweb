@@ -65,6 +65,7 @@ import {
   settlingText,
 } from "../panel-state";
 import { iconCanvas, SHELL_ICON } from "../pixel-icons";
+import { featuredHereLine } from "../site-of-the-day";
 import { sparAgainstGuards } from "../spar";
 import { siteControlLine } from "../tribe-control";
 import { renderTypeChips, typeChipViews } from "../type-chips";
@@ -489,6 +490,10 @@ export function renderSiteCard(energy: number): HTMLElement {
     card.append(el("h2", { text: `${site.domain} · ${biome.name}` }));
   }
   card.append(renderSky(site.biome));
+  const featured = featuredHereLine(state.pulse, site);
+  if (featured) {
+    card.append(el("p", { text: featured, className: "tend-note", data: { featuredSite: "" } }));
+  }
   const controlLine = siteControlLine(
     state.control,
     site.biome,

@@ -6,6 +6,7 @@ import {
   type CreatureSpeciesId,
   cellBiome,
   denPosition,
+  featuredBonusPercent,
   LANDMARKS,
   phasesAt,
   pulseBlightGrid,
@@ -35,6 +36,7 @@ import { FOG_CELL_TILES, FOG_KEY, type FogState, isRevealed, readFog } from "../
 import { IndexedDbTileCache } from "../map-tile-cache";
 import { ROSTER_KEY, readRoster } from "../roster";
 import { createAuthStore, createChromeKeyValueStore } from "../session";
+import { featuredPanelModel, featuredRows } from "../site-of-the-day";
 import { classifySiteOnDevice } from "../site-sorting";
 import { renderStatPanel, statPanelModel } from "../stat-panel";
 import { creatureTypeChips, renderTypeChips } from "../type-chips";
@@ -255,6 +257,31 @@ async function loadPulse(fetch: boolean): Promise<WorldPulse | null> {
   }
   const api = publicApi();
   return loadWorldPulse({ store, fetchWorld: () => api.getWorld(), now: () => Date.now() });
+}
+
+/** Site of the day list in the map legend: text only, from the pulse seed. */
+function renderFeaturedSites(pulse: WorldPulse | null): void {
+  const model = featuredPanelModel(pulse);
+  const rows = featuredRows(pulse);
+  // The bonus is said once, in the summary; rows are just biome and site.
+  query("[data-featured-title]").textContent =
+    rows.length > 0 ? `${model.title} · ${featuredBonusPercent()}% more creatures` : model.title;
+  const list = query("[data-featured-sites]");
+  if (model.lines.length === 0) {
+    const item = document.createElement("li");
+    item.dataset.featuredBiome = "";
+    item.textContent = model.empty;
+    list.replaceChildren(item);
+    return;
+  }
+  list.replaceChildren(
+    ...rows.map((row) => {
+      const item = document.createElement("li");
+      item.dataset.featuredBiome = row.biome;
+      item.textContent = `${BIOMES[row.biome as BiomeId]?.name ?? row.biome} · ${row.domain}`;
+      return item;
+    }),
+  );
 }
 
 function renderEventBanner(pulse: WorldPulse | null): void {
@@ -621,6 +648,7 @@ async function startMap(): Promise<void> {
       heartMarkers(pulse?.state.blight?.hearts ?? []),
     );
     lastPulse = pulse;
+    renderFeaturedSites(pulse);
     renderEventBanner(pulse);
     const banner = eventBannerFor(Date.now(), pulse);
     host.dataset.eventId = banner?.id ?? "";
@@ -974,6 +1002,7 @@ function init(): void {
     })
     .catch(() => undefined);
   renderLegend();
+  renderFeaturedSites(null);
   const start = location.hash.slice(1);
   selectTab(isTab(start) ? start : "map");
   void startMap();
