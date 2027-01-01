@@ -137,9 +137,27 @@ describe("buildBattlePrep", () => {
     expect(low.level).toBe(1);
     const explicit = buildBattlePrep({ squad: [creature({ xp: 0, level: 99 })] }).creatures[0]!;
     expect(explicit.level).toBe(50);
-    const loadout = effectiveLoadout(null, CREATURE);
+    // The default loadout follows the creature's own level, never the level-10 one.
+    expect(low.loadout).toEqual(defaultLoadout(CREATURE, undefined, 1));
+    expect(low.loadout).not.toEqual(defaultLoadout(CREATURE));
+    const loadout = effectiveLoadout(low.loadout, CREATURE, low.known);
     const plan = buildBattlePrep({ squad: [creature({ loadout })] });
-    expect(plan.creatures[0]!.loadout).toEqual(loadout);
+    expect(plan.creatures[0]!.loadout).toEqual(low.loadout);
+  });
+
+  it("shows a level-1 creature only moves it knows (loadout is a subset of known)", () => {
+    const low = buildBattlePrep({ squad: [creature({ xp: 0 })] }).creatures[0]!;
+    expect(low.loadout.length).toBeGreaterThan(0);
+    for (const id of low.loadout) {
+      expect(low.known).toContain(id);
+    }
+    // A saved loadout with an unlearned id loses it, never fights with it.
+    const stale = buildBattlePrep({
+      squad: [creature({ xp: 0, loadout: [defaultLoadout(CREATURE)[0] as string] })],
+    }).creatures[0]!;
+    for (const id of stale.loadout) {
+      expect(stale.known).toContain(id);
+    }
   });
 
   it("suggests up to three available creatures, strongest first, with an active pair", () => {

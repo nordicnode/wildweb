@@ -66,12 +66,16 @@ export function defaultLoadout(
   techniques: readonly Technique[] = TECHNIQUES,
   level = 10,
   genome?: GenomeParts | null,
+  taught?: readonly unknown[],
 ): string[] {
   const types = baseTypes(speciesId) ?? [];
   const available = new Set(techniques.map((tech) => tech.id));
-  const known = knownTechniques(
-    genome ? { speciesId, level, genome } : { speciesId, level },
-  ).filter((id) => available.has(id));
+  const known = knownTechniques({
+    speciesId,
+    level,
+    ...(genome ? { genome } : {}),
+    ...(taught ? { taught } : {}),
+  }).filter((id) => available.has(id));
   const chosen: string[] = [];
   const add = (id: string) => {
     if (chosen.length < LOADOUT_MAX && !chosen.includes(id) && known.includes(id)) {
@@ -104,6 +108,7 @@ export function effectiveLoadout(
   stored: unknown,
   speciesId: string,
   known?: readonly string[],
+  fallback?: readonly string[],
 ): string[] {
   if (Array.isArray(stored)) {
     const kept: string[] = [];
@@ -122,5 +127,40 @@ export function effectiveLoadout(
       return kept;
     }
   }
-  return defaultLoadout(speciesId);
+  return fallback ? fallback.slice(0, LOADOUT_MAX) : defaultLoadout(speciesId);
+}
+
+/** What shapes the loadout: a creature's species, level, parts and taught scrolls. */
+export interface LoadoutOwner {
+  speciesId: string;
+  level: number;
+  genome?: GenomeParts | null;
+  /** Scroll-taught technique ids stored on the creature row. */
+  taught?: readonly unknown[];
+}
+
+/** The techniques a creature of this shape knows (learnset, parts, taught). */
+export function knownFor(owner: LoadoutOwner): string[] {
+  return knownTechniques({
+    speciesId: owner.speciesId,
+    level: owner.level,
+    ...(owner.genome ? { genome: owner.genome } : {}),
+    ...(owner.taught ? { taught: owner.taught } : {}),
+  });
+}
+
+/**
+ * A creature's playing loadout (ADR-0195): its saved ids that it still knows,
+ * else the default for its own level, parts and taught scrolls — never a
+ * technique it has not learned.
+ */
+export function loadoutFor(owner: LoadoutOwner, stored: unknown): string[] {
+  const fallback = defaultLoadout(
+    owner.speciesId,
+    TECHNIQUES,
+    owner.level,
+    owner.genome ?? null,
+    owner.taught,
+  );
+  return effectiveLoadout(stored, owner.speciesId, knownFor(owner), fallback);
 }

@@ -1,4 +1,4 @@
-import { defaultLoadout } from "@wildweb/shared";
+import { defaultLoadout, knownFor } from "@wildweb/shared";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError, createApiClient, type MeResponse } from "../src/api";
 import type { AuthManager } from "../src/auth";
@@ -64,14 +64,19 @@ describe("plain-text loadout editor (ADR-0113)", () => {
     expect(formatLoadoutInput(["sludge-spit", "mudslap"])).toBe("sludge-spit, mudslap");
   });
 
-  it("uses the creature's saved loadout or the species default", () => {
-    expect(creatureLoadout({ speciesId: "bognewt", loadout: ["zap", "ping"] })).toEqual([
-      "zap",
-      "ping",
-    ]);
-    expect(creatureLoadout({ speciesId: "bognewt" })).toEqual(defaultLoadout("bognewt"));
+  it("uses the creature's saved loadout when it knows it, else its own level default", () => {
+    const known = knownFor({ speciesId: "bognewt", level: 1 });
+    const kept = known.slice(0, 2);
+    expect(creatureLoadout({ speciesId: "bognewt", loadout: kept })).toEqual(kept);
+    expect(creatureLoadout({ speciesId: "bognewt" })).toEqual(
+      defaultLoadout("bognewt", undefined, 1),
+    );
     expect(creatureLoadout({ speciesId: "reef-puffer", loadout: [] })).toEqual(
-      defaultLoadout("reef-puffer"),
+      defaultLoadout("reef-puffer", undefined, 1),
+    );
+    // Something it has not learned is dropped, never fought with (ADR-0195).
+    expect(creatureLoadout({ speciesId: "bognewt", loadout: ["mudslap", "nope"] })).toEqual(
+      defaultLoadout("bognewt", undefined, 1),
     );
   });
 

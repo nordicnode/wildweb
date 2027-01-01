@@ -499,7 +499,11 @@ export interface ChallengeAttacker {
   stats: StatBlock;
   /** D2 fields (ADR-0040) the Worker turns into v1 battle stats via the shared bridge. */
   progress?: CreatureProgressFields;
-  /** Equipped loadout ids (ADR-0118): v2 battles use effectiveLoadout when absent. */
+  /** Its genome: parts unlock techniques, so the battle loadout knows them (ADR-0195). */
+  genome?: CreatureGenome | null;
+  /** Scroll-taught technique ids (ADR-0195). */
+  knownTechniques?: string[];
+  /** Equipped loadout ids (ADR-0118): v2 battles use loadoutFor, known-only, when absent. */
   loadout?: string[];
   /** Held item id (ADR-0118); null/absent means none. */
   heldItem?: string | null;

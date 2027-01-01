@@ -1,11 +1,11 @@
 import {
-  defaultLoadout,
-  effectiveLoadout,
   getItem,
   getTechnique,
   ITEMS,
   isItemId,
   isTechniqueId,
+  levelForXp,
+  loadoutFor,
   scrollsToLearn,
   speciesTypes,
   TECHNIQUES,
@@ -99,12 +99,19 @@ export function teachableScrolls(
   return scrollsToLearn(speciesTypes(creature.speciesId), creature.known ?? [], scrollsOwned);
 }
 
-/** The effective loadout of a creature, falling back to the species default. */
-export function creatureLoadout(creature: Pick<Creature, "speciesId" | "loadout">): string[] {
-  if (Array.isArray(creature.loadout) && creature.loadout.length > 0) {
-    return effectiveLoadout(creature.loadout, creature.speciesId);
-  }
-  return defaultLoadout(creature.speciesId);
+/** The playing loadout of a creature: its known-only saved ids, else its own default. */
+export function creatureLoadout(
+  creature: Pick<Creature, "speciesId" | "loadout" | "xp" | "known" | "genome" | "taught">,
+): string[] {
+  return loadoutFor(
+    {
+      speciesId: creature.speciesId,
+      level: levelForXp(creature.xp ?? 0),
+      genome: creature.genome ?? null,
+      taught: creature.taught ?? [],
+    },
+    creature.loadout ?? null,
+  );
 }
 
 /** Catalogue lines for the editor's expandable list: "Sludge Spit (sludge-spit) · Mire special · 6 STA". */

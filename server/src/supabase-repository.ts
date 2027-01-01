@@ -937,6 +937,9 @@ interface DbProgressRow {
   tp_unspent?: number;
   /** genome->size, for the size lean (ADR-0040); null for a creature without a genome. */
   size?: unknown;
+  /** Genome and scroll-taught techniques: what the battle loadout may hold (ADR-0195). */
+  genome?: unknown;
+  known_techniques?: unknown;
   /** Loadout, held item and saved orders for v2 challenge combatants (ADR-0118). */
   loadout?: unknown;
   held_item?: string | null;
@@ -1463,7 +1466,7 @@ export function createSupabaseRepository(
         const progressRows =
           ids.length > 0
             ? await selectRows<DbProgressRow>(
-                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,loadout,held_item,orders`,
+                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,genome,known_techniques,loadout,held_item,orders`,
               )
             : [];
         const progress = new Map(
@@ -1482,6 +1485,19 @@ export function createSupabaseRepository(
                 },
                 ...(Array.isArray(row.loadout)
                   ? { loadout: row.loadout.filter((id): id is string => typeof id === "string") }
+                  : {}),
+                ...(row.genome !== undefined
+                  ? {
+                      genome:
+                        row.genome !== null && isCreatureGenome(row.genome) ? row.genome : null,
+                    }
+                  : {}),
+                ...(Array.isArray(row.known_techniques)
+                  ? {
+                      knownTechniques: row.known_techniques.filter(
+                        (id): id is string => typeof id === "string",
+                      ),
+                    }
                   : {}),
                 ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
                 ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),

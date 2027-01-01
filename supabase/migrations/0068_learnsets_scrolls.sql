@@ -1,4 +1,4 @@
--- Wildweb battle engine v2 B5 (D7, ADR-0126): learnsets, scrolls and part
+-- Wildweb battle engine v2 B5 (D7, ADR-0195): learnsets, scrolls and part
 -- techniques.
 --
 -- creatures.known_techniques stores only the technique ids taught by scrolls;
@@ -44,7 +44,7 @@ alter table public.profiles
   add constraint profiles_scrolls_shape
   check (public.technique_id_list_ok(scrolls, 80));
 
--- Crafting hook (ADR-0126, Task 15): add one reusable scroll to a player's
+-- Crafting hook (ADR-0195, Task 15): add one reusable scroll to a player's
 -- shelf. Idempotent: granting a scroll the player already owns changes
 -- nothing. Unknown profiles answer profile_missing; a bad scroll id answers
 -- invalid_scroll.
@@ -81,7 +81,7 @@ end;
 $$;
 
 -- Teach one owned scroll's technique to one of the player's creatures
--- (ADR-0126). The scroll is reusable and stays on the shelf. Answers taught,
+-- (ADR-0195). The scroll is reusable and stays on the shelf. Answers taught,
 -- already_known (technique already on the creature), missing_scroll (the
 -- player does not own the scroll), invalid_technique or creature_not_found.
 create function public.teach_creature_scroll(
