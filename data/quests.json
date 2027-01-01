@@ -586,9 +586,9 @@
       "title": "Visit the Trader {n} times",
       "hint": "Buy items, tonics or egg warmth from the Trader.",
       "reward": {
-        "shells": 12,
+        "shells": 15,
         "energy": 1,
-        "xp": 25,
+        "xp": 30,
         "egg": false
       },
       "weight": 1
