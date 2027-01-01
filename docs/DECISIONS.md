@@ -126,6 +126,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0230 — Seeded economy and battle band simulator: a deterministic day-loop ledger (`shared/src/sim/economy.ts`) over the real energy, quest, den yield, Trader and training point constants for casual/regular/grinder players, a quick seeded win-rate band check with home advantage and bought training (`shared/src/sim/battle-bands.ts`), tests that catch runaway sources and sinks, and `scripts/sim-report.ts` for the numbers (no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
+- ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
 
 New ADRs take the next free number and are added by the PRs that own them.
 
@@ -2248,3 +2249,28 @@ Consequences:
 
 **Consequences.** Brand colours are gold (wordmark), otter brown and leaf green (emblem) on the panel navy; no tribe colour is the brand. Any later logo change edits the grids and re-runs the script; the test catches a stale PNG. Follow-ups: Chrome Web Store promo tiles (440 × 280, 1400 × 560) can be composed from the banner parts the same way when store submission comes up (needs Mikey's yes).
 
+## ADR-0235 — Trader purchase guards: no Shells for nothing, no impersonation
+
+Status: Accepted (2027-01-01). Security review of the economy wave (WILA-21). Migration 0078 (`supabase/migrations/0078_trade_purchase_guards.sql`). No new dependency, permission, cron, binding, workflow or art; error copy only.
+
+Context: ADR-0151 built the Trader so Shells have a sink, and the SQL function charged Shells only after a refusal check. Three paths still took Shells without handing back what the player paid for:
+
+- An item bought at the 99 stack cap (`player_items.quantity` check 0-99) was charged its full price and the stack stayed at 99: the `least(99, quantity + 1)` clamped the write but the Shells came off anyway.
+- A training tonic (+4 TP) on a creature with 117-119 points already assigned or unspent added only the remainder and charged the full price.
+- `rename` set `profiles.display_name` to any free name, including one another trainer already shows in the clan roster and member lists, so 20 Shells bought impersonation.
+
+Decision:
+- **`trade_buy` recreated (signature, locks, idempotency and prices unchanged from 0049)** with three refusals that return before any write, so no Shells are taken, no `trades` row is stored and the same request id can be retried:
+  - `item`: the player's current stack is read `for update`; at 99 the function answers `inventory_full`.
+  - `tonic`: `creature_tp_sum(tp) + tp_unspent >= 120` still answers `tp_full`; a tonic that would overflow the budget (`+ p_amount > 120`) answers `tp_overflow` so only a full 4-point tonic is sold.
+  - `rename`: after the shared name rules, `pg_advisory_xact_lock(hashtext('wildweb.trainer_name:' || lower(name)))` serialises renames to the same name and a case-insensitive match on any other profile answers `trainer_name_taken`.
+- **Server (`server/src/trader.ts`, `repository.ts`, `supabase-repository.ts`, test helpers)**: the three outcomes are mapped to 409 with plain messages (`inventory_full`: "You already carry the most of that item you can hold", `tp_overflow`: "That creature is too close to fully trained for a tonic", `trainer_name_taken`: "Another trainer already uses that name"), and the memory repository mirrors the same guards so Worker tests see Postgres behaviour.
+- **Extension copy (`extension/src/error-copy.ts`)**: NOT shipped in this PR. The three strings tipped the built extension bundle to 1,600,206 bytes, 206 over the 1.6 MB budget in `extension/test/build-safety.test.ts` (main is green right under it), so the copy is left to Hark or the copy crew when the bundle has headroom; until then a refusal shows the generic `friendlyError` fallback ("That didn't work. Try again in a moment.") while the Worker's plain message stays in the response. Noted as Needs UI/copy in the log.
+- **Tests**: `supabase/test/trader.test.ts` (stacks to 99 then refuses the next at the cap with no Shells taken and no trade row; `tp_overflow` at 118 unspent; `trainer_name_taken` case-insensitively leaving the name and balance untouched), `server/test/trader.test.ts` (the three 409s with the balance unchanged, then a free name succeeds).
+- **Deploy order**: apply migration 0078 before the Worker that maps the new outcomes; an older Worker against the new schema treats the unknown outcomes as `invalid_trade` (400) and still charges nothing.
+
+Consequences:
+- No Trader purchase can take Shells and leave the balance poorer with nothing added; a partial tonic and a full stack are refused with a plain-words reason.
+- A trainer cannot rename into another trainer's display name; concurrent renames to the same name cannot both succeed.
+- Deliberately not changed: the Bazaar 10% discount is still chosen by the `at` den key the client sends (curated Bazaar sites only, checked against `data/domains.json`, never stored or logged) because the Worker has no presence proof by design (ADR-0043); a player can always claim to be at a Bazaar. Worth a presence rule only if the discount ever grows.
+- Follow-up (Needs UI/copy, Hark or the copy crew): add the three `GAME_ERROR_COPY` strings (`inventory_full`, `tp_overflow`, `trainer_name_taken`) to `extension/src/error-copy.ts` and the codes to `extension/test/error-copy.test.ts` once the JS bundle is back under its 1.6 MB budget, so a refusal shows the specific reason instead of the generic fallback.

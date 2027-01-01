@@ -145,21 +145,38 @@ describe("migration 0049 (ADR-0151)", () => {
     ).rejects.toThrow(/check constraint|shells/i);
   });
 
-  it("stacks a bought item up to 99", async () => {
+  it("stacks a bought item to 99 and refuses another at the cap without charging", async () => {
     await createProfile(db, USER);
     await setShells(db, USER, 100000);
     await db.query(
-      "insert into public.player_items (user_id, item_id, quantity) values ($1, 'shell-bell', 99)",
+      "insert into public.player_items (user_id, item_id, quantity) values ($1, 'shell-bell', 98)",
       [USER],
     );
-    const res = await trade(db, USER, {
+    const last = await trade(db, USER, {
+      requestId: "req-stack-1",
       sku: "item:shell-bell",
       itemId: "shell-bell",
       price: 60,
     });
-    expect(res.outcome).toBe("purchased");
-    expect(res.quantity).toBe(99);
+    expect(last.outcome).toBe("purchased");
+    expect(last.quantity).toBe(99);
+    expect(await shellsOf(db, USER)).toBe(100000 - 60);
+
+    // A full stack has nothing to add: no Shells are taken and no trade is stored.
+    const full = await trade(db, USER, {
+      requestId: "req-stack-2",
+      sku: "item:shell-bell",
+      itemId: "shell-bell",
+      price: 60,
+    });
+    expect(full.outcome).toBe("inventory_full");
+    expect(await shellsOf(db, USER)).toBe(100000 - 60);
     expect(await itemQuantity(db, USER, "shell-bell")).toBe(99);
+    const rows = await db.query<{ n: number }>(
+      "select count(*)::int as n from public.trades where user_id = $1",
+      [USER],
+    );
+    expect(rows.rows[0]?.n).toBe(1);
   });
 
   it("sells a tonic that adds training points up to the 120 cap", async () => {
@@ -207,6 +224,21 @@ describe("migration 0049 (ADR-0151)", () => {
     });
     expect(full.outcome).toBe("tp_full");
     expect(await shellsOf(db, USER)).toBe(920);
+
+    // A tonic that would only partly fit is refused instead of charging for the remainder.
+    await db.query("update public.creatures set tp_unspent = 118 where id = $1", [creatureId]);
+    const overflow = await trade(db, USER, {
+      requestId: "req-tonic-5",
+      sku: "tonic",
+      kind: "tonic",
+      price: 40,
+      itemId: null,
+      creatureId,
+      amount: 4,
+    });
+    expect(overflow.outcome).toBe("tp_overflow");
+    expect(await shellsOf(db, USER)).toBe(920);
+    await db.query("update public.creatures set tp_unspent = 0 where id = $1", [creatureId]);
 
     const foreign = await trade(db, USER, {
       requestId: "req-tonic-4",
@@ -322,6 +354,24 @@ describe("migration 0049 (ADR-0151)", () => {
       expect(res.outcome, JSON.stringify(bad)).toBe("invalid_trainer_name");
     }
     expect(await shellsOf(db, USER)).toBe(480);
+
+    // Another trainer's name cannot be taken (case-insensitive); nothing is charged.
+    await createProfile(db, OTHER, "Other Trainer");
+    const taken = await trade(db, USER, {
+      requestId: "req-rename-taken",
+      sku: "rename",
+      kind: "rename",
+      price: 20,
+      itemId: null,
+      text: "other trainer",
+    });
+    expect(taken.outcome).toBe("trainer_name_taken");
+    expect(await shellsOf(db, USER)).toBe(480);
+    const unchanged = await db.query<{ display_name: string }>(
+      "select display_name from public.profiles where id = $1",
+      [USER],
+    );
+    expect(unchanged.rows[0]?.display_name).toBe("Ada Lovelace");
 
     const titled = await trade(db, USER, {
       requestId: "req-title-1",

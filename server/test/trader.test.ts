@@ -380,6 +380,53 @@ describe("POST /trade (ADR-0151)", () => {
     expect(repository.profiles.get("attacker")?.title).toBe("bazaar-patron");
   });
 
+  it("refuses a full item stack, a tonic that would overflow and another trainer's name without charging", async () => {
+    const { post, player, creature, repository } = setup();
+    await player("attacker", 300);
+    await player("bystander", 0);
+    const shells = () => repository.profiles.get("attacker")?.shells;
+
+    repository.inventory.set("attacker", new Map([["storm-totem", 99]]));
+    const fullStack = await post("/trade", {
+      sku: "item:storm-totem",
+      requestId: "req-cap-00001",
+    });
+    expect(fullStack.status).toBe(409);
+    expect(fullStack.body.error?.code).toBe("inventory_full");
+    expect(shells()).toBe(300);
+    expect(repository.inventory.get("attacker")?.get("storm-totem")).toBe(99);
+
+    const nearlyFull = creature("attacker", { tpUnspent: 118 });
+    const overflow = await post("/trade", {
+      sku: "tonic",
+      requestId: "req-over-0001",
+      creatureId: nearlyFull.id,
+    });
+    expect(overflow.status).toBe(409);
+    expect(overflow.body.error?.code).toBe("tp_overflow");
+    expect(shells()).toBe(300);
+    expect(repository.creatures.find((c) => c.id === nearlyFull.id)?.tpUnspent).toBe(118);
+
+    const taken = await post("/trade", {
+      sku: "rename",
+      requestId: "req-name-0001",
+      name: "BYSTANDER",
+    });
+    expect(taken.status).toBe(409);
+    expect(taken.body.error?.code).toBe("trainer_name_taken");
+    expect(shells()).toBe(300);
+    expect(repository.profiles.get("attacker")?.displayName).toBe("attacker");
+
+    const free = await post("/trade", {
+      sku: "rename",
+      requestId: "req-name-0002",
+      name: "Ada Lovelace",
+    });
+    expect(free.status).toBe(200);
+    expect(repository.profiles.get("attacker")?.displayName).toBe("Ada Lovelace");
+    expect(shells()).toBe(280);
+  });
+
   it("refuses an unknown sku and a malformed request id without charging", async () => {
     const { post, player, repository } = setup();
     await player("attacker", 100);
