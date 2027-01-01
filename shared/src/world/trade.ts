@@ -15,6 +15,8 @@ export const TRADE_FAMILIES = 6;
 export const TRADE_BIOMES = 6;
 export const TRADE_SUPPLY_SLOTS = 30;
 export const TRADE_HUB_SLOTS = 24;
+/** How old a stored state may be before a reader treats the market as closed. */
+export const TRADE_STATE_MAX_AGE_HOURS = 3;
 
 /** The neutral state: every leg safe, every market stocked at half. */
 export const TRADE_NEUTRAL_BYTE = 128;
@@ -225,4 +227,100 @@ export function tradeTopology(graph: TradeGraph = tradeGraph()): TradeTopology {
     }
   }
   return { legCount: graph.legs.length, routeLegs };
+}
+
+/**
+ * The tally scopes and kinds the hourly tick reads (design §4): a leg id for
+ * escorts and road clears, `100 + biome * 8 + family` for a delivery into a
+ * market, `200 + hub` for a delivery landed at a hub, `300 + family` for a
+ * forage. Every one is a number, never a den key or a player.
+ */
+export const TRADE_TALLY_FORAGE_KIND = 1;
+export const TRADE_TALLY_DELIVERY_KIND = 2;
+export const TRADE_TALLY_ESCORT_KIND = 3;
+export const TRADE_TALLY_CLEAR_KIND = 4;
+
+export interface TradeTally {
+  scope: number;
+  kind: number;
+  n: number;
+}
+
+/** The goods family a biome produces: its own index in the world's biome list. */
+export function tradeFamilyForBiome(biome: string): number {
+  return WORLD_BIOMES.indexOf(biome as never);
+}
+
+export function tradeForageScope(family: number): number {
+  return 300 + family;
+}
+
+export function tradeSupplyScope(biome: number, family: number): number {
+  return 100 + biome * 8 + family;
+}
+
+export function tradeHubScope(hub: number): number {
+  return 200 + hub;
+}
+
+/**
+ * The tick inputs a Worker can gather from `trade_tallies` alone: player
+ * forages, deliveries and hub deliveries. Bustle, Blight, beset legs, escorts
+ * and clears stay at zero until the step can read them, so the first ticked
+ * world eases from neutral on tallies only.
+ */
+export function tradeInputsFromTallies(
+  tallies: readonly TradeTally[],
+  topology: TradeTopology,
+): TradeTickInputs {
+  const forage = new Array<number>(TRADE_FAMILIES).fill(0);
+  const deliveries = new Array<number>(TRADE_SUPPLY_SLOTS).fill(0);
+  const hubDeliveries = new Array<number>(TRADE_HUB_SLOTS).fill(0);
+  const escorts = new Array<number>(topology.legCount).fill(0);
+  const clears = new Array<number>(topology.legCount).fill(0);
+  for (const tally of tallies) {
+    const n = Number.isFinite(tally.n) ? Math.max(0, Math.trunc(tally.n)) : 0;
+    if (n === 0) {
+      continue;
+    }
+    const scope = Math.trunc(tally.scope);
+    const kind = Math.trunc(tally.kind);
+    if (kind === TRADE_TALLY_FORAGE_KIND && scope >= 300 && scope < 300 + TRADE_FAMILIES) {
+      forage[scope - 300] = (forage[scope - 300] ?? 0) + n;
+      continue;
+    }
+    if (kind === TRADE_TALLY_ESCORT_KIND && scope >= 0 && scope < topology.legCount) {
+      escorts[scope] = (escorts[scope] ?? 0) + n;
+      continue;
+    }
+    if (kind === TRADE_TALLY_CLEAR_KIND && scope >= 0 && scope < topology.legCount) {
+      clears[scope] = (clears[scope] ?? 0) + n;
+      continue;
+    }
+    if (kind !== TRADE_TALLY_DELIVERY_KIND) {
+      continue;
+    }
+    if (scope >= 200 && scope < 200 + TRADE_HUB_SLOTS) {
+      hubDeliveries[scope - 200] = (hubDeliveries[scope - 200] ?? 0) + n;
+      continue;
+    }
+    if (scope >= 100 && scope < 100 + 8 * TRADE_BIOMES) {
+      const biome = Math.floor((scope - 100) / 8);
+      const family = (scope - 100) % 8;
+      if (family < TRADE_FAMILIES) {
+        const slot = biome * TRADE_FAMILIES + family;
+        deliveries[slot] = (deliveries[slot] ?? 0) + n;
+      }
+    }
+  }
+  return {
+    bustle: new Array<number>(TRADE_FAMILIES).fill(0),
+    forage,
+    blightedLegs: new Array<boolean>(topology.legCount).fill(false),
+    besetLegs: new Array<boolean>(topology.legCount).fill(false),
+    escorts,
+    clears,
+    deliveries,
+    hubDeliveries,
+  };
 }

@@ -684,6 +684,8 @@ export interface WorldRepository {
   worldTick(now: number): Promise<WorldPulse | null>;
   /** The stored pulse for UTC hour index `hour`, or null (never creates one). */
   getPulse(hour: number): Promise<WorldPulse | null>;
+  /** The newest trade state written at or after `sinceHour` (ADR-0525), or null. */
+  tradeStateLatest?(sinceHour: number): Promise<{ hour: number; state: string } | null>;
 }
 
 // Creature progress (creature depth D2, ADR-0040).

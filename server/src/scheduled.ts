@@ -6,6 +6,7 @@ import { questCleanupBeforeDay } from "./quests";
 import { RATE_LIMIT_RETENTION_MS } from "./rate-limit";
 import type { GameRepository, MapRepository, WorldEventsRepository } from "./repository";
 import type { SupabaseRpc } from "./supabase-rpc";
+import { runTradeTick } from "./trade";
 import { runWorldEventsSync } from "./world-events";
 
 export const CRON_SCHEDULES = {
@@ -273,6 +274,7 @@ export async function runScheduledTask(
       ]);
     }
     steps.push(["world_tick", () => runWorldTick(deps.repository, nowMs, logger)]);
+    steps.push(["trade_tick", () => runTradeTick(deps.rpc, nowMs, logger)]);
     steps.push(["blight_guard_decay", () => runBlightGuardDecay(deps.repository, nowMs, logger)]);
     const backfill = deps.repository.listUnpositionedDens;
     const mapBackfill = deps.repository.mapBackfill;

@@ -9,8 +9,17 @@ import {
   priceMultiplierPct,
   TRADE_HUB_SLOTS,
   TRADE_SUPPLY_SLOTS,
+  TRADE_TALLY_CLEAR_KIND,
+  TRADE_TALLY_DELIVERY_KIND,
+  TRADE_TALLY_ESCORT_KIND,
+  TRADE_TALLY_FORAGE_KIND,
   type TradeTickInputs,
   type TradeTopology,
+  tradeFamilyForBiome,
+  tradeForageScope,
+  tradeHubScope,
+  tradeInputsFromTallies,
+  tradeSupplyScope,
   tradeTick,
   tradeTopology,
 } from "../src/world/trade";
@@ -175,5 +184,40 @@ describe("trade state (ADR-0525)", () => {
     const state = tradeTick(defaultTradeState(topology), inputs(), topology);
     expect(encodeTradeState(state).length).toBe((39 + 30 + 24) * 2);
     expect(encodeTradeState(state).length).toBeLessThanOrEqual(300);
+  });
+
+  it("maps tallies onto the tick inputs and ignores everything else", () => {
+    const topology = tradeTopology();
+    const inputs = tradeInputsFromTallies(
+      [
+        { scope: tradeForageScope(2), kind: TRADE_TALLY_FORAGE_KIND, n: 4 },
+        { scope: tradeSupplyScope(1, 2), kind: TRADE_TALLY_DELIVERY_KIND, n: 3 },
+        { scope: tradeHubScope(5), kind: TRADE_TALLY_DELIVERY_KIND, n: 2 },
+        { scope: 7, kind: TRADE_TALLY_ESCORT_KIND, n: 2 },
+        { scope: 7, kind: TRADE_TALLY_CLEAR_KIND, n: 1 },
+        { scope: 7, kind: TRADE_TALLY_CLEAR_KIND, n: 0 },
+        { scope: 900, kind: TRADE_TALLY_FORAGE_KIND, n: 9 },
+        { scope: 500, kind: TRADE_TALLY_DELIVERY_KIND, n: 9 },
+        { scope: 40, kind: TRADE_TALLY_CLEAR_KIND, n: 9 },
+        { scope: tradeSupplyScope(1, 7), kind: TRADE_TALLY_DELIVERY_KIND, n: 9 },
+      ],
+      topology,
+    );
+    expect(inputs.forage[2]).toBe(4);
+    expect(inputs.forage[0]).toBe(0);
+    expect(inputs.deliveries[1 * 6 + 2]).toBe(3);
+    expect(inputs.hubDeliveries[5]).toBe(2);
+    expect(inputs.escorts[7]).toBe(2);
+    expect(inputs.clears[7]).toBe(1);
+    expect(inputs.bustle.every((value) => value === 0)).toBe(true);
+    expect(inputs.blightedLegs.every((value) => value === false)).toBe(true);
+    expect(inputs.besetLegs.every((value) => value === false)).toBe(true);
+    expect(inputs.deliveries.filter((value) => value === 9)).toEqual([]);
+    expect(inputs.forage.filter((value) => value === 9)).toEqual([]);
+  });
+
+  it("names a family for a biome by its place in the world list", () => {
+    expect(tradeFamilyForBiome("swamp")).toBe(0);
+    expect(tradeFamilyForBiome("nowhere")).toBe(-1);
   });
 });

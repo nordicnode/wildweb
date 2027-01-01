@@ -105,4 +105,29 @@ describe("trade states and tallies (ADR-0525)", () => {
     );
     expect(left.rows.map((r) => Number(r.hour))).toEqual([200]);
   });
+  it("reads the newest state in the window with the hour's tallies, and writes a state idempotently", async () => {
+    await db.query("select public.trade_state_write($1, $2)", [10, "80ff"]);
+    await db.query("select public.trade_state_write($1, $2)", [10, "8000"]);
+    await db.query("select public.trade_state_write($1, $2)", [9, "80aa"]);
+    await db.query("select public.trade_tally_add($1, $2, $3, $4)", [10, 5, 1, 2]);
+
+    const read = await db.query<{ out: { state: string; tallies: Array<{ n: number }> } }>(
+      "select public.trade_tick_read($1, $2) as out",
+      [10, 8],
+    );
+    expect(read.rows[0]?.out.state).toBe("8000");
+    expect(read.rows[0]?.out.tallies).toEqual([{ scope: 5, kind: 1, n: 2 }]);
+
+    const latest = await db.query<{ out: { hour: number; state: string } | null }>(
+      "select public.trade_state_latest($1) as out",
+      [11],
+    );
+    expect(latest.rows[0]?.out).toBeNull();
+    const kept = await db.query<{ out: { hour: number; state: string } }>(
+      "select public.trade_state_latest($1) as out",
+      [9],
+    );
+    expect(Number(kept.rows[0]?.out.hour)).toBe(10);
+    expect(kept.rows[0]?.out.state).toBe("8000");
+  });
 });
