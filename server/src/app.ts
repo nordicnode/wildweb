@@ -6,6 +6,8 @@ import {
   effectiveLoadout,
   effectiveOrders,
   GAME_VERSION,
+  INVENTORY_MAX_STACK,
+  inventoryView,
   isItemId,
   isWildDenKey,
   koStateAt,
@@ -16,6 +18,7 @@ import {
   rollStarter,
   SCOUT_EGG,
   SMALLEST_TRIBE_BONUS,
+  STARTER_ITEM_ID,
   STAT7_KEYS,
   starterSeed,
   TRIBE_IDS,
@@ -743,9 +746,32 @@ export function createApp(deps: AppDeps = {}) {
         });
       case "creature_not_found":
         return errorResponse(c, 404, "creature_not_found", "Creature not found");
+      case "item_not_owned":
+        return errorResponse(
+          c,
+          409,
+          "item_not_owned",
+          "You don't own that item yet. Buy it from the Trader.",
+        );
       default:
         return errorResponse(c, 400, "invalid_item", "item must be a held item id or null");
     }
+  });
+
+  // Owned held items (audit #1, ADR-0150). Every player starts with and keeps
+  // one starter item; the Trader sells more.
+  app.get("/inventory", requireAuth, enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const repository = resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const owned = await repository.listInventory(userId);
+    return c.json({
+      items: inventoryView(owned),
+      starterItemId: STARTER_ITEM_ID,
+      maxStack: INVENTORY_MAX_STACK,
+    });
   });
 
   // Save or clear a creature's orders (battle engine v2 B3, ADR-0117). Free

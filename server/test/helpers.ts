@@ -62,6 +62,7 @@ import {
   regionNameFor,
   SCOUT_EGG,
   type SettlementClass,
+  STARTER_ITEM_ID,
   type StatBlock,
   settlementClassFor,
   spendEnergy,
@@ -157,6 +158,7 @@ import type {
   HatchEggInput,
   HatchEggResult,
   HatchResult,
+  InventoryItemRecord,
   MapBackfillRow,
   MapUnpositionedDen,
   PickTribeResult,
@@ -332,6 +334,8 @@ export class MemoryGameRepository implements GameRepository {
   private nextLandmarkId = 1;
   readonly dens = new Map<string, DenRecord>();
   readonly denGuards: DenGuardRecord[] = [];
+  /** Owned held items per player (ADR-0150): item id -> quantity. */
+  readonly inventory = new Map<string, Map<string, number>>();
   readonly eggs: Array<{
     id: string;
     ownerId: string;
@@ -921,6 +925,7 @@ export class MemoryGameRepository implements GameRepository {
       smallestTribeBonus: false,
     };
     this.profiles.set(userId, profile);
+    this.inventory.set(userId, new Map([[STARTER_ITEM_ID, 1]]));
     return profile;
   }
 
@@ -1498,8 +1503,29 @@ export class MemoryGameRepository implements GameRepository {
     if (!creature) {
       return { outcome: "creature_not_found" };
     }
+    if (input.item !== null && (this.inventory.get(input.userId)?.get(input.item) ?? 0) <= 0) {
+      return { outcome: "item_not_owned" };
+    }
     creature.heldItem = input.item;
     return { outcome: "updated", creature: { ...creature, heldItem: input.item } };
+  }
+
+  async listInventory(userId: string): Promise<InventoryItemRecord[]> {
+    return [...(this.inventory.get(userId)?.entries() ?? [])]
+      .filter(([, quantity]) => quantity > 0)
+      .map(([itemId, quantity]) => ({ itemId, quantity }))
+      .sort((a, b) => a.itemId.localeCompare(b.itemId));
+  }
+
+  async grantItem(userId: string, itemId: string, quantity = 1): Promise<InventoryItemRecord> {
+    if (!this.profiles.has(userId)) {
+      return { itemId, quantity: 0 };
+    }
+    const owned = this.inventory.get(userId) ?? new Map<string, number>();
+    const next = Math.min(99, (owned.get(itemId) ?? 0) + quantity);
+    owned.set(itemId, next);
+    this.inventory.set(userId, owned);
+    return { itemId, quantity: next };
   }
 
   async setCreatureOrders(input: SetOrdersInput): Promise<SetOrdersResult> {

@@ -30,6 +30,8 @@ export interface Profile {
   hatchedAt: string | null;
   createdAt: string;
   smallestTribeBonus: boolean;
+  /** Soft currency from quests, clan goals and dens (ADR-0100); absent from older servers. */
+  shells?: number;
 }
 
 export interface Creature {
@@ -70,6 +72,20 @@ export interface Creature {
   heldItem?: string | null;
   /** Effective orders (ADR-0117); absent from older servers. */
   orders?: Orders;
+}
+
+/** One owned held item from GET /inventory (ADR-0150). */
+export interface InventoryItem {
+  id: string;
+  name: string;
+  description: string;
+  quantity: number;
+}
+
+export interface InventoryResponse {
+  items: InventoryItem[];
+  /** Every player owns this item from signup and keeps it. */
+  starterItemId: string;
 }
 
 /** `POST /breed` (ADR-0103): the egg laid by two parents. */
@@ -551,6 +567,8 @@ export interface ApiClient {
   /** Equip 1-4 technique ids on a creature (ADR-0113). */
   setLoadout(creatureId: string, loadout: string[]): Promise<{ creature: Creature }>;
   setItem(creatureId: string, item: string | null): Promise<{ creature: Creature }>;
+  /** Owned held items (ADR-0150). */
+  getInventory(): Promise<InventoryResponse>;
   /** Save or clear a creature's orders (ADR-0117). */
   setOrders(creatureId: string, orders: Orders): Promise<{ creature: Creature }>;
   /** Daily and weekly quests with progress, Shells and streak (ADR-0100). */
@@ -705,6 +723,7 @@ export function createApiClient(options: {
         method: "POST",
         body: { creatureId, item },
       }),
+    getInventory: () => request<InventoryResponse>("/inventory"),
     setOrders: (creatureId, orders) =>
       request<{ creature: Creature }>("/creatures/orders", {
         method: "POST",

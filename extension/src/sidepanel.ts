@@ -30,6 +30,7 @@ import {
   type Creature,
   createApiClient,
   type DexResponse,
+  type InventoryItem,
   type MeResponse,
   type Nudge,
   type QuestsResponse,
@@ -101,6 +102,7 @@ import {
 import { friendlyError } from "./error-copy";
 import { applyHatch, guardChoices, type PanelStep, resolveStep } from "./flow";
 import { recordDenVisit } from "./fog";
+import { inventorySummary, ownedItemLines } from "./inventory";
 import {
   creatureItem,
   creatureLoadout,
@@ -297,6 +299,8 @@ interface UiState {
   loadoutEdit: string | null;
   /** Creature whose plain-text held item editor is open (ADR-0116). */
   itemEdit: string | null;
+  /** Owned held items from GET /inventory (ADR-0150); null until loaded or on an older server. */
+  inventory: InventoryItem[] | null;
   /** Creature whose text orders editor is open (ADR-0117). */
   ordersEdit: string | null;
   /** Local sparring result for the current site (ADR-0117); never sent to the server. */
@@ -339,6 +343,7 @@ const state: UiState = {
   tended: null,
   loadoutEdit: null,
   itemEdit: null,
+  inventory: null,
   ordersEdit: null,
   spar: null,
   clanPanel: null,
@@ -406,6 +411,7 @@ async function refreshMe(): Promise<void> {
   if (state.step === "home") {
     void loadDex();
     void loadQuests();
+    void loadInventory();
     void trackCreatures(me.creatures);
   }
 }
@@ -456,6 +462,16 @@ async function loadDex(): Promise<void> {
     render();
   } catch {
     // The dex is decoration around the main flow; a failed read leaves it hidden.
+  }
+}
+
+/** Fetches the owned items and redraws; a failed read keeps the full catalogue. */
+async function loadInventory(): Promise<void> {
+  try {
+    state.inventory = (await api.getInventory()).items;
+    render();
+  } catch {
+    // Older server or a blip: the item picker falls back to the full catalogue.
   }
 }
 
@@ -1613,14 +1629,29 @@ function renderHome(section: HTMLElement): void {
       );
       const catalogue = document.createElement("details");
       catalogue.className = "dex";
-      const lines = itemCatalogueLines();
-      catalogue.append(el("summary", { text: `Items (${lines.length})` }));
+      const lines =
+        state.inventory !== null ? ownedItemLines(state.inventory) : itemCatalogueLines();
+      catalogue.append(
+        el("summary", {
+          text:
+            state.inventory !== null ? `Your items (${lines.length})` : `Items (${lines.length})`,
+        }),
+      );
       const list = el("ul", { className: "rest-list" });
       for (const line of lines) {
         list.append(el("li", { text: line }));
       }
       catalogue.append(list);
       itemRow.append(catalogue);
+      if (state.inventory !== null) {
+        itemRow.append(
+          el("p", {
+            text: inventorySummary(state.inventory),
+            className: "tend-note",
+            data: { inventory: "" },
+          }),
+        );
+      }
     } else {
       itemRow.append(
         actionButton("Edit item", { action: "item-edit", creature: creature.id }, () => {

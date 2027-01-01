@@ -41,6 +41,7 @@ export type ErrorCode =
   | "invalid_rank"
   | "invalid_stat"
   | "invalid_tribe"
+  | "item_not_owned"
   | "leader_locked"
   | "map_not_found"
   | "leave_cooldown"

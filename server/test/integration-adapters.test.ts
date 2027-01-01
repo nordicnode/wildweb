@@ -854,6 +854,61 @@ describe("Supabase repository: creature progress (ADR-0040)", () => {
     }
   });
 
+  it("maps the item_not_owned refusal from set_creature_item (ADR-0150)", async () => {
+    const fakeFetch = (async () =>
+      new Response(JSON.stringify({ outcome: "item_not_owned" }), {
+        status: 200,
+      })) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    const result = await repo.setCreatureItem({
+      userId: "user-1",
+      creatureId: "c1",
+      item: "storm-totem",
+    });
+    expect(result).toEqual({ outcome: "item_not_owned" });
+  });
+
+  it("lists inventory rows and grants items through grant_item (ADR-0150)", async () => {
+    const calls: Array<{ url: string; body?: unknown }> = [];
+    const fakeFetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({
+        url: String(url),
+        ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}),
+      });
+      if (String(url).includes("/rpc/grant_item")) {
+        return new Response(
+          JSON.stringify({ outcome: "granted", item_id: "shell-bell", quantity: 3 }),
+          {
+            status: 200,
+          },
+        );
+      }
+      return new Response(
+        JSON.stringify([
+          { item_id: "berry-pouch", quantity: 1 },
+          { item_id: "storm-totem", quantity: 2 },
+        ]),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+    const repo = createSupabaseRepository(env, fakeFetch);
+    expect(await repo.listInventory("user-1")).toEqual([
+      { itemId: "berry-pouch", quantity: 1 },
+      { itemId: "storm-totem", quantity: 2 },
+    ]);
+    expect(calls[0]?.url).toBe(
+      "https://example.supabase.co/rest/v1/player_items?user_id=eq.user-1&select=item_id,quantity&order=item_id.asc",
+    );
+    expect(await repo.grantItem("user-1", "shell-bell", 2)).toEqual({
+      itemId: "shell-bell",
+      quantity: 3,
+    });
+    expect(calls[1]).toEqual({
+      url: "https://example.supabase.co/rest/v1/rpc/grant_item",
+      body: { p_user_id: "user-1", p_item_id: "shell-bell", p_quantity: 2 },
+    });
+  });
+
   it("calls set_creature_orders and maps orders back onto the creature", async () => {
     const requests: Array<{ url: string; body: unknown }> = [];
     const saved: Orders = {
