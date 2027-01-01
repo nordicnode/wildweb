@@ -3,6 +3,31 @@
 Working title: Wildweb. Owner: Mikey Bailey (final say on product calls, money, store submissions, defaults).
 Source: brief from Mikey, 2026-12-30. Reference copy of the plan and its non-negotiable rules.
 
+> **Status check (2027-01-01, against main `5a6a2cd`).** This file is the original plan; the game has moved
+> past several of its lines. What is live now, where it differs:
+>
+> - **Live beyond the plan's scope:** the whole web is playable (curated sites, a ~79,000-site category
+>   table and on-device sorting, ADR-0130/0131/0135); the Hub world map with World/Region/Close views
+>   (ADR-0044, 0132); the Blight, Hearts and Cleanse (ADR-0037); the procedural creatures, 50 species,
+>   12 types and 7 stats (ADR-0033/0035/0040); battle engine v2 live by default for den challenges, with
+>   doubles + reserve, 80 techniques, 21 statuses, traits, quirks, 31 held items and orders (ADR-0113-0118);
+>   World Pulse, biome clock, weather, real-world sky events and bustle (ADR-0034, 0120, 0122); quests,
+>   eggs and breeding (ADR-0100-0103); NPC-free nests — Shells and the Trader, owned held items,
+>   training points, camp XP, den yields, the activity Log and weekly biome control
+>   (ADR-0140/0141/0150/0151/0155/0156/0160); clans v0 with warbands and a weekly clan goal (ADR-0119);
+>   opt-in "Sharper sorting" page metadata (ADR-0135). Permissions are still the seven required ones;
+>   `scripting` and `<all_urls>` are optional and requested only when the player turns on Sharper sorting.
+> - **Live from the plan as written:** tribes, starter hatch, energy, Scout/Guard/Challenge with KO and
+>   recovery, 72 h den decay, biome control, Firefox, rate limits, the privacy rules, the closed alpha.
+> - **Still not built:** gifting eggs, squads and Rally Sites (not built; clans v0 covers the social side), the four-week season
+>   reset and Renown track (Seasons v1 is in flight), den upgrades, evolution (bond storage is in flight),
+>   foraging and crafting (materials already drop from dens), clan wars and strongholds, world bosses.
+> - **Migrations numbering:** the plan predates the crew split; migration files have gaps by design
+>   (`pnpm deploy:check` knows the reserved gaps). The latest applied-by-hand list lives in
+>   `docs/HANDOFF.md` under "Deploy needs (alpha)".
+> - Milestones below are the historical record and are not updated line by line; use this box and
+>   `docs/HANDOFF.md` "State of main" for the current picture.
+
 ## Pitch
 The internet has gone wild. Every website belongs to a biome full of creatures. Three huge tribes compete to hold dens across the web, using their creatures as guards, while players trade, gift and (later) cross-breed creatures. It runs as a browser extension: the game lives where you already browse.
 
