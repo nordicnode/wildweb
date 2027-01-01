@@ -184,6 +184,8 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0536 — Village memory lives on the device: 20 s real visits, distinct UTC days, LRU cap, never sent (living villages C9)
 - ADR-0537 — Village requests: one per village per day, 3 families, `village_claims` + `POST /village/claim` with 5 paid a day (migration 0132, living villages C9)
 - ADR-0538 — Village donations: Shells capped at 50 per player per day via `village_donate` + `POST /village/donate` (migration 0133, cleanup 0134; living villages C9)
+- ADR-0549 — Economy gate: the C7 + C8 + C9 stack before and after in the ADR-0230/0296 simulator (28/84 days, per-day inflow/outflow for new/mid/veteran, Starwatcher 120 included; flags the combined inflow band and the positive veteran net flow)
+- ADR-0550 — Starwatcher title price: propose 120 -> 240 Shells because the veteran net flow stays positive with it at 120 (proposal for Hark)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -3255,3 +3257,62 @@ Consequences:
 - Donation Shells are spent and recorded without any site identity; the future prosperity/fort step reads the aggregate totals.
 - **Deploy order**: apply 0133 and 0134 before the Worker. Tests: `supabase/test/village-claims.test.ts`, `server/test/villages.test.ts`.
 - **Needs UI (Muse)**: a Donate row on the village card posting `/village/donate`, showing remaining room.
+
+## ADR-0549 — Economy gate: the C7 + C8 + C9 stack before and after (ADR-0230/0296 harness)
+
+Status: Accepted as a balance record (2027-01-01). No migration, no shipped code change. Environment only: `shared/test/balance-stack.test.ts`, run on the local `sim/balance-c7c8c9` branch (merge of `feat/villages-prosperity`, `feat/villages-trade-market` and `feat/villages-memory-claims`; log entry in `docs/HANDOFF.md`).
+
+Context: the three living-villages slices ship as separate PRs that land together on `main`; Hark asked for one seeded run of the combined stack so the numbers are checked where the slices meet. C7 (prosperity) moves no Shells — it is a 0-1000 table in `villages` and a pulse field. C8 adds the hub market (`marketSell` faucet, endless buy sink, sell cap 12/day). C9 adds village requests (10-18 Shells, 5 paid a day, 2 materials on a delivery) and donations (≤ 50 Shells a day).
+
+Model: seed `sim:report:v1`, 28 and 84 days, ADR-0230's three lifestyles (casual = new, regular = mid, grinder = veteran). **Before** is `main`'s economy (Trader alone: `market: false`, overrides `villageRequestsPerDay: 0`, `villageDonationsPerDay: 0`). **After** is the merged stack as the slices set it: `market: true`, the C9 archetype rates (casual 1 claim / 0 donated, regular 2 / 10, grinder 5 / 50) and the Starwatcher title at 120 Shells as a one-off 120-Shell Trader sink (Hark's decision, WILA-33; `title:starwatcher`, capacity 1).
+
+Shell inflow and outflow per day (28 days):
+
+| lifestyle | before in/day | before out/day | before net/day | before end@28 | after in/day | after out/day | after net/day | after end@28 | after end@84 |
+|---|---|---|---|---|---|---|---|---|---|
+| casual (new) | 37.68 | 37.21 | +0.46 | 13 | 69.25 | 69.07 | +0.18 | 5 | 7 |
+| regular (mid) | 85.75 | 85.68 | +0.07 | 2 | 150.32 | 150.04 | +0.29 | 8 | 1 |
+| grinder (veteran) | 138.96 | 91.57 | +47.39 | 1327 | 250.04 | 249.79 | +0.25 | 7 | 4 |
+
+Shell inflow and outflow per day (84 days):
+
+| lifestyle | before in/day | before out/day | before net/day | before end@84 | after in/day | after out/day | after net/day | after end@84 |
+|---|---|---|---|---|---|---|---|---|
+| casual (new) | 46.74 | 31.24 | +15.50 | 1302 | 85.67 | 85.58 | +0.08 | 7 |
+| regular (mid) | 90.93 | 32.25 | +58.68 | 4929 | 156.23 | 156.21 | +0.01 | 1 |
+| grinder (veteran) | 139.80 | 30.52 | +109.27 | 9179 | 251.05 | 251.00 | +0.05 | 4 |
+
+Where the after-Shells come from (28 days, earned / spent): market sell 474 / 957 / 1008 and market buy 780 / 1650 / 2890; village requests 410 / 851 / 2102 and donations 0 / 280 / 1400; Starwatcher bought 0 / 0 / 120 (veteran only). Per-slice attribution (28 days, earned/day): C8 alone 55.57 / 120.14 / 174.96; C9 alone 52.32 / 116.14 / 214.04; C7 alone unchanged from before.
+
+Hark's rules checked on the stack:
+- attacker 1v1 win rate **45.4%** (109/240, `sim:report:v1`) — inside 0.35-0.60.
+- sell faucet **≤ 72/day**: 12-unit cap × 6-Shell best unit = 72 ceiling; observed max day 36, avg 16.9 / 34.2 / 36.0 — inside.
+- requests pay **10-18 Shells**, below the cheapest Trader good (20) — inside.
+- donations **≤ 50/day**: grinder 1,400 over 28 days (at the cap), regular 280 — inside.
+- sell cap **12/day** and **5 paid requests a day** — inside (max request day 88 = 5 claims, max market sell day 36).
+
+Flagged:
+- **Out of band — inflow guard**: the ADR-0230 income band (casual 15-80, regular 40-150, grinder 70-220 per day) is exceeded on the combined stack by regular **150.32** and grinder **250.04**, caused by **C8 `marketSell` (34-36/day) stacking on C9 `villageRequest` (30-75/day)**; each slice alone stays inside its band (C8 alone 120.14 / 174.96, C9 alone 116.14 / 214.04). The existing `economy-sim` test runs the Trader alone with no market, so it does not see the stack. Hoards stay in band (day-84 end 1-7 ≤ 200, daily hoard < 10 cheapest buy).
+- **Veteran net flow is positive** with Starwatcher at 120 (+0.25/day at 28 days, end 7; +0.05/day at 84 days, end 4): Hark's repricing rule triggers — see ADR-0550.
+
+Consequences:
+- `shared/test/balance-stack.test.ts` (6) pins the combined harness: determinism with both new sources, the day-84 hoard ≤ 200 and daily hoard < 10, the Starwatcher purchase, the 12/72/5/50 caps, request rewards < cheapest Trader good, and the 1v1 band 0.35-0.60.
+- The two new faucets are real but both sit inside their own caps; the only open balance point is the combined inflow band (raise the ADR-0230 band or trim a faucet when C8 and C9 are on `main` together).
+- No migration, no deploy order.
+
+## ADR-0550 — Starwatcher title price: raise 120 to 240 Shells (proposal, living-villages balance run)
+
+Status: Proposed (2027-01-01) for Hark's decision. No migration; no code change in `sim/balance-c7c8c9` (the 120-Shell price lives in `data/events/packages.json` on WILA-33's `feat/trader-event-cosmetics`).
+
+Context: Hark accepted Starwatcher at 120 Shells "for now" and asked the balance run to include it and, if the veteran net Shell flow goes positive with it, propose a higher price with the number and the reasoning.
+
+Finding (ADR-0549 run, seed `sim:report:v1`): veteran net Shell flow is **positive** with the title at 120 — +0.25/day over 28 days (end 7) and +0.05/day over 84 days (end 4) — so the rule triggers. The residual is the C8 market's floor (end 7 is under the 10-Shell cheapest buy), not hoarding: a price sweep (120 / 240 / 300 / 480) leaves the veteran's end at 7 and the net at +0.25/day, because the market buys down whatever is left. At 600 nobody buys the title within 84 days.
+
+Proposal: **raise Starwatcher to 240 Shells (2×)**.
+- 120 is under half a day of the veteran's 250/day stack inflow (134/day pre-market surplus), so it is an impulse buy.
+- 240 is the smallest step that puts it above the existing event-title band (90-200, Eclipse Watcher 200) and the Trader's 60-150 titles, and inside ADR-0296's 200-600 seasonal-title band.
+- At 240 the title is still reachable inside the horizons: the grinder buys it within 28 days and the regular within 84 days (the same owners as at 120); the casual buys it at 120 once in 84 days and not at 240.
+- The raise is a value and prestige correction, not a hoard fix: the veteran's end stays 7 because the market sink, not this one-off, closes the flow.
+Rejected: 300+ (prices out the casual for no extra sink pull; the veteran end is unchanged), 600 (dead content in the simulator: 0 buyers in 84 days).
+
+Consequences: if Hark accepts 240, WILA-33's `data/events/packages.json` sets `"shells": 240` for `starwatcher` and the balance test's Starwatcher price follows. Nothing else changes: 3 Starshards still buys the title through the event package.
