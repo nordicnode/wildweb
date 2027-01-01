@@ -336,14 +336,34 @@ describe("formatFunnelReport", () => {
       { step_no: 8, step: "saw_map", players: 18 },
       { step_no: 9, step: "finished_first_trail", players: 15 },
       { step_no: 10, step: "skipped_tutorial", players: 4 },
+      { step_no: 11, step: "first_den", players: 12 },
+      { step_no: 12, step: "first_trade", players: 7 },
+      { step_no: 13, step: "day_2_return", players: 9 },
     ];
     const text = formatFunnelReport(rows, { from: "2027-01-01", to: "2027-01-08" });
     expect(text).toContain("signed up from 2027-01-01 to 2027-01-08");
     expect(text).toMatch(/1\. Signed up\s+40\s+100%/);
     expect(text).toMatch(/4\. Caught a first wild creature\s+30\s+75%\s+83\.3%/);
     expect(text).toMatch(/9\. Finished the First Trail\s+15\s+37\.5%\s+83\.3%/);
+    expect(text).toMatch(/10\. Held a den\s+12\s+30%\s+80%/);
+    expect(text).toMatch(/11\. Traded at the Trader\s+7\s+17\.5%\s+58\.3%/);
+    expect(text).toMatch(/12\. Came back on a second day\s+9\s+22\.5%\s+128\.6%/);
     expect(text).toContain("Skipped the tutorial: 4 (10% of sign-ups)");
-    expect(text.split("\n").filter((l) => /^\d\. /.test(l))).toHaveLength(FUNNEL_STEPS.length);
+    expect(text.split("\n").filter((l) => /^\d+\. /.test(l))).toHaveLength(FUNNEL_STEPS.length);
+    expect(FUNNEL_STEPS.map((s) => s.key)).toEqual([
+      "signed_up",
+      "picked_tribe",
+      "hatched",
+      "first_catch",
+      "opened_dex",
+      "scouted",
+      "guarded",
+      "saw_map",
+      "finished_first_trail",
+      "first_den",
+      "first_trade",
+      "day_2_return",
+    ]);
   });
 
   it("shows zeros and dashes for an empty window instead of dividing by zero", () => {

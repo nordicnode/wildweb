@@ -383,12 +383,57 @@ describe("migration 0061: onboarding_funnel", () => {
       { step_no: 8, step: "saw_map", players: 1 },
       { step_no: 9, step: "finished_first_trail", players: 1 },
       { step_no: 10, step: "skipped_tutorial", players: 1 },
+      { step_no: 11, step: "first_den", players: 0 },
+      { step_no: 12, step: "first_trade", players: 0 },
+      { step_no: 13, step: "day_2_return", players: 0 },
     ]);
 
     // The window is half-open and narrows the cohort.
     const firstDay = await funnel(at(DAY, 0), at(DAY + 1, 0));
     expect(firstDay.find((r) => r.step === "signed_up")?.players).toBe(2);
     expect(firstDay.find((r) => r.step === "skipped_tutorial")?.players).toBe(0);
+  });
+
+  it("counts a held den, a trade and a return on a later day (migration 0106, ADR-0320)", async () => {
+    await player(USER_A, { createdDay: DAY, tribe: true });
+    await player(USER_B, { createdDay: DAY, tribe: true });
+    await player(USER_C, { createdDay: DAY, tribe: true });
+    await player(USER_D, { createdDay: DAY, tribe: true });
+    // A holds a den (a guard posted on a site), D never does.
+    await db.query("insert into public.dens (domain, biome) values ($1, 'swamp')", [
+      "hidden-site.example",
+    ]);
+    const guard = await db.query<{ id: string }>(
+      "insert into public.creatures (owner_id, species_id, stats, status, is_starter) values ($1, 'bognewt', $2::jsonb, 'posted', false) returning id",
+      [USER_A, JSON.stringify({ vigor: 4, bite: 2, guard: 10, wits: 2 })],
+    );
+    await db.query(
+      "insert into public.den_guards (den_domain, creature_id, player_id, posted_at) values ($1, $2, $3, $4::timestamptz)",
+      ["hidden-site.example", guard.rows[0]?.id, USER_A, at(DAY, 15)],
+    );
+    // B bought from the Trader once.
+    await db.query(
+      "insert into public.trades (user_id, request_id, sku, price, outcome, created_at) values ($1, 'req-12345678', 'item:berry-pouch', 40, '{}'::jsonb, $2::timestamptz)",
+      [USER_B, at(DAY, 15)],
+    );
+    // C came back the next UTC day; D only played on the sign-up day.
+    await db.query(
+      "insert into public.quest_activity (player_id, day, counters, updated_at) values ($1, $2, '{}'::jsonb, $3::timestamptz), ($4, $5, '{}'::jsonb, $6::timestamptz)",
+      [USER_C, DAY + 1, at(DAY + 1, 10), USER_D, DAY, at(DAY, 10)],
+    );
+
+    const rows = await funnel(at(DAY, 0), at(DAY + 3, 0));
+    const count = (step: string) => rows.find((r) => r.step === step)?.players;
+    expect(count("signed_up")).toBe(4);
+    expect(count("first_den")).toBe(1);
+    expect(count("first_trade")).toBe(1);
+    expect(count("day_2_return")).toBe(1);
+    // Counts only, and nothing about where anyone browsed or held a den.
+    const text = JSON.stringify(rows);
+    expect(text).not.toContain("hidden-site.example");
+    expect(text).not.toContain("http");
+    expect(text).not.toContain(USER_A);
+    expect(text).not.toContain(USER_C);
   });
 
   it("returns counts only: three columns, no ids or times", async () => {

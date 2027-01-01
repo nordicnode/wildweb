@@ -128,6 +128,8 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
 
+- ADR-0320 — Onboarding funnel counters, second slice (backlog B-05): `onboarding_funnel` adds count-only `first_den`, `first_trade` and `day_2_return` rows from `den_guards`, `trades` and `quest_activity`; no new table, no domain in the result (migration 0106)
+
 New ADRs take the next free number and are added by the PRs that own them.
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
@@ -2274,3 +2276,21 @@ Consequences:
 - A trainer cannot rename into another trainer's display name; concurrent renames to the same name cannot both succeed.
 - Deliberately not changed: the Bazaar 10% discount is still chosen by the `at` den key the client sends (curated Bazaar sites only, checked against `data/domains.json`, never stored or logged) because the Worker has no presence proof by design (ADR-0043); a player can always claim to be at a Bazaar. Worth a presence rule only if the discount ever grows.
 - Follow-up (Needs UI/copy, Hark or the copy crew): add the three `GAME_ERROR_COPY` strings (`inventory_full`, `tp_overflow`, `trainer_name_taken`) to `extension/src/error-copy.ts` and the codes to `extension/test/error-copy.test.ts` once the JS bundle is back under its 1.6 MB budget, so a refusal shows the specific reason instead of the generic fallback.
+
+## ADR-0320 — Onboarding funnel counters, second slice: held den, trade, second-day return (backlog B-05)
+
+Status: Accepted (2027-01-01). Migration 0106 (`supabase/migrations/0106_funnel_den_trade_return.sql`). Backlog: B-05. Builds on ADR-0128 (onboarding O4, migration 0061). No new table, route, dependency, permission or KV.
+
+Context: backlog B-05 asks for count-only onboarding funnel counters (signed in, tribe picked, first catch, first den, first trade, day 2 return) for the design team, with a privacy test proving no domain or URL is stored and service-role-only access. Main already has that funnel from ADR-0128: `onboarding_funnel(p_from, p_to)` counts ten steps for players who signed up in a window (signed up, picked a tribe, hatched, first wild catch, opened the dex, scouted, guarded, saw the map, finished the First Trail, skipped the tutorial) with no ids, times or per-player rows. Three of B-05's steps were missing: a held den, a trade, and a return on a second day.
+
+Decision:
+- **Extend the same count-only function rather than add an event log.** Migration 0106 recreates `onboarding_funnel` with the same signature and three new rows, each an existence check on a row the server already keeps: `first_den` (11, a `den_guards` row for the player — a den they hold), `first_trade` (12, a `trades` row for the player) and `day_2_return` (13, a `quest_activity` row on a UTC day after the player's sign-up day, `floor(extract(epoch from created_at)/86400)`, the same day index the quest system uses). Steps 1-10 are unchanged in meaning and numbering. Service role only: execute revoked from public/anon/authenticated and granted to service_role, as in 0061.
+- **No privacy change:** the function returns `(step_no, step, players)` only; no table is written, no id, time, den key, domain or URL is selected into the result. The underlying `den_guards.den_domain` is used only in an existence check.
+- **Shared report (`shared/src/onboarding.ts`)**: `FUNNEL_STEPS` gains `first_den` ("Held a den"), `first_trade` ("Traded at the Trader") and `day_2_return` ("Came back on a second day"), so `formatFunnelReport` and `pnpm funnel` print the three new rows with their share of sign-ups and of the step before.
+- **Deploy preflight (`scripts/check-deploy.ts`)**: the known-gap list covers 0070-0105 until the backlog crews land their files (B-05 uses 0106).
+- **Tests**: `supabase/test/onboarding-progress.test.ts` adds a PGlite test that builds a guard, a trade and a next-day quest activity, asserts the three new counts, and asserts the result JSON contains no domain (`hidden-site.example`), no `http` and no user id; the existing funnel expectations include the three new rows (0 in the First Trail fixture). `shared/test/onboarding.test.ts` asserts the three new step keys, labels and printed shares.
+
+Consequences:
+- The design team's funnel now covers every B-05 step (signed up, tribe picked, hatched, first catch, held a den, traded, day-two return) with the existing `pnpm funnel` report, at no storage cost.
+- Privacy unchanged (ADR-0043): counts only, nothing about browsing or dens is returned or stored.
+- Deploy order: apply 0106 (after 0061) before running `pnpm funnel` for these steps; it changes no Worker code, so the Worker deploy is independent.

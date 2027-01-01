@@ -276,9 +276,12 @@ export function questSystemNames(mask: number): QuestSystem[] {
 // The First Trail funnel (counts only)
 
 /**
- * Rows of `onboarding_funnel` (migration 0061), in order. Steps 1-3 and
- * "first catch" come from rows the server already keeps; "opened the dex"
- * to "saw the map" from the account's step bits; "finished" from trail bit 1.
+ * Rows of `onboarding_funnel` (migration 0061, extended by 0106 for ADR-0320),
+ * in order. Steps 1-3 and "first catch" come from rows the server already
+ * keeps; "opened the dex" to "saw the map" from the account's step bits;
+ * "finished" from trail bit 1; "held a den", "traded" and "came back on a
+ * second day" from the server's `den_guards`, `trades` and `quest_activity`
+ * rows. Counts only: no ids, no times, nothing about sites.
  * The real-visit meter (step 4 of §6.2) is on the device and not measured.
  */
 export const FUNNEL_STEPS = [
@@ -291,6 +294,9 @@ export const FUNNEL_STEPS = [
   { key: "guarded", label: "Guarded a den" },
   { key: "saw_map", label: "Saw their den on the map" },
   { key: "finished_first_trail", label: "Finished the First Trail" },
+  { key: "first_den", label: "Held a den" },
+  { key: "first_trade", label: "Traded at the Trader" },
+  { key: "day_2_return", label: "Came back on a second day" },
 ] as const;
 
 export type FunnelStepKey = (typeof FUNNEL_STEPS)[number]["key"] | "skipped_tutorial";

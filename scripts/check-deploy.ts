@@ -30,6 +30,9 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   // gap until its crew's PR lands on main.
   44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
   68, 69, 70, 71, 72, 73, 74, 75, 76, 77,
+  // Backlog blocks (2027-01-01): B-05 (onboarding funnel counters, ADR-0320) uses
+  // 0106, so 0079-0105 stay gaps until those backlog crews land their files.
+  ...Array.from({ length: 27 }, (_, i) => 79 + i),
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";
