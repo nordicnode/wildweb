@@ -225,7 +225,7 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
     await expect(hub.locator("[data-map-host]")).toHaveAttribute("data-map-state", "ready", {
       timeout: 20_000,
     });
-    await expect(hub.locator("[data-map-host] canvas")).toBeVisible();
+    await expect(hub.locator("[data-map-host] canvas[data-map-canvas]")).toBeVisible();
     await expect(hub.locator("[data-explored]")).not.toContainText("Explored: 0%");
     // Tribe emblems from the bundled art (ADR-0029) load locally in the legend.
     const emblems = hub.locator("[data-legend-tribes] img.art-tribe");

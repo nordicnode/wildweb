@@ -17,6 +17,7 @@ import {
   type PhaseId,
   TRIBES,
   type TribeId,
+  type WeatherIcon,
   WORLD_BIOMES,
   WORLD_HEIGHT,
   WORLD_SEED,
@@ -34,9 +35,21 @@ import {
 } from "pixi.js";
 import { type FogCell, fogAlpha, type HeartMarker } from "../blight";
 import { FOG_CELL_TILES, type FogState, isRevealed } from "../fog";
+import {
+  type AmbientLair,
+  AmbientLoop,
+  type AmbientScene,
+  ambientDots,
+  ambientEnabled,
+  DEFAULT_BUSTLE,
+  phaseWash,
+  viewPhase,
+  zoneGrid,
+} from "./atlas/ambient";
 import { AtlasCache } from "./atlas/cache";
 import type { DenFoot } from "./atlas/close/ground";
-import { SPUR_REACH } from "./atlas/close/spurs";
+import { closeRoadPts } from "./atlas/close/paths";
+import { lairSpurs, SPUR_REACH } from "./atlas/close/spurs";
 import { type DenPoint, influenceFrom, type MapDataSource } from "./atlas/datasource";
 import { type LaidDen, layoutDens, placeSite, type SitePlacement } from "./atlas/den-layout";
 import { type AtlasFeatures, FEATURES_VERSION, type Place, placeName } from "./atlas/features";
@@ -137,7 +150,16 @@ export interface LayerToggles {
 export interface AtlasView {
   readonly features: AtlasFeatures;
   setFog(fog: FogState): void;
-  setSky(phases: Readonly<Record<BiomeId, PhaseId>>, glyphs: readonly SkyGlyph[]): void;
+  setSky(
+    phases: Readonly<Record<BiomeId, PhaseId>>,
+    glyphs: readonly SkyGlyph[],
+    weather?: Readonly<Partial<Record<BiomeId, WeatherIcon>>>,
+  ): void;
+  /**
+   * How busy each region is, 0–1 (default 0.5): scales villagers, lit windows
+   * and smoke in the living-world layer (ADR-0073, docs/design/bustle.md).
+   */
+  setBustle(bustle: Readonly<Partial<Record<BiomeId, number>>>): void;
   setData(source: MapDataSource): void;
   setBlight(cells: readonly FogCell[], hearts: readonly HeartMarker[]): void;
   setHere(pin: HerePin | null): void;
@@ -606,6 +628,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     frameMsTotal: 0,
     cacheHits: 0,
     blankMarkerFrames: 0,
+    ambientMs: 0,
   };
 
   // ---- rendering on demand ----
@@ -640,6 +663,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     }
     layout();
     app.render();
+    drawAmbient();
     const ms = performance.now() - s;
     perf.frames++;
     perf.frameMsTotal += ms;
@@ -696,6 +720,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     }
     scheduleChunks();
     requestRender();
+    loop.poke();
     options.onCamera?.();
   }
 
@@ -2032,8 +2057,169 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   });
   app.renderer.on("resize", () => setCamera(cam));
 
-  // Blight pulse: a slow alpha breathe on cached geometry (no redraw), off with reduced motion.
-  let pulseTimer = 0;
+  // ---- living-world layer (ADR-0073) ----
+  // One ~8 fps timer drives everything that moves on its own: the Blight's
+  // slow breathe (cached geometry, no redraw) and the ambient canvas over the
+  // chunks (weather, lights, smoke, fireflies, villagers). It runs only while
+  // the tab is visible and motion is allowed, and sleeps a minute after input.
+  const ambientCanvas = reducedMotion ? null : document.createElement("canvas");
+  if (ambientCanvas) {
+    ambientCanvas.dataset.ambient = "";
+    Object.assign(ambientCanvas.style, {
+      position: "absolute",
+      inset: "0",
+      width: "100%",
+      height: "100%",
+      pointerEvents: "none",
+      imageRendering: "pixelated",
+    });
+    canvas.after(ambientCanvas);
+  }
+  const grid = {
+    width: world.width,
+    height: world.height,
+    terrain: world.terrain,
+    zone: zoneGrid(world.width, world.height, world.terrain, world.biome),
+    biomes: WORLD_BIOMES,
+  };
+  let skyPhases: Readonly<Partial<Record<BiomeId, PhaseId>>> = {};
+  let skyWeather: Readonly<Partial<Record<BiomeId, WeatherIcon>>> = {};
+  let bustle: Readonly<Partial<Record<BiomeId, number>>> = {};
+  let sceneKey = "";
+  /** Bumped when the den data changes, so the lairs in view are gathered again. */
+  let sceneData = 0;
+  let sceneLairs: AmbientLair[] = [];
+  let scenePaths: { x: number; y: number }[][] = [];
+  let ambientDrawn = false;
+  const blightMoves = () => layers.blight && (blightCells.length > 0 || hearts.length > 0);
+  const ambientOn = () => ambientCanvas !== null && ambientEnabled(shownLod, reducedMotion);
+  function sceneFor(rect: TileRect): void {
+    // Lairs and paths change only with the view; gather them once per rect.
+    // Snapped to a 6-tile grid with a margin, so panning and zoom tweens reuse it.
+    const g = 6;
+    const near = {
+      x0: Math.floor(rect.x0 / g) * g - g,
+      y0: Math.floor(rect.y0 / g) * g - g,
+      x1: Math.ceil(rect.x1 / g) * g + g,
+      y1: Math.ceil(rect.y1 / g) * g + g,
+    };
+    const key = `${shownLod}:${near.x0}:${near.y0}:${near.x1}:${near.y1}:${sceneData}`;
+    if (key === sceneKey) return;
+    sceneKey = key;
+    sceneLairs = [];
+    scenePaths = [];
+    if (shownLod !== 2) return;
+    const laid = denLayout(near);
+    const dens = laid.map((l) => ({ x: l.x, y: l.y, tier: l.tier }));
+    for (const p of features.places) {
+      if (p.x < near.x0 - 3 || p.x > near.x1 + 3 || p.y < near.y0 - 3 || p.y > near.y1 + 3)
+        continue;
+      for (const h of hamletLairs(p, features)) sceneLairs.push({ ...h, biome: p.biome });
+    }
+    for (const d of laid) sceneLairs.push({ x: d.x, y: d.y, tier: d.tier, biome: d.d.biome });
+    scenePaths = lairSpurs(features, dens, near).map((pts) => [...pts]);
+    for (const r of features.roads) {
+      if (r.kind === "ferry") continue;
+      const pts = closeRoadPts(r, features);
+      // Road stretches in view, cut into walks of ~4 tiles.
+      let run: { x: number; y: number }[] = [];
+      for (const p of pts) {
+        const inside = p.x > near.x0 && p.x < near.x1 && p.y > near.y0 && p.y < near.y1;
+        if (inside) run.push(p);
+        if ((!inside || run.length >= 16) && run.length) {
+          if (run.length > 4) scenePaths.push(run);
+          run = [];
+        }
+      }
+      if (run.length > 4) scenePaths.push(run);
+    }
+  }
+  function drawAmbient(): void {
+    if (!ambientCanvas) return;
+    const t0 = performance.now();
+    const ctx = ambientCanvas.getContext("2d");
+    if (!ctx) return;
+    const dpr = window.devicePixelRatio || 1;
+    const v = view();
+    const w = Math.round(v.width * dpr);
+    const h = Math.round(v.height * dpr);
+    if (ambientCanvas.width !== w || ambientCanvas.height !== h) {
+      ambientCanvas.width = w;
+      ambientCanvas.height = h;
+    }
+    // While chunks paint, the workers need the CPU more than the rain does:
+    // the layer steps aside until the view has loaded.
+    if (!ambientOn() || host.dataset.chunksPending !== "0") {
+      if (ambientDrawn) ctx.clearRect(0, 0, w, h);
+      ambientDrawn = false;
+      host.dataset.ambientDots = "0";
+      return;
+    }
+    const rect = tileRect();
+    sceneFor(rect);
+    const now = Date.now();
+    const scene: AmbientScene = {
+      lod: shownLod,
+      rect,
+      hour: Math.floor(now / 3_600_000),
+      t: now,
+      phases: skyPhases,
+      weather: layers.weather ? skyWeather : {},
+      bustle: (b) => bustle[b] ?? DEFAULT_BUSTLE,
+      lairs: sceneLairs,
+      places: shownLod === 1 ? features.places : [],
+      paths: scenePaths,
+    };
+    const dots = ambientDots(scene, grid);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.imageSmoothingEnabled = false;
+    const wash = phaseWash(viewPhase(scene, grid));
+    if (wash) {
+      ctx.globalAlpha = wash.a;
+      ctx.fillStyle = wash.c;
+      ctx.fillRect(0, 0, w, h);
+    }
+    const art = (cam.scale / ART_PX[shownLod]) * dpr; // device px per art px
+    const ox = cam.offsetX * dpr;
+    const oy = cam.offsetY * dpr;
+    const tile = cam.scale * dpr;
+    for (const d of dots) {
+      ctx.globalAlpha = d.a;
+      ctx.fillStyle = d.c;
+      const x = Math.round(ox + d.x * tile);
+      const y = Math.round(oy + d.y * tile);
+      ctx.fillRect(x, y, Math.max(1, Math.round(d.w * art)), Math.max(1, Math.round(d.h * art)));
+    }
+    ctx.globalAlpha = 1;
+    ambientDrawn = true;
+    host.dataset.ambientDots = String(dots.length);
+    perf.ambientMs = Math.max(perf.ambientMs, performance.now() - t0);
+  }
+  const loop = new AmbientLoop(
+    () => {
+      if (blightMoves()) {
+        blightG.alpha = 0.8 + 0.2 * Math.sin((performance.now() / 1600) * Math.PI * 2);
+        requestRender();
+      } else if (ambientOn()) drawAmbient();
+      host.dataset.ambientLoop = "1";
+    },
+    () => !reducedMotion && (blightMoves() || ambientOn()),
+    {
+      now: () => performance.now(),
+      hidden: () => document.hidden,
+      setInterval: (fn, ms) => window.setInterval(fn, ms),
+      clearInterval: (id) => window.clearInterval(id),
+    },
+  );
+  const onVisibility = () => {
+    loop.update();
+    if (!loop.running) host.dataset.ambientLoop = "0";
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  for (const type of ["pointerdown", "pointermove", "wheel", "keydown"] as const)
+    canvas.addEventListener(type, () => loop.poke(), { passive: true });
+
   function drawBlight(): void {
     blightG.clear();
     for (const cell of blightCells)
@@ -2051,15 +2237,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       if (h.hpShare > 0)
         heartG.rect(h.x - 2, h.y - 2.6, 4 * h.hpShare, 0.6).fill({ color: 0xe04060 });
     }
-    window.clearInterval(pulseTimer);
-    if (!reducedMotion && (blightCells.length || hearts.length))
-      pulseTimer = window.setInterval(() => {
-        if (!layers.blight || document.hidden) return;
-        const t = performance.now();
-        blightG.alpha = 0.8 + 0.2 * Math.sin((t / 1600) * Math.PI * 2);
-        heartG.scale.set(1);
-        requestRender();
-      }, 120);
+    loop.update();
   }
 
   function centreOnWorld(): void {
@@ -2083,7 +2261,14 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       );
       scheduleChunks();
     },
-    setSky(phases, glyphs) {
+    setBustle(next) {
+      bustle = next;
+      requestRender();
+    },
+    setSky(phases, glyphs, weather) {
+      skyPhases = phases;
+      skyWeather = weather ?? {};
+      loop.update();
       // Tint only land and beaches: open water keeps its own colour.
       const px = skyPixels(world, phases);
       for (let i = 0; i < world.width * world.height; i++)
@@ -2115,6 +2300,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     },
     setData(next) {
       source = next;
+      sceneData++;
       markerKey = "";
       const cells = next.getRegion({ x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT }, 0).cells;
       territoryVersion++;
@@ -2202,6 +2388,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         markerRebuilds: markerStats.rebuilds,
         markersReused: markerStats.reused,
         markersCreated: markerStats.created,
+        ambientMsMax: Math.round(perf.ambientMs * 100) / 100,
       };
     },
     markerInfo(id) {
@@ -2223,7 +2410,8 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         .filter((p) => p.x > 0 && p.y > 0 && p.x < v.width && p.y < v.height);
     },
     destroy() {
-      window.clearInterval(pulseTimer);
+      loop.stop();
+      document.removeEventListener("visibilitychange", onVisibility);
       pool.destroy();
       app.destroy(true, { children: true, texture: true });
     },

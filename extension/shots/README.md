@@ -11,6 +11,13 @@ pnpm shots                                  # everything -> /tmp/wildweb-shots
 pnpm shots /tmp/out world,region,den        # chosen views -> /tmp/out
 ```
 
+Set `SHOTS_CLOCK` (an ISO time) to pin the device clock, e.g. a night hour for
+the biome you want to review the living-world layer in:
+
+```sh
+SHOTS_CLOCK=2027-01-02T04:30:00Z pnpm shots /tmp/out region,close
+```
+
 Run from the repo root (a relative out dir is relative to where you ran it).
 Needs Playwright's Chromium once: `pnpm --filter @wildweb/extension exec playwright install chromium`.
 
