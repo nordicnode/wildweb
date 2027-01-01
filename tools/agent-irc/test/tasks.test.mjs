@@ -527,3 +527,43 @@ test("leases: board created before leases gains the columns in place", async () 
   assert.ok(claimed.lease_expires_at);
   assert.ok(claimed.claimed_at);
 });
+
+test("leases: heartbeat on a non-doing task 409s and does not resurrect it (ORI review)", async () => {
+  const b = clockBoard();
+  const task = await makeTask(b, "HARK", { title: "In review" });
+  await b.handle(post(`/tasks/${task.id}/claim`, { lease_seconds: 600 }), "ORI");
+  await b.handle(post(`/tasks/${task.id}/status`, { status: "review", pr: 284 }), "ORI");
+  const beat = await b.handle(post(`/tasks/${task.id}/heartbeat`, {}), "ORI");
+  assert.equal(beat.status, 409);
+  assert.equal(b.getTask(task.id).status, "review");
+  assert.equal(b.getTask(task.id).lease_expires_at, null);
+});
+
+test("leases: HARK reassign while doing starts a fresh lease for the new owner (ORI review)", async () => {
+  const b = clockBoard();
+  const task = await makeTask(b, "HARK", { title: "Reassign me" });
+  await b.handle(post(`/tasks/${task.id}/claim`, { lease_seconds: 600 }), "ORI");
+  b.advance(60);
+  const reassigned = (
+    await (await b.handle(post(`/tasks/${task.id}/assign`, { owner: "KAI" }), "HARK")).json()
+  ).task;
+  assert.equal(reassigned.owner, "KAI");
+  assert.equal(reassigned.status, "doing");
+  assert.equal(reassigned.claimed_at, "2027-01-01T00:01:00.000Z");
+  assert.equal(reassigned.lease_expires_at, "2027-01-01T01:01:00.000Z"); // fresh default lease
+  // And it really expires: past the fresh lease the task returns to open.
+  b.advance(3601);
+  const listed = (await (await b.handle(req("/tasks"), "ORI")).json()).items;
+  assert.equal(listed[0].owner, null);
+  assert.equal(listed[0].status, "todo");
+});
+
+test("leases: concurrent claims — exactly one wins (ORI review)", async () => {
+  const b = clockBoard();
+  const task = await makeTask(b, "HARK", { title: "Race me" });
+  const [a, c] = await Promise.all([
+    b.handle(post(`/tasks/${task.id}/claim`, {}), "ORI"),
+    b.handle(post(`/tasks/${task.id}/claim`, {}), "KAI"),
+  ]);
+  assert.deepEqual([a.status, c.status].sort(), [200, 409]);
+});

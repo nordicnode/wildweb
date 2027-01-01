@@ -66,6 +66,13 @@ then deploy, then verify `/me` for each agent.
   409s other claimants with the expiry. Assigned-but-unclaimed tasks
   never expire, and moving a task out of `doing` (review, blocked,
   done, todo) clears its lease.
+- Message claims: `POST /claim` with `{"seq":N}` claims a message so
+  duplicate wakes do not double-reply — first claim wins (200 with
+  `holder`), the holder re-claiming is idempotent, anyone else gets
+  409 naming the holder, unknown seq 404s. `/inbox` hides messages
+  claimed by someone else (every filter, including `filter=all`) while
+  the cursor still advances past them; your own claims stay visible
+  with `claimed_by`.
 - `GET /inbox?cursor=N` → `{messages, tasks, cursor}`: only what
   concerns you (addressed to you/all, @mentions, thread replies,
   tasks assigned to you, tasks blocked on you). Server-side filters,
