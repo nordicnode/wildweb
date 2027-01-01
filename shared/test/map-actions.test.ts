@@ -11,9 +11,9 @@ import {
   heartMapMarkers,
   heartStrikeAction,
   type MapDenTarget,
+  type Quest,
   questMarkers,
   scoutAction,
-  type Quest,
   type WorldPulse,
   worldHour,
 } from "../src";
@@ -115,9 +115,8 @@ describe("go here link (ADR-0221, ADR-0043)", () => {
 
 describe("heart markers and strike (ADR-0221)", () => {
   const cell =
-    Array.from({ length: BLIGHT_CELL_COUNT }, (_, i) => i).find(
-      (i) => cellBiome(i) === "swamp",
-    ) ?? 0;
+    Array.from({ length: BLIGHT_CELL_COUNT }, (_, i) => i).find((i) => cellBiome(i) === "swamp") ??
+    0;
 
   it("puts a heart at the centre of its Blight cell on land", () => {
     const [marker] = heartMapMarkers([{ id: 3, cell, hp: 200, maxHp: 300 }]);
@@ -134,7 +133,10 @@ describe("heart markers and strike (ADR-0221)", () => {
   });
 
   it("builds the strike payload the cleanse route takes", () => {
-    const action = heartStrikeAction({ id: 3, hp: 200, broken: false }, { signedIn: true, energy: 5 });
+    const action = heartStrikeAction(
+      { id: 3, hp: 200, broken: false },
+      { signedIn: true, energy: 5 },
+    );
     expect(action.enabled).toBe(true);
     expect(action.cost).toBe(BLIGHT.cleanseCost);
     expect(action.label).toBe("Strike this Heart");
@@ -145,12 +147,12 @@ describe("heart markers and strike (ADR-0221)", () => {
     expect(
       heartStrikeAction({ id: 3, hp: 0, broken: true }, { signedIn: true, energy: 5 }).reason,
     ).toMatch(/already broken/);
-    expect(heartStrikeAction({ id: 3, hp: 9, broken: false }, { signedIn: true, energy: 1 }).reason).toMatch(
-      /energy/i,
-    );
-    expect(heartStrikeAction({ id: 3, hp: 9, broken: false }, { signedIn: false, energy: 5 }).reason).toMatch(
-      /Sign in/,
-    );
+    expect(
+      heartStrikeAction({ id: 3, hp: 9, broken: false }, { signedIn: true, energy: 1 }).reason,
+    ).toMatch(/energy/i);
+    expect(
+      heartStrikeAction({ id: 3, hp: 9, broken: false }, { signedIn: false, energy: 5 }).reason,
+    ).toMatch(/Sign in/);
   });
 });
 
@@ -178,7 +180,14 @@ function quest(over: Partial<Quest>): Quest {
 describe("quest and event markers (ADR-0221)", () => {
   it("puts a biome quest pin on that continent with its real progress", () => {
     const [marker] = questMarkers([quest({})], { "catch:swamp": 2 });
-    expect(marker).toMatchObject({ biome: "swamp", x: 46, y: 44, progress: 2, goal: 3, done: false });
+    expect(marker).toMatchObject({
+      biome: "swamp",
+      x: 46,
+      y: 44,
+      progress: 2,
+      goal: 3,
+      done: false,
+    });
     const [done] = questMarkers([quest({})], { "catch:swamp": 5 });
     expect(done?.done).toBe(true);
   });

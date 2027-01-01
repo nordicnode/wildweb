@@ -4,10 +4,10 @@ import { type Quest, type QuestCounters, questProgress } from "./quests";
 import type { BiomeId, TribeId } from "./types";
 import {
   activeEventsAt,
-  type BlightHeart,
   BLIGHT,
   BLIGHT_CELL_TILES,
   BLIGHT_COLS,
+  type BlightHeart,
   cellBiome,
   eventCopy,
   type WorldPulse,
@@ -84,9 +84,7 @@ export function scoutAction(target: MapDenTarget): MapAction {
     cost,
     enabled: reason === null,
     reason,
-    request: target.site
-      ? { method: "POST", path: "/scout", body: { site: target.site } }
-      : null,
+    request: target.site ? { method: "POST", path: "/scout", body: { site: target.site } } : null,
     link: null,
   };
 }
