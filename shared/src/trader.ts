@@ -1,5 +1,6 @@
 import { ITEMS, type ItemId } from "./battle/v2/passives";
 import { DOMAIN_BIOMES } from "./domains";
+import { EVENT_PACKAGES } from "./world/packages";
 
 // The Trader (audit #1, ADR-0151): the Shells sink. Every price lives here;
 // the Worker decides what a purchase costs and the database never trusts a
@@ -81,7 +82,33 @@ export const TRADER_TITLES: ReadonlyArray<{ slug: string; name: string; price: n
   { slug: "shell-collector", name: "Shell Collector", price: 150 },
 ];
 
-/** Every Skins good: all 31 held items, the tonic, warmth, rename and titles. */
+/**
+ * Event cosmetics (ADR-0190, ADR-0541): one title per event package, sold for
+ * Shells in the trainer group beside the standing titles. A package whose
+ * cosmetic is priced in an event material is not sold for Shells and is left
+ * out until a material sink exists.
+ */
+export function eventCosmeticGoods(): TraderGood[] {
+  const goods: TraderGood[] = [];
+  for (const pkg of EVENT_PACKAGES) {
+    const cosmetic = pkg.cosmetic;
+    if (!cosmetic || cosmetic.cost.shells === undefined) {
+      continue;
+    }
+    goods.push({
+      sku: `title:${cosmetic.id}`,
+      kind: "title",
+      group: "trainer",
+      name: cosmetic.name,
+      description: cosmetic.description,
+      price: cosmetic.cost.shells,
+      title: cosmetic.id,
+    });
+  }
+  return goods;
+}
+
+/** Every Skins good: all 31 held items, the tonic, warmth, rename, titles and event titles. */
 export function traderGoods(extra: readonly TraderGood[] = []): TraderGood[] {
   const goods: TraderGood[] = [];
   for (const item of ITEMS) {
@@ -131,6 +158,9 @@ export function traderGoods(extra: readonly TraderGood[] = []): TraderGood[] {
       price: title.price,
       title: title.slug,
     });
+  }
+  for (const good of eventCosmeticGoods()) {
+    goods.push(good);
   }
   for (const good of extra) {
     goods.push(good);
