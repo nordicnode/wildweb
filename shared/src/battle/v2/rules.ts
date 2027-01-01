@@ -37,6 +37,8 @@ export const BATTLE_V2 = {
   chemistryMinBp: 20_000,
   /** Minimum damage of a landed hit. */
   minDamage: 1,
+  /** Home advantage in a biome the side's tribe controls (ADR-0160): x1.10 damage. */
+  homeDamageBp: 11_000,
   /** Default AI expectations (design 10.2). */
   aiRollBp: 9_500,
   aiStaminaPenalty: 8,
@@ -202,4 +204,5 @@ export const HIT_FLAGS = {
   spread: 16,
   synergy: 32,
   dusk: 64,
+  home: 128,
 } as const;

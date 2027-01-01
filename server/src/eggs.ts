@@ -1,6 +1,7 @@
 import { ENCOUNTER, koStateAt } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
+import { genomeHasVariant, noteDexTierSafely } from "./dex";
 import { errorResponse } from "./errors";
 import type { GameRepository } from "./repository";
 
@@ -43,6 +44,9 @@ export function registerEggRoutes(app: Hono<AppEnv>, ctx: EggRouteContext): void
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
     const nowMs = ctx.now();
+    // The egg's own bred flag (a bred egg carries a genome or training).
+    const eggs = await repository.listEggs(userId);
+    const bred = eggs.find((egg) => egg.id === eggId.toLowerCase())?.bred === true;
     const result = await repository.hatchEgg({
       userId,
       eggId: eggId.toLowerCase(),
@@ -51,6 +55,13 @@ export function registerEggRoutes(app: Hono<AppEnv>, ctx: EggRouteContext): void
     });
     switch (result.outcome) {
       case "hatched":
+        await noteDexTierSafely(repository, {
+          userId,
+          speciesId: result.creature.speciesId,
+          variant: genomeHasVariant(result.creature.genome),
+          bred,
+          now: nowMs,
+        });
         return c.json({
           creature: {
             ...result.creature,

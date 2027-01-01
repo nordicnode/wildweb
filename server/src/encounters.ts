@@ -1,6 +1,7 @@
 import {
   BLIGHT,
   buildDex,
+  catchChanceFactor,
   catchSeed,
   claimableSlot,
   createRng,
@@ -27,10 +28,12 @@ import {
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { noteClan } from "./clans";
+import { genomeHasVariant, noteDexTierSafely } from "./dex";
 import { errorResponse } from "./errors";
 import { grantSquadXpSafely } from "./progress";
 import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
+import type { ControlSource } from "./tribes";
 import { attemptBucketKey, type DenTargets, denTargetError } from "./wild-sites";
 import type { PulseSource } from "./world";
 
@@ -49,6 +52,8 @@ export interface EncounterRouteContext {
   resolveGameSeed: (env: AppEnv["Bindings"]) => string;
   denTargets: DenTargets;
   pulses: PulseSource;
+  /** Weekly biome control (ADR-0160); absent means no control bonus. */
+  control?: ControlSource | undefined;
   now: () => number;
 }
 
@@ -136,7 +141,11 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     // Past the day's full-odds wild actions, catch odds taper (never zero).
     const factor = await ctx.denTargets.rewardFactor(repository, userId, den, nowMs);
     const blightFactor = spawn.blighted ? BLIGHT.catchChanceFactor : 1;
-    const caught = rollCatch(seed, spawn.rarity, blightFactor * factor);
+    // The tribe that controls this biome catches 10% better there (ADR-0160).
+    const control = ctx.control ? await ctx.control.current(repository, nowMs) : null;
+    const profile = control ? await repository.getProfile(userId) : null;
+    const controlFactor = catchChanceFactor(control, profile?.tribeId ?? null, den.biome);
+    const caught = rollCatch(seed, spawn.rarity, blightFactor * factor * controlFactor);
     // Eclipse weather (E1, ADR-0122): a caught wild creature can be Titanborn.
     // The roll uses the secret catch seed; the client never knows it.
     let genome = spawn.genome;
@@ -195,6 +204,15 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         });
         if (result.outcome === "caught") {
           await noteClan(repository, userId, nowMs, "catch");
+          // Dex tiers (ADR-0165): from the Worker's own genome and pulse.
+          await noteDexTierSafely(repository, {
+            userId,
+            speciesId: spawn.speciesId,
+            variant: genomeHasVariant(genome),
+            night: phaseAtHour(den.biome, slot) === "night",
+            weather: weatherAt(pulse, den.biome).id,
+            now: nowMs,
+          });
         }
         // The partner earns XP for every attempt, and the healthy team at home
         // earns camp XP alongside it (ADR-0040, ADR-0140); best effort. A
@@ -253,6 +271,10 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         timesSeen: row?.timesSeen ?? 0,
         timesCaught: row?.timesCaught ?? 0,
         owned: row?.owned ?? 0,
+        variant: row?.variant ?? false,
+        night: row?.night ?? false,
+        weathers: row?.weathers ?? [],
+        bred: row?.bred ?? false,
       };
     });
     return c.json({

@@ -88,6 +88,12 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   invalid_loadout: "Pick 1 to 4 different techniques that exist.",
   invalid_item: "Pick a held item that exists.",
   item_not_owned: "You don't own that item yet. Earn Shells from quests and buy it at the Trader.",
+  insufficient_shells:
+    "Not enough Shells. Earn Shells by completing quests and claiming clan goals.",
+  invalid_sku: "The Trader doesn't sell that.",
+  invalid_trainer_name: "Pick a name of 1 to 20 characters.",
+  egg_ready: "That egg is ready to hatch already.",
+  tp_full: "That creature already has all 120 training points.",
   invalid_orders: "Check the orders: use valid conditions, targets and rules for this creature.",
   site_unverified: "This site couldn't be found on the web, so it isn't part of the wilds.",
   site_not_playable: "This site isn't part of the game.",

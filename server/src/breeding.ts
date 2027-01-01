@@ -11,6 +11,7 @@ import {
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
+import { noteDexTierSafely } from "./dex";
 import { errorResponse } from "./errors";
 import type { Logger } from "./logging";
 import type { CreatureRecord, GameRepository } from "./repository";
@@ -129,6 +130,14 @@ export function registerBreedRoutes(app: Hono<AppEnv>, ctx: BreedRouteContext): 
     switch (result.outcome) {
       case "bred":
       case "already_bred":
+        if (result.outcome === "bred") {
+          await noteDexTierSafely(repository, {
+            userId,
+            speciesId: result.egg.speciesId,
+            bred: true,
+            now: nowMs,
+          });
+        }
         return c.json({
           egg: { ...result.egg, bred: true },
           replayed: result.outcome === "already_bred",

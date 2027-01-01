@@ -1,4 +1,5 @@
 import type {
+  ActivityEventRecord,
   BattleLog,
   BattleLogV2,
   BattleSide,
@@ -18,6 +19,7 @@ import type {
   TribeId,
   WorldPulse,
 } from "@wildweb/shared";
+import { type BiomeControlState, parseBiomeControlState } from "@wildweb/shared";
 import type { AuthManager } from "./auth";
 
 export interface Profile {
@@ -34,6 +36,8 @@ export interface Profile {
   shells?: number;
   /** Material counts by id (ADR-0155); absent from older servers. */
   materials?: Record<string, number>;
+  /** Cosmetic title slug bought at the Trader (ADR-0151); absent from older servers. */
+  title?: string | null;
 }
 
 export interface Creature {
@@ -88,6 +92,57 @@ export interface InventoryResponse {
   items: InventoryItem[];
   /** Every player owns this item from signup and keeps it. */
   starterItemId: string;
+}
+
+/** One Trader good as GET /trader lists it (ADR-0151). */
+export interface TraderGoodView {
+  sku: string;
+  kind: "item" | "tonic" | "warmth" | "rename" | "title";
+  group: "items" | "training" | "trainer";
+  name: string;
+  description: string;
+  /** Price in Shells now (Bazaar discount applied). */
+  price: number;
+  /** Price in Shells before the Bazaar discount. */
+  basePrice: number;
+  itemId?: string;
+  title?: string;
+}
+
+export interface TraderResponse {
+  shells: number;
+  atBazaar: boolean;
+  discountBp: number;
+  tonicTp: number;
+  warmthHours: number;
+  renameMaxLength: number;
+  goods: TraderGoodView[];
+}
+
+/** The Trader's answer to POST /trade. */
+export interface TradeResult {
+  outcome: "purchased" | "replayed";
+  sku: string;
+  kind: TraderGoodView["kind"];
+  name: string;
+  price: number;
+  shells: number;
+  item?: { id: string; quantity: number };
+  creatureId?: string;
+  tpUnspent?: number;
+  eggId?: string;
+  hatchAt?: string;
+  displayName?: string;
+  title?: string;
+}
+
+export interface TradeRequest {
+  sku: string;
+  requestId: string;
+  creatureId?: string;
+  eggId?: string;
+  name?: string;
+  at?: string;
 }
 
 /** `POST /breed` (ADR-0103): the egg laid by two parents. */
@@ -449,6 +504,11 @@ export interface DexResponse {
     timesSeen: number;
     timesCaught: number;
     owned: number;
+    /** Dex tier facts (ADR-0165); absent from older servers. */
+    variant?: boolean;
+    night?: boolean;
+    weathers?: string[];
+    bred?: boolean;
   }>;
   seen: number;
   caught: number;
@@ -491,7 +551,13 @@ export interface QuestClaimResult {
   outcome: "claimed" | "already_claimed";
   alreadyClaimed: boolean;
   quest: QuestView;
-  reward: { shells: number; energy: number; xp: number; eggSpecies: CreatureSpeciesId | null };
+  reward: {
+    shells: number;
+    energy: number;
+    xp: number;
+    tp: number;
+    eggSpecies: CreatureSpeciesId | null;
+  };
   bonus: { days: number; shells: number; eggSpecies: CreatureSpeciesId | null } | null;
   progress: { creatureId: string; xp: number; tpUnspent: number; level: number } | null;
   shells: number;
@@ -556,6 +622,8 @@ export interface ApiClient {
   getDex(): Promise<DexResponse>;
   /** Public; carries no URL, no token and nothing about the player. */
   getWorld(): Promise<WorldResponse>;
+  /** Public weekly biome control and tribal standings (ADR-0160). */
+  getControl(): Promise<BiomeControlState>;
   /**
    * Fixed public URL for the compact sites tier table (ADR-0120): no query, no
    * hash, no domain and no auth. The client looks its own site up on device.
@@ -573,10 +641,19 @@ export interface ApiClient {
   setItem(creatureId: string, item: string | null): Promise<{ creature: Creature }>;
   /** Owned held items (ADR-0150). */
   getInventory(): Promise<InventoryResponse>;
+  /** The Trader's goods and prices (ADR-0151); `at` is a curated Bazaar den key. */
+  getTrader(at?: string | null): Promise<TraderResponse>;
+  /** One Trader purchase; `requestId` makes a resubmit safe. */
+  trade(input: TradeRequest): Promise<TradeResult>;
   /** Save or clear a creature's orders (ADR-0117). */
   setOrders(creatureId: string, orders: Orders): Promise<{ creature: Creature }>;
   /** Daily and weekly quests with progress, Shells and streak (ADR-0100). */
   getQuests(): Promise<QuestsResponse>;
+  /** The activity Log events for this player plus world events (ADR-0156). */
+  getActivity(options?: {
+    limit?: number;
+    since?: number;
+  }): Promise<{ events: ActivityEventRecord[] }>;
   claimQuest(period: QuestPeriod, slot: number): Promise<QuestClaimResult>;
   rerollQuest(slot: number): Promise<QuestsResponse>;
   /** Clans v0 (ADR-0119). */
@@ -728,6 +805,9 @@ export function createApiClient(options: {
         body: { creatureId, item },
       }),
     getInventory: () => request<InventoryResponse>("/inventory"),
+    getTrader: (at) =>
+      request<TraderResponse>(at ? `/trader?at=${encodeURIComponent(at)}` : "/trader"),
+    trade: (input) => request<TradeResult>("/trade", { method: "POST", body: input }),
     setOrders: (creatureId, orders) =>
       request<{ creature: Creature }>("/creatures/orders", {
         method: "POST",
@@ -768,6 +848,13 @@ export function createApiClient(options: {
       }),
     getLandmarks: () => request<LandmarkResponse>("/landmarks"),
     getQuests: () => request<QuestsResponse>("/quests"),
+    getActivity: (options) => {
+      const query = new URLSearchParams();
+      if (options?.limit !== undefined) query.set("limit", String(options.limit));
+      if (options?.since !== undefined) query.set("since", String(options.since));
+      const suffix = query.toString();
+      return request<{ events: ActivityEventRecord[] }>(`/activity${suffix ? `?${suffix}` : ""}`);
+    },
     claimQuest: (period, slot) =>
       request<QuestClaimResult>("/quests/claim", { method: "POST", body: { period, slot } }),
     rerollQuest: (slot) =>
@@ -799,6 +886,17 @@ export function createApiClient(options: {
         throw await errorFromResponse(response);
       }
       return (await response.json()) as WorldResponse;
+    },
+    getControl: async () => {
+      const response = await fetchImpl(`${baseUrl}/tribes/control`, { method: "GET" });
+      if (!response.ok) {
+        throw await errorFromResponse(response);
+      }
+      const parsed = parseBiomeControlState(await response.json());
+      if (!parsed) {
+        throw new ApiError(500, "bad_control_state", "Unexpected control answer");
+      }
+      return parsed;
     },
     getBustleSites: async () => {
       const response = await fetchImpl(`${baseUrl}/sites`, {

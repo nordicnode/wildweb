@@ -1,4 +1,4 @@
-import { createRng, SMALLEST_TRIBE_BONUS, SPECIES, SPECIES_IDS } from "@wildweb/shared";
+import { createRng, SPECIES, SPECIES_IDS } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { createCaptureLogger } from "../src/logging";
@@ -333,7 +333,7 @@ describe("POST /me/hatch", () => {
     expect(repository.creatures).toHaveLength(1);
   });
 
-  it("grants the smallest-tribe bonus care when the pick was the smallest tribe", async () => {
+  it("no longer grants the retired smallest-tribe Care bonus (ADR-0160)", async () => {
     const { app, env } = setup();
     await signup(app, env);
     await request(app, env, "/me/tribe", {
@@ -344,7 +344,7 @@ describe("POST /me/hatch", () => {
     const hatch = await request(app, env, "/me/hatch", { method: "POST" });
     expect(hatch.status).toBe(201);
     const body = (await hatch.json()) as { creature: { care: number } };
-    expect(body.creature.care).toBe(SMALLEST_TRIBE_BONUS.starterCare);
+    expect(body.creature.care).toBe(0);
   });
 
   it("requires a profile first", async () => {

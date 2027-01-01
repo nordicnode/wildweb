@@ -1,11 +1,18 @@
 import "./sidepanel.css";
 import {
   ACTION_COSTS,
+  type ActivityActionKind,
+  type ActivityEntry,
+  type ActivityEventRecord,
   BIOMES,
+  type BiomeControlState,
   BLIGHT,
   battleFieldFromWorld,
+  buildActivityFeed,
   ENCOUNTER,
+  ENERGY,
   encounterSlot,
+  energyCapFor,
   formatKoRemaining,
   isBiomeId,
   phaseAt,
@@ -20,6 +27,7 @@ import {
   type TribeId,
   type WorldPulse,
 } from "@wildweb/shared";
+import { renderActivityCard } from "./activity-card";
 import {
   ApiError,
   type BreedResult,
@@ -36,6 +44,9 @@ import {
   type QuestsResponse,
   type QuestView,
   type ScoutResult,
+  type TradeRequest,
+  type TraderGoodView,
+  type TraderResponse,
 } from "./api";
 import { BIOME_ART, pixelArt, TRIBE_ART } from "./art";
 import { AuthError, chromeLaunchWebAuthFlow, createAuthManager, type OAuthProvider } from "./auth";
@@ -115,7 +126,7 @@ import {
   parseLoadoutText,
   techniqueCatalogueLines,
 } from "./loadout";
-import { KO_RECOVERY_ALARM, rememberDen, setKoWatch } from "./notify";
+import { KO_RECOVERY_ALARM, notifyActivityFeed, rememberDen, setKoWatch } from "./notify";
 import {
   closeOnboarding,
   markOnboardingSeen,
@@ -178,6 +189,17 @@ import {
 } from "./site-sorting";
 import { sparAgainstGuards } from "./spar";
 import { renderStatPanel, statPanelModel } from "./stat-panel";
+import {
+  canAfford,
+  titleLabel,
+  tradeNotice,
+  traderIntro,
+  traderPriceText,
+  traderPurseLine,
+  traderSections,
+} from "./trader";
+import { renderTrainSpot } from "./train-spot";
+import { readStoredControl, siteControlLine, writeStoredControl } from "./tribe-control";
 import { obtainTurnstileToken } from "./turnstile";
 import { creatureTypeChips, renderTypeChips } from "./type-chips";
 import { VISITS_KEY, type VisitStatus, visitStatus } from "./visits";
@@ -267,6 +289,8 @@ interface UiState {
   dex: DexResponse | null;
   /** Today's daily and weekly quests (ADR-0101), or null until fetched. */
   quests: QuestsResponse | null;
+  /** Activity Log events from GET /activity (ADR-0156), or null until fetched. */
+  activity: ActivityEventRecord[] | null;
   /** Spawns already tried this panel session, by `attemptKey`. */
   attempts: Map<string, AttemptOutcome>;
   /** Drives the catch animation on the encounter card. */
@@ -301,12 +325,16 @@ interface UiState {
   itemEdit: string | null;
   /** Owned held items from GET /inventory (ADR-0150); null until loaded or on an older server. */
   inventory: InventoryItem[] | null;
+  /** The Trader's goods and prices from GET /trader (ADR-0151); null until loaded. */
+  trader: TraderResponse | null;
   /** Creature whose text orders editor is open (ADR-0117). */
   ordersEdit: string | null;
   /** Local sparring result for the current site (ADR-0117); never sent to the server. */
   spar: { siteKey: string | null; text: string } | null;
   /** Open clan text card panel (ADR-0119): found/browse/roster/summary. */
   clanPanel: ClanPanelState | null;
+  /** Weekly biome control and tribal standings (ADR-0160), or null until fetched. */
+  control: BiomeControlState | null;
 }
 
 const state: UiState = {
@@ -326,6 +354,7 @@ const state: UiState = {
   notice: null,
   dex: null,
   quests: null,
+  activity: null,
   attempts: new Map(),
   catchAnim: null,
   snapshotOwner: null,
@@ -344,9 +373,11 @@ const state: UiState = {
   loadoutEdit: null,
   itemEdit: null,
   inventory: null,
+  trader: null,
   ordersEdit: null,
   spar: null,
   clanPanel: null,
+  control: null,
 };
 
 /** Privacy policy URL, set before the public listing (docs/privacy-policy-draft.md). */
@@ -412,6 +443,8 @@ async function refreshMe(): Promise<void> {
     void loadDex();
     void loadQuests();
     void loadInventory();
+    void loadActivity();
+    void loadTrader();
     void trackCreatures(me.creatures);
   }
 }
@@ -475,6 +508,16 @@ async function loadInventory(): Promise<void> {
   }
 }
 
+/** Fetches the Trader's goods and prices and redraws; hidden on an older server. */
+async function loadTrader(): Promise<void> {
+  try {
+    state.trader = await api.getTrader(state.denKey);
+    render();
+  } catch {
+    // The Trader is a bonus card; the next action or reopen refreshes it.
+  }
+}
+
 /** Fetches the quests and redraws; a failed read leaves the section hidden. */
 async function loadQuests(): Promise<void> {
   try {
@@ -483,6 +526,71 @@ async function loadQuests(): Promise<void> {
   } catch {
     // Quests are a bonus panel; the next action or reopen refreshes them.
   }
+}
+
+/** Builds the Log entries from the server events and what the device knows (ADR-0156). */
+function activityEntries(): ActivityEntry[] {
+  const quests = state.quests;
+  const claimable = quests
+    ? [...quests.daily, ...quests.weekly].filter((q) => q.complete && !q.claimed).length
+    : 0;
+  const streakAtRisk = quests ? quests.streak.current > 0 && !quests.streak.doneToday : false;
+  return buildActivityFeed({
+    now: Date.now(),
+    events: state.activity ?? [],
+    eggs: (state.me?.eggs ?? []).map((egg) => ({
+      id: egg.id,
+      speciesId: egg.speciesId,
+      hatchAt: egg.hatchAt,
+    })),
+    quests: quests ? { claimable, streakAtRisk } : null,
+    limit: 12,
+  });
+}
+
+/** Fetches the activity Log and notifies the top three kinds (ADR-0156). */
+async function loadActivity(): Promise<void> {
+  try {
+    const { events } = await api.getActivity({ limit: 20 });
+    state.activity = events;
+    render();
+    void deliverActivityNotifications();
+  } catch {
+    // Older server or a blip: the Log stays hidden until the next open refresh.
+  }
+}
+
+async function deliverActivityNotifications(): Promise<void> {
+  try {
+    const entries = activityEntries();
+    await notifyActivityFeed(
+      {
+        store: localStore,
+        now: () => Date.now(),
+        show: (event) =>
+          chrome.notifications.create(`wildweb-${event.kind}-${Date.now()}`, {
+            type: "basic",
+            iconUrl: chrome.runtime.getURL("icon-128.png"),
+            title: event.title,
+            message: event.message,
+          }),
+      },
+      entries,
+    );
+  } catch {
+    // Notifications are optional (ADR-0036); a failure never blocks the panel.
+  }
+}
+
+/** One action per Log row: jump to the card it names, or open the Hub map. */
+function runActivityAction(kind: ActivityActionKind): void {
+  if (kind === "map" || kind === "events") {
+    void openHub().catch(() => undefined);
+    return;
+  }
+  const selector = kind === "hatch" ? "[data-eggs]" : "[data-quests]";
+  const target = document.querySelector<HTMLElement>(selector);
+  target?.scrollIntoView({ block: "start", behavior: "smooth" });
 }
 
 /** Refreshes the quests after an action without throwing or redrawing. */
@@ -868,6 +976,25 @@ async function refreshPulse(): Promise<void> {
     if (!state.busy) {
       render();
     }
+  }
+}
+
+// Weekly biome control (ADR-0160): public game state, cached on the device for
+// the site card and the toolbar badge tooltip.
+async function refreshControl(): Promise<void> {
+  if (!config.apiUrl) {
+    state.control = await readStoredControl(localStore);
+    return;
+  }
+  try {
+    const control = await api.getControl();
+    state.control = control;
+    await writeStoredControl(localStore, control);
+    if (!state.busy) {
+      render();
+    }
+  } catch {
+    state.control = state.control ?? (await readStoredControl(localStore));
   }
 }
 
@@ -1439,8 +1566,10 @@ function renderHome(section: HTMLElement): void {
     return;
   }
   const tribeName = profile.tribeId ? TRIBES[profile.tribeId].name : "No tribe";
+  const title = titleLabel(profile.title);
+  const trainer = title ? `${profile.displayName} · ${title}` : profile.displayName;
   const status = el("p", {
-    text: `${profile.displayName} · ${tribeName}`,
+    text: `${trainer} · ${tribeName}`,
     className: "with-art",
     data: { status: "" },
   });
@@ -1448,7 +1577,10 @@ function renderHome(section: HTMLElement): void {
     status.prepend(pixelArt(TRIBE_ART[profile.tribeId], "tribe"));
   }
   section.append(status);
-  const energy = energyStatus(profile, Date.now());
+  const energyCapBonus = state.control
+    ? energyCapFor(state.control, profile.tribeId) - ENERGY.cap
+    : 0;
+  const energy = energyStatus(profile, Date.now(), energyCapBonus);
   const gained = state.shownEnergy !== null && energy.energy > state.shownEnergy;
   state.shownEnergy = energy.energy;
   const energyLine = el("p", {
@@ -1479,9 +1611,16 @@ function renderHome(section: HTMLElement): void {
   if (encounter) {
     section.append(encounter);
   }
+  if (state.activity !== null) {
+    section.append(renderActivityCard({ entries: activityEntries(), onAction: runActivityAction }));
+  }
   const quests = renderQuests();
   if (quests) {
     section.append(quests);
+  }
+  const trader = renderTrader();
+  if (trader) {
+    section.append(trader);
   }
   const eggs = renderEggs();
   if (eggs) {
@@ -1559,6 +1698,7 @@ function renderHome(section: HTMLElement): void {
           busy: state.busy,
         }),
       );
+      card.append(renderTrainSpot(creature));
     }
     // Plain-text loadout editor (ADR-0113): 1-4 techniques from the launch set.
     const loadoutIds = creatureLoadout(creature);
@@ -1963,6 +2103,144 @@ function renderQuests(): HTMLElement | null {
     card.append(list);
   }
   return card;
+}
+
+/** The Trader's plain-text card (ADR-0151): the Shells sink for items, training, eggs, rename and titles. */
+function renderTrader(): HTMLElement | null {
+  const trader = state.trader;
+  if (!trader) {
+    return null;
+  }
+  const card = el("div", { className: "site-card", data: { trader: "" } });
+  card.append(el("h2", { text: "Trader" }));
+  card.append(el("p", { text: traderPurseLine(trader.shells), data: { traderPurse: "" } }));
+  card.append(
+    el("p", { text: traderIntro(trader), className: "tend-note", data: { traderIntro: "" } }),
+  );
+  const creatures = state.me?.creatures ?? [];
+  const eggs = state.me?.eggs ?? [];
+  for (const section of traderSections(trader)) {
+    card.append(el("h3", { text: section.label, data: { traderGroup: section.group } }));
+    const list = el("ul", { className: "rest-list" });
+    for (const good of section.rows) {
+      const row = el("li", { data: { tradeGood: good.sku } });
+      row.append(el("span", { text: `${good.name} — ${traderPriceText(good, trader.atBazaar)}` }));
+      row.append(el("p", { text: good.description, className: "tend-note" }));
+      let hasTarget = true;
+      if (good.kind === "tonic") {
+        if (creatures.length === 0) {
+          hasTarget = false;
+          row.append(
+            el("p", {
+              text: "No creatures yet. Hatch your starter first.",
+              className: "tend-note",
+            }),
+          );
+        } else {
+          const select = document.createElement("select");
+          select.setAttribute("aria-label", `Creature for ${good.name}`);
+          for (const creature of creatures) {
+            const option = document.createElement("option");
+            option.value = creature.id;
+            option.textContent = `${creatureDisplayName(creature)} (${creature.tpUnspent ?? 0} points waiting)`;
+            select.append(option);
+          }
+          row.append(select);
+        }
+      } else if (good.kind === "warmth") {
+        if (eggs.length === 0) {
+          hasTarget = false;
+          row.append(
+            el("p", {
+              text: "No eggs waiting. Find eggs by scouting dens, quests, Blight Hearts, clan goals or breeding.",
+              className: "tend-note",
+            }),
+          );
+        } else {
+          const select = document.createElement("select");
+          select.setAttribute("aria-label", `Egg for ${good.name}`);
+          for (const egg of eggs) {
+            const option = document.createElement("option");
+            option.value = egg.id;
+            option.textContent = `${speciesName(egg.speciesId)} egg (hatches ${new Date(egg.hatchAt).toLocaleString()})`;
+            select.append(option);
+          }
+          row.append(select);
+        }
+      } else if (good.kind === "rename") {
+        const input = document.createElement("input");
+        input.type = "text";
+        input.value = state.me?.profile?.displayName ?? "";
+        input.maxLength = trader.renameMaxLength;
+        input.setAttribute("aria-label", "New trainer name");
+        input.dataset.traderName = "";
+        input.disabled = state.busy;
+        row.append(input);
+      }
+      if (good.kind === "title" && state.me?.profile?.title === good.title) {
+        row.append(el("span", { text: "Current title", className: "tend-note" }));
+      } else if (hasTarget) {
+        row.append(
+          actionButton("Buy", { action: "trade-buy", sku: good.sku }, () =>
+            buyFromTrader(good, row),
+          ),
+        );
+      }
+      if (!canAfford(trader.shells, good.price)) {
+        row.append(
+          el("p", {
+            text: "Earn Shells by completing quests.",
+            className: "tend-note",
+            data: { traderShort: "" },
+          }),
+        );
+      }
+      list.append(row);
+    }
+    card.append(list);
+  }
+  return card;
+}
+
+function buyFromTrader(good: TraderGoodView, row: HTMLElement): void {
+  const trader = state.trader;
+  const request: TradeRequest = { sku: good.sku, requestId: newRequestId() };
+  if (state.denKey) {
+    request.at = state.denKey;
+  }
+  if (good.kind === "tonic") {
+    const select = row.querySelector("select");
+    if (!select?.value) {
+      return;
+    }
+    request.creatureId = select.value;
+  } else if (good.kind === "warmth") {
+    const select = row.querySelector("select");
+    if (!select?.value) {
+      return;
+    }
+    request.eggId = select.value;
+  } else if (good.kind === "rename") {
+    request.name = row.querySelector("input")?.value ?? "";
+  }
+  void withBusy(async () => {
+    const result = await api.trade(request);
+    state.notice = tradeNotice(result, good, trader?.warmthHours ?? 6);
+    if (state.me?.profile) {
+      state.me.profile.shells = result.shells;
+      if (result.displayName) {
+        state.me.profile.displayName = result.displayName;
+      }
+      if (result.title) {
+        state.me.profile.title = result.title;
+      }
+    }
+    await refreshMe();
+    await loadTrader();
+    if (good.kind === "item") {
+      await loadInventory();
+    }
+  });
 }
 
 /** Unhatched eggs as pixel-egg tiles with a Hatch button once ready (ADR-0102, ADR-0055). */
@@ -2399,6 +2677,20 @@ function renderSiteCard(energy: number): HTMLElement {
     card.append(el("h2", { text: `${site.domain} · ${biome.name}` }));
   }
   card.append(renderSky(site.biome));
+  const controlLine = siteControlLine(
+    state.control,
+    site.biome,
+    state.me?.profile?.tribeId ?? null,
+  );
+  if (controlLine) {
+    card.append(
+      el("p", {
+        text: controlLine,
+        className: "tend-note",
+        data: { tribeControl: site.biome },
+      }),
+    );
+  }
   const blight = renderBlight(energy);
   if (blight) {
     card.append(blight);
@@ -3057,6 +3349,7 @@ async function refreshSite(tab: ActiveTab): Promise<void> {
   state.site = await classifySiteOnDevice(tab.url, { store: localStore, signals });
   state.siteKey = state.site ? await siteKeyFor(state.site) : null;
   state.denKey = await cachedDenKey(localStore, state.site);
+  void loadTrader();
 }
 
 // The panel stays open while the player switches tabs or navigates, so it follows
@@ -3141,6 +3434,7 @@ async function init(): Promise<void> {
   });
   void updateBadge().catch(() => undefined);
   void refreshPulse().catch(() => undefined);
+  void refreshControl().catch(() => undefined);
   // Spawns re-roll on the UTC hour; redraw when the slot turns over.
   let shownSlot = encounterSlot(Date.now());
   setInterval(() => {
@@ -3153,6 +3447,7 @@ async function init(): Promise<void> {
     // A new hour needs its pulse; the loader caches it and retries at most once a minute.
     if (state.pulse?.hour !== slot) {
       void refreshPulse().catch(() => undefined);
+      void refreshControl().catch(() => undefined);
     } else if (state.site) {
       // Keep "Night falls in N min" current without redrawing the panel.
       const next = document.querySelector<HTMLElement>("[data-sky] .sky-next");

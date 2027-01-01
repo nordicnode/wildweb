@@ -1,23 +1,18 @@
 -- Wildweb materials: inventory and forage (ADR-0145).
 --
---   inventory         one row per player per material, the count held.
 --   material_forages  one row per player per den key per UTC day: the once-a-
 --                     day-per-site rule. Like dens and den_guards, den_key is
 --                     the Worker's key (a curated domain or a secret-peppered
 --                     wild key, ADR-0043); no visited domain is ever stored.
 --
+-- The counts held live in the one materials purse every crew shares:
+-- profiles.materials (jsonb object of material id to count, added by the den
+-- yield, migration 0050, ADR-0155).
+--
 -- The Worker rolls which of the biome's two materials a forage yields from a
 -- seed only it has (shared rollForageMaterial) and passes the id here.
 -- Blightshards come from blight_cleanse's caller only (grant_material), never
 -- from forage_material: no biome lists that id.
-
-create table public.inventory (
-  owner_id uuid not null references public.profiles (id) on delete cascade,
-  material text not null check (material ~ '^[a-z][a-z0-9]*(-[a-z0-9]+)*$' and char_length(material) <= 32),
-  count int not null default 0 check (count between 0 and 1000000),
-  updated_at timestamptz not null,
-  primary key (owner_id, material)
-);
 
 create table public.material_forages (
   owner_id uuid not null references public.profiles (id) on delete cascade,
@@ -30,11 +25,10 @@ create table public.material_forages (
 
 create index material_forages_owner_day_idx on public.material_forages (owner_id, day);
 
-alter table public.inventory enable row level security;
 alter table public.material_forages enable row level security;
 
-revoke all on table public.inventory, public.material_forages from public, anon, authenticated;
-grant all on table public.inventory, public.material_forages to service_role;
+revoke all on table public.material_forages from public, anon, authenticated;
+grant all on table public.material_forages to service_role;
 
 -- ---------------------------------------------------------------------------
 -- forage_material: the one forage a player may take on a site today.
@@ -88,12 +82,14 @@ begin
   insert into public.material_forages (owner_id, den_key, day, material, foraged_at)
   values (p_user_id, p_den_key, p_day, p_material, p_now);
 
-  insert into public.inventory (owner_id, material, count, updated_at)
-  values (p_user_id, p_material, 1, p_now)
-  on conflict (owner_id, material) do update
-    set count = public.inventory.count + 1,
-        updated_at = p_now
-  returning count into v_count;
+  update public.profiles
+     set materials = jsonb_set(
+           materials,
+           array[p_material],
+           to_jsonb(least(1000, coalesce((materials ->> p_material)::int, 0) + 1)),
+           true)
+   where id = p_user_id
+  returning (materials ->> p_material)::int into v_count;
 
   return jsonb_build_object(
     'outcome', 'foraged',
@@ -132,12 +128,14 @@ begin
     return jsonb_build_object('outcome', 'profile_missing');
   end if;
 
-  insert into public.inventory (owner_id, material, count, updated_at)
-  values (p_user_id, p_material, p_count, p_now)
-  on conflict (owner_id, material) do update
-    set count = least(public.inventory.count + p_count, 1000000),
-        updated_at = p_now
-  returning count into v_count;
+  update public.profiles
+     set materials = jsonb_set(
+           materials,
+           array[p_material],
+           to_jsonb(least(1000, coalesce((materials ->> p_material)::int, 0) + p_count)),
+           true)
+   where id = p_user_id
+  returning (materials ->> p_material)::int into v_count;
 
   return jsonb_build_object('outcome', 'granted', 'material', p_material, 'count', v_count);
 end;

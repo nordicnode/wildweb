@@ -2,7 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProfile, createTestDb } from "./helpers";
 
-// Migration 0046 (ADR-0145): the materials inventory and the once-per-site-per-
+// Migration 0046 (ADR-0145): the materials wallet and the once-per-site-per-
 // day forage rule. forage_material grants one material from a biome pool the
 // Worker rolls; grant_material adds a material the game grants (Blightshards).
 
@@ -46,13 +46,13 @@ describe("materials and forage (migration 0046)", () => {
 
   const covered = async (userId: string, material: string): Promise<number> => {
     const result = await db.query<{ count: number }>(
-      "select count from public.inventory where owner_id = $1 and material = $2",
+      "select coalesce((materials ->> $2)::int, 0) as count from public.profiles where id = $1",
       [userId, material],
     );
     return result.rows[0]?.count ?? 0;
   };
 
-  it("grants one material and stores it in the inventory", async () => {
+  it("grants one material into the shared materials wallet", async () => {
     const first = await forage(USER, "wilds:abc", "peat");
     expect(first).toEqual({ outcome: "foraged", material: "peat", count: 1, forages_today: 1 });
     expect(await covered(USER, "peat")).toBe(1);
@@ -90,7 +90,7 @@ describe("materials and forage (migration 0046)", () => {
     expect((await forage(ghost, "wilds:abc", "peat")).outcome).toBe("profile_missing");
     expect((await forage(USER, "wilds:abc", "Peat!")).outcome).toBe("invalid");
     expect((await forage(USER, "wilds:abc", "peat", DAY, 0)).outcome).toBe("invalid");
-    expect(await covered(USER, "peat")).toBe(1 - 1);
+    expect(await covered(USER, "peat")).toBe(0);
   });
 
   it("grant_material adds Blightshards without touching the forage rule", async () => {

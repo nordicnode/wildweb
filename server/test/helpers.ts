@@ -1,5 +1,7 @@
 import {
+  type ActivityEventRecord,
   advanceStreak,
+  type BiomeControlState,
   type BiomeId,
   BLIGHT_WEEK_HOURS,
   BUSTLE,
@@ -19,6 +21,7 @@ import {
   clanGoalThreshold,
   clanSizeBracket,
   clanWeeklyGoal,
+  controlWeekStart as controlWeek,
   DEN_SNAPSHOT_LIMIT,
   decodeBlightGrid,
   denCell,
@@ -161,6 +164,7 @@ import type {
   InventoryItemRecord,
   MapBackfillRow,
   MapUnpositionedDen,
+  NoteDexTierInput,
   PickTribeResult,
   PrepareChallengeInput,
   PrepareChallengeResult,
@@ -173,6 +177,8 @@ import type {
   SetLoadoutResult,
   SetOrdersInput,
   SetOrdersResult,
+  TradeBuyInput,
+  TradeBuyResult,
   TrainCreatureInput,
   TrainCreatureResult,
   TribeCounts,
@@ -336,6 +342,8 @@ export class MemoryGameRepository implements GameRepository {
       expiresAt: number;
     }
   >();
+  readonly activityEvents: ActivityEventRecord[] = [];
+  private activityId = 0;
   readonly creatures: CreatureRecord[] = [];
   readonly clans = new Map<string, MemoryClan>();
   readonly clanMembers = new Map<string, MemoryClanMember>();
@@ -362,6 +370,8 @@ export class MemoryGameRepository implements GameRepository {
   readonly denGuards: DenGuardRecord[] = [];
   /** Owned held items per player (ADR-0150): item id -> quantity. */
   readonly inventory = new Map<string, Map<string, number>>();
+  /** Stored Trader purchases by "user:requestId" (ADR-0151). */
+  readonly trades = new Map<string, TradeBuyResult>();
   readonly eggs: Array<{
     id: string;
     ownerId: string;
@@ -396,6 +406,11 @@ export class MemoryGameRepository implements GameRepository {
   readonly dex = new Map<
     string,
     { timesSeen: number; timesCaught: number; firstSeenAt: string; firstCaughtAt: string | null }
+  >();
+  /** Dex tier facts by `player:species` (0055, ADR-0165). */
+  readonly dexTiers = new Map<
+    string,
+    { variant: boolean; night: boolean; weathers: string[]; bred: boolean }
   >();
 
   /** Stored pulses by UTC hour index, like public.world_pulses (0009). */
@@ -949,6 +964,8 @@ export class MemoryGameRepository implements GameRepository {
       hatchedAt: null,
       createdAt: created,
       smallestTribeBonus: false,
+      shells: 0,
+      title: null,
     };
     this.profiles.set(userId, profile);
     this.inventory.set(userId, new Map([[STARTER_ITEM_ID, 1]]));
@@ -1209,7 +1226,11 @@ export class MemoryGameRepository implements GameRepository {
     cost: number,
     now: number,
   ): { ok: boolean; energy: number; energyUpdatedAt: string } {
-    const result = spendEnergy(profile.energy, Date.parse(profile.energyUpdatedAt), now, cost);
+    const { byTribe, total } = this.tribeStrengths(now);
+    const mine = byTribe.find((row) => row.tribe === profile.tribeId)?.strength ?? 0;
+    const underdog = profile.tribeId !== null && total > 0 && mine / total < 0.25;
+    const cap = underdog ? ENERGY.cap + 1 : ENERGY.cap;
+    const result = spendEnergy(profile.energy, Date.parse(profile.energyUpdatedAt), now, cost, cap);
     profile.energy = result.energy;
     profile.energyUpdatedAt = new Date(result.updatedAt).toISOString();
     return { ok: result.ok, energy: result.energy, energyUpdatedAt: profile.energyUpdatedAt };
@@ -1696,10 +1717,13 @@ export class MemoryGameRepository implements GameRepository {
           : (this.creatureById(award.target.creatureId) ?? null);
       if (!target) continue;
       const tp = normaliseTraining(target.tp);
+      const beforeLevel = levelForXp(target.xp ?? 0);
       target.xp = Math.min(59206, (target.xp ?? 0) + Math.min(200, Math.max(0, award.xp)));
+      // Every level-up pays training points (ADR-0141), mirroring award_progress.
+      const levelTp = CREATURE_STATS.tpPerLevel * Math.max(0, levelForXp(target.xp) - beforeLevel);
       target.tpUnspent = Math.min(
         CREATURE_STATS.tpTotal - trainingTotal(tp),
-        (target.tpUnspent ?? 0) + Math.min(3, Math.max(0, award.tp)),
+        (target.tpUnspent ?? 0) + Math.min(3, Math.max(0, award.tp)) + levelTp,
       );
       updates.push({
         creatureId: target.id,
@@ -1759,6 +1783,106 @@ export class MemoryGameRepository implements GameRepository {
     }
     creature.heldItem = input.item;
     return { outcome: "updated", creature: { ...creature, heldItem: input.item } };
+  }
+
+  async tradeBuy(input: TradeBuyInput): Promise<TradeBuyResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    const shells = profile.shells ?? 0;
+    const existing = this.trades.get(`${input.userId}:${input.requestId}`);
+    if (existing) {
+      return { ...existing, outcome: "replayed", shells } as TradeBuyResult;
+    }
+    if (shells < input.price) {
+      return { outcome: "insufficient_shells", shells, price: input.price };
+    }
+    let result: TradeBuyResult;
+    switch (input.kind) {
+      case "item": {
+        const itemId = input.itemId ?? "";
+        if (!/^[a-z][a-z0-9-]{1,31}$/.test(itemId)) {
+          return { outcome: "invalid_trade" };
+        }
+        const owned = this.inventory.get(input.userId) ?? new Map<string, number>();
+        const quantity = Math.min(99, (owned.get(itemId) ?? 0) + 1);
+        owned.set(itemId, quantity);
+        this.inventory.set(input.userId, owned);
+        result = { outcome: "purchased", shells: 0, price: input.price, itemId, quantity };
+        break;
+      }
+      case "tonic": {
+        const creature = this.creatures.find(
+          (c) => c.id === input.creatureId && c.ownerId === input.userId,
+        );
+        if (!creature) {
+          return { outcome: "creature_not_found" };
+        }
+        const used = Object.values(creature.tp ?? {}).reduce((sum, n) => sum + (n ?? 0), 0);
+        const unspent = creature.tpUnspent ?? 0;
+        if (used + unspent >= 120) {
+          return { outcome: "tp_full" };
+        }
+        const next = Math.min(120 - used, unspent + input.amount);
+        creature.tpUnspent = next;
+        result = {
+          outcome: "purchased",
+          shells: 0,
+          price: input.price,
+          creatureId: creature.id,
+          tpUnspent: next,
+        };
+        break;
+      }
+      case "warmth": {
+        const egg = this.eggs.find((e) => e.id === input.eggId && e.ownerId === input.userId);
+        if (!egg) {
+          return { outcome: "egg_not_found" };
+        }
+        if (egg.hatchedAt !== null) {
+          return { outcome: "egg_hatched" };
+        }
+        const hatchMs = Date.parse(egg.hatchAt);
+        if (hatchMs <= input.now) {
+          return { outcome: "egg_ready" };
+        }
+        const next = Math.max(input.now, hatchMs - input.amount * 3600_000);
+        egg.hatchAt = new Date(next).toISOString();
+        result = {
+          outcome: "purchased",
+          shells: 0,
+          price: input.price,
+          eggId: egg.id,
+          hatchAt: egg.hatchAt,
+        };
+        break;
+      }
+      case "rename": {
+        const name = input.text ?? "";
+        if (name.length < 1 || name.length > 20) {
+          return { outcome: "invalid_trainer_name" };
+        }
+        profile.displayName = name;
+        result = { outcome: "purchased", shells: 0, price: input.price, displayName: name };
+        break;
+      }
+      case "title": {
+        const title = input.text ?? "";
+        if (!/^[a-z][a-z0-9-]{1,31}$/.test(title)) {
+          return { outcome: "invalid_trade" };
+        }
+        profile.title = title;
+        result = { outcome: "purchased", shells: 0, price: input.price, title };
+        break;
+      }
+      default:
+        return { outcome: "invalid_trade" };
+    }
+    profile.shells = shells - input.price;
+    result.shells = profile.shells;
+    this.trades.set(`${input.userId}:${input.requestId}`, result);
+    return result;
   }
 
   async listInventory(userId: string): Promise<InventoryItemRecord[]> {
@@ -2039,6 +2163,7 @@ export class MemoryGameRepository implements GameRepository {
       shells: input.shells,
       energy: input.energy,
       xp: input.xp,
+      tp: input.tp,
       eggSpecies: input.eggSpecies,
     };
     this.questClaims.push({
@@ -2097,6 +2222,29 @@ export class MemoryGameRepository implements GameRepository {
     return snapshot("claimed", reward, bonus);
   }
 
+  async noteDexTier(input: NoteDexTierInput): Promise<void> {
+    if (!this.profiles.has(input.userId)) {
+      return;
+    }
+    const key = `${input.userId}:${input.speciesId}`;
+    const prev = this.dexTiers.get(key) ?? {
+      variant: false,
+      night: false,
+      weathers: [],
+      bred: false,
+    };
+    const weathers = new Set(prev.weathers);
+    if (input.weather) {
+      weathers.add(input.weather);
+    }
+    this.dexTiers.set(key, {
+      variant: prev.variant || input.variant === true,
+      night: prev.night || input.night === true,
+      bred: prev.bred || input.bred === true,
+      weathers: [...weathers].sort(),
+    });
+  }
+
   async listDex(userId: string): Promise<DexRecord[]> {
     const species = new Set<CreatureSpeciesId>();
     for (const key of this.dex.keys()) {
@@ -2112,6 +2260,7 @@ export class MemoryGameRepository implements GameRepository {
       const row = this.dex.get(`${userId}:${speciesId}`);
       const mine = owned.filter((c) => c.speciesId === speciesId);
       const firstOwned = mine[0]?.createdAt ?? null;
+      const tiers = this.dexTiers.get(`${userId}:${speciesId}`);
       return {
         speciesId,
         timesSeen: row?.timesSeen ?? 0,
@@ -2119,8 +2268,92 @@ export class MemoryGameRepository implements GameRepository {
         firstSeenAt: row?.firstSeenAt ?? firstOwned,
         firstCaughtAt: row?.firstCaughtAt ?? firstOwned,
         owned: mine.length,
+        variant: tiers?.variant ?? false,
+        night: tiers?.night ?? false,
+        weathers: tiers?.weathers ?? [],
+        bred: tiers?.bred ?? false,
       };
     });
+  }
+
+  /** Stored weekly tallies (weekStart -> biome entries), like public.biome_control. */
+  readonly biomeControlWeeks = new Map<
+    string,
+    Array<{ biome: BiomeId; tribe: TribeId; score: number; shareBp: number }>
+  >();
+
+  private tribeStrengths(now: number): {
+    byBiome: Array<{ biome: BiomeId; tribe: TribeId; strength: number }>;
+    byTribe: Array<{ tribe: TribeId; strength: number }>;
+    total: number;
+  } {
+    const live = [...this.dens.values()].filter(
+      (den) =>
+        den.ownerTribe !== null &&
+        this.denGuards.some(
+          (guard) =>
+            guard.denDomain === den.domain && !isGuardExpired(Date.parse(guard.postedAt), now),
+        ),
+    );
+    const biomeMap = new Map<string, { biome: BiomeId; tribe: TribeId; strength: number }>();
+    const tribeMap = new Map<TribeId, number>();
+    let total = 0;
+    for (const den of live) {
+      const strength = this.effectiveStrength(den.domain, now);
+      if (strength <= 0 || den.ownerTribe === null) {
+        continue;
+      }
+      total += strength;
+      const key = `${den.biome}:${den.ownerTribe}`;
+      const current = biomeMap.get(key);
+      if (current) {
+        current.strength += strength;
+      } else {
+        biomeMap.set(key, { biome: den.biome, tribe: den.ownerTribe, strength });
+      }
+      tribeMap.set(den.ownerTribe, (tribeMap.get(den.ownerTribe) ?? 0) + strength);
+    }
+    return {
+      byBiome: [...biomeMap.values()],
+      byTribe: [...tribeMap.entries()].map(([tribe, strength]) => ({ tribe, strength })),
+      total,
+    };
+  }
+
+  async biomeControl(now: number): Promise<BiomeControlState> {
+    const weekStart = controlWeek(now);
+    const stored = this.biomeControlWeeks.get(weekStart);
+    const { byBiome, byTribe, total } = this.tribeStrengths(now);
+    const biomes = stored
+      ? [...stored]
+      : [...byBiome]
+          .sort((a, b) => b.strength - a.strength || a.tribe.localeCompare(b.tribe))
+          .filter(
+            (entry, index, all) => all.findIndex((other) => other.biome === entry.biome) === index,
+          )
+          .map((entry) => {
+            const biomeTotal = byBiome
+              .filter((row) => row.biome === entry.biome)
+              .reduce((sum, row) => sum + row.strength, 0);
+            return {
+              biome: entry.biome,
+              tribe: entry.tribe,
+              score: Math.round(entry.strength),
+              shareBp: biomeTotal > 0 ? Math.round((entry.strength / biomeTotal) * 10_000) : 0,
+            };
+          });
+    return {
+      weekStart,
+      tallied: stored !== undefined,
+      total: Math.round(total),
+      biomes,
+      tribes: byTribe.map(({ tribe, strength }) => ({
+        tribe,
+        score: Math.round(strength),
+        shareBp: total > 0 ? Math.round((strength / total) * 10_000) : 0,
+        underdog: total > 0 && strength / total < 0.25,
+      })),
+    };
   }
 
   async listDenSnapshot(now: number): Promise<DenSnapshotResult> {
@@ -2816,6 +3049,42 @@ export class MemoryGameRepository implements GameRepository {
     const next = (this.wildActions.get(key) ?? 0) + 1;
     this.wildActions.set(key, next);
     return next;
+  }
+
+  async activityFeed(
+    userId: string,
+    options: { limit?: number; sinceId?: number } = {},
+  ): Promise<ActivityEventRecord[]> {
+    const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 30)));
+    const sinceId = Math.max(0, Math.floor(options.sinceId ?? 0));
+    return this.activityEvents
+      .filter((e) => e.id > sinceId)
+      .filter(
+        (e) =>
+          (e as ActivityEventRecord & { playerId?: string | null }).playerId == null ||
+          (e as ActivityEventRecord & { playerId?: string | null }).playerId === userId,
+      )
+      .sort((a, b) => b.id - a.id)
+      .slice(0, limit);
+  }
+
+  async activityEventAdd(input: {
+    playerId: string | null;
+    kind: ActivityEventRecord["kind"];
+    tribe: TribeId | null;
+    data: Record<string, unknown>;
+    now: number;
+  }): Promise<number> {
+    const id = ++this.activityId;
+    this.activityEvents.push({
+      id,
+      kind: input.kind,
+      tribe: input.tribe,
+      data: input.data,
+      createdAt: input.now,
+      ...({ playerId: input.playerId } as object),
+    } as ActivityEventRecord);
+    return id;
   }
 
   async grantShells(userId: string, amount: number, _now: number): Promise<number | null> {

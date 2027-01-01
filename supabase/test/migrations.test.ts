@@ -24,6 +24,7 @@ describe("migrations", () => {
     expect(tables.rows.map((r) => r.tablename)).toEqual([
       "activity_events",
       "battles",
+      "biome_control",
       "blight_cell_points",
       "blight_cells",
       "blight_contributions",
@@ -45,11 +46,11 @@ describe("migrations", () => {
       "eggs",
       "encounter_attempts",
       "heartbeat",
-      "inventory",
       "landmark_names",
       "map_cells",
       "material_forages",
       "player_dex",
+      "player_dex_tiers",
       "player_items",
       "profiles",
       "quest_activity",
@@ -59,6 +60,7 @@ describe("migrations", () => {
       "quest_weeks",
       "rate_limit_windows",
       "site_lures",
+      "trades",
       "tribes",
       "wild_action_days",
       "world_events",
@@ -88,7 +90,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(41);
+    expect(rows.rows).toHaveLength(43);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }
@@ -103,7 +105,7 @@ describe("migrations", () => {
     expect(initial.rows[0]?.energy).toBe(12);
 
     await expect(
-      db.query("update public.profiles set energy = 13 where id = $1", [USER_A]),
+      db.query("update public.profiles set energy = 14 where id = $1", [USER_A]),
     ).rejects.toThrow(/check constraint|profiles_energy_check/i);
     await expect(
       db.query("update public.profiles set energy = -1 where id = $1", [USER_A]),

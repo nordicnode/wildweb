@@ -1,5 +1,8 @@
 import type {
+  ActivityEventKind,
+  ActivityEventRecord,
   BattleSide,
+  BiomeControlState,
   BiomeId,
   CreatureGenome,
   CreatureProgressFields,
@@ -44,6 +47,8 @@ export interface ProfileRecord {
   shells?: number;
   /** Material counts by id (ADR-0155, migration 0050); absent before 0050. */
   materials?: Record<string, number>;
+  /** Cosmetic title slug bought at the Trader (ADR-0151); null or absent means none. */
+  title?: string | null;
 }
 
 export interface CreatureRecord {
@@ -292,6 +297,12 @@ export interface MapRepository {
   listGuardedDens(userId: string, now: number): Promise<GuardedDenRecord[]>;
 }
 
+/** Weekly biome control (ADR-0160, migration 0052). */
+export interface TribeControlRepository {
+  /** Current week's control and tribal standings (biome_control_state). */
+  biomeControl(now: number): Promise<BiomeControlState>;
+}
+
 /** Real-world event storage (E1, ADR-0122, migration 0043). */
 export interface WorldEventsRepository {
   /** Replaces one source's event rows atomically; returns how many rows were written. */
@@ -316,7 +327,10 @@ export interface GameRepository
     ClanRepository,
     BustleRepository,
     MapRepository,
-    InventoryRepository {
+    InventoryRepository,
+    TribeControlRepository,
+    ActivityRepository,
+    TraderRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
@@ -403,12 +417,31 @@ export interface DexRecord {
   firstCaughtAt: string | null;
   /** Creatures of this species the player owns now (starter included). */
   owned: number;
+  /** Dex tier facts (ADR-0165): a variant caught or hatched, caught at night, weathers caught in, bred. */
+  variant: boolean;
+  night: boolean;
+  weathers: string[];
+  bred: boolean;
+}
+
+/** One real dex event for a species (ADR-0165); every flag only turns on. */
+export interface NoteDexTierInput {
+  userId: string;
+  speciesId: CreatureSpeciesId;
+  variant?: boolean;
+  night?: boolean;
+  /** Weather id the species was caught in. */
+  weather?: string | null;
+  bred?: boolean;
+  now: number;
 }
 
 export interface EncounterRepository {
   attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult>;
   /** Recorded dex rows merged with owned species; species never met are absent. */
   listDex(userId: string): Promise<DexRecord[]>;
+  /** Records one dex tier event (catch, hatch, breed); worker-computed values only. */
+  noteDexTier(input: NoteDexTierInput): Promise<void>;
 }
 
 // Challenges (M4-1, ADR-0031).
@@ -590,6 +623,59 @@ export interface InventoryRepository {
   grantItem(userId: string, itemId: string, quantity?: number): Promise<InventoryItemRecord>;
 }
 
+// The Trader (audit #1, ADR-0151).
+
+export type TradeKind = "item" | "tonic" | "warmth" | "rename" | "title";
+
+export interface TradeBuyInput {
+  userId: string;
+  requestId: string;
+  sku: string;
+  kind: TradeKind;
+  /** Shells charged, decided by the Worker from the shared catalogue. */
+  price: number;
+  itemId?: string | null;
+  creatureId?: string | null;
+  eggId?: string | null;
+  text?: string | null;
+  /** Tonic training points or warmth hours (0 for other kinds). */
+  amount: number;
+  now: number;
+}
+
+export type TradeBuyResult =
+  | {
+      outcome: "purchased" | "replayed";
+      shells: number;
+      price: number;
+      itemId?: string;
+      quantity?: number;
+      creatureId?: string;
+      tpUnspent?: number;
+      eggId?: string;
+      hatchAt?: string;
+      displayName?: string;
+      title?: string;
+    }
+  | { outcome: "insufficient_shells"; shells: number; price: number }
+  | {
+      outcome:
+        | "profile_missing"
+        | "creature_not_found"
+        | "egg_not_found"
+        | "egg_ready"
+        | "egg_hatched"
+        | "tp_full"
+        | "invalid_trainer_name"
+        | "invalid_trade"
+        | "invalid_request";
+    };
+
+export interface TraderRepository {
+  /** One idempotent Trader purchase under row locks (ADR-0151). */
+  tradeBuy(input: TradeBuyInput): Promise<TradeBuyResult>;
+}
+
 export interface SetOrdersInput {
   userId: string;
   creatureId: string;
@@ -619,4 +705,25 @@ export interface ProgressRepository {
   setCreatureItem(input: SetItemInput): Promise<SetItemResult>;
   /** Replace a creature's orders (ADR-0117); allowed in any state, like training. */
   setCreatureOrders(input: SetOrdersInput): Promise<SetOrdersResult>;
+}
+
+// Activity feed (ADR-0156).
+
+export interface ActivityEventInput {
+  /** null records a world-wide event everyone can read. */
+  playerId: string | null;
+  kind: ActivityEventKind;
+  tribe: TribeId | null;
+  data: Record<string, unknown>;
+  now: number;
+}
+
+export interface ActivityRepository {
+  /** The player's own events plus world events, newest first. */
+  activityFeed(
+    userId: string,
+    options?: { limit?: number; sinceId?: number },
+  ): Promise<ActivityEventRecord[]>;
+  /** Records one event (den held/taken, Heart broke, seasons/control) and answers its id. */
+  activityEventAdd(input: ActivityEventInput): Promise<number>;
 }

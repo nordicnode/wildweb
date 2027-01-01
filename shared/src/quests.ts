@@ -46,6 +46,8 @@ export interface QuestReward {
   energy: number;
   /** XP granted to the player's partner on claim (through grantXp, at most 200). */
   xp: number;
+  /** Training points for the partner on claim (ADR-0141): weekly quests pay 2, dailies 0. */
+  tp: number;
   egg: boolean;
 }
 
@@ -97,11 +99,13 @@ export const QUEST = {
   /** A streak day is a UTC day with all three daily quests claimed. */
   streakDays: 7,
   /** Extra reward on every 7th streak day. */
-  streakBonus: { shells: 100, energy: 0, xp: 150, egg: true } satisfies QuestReward,
+  streakBonus: { shells: 100, energy: 0, xp: 150, tp: 0, egg: true } satisfies QuestReward,
+  /** Training points a weekly quest pays on claim (ADR-0141); dailies pay none. */
+  weeklyTp: 2,
   /** Upper bounds on a server-verified reward (all XP stays under the 200 per-award clamp). */
   serverRewardCap: {
-    daily: { shells: 40, energy: 3, xp: 60 },
-    weekly: { shells: 100, energy: 4, xp: 150 },
+    daily: { shells: 40, energy: 3, xp: 60, tp: 0 },
+    weekly: { shells: 100, energy: 4, xp: 150, tp: 3 },
   },
   /** Days of activity counters the server keeps (a week plus slack). */
   activityRetentionDays: 14,
@@ -219,17 +223,24 @@ function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestT
     return fail(`${id}: hint must be 3-140 characters`);
   }
   const reward = raw.reward;
+  const rewardTp = isRecord(reward) && reward.tp !== undefined ? reward.tp : 0;
   if (
     !isRecord(reward) ||
     !isCount(reward.shells) ||
     !isCount(reward.energy) ||
     !isCount(reward.xp) ||
+    !isCount(rewardTp) ||
     typeof reward.egg !== "boolean"
   ) {
     return fail(`${id}: bad reward`);
   }
   const cap = QUEST.serverRewardCap[period];
-  if (reward.shells > cap.shells || reward.energy > cap.energy || reward.xp > cap.xp) {
+  if (
+    reward.shells > cap.shells ||
+    reward.energy > cap.energy ||
+    reward.xp > cap.xp ||
+    rewardTp > cap.tp
+  ) {
     return fail(`${id}: reward over the ${period} cap`);
   }
   const weight = raw.weight;
@@ -250,7 +261,13 @@ function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestT
     goal: [goal[0], goal[1]],
     title,
     hint,
-    reward: { shells: reward.shells, energy: reward.energy, xp: reward.xp, egg: reward.egg },
+    reward: {
+      shells: reward.shells,
+      energy: reward.energy,
+      xp: reward.xp,
+      tp: rewardTp,
+      egg: reward.egg,
+    },
     weight,
   };
   if (param !== undefined) {

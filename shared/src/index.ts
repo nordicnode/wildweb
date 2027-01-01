@@ -1,5 +1,6 @@
 export const GAME_VERSION = "0.1.0";
 
+export * from "./activity-log";
 export * from "./battle";
 export * from "./battle/v2";
 export * from "./challenge";
@@ -21,6 +22,7 @@ export * from "./creature-variants";
 export * from "./den";
 export * from "./den-key";
 export * from "./den-position";
+export * from "./dex-tiers";
 export * from "./domains";
 export * from "./encounter";
 export * from "./energy";
@@ -39,6 +41,8 @@ export * from "./species-stats-rules";
 export * from "./starter";
 export * from "./stats-bridge";
 export * from "./tend";
+export * from "./trader";
+export * from "./tribes";
 export * from "./type-chart";
 export * from "./types";
 export * from "./wild-daily";

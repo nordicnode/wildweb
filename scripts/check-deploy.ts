@@ -26,11 +26,10 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   // Map scale uses 0041 (ADR-0132); 0042 stays reserved for map scale MS3 (ADR-0133).
   // Real-world events use 0043 (ADR-0122).
   31, 32, 33, 34, 35, 36, 37, 38, 39, 42,
-  // Wave-1 crew migrations 0044-0047 are in flight (ADR-0140..0149) and land on
-  // main one crew at a time; a number stops being a gap as soon as its file lands.
-  // 0049 is the next in-flight crew block; the dens and Log stream uses 0050-0051
-  // (ADR-0155, ADR-0156).
-  44, 45, 46, 47, 49, 51,
+  // Wave 1 of the cohesion work (2027-01-01): six crews in parallel each hold a
+  // migration pair (44-45, 46-47, 48-49, 50-51, 52-53, 54-55) and the next wave
+  // holds 56-61, so a number in that range is a gap until its crew's PR lands.
+  44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 57, 58, 59, 60, 61,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";
