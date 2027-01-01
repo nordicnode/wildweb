@@ -68,6 +68,7 @@ The live database already has migrations 0001–0030 applied (Hark, 2026-12-31).
 - `0052_biome_control.sql` — weekly biome control and its tally (ADR-0160)
 - `0053_seasons.sql` — Seasons v1: season clock, land-rush reset, Renown, titles and archive (ADR-0161)
 - `0055_dex_tiers.sql` — dex tiers per species (`player_dex_tiers`) (ADR-0165)
+- `0061_onboarding_progress.sql` — onboarding O4: tutorial progress on the account, day-one quests and count-only funnel (ADR-0128)
 - `0069_fair_knockouts.sql` — fair knockouts: `challenge_apply` recreates with one spared creature on a first loss (ADR-0142)
 
 `pnpm deploy:check` fails if a migration on `main` after 0030 is missing from this list or out of order. Each migration must be applied **before** the Worker that reads its tables and functions; when in doubt, apply the whole list in order, then deploy the Worker.
