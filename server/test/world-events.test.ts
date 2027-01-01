@@ -432,6 +432,7 @@ describe("pulse events on GET /world and quests", () => {
       effect: { tag: "festival", ambient: "lanterns", priority: 9 },
       copyKey: "festival-holi",
     });
+    if (!festivalEvent) throw new Error("festival event fixture did not parse");
     let daySeed: string | null = null;
     for (let i = 1; i <= 400 && !daySeed; i++) {
       const seed = i.toString(16).padStart(32, "0");
