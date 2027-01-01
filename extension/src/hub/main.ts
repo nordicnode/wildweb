@@ -53,7 +53,6 @@ import { LEVEL_ZOOM, type LodName } from "./atlas/lod";
 import { resolveTypedSite, type SearchResult, searchNames } from "./atlas/search";
 import type { AtlasSelection, AtlasView, HerePin, LayerToggles, MapHover } from "./atlas-view";
 import { createDenCard } from "./den-card";
-import { mapStatusText } from "./map-status";
 import { exploredPercent } from "./model";
 import { TileDataSource } from "./tile-source";
 
@@ -289,22 +288,15 @@ async function startMap(): Promise<void> {
     }
   }
   function renderMapStatus(): void {
-    const detail = map ? map.detail() : "world";
-    const cam = map ? map.camera() : null;
-    const densInView =
-      cam && detail === "close"
-        ? source.getRegion(
-            { x0: cam.x0, y0: cam.y0, x1: cam.x0 + cam.width, y1: cam.y0 + cam.height },
-            2,
-          ).dens.length
-        : 0;
-    const text = mapStatusText({ held: source.heldCount(), detail, densInView });
-    if (status.textContent !== text) status.textContent = text;
+    const held = source.heldCount();
+    status.textContent =
+      held === 0
+        ? "No dens claimed yet. Zoom in to explore."
+        : `${held} dens held. Zoom in to see each den.`;
   }
   function onCamera(): void {
     if (!started) return;
     scheduleViewRefresh();
-    renderMapStatus();
     const cam = map.camera();
     const v = { width: host.clientWidth, height: host.clientHeight };
     // Minimap viewport.
