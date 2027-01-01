@@ -684,7 +684,14 @@ export async function init(): Promise<void> {
   void refreshSeason().catch(() => undefined);
   // Spawns re-roll on the UTC hour; redraw when the slot turns over.
   let shownSlot = encounterSlot(Date.now());
+  let ticks = 0;
   setInterval(() => {
+    ticks += 1;
+    // Season standings move through the day: refresh every few minutes,
+    // but only while the Tribe tab is actually on screen and signed in.
+    if (ticks % 10 === 0 && !document.hidden && state.tab === "tribe" && state.me) {
+      void refreshSeason().catch(() => undefined);
+    }
     const slot = encounterSlot(Date.now());
     if (slot !== shownSlot && !state.busy) {
       shownSlot = slot;
