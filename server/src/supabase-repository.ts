@@ -130,6 +130,7 @@ import type {
   EggRecord,
   EventMaterialRecord,
   EventRewardGrantResult,
+  FirstDenBonusResult,
   GameRepository,
   GuardDenResult,
   GuardedDenRecord,
@@ -1379,6 +1380,28 @@ export function createSupabaseRepository(
         };
       }
       return { outcome: "profile_missing" };
+    },
+
+    async firstDenBonus(userId, biome, now): Promise<FirstDenBonusResult> {
+      const result = await rpc<{
+        outcome: string;
+        shells?: number;
+        material?: string | null;
+        materialCount?: number;
+      }>("first_den_bonus", {
+        p_user_id: userId,
+        p_biome: biome,
+        p_now: iso(now),
+      });
+      if (result.outcome === "granted") {
+        return {
+          outcome: "granted",
+          shells: Number(result.shells ?? 0),
+          material: result.material ?? null,
+          materialCount: Number(result.materialCount ?? 0),
+        };
+      }
+      return { outcome: result.outcome === "already" ? "already" : "profile_missing" };
     },
 
     async guardDen(input): Promise<GuardDenResult> {

@@ -283,6 +283,15 @@ export interface ScoutDenInput {
   eggSpeciesId: CreatureSpeciesId | null;
 }
 
+export type FirstDenBonusResult =
+  | { outcome: "granted"; shells: number; material: string | null; materialCount: number }
+  | { outcome: "already" | "profile_missing" };
+
+export interface FirstDenBonusRepository {
+  /** One-time first-den gift (Backlog B-04, ADR-0315); "already" after the first. */
+  firstDenBonus(userId: string, biome: BiomeId, now: number): Promise<FirstDenBonusResult>;
+}
+
 export interface GuardDenInput {
   userId: string;
   creatureId: string;
@@ -375,6 +384,7 @@ export interface GameRepository
     TribeControlRepository,
     ActivityRepository,
     ChronicleRepository,
+    FirstDenBonusRepository,
     TraderRepository,
     SeasonRepository,
     TitleRepository,

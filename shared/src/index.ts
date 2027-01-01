@@ -30,6 +30,7 @@ export * from "./display-stats";
 export * from "./domains";
 export * from "./encounter";
 export * from "./energy";
+export * from "./first-den";
 export * from "./heart-strike";
 export * from "./inventory";
 export * from "./map-scale";
