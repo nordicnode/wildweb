@@ -23,7 +23,6 @@ import {
   isValidRequestId,
   KO_RECOVERY_MS,
   koUntilFrom,
-  levelForXp,
   maxOrderSlots,
   type ProgressAward,
   phaseAt,
