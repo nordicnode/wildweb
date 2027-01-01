@@ -148,6 +148,9 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0180 — Warband goals that pay: a seeded small weekly goal per warband (12-member crew) paid in Shells and the week's material to every member who claims, a `yield` goal kind counted by the daily den yield, and materials on the clan goal tiers (migration 0062)
 - ADR-0270 — Extension JS budget: measure the 1.6 MB bundle and stop bundling Pixi's WebGPU renderer (the map runs on WebGL), freeing ~60 kB under the 1.62 MB cap; budget stays 1.62 MB (build-only, no migration)
 - ADR-0440 — Panel first-render budget (backlog B-29): a test bounds each page's first-paint JS by following static imports (side panel 602 kB, Hub 553 kB, worker 499 kB on 87f60c2) and keeps the lazy Hub map out of first paint (no migration)
+
+
+- ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
@@ -2767,3 +2770,23 @@ Consequences:
 - Event rewards are one-time per grant key in Postgres, so a replayed catch or a retried sync cannot pay twice.
 - The purse is shared with forage, den yield and craft (ADR-0145/ADR-0155): a Starshard sits next to a Reed in `profiles.materials` and is read by the same inventory code. `listEventMaterials` reads that purse, so the Trader card and the inventory never disagree.
 - **Needs graphics (Hark)**: a Starshard material icon (16 px, four-tone ramp, in the material-icon style of ADR-0068) and a small falling-star pickup sprite; a themed title plate for the six event titles.
+## ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (audit #7)
+
+Status: Accepted (2027-01-01). Cohesion audit #7 (`docs/design/cohesion-audit.md` §7 row 7, §3.5). No migration, no new route, no dependency, no UI/CSS/art. v1 replays are unchanged.
+
+Context: a den battle answered with a v2 replay log (compact event tuples, ADR-0118) and a text log; a new player could not tell from it why a fight went the way it did. The audit asks for a three-line summary — biggest hit, type advantage, KO cause — on the battle result.
+
+Decision:
+- **Pure shared summary (`shared/src/battle/v2/summary.ts`, re-exported from the battle v2 index)**: `battleSummaryV2(log, perspective = "attacker")` reads only the v2 event log and the combatants' species/types/techniques and returns `{ lines }` (at most three plain-words lines):
+  1. **Biggest hit**: the largest `hit` damage event — "Biggest hit: your Bognewt's Sludge Spit dealt 18 to their Glowmoth."
+  2. **Type edge**: the hit with the highest (or lowest) `effectivenessBp` of its technique's type against the target's types (dual types included) — "Type edge: your Bognewt's Splash Jet landed ×2 (Crystal vs Crystal / ...) for 18."; a resisted fight names the resisted hit; when every hit was neutral: "No type edge: every hit landed for neutral damage."
+  3. **Knockout cause**: the last `ko` event and the last damage event on that victim before it — a technique hit ("Knockout: your Bognewt's Splash Jet knocked out their Glowmoth."), a status tick ("… went down to Poisoned."), recoil, a hazard or a passive; a bare "was knocked out" when none is found.
+- **Perspective**: `"attacker"` by default (the challenger = "your" side); `"defender"` reads the same fight from the defender's side. `battleSummaryLinesV2(log, perspective)` returns the lines only.
+- **Server payload (`server/src/challenge.ts`, `server/src/den-battle.ts`)**: `battleBody` and `GET /dens/battle` add `summary: string[] | null` built from the log when it is v2 (`"combatants" in log`) and `null` for v1 battles. The v1 log and its replay are untouched — every stored version-1 battle still replays byte-for-byte as before (ADR-0031/ADR-0118).
+- **Extension types (`extension/src/api.ts`)**: `ChallengeResult.summary` and `DenBattleResult.summary` (optional, null on older servers).
+- **Tests**: `shared/test/battle-summary.test.ts` (6: the three lines on a decisive hit, the defender perspective, a status tick knockout, no type edge, an empty/damaged log, the chart sanity of the strong type); `server/test/challenge.test.ts` and `server/test/den-battle.test.ts` updated to assert `summary` on the v2 payload and list it among the public fields.
+
+Consequences:
+- Both battle result payloads now carry the three lines; the den card's last battle and the challenge result can show "why you won or lost" without re-reading the event log.
+- **Needs UI (Hark)**: render `result.summary` (or `denBattle.summary`) as up to three plain lines under the battle result / last battle, above the replay; when `summary` is null (v1 or older server) keep the existing log lines.
+- Follow-up: optional compact replay polish (per-line timing) stays with Hark's replay art; a "top turn" highlight can come from the same log later.

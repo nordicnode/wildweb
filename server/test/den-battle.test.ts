@@ -20,7 +20,7 @@ function setup(options: { rateLimited?: boolean } = {}) {
   const repository = new MemoryGameRepository(now);
   const principals = new Map([
     ["token-attacker", { userId: ATTACKER, displayName: "Ada" }],
-    ["token-defender", { userId: DEFENDER, displayName: "Bo" }],
+    ["token-defender", { userId: DEFENDER, displayName: "Quin" }],
   ]);
   const app = createApp({
     tokenVerifier: async (token) => principals.get(token) ?? null,
@@ -98,7 +98,7 @@ describe("GET /dens/battle (ADR-0105)", () => {
   it("returns the latest stored battle as the challenge BattleLog, with no player ids or names", async () => {
     const ctx = setup();
     await ctx.player(ATTACKER, "mossborn", "Ada");
-    await ctx.player(DEFENDER, "emberclaw", "Bo");
+    await ctx.player(DEFENDER, "emberclaw", "Quin");
     const guard = ctx.creature(DEFENDER, WEAK);
     const guarded = await ctx.repository.guardDen({
       userId: DEFENDER,
@@ -128,12 +128,13 @@ describe("GET /dens/battle (ADR-0105)", () => {
       defenderTribe: "emberclaw",
       createdAt: first.body.createdAt,
       log: first.body.log,
+      summary: first.body.summary,
     });
     const text = JSON.stringify(latest.body);
     expect(text).not.toContain(ATTACKER);
     expect(text).not.toContain(DEFENDER);
     expect(text).not.toContain("Ada");
-    expect(text).not.toContain("Bo");
+    expect(text).not.toContain("Quin");
     expect(Object.keys(latest.body).sort()).toEqual([
       "attackerTribe",
       "createdAt",
@@ -141,6 +142,7 @@ describe("GET /dens/battle (ADR-0105)", () => {
       "denKey",
       "flipped",
       "log",
+      "summary",
       "winner",
     ]);
 
@@ -164,6 +166,7 @@ describe("GET /dens/battle (ADR-0105)", () => {
       defenderTribe: "mossborn",
       createdAt: second.body.createdAt,
       log: second.body.log,
+      summary: second.body.summary,
     });
     expect(after.body.log).not.toEqual(first.body.log);
   });
@@ -171,7 +174,7 @@ describe("GET /dens/battle (ADR-0105)", () => {
   it("answers 404 no_battle for an unknown den or malformed key, and reads wilds keys without a site", async () => {
     const ctx = setup();
     await ctx.player(ATTACKER, "mossborn", "Ada");
-    await ctx.player(DEFENDER, "emberclaw", "Bo");
+    await ctx.player(DEFENDER, "emberclaw", "Quin");
     const guard = ctx.creature(DEFENDER, WEAK);
     await ctx.repository.guardDen({
       userId: DEFENDER,
