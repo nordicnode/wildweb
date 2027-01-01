@@ -65,7 +65,7 @@ const wild = Array.from({ length: 60 }, (_, i) => {
 });
 
 /** 4-connected components of the pixels `pick` selects, by size. */
-function components(r: CreatureRender, pick: (i: number) => boolean): number[] {
+function components(_r: CreatureRender, pick: (i: number) => boolean): number[] {
   const seen = new Uint8Array(48 * 48);
   const sizes: number[] = [];
   for (let s = 0; s < 48 * 48; s++) {
