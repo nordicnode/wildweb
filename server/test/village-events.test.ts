@@ -316,3 +316,30 @@ describe("village events: patron's day catch (ADR-0544)", () => {
     expect(body.creature?.speciesId).toBe(found.species);
   });
 });
+
+describe("village events: GET /world schedule field (ADR-0554)", () => {
+  it("publishes villageEvents {day, festivals} derived from the stored pulse", async () => {
+    const nowMs = Date.UTC(2027, 0, 4, 12, 10);
+    const ctx = setup(nowMs, undefined, ["reef", "swamp"]);
+    const res = await ctx.request("/world");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Body & {
+      villageEvents: { day: number; festivals: string[] };
+      pulse: { state: { festivals?: string[] } };
+    };
+    expect(body.villageEvents.day).toBe(dayOf(nowMs));
+    expect(body.villageEvents.festivals).toEqual(body.pulse.state.festivals ?? []);
+    expect(body.villageEvents.festivals).toEqual(expect.arrayContaining(["reef", "swamp"]));
+  });
+
+  it("reports an empty festival list on a day with no festival", async () => {
+    const nowMs = Date.UTC(2027, 0, 4, 12, 10);
+    const ctx = setup(nowMs, findDaySeed(SWAMP_KEY, dayOf(nowMs), null));
+    const res = await ctx.request("/world");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Body & {
+      villageEvents: { day: number; festivals: string[] };
+    };
+    expect(body.villageEvents).toEqual({ day: dayOf(nowMs), festivals: [] });
+  });
+});

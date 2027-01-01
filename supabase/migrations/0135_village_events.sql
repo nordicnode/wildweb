@@ -1,17 +1,24 @@
 -- Wildweb living villages C10: village events on the World Pulse (ADR-0543,
--- docs/design/living-villages/reasons.md §4.4).
+-- ADR-0554, docs/design/living-villages/reasons.md section 4.4).
 --
--- A village's event for a UTC day is derived, never stored per player: market
--- day and patron's day come from the village seed and the pulse's day seed in
--- shared/src/village-events.ts, and the regional festival comes from the
--- day's bustle rows (bustle_region_days, 0029). This migration publishes that
--- one piece the pulse did not already carry: `state.festivals`, the list of
--- regions whose bustle is a festival today (at most three, WORLD_BIOMES
--- order), inside the same hourly world tick. No new table, no column, no
+-- world_tick stack: 0074 (chained weather forecast seeds, ADR-0220) ->
+-- 0128 (C7 village prosperity) -> 0135 (this file, C10 festivals).
+-- This recreates `world_tick()` from 0128_world_tick_villages.sql -- main's
+-- latest definition, herd guard, wxblock seed chain and the village_tick()
+-- prosperity step included -- with exactly one delta: publish
+-- `state.festivals`, the regions whose bustle is a festival today (at most
+-- three, WORLD_BIOMES order, from bustle_region_days 0029), omitted when
+-- none. A village's event for a UTC day is otherwise derived, never stored
+-- per player (shared/src/village-events.ts). No new table, no column, no
 -- per-action write and no new cron.
 --
--- Deploy order: apply 0135 before the Worker that ships the shared pulse parse
--- (ADR-0543).
+-- Whichever migration recreates world_tick last must carry every earlier
+-- delta (0074 seed chain + 0128 village_tick + 0135 festivals) or the
+-- earlier step is silently reverted; supabase/test/world-tick-stack.test.ts
+-- guards this.
+--
+-- Deploy order: apply after 0128, before the Worker that ships the shared
+-- pulse parse (ADR-0543).
 
 create or replace function public.world_tick(p_now timestamptz)
 returns jsonb
@@ -36,6 +43,7 @@ declare
   v_abundance jsonb;
   v_events jsonb;
   v_migrations jsonb;
+  v_villages jsonb;
   v_festivals jsonb;
   v_week_seed text;
   v_item jsonb;
@@ -68,9 +76,15 @@ begin
   if v_prev.hour is not null and (v_prev.state -> 'weather' ->> 'block')::bigint = v_block then
     v_weather := v_prev.state -> 'weather';
   else
+    -- Weather block seed chained from the block before it (ADR-0220), so the
+    -- next two blocks' weather is already fixed by the current pulse and the
+    -- client can forecast them. The first block on a fresh database stays random.
     v_weather := jsonb_build_object(
       'block', v_block,
-      'seed', v_seed,
+      'seed', case
+        when v_prev.state -> 'weather' ->> 'seed' is null then v_seed
+        else md5('wildweb:wxblock:v1:' || (v_prev.state -> 'weather' ->> 'seed'))
+      end,
       'prev', coalesce(v_prev.state -> 'weather' ->> 'seed', v_seed)
     );
   end if;
@@ -95,18 +109,26 @@ begin
 
   v_events := public.world_events_active_json(v_hour);
 
-  select coalesce(
-           (select seed from public.quest_weeks where week = v_week),
-           v_day_state ->> 'seed'
-         )
-    into v_week_seed;
+  if to_regprocedure('public.herd_tick(jsonb, jsonb, jsonb, text, timestamp with time zone)') is not null then
+    select coalesce(
+             (select seed from public.quest_weeks where week = v_week),
+             v_day_state ->> 'seed'
+           )
+      into v_week_seed;
 
-  v_migrations := public.herd_tick(
-    v_prev.state -> 'migrations', v_abundance, v_blight, v_week_seed, v_hour
-  );
+    v_migrations := public.herd_tick(
+      v_prev.state -> 'migrations', v_abundance, v_blight, v_week_seed, v_hour
+    );
+  else
+    v_migrations := '[]'::jsonb;
+  end if;
 
   perform public.clan_tick(p_now);
   perform public.den_yield_tick(v_hour, p_now);
+
+  -- Village prosperity: the hour's play, the decay and the Blight, then the
+  -- stage changes to publish.
+  v_villages := public.village_tick(v_hour, v_blight);
 
   -- Village events: the day's festival regions, in WORLD_BIOMES order.
   select coalesce(
@@ -125,9 +147,22 @@ begin
            '[]'::jsonb
          )
     into v_festivals
-    from public.bustle_region_days r
-   where r.day = v_day
-     and r.festival;
+    from (
+           select r.biome
+             from public.bustle_region_days r
+            where r.day = v_day
+              and r.festival
+            order by case r.biome
+              when 'swamp' then 0
+              when 'bazaar' then 1
+              when 'caverns' then 2
+              when 'reef' then 3
+              when 'jungle' then 4
+              when 'highlands' then 5
+              else 6
+            end
+            limit 3
+         ) r;
 
   -- Chronicle the herds that just arrived (not the ones carried over).
   for v_item in select value from jsonb_array_elements(v_migrations) loop
@@ -177,6 +212,9 @@ begin
       when v_migrations = '[]'::jsonb then '{}'::jsonb
       else jsonb_build_object('migrations', v_migrations)
     end || case
+      when v_villages = '[]'::jsonb then '{}'::jsonb
+      else jsonb_build_object('villages', v_villages)
+    end || case
       when v_festivals = '[]'::jsonb then '{}'::jsonb
       else jsonb_build_object('festivals', v_festivals)
     end
@@ -189,6 +227,5 @@ begin
   return public.world_pulse_json(v_row);
 end;
 $$;
-
 revoke execute on function public.world_tick(timestamptz) from public, anon, authenticated;
 grant execute on function public.world_tick(timestamptz) to service_role;

@@ -210,6 +210,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0543 — Village events: market day, patron's day and festival, a pure calendar from the pulse's UTC day seed and festival regions (`shared/src/village-events.ts`, migration 0135)
 - ADR-0544 — Village event effects on the Worker: 10% Trader market-day discount, 1.2x patron catch chance on patron's day, one extra festival forage roll, and the requests reward hook (no migration)
 - ADR-0545 — Village events in the economy simulator: market-day discount modelled for a before/after Shells ledger (no migration)
+- ADR-0554 — Village events finishing slice: crowd multipliers for the folk layer, explicit `villageEvents` field in `GET /world`, migration 0135 re-based on 0074 (no new migration)
 
 - ADR-0700 — Clan wars v1 design: strongholds + weekly per-head clan wars (board task #3, design only; Hark decided all nine open questions on PR #313): shipped size brackets frozen at week start for wars and Titan boards (supersedes titans.md 3.5 brackets), strict-majority banner dens, stronghold = 1.5x war hold points with no +10% buff, starting weights flip 10 (per-den-per-day 10/7/5/3/1) / hold 1 per den-minute / Titan-Citadel at most 30% of a top week / per-member daily cap 100 gated on the board #15 economy sim, four weekend Citadel windows + Wednesday evening rotating across UTC offsets, continuous weeks (no season layer in v1), cosmetic-only rewards (banner trim gold/silver/bronze, participation title at 3+ active days, solo players score for their tribe on the Titan board), league table only until 6+ clans share a bracket; KAI ADR extension block 0700-0709 (no migration)
 
@@ -3881,7 +3882,7 @@ Decision:
   - **patron's day**: `patronsDayRoll(seed)` (the seed's first byte mod 7) equals `eventWeekday(day)` (UTC weekday, Monday 0 — day 0 was a Thursday);
   - **festival**: the village is at least village size (`villageSizeForDenKey`: every chartered site is a village or bigger, per ADR-0520 decision 3, and every wild key is a hamlet) and its biome is in the pulse's `festivals`.
   `villageEventForPulse(pulse, { denKey, biome, size, season })` derives the whole thing from the stored pulse and `villageFor` (the patron); the module reads no storage, no network and no domain (a source test asserts it).
-- **The pulse carries the one input the device cannot know**: migration 0135 recreates `world_tick` (main's 0064 definition, unchanged otherwise) to read the day's `bustle_region_days` festival flags and publish `state.festivals` (at most three regions, WORLD_BIOMES order), omitted when none. `PulseState.festivals` is parsed strictly by `parsePulseFestivals` (unknown, duplicate or too many regions drop the field).
+- **The pulse carries the one input the device cannot know**: migration 0135 recreates `world_tick` (main's 0074 definition, chained weather seeds kept, unchanged otherwise; ADR-0554) to read the day's `bustle_region_days` festival flags and publish `state.festivals` (at most three regions, WORLD_BIOMES order), omitted when none. `PulseState.festivals` is parsed strictly by `parsePulseFestivals` (unknown, duplicate or too many regions drop the field).
 - **Effects in shared helpers** (so device and Worker read one rule): `villageEventTraderDiscountBp` (10% off, the Bazaar landmark rate), `villageEventRequestRewardBp` (150% on a market day, 100% otherwise — the hook for the requests slice), `villageEventCatchFactor` (1.2x for the patron species on its day, 1 otherwise), `villageEventForageRolls` (2 on a festival, 1 otherwise), `villageEventName` and `villageEventLine` (plain-words copy, no ids, timestamps or domains).
 - **No per-action write**: the calendar is recomputed from the stored pulse at claim time (like site of the day); the world tick is the only writer and there is no new table, column or index.
 
@@ -3921,3 +3922,18 @@ Decision:
 Consequences:
 - The market-day discount only lowers what the Trader charges on about one day in seven: it is a discount, not a faucet, and the Shells bands in `shared/test/economy-sim.test.ts` hold.
 - The before/after ledgers for the three archetypes are recorded in the branch report.
+
+## ADR-0554 — Village events finishing slice: crowds, `/world` field, 0135 re-based (living villages C10)
+
+Status: Accepted (2027-01-01). Follows ADR-0543–0545. No new migration (0135 corrected in place before it ever applied), no dependency, permission, cron or UI/art change.
+
+Context: auditing `feat/villages-events` against the C10 brief found three gaps. (1) Migration 0135 recreated `world_tick` from 0064, which would have silently reverted 0074's chained weather-block seeds (ADR-0220) and dropped its guarded herd call. (2) The brief asks for festivals that crowd the village squares, but no crowd rule existed for the folk layer (C3/C6) to consume. (3) The schedule reached clients only buried in `pulse.state`; `GET /world` had no explicit village-events field. Migration 0135 was also missing from `docs/DEPLOY.md`.
+
+Decision:
+- **0135 re-based on 0074**: the chained weather seed (`md5('wildweb:wxblock:v1:' || prev)`) and the `to_regprocedure` herd guard are restored, and the festivals publish caps at three regions in WORLD_BIOMES order in SQL, so `parsePulseFestivals` can never drop the field for length. A supabase test pins the chained seed across a block boundary. `docs/DEPLOY.md` lists 0135 in the crew-wave order and extends the in-flight block to 0088–0135, flagging the function-recreation clash with in-flight 0128 (C7 also recreates `world_tick`): whichever applies last must carry both deltas.
+- **Crowd multipliers** (`villageEventCrowd` in `shared/src/village-events.ts`, people.md §2.3): festival square ×4 / market ×2, market day market ×2, patron's day square ×2, no event ×1/×1. Pure and shared; the folk layer multiplies its activity shares and renormalises inside its existing budgets (no extra walkers are spawned by the rule itself).
+- **`GET /world` carries `villageEvents: { day, festivals }`**, derived server-side from the stored pulse. Market day and patron's day stay per-village derivations from the village seed (`villageEventForPulse`); the client reads the schedule, it never decides it. No domain or URL is read, sent or stored (ADR-0043).
+
+Consequences:
+- The weather forecast chain survives C10, festivals crowd squares through one shared rule, and clients get the day's schedule without digging in pulse internals.
+- **Needs UI (Hark)**: site-card line from `villageEventLine`; **Needs graphics (Hark)**: festival lanterns and square crowds using `villageEventCrowd` once C6 walkers land.

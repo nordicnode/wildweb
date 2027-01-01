@@ -14,6 +14,7 @@ import {
   type VillageEventInput,
   villageEventAt,
   villageEventCatchFactor,
+  villageEventCrowd,
   villageEventForageRolls,
   villageEventForPulse,
   villageEventLine,
@@ -256,6 +257,14 @@ describe("village event effects (ADR-0544)", () => {
     expect(villageEventForageRolls(festivalEvent)).toBe(2);
     expect(villageEventForageRolls(marketEvent)).toBe(1);
     expect(villageEventForageRolls(null)).toBe(1);
+  });
+
+  it("crowds the square and market per event kind (ADR-0554)", () => {
+    expect(villageEventCrowd(festivalEvent)).toEqual({ square: 4, market: 2 });
+    expect(villageEventCrowd(marketEvent)).toEqual({ square: 1, market: 2 });
+    expect(villageEventCrowd(patronEvent)).toEqual({ square: 2, market: 1 });
+    expect(villageEventCrowd(null)).toEqual({ square: 1, market: 1 });
+    expect(villageEventCrowd(undefined)).toEqual({ square: 1, market: 1 });
   });
 
   it("names and describes each event in plain words, with no internals", () => {

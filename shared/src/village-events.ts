@@ -196,6 +196,30 @@ export function villageEventForageRolls(event: VillageEvent | null | undefined):
   return event?.kind === "festival" ? 1 + VILLAGE_EVENTS.festivalExtraForageRolls : 1;
 }
 
+/**
+ * How an event crowds the village (people.md §2.3 activity modifiers): the
+ * folk layer multiplies its square/market shares by these and renormalises.
+ * A festival fills the square (x4) and doubles the market; market day doubles
+ * the market; patron's day gathers folk in the square (x2, patron at the gate).
+ */
+export interface VillageEventCrowd {
+  square: number;
+  market: number;
+}
+
+export function villageEventCrowd(event: VillageEvent | null | undefined): VillageEventCrowd {
+  switch (event?.kind) {
+    case "festival":
+      return { square: 4, market: 2 };
+    case "market-day":
+      return { square: 1, market: 2 };
+    case "patrons-day":
+      return { square: 2, market: 1 };
+    default:
+      return { square: 1, market: 1 };
+  }
+}
+
 /** Plain-words name of an event kind. */
 export function villageEventName(kind: VillageEventKind): string {
   switch (kind) {

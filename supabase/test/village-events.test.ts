@@ -12,7 +12,10 @@ const DAY_INDEX = Math.floor(Math.floor(START / HOUR_MS) / 24);
 
 interface Pulse {
   hour: number;
-  state: { festivals?: string[] };
+  state: {
+    festivals?: string[];
+    weather?: { block: number; seed: string; prev: string };
+  };
 }
 
 async function tick(db: PGlite, nowMs: number): Promise<Pulse> {
@@ -73,5 +76,33 @@ describe("world_tick village festivals (0135, ADR-0543)", () => {
     expect(new Date(rows.rows[0]?.hour ?? 0).toISOString()).toBe(
       new Date(Math.floor(START / HOUR_MS) * HOUR_MS).toISOString(),
     );
+  });
+
+  it("caps the published festival regions at three, in WORLD_BIOMES order", async () => {
+    for (const biome of ["highlands", "jungle", "reef", "caverns", "bazaar", "swamp"]) {
+      await db.query(
+        `insert into public.bustle_region_days
+           (day, biome, views, base_score, trend, bustle_byte, festival, quiet, created_at)
+         values ($1, $2, 0, 0, 0, 128, true, false, now())`,
+        [DAY_INDEX, biome],
+      );
+    }
+    const pulse = await tick(db, START);
+    expect(pulse.state.festivals).toEqual(["swamp", "bazaar", "caverns"]);
+  });
+
+  it("keeps 0074's chained weather-block seed (ADR-0220, ADR-0554)", async () => {
+    // Tick in one 3-hour block, then the next block: the new block's seed must
+    // be md5('wildweb:wxblock:v1:' || previous seed), not a fresh random seed.
+    const first = await tick(db, START);
+    const nextBlock = START + 3 * HOUR_MS;
+    const second = await tick(db, nextBlock);
+    expect(second.state.weather?.block).toBe((first.state.weather?.block ?? 0) + 1);
+    const { createHash } = await import("node:crypto");
+    const chained = createHash("md5")
+      .update(`wildweb:wxblock:v1:${first.state.weather?.seed}`)
+      .digest("hex");
+    expect(second.state.weather?.seed).toBe(chained);
+    expect(second.state.weather?.prev).toBe(first.state.weather?.seed);
   });
 });
