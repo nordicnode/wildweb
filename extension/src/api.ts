@@ -404,6 +404,8 @@ export interface ChallengeResult {
   koUntil: string | null;
   cooldownUntil: string | null;
   log: BattleLog | BattleLogV2;
+  /** Three plain-words lines from the v2 log (ADR-0172); null for v1 or older servers. */
+  summary?: string[] | null;
   /** Null when this is a replay of an attempt already applied. */
   energy: number | null;
   energyUpdatedAt: string | null;
@@ -429,6 +431,8 @@ export interface DenBattleResult {
   defenderTribe: TribeId;
   createdAt: string;
   log: BattleLog | BattleLogV2;
+  /** Three plain-words lines from the v2 log (ADR-0172); null for v1 or older servers. */
+  summary?: string[] | null;
 }
 
 /** `GET /world` (ADR-0034): the current World Pulse, public and cached until the hour ends. */
