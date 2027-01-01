@@ -1,0 +1,4 @@
+# Append-only docs: crews add at the end of both files on almost every PR, so the default
+# hunk merge flags each parallel append as a conflict. Union keeps both sides.
+docs/DECISIONS.md merge=union
+docs/HANDOFF.md merge=union
