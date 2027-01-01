@@ -305,7 +305,34 @@ async function fitToContent(page: Page): Promise<void> {
   await page.setViewportSize({ width: 360, height: Math.max(760, height) });
   await page.waitForTimeout(200);
 }
-async function homeShots(want: View[], empty = false): Promise<void> {
+// Checks the tab bar is pinned to the bottom of a 360x760 panel on a long tab
+// and that the last card scrolls clear of it, then saves that viewport.
+async function barCheck(page: Page, file: string): Promise<void> {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForTimeout(200);
+  const m = await page.evaluate(() => {
+    const bar = document.querySelector("[data-tab-bar]")?.getBoundingClientRect();
+    const cards = [...document.querySelectorAll("main > *:not([data-tab-bar])")];
+    const last = cards.at(-1)?.getBoundingClientRect();
+    return {
+      position: getComputedStyle(document.querySelector("[data-tab-bar]") as Element).position,
+      barTop: bar?.top ?? 0,
+      barBottom: bar?.bottom ?? 0,
+      lastBottom: last?.bottom ?? 0,
+      innerHeight,
+    };
+  });
+  const ok =
+    m.position === "fixed" &&
+    Math.abs(m.barBottom - m.innerHeight) < 1 &&
+    m.lastBottom <= m.barTop + 1;
+  console.log(ok ? "bar ok" : "BAR BROKEN", path.basename(file), JSON.stringify(m));
+  if (!ok) errors.push(`tab bar: ${JSON.stringify(m)}`);
+  await page.screenshot({ path: file });
+  console.log("wrote", file);
+}
+async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
   const build = demoBuilt
     ? { status: 0 }
     : spawnSync("pnpm", ["exec", "vite", "build", "--outDir", demoPath], {
@@ -324,7 +351,7 @@ async function homeShots(want: View[], empty = false): Promise<void> {
   const now = Date.now();
   const { ctx, id } = await launch(
     { "wildweb.onboarding": { version: 99, seenAt: now } },
-    2,
+    dpr,
     demoPath,
     { "wildweb.auth.accessToken": "demo-token", "wildweb.auth.expiresAt": now + 86_400_000 },
   );
@@ -369,7 +396,7 @@ async function homeShots(want: View[], empty = false): Promise<void> {
   }
   await page.goto(`chrome-extension://${id}/sidepanel.html`);
   if (want.includes("tabs")) {
-    const suffix = empty ? "empty" : "full";
+    const suffix = `${empty ? "empty" : "full"}${dpr === 1 ? "" : `@${dpr}x`}`;
     await page.waitForSelector("[data-tab-bar]", { timeout: 15_000 });
     await page.waitForTimeout(800);
     for (const tab of ["here", "team", "quests", "tribe"]) {
@@ -382,6 +409,9 @@ async function homeShots(want: View[], empty = false): Promise<void> {
         await page.locator("[data-action='forage']").click();
         await page.waitForSelector("[data-forage-text='done']");
       }
+      if (tab !== "here") {
+        await barCheck(page, path.join(out, `panel-tab-${tab}-${suffix}-scrolled.png`));
+      }
       await fitToContent(page);
       const file = path.join(out, `panel-tab-${tab}-${suffix}.png`);
       await page.screenshot({ path: file });
@@ -391,7 +421,7 @@ async function homeShots(want: View[], empty = false): Promise<void> {
       await page.locator("[data-action='open-trader']").first().click();
       await page.waitForTimeout(500);
       await fitToContent(page);
-      const file = path.join(out, "panel-tab-trader.png");
+      const file = path.join(out, `panel-tab-trader${dpr === 1 ? "" : `@${dpr}x`}.png`);
       await page.screenshot({ path: file });
       console.log("wrote", file);
     }
@@ -438,8 +468,10 @@ if (views.includes("home") || views.includes("breed") || views.includes("trader"
   await homeShots(views.filter((v) => v !== "tabs"));
 }
 if (views.includes("tabs")) {
-  await homeShots(["tabs"]);
-  await homeShots(["tabs"], true);
+  // 360 px at 1x (what the panel really is), the populated set again at 2x.
+  await homeShots(["tabs"], false, 1);
+  await homeShots(["tabs"], true, 1);
+  await homeShots(["tabs"], false, 2);
 }
 if (errors.length > 0) {
   console.log("page errors:", JSON.stringify(errors));

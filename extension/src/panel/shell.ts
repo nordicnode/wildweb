@@ -58,6 +58,7 @@ import {
   refreshControl,
   refreshMe,
   refreshPulse,
+  refreshSeason,
   refreshVisit,
   render,
   setRenderer,

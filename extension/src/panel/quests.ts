@@ -24,6 +24,8 @@ import {
   api,
   applyEnergy,
   el,
+  loadTrader,
+  localStore,
   refreshMe,
   render,
   setTab,

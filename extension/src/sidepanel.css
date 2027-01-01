@@ -1335,12 +1335,29 @@ li::marker {
   border: 2px solid var(--edge-hi);
 }
 
+/* "36 was 40": the old price in the body font, labelled and struck, so it
+   never reads as a second price next to the real one. */
 .price-was {
+  margin-left: 4px;
+  font:
+    15px / 1 Jersey10,
+    system-ui,
+    sans-serif;
   color: var(--muted);
+  white-space: nowrap;
+}
+
+.price-was s {
+  text-decoration: line-through 1px;
 }
 
 .price-chip.is-short {
   color: var(--muted);
+}
+
+/* Keep the last card clear of the fixed tab bar on long tabs. */
+body:has(.tab-bar) {
+  padding-bottom: calc(52px + env(safe-area-inset-bottom, 0px));
 }
 
 .tab-bar {
@@ -1352,6 +1369,7 @@ li::marker {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   background: var(--panel);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   border-top: 2px solid var(--edge-hi);
   box-shadow: 0 -3px 0 #060b19;
 }
@@ -1738,7 +1756,15 @@ button:disabled .cost-pips .pip {
 }
 
 .trade-name {
+  flex: 1 1 auto;
+  min-width: 0;
   color: #fff3d6;
+}
+
+.trade-head .price-chip,
+.trade-head .tp-pip {
+  flex: none;
+  white-space: nowrap;
 }
 
 .trade-row select,

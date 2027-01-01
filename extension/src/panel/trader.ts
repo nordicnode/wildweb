@@ -69,7 +69,11 @@ export function renderTrader(): HTMLElement | null {
       price.setAttribute("aria-label", price.title);
       price.append(iconCanvas(SHELL_ICON, 1, "shell"), String(good.price));
       if (good.basePrice > good.price) {
-        price.append(el("s", { text: String(good.basePrice), className: "price-was" }));
+        // "36 was 40": the label says which number is the old one even where
+        // the pixel font's strike line is hard to see.
+        const was = el("span", { text: "was ", className: "price-was" });
+        was.append(el("s", { text: String(good.basePrice) }));
+        price.append(was);
       }
       head.append(price);
       row.append(head);
@@ -90,7 +94,8 @@ export function renderTrader(): HTMLElement | null {
           for (const creature of creatures) {
             const option = document.createElement("option");
             option.value = creature.id;
-            option.textContent = `${creatureDisplayName(creature)} (${creature.tpUnspent ?? 0} points waiting)`;
+            const waiting = creature.tpUnspent ?? 0;
+            option.textContent = `${creatureDisplayName(creature)} (${waiting} ${waiting === 1 ? "point" : "points"} waiting)`;
             select.append(option);
           }
           row.append(select);
@@ -110,7 +115,12 @@ export function renderTrader(): HTMLElement | null {
           for (const egg of eggs) {
             const option = document.createElement("option");
             option.value = egg.id;
-            option.textContent = `${speciesName(egg.speciesId)} egg (hatches ${new Date(egg.hatchAt).toLocaleString()})`;
+            const hatches = new Date(egg.hatchAt).toLocaleString(undefined, {
+              weekday: "short",
+              hour: "numeric",
+              minute: "2-digit",
+            });
+            option.textContent = `${speciesName(egg.speciesId)} egg (hatches ${hatches})`;
             select.append(option);
           }
           row.append(select);
