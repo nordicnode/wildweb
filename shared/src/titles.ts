@@ -1,4 +1,5 @@
 import { TRADER_TITLES } from "./trader";
+import { EVENT_PACKAGES } from "./world/packages";
 
 // Titles and milestones (ADR-0260): one ledger of things a trainer has done
 // across the whole game — creature levels, taking dens, picking a tribe, bond
@@ -197,8 +198,16 @@ export function newlyEarnedTitleIds(
   return views.filter((v) => v.earned && v.earnedAt === null && !have.has(v.id)).map((v) => v.id);
 }
 
-/** The Trader's paid title slugs (ADR-0151), for the equip list. */
-export const PAID_TITLE_SLUGS: readonly string[] = TRADER_TITLES.map((t) => t.slug);
+/** Event titles (ADR-0190) are priced at the Trader like the other paid titles. */
+const EVENT_TITLES: readonly { slug: string; name: string }[] = EVENT_PACKAGES.flatMap((pkg) =>
+  pkg.cosmetic ? [{ slug: pkg.cosmetic.id, name: pkg.cosmetic.title }] : [],
+);
+
+/** The Trader's paid title slugs (ADR-0151, ADR-0190), for the equip list. */
+export const PAID_TITLE_SLUGS: readonly string[] = [
+  ...TRADER_TITLES.map((t) => t.slug),
+  ...EVENT_TITLES.map((t) => t.slug),
+];
 
 /**
  * Whether a title slug may be equipped: null clears the title, an earned
@@ -228,5 +237,9 @@ export function titleNameFor(slug: string | null | undefined): string | null {
     return earned.name;
   }
   const paid = TRADER_TITLES.find((t) => t.slug === slug);
-  return paid ? paid.name : null;
+  if (paid) {
+    return paid.name;
+  }
+  const event = EVENT_TITLES.find((t) => t.slug === slug);
+  return event ? event.name : null;
 }

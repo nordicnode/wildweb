@@ -99,6 +99,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0120 — Bustle pipeline (L1): real public traffic for region bustle on GET /world, fixed-URL sites tier table and bundled snapshot, optional Radar helper (migration 0029)
 - ADR-0121 — Explicit den snapshot cap: top 1,000 by strength with total/limit/capped metadata, no silent PostgREST truncation (migration 0030)
 - ADR-0122 — Real-world events first slice (E1): bundled sky calendar (moon phases, real eclipses, solstices/equinoxes), ~10 IMO meteor-shower peaks a year, curated festival dates and NOAA SWPC planetary K-index aurora events; `world_events` + pulse events, event weather/spawn/quest-condition/Titanborn hooks, banner and IMO/NOAA credits (migration 0043)
+- ADR-0195 — Battle v2 B5 (D7): archetype learnsets, reusable technique scrolls and ADR-0033 part techniques; `known_techniques` + `profiles.scrolls`, `POST /creatures/teach`, known-only loadouts and its view-model helpers (migration 0068)
 - ADR-0123 — Onboarding v2 direction: a playable First Trail taught by the starter, a guaranteed first catch, a Next step bar, progressive unlocks, four panel tabs and a cleaned-up Hub (design only; docs/design/onboarding-v2.md)
 - ADR-0124 — Onboarding v2 O2: pure Next step model and trail unlocks
 - ADR-0125 — Whole-game cohesion audit and quality bar: systems map, scores, core/daily/weekly/seasonal loops, the 15 highest-impact improvements, and a PR standard in AGENTS.md (design only)
@@ -135,6 +136,8 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
 - ADR-0430 — Streak fairness model: `shared/src/sim/streak.ts` simulates seven play patterns over 56 days on the real `advanceStreak` / `QUEST.streakDays` / `QUEST.streakBonus`; one missed day costs up to 6 streak-days and a player who misses one day a week earns no streak bonus at all, while a one-day-per-cycle grace restores it without passing the perfect ceiling (no migration)
+- ADR-0175 — Bond storage and growth: a bond 0-100 on every creature that rises with tending, guarding, fights and catches, five plain-word tiers that never decay below the tier reached, a nickname at Trusted (30) and the bond-funded order slot fixed at Devoted (60); "Care" retired from the creature card (migration 0058)
+- ADR-0190 — Event packages (audit #15): one curated bundle per real-world event (material drop, quest chain, cosmetic at the Trader); `data/events/packages.json`, shared `world/packages.ts` validation and active-package resolution; `event_grants` + `grant_event_reward` into the one materials purse `profiles.materials` (migration 0066)
 
 - ADR-0225 — Site of the day: one curated landmark per biome per day picked from the pulse's day seed (`data/featured-sites.json`), featured spawns (chance ×1.5, rare weight ×1.5) applied identically on the device and the Worker, site card line and Hub list of six (no migration; CODE-AGENT-BRIEF Task 14)
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
@@ -143,8 +146,8 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0256 — Quests 2.0: forage, trade and breed families with server-truthful counters recorded only after the action succeeded
 - ADR-0257 — Quests 2.0: more real-world event quests (Aurora, Eclipse) offered only while their event condition is active
 - ADR-0180 — Warband goals that pay: a seeded small weekly goal per warband (12-member crew) paid in Shells and the week's material to every member who claims, a `yield` goal kind counted by the daily den yield, and materials on the clan goal tiers (migration 0062)
-
-
+- ADR-0270 — Extension JS budget: measure the 1.6 MB bundle and stop bundling Pixi's WebGPU renderer (the map runs on WebGL), freeing ~60 kB under the 1.62 MB cap; budget stays 1.62 MB (build-only, no migration)
+- ADR-0440 — Panel first-render budget (backlog B-29): a test bounds each page's first-paint JS by following static imports (side panel 602 kB, Hub 553 kB, worker 499 kB on 87f60c2) and keeps the lazy Hub map out of first paint (no migration)
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
@@ -1972,6 +1975,26 @@ Consequences:
 - **Needs graphics (Hark)**: a Train spot visual (a small marker/button on the creature card beside the text line, data hooks `data-train-spot`/`data-train-line`) and a TP pip on the quest card (the reward line already reads `+2 TP`).
 - Deploy order: apply migration 0044 before deploying the Worker that passes `p_tp` to `quest_claim`. An old Worker against the new schema keeps working (default 0).
 
+## ADR-0195 — Battle v2 B5 (D7): archetype learnsets, technique scrolls and part techniques
+
+Status: accepted (2026-12-31); adopted and renumbered by crew WILA-3 on 2027-01-01 (ADR 0195, migration 0068, per the crew numbering table; migration 0044 is `0044_training_points.sql` on main and ADR 0126 belongs to onboarding). Design: docs/design/creature-depth.md §5.4, §13 D7. No graphics, CSS, dependency, permission, `.github/workflows`, wrangler environment or cron changes.
+
+Context: until B5 every launch technique was equippable on any creature, so loadouts ignored what a creature had learned. D7 makes knowing and equipping separate: a creature knows its archetype learnset up to its level, the moves its parts unlock (ADR-0033 tags) and any scrolls it has been taught, and equips 1–4 of those. Scroll crafting materials arrive in Task 15, so the crafting side ships only as data plus one service-role hook.
+
+Decision:
+- **Bundled data (`data/archetypes.json`, `data/part-techniques.json`, `data/scrolls.json`)**: 50 archetypes, one per body-plan base creature for now (`archetype id = species id = base id`), each with its types, 2–3 signatures and a learnset at levels 1, 5, 9, 13, 17, 22, 27, 33, 40. Level 1 always teaches one Plain move and one primary-type move; every later level teaches a move of the primary type, the secondary type, Plain or a signature, never a duplicate, and every type the creature has. `part-techniques.json` is the code-owned read of ADR-0033 part tags: a genome with `wings` unlocks Gust and Updraft, `wings-stub` does the same, horn/antler features unlock Shard Shot and Crystal Lance, and fin features unlock Splash Jet. `scrolls.json` has one reusable scroll per launch technique (`id: scroll-<technique>`, type, `reusable: true`); sources will be crafting, quests/bounties and titan chests, never sold for money.
+- **Shared module (`shared/src/battle/v2/learnset.ts`, `loadout.ts`, exported through `battle/v2/index.ts`)**: strict parsers for all three data files (throwing on the first bad entry: coverage, schedule, level-1 rule, types, duplicates, signatures, scroll-to-technique type match). `learnsetAtLevel`, `partTechniquesFor(genome)`, `knownTechniques({ speciesId, level, genome, taught })` (learnset then parts then scroll-taught, unique), `canTeach(types, technique)` (matching type or any Plain technique), `scrollsForTypes`, `scrollsToLearn`, `isScrollId`/`getScroll`, `speciesTypes`. `defaultLoadout(speciesId, techniques, level = 10, genome?, taught?)` now builds the default from what the creature knows at that level (cheap hit per type, strongest hit, then the rest of its known list) rather than from all techniques; `parseLoadout(value, known?)` rejects ids outside `known` when given; `effectiveLoadout(stored, speciesId, known?, fallback?)` filters stored ids to known ones and falls back to `fallback` (the creature's own level default) or the species default; `knownFor(owner)` and `loadoutFor(owner, stored)` are the one call every reader uses, so a creature is never shown or sent into battle with a technique it has not learned.
+- **Migration 0068 (`supabase/migrations/0068_learnsets_scrolls.sql`)**: adds `creatures.known_techniques text[] not null default '{}'` (only scroll-taught ids; learnset and part moves derive on read, so existing rows need no backfill) and `profiles.scrolls text[] not null default '{}'` (the player's reusable shelf). `technique_id_list_ok(list, max)` shape check (slug ids, no duplicates, max 80) constrains both. `grant_scroll(p_user_id, p_scroll_id)` is the idempotent crafting hook (Task 15's `/craft` will call it) returning `granted` / `invalid_scroll` / `profile_missing`. `teach_creature_scroll(p_user_id, p_creature_id, p_scroll_id, p_technique)` requires the scroll on the player's shelf and the creature to be theirs, appends the technique once, never consumes the scroll, and answers `taught` / `already_known` / `missing_scroll` / `invalid_technique` / `creature_not_found`. All functions are security definer, service_role only.
+- **Server (`server/src/app.ts`, `challenge.ts`, `repository.ts`, `supabase-repository.ts`, `errors.ts`, memory repository)**: `/me` now returns each creature's `known` list and `taught` ids (computed with learnset + parts + taught), defaults its `loadout` from known moves, and includes top-level `scrolls`. Battle combatants are built with `loadoutFor` too (`buildChallengeV2Combatant`, and the challenge select now reads `genome` and `known_techniques`), so a stored loadout holding an unlearned move never fights with it. `POST /creatures/loadout` validates the 1–4 ids against what the creature knows before saving (wrong or unknown ids answer `invalid_loadout`). New `POST /creatures/teach` `{ creatureId, scrollId }` checks the scroll exists (`invalid_scroll`), the creature exists (`creature_not_found`), the scroll's technique matches the creature's types or is Plain (`invalid_scroll`), short-circuits when the move is already known (`taught: false`), otherwise calls the repository RPC and answers `{ taught, creature }` with the recomputed `known`/`loadout`; a scroll the player does not own answers 409 `scroll_missing`. New `TeachScrollInput`/`TeachScrollResult` and `GameRepository.teachCreatureScroll` with Supabase and memory implementations; `ProfileRecord.scrolls` and `CreatureRecord.knownTechniques` on read.
+- **Extension (`extension/src/api.ts`, `loadout.ts`, `error-copy.ts`, `battle-prep.ts`)**: `Creature.known`/`taught`, `MeResponse.scrolls`, `teachScroll(creatureId, scrollId)`, `knownTechniqueNames` and `teachableScrolls` helpers, `creatureLoadout` now known-only and level-aware, and `prepCreatureInput` passes the creature's genome and taught moves into the prep plan. Error copy for `invalid_loadout`, `invalid_scroll`, `scroll_missing`. No panel markup in this PR (all UI is Hark's): **Needs UI** — the creature card shows a text line `Known techniques (n): …` (`knownTechniqueNames(creature.known)`, hook `data-known`) and plain `Teach <Technique>` buttons for `teachableScrolls(creature, me.scrolls)` calling `POST /creatures/teach` and updating the creature in place; the technique picker shows only known moves (`prep.techniques[].known`).
+- **Deploy order**: apply migration 0068 before deploying the new Worker; release the extension with the Worker. No live migration/deploy, secret, dependency, permission, cron, KV/R2/DO binding, workflow or wrangler environment change.
+- **Tests**: new `shared/test/battle-v2-learnset.test.ts` (8: coverage/schedule/level-1/type/signature/duplicate rules and parser rejections, level-gated `knownTechniques` with wings/horn/fin part tags and taught scrolls, part-tag parser, known-only default loadout, one reusable scroll per technique and type matching, scroll shelf filtering); `shared/test/battle-v2.test.ts` updated for the level-10 learnset default loadouts and known-only parsing; `shared/test/battle-v2-balance.test.ts` uses the level-aware default (balance harness still green); new `supabase/test/learnsets-scrolls.test.ts` (5: defaults, shape constraints, idempotent `grant_scroll`, reusable single-teach and ownership/foreign/invalid refusals, upgrade from 0043 without touching rows); new server tests in `server/test/battle-v2-core.test.ts` (known list on `/me`, unknown move refused, scroll teach flow: wrong type, already known, taught, reusable shelf, missing scroll, bad scroll, missing creature); `extension/test/loadout.test.ts` adds known-name/teachable-scroll helpers, `POST /creatures/teach` client call and new error copy.
+
+Consequences:
+- Equipping a loadout now means choosing among moves the creature has actually learned; leveling unlocks new moves at 5, 9, 13, 17, 22, 27, 33 and 40, signature moves mark each type, and a genome's wings/horns/fins change what it can cast.
+- Existing stored loadouts that contain a move the creature has not learned fall back to the known default on read (lenient) and in battle (review fix, Hark 2027-01-01: `/challenge` and the prep plan now pass the known list, and the default loadout follows the creature's own level, genome and taught moves instead of the level-10 baseline), and nothing is deleted; scrolls are reusable and never sold for money.
+- **Needs graphics / Task 15**: scroll item art and inventory, scroll crafting recipes referencing the new `grant_scroll` hook, quest/bounty/titan-chest scroll rewards, and a styled technique/known list in the side panel (current line and buttons use existing text classes).
+- Next: B6 evolution branches (branch conditions, signature techniques, `POST /evolve` re-deriving weather and phase from the pulse, text branch preview), then Tasks 11–15 and stretch S4/S5.
 
 ## ADR-0165 — Dex tiers: six goals per species, recorded from real events
 
@@ -2083,7 +2106,6 @@ Decision:
 Consequences:
 - Once wired, the status line matches what the player sees at every zoom; a fresh profile at Den view over open sea reads "No dens claimed yet. No dens in view — pan to find one." instead of being told to zoom in.
 - The same line keeps up while the player zooms or pans between levels.
-
 ## ADR-0161 — Seasons v1
 
 Status: Accepted (2027-01-01). Migration 0053 (`0053_seasons.sql`). Takes the season block's ADR 0161 and migration 0053. No CSS, graphics, dependencies, permissions, `.github/workflows`, wrangler environment or new cron slot changes.
@@ -2104,6 +2126,7 @@ Consequences:
 - The daily tick is idempotent: a missed cron day still archives and opens the right season on the next run; the archive uses the standings at the moment of the tick (before the reset). A tick before a season’s anchor archives nothing and opens nothing (`p_now >= v_start` guard; `season_state` reads `upcoming`), so an early cron run cannot wipe dens or Renown ahead of 2027-01-04; `season_apply_tick` also takes a transaction advisory lock, and prestige stars are added only when the title row is actually inserted.
 - **Needs graphics (Hark)**: season banner, season track card (Renown, day of 28, top 10), and styled title plates/prestige star icon (data hooks `data-season`, `data-season="standings"`, `data-season="archive"`, `data-titles`).
 - Follow-up: tie the season track to the "next step" bar and the Log, add season-long dex goals for a featured species, and the season's real-world events (audit §6.4).
+
 ## ADR-0230 — Seeded economy and battle band simulator: a deterministic ledger that catches runaway sources and sinks
 
 Status: Accepted (2027-01-01). No migration. Balance and simulation stream (WILA-20), cohesion audit §4 and §5.4. No new dependency, permission, cron, KV/R2/DO binding, workflow or wrangler environment; no player-visible change (no UI, no art).
@@ -2168,6 +2191,7 @@ Consequences:
 - The den card can say what a player is about to face and which type to bring, from data it already has: `buildDenMatchup(scout.guards.map(g => ({ speciesId: g.speciesId })))`.
 - **Needs UI (Hark)**: on the den card after Scout, render `matchup.defenders`/`matchup.defenderTypes` as type chips (`id`, `name`, `colour`) and the plain `matchup.line` (plus `note` when present); `alsoGood` can be shown as "or X".
 - Follow-ups: the prep screen (ADR-0170) can show the same `bring` beside the squad; per-technique effectiveness in the picker later.
+
 ## ADR-0251 — A claimed quest updates the panel's Shells and creature at once
 
 Status: Accepted (2027-01-01). Bug bash (WILA-24). No migration, no route, no new dependency, no CSS, no graphics.
@@ -2290,7 +2314,6 @@ Consequences:
 - Cost: one extra profile read per catch; no KV, no new table, no new route.
 - Deploy: apply migration 0060 with or before this Worker. The 14-argument call of an older Worker still works on the new function (the new argument defaults to false). Not applied to any live database in this PR.
 - Follow-up: O9 wires the panel (roll with `firstWild: me.firstWildReady`, a catch burst and "{Name} joined your team!" on `firstWild`, then the dex step); O4's funnel view can read `first_catch_at`.
-
 ## ADR-0081 — Logo: the Sprout emblem and the WILDWEB pixel wordmark
 
 **Status (2026-12-31, branch `graphics/logo`):** done, tests; every size inspected at 1x and scaled on dark and light backgrounds; side panel, welcome, About and Hub header checked in the built extension in headless Chromium (no console errors, no overflow).
@@ -2311,7 +2334,6 @@ Consequences:
 **Tests.** `extension/test/logo.test.ts`: the committed lockup, icon-16 and icon-32 are byte-identical to the generator's output; emblems are 16/32 squares with transparent corners and at least half the cell solid; 1-bit alpha everywhere; lockup size equals `ART_SIZES.logo`; deterministic. `manifest.test.ts` checks every manifest icon exists at its size and the action icons; `art.test.ts` checks the lockup is referenced, RGBA and the declared size.
 
 **Consequences.** Brand colours are gold (wordmark), otter brown and leaf green (emblem) on the panel navy; no tribe colour is the brand. Any later logo change edits the grids and re-runs the script; the test catches a stale PNG. Follow-ups: Chrome Web Store promo tiles (440 × 280, 1400 × 560) can be composed from the banner parts the same way when store submission comes up (needs Mikey's yes).
-## ADR-0252 — A 20 s test timeout for the extension package so heavy render tests stop flaking on CI
 ## ADR-0252 — The extension test suite tolerates a loaded CI runner: 20 s timeout and no vite project-lock clash
 
 Status: Accepted (2027-01-01). Bug bash (WILA-24, ADR block 0250-0254). No migration, no dependency, no UI or art change; one line in `extension/vitest.config.ts`.
@@ -2323,6 +2345,8 @@ A second load-shaped failure appeared in the same run: `build-safety.test.ts` ru
 Decision:
 - **`extension/vitest.config.ts` sets `testTimeout: 20_000`** for the extension package. The default was 5 s. A slow render test now has four times the headroom, and a genuinely hung test still fails well inside the CI job's 20 minute limit.
 - **`firefox.test.ts` passes `--bypass-lock` to its two temp-dir vite builds** (vite 8 `build --bypass-lock`), leaving the lock with the one build that writes the shared `extension/dist`. The two builds no longer fail each other.
+- **Shared package (added with #187):** `shared/vitest.config.ts` sets `testTimeout: 20_000` too, because the 10,000-genome `creature-quality.test.ts` sweep hit 5,174 ms on a loaded runner. Same load-shaped timeout, same cap.
+- **Supabase package (added with #187):** `supabase/vitest.config.ts` sets `testTimeout: 20_000` and `hookTimeout: 20_000`, because the PGlite migration/land-mask setup in `blight.test.ts` hit its 10 s hook timeout on a loaded runner. Same class, same cap.
 
 Consequences:
 - The atlas paint test stops failing on runner load, without touching the graphics test itself; parallel extension test files no longer trip over vite's project lock.
@@ -2414,7 +2438,6 @@ Consequences:
 - Follow-ups: the bond and season facts read 0 until those systems land (their titles show their hint and stay unearned); recording titles from the events themselves (a challenge win, a level-up) can replace the lazy read-time catch-up later; a Hub tab can show the whole ledger.
 - Deploy order: apply migration 0084 before the Worker that ships this PR (the Worker calls `note_trainer_titles` and `trainer_titles_list`). An old Worker against the new schema keeps working.
 - **Needs UI (Hark)**: a trainer card (side panel or Hub) showing the equipped title beside the trainer name, the `line` text ("2 of 8 titles earned. Next: …"), the title rows (name, earned or `progress of goal`, hint) and an Equip button per earned or owned title, from `GET /me/titles` and `POST /me/titles/equip`.
-
 ## ADR-0215 — Heart strikes: the Blight Heart as a shared raid on the v2 battle engine
 
 Status: Accepted (2027-01-01). Cohesion audit #14 (ADR-0125), logic side. Migration 0072 (`supabase/migrations/0072_heart_strikes.sql`). No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or art; the UI is plain text with existing classes.
@@ -2477,8 +2500,6 @@ Tests (`shared/test/streak-sim.test.ts`, 6): determinism and every pattern cover
 Consequences:
 - The streak curve is now measured; a future change to `streakDays`, the bonus or the reset rule re-runs in one command (`scripts/sim-report.ts` prints the table).
 - **Needs UI / graphics**: none. Follow-up: the grace rule, if Hark wants it, is a small change in `advanceStreak` and `quest_claim` with a migration (the B-27 block reserves 0122–0123).
-
-
 ## ADR-0162 — Season track view model
 
 Status: Accepted (2027-01-01). No migration, no route, no dependency, no CSS, no graphics. Pure shared helper plus tests; UI is Hark’s.
@@ -2498,7 +2519,7 @@ Decision:
 Consequences:
 - The panel can render the season track from one tested helper with no game rules in markup.
 - **Needs UI (Hark)**: season track block in the profile section — headline, clock line, a progress bar driven by `progressBp`, the rate line, and the three goals (check mark plus hint); call `seasonTrack({state, nowMs: Date.now(), renown: profile.renown ?? 0, tribe: profile.tribeId, underdog: isUnderdog(control, profile.tribeId)})` with `state` from `api.getSeason()`. Suggested hooks: `data-season-track`, `data-season-goal="explorer|champion|victor"`.
-## ADR-0180 — Warband goals that pay: a small weekly goal per warband, a `yield` goal counted by the daily den yield, and materials on the clan goal tiers
+ ADR-0180 — Warband goals that pay: a small weekly goal per warband, a `yield` goal counted by the daily den yield, and materials on the clan goal tiers
 
 Status: Accepted (2027-01-01). Cohesion audit #13 (`docs/design/cohesion-audit.md` §7 row 13 "Clans v1 that play"), `docs/design/clans.md` phase 2 ("Warbands ... small goals"). Migration 0062. No graphics, CSS, new dependencies, permissions, `.github/workflows` or wrangler environment changes. Clans v0 (ADR-0119) unchanged in shape: same tables, caps, anti-abuse delays (3-day account, 24 h join delay, 24 h contribution delay, 20/day member cap) and privacy rule.
 
@@ -2529,7 +2550,6 @@ Consequences:
 - The tier-1/2/3 clan rewards are larger now (materials added); `CLAN.warbandReward` is the only new reward constant to balance later.
 - **Needs UI (Hark)**: on the clan card, under the weekly goal tiers, show the warband goal block: `warbandGoalLine(clan.warbandGoal)` and `warbandRewardLine(clan.warbandGoal)` as plain lines, a "Claim warband reward" button when `clan.warbandGoal.claimable` and not `claimed` calling `api.claimClanWarbandGoal()`, a "Warband goal reward claimed this week." line when claimed, and the notice `warbandClaimNotice(result)` after claiming (data: `GET /me` and `GET /clans/:id` carry `warbandGoal`; `POST /clans/warband/claim`). Material icons (crew 3 art) can sit next to the reward line.
 - Follow-up: clan contributions can count toward both goals when their kinds match (intended: a catch helps your clan and your squad); revisit the warband bases once a few hundred players are active.
-
 ## ADR-0240 — Plain words for players (copy pass 1)
 
 Status: Accepted (2027-01-01). Onboarding-v2 glossary (ADR-0123 §8.3-§9, audit #7 "jargon and internal terms in copy"). No migration, no dependency, no permission, no new route, no CSS, no layout and no art: every change is a string. ADR 0240 is the first number in this crew's block and was free on `main`.
@@ -2650,3 +2670,100 @@ Consequences:
 - Order checked against the live code (Hark's review): the Worker's `renownFor` multiplies the award in basis points and passes the result to `season_add_renown`, which grants `least(p_amount, 60 - used)`. The multiplier is applied before the cap, exactly as the simulator does, so the "the multiplier cannot lift the total above 60 a day" conclusion holds.
 - Proposal purchases are tracked in their own `trader.proposalSpent` field; `trader.spent` stays the real Trader spend, so the before and after sink ledgers stay comparable (Hark's review).
 - **Needs UI / graphics**: none.
+## ADR-0440 — Panel first-render budget: each page's first-paint JS is measured and bounded
+
+Status: Accepted (2027-01-01). Backlog B-29 (panel first-render budget, performance). No migration, no route, no dependency, no UI/CSS change; one test in `extension/test/build-safety.test.ts`.
+
+Context: the bundle budget in `build-safety.test.ts` counts every JS file in `dist`, including the lazy Hub map chunks and the atlas worker, so it says nothing about what a player actually downloads before the panel or Hub first paints. Measured on `87f60c2` by following the static `import` graph from each HTML entry (`firstPaint` in the test):
+
+| Page | First-paint JS | Files |
+|---|---|---|
+| Side panel (`sidepanel.js`) | 602,218 bytes on `87f60c2`; 640,646 on `10bd2501` | `sidepanel.js`; shared chunk (battle v2, creature data, site sorting); `stat-panel`; `tribe-control`; `fog` |
+| Hub (`hub.js`) | 552,836 on `87f60c2`; 559,566 on `10bd2501` | `hub.js`; shared chunk; `stat-panel`; `map-tile-cache`; `fog` |
+| Service worker (`background.js`) | 498,836 on `87f60c2`; 505,505 on `10bd2501` | `background.js`; shared chunk; `map-tile-cache`; `tribe-control`; `fog` |
+| Hub map (on demand) | ~400 kB+ | `atlas-view-*.js` 344.5 kB, Pixi renderer chunks, the atlas worker 350 kB: none of it in a first-paint set |
+
+The shared chunk dominates because the side panel renders creature art, the train/loadout/orders text and site sorting at startup; trimming it would need lazy-loading in `sidepanel.ts` (Hark's UI file, not touched here).
+
+Decision:
+- **New `firstPaint(entry)` helper and budget test in `build-safety.test.ts`**: follows static relative imports (`./…js` and `../…js`; dynamic `import()` is ignored so the lazy chunks stay out) from a built entry file and sums the closure. Caps, with ~6% headroom over the re-measured baseline on `10bd2501` (after ADR-0082's panel tabs, ADR-0270's WebGPU trim, ADR-0225 and ADR-0255 landed on main): side panel 680,000 (640,646 measured); Hub 590,000 (559,566); service worker 535,000 (505,505). Measured on each rebase while the PR waited: 602-641 kB side panel, 553-560 kB Hub, 499-506 kB worker, which is why the caps sit ~6% above. The test also asserts the lazy Hub map (`atlas-view-*`) is **not** in any first-paint closure and that `sidepanel.html` points at `sidepanel.js`.
+- **The total-bundle budget stays** as the outer cap (now 1.7 MB, raised by ADR-0082 for the panel tabs; the ADR-0270 WebGPU trim frees about 60 kB under it) and the lazy chunks stay counted there.
+- **No module moves in this PR**: the measurement is the deliverable, so any module that joins a first-paint closure from now on fails the test and has to be lazy-loaded instead.
+- **UI work (Hark)**: lazy-loading battle v2 (local spar) or the building/creature data is a sidepanel wiring change; the numbers here show where the next win is if the first-paint cap is ever pressed.
+
+Consequences:
+- A new heavyweight import in the panel, Hub or worker fails CI immediately with the measured byte count instead of silently growing the startup cost.
+- First-paint load is now explicit: side panel ~641 kB, Hub ~560 kB, background ~506 kB on `10bd2501` (602 / 553 / 499 kB on `87f60c2`).
+## ADR-0270 — Stop bundling Pixi's WebGPU renderer: the extension JS budget plan
+
+Status: Accepted (2027-01-01). Bundle and startup budget stream (WILA-24). No migration, no route, no dependency change, no UI/CSS change, no player-visible behaviour change. One build-only change in `extension/vite.config.ts` and one new assertion in `extension/test/build-safety.test.ts`.
+
+Context: the extension JS total (every `.js` file in `extension/dist`, as `build-safety.test.ts` sums it) had reached the 1.6 MB cap after recent feature merges (1,600,282 bytes reported on main before this PR; 1,599,962 measured locally on `87f60c2`). The measured breakdown on `87f60c2`:
+
+| Built file | Bytes | What it holds |
+|---|---|---|
+| `chunks/site-sorting-*.js` | 476,065 | shared code loaded by the side panel: battle v2 engine 89.8 kB, `data/creature-parts.json` 87.9 kB, `creature-compose` 69.8 kB, `creature-genome` 31.1 kB, `data/domains.json` 29.2 kB, `data/public-suffix.json` 28.5 kB, `data/creature-fit.json` 26.7 kB, `data/techniques.json` 24.4 kB, `creature-quality` 22.9 kB, `creature-feature-art` 19.7 kB, `battle/v2/orders` 19.1 kB, `passives` 17.3 kB, `data/creature-bases.json` 17.2 kB, `data/quests.json` 15.4 kB, 99 modules in all |
+| `chunks/worker-*.js` | 350,442 | atlas close-view painters (Hub map only) |
+| `chunks/atlas-view-*.js` | 345,134 | Hub map view + PixiJS core (277 modules) |
+| `sidepanel.js` | 72,811 | side panel logic |
+| `chunks/WebGLRenderer-*.js` | 60,121 | Pixi WebGL renderer (the one the map uses) |
+| `chunks/WebGPURenderer-*.js` | 59,154 | Pixi WebGPU renderer (never selected: webgl is first in Pixi's order) |
+| `chunks/RenderTargetSystem-*.js` | 54,054 | Pixi shared render targets (used by WebGL) |
+| `chunks/browserAll-*.js` | 43,621 | Pixi events/accessibility DOM bindings |
+| `chunks/stat-panel-*.js` | 41,188 | shared extension modules (api, auth, battle-replay, art…) |
+| `hub.js` | 31,617 | Hub page logic |
+| `chunks/CanvasRenderer-*.js` | 17,306 | Pixi canvas fallback renderer |
+| `chunks/init-*.js` | 15,886 | Pixi filters |
+| `chunks/visits-*.js` | 9,559 | visits/notify shared modules |
+| `background.js` | 9,451 | service worker |
+| remaining chunks | ~11,000 | Pixi helpers, tile cache, 60 B webworker entry |
+
+Decision:
+- **Build-time trim (`extension/vite.config.ts`, `pixiNoEval` plugin)**: Pixi's `autoDetectRenderer` tries `webgl`, then `webgpu`, then `canvas`. The Hub map has always run on WebGL (WebGL is the first choice on every browser that has it), so the WebGPU branch is switched off by replacing its condition with `false` while the module is loaded; if Pixi ever changes that line the plugin throws at build time so the check is never silently stale. A browser without WebGL now goes webgl → canvas, the same fallback as before; a browser with WebGL behaves identically.
+- **Budget**: on main when this was written the test capped the total at 1.62 MB; Hark's panel-tabs PR (#177, ADR-0082) then deliberately raised the cap to 1.7 MB (`expect(total).toBeLessThan(1_700_000)`), so after that merge this PR keeps the 1.7 MB line as it is and the trim simply adds ~60 kB of headroom under it. Added an assertion that no `WebGPURenderer-*` chunk is shipped and the `WebGLRenderer-*` chunk is, so the trim stays in place.
+- **What is left for future trimming**: the shared side-panel chunk is dominated by data the panel genuinely renders at startup (creature parts/fit for creature art, the battle content for the local spar and loadout/orders editors, domains + public suffix for site sorting); lazy-loading those would need a side-panel wiring change (Hark's UI file) and is not done here. With this trim the total sits about 60 kB below the cap.
+- **Tests**: `extension/test/build-safety.test.ts` (budget unchanged; new no-WebGPU-renderer assertions); the test builds the extension and passes on the new total.
+
+Consequences:
+- The extension JS total drops from ~1,600 kB to 1,541,033 bytes built (from 1,599,962 measured on `87f60c2`), about 60 kB saved; it sits under both the old 1.62 MB line and the current 1.7 MB cap (ADR-0082).
+- No behaviour change for players on WebGL browsers; a WebGPU-only, WebGL-less browser now uses Pixi's canvas renderer instead of the WebGPU one.
+## ADR-0175 — Bond storage and growth: a bond that rises with time together (cohesion audit #10, part 1)
+Status: Accepted (2027-01-01). Migration 0058. Builds on ADR-0036 (tending), ADR-0031/0118 (den fights), ADR-0040 (XP) and ADR-0117 (orders, whose extra slot at bond 60 was already coded but always read as 0). No new dependency, permission, cron, KV/R2/DO binding, workflow or art; basic UI with existing classes only.
+
+Context: the cohesion audit (#10) found bond was named in the design (`creature-depth` §12.2, `living-world`) but never stored: `creatures` had no bond column, the currency of the countdown was the legacy `care` number (a per-day +1 that nothing spent except the retired smallest-tribe bonus), the orders slot unlock checked `bond: 0` everywhere, and nothing gave a player a long-term reason to keep a particular creature. Bond is the bridge between the creature and the rest of the game: it is what evolution branches (ADR-0176) will ask for, and it is why the world pulse matters.
+
+Decision:
+- **Shared model (`shared/src/bond.ts`)**: `BOND` (max 100, awardMax 5, dailyCap 12, nicknameAt 30); `BOND_TIERS` — five plain-word tiers, 0 New companion, 10 Warming up, 30 Trusted, 60 Devoted, 85 Inseparable; `BOND_AWARDS` (tend 2, guard 1, battleWin 2, battleLoss 1, catchCaught 2, catchEscaped 1); pure helpers `normaliseBond`, `bondTierOf`, `bondTierFloor`, `bondTierName`, `bondTierDef`, `bondNextTier`, `bondAfterAward`, `bondText` ("Bond 34 · Trusted (26 to Devoted)"), `BOND_HOW_TO`, `nicknameAllowed`, `parseNickname` (trim, collapse spaces, 16 characters, no control characters, empty clears).
+- **Migration 0058 (`supabase/migrations/0058_creature_bond.sql`)**: `creatures.bond` (0-100, default 0), `bond_tier` (0-4, highest tier reached), `bond_day`/`bond_day_gain` (the UTC-day cap), `nickname` (1-16 characters, nullable). `bond_tier_of(int)` and `bond_tier_floor(smallint)` hold the thresholds in SQL, pinned to `BOND_TIERS` by a PGlite test. The trigger `creatures_bond_guard` raises `bond_tier` whenever bond crosses a threshold and clamps any decrease to the floor of the highest tier reached — **bond never decays below its last tier**. `award_bond(p_user_id, p_awards, p_now)` awards up to 12 targets per call (`{ creature_id }` or `{ partner: true }` = the starter, else the oldest), clamps each award to 1-5, the day to 12 per creature and bond to 100, under a row lock, and answers only the creatures that changed. `set_creature_nickname(p_user_id, p_creature_id, p_nickname)` refuses below bond 30 (`bond_low`), refuses a name over 16 characters and clears on empty. All service-role only; the client never writes bond.
+- **Server (`server/src/bond.ts`, `app.ts`, `tend.ts`, `encounters.ts`, `challenge.ts`, `repository.ts`, `supabase-repository.ts`)**: `BondRepository.awardBond` / `setCreatureNickname` on `GameRepository` with a Supabase RPC mapping and a memory mirror in the test helpers. Awards are decided by the Worker and applied after the action that earned them, best effort (`awardBondSafely`, a failure is logged and never fails the action): `POST /tend` (+2), `POST /guard` (+1, answered as `bond`/`bondTier`), `POST /encounter/catch` (+2 caught, +1 escaped, to the partner), `POST /challenge` (+2 the winning side's creatures, +1 the losing side's, both sides). `POST /creatures/nickname` (`requireAuth` + `enforceRateLimit`) validates the text and maps `bond_low` 409 / `invalid_nickname` 400 / `creature_not_found` 404. **The bond order slot is now real**: `/me`, `POST /creatures/orders` and the v2 challenge combatant builder pass the creature's actual bond to `maxOrderSlots`, so Devoted (60) creatures get the extra rule the catalogue already promised.
+- **Extension logic (`extension/src/api.ts`, `orders.ts`, `bond-view.ts`)**: `api.setNickname(creatureId, nickname)` (POST /creatures/nickname), `creatureOrderSlots` reads the creature's real bond, and the pure text helpers `bondCardLine`, `namedTitle` and `bondHowTo` (no DOM, tested) give the UI the exact strings. **No UI is changed in this PR (UI is Hark's)**: the shared helpers the UI needs are `bondText(bond)` ("Bond 34 · Trusted (26 to Devoted)"), `bondTierName`, `bondNextTier`, `BOND_HOW_TO` and `nicknameAllowed(bond)`, and the Worker answers the new bond on `POST /tend` and `POST /guard`.
+- **Integrates**: Tend (ADR-0036), den guard and challenge (ADR-0031/0118), catch (ADR-0030), orders (ADR-0117) and the creature card; evolution (ADR-0176) gates its branches on bond; the dex depth stream (crew 1) can read `bond`/`bond_tier` on the creature row without a table change. "Care" stays in the data (the Blight's care days and the legacy `care` column are untouched) but is retired from the displayed creature card.
+- **Tests**: new `shared/test/bond.test.ts` (5: tiers/thresholds/floors, clamping, next tier and text, nickname gate, award caps, nickname cleaning); new `supabase/test/bond.test.ts` (12 PGlite: defaults, award + tier, daily cap and reset, partner target, other owners, never decay below the last tier reached, 100 cap, malformed list, SQL/shared threshold parity, nickname gate/save/clear/length/unknown creature); new `server/test/bond.test.ts` (7: tend award and response, tend survives a failed award, daily cap through the repository, nickname auth/rate/bond gate/length/other owner, the bond-funded order slot refused below 60 and accepted at 60).
+- **Deploy order**: apply migration 0058 before the Worker that ships this ADR; release the extension with the Worker.
+
+Consequences:
+- Every creature now carries a number that only goes up with shared time; the tiers give a player something to read on every card and a clear next goal ("26 to Devoted").
+- The extra orders rule at bond 60 works for the first time; the never-decay-below-tier rule is enforced in Postgres, not just promised.
+- Alt attacks cannot farm bond: every creature's bond gain is capped at 12 a day across all sources, and a defender that is attacked earns only from that same daily cap.
+- **Needs UI (Hark)**: the creature card shows `bondText(bond)` in place of `Care N` (and the hatch reveal shows `BOND_HOW_TO` instead of `Care: N`); a bond tier pip/badge per tier (0 New companion, 1 Warming up, 2 Trusted, 3 Devoted, 4 Inseparable); a Name / Rename row on the card from Trusted (30) posting `api.setNickname` with plain copy ("A name unlocks at Trusted (N more bond)." before that); the creature title prefers `nickname` when set; `extension/src/hub/main.ts` still prints `Care N` on the Hub creature card and should show `bondText(bond)` too.
+- Follow-up: evolution branches (ADR-0176) consume bond; the dex can record highest bond reached; a daily bond nudge in the Log could mention a creature close to its next tier.
+## ADR-0190 — Event packages: every real-world event ships as one bundle (audit #15)
+
+Status: Accepted (2027-01-01). Migration 0066. First PR of the events-as-packages stream (ADRs 0190–0194). No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or art.
+
+Context: E1 (ADR-0122, #126) brought real-world events onto the pulse — weather, spawns, quest conditions, Titanborn odds, a banner. But an event paid nothing into the economy: Starfall hinted at a `starshard` material that had nowhere to go, festivals had a cosmetic in the design only, event quests were five loose daily templates, and nothing an event did reached the Log. The cohesion audit (ADR-0125 §7 row 15) asks for each event to arrive as one package that touches several systems at once.
+
+Decision:
+- **Curated packages (`data/events/packages.json`)**: one entry per real-world event family — `starfall`, `festival`, `eclipse`, `aurora`, `solstice`, `equinox`. Each package names its event category and tags, its material (`starshard` on Starfall: id, name, description), its drop rule (`chanceBp` 4000, `maxPerEvent` 3), its quest chain (template ids from `data/quests.json`: `event-starfall`, `event-festival-catch` → `event-festival-trade`, `event-solstice`, `event-equinox`) and its cosmetic (title slug, title, name, description, cost: 3 Starshards for the Starwatcher title; Shells for Lantern Bearer 120, Eclipse Watcher 200, Aurora Chaser 150, Sunward 90, Equinox Balance 90). Copy is curated here only.
+- **Shared contract (`shared/src/world/packages.ts`)**: strict `parseEventPackages` (rejects bad ids, categories, tags, duplicate ids, a drop or cosmetic material that does not match the package material, both currencies or a material cost without a quantity), `EVENT_PACKAGES`, `eventPackageById`, `eventPackageMaterial`, `eventPackageForEvent` (matches an event by category plus its `effect.tag ?? category`; plain moon-phase sky events stay unpackaged), `activeEventPackages(events, now)` (active packages, highest `eventPriority` first, with the curated copy title), `eventDropHits(drop, roll)` (basis-point roll), `eventDropGrantKey(eventId, materialId, index)` (idempotency key), `packageLogLine` (plain-words Log line) and `packageDropBiomes`. Pure and exported through `shared/src/world/index.ts`.
+- **Storage (migration 0066, `supabase/migrations/0066_event_packages.sql`)**: no new wallet — event materials go into the one materials purse the game already has, `profiles.materials` (jsonb, migration 0050, ADR-0155), the same `jsonb_set` pattern `den_yield` uses, so a Starshard shows up in the inventory and is spendable at the Trader (ADR-0191) with no merge step later. `event_grants (user_id, grant_key, event_id, kind material, item_id, quantity, granted_at)` keyed on `(user_id, grant_key)`, RLS on and service_role only, makes every event material one-time. `grant_event_reward(user, grant_key, event_id, kind, item_id, quantity, now)` locks the profile row, returns `already_granted` (with the current material balance) when the key was paid before, otherwise records the grant and adds the material, capped at 1000 (the purse cap) with a `capped` flag on the answer so the UI can say the purse was full. It pays materials only: a cosmetic grant is refused (`invalid_reward`), because every event title has a price and is sold at the Trader (`trade_buy`, ADR-0151, ADR-0191) — no path hands out a title for free. Refusals (`invalid_reward`, `profile_missing`) return before any write.
+- **Event titles are real titles**: the six event title slugs are registered in `shared/src/titles.ts` alongside the Trader's (`PAID_TITLE_SLUGS`, `titleNameFor`, `canEquipTitle`), so "Starwatcher" resolves to a plain-words label once owned and can be equipped through the one titles path — ownership is not kept in a second store.
+- **Repository (`server/src/repository.ts`, `supabase-repository.ts`, test helpers)**: `EventPackageRepository.grantEventReward` and `listEventMaterials` on `GameRepository` with a Supabase RPC/select mapping and a memory mirror (`eventMaterials`, `eventGrants`).
+- **Tests**: new `shared/test/event-packages.test.ts` (6: catalogue and prices, matching by category/tag including unpackaged moons, active-package ordering and window, drop roll boundaries and grant key, plain-words Log line, strict parser rejections); new `supabase/test/event-packages.test.ts` (5 PGlite: one-time material grant into `profiles.materials` and stacking, 1000 purse cap and separate materials, `capped` flag on a full purse, a cosmetic grant refused so no title is given free, bad input and missing profile write nothing, service-role-only table and RPC); adapter test for `grant_event_reward` and `listEventMaterials`; `migrations.test.ts` table count updated for `event_grants`. **Deploy order**: apply migration 0066 before the Worker that ships it.
+- **Not in this PR** (next PRs in the stream): the catch drop source and the Trader cosmetic sink (ADR-0191, migration 0067), the quest chain gating (ADR-0192), the event-start Log line through `activity_event_add` (ADR-0193), and the banner / map-pin data with the "Needs graphics:" lines (ADR-0194).
+
+Consequences:
+- Every real-world event now has one contract that names what it pays: a material, a drop, a quest chain and a cosmetic. The Worker will derive what an active event grants from the pulse and re-check it there; nothing is client-trusted.
+- Event rewards are one-time per grant key in Postgres, so a replayed catch or a retried sync cannot pay twice.
+- The purse is shared with forage, den yield and craft (ADR-0145/ADR-0155): a Starshard sits next to a Reed in `profiles.materials` and is read by the same inventory code. `listEventMaterials` reads that purse, so the Trader card and the inventory never disagree.
+- **Needs graphics (Hark)**: a Starshard material icon (16 px, four-tone ramp, in the material-icon style of ADR-0068) and a small falling-star pickup sprite; a themed title plate for the six event titles.

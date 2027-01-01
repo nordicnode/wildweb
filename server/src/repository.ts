@@ -28,6 +28,7 @@ import type {
   WorldPulse,
 } from "@wildweb/shared";
 import type { BlightRepository } from "./blight";
+import type { BondRepository } from "./bond";
 import type { BustleRepository } from "./bustle";
 import type { ClanRepository } from "./clans";
 import type { HeartStrikeRepository } from "./heart-strike";
@@ -56,6 +57,8 @@ export interface ProfileRecord {
   materials?: Record<string, number>;
   /** Cosmetic title slug bought at the Trader (ADR-0151); null or absent means none. */
   title?: string | null;
+  /** Reusable technique scrolls owned by the player (ADR-0195, migration 0068). */
+  scrolls?: string[];
   /** Tutorial progress (onboarding O4, ADR-0128); absent before migration 0061. */
   trail?: TrailRecord;
   /**
@@ -106,6 +109,14 @@ export interface CreatureRecord {
   heldItem?: string | null;
   /** Saved orders (ADR-0117, migration 0026); empty rules falls back to suggested orders. */
   orders?: Orders;
+  /** Technique ids taught by scrolls (ADR-0195, migration 0068); learnset and part moves derive on read. */
+  knownTechniques?: string[];
+  /** Bond 0-100 (ADR-0175, migration 0058); absent before 0058. */
+  bond?: number;
+  /** Highest bond tier reached 0-4; bond never decays below its floor (ADR-0175). */
+  bondTier?: number;
+  /** Player-given name, unlocks at bond 30 (ADR-0175); null or absent means none. */
+  nickname?: string | null;
 }
 
 export type PickTribeResult =
@@ -347,6 +358,7 @@ export interface GameRepository
     WorldEventsRepository,
     TendRepository,
     MaterialsRepository,
+    BondRepository,
     BlightRepository,
     QuestRepository,
     TrailRepository,
@@ -359,7 +371,8 @@ export interface GameRepository
     TraderRepository,
     SeasonRepository,
     TitleRepository,
-    HeartStrikeRepository {
+    HeartStrikeRepository,
+    EventPackageRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
@@ -495,12 +508,18 @@ export interface ChallengeAttacker {
   stats: StatBlock;
   /** D2 fields (ADR-0040) the Worker turns into v1 battle stats via the shared bridge. */
   progress?: CreatureProgressFields;
-  /** Equipped loadout ids (ADR-0118): v2 battles use effectiveLoadout when absent. */
+  /** Its genome: parts unlock techniques, so the battle loadout knows them (ADR-0195). */
+  genome?: CreatureGenome | null;
+  /** Scroll-taught technique ids (ADR-0195). */
+  knownTechniques?: string[];
+  /** Equipped loadout ids (ADR-0118): v2 battles use loadoutFor, known-only, when absent. */
   loadout?: string[];
   /** Held item id (ADR-0118); null/absent means none. */
   heldItem?: string | null;
   /** Saved orders (ADR-0118); effectiveOrders falls back to the suggested preset. */
   orders?: Orders;
+  /** Bond 0-100 (ADR-0175); unlocks the extra order slot at 60. Absent before 0058. */
+  bond?: number;
 }
 
 export interface ChallengeDefender extends ChallengeAttacker {
@@ -754,6 +773,18 @@ export type SetOrdersResult =
   | { outcome: "updated"; creature: CreatureRecord }
   | { outcome: "creature_not_found" | "invalid_orders" };
 
+export interface TeachScrollInput {
+  userId: string;
+  creatureId: string;
+  scrollId: string;
+  /** Technique the scroll teaches, already checked against data/scrolls.json. */
+  technique: string;
+}
+
+export type TeachScrollResult =
+  | { outcome: "taught" | "already_known"; creature: CreatureRecord }
+  | { outcome: "creature_not_found" | "missing_scroll" | "invalid_technique" };
+
 export interface ProgressRepository {
   /**
    * Applies XP/TP awards (built with shared `progressAward`) for play the Worker
@@ -772,6 +803,8 @@ export interface ProgressRepository {
   setCreatureItem(input: SetItemInput): Promise<SetItemResult>;
   /** Replace a creature's orders (ADR-0117); allowed in any state, like training. */
   setCreatureOrders(input: SetOrdersInput): Promise<SetOrdersResult>;
+  /** Teach an owned reusable scroll's technique to a creature (ADR-0195). */
+  teachCreatureScroll(input: TeachScrollInput): Promise<TeachScrollResult>;
 }
 
 // Activity feed (ADR-0156).
@@ -783,6 +816,42 @@ export interface ActivityEventInput {
   tribe: TribeId | null;
   data: Record<string, unknown>;
   now: number;
+}
+
+// Event packages (audit #15, ADR-0190).
+
+export interface EventMaterialRecord {
+  materialId: string;
+  quantity: number;
+}
+
+export interface EventRewardGrantInput {
+  userId: string;
+  /** Idempotency key: "<eventId>:<itemId>:<index>". */
+  grantKey: string;
+  eventId: string;
+  itemId: string;
+  quantity: number;
+  now: number;
+}
+
+export type EventRewardGrantResult =
+  | {
+      outcome: "granted" | "already_granted";
+      itemId: string;
+      quantity: number;
+      /** Material balance after the grant. */
+      balance: number;
+      /** True when the materials purse was full and the grant overflowed. */
+      capped: boolean;
+    }
+  | { outcome: "profile_missing" | "invalid_reward" };
+
+export interface EventPackageRepository {
+  /** One-time event material under the profile lock (ADR-0190). */
+  grantEventReward(input: EventRewardGrantInput): Promise<EventRewardGrantResult>;
+  /** Event materials the player holds, by id. */
+  listEventMaterials(userId: string): Promise<EventMaterialRecord[]>;
 }
 
 export interface ActivityRepository {
