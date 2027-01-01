@@ -29,6 +29,7 @@ When you sign in (Supabase Auth with Google or GitHub), Supabase Auth stores you
 - **Clans**: your clan and rank, the warband you are in, and your contribution counts to the weekly clan goal.
 - **Dex progress**: which of the 50 species you have seen and caught, and the six goals per species (seen, caught, variant, night, every weather, bred) — never where you caught it.
 - **Rate limiting**: a per-minute action counter keyed by your account id in Supabase Postgres, used only to throttle actions and deleted after about an hour.
+- **Tutorial progress**: which of the nine tutorial trails you have finished, which steps of the first one you have done (catch, dex, scout, guard, map), whether and when you pressed "Skip tutorial", and the "Show everything" setting, so your progress follows you to another browser. While you are new (your first three days), the server also remembers which kinds of daily and weekly quests you had unlocked when that day's or week's quests were drawn, deleted after about two weeks. We read these only as totals ("how many new players reached each tutorial step"), never as a list of players. Nothing in them is about the sites you visit.
 - **Daily deep-wilds counter**: how many actions you took on long-tail ("deep wilds") sites today, as a single number per day (no sites, no times), used to taper rewards after a lot of new sites in one day (ADR-0043). Deleted after two days.
 
 No browsing data — no visited URLs, no domains, no page content, no history — is stored in these tables.

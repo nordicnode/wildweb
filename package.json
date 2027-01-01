@@ -16,6 +16,7 @@
     "lint:firefox": "pnpm --filter @wildweb/extension lint:firefox",
     "package:extension": "node scripts/package-extension.ts",
     "deploy:check": "node scripts/check-deploy.ts",
+    "funnel": "node scripts/funnel-report.ts",
     "extension:key": "node scripts/extension-key.ts",
     "shots": "pnpm --filter @wildweb/extension shots",
     "playtest": "pnpm --filter @wildweb/extension playtest"
