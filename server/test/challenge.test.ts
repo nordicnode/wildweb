@@ -362,12 +362,19 @@ describe("POST /challenge results", () => {
     });
     expect(guard.status).toBe("posted");
     expect(ctx.repository.dens.get(DEN)?.ownerTribe).toBe("emberclaw");
+    // Fair knockouts (ADR-0142): the reserve stays home on a first loss.
+    const reserve = ids[ids.length - 1] as string;
+    expect(body.stayedHome).toEqual([reserve]);
 
     ctx.setNow(T0 + 3 * 60 * MINUTE);
     const during = await ctx.me();
     for (const creature of during.creatures) {
-      expect(creature.status).toBe("ko");
-      expect(creature.koRemainingMs).toBe(KO_RECOVERY_MS - 3 * 60 * MINUTE);
+      if (creature.id === reserve) {
+        expect(creature).toMatchObject({ status: "home", koUntil: null, koRemainingMs: 0 });
+      } else {
+        expect(creature.status).toBe("ko");
+        expect(creature.koRemainingMs).toBe(KO_RECOVERY_MS - 3 * 60 * MINUTE);
+      }
     }
 
     // Recovery is computed on read: no cron, no write.

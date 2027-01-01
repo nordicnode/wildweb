@@ -429,6 +429,8 @@ export interface ChallengeResult {
   /** How many times the den has changed hands (ADR-0155); absent from older servers. */
   flipCount?: number | null;
   knockedOut: string[];
+  /** The creature that stayed home on a first loss (ADR-0142); absent from older servers. */
+  stayedHome?: string[];
   koUntil: string | null;
   cooldownUntil: string | null;
   log: BattleLog | BattleLogV2;

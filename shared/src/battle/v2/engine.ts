@@ -2907,7 +2907,7 @@ function chooseAction(
       if (!affordable) {
         continue;
       }
-      const scoreStatus = (targetIdx: number, techniqueTargets: FighterState[]): number => {
+      const scoreStatus = (_targetIdx: number, techniqueTargets: FighterState[]): number => {
         const value = effectListScore(
           actor,
           tech,

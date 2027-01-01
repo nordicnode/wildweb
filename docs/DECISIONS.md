@@ -97,6 +97,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0160 — Tribes with a stake: weekly biome control — the strongest tribe per biome at the weekly tally controls it for a week (+10% catch chance, home advantage in its dens), underdog boost (+1 energy cap) replaces the +1 Care bonus, `GET /tribes/control` (migration 0052)
 - ADR-0155 — Dens that pay and tell stories: a daily den yield by tier (Shells + the biome's material) in `world_tick`, guard owners paid XP and Shells when a challenge fails, `den_held`/`den_taken`/`den_yield` events in `activity_events`, the "Scout and retake" den-taken notice and a flip trophy line on the den card (migration 0050)
 - ADR-0140 — Whole-team progression: camp XP, 40% of every partner scout/catch/quest award to each healthy teammate (shared `campXpFor`/`campAwards`, server `grantSquadXpSafely` through award_progress, no double grants, KO'd members get nothing); no migration
+- ADR-0142 — Fair knockouts: "one creature stays home" on a first loss so a first loss never knocks out the whole roster; repeat losses unchanged; 8 h KO, Tend and replays unchanged (migration 0069)
 - ADR-0156 — The activity Log and actionable notifications: shared pure feed model and `GET /activity` over `activity_events` (own events plus world events, never a domain), plain-text Log rows with one action each and a plain-words empty state, and system notifications only for the top three kinds under the existing caps and Settings (migration 0051)
 - ADR-0151 — The Trader: `GET /trader`, `POST /trade` (Shells sink for held items, training tonics +TP, incubator warmth -6 h, a rename, cosmetic titles, 10% off at curated Bazaar landmarks), `trades` idempotency, never negative Shells, the Shells ledger (migration 0049)
 - ADR-0141 — Training points from level-ups (2 per level) and weekly quests (2 TP, stored on the claim) alongside 1 TP per battle; a Train spot line on every creature shows where its points went (migration 0044)
@@ -1998,6 +1999,7 @@ Consequences:
 - The panel Hark builds is a renderer: one `materialsView` call gives every string; the Forage and Craft buttons' disabled state is `forage.enabled` and `row.canCraft`.
 - **Needs UI (Hark)**: a Materials & Crafting card in the side panel showing the held materials line (or the empty-state line), the lure line when one runs here, a Forage button (`forage.enabled`, calls `forage(site)`), the recipe list (name, needs, effect, targetLine, hint) with a Craft button per row (`row.canCraft`, calls `craft({ recipe, site } | { recipe, creatureId } | { recipe, eggId })`), and the Blightshard count from cleansing. Data hooks suggested: `data-materials`, `data-materials-inventory`, `data-forage`, `data-recipe`, `data-recipe-craft`.
 - No player-visible change ships in this PR on its own: the helpers are the handoff to Hark, and the client calls are ready for the panel.
+
 ## ADR-0166 — Dex where-to-find hints and biome-completion titles
 
 Status: Accepted (2027-01-01, crew 1 — dex with depth). Cohesion audit #8. No migration, no new route, no graphics/CSS/dependencies/permissions/workflow/deploy changes.
@@ -2052,6 +2054,31 @@ Consequences:
 - The Dex tab's data and words are ready: the whole dex with tiers, where-to-find hints and biome titles from the same server payload as the side panel, so when Hark wires it the two views cannot disagree.
 - The visual pass can replace the plain list with Hark's layout without touching any game logic.
 - Follow-up: a link from the side-panel dex to the Hub tab and a "next tier" highlight once the layout lands.
+
+
+
+
+
+
+## ADR-0142 — Fair knockouts: one creature stays home on a first loss
+
+Status: Accepted (2026-12-31). Cohesion audit #7 (ADR-0125), the KO rule. Migration 0069 (`supabase/migrations/0069_fair_knockouts.sql`). No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or art; no UI is changed in this PR (the copy helper `stayedHomeLine` and the `Needs UI:` item in the Code agent log are the hand-off to Hark).
+
+Context: a challenge can bring the whole roster (1-3 creatures) and a loss knocks out every creature that fought for 8 h (`KO_RECOVERY_MS`), so a new player's first challenge could knock out their entire team and leave them with nothing to fight or guard with for the rest of the day (audit §3.5, §5.5: "8 h team KO vs daily battle quests"; onboarding-v2 §2.10). KO time (8 h) and Tend (30 min per tend, up to 2 h) stay exactly as they are (ADR-0031, ADR-0036).
+
+Decision:
+- **The rule**: on a challenge **loss**, when the knocked-out set would leave the challenger with **no healthy creature at all** (every healthy creature they own fought and was knocked out), one creature stays home: the last creature in squad order (the reserve) is excused from the KO and goes home instead of resting. If another healthy creature is already at home (posted guards count as healthy), nobody is spared. A **repeat loss** — the challenger's previous challenge was also a loss — is unchanged and knocks the team out. Wins never spare anyone, and the defenders' creatures are never affected.
+- **SQL is authoritative (migration 0069)**: `challenge_apply` is recreated from its **latest definition on main (0050, ADR-0155 dens that pay)** with this one delta, applied after the Worker's battle result has been validated: it reads the challenger's previous battle (`battles` by `created_at desc, id desc`), checks for a healthy creature not in the KO set, and if there is none removes the last knocked-out squad member from `knocked_out`, recomputes the survivors (the spared creature goes `home`, never `posted`), and stores the adjusted `knocked_out` list on the battle. The response gains `stayed_home` (the spared id or null). Because the block's own 0045 is free but the function's latest definition lives in 0050 and 0054-0055 belong to the dex crew (WILA-3), the migration uses **0069** (the next free number above the in-flight blocks 0053-0068) so it applies after 0050 — the numbers in flight are listed as known gaps in `scripts/check-deploy.ts` until their files land.
+- **Shared mirror (`shared/src/challenge.ts`)**: `KO_STAY_HOME` and `stayHomeCreature(input)` — a pure helper with the same conditions (lost, not a repeat loss, no healthy creature at home, last knocked-out squad member), unit-tested on both sides.
+- **Worker (`server/src/challenge.ts`, repository, adapters)**: the memory and Supabase repositories mirror the rule and return `stayedHome`; the challenge response carries `stayedHome: string[]` (empty when nobody was spared). KO time, Tend, energy, the 10-minute flip cooldown, den flips and XP/TP are untouched. Battle replays stay exact: the rule only changes who is marked KO after the fight, never the battle input or seed (v1 replays are byte-for-byte the same).
+- **Extension (`extension/src/api.ts`, `battle-replay.ts`)**: `ChallengeResult.stayedHome` (absent on older servers reads as nobody spared) and the pure copy helper `stayedHomeLine(names)` — `<name> stayed home on this first loss and is ready to fight again.` No UI edit in this PR (all UI is Hark's): the `data-stayed-home` line after a lost battle is a `Needs UI:` item in the Code agent log.
+- **Tests**: shared `challenge.test.ts` (3: spare on a first loss, no spare on a win / repeat loss / healthy creature at home, spare the last knocked-out squad member and a lone creature); PGlite new `supabase/test/fair-knockouts.test.ts` (4: first loss with a 3-creature squad, repeat loss, another healthy creature at home, no spare on a win); server new `test/fair-knockouts.test.ts` (2, through the real challenge route: 3-creature squad first loss then repeat loss, and another healthy creature at home); extension `battle-replay.test.ts` (stayed-home line).
+
+Consequences:
+- A player's first lost challenge never wipes their roster: one creature is ready to fight (or guard) again, so daily battle quests and den play stay possible. Losing twice in a row still sends the team home to rest for 8 h.
+- Follow-up (not in this PR): a defending player whose whole roster was posted as guards is not covered by this rule; their guards still rest as before.
+- **Needs UI (Hark)**: one text line under the battle outcome after a loss, from `stayedHomeLine(names)` (`data-stayed-home`); data is `ChallengeResult.stayedHome`. A spared-creature badge on the creature card can follow the same data.
+- Deploy order: apply migration 0069 before deploying the Worker that ships this rule (the Worker reads `stayed_home`). An old Worker against the new schema keeps working (it ignores the extra key).
 ## ADR-0250 — Map status line follows the zoom
 
 Status: Accepted (2027-01-01). Bug bash (WILA-24). No migration, no route, no new dependency, no CSS, no graphics; one new pure module in the extension.
