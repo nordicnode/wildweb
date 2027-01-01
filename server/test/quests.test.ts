@@ -162,11 +162,25 @@ async function signUp(ctx: ReturnType<typeof setup>) {
 }
 
 /** A player who hatched just now: their first days draw only First Trail quests. */
+function first<T>(items: readonly T[]): T {
+  const item = items[0];
+  if (!item) throw new Error("the test expected one item");
+  return item;
+}
+
+function at<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (!item) throw new Error(`the test expected item ${index}`);
+  return item;
+}
+
 async function newPlayer(ctx: ReturnType<typeof setup>) {
   await ctx.repository.createProfileIfMissing(USER, "Ada");
   await ctx.repository.pickTribe(USER, "mossborn");
   await ctx.repository.hatchStarter(USER, "bognewt", { vigor: 6, bite: 4, guard: 4, wits: 4 }, 0);
-  return ctx.repository.profiles.get(USER)!;
+  const profile = ctx.repository.profiles.get(USER);
+  if (!profile) throw new Error("the test player has no profile");
+  return profile;
 }
 
 /** A mutable preview of the partner's XP through the shared pure grantXp. */
@@ -192,7 +206,8 @@ function progressPreview(creature: CreatureRecord) {
 async function satisfy(ctx: ReturnType<typeof setup>, quest: QuestView) {
   const day = questDay(ctx.now());
   const now = ctx.now();
-  const profile = ctx.repository.profiles.get(USER)!;
+  const profile = ctx.repository.profiles.get(USER);
+  if (!profile) throw new Error("the test player has no profile");
   if (quest.mode === "gauge") {
     const tribe = profile.tribeId ?? "mossborn";
     const postedAt = new Date(now - quest.goal * HOUR_MS).toISOString();
@@ -535,8 +550,8 @@ describe("POST /quests/claim", () => {
     const ctx = setup();
     const profile = await signUp(ctx);
     const listing = (await ctx.get("/quests")).body as Listing;
-    const quest = listing.daily[0]!;
-    const starter = ctx.repository.creatures[0]!;
+    const quest = first(listing.daily);
+    const starter = first(ctx.repository.creatures);
     const preview = progressPreview(starter);
     await satisfy(ctx, quest);
     const energyBefore = energyAt(profile.energy, Date.parse(profile.energyUpdatedAt), ctx.now());
@@ -592,8 +607,8 @@ describe("POST /quests/claim", () => {
     const ctx = setup();
     await signUp(ctx);
     const listing = (await ctx.get("/quests")).body as Listing;
-    const quest = listing.weekly[1]!;
-    const starter = ctx.repository.creatures[0]!;
+    const quest = at(listing.weekly, 1);
+    const starter = first(ctx.repository.creatures);
     const preview = progressPreview(starter);
     await satisfy(ctx, quest);
 
@@ -623,7 +638,7 @@ describe("POST /quests/claim", () => {
     const ctx = setup();
     await signUp(ctx);
     const listing = (await ctx.get("/quests")).body as Listing;
-    const quest = listing.daily[1]!;
+    const quest = at(listing.daily, 1);
     await satisfy(ctx, quest);
     ctx.repository.failAwards = true;
     const errors: unknown[][] = [];
@@ -650,7 +665,7 @@ describe("POST /quests/claim", () => {
   it("pays the streak bonus and its XP on the 7th full daily set, with cumulative progress", async () => {
     const ctx = setup();
     await signUp(ctx);
-    const starter = ctx.repository.creatures[0]!;
+    const starter = first(ctx.repository.creatures);
     const preview = progressPreview(starter);
     let shells = 0;
     let bonusClaim: ClaimResponse | null = null;
@@ -695,7 +710,7 @@ describe("POST /quests/claim", () => {
       }
     }
     expect(bonusClaim).not.toBeNull();
-    expect(bonusClaim!.shells).toBe(shells);
+    expect(bonusClaim?.shells).toBe(shells);
     // 21 daily quest awards plus one streak-bonus award of 150 XP, all to the partner.
     const awards = ctx.repository.awards
       .flatMap((entry) => entry.awards)
@@ -718,9 +733,11 @@ describe("POST /quests/reroll", () => {
     const after = res.body as Listing;
     expect(after.rerolledSlot).toBe(0);
     expect(after.rerollAvailable).toBe(false);
-    expect(after.daily[0]!.rerolled).toBe(true);
-    expect(after.daily[0]!.templateId).not.toBe(before.daily[0]!.templateId);
-    expect(after.daily[0]!.family).not.toBe(before.daily[0]!.family);
+    const rerolled = first(after.daily);
+    const was = first(before.daily);
+    expect(rerolled.rerolled).toBe(true);
+    expect(rerolled.templateId).not.toBe(was.templateId);
+    expect(rerolled.family).not.toBe(was.family);
     expect(after.daily[1]).toEqual(before.daily[1]);
     expect(after.daily[2]).toEqual(before.daily[2]);
 
@@ -732,7 +749,7 @@ describe("POST /quests/reroll", () => {
     // A claimed slot cannot be rerolled; the next day gets a fresh reroll.
     ctx.setNow(START + DAY_MS);
     const day2 = (await ctx.get("/quests")).body as Listing;
-    const claimed = day2.daily[0]!;
+    const claimed = first(day2.daily);
     await satisfy(ctx, claimed);
     expect((await ctx.post("/quests/claim", { period: "daily", slot: claimed.slot })).status).toBe(
       200,
