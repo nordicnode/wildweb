@@ -46,6 +46,8 @@ export interface ProfileRecord {
   shells?: number;
   /** Material counts by id (ADR-0155, migration 0050); absent before 0050. */
   materials?: Record<string, number>;
+  /** Cosmetic title slug bought at the Trader (ADR-0151); null or absent means none. */
+  title?: string | null;
 }
 
 export interface CreatureRecord {
@@ -325,7 +327,8 @@ export interface GameRepository
     MapRepository,
     InventoryRepository,
     TribeControlRepository,
-    ActivityRepository {
+    ActivityRepository,
+    TraderRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
@@ -597,6 +600,59 @@ export interface InventoryRepository {
   listInventory(userId: string): Promise<InventoryItemRecord[]>;
   /** Adds quantity of an item to a player's inventory (the Trader and rewards). */
   grantItem(userId: string, itemId: string, quantity?: number): Promise<InventoryItemRecord>;
+}
+
+// The Trader (audit #1, ADR-0151).
+
+export type TradeKind = "item" | "tonic" | "warmth" | "rename" | "title";
+
+export interface TradeBuyInput {
+  userId: string;
+  requestId: string;
+  sku: string;
+  kind: TradeKind;
+  /** Shells charged, decided by the Worker from the shared catalogue. */
+  price: number;
+  itemId?: string | null;
+  creatureId?: string | null;
+  eggId?: string | null;
+  text?: string | null;
+  /** Tonic training points or warmth hours (0 for other kinds). */
+  amount: number;
+  now: number;
+}
+
+export type TradeBuyResult =
+  | {
+      outcome: "purchased" | "replayed";
+      shells: number;
+      price: number;
+      itemId?: string;
+      quantity?: number;
+      creatureId?: string;
+      tpUnspent?: number;
+      eggId?: string;
+      hatchAt?: string;
+      displayName?: string;
+      title?: string;
+    }
+  | { outcome: "insufficient_shells"; shells: number; price: number }
+  | {
+      outcome:
+        | "profile_missing"
+        | "creature_not_found"
+        | "egg_not_found"
+        | "egg_ready"
+        | "egg_hatched"
+        | "tp_full"
+        | "invalid_trainer_name"
+        | "invalid_trade"
+        | "invalid_request";
+    };
+
+export interface TraderRepository {
+  /** One idempotent Trader purchase under row locks (ADR-0151). */
+  tradeBuy(input: TradeBuyInput): Promise<TradeBuyResult>;
 }
 
 export interface SetOrdersInput {

@@ -52,6 +52,7 @@ import type { GameRepository, TribeCounts } from "./repository";
 import { createSupabaseRepository } from "./supabase-repository";
 import { createSupabaseRpc, hasSupabaseConfig } from "./supabase-rpc";
 import { registerTendRoutes } from "./tend";
+import { registerTraderRoutes } from "./trader";
 import { createControlSource, registerTribeRoutes } from "./tribes";
 import { createTurnstileVerifier, type TurnstileVerifier } from "./turnstile";
 import {
@@ -873,6 +874,8 @@ export function createApp(deps: AppDeps = {}) {
     now,
   });
   registerEggRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+
+  registerTraderRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerBlightRoutes(app, {
     requireAuth,

@@ -176,6 +176,8 @@ import type {
   SetLoadoutResult,
   SetOrdersInput,
   SetOrdersResult,
+  TradeBuyInput,
+  TradeBuyResult,
   TrainCreatureInput,
   TrainCreatureResult,
   TribeCounts,
@@ -350,6 +352,8 @@ export class MemoryGameRepository implements GameRepository {
   readonly denGuards: DenGuardRecord[] = [];
   /** Owned held items per player (ADR-0150): item id -> quantity. */
   readonly inventory = new Map<string, Map<string, number>>();
+  /** Stored Trader purchases by "user:requestId" (ADR-0151). */
+  readonly trades = new Map<string, TradeBuyResult>();
   readonly eggs: Array<{
     id: string;
     ownerId: string;
@@ -937,6 +941,8 @@ export class MemoryGameRepository implements GameRepository {
       hatchedAt: null,
       createdAt: created,
       smallestTribeBonus: false,
+      shells: 0,
+      title: null,
     };
     this.profiles.set(userId, profile);
     this.inventory.set(userId, new Map([[STARTER_ITEM_ID, 1]]));
@@ -1588,6 +1594,106 @@ export class MemoryGameRepository implements GameRepository {
     }
     creature.heldItem = input.item;
     return { outcome: "updated", creature: { ...creature, heldItem: input.item } };
+  }
+
+  async tradeBuy(input: TradeBuyInput): Promise<TradeBuyResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    const shells = profile.shells ?? 0;
+    const existing = this.trades.get(`${input.userId}:${input.requestId}`);
+    if (existing) {
+      return { ...existing, outcome: "replayed", shells } as TradeBuyResult;
+    }
+    if (shells < input.price) {
+      return { outcome: "insufficient_shells", shells, price: input.price };
+    }
+    let result: TradeBuyResult;
+    switch (input.kind) {
+      case "item": {
+        const itemId = input.itemId ?? "";
+        if (!/^[a-z][a-z0-9-]{1,31}$/.test(itemId)) {
+          return { outcome: "invalid_trade" };
+        }
+        const owned = this.inventory.get(input.userId) ?? new Map<string, number>();
+        const quantity = Math.min(99, (owned.get(itemId) ?? 0) + 1);
+        owned.set(itemId, quantity);
+        this.inventory.set(input.userId, owned);
+        result = { outcome: "purchased", shells: 0, price: input.price, itemId, quantity };
+        break;
+      }
+      case "tonic": {
+        const creature = this.creatures.find(
+          (c) => c.id === input.creatureId && c.ownerId === input.userId,
+        );
+        if (!creature) {
+          return { outcome: "creature_not_found" };
+        }
+        const used = Object.values(creature.tp ?? {}).reduce((sum, n) => sum + (n ?? 0), 0);
+        const unspent = creature.tpUnspent ?? 0;
+        if (used + unspent >= 120) {
+          return { outcome: "tp_full" };
+        }
+        const next = Math.min(120 - used, unspent + input.amount);
+        creature.tpUnspent = next;
+        result = {
+          outcome: "purchased",
+          shells: 0,
+          price: input.price,
+          creatureId: creature.id,
+          tpUnspent: next,
+        };
+        break;
+      }
+      case "warmth": {
+        const egg = this.eggs.find((e) => e.id === input.eggId && e.ownerId === input.userId);
+        if (!egg) {
+          return { outcome: "egg_not_found" };
+        }
+        if (egg.hatchedAt !== null) {
+          return { outcome: "egg_hatched" };
+        }
+        const hatchMs = Date.parse(egg.hatchAt);
+        if (hatchMs <= input.now) {
+          return { outcome: "egg_ready" };
+        }
+        const next = Math.max(input.now, hatchMs - input.amount * 3600_000);
+        egg.hatchAt = new Date(next).toISOString();
+        result = {
+          outcome: "purchased",
+          shells: 0,
+          price: input.price,
+          eggId: egg.id,
+          hatchAt: egg.hatchAt,
+        };
+        break;
+      }
+      case "rename": {
+        const name = input.text ?? "";
+        if (name.length < 1 || name.length > 20) {
+          return { outcome: "invalid_trainer_name" };
+        }
+        profile.displayName = name;
+        result = { outcome: "purchased", shells: 0, price: input.price, displayName: name };
+        break;
+      }
+      case "title": {
+        const title = input.text ?? "";
+        if (!/^[a-z][a-z0-9-]{1,31}$/.test(title)) {
+          return { outcome: "invalid_trade" };
+        }
+        profile.title = title;
+        result = { outcome: "purchased", shells: 0, price: input.price, title };
+        break;
+      }
+      default:
+        return { outcome: "invalid_trade" };
+    }
+    profile.shells = shells - input.price;
+    result.shells = profile.shells;
+    this.trades.set(`${input.userId}:${input.requestId}`, result);
+    return result;
   }
 
   async listInventory(userId: string): Promise<InventoryItemRecord[]> {

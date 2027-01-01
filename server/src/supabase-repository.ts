@@ -121,6 +121,7 @@ import type {
   PrepareChallengeResult,
   ProfileRecord,
   ScoutDenResult,
+  TradeBuyResult,
   TribeCounts,
 } from "./repository";
 import { supabaseServiceHeaders } from "./supabase-rpc";
@@ -138,6 +139,7 @@ interface DbProfile {
   smallest_tribe_bonus: boolean;
   shells?: number;
   materials?: unknown;
+  title?: string | null;
 }
 
 interface DbCreature {
@@ -626,6 +628,7 @@ function mapProfile(row: DbProfile): ProfileRecord {
     smallestTribeBonus: row.smallest_tribe_bonus,
     ...(row.shells !== undefined ? { shells: Number(row.shells) } : {}),
     ...(row.materials !== undefined ? { materials: mapMaterials(row.materials) } : {}),
+    ...(row.title !== undefined ? { title: row.title } : {}),
   };
 }
 
@@ -1601,6 +1604,58 @@ export function createSupabaseRepository(
         return { itemId, quantity: 0 };
       }
       return { itemId, quantity: Number(result.quantity ?? quantity) };
+    },
+
+    async tradeBuy(input): Promise<TradeBuyResult> {
+      const result = await rpc<Record<string, unknown>>("trade_buy", {
+        p_user_id: input.userId,
+        p_request_id: input.requestId,
+        p_sku: input.sku,
+        p_kind: input.kind,
+        p_price: input.price,
+        p_item_id: input.itemId ?? null,
+        p_creature_id: input.creatureId ?? null,
+        p_egg_id: input.eggId ?? null,
+        p_text: input.text ?? null,
+        p_amount: input.amount,
+        p_now: iso(input.now),
+      });
+      const outcome = String(result.outcome ?? "");
+      if (outcome === "purchased" || outcome === "replayed") {
+        return {
+          outcome,
+          shells: Number(result.shells ?? 0),
+          price: Number(result.price ?? input.price),
+          ...(typeof result.item_id === "string" ? { itemId: result.item_id } : {}),
+          ...(typeof result.quantity === "number" ? { quantity: result.quantity } : {}),
+          ...(typeof result.creature_id === "string" ? { creatureId: result.creature_id } : {}),
+          ...(typeof result.tp_unspent === "number" ? { tpUnspent: result.tp_unspent } : {}),
+          ...(typeof result.egg_id === "string" ? { eggId: result.egg_id } : {}),
+          ...(typeof result.hatch_at === "string" ? { hatchAt: result.hatch_at } : {}),
+          ...(typeof result.display_name === "string" ? { displayName: result.display_name } : {}),
+          ...(typeof result.title === "string" ? { title: result.title } : {}),
+        };
+      }
+      if (outcome === "insufficient_shells") {
+        return {
+          outcome: "insufficient_shells",
+          shells: Number(result.shells ?? 0),
+          price: Number(result.price ?? input.price),
+        };
+      }
+      if (
+        outcome === "profile_missing" ||
+        outcome === "creature_not_found" ||
+        outcome === "egg_not_found" ||
+        outcome === "egg_ready" ||
+        outcome === "egg_hatched" ||
+        outcome === "tp_full" ||
+        outcome === "invalid_trainer_name" ||
+        outcome === "invalid_request"
+      ) {
+        return { outcome };
+      }
+      return { outcome: "invalid_trade" };
     },
 
     async setCreatureOrders(input) {
