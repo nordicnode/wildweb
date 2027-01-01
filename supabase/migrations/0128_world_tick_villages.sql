@@ -1,14 +1,25 @@
 -- Wildweb living villages C7: the prosperity step inside the hourly world tick
 -- (ADR-0530, ADR-0531, docs/design/living-villages.md decision 10).
 --
--- world_tick (0064) with villages: same pulse, plus one call to village_tick()
--- (0127) with the fresh hour and this hour's Blight grid, and its stage changes
--- published as `state.villages`: `[[village_id, stage, fort], ...]`, changed
--- entries only (empty and absent when no village changed stage this hour).
--- `village_id` is the site-free 16-hex village token, never the site key, so
--- the public pulse leaks nothing (ADR-0043, ADR-0530). Nothing is written per
--- player action and no new cron is added: the hourly world tick is the only
--- writer of the villages table.
+-- world_tick stack: 0074 (chained weather forecast seeds, ADR-0220) ->
+-- 0128 (this file, village prosperity) -> 0135 (C10 festivals, PR #262).
+-- This recreates `world_tick()` from 0074_weather_forecast.sql -- main's
+-- current definition, herd guard and wxblock seed chain included -- with
+-- exactly one delta: one call to village_tick() (0127) with the fresh hour
+-- and this hour's Blight grid, and its stage changes published as
+-- `state.villages`: `[[village_id, stage, fort], ...]`, changed entries only
+-- (empty and absent when no village changed stage this hour). `village_id`
+-- is the site-free 16-hex village token, never the site key, so the public
+-- pulse leaks nothing (ADR-0043, ADR-0530). Nothing is written per player
+-- action and no new cron is added: the hourly world tick is the only writer
+-- of the villages table.
+--
+-- Whichever migration recreates world_tick last must carry every earlier
+-- delta (0074 seed chain + 0128 village_tick + 0135 festivals) or the
+-- earlier step is silently reverted; supabase/test/world-tick-stack.test.ts
+-- guards this. 0135 as fixed in PR #262 carries 0074 + festivals but not
+-- yet the village_tick() call, so it must be re-based on this file before
+-- it applies after 0128.
 --
 -- Deploy order: apply 0127 and 0128 before the Worker that ships the shared
 -- pulse parse (ADR-0531).
@@ -68,9 +79,15 @@ begin
   if v_prev.hour is not null and (v_prev.state -> 'weather' ->> 'block')::bigint = v_block then
     v_weather := v_prev.state -> 'weather';
   else
+    -- Weather block seed chained from the block before it (ADR-0220), so the
+    -- next two blocks' weather is already fixed by the current pulse and the
+    -- client can forecast them. The first block on a fresh database stays random.
     v_weather := jsonb_build_object(
       'block', v_block,
-      'seed', v_seed,
+      'seed', case
+        when v_prev.state -> 'weather' ->> 'seed' is null then v_seed
+        else md5('wildweb:wxblock:v1:' || (v_prev.state -> 'weather' ->> 'seed'))
+      end,
       'prev', coalesce(v_prev.state -> 'weather' ->> 'seed', v_seed)
     );
   end if;
@@ -95,15 +112,19 @@ begin
 
   v_events := public.world_events_active_json(v_hour);
 
-  select coalesce(
-           (select seed from public.quest_weeks where week = v_week),
-           v_day_state ->> 'seed'
-         )
-    into v_week_seed;
+  if to_regprocedure('public.herd_tick(jsonb, jsonb, jsonb, text, timestamp with time zone)') is not null then
+    select coalesce(
+             (select seed from public.quest_weeks where week = v_week),
+             v_day_state ->> 'seed'
+           )
+      into v_week_seed;
 
-  v_migrations := public.herd_tick(
-    v_prev.state -> 'migrations', v_abundance, v_blight, v_week_seed, v_hour
-  );
+    v_migrations := public.herd_tick(
+      v_prev.state -> 'migrations', v_abundance, v_blight, v_week_seed, v_hour
+    );
+  else
+    v_migrations := '[]'::jsonb;
+  end if;
 
   perform public.clan_tick(p_now);
   perform public.den_yield_tick(v_hour, p_now);
@@ -172,6 +193,5 @@ begin
   return public.world_pulse_json(v_row);
 end;
 $$;
-
 revoke execute on function public.world_tick(timestamptz) from public, anon, authenticated;
 grant execute on function public.world_tick(timestamptz) to service_role;
