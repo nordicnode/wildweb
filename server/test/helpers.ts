@@ -17,9 +17,11 @@ import {
   cellBiome,
   checkTraining,
   clanGoalEggSpecies,
+  clanGoalMaterial,
   clanGoalTarget,
   clanGoalThreshold,
   clanSizeBracket,
+  clanWarbandGoal,
   clanWeeklyGoal,
   controlWeekStart as controlWeek,
   DEN_SNAPSHOT_LIMIT,
@@ -127,6 +129,8 @@ import type {
   ClanRosterResult,
   ClanSummaryInput,
   ClanSummaryResult,
+  ClanWarbandClaimInput,
+  ClanWarbandClaimResult,
   CreateClanInput,
   CreateClanResult,
   JoinClanInput,
@@ -351,6 +355,14 @@ export class MemoryGameRepository implements GameRepository {
   readonly clans = new Map<string, MemoryClan>();
   readonly clanMembers = new Map<string, MemoryClanMember>();
   readonly clanWeeks = new Map<string, MemoryClanWeek>();
+  readonly clanWarbandWeeks = new Map<string, MemoryClanWeek & { warband: number }>();
+  readonly clanWarbandClaims: Array<{
+    clanId: string;
+    warband: number;
+    playerId: string;
+    week: number;
+    claimedAt: number;
+  }> = [];
   readonly clanClaims: Array<{
     clanId: string;
     playerId: string;
@@ -3449,6 +3461,62 @@ export class MemoryGameRepository implements GameRepository {
     return row;
   }
 
+  private clanWarbandActive(clanId: string, warband: number, now: number): number {
+    return Math.max(
+      1,
+      this.clanMembersOf(clanId).filter(
+        (m) => m.warband === warband && m.lastActiveAt >= now - 7 * 86_400_000,
+      ).length,
+    );
+  }
+
+  private clanWarbandWeekRow(
+    clanId: string,
+    warband: number,
+    week: number,
+    now: number,
+  ): MemoryClanWeek & { warband: number } {
+    const key = `${clanId}:${warband}:${week}`;
+    let row = this.clanWarbandWeeks.get(key);
+    if (!row) {
+      const def = clanWarbandGoal(week, warband);
+      row = {
+        clanId,
+        warband,
+        week,
+        progress: 0,
+        target: clanGoalTarget(def.baseTarget, this.clanWarbandActive(clanId, warband, now)),
+        createdAt: now,
+      };
+      this.clanWarbandWeeks.set(key, row);
+    }
+    return row;
+  }
+
+  private clanWarbandGoalRecord(
+    clanId: string,
+    playerId: string,
+    warband: number,
+    week: number,
+    now: number,
+  ) {
+    const row = this.clanWarbandWeekRow(clanId, warband, week, now);
+    return {
+      week,
+      warband,
+      kind: clanWarbandGoal(week, warband).kind,
+      progress: row.progress,
+      target: row.target,
+      claimed: this.clanWarbandClaims.some(
+        (c) =>
+          c.clanId === clanId &&
+          c.warband === warband &&
+          c.playerId === playerId &&
+          c.week === week,
+      ),
+    };
+  }
+
   private clanGoalRecord(clanId: string, week: number, now: number): ClanGoalRecord {
     const row = this.clanWeekRow(clanId, week, now);
     const def = clanWeeklyGoal(week);
@@ -3528,6 +3596,7 @@ export class MemoryGameRepository implements GameRepository {
       weekPoints: member.week === week ? member.weekPoints : 0,
       totalPoints: member.totalPoints,
       goal,
+      warbandGoal: this.clanWarbandGoalRecord(clan.id, playerId, member.warband, week, now),
     };
     return { clan: record, cooldownUntil };
   }
@@ -3678,6 +3747,9 @@ export class MemoryGameRepository implements GameRepository {
         for (const key of [...this.clanWeeks.keys()]) {
           if (key.startsWith(`${clan.id}:`)) this.clanWeeks.delete(key);
         }
+        for (const key of [...this.clanWarbandWeeks.keys()]) {
+          if (key.startsWith(`${clan.id}:`)) this.clanWarbandWeeks.delete(key);
+        }
         for (const landmark of this.landmarks) {
           if (landmark.clanId === clan.id) landmark.clanId = null;
         }
@@ -3764,7 +3836,7 @@ export class MemoryGameRepository implements GameRepository {
   }
 
   async noteClanActivity(input: NoteClanInput): Promise<NoteClanResult> {
-    if (!["cleanse", "heart", "catch", "scout", "guard", "tend"].includes(input.kind)) {
+    if (!["cleanse", "heart", "catch", "scout", "guard", "tend", "yield"].includes(input.kind)) {
       return { outcome: "invalid_kind" };
     }
     const member = this.clanMembers.get(input.userId);
@@ -3779,7 +3851,10 @@ export class MemoryGameRepository implements GameRepository {
     }
     const week = questWeek(questDay(input.now));
     const def = clanWeeklyGoal(week);
-    if (input.kind !== def.kind) {
+    const warbandDef = clanWarbandGoal(week, member.warband);
+    const clanMatch = input.kind === def.kind;
+    const warbandMatch = input.kind === warbandDef.kind;
+    if (!clanMatch && !warbandMatch) {
       return { outcome: "not_goal", goalKind: def.kind };
     }
     const day = Math.floor(input.now / 86_400_000);
@@ -3800,13 +3875,27 @@ export class MemoryGameRepository implements GameRepository {
     member.dayIndex = day;
     member.dayPoints = dayPoints;
     member.lastActiveAt = input.now;
-    const row = this.clanWeekRow(member.clanId, week, input.now);
-    row.progress += amount;
+    let progress = 0;
+    let target = 0;
+    if (clanMatch) {
+      const row = this.clanWeekRow(member.clanId, week, input.now);
+      row.progress += amount;
+      progress = row.progress;
+      target = row.target;
+    }
+    if (warbandMatch) {
+      const wb = this.clanWarbandWeekRow(member.clanId, member.warband, week, input.now);
+      wb.target = clanGoalTarget(
+        warbandDef.baseTarget,
+        this.clanWarbandActive(member.clanId, member.warband, input.now),
+      );
+      wb.progress += amount;
+    }
     return {
       outcome: "counted",
       amount,
-      progress: row.progress,
-      target: row.target,
+      progress,
+      target,
       dayPoints,
     };
   }
@@ -3829,6 +3918,8 @@ export class MemoryGameRepository implements GameRepository {
       return { outcome: "incomplete", tier: input.tier, progress: row.progress, threshold };
     }
     const shells = tierDef?.shells ?? 0;
+    const material = clanGoalMaterial(week);
+    const materialCount = tierDef?.material ?? 0;
     const eggSpecies = input.tier === 3 ? clanGoalEggSpecies(week) : null;
     const existing = this.clanClaims.some(
       (c) =>
@@ -3842,6 +3933,8 @@ export class MemoryGameRepository implements GameRepository {
         outcome: "already_claimed",
         tier: input.tier,
         shells,
+        material,
+        materialCount,
         eggSpecies,
         totalShells: profile.shells ?? 0,
       };
@@ -3854,6 +3947,12 @@ export class MemoryGameRepository implements GameRepository {
       claimedAt: input.now,
     });
     profile.shells = (profile.shells ?? 0) + shells;
+    if (materialCount > 0) {
+      profile.materials = {
+        ...(profile.materials ?? {}),
+        [material]: Math.min(1000, (profile.materials?.[material] ?? 0) + materialCount),
+      };
+    }
     if (eggSpecies) {
       this.addEgg(input.userId, eggSpecies, `clan:goal:${week}:${member.clanId}`, input.now);
     }
@@ -3861,7 +3960,72 @@ export class MemoryGameRepository implements GameRepository {
       outcome: "claimed",
       tier: input.tier,
       shells,
+      material,
+      materialCount,
       eggSpecies,
+      totalShells: profile.shells,
+    };
+  }
+
+  async claimClanWarbandGoal(input: ClanWarbandClaimInput): Promise<ClanWarbandClaimResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    const member = this.clanMembers.get(input.userId);
+    if (!member) return { outcome: "not_in_clan" };
+    const week = questWeek(questDay(input.now));
+    if (input.week !== week) return { outcome: "wrong_week", week };
+    if (member.joinedAt > input.now - 24 * 3_600_000) return { outcome: "too_new" };
+    const row = this.clanWarbandWeekRow(member.clanId, member.warband, week, input.now);
+    const def = clanWarbandGoal(week, member.warband);
+    row.target = clanGoalTarget(
+      def.baseTarget,
+      this.clanWarbandActive(member.clanId, member.warband, input.now),
+    );
+    if (row.progress < row.target) {
+      return {
+        outcome: "incomplete",
+        warband: member.warband,
+        progress: row.progress,
+        target: row.target,
+      };
+    }
+    const reward = CLAN.warbandReward;
+    const material = clanGoalMaterial(week);
+    const existing = this.clanWarbandClaims.some(
+      (c) =>
+        c.clanId === member.clanId &&
+        c.warband === member.warband &&
+        c.playerId === input.userId &&
+        c.week === week,
+    );
+    if (existing) {
+      return {
+        outcome: "already_claimed",
+        warband: member.warband,
+        shells: reward.shells,
+        material,
+        materialCount: reward.material,
+        totalShells: profile.shells ?? 0,
+      };
+    }
+    this.clanWarbandClaims.push({
+      clanId: member.clanId,
+      warband: member.warband,
+      playerId: input.userId,
+      week,
+      claimedAt: input.now,
+    });
+    profile.shells = (profile.shells ?? 0) + reward.shells;
+    profile.materials = {
+      ...(profile.materials ?? {}),
+      [material]: Math.min(1000, (profile.materials?.[material] ?? 0) + reward.material),
+    };
+    return {
+      outcome: "claimed",
+      warband: member.warband,
+      shells: reward.shells,
+      material,
+      materialCount: reward.material,
       totalShells: profile.shells,
     };
   }

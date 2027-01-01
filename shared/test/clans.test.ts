@@ -4,8 +4,10 @@ import {
   CLAN_NAME_PREFIXES,
   CLAN_NAME_SUFFIXES,
   CLAN_SIZE_BRACKETS,
+  CLAN_WARBAND_GOALS,
   CLAN_WEEKLY_GOALS,
   clanGoalEggSpecies,
+  clanGoalMaterial,
   clanGoalRateBp,
   clanGoalTarget,
   clanGoalThreshold,
@@ -15,6 +17,8 @@ import {
   clanOfficerCap,
   clanRankLabel,
   clanSizeBracket,
+  clanWarbandGoal,
+  clanWarbandGoalView,
   clanWeeklyGoal,
   isCuratedClanName,
   REGION_NAME_PREFIXES,
@@ -89,12 +93,13 @@ describe("clans shared rules (ADR-0119)", () => {
   });
 
   it("cycles the seeded weekly goal and scales its target log-wise", () => {
-    expect(CLAN_WEEKLY_GOALS).toHaveLength(6);
+    expect(CLAN_WEEKLY_GOALS).toHaveLength(7);
     const weeks = new Set(CLAN_WEEKLY_GOALS.map((_, i) => clanWeeklyGoal(i).kind));
-    expect(weeks.size).toBe(6);
+    expect(weeks.size).toBe(7);
+    expect(CLAN_WEEKLY_GOALS.map((g) => g.kind)).toContain("yield");
     expect(clanWeeklyGoal(0).kind).toBe(CLAN_WEEKLY_GOALS[0]?.kind);
-    expect(clanWeeklyGoal(6).kind).toBe(clanWeeklyGoal(0).kind);
-    expect(clanWeeklyGoal(-1).kind).toBe(clanWeeklyGoal(5).kind);
+    expect(clanWeeklyGoal(7).kind).toBe(clanWeeklyGoal(0).kind);
+    expect(clanWeeklyGoal(-1).kind).toBe(clanWeeklyGoal(6).kind);
     expect(clanGoalTarget(20, 1)).toBe(20);
     expect(clanGoalTarget(20, 2)).toBe(40);
     expect(clanGoalTarget(20, 3)).toBe(40);
@@ -123,21 +128,69 @@ describe("clans shared rules (ADR-0119)", () => {
     expect(view.target).toBe(60);
     expect(view.progress).toBe(15);
     expect(view.tiers.map((t) => t.threshold)).toEqual([15, 36, 60]);
-    expect(view.tiers[0]).toMatchObject({ claimed: true, claimable: false, shells: 30 });
-    expect(view.tiers[1]).toMatchObject({ claimed: false, claimable: false, shells: 60 });
+    expect(view.tiers[0]).toMatchObject({
+      claimed: true,
+      claimable: false,
+      shells: 30,
+      material: 2,
+      materialId: clanGoalMaterial(0),
+    });
+    expect(view.tiers[1]).toMatchObject({
+      claimed: false,
+      claimable: false,
+      shells: 60,
+      material: 4,
+    });
     expect(view.tiers[2]).toMatchObject({
       claimed: false,
       claimable: false,
       shells: 100,
+      material: 6,
       egg: true,
       eggSpecies: clanGoalEggSpecies(0),
     });
+    expect(clanGoalMaterial(0)).not.toBe(clanGoalMaterial(1));
+    expect(clanGoalMaterial(6)).toBe(clanGoalMaterial(0));
 
     const nearly = clanGoalView({ week: 0, progress: 40, activeMembers: 2 });
     expect(nearly.tiers[1]).toMatchObject({ claimed: false, claimable: true });
     expect(nearly.tiers[2]).toMatchObject({ claimed: false, claimable: false });
     const done = clanGoalView({ week: 0, progress: 60, activeMembers: 2 });
     expect(done.tiers.every((t) => t.claimable)).toBe(true);
+  });
+
+  it("seeds a small weekly goal per warband that pays Shells and the week's material", () => {
+    expect(CLAN_WARBAND_GOALS.length).toBe(7);
+    const kinds = new Set(CLAN_WARBAND_GOALS.map((g) => g.kind));
+    expect(kinds.has("yield")).toBe(true);
+    const distinct = new Set([1, 2, 3, 4, 5].map((w) => clanWarbandGoal(0, w).kind));
+    expect(distinct.size).toBeGreaterThan(1);
+    expect(clanWarbandGoal(0, 1).kind).toBe(clanWarbandGoal(0, 1).kind);
+    expect(clanWarbandGoal(-1, 1).kind).toBe(CLAN_WARBAND_GOALS[(((-3 + 1) % 7) + 7) % 7]?.kind);
+    const def = clanWarbandGoal(2, 1);
+    const view = clanWarbandGoalView({ week: 2, warband: 1, progress: 0, activeMembers: 3 });
+    expect(view.kind).toBe(def.kind);
+    expect(view.target).toBe(def.baseTarget * 2);
+    expect(view.claimable).toBe(false);
+    expect(view.materialId).toBe(clanGoalMaterial(2));
+    expect(view.shells).toBe(CLAN.warbandReward.shells);
+    expect(view.material).toBe(CLAN.warbandReward.material);
+    const done = clanWarbandGoalView({
+      week: 2,
+      warband: 1,
+      progress: view.target,
+      activeMembers: 3,
+    });
+    expect(done.claimable).toBe(true);
+    const claimed = clanWarbandGoalView({
+      week: 2,
+      warband: 1,
+      progress: view.target,
+      activeMembers: 3,
+      claimed: true,
+    });
+    expect(claimed.claimable).toBe(false);
+    expect(claimed.claimed).toBe(true);
   });
 
   it("labels ranks", () => {

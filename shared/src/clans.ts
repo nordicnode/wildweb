@@ -1,6 +1,7 @@
 import clanNamesJson from "../../data/clan-names.json";
 import { BIOMES } from "./constants";
 import type { CreatureSpeciesId } from "./creature-species";
+import { DEN_BIOME_MATERIAL, type MaterialId } from "./materials";
 import type { BiomeId, TribeId } from "./types";
 import { WORLD_BIOMES } from "./worldmap";
 
@@ -30,12 +31,14 @@ export const CLAN = {
   topContributors: 5,
   namedRegions: 10,
   maxLandmarks: 200,
-  /** Weekly goal reward tiers (Shells, with an egg at the top tier). */
+  /** Weekly goal reward tiers (Shells + the week's material, with an egg at the top tier). */
   goalTiers: [
-    { tier: 1, sharePct: 25, shells: 30, egg: false },
-    { tier: 2, sharePct: 60, shells: 60, egg: false },
-    { tier: 3, sharePct: 100, shells: 100, egg: true },
+    { tier: 1, sharePct: 25, shells: 30, material: 2, egg: false },
+    { tier: 2, sharePct: 60, shells: 60, material: 4, egg: false },
+    { tier: 3, sharePct: 100, shells: 100, material: 6, egg: true },
   ],
+  /** A warband's weekly goal (ADR-0180): one reward per member when it is met. */
+  warbandReward: { shells: 25, material: 3 },
 } as const;
 
 export type ClanRank = "leader" | "officer" | "captain" | "member";
@@ -211,7 +214,7 @@ export function regionNameFor(input: { heartId: number; cell: number; clanId: st
 // ---------------------------------------------------------------------------
 // Weekly goal
 
-export type ClanGoalKind = "cleanse" | "heart" | "catch" | "scout" | "guard" | "tend";
+export type ClanGoalKind = "cleanse" | "heart" | "catch" | "scout" | "guard" | "tend" | "yield";
 
 export interface ClanGoalDef {
   kind: ClanGoalKind;
@@ -226,9 +229,35 @@ export const CLAN_WEEKLY_GOALS: readonly ClanGoalDef[] = [
   { kind: "scout", title: "Scout dens", baseTarget: 30 },
   { kind: "guard", title: "Guard dens", baseTarget: 20 },
   { kind: "tend", title: "Tend resting creatures", baseTarget: 15 },
+  { kind: "yield", title: "Bring in den yields", baseTarget: 12 },
 ];
 
 export const CLAN_GOAL_KINDS: readonly ClanGoalKind[] = CLAN_WEEKLY_GOALS.map((g) => g.kind);
+
+// Warband goals (ADR-0180): a warband of up to 12 has its own smaller weekly
+// goal, seeded from the week and the warband number so squads chase different
+// targets. It pays Shells and the week's material to every member who claims.
+export const CLAN_WARBAND_GOALS: readonly ClanGoalDef[] = [
+  { kind: "catch", title: "Catch wild creatures", baseTarget: 12 },
+  { kind: "scout", title: "Scout dens", baseTarget: 12 },
+  { kind: "guard", title: "Guard dens", baseTarget: 10 },
+  { kind: "tend", title: "Tend resting creatures", baseTarget: 8 },
+  { kind: "cleanse", title: "Cleanse Blighted land", baseTarget: 12 },
+  { kind: "heart", title: "Strike Blight Hearts", baseTarget: 8 },
+  { kind: "yield", title: "Bring in den yields", baseTarget: 6 },
+];
+
+export const CLAN_WARBAND_GOAL_KINDS: readonly ClanGoalKind[] = CLAN_WARBAND_GOALS.map(
+  (g) => g.kind,
+);
+
+/** The warband's seeded weekly goal (same for every clan; varies by warband). */
+export function clanWarbandGoal(week: number, warband: number): ClanGoalDef {
+  const n = CLAN_WARBAND_GOALS.length;
+  const w = Math.max(1, Math.floor(Number.isFinite(warband) ? warband : 1));
+  const index = (((Math.floor(week) * 3 + w) % n) + n) % n;
+  return CLAN_WARBAND_GOALS[index] as ClanGoalDef;
+}
 
 /** The one seeded weekly goal for `week` (same for every clan). */
 export function clanWeeklyGoal(week: number): ClanGoalDef {
@@ -256,6 +285,7 @@ export interface ClanGoalTierDef {
   tier: number;
   sharePct: number;
   shells: number;
+  material: number;
   egg: boolean;
 }
 
@@ -263,17 +293,28 @@ export function clanGoalTiers(): readonly ClanGoalTierDef[] {
   return CLAN.goalTiers;
 }
 
+/** The week's rotating biome, which sets both the egg and the material reward. */
+export function clanGoalBiome(week: number): BiomeId {
+  const n = WORLD_BIOMES.length;
+  return WORLD_BIOMES[((Math.floor(week) % n) + n) % n] as BiomeId;
+}
+
 /** Native species of the week's rotating biome: the tier-3 egg. */
 export function clanGoalEggSpecies(week: number): CreatureSpeciesId {
-  const n = WORLD_BIOMES.length;
-  const biome = WORLD_BIOMES[((Math.floor(week) % n) + n) % n] as BiomeId;
-  return BIOMES[biome].nativeSpecies as CreatureSpeciesId;
+  return BIOMES[clanGoalBiome(week)].nativeSpecies as CreatureSpeciesId;
+}
+
+/** The week's material reward (the rotating biome's primary material). */
+export function clanGoalMaterial(week: number): MaterialId {
+  return DEN_BIOME_MATERIAL[clanGoalBiome(week)];
 }
 
 export interface ClanGoalTierView {
   tier: number;
   threshold: number;
   shells: number;
+  material: number;
+  materialId: MaterialId;
   egg: boolean;
   eggSpecies: CreatureSpeciesId | null;
   claimed: boolean;
@@ -307,6 +348,7 @@ export function clanGoalView(input: {
   const progress = Math.max(0, Math.floor(input.progress));
   const claimed = new Set(input.claimedTiers ?? []);
   const eggSpecies = clanGoalEggSpecies(input.week);
+  const materialId = clanGoalMaterial(input.week);
   return {
     week: input.week,
     kind: def.kind,
@@ -322,12 +364,61 @@ export function clanGoalView(input: {
         tier: tier.tier,
         threshold,
         shells: tier.shells,
+        material: tier.material,
+        materialId,
         egg: tier.egg,
         eggSpecies: tier.egg ? eggSpecies : null,
         claimed: isClaimed,
         claimable: !isClaimed && progress >= threshold,
       };
     }),
+  };
+}
+
+export interface ClanWarbandGoalView {
+  week: number;
+  warband: number;
+  kind: ClanGoalKind;
+  title: string;
+  baseTarget: number;
+  target: number;
+  progress: number;
+  shells: number;
+  material: number;
+  materialId: MaterialId;
+  claimed: boolean;
+  claimable: boolean;
+}
+
+/** A warband's weekly goal view (ADR-0180): small target, one reward per member. */
+export function clanWarbandGoalView(input: {
+  week: number;
+  warband: number;
+  progress: number;
+  target?: number;
+  activeMembers: number;
+  claimed?: boolean;
+}): ClanWarbandGoalView {
+  const def = clanWarbandGoal(input.week, input.warband);
+  const target =
+    input.target && input.target > 0
+      ? input.target
+      : clanGoalTarget(def.baseTarget, input.activeMembers);
+  const progress = Math.max(0, Math.floor(input.progress));
+  const claimed = input.claimed === true;
+  return {
+    week: Math.floor(input.week),
+    warband: Math.max(1, Math.floor(input.warband)),
+    kind: def.kind,
+    title: def.title,
+    baseTarget: def.baseTarget,
+    target,
+    progress,
+    shells: CLAN.warbandReward.shells,
+    material: CLAN.warbandReward.material,
+    materialId: clanGoalMaterial(input.week),
+    claimed,
+    claimable: !claimed && progress >= target,
   };
 }
 
