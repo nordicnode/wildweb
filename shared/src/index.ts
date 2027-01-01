@@ -52,6 +52,7 @@ export * from "./tend";
 export * from "./titles";
 export * from "./trader";
 export * from "./tribes";
+export * from "./village-favour";
 export * from "./type-chart";
 export * from "./types";
 export * from "./wild-daily";

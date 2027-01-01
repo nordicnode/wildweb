@@ -75,6 +75,7 @@ import {
   renderTurnstilePage,
   turnstilePageCsp,
 } from "./turnstile-page";
+import { registerVillageFavourRoutes } from "./village";
 import {
   createDenTargets,
   createDohResolver,
@@ -580,6 +581,7 @@ export function createApp(deps: AppDeps = {}) {
         postedAt: guard.postedAt,
       })),
       egg: result.egg,
+      favour: result.favour,
       energy: result.energy,
       energyUpdatedAt: result.energyUpdatedAt,
     });
@@ -1126,6 +1128,13 @@ export function createApp(deps: AppDeps = {}) {
   registerDenBattleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
   registerActivityRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
   registerChronicleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
+  registerVillageFavourRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    resolveRepository,
+    denTargets,
+    now,
+  });
 
   deps.extend?.(app);
 

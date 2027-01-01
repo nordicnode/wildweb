@@ -35,6 +35,7 @@ import {
   parseOrders,
   parsePulse,
   parseSeasonState,
+  parseVillageFavour,
   type QuestPeriod,
   type QuestStreak,
   type StatBlock,
@@ -43,6 +44,7 @@ import {
   TRIBE_IDS,
   type TrailRecord,
   type TribeId,
+  type VillageFavour,
   WORLD_BIOMES,
   type WorldEventRecord,
   type WorldPulse,
@@ -261,6 +263,8 @@ interface DbDen {
   updated_at: string;
   flipped_at?: string | null;
   flip_count?: number;
+  /** The favour JSON object the scout wrapper sets, or the raw smallint[3]. */
+  favour?: unknown;
 }
 
 interface DbBattle {
@@ -378,6 +382,10 @@ function mapDen(row: DbDen): DenRecord {
   }
   if (row.flip_count !== undefined) {
     den.flipCount = Number(row.flip_count);
+  }
+  const favour = parseVillageFavour(row.favour);
+  if (favour !== null) {
+    den.favour = favour;
   }
   return den;
 }
@@ -1362,13 +1370,15 @@ export function createSupabaseRepository(
         p_map_bits: mapBits(input.domain),
       });
       if (result.outcome === "scouted" && result.den) {
+        const den = mapDen(result.den);
         return {
           outcome: "scouted",
-          den: mapDen(result.den),
+          den,
           guards: (result.guards ?? []).map((guard) => mapGuard(guard, input.domain)),
           egg: result.egg ? { speciesId: result.egg.species_id } : null,
           energy: Number(result.energy),
           energyUpdatedAt: result.energy_updated_at ?? iso(input.now),
+          favour: den.favour ?? null,
         };
       }
       if (result.outcome === "insufficient_energy") {
@@ -2183,6 +2193,7 @@ export function createSupabaseRepository(
         p_clear_points: input.clearPoints,
         p_heart_damage: input.heartDamage,
         p_reward_species: input.rewardSpecies,
+        p_den: input.denKey ?? null,
       });
       switch (result.outcome) {
         case "cleansed":
@@ -2218,6 +2229,21 @@ export function createSupabaseRepository(
           return { outcome: result.outcome };
       }
       throw new Error(`blight_cleanse returned ${result.outcome}`);
+    },
+
+    async villageFavour(denKey: string, now: number): Promise<VillageFavour> {
+      const raw = await rpc<unknown>("village_favour_state", {
+        p_den: denKey,
+        p_now: iso(now),
+      });
+      return (
+        parseVillageFavour(raw) ?? {
+          week: 0,
+          leader: null,
+          leaderPoints: 0,
+          total: 0,
+        }
+      );
     },
 
     async heartForStrike(heartId, now): Promise<HeartForStrike | null> {

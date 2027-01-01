@@ -35,6 +35,8 @@ export interface CleanseInput {
   /** Exactly one of cell and heartId. */
   cell: number | null;
   heartId: number | null;
+  /** The verified den the player cleansed from (for +2 village favour, ADR-0547). */
+  denKey?: string | null;
   cost: number;
   now: number;
   intervalMs: number;
@@ -222,6 +224,7 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
       userId,
       cell,
       heartId: hasHeart ? (rawHeart as number) : null,
+      denKey: den?.key ?? null,
       cost: BLIGHT.cleanseCost,
       now: nowMs,
       intervalMs: BLIGHT.cleanseIntervalMs,
