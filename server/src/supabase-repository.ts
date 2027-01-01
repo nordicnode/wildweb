@@ -95,6 +95,7 @@ import type {
   NoteClanInput,
   NoteClanResult,
 } from "./clans";
+import type { BondChange, SetNicknameResult } from "./bond";
 import type { ServerEnv } from "./config";
 import type {
   ApplyHeartStrikeInput,
@@ -141,7 +142,6 @@ import type {
   TribeCounts,
 } from "./repository";
 import { supabaseServiceHeaders } from "./supabase-rpc";
-import type { BondChange, SetNicknameResult } from "./bond";
 import type { TendCreatureResult } from "./tend";
 import type { SaveTrailResult } from "./trail";
 
