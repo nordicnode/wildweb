@@ -53,6 +53,7 @@ import {
 } from "../encounter";
 import { guardChoices } from "../flow";
 import { recordDenVisit } from "../fog";
+import { matchupLineWithAlso } from "../matchup-line";
 import { rememberDen } from "../notify";
 import {
   allKnockedOut,
@@ -954,13 +955,27 @@ function renderMatchup(scout: ScoutResult): HTMLElement {
     className: "matchup-row",
     data: { matchup: matchup.bring?.id ?? "none" },
   });
-  if (matchup.defenderTypes.length > 0) {
+  // The per-guard rows below carry each guard's chips, so the aggregate
+  // chip row only shows when no guards are listed (it would repeat them).
+  if (matchup.defenderTypes.length > 0 && matchup.defenders.length === 0) {
     box.append(renderTypeChips(typeChipViews(matchup.defenderTypes.map((type) => type.id))));
+  }
+  if (matchup.defenders.length > 0) {
+    const defenders = el("ul", { className: "matchup-defenders", data: { matchupDefenders: "" } });
+    for (const defender of matchup.defenders) {
+      const row = el("li", { className: "matchup-defender" });
+      row.append(el("span", { text: defender.name, className: "matchup-defender-name" }));
+      if (defender.types.length > 0) {
+        row.append(renderTypeChips(typeChipViews(defender.types.map((type) => type.id))));
+      }
+      defenders.append(row);
+    }
+    box.append(defenders);
   }
   const also = matchup.alsoGood.map((type) => type.name);
   box.append(
     el("p", {
-      text: also.length > 0 ? `${matchup.line} Or ${also.join(" or ")}.` : matchup.line,
+      text: matchupLineWithAlso(matchup.line, also),
       data: { matchupLine: "" },
     }),
   );

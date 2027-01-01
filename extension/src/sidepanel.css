@@ -1955,3 +1955,21 @@ button:disabled .cost-pips .pip {
 .matchup-row p {
   margin: 0;
 }
+
+.matchup-defenders {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.matchup-defender {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) 1fr;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.matchup-defender-name {
+  overflow-wrap: anywhere;
+}
