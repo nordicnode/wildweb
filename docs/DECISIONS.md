@@ -122,6 +122,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0165 — Dex tiers: six pips per species (seen, caught, variant, night, every weather, bred) recorded server-side from catches, hatches and breeds in `player_dex_tiers`, exposed on `GET /me/dex` (migration 0055)
 - ADR-0166 — Dex where-to-find hints from spawn tables and the World Pulse, and biome-completion titles (`GET /me/dex` adds `where` per species and `titles`)
 - ADR-0260 — Titles and milestones ledger: one ledger of what a trainer has done (levels, dens taken, tribe, bond, seasons) that pays free cosmetic titles, recorded once in `trainer_titles`, equipping earned or bought titles on `profile.title` (migration 0084)
+- ADR-0480 — Deterministic seed audit: every game outcome comes from a stored seed through `createRng`, and the only unseeded randomness is a seed being minted or an identifier (backlog B-37, test-only)
 - ADR-0168 — Hub Dex tab view model: `dexTabModel` over `GET /me/dex` (summary, entries with tiers/hints, titles, signed-out and empty copy); no Hub markup — layout and tier pips are Hark's
 - ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
@@ -2967,3 +2968,21 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0480 — Deterministic seed audit: every outcome is a seed, and the list is enforced (backlog B-37)
+
+Status: Accepted (2027-01-01). Backlog B-37, test-only. No migration, no production code, no new dependency.
+
+Context: Wildweb is deterministic by design (ADR-0011, seed mixing ADR-0038): spawns, catch rolls, genomes, quests, weather, map layout, the battle engine and the simulations all draw from `createRng` in `shared/src/rng.ts`. Nothing enforced that. A stray `Math.random()` or an undocumented `createRng("whatever")` in new code would still pass CI and only show up as "the spawn moved" or "the replay diverged" weeks later.
+
+Decision:
+- **The audit is a test (`extension/test/seed-audit.test.ts`, 4 cases)** that reads every `.ts` file under `shared/src`, `server/src` and `extension/src`:
+  - `Math.random` never appears anywhere in game code;
+  - every unseeded random token (`getRandomValues`, `randomUUID`, `randomBytes(`) matches a row in `UNSEEDED_ALLOWED` — file, exact token, exact count and a written reason — and the allowlist itself has to keep matching the code;
+  - every `createRng(...)` call in the repo matches a row in `SEED_LEDGER` (file, the seed expression as written, and where that seed comes from), so a new random system cannot be added without documenting its seed;
+  - every fixed seed string carries a `:vN:` version marker unless it is one of the few documented exceptions (a stored seed plus a purpose suffix, or a helper that names the facts).
+- **The ledger**: the allowlist has 8 rows, all identifiers rather than outcomes — the request id and CSP nonce in the Worker, the battle seed minted by `randomBattleSeed()` (stored on the battle, so a replay is identical), the device salt for biome votes, the local visit salt, the OAuth PKCE verifier and its byte source, and the two idempotency keys (`battle-replay.ts`, `heart-strike.ts`). The seed ledger has 28 `createRng` sites: spawns (`spawnSeed`), the guaranteed first wild, catch rolls, genomes and breeding, wild training points, quests (`questSeed`), weather, featured sites, den layout, the battle v2 engine, Heart defenders, the daily taper, biome picks, the scout egg roll and the simulations.
+
+Consequences:
+- A new random source now fails a test until it is written into the ledger with its reason, so the determinism promise is enforced instead of remembered.
+- Changing a seed string is a visible edit to the ledger, which is the place to check whether a stored battle or quest replay would still line up.
+- Follow-up: the same test can hold the seed fields in the migrations (e.g. a battle's stored seed) once a Worker change needs them.
