@@ -97,7 +97,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 
 State on 2027-01-01 (`origin/main` at `9a5b7f55`: `main` ends at `0085_clan_claim_uniqueness.sql`). Apply the crew-wave list above first (it covers 0040–0085, including the prerequisites named below), then apply the files in this block **in this order**, one at a time, before deploying the Worker that ships them.
 
-All in-flight migrations live on unmerged `origin/...` branches, not on `main`. No number in this block has two different files on `origin`, and every dependency in the block is on a lower-numbered migration (the one in-block edge is `0128` → `0127`), so this list is a valid apply order.
+All in-flight migrations live on unmerged `origin/...` branches, not on `main`. No number in this block has two different files on `origin`, and every dependency in the block is on a lower-numbered migration (the in-block edges are `0128` → `0127`, `0130` → `0126`/`0129` and `0134` → `0132`/`0133`), so this list is a valid apply order.
 
 ### Ordered deploy list (every number 0088–0134)
 
@@ -124,8 +124,12 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 21. `0126_trade_states.sql` — living-villages trade state S2: hourly `trade_states` and `trade_tallies` (ADR-0525) — `origin/feat/caravan-server-data`; self-contained (new tables plus `trade_tally_add`, `trade_prune`, `trade_tick_read`, `trade_state_write`, `trade_state_latest`)
 22. `0127_villages_prosperity.sql` — living villages C7: `villages` prosperity row, growth stages and the hourly `village_tick` (ADR-0530, ADR-0531) — `origin/feat/villages-prosperity`; builds on 0011, 0046 and the 0001–0003 action tables
 23. `0128_world_tick_villages.sql` — C7: `world_tick` with the village prosperity step and `state.villages` stage changes (ADR-0530, ADR-0531) — `origin/feat/villages-prosperity`; builds on 0127 and recreates the tick from 0064
-24. **0129–0131** — reserved for C8 trade state + market (regional prices, buy/sell under the fixed economy rules; no file on `origin` yet; the S2 tables are in `0126_trade_states.sql`)
-25. **0132–0134** — reserved for C9 village memory + requests (`village_claims` and `POST /village/claim`; no file on `origin` yet)
+24. `0129_market_day.sql` — living villages trade S3: `profiles.market_day` caps and the 7-day `trades` prune (ADR-0534) — `origin/feat/villages-trade-market`; builds on 0049 and 0001
+25. `0130_market_trade.sql` — S3: atomic, idempotent `market_trade` (ADR-0534) — `origin/feat/villages-trade-market`; builds on 0129, 0126 (`trade_tally_add`), 0049 and 0046
+26. **0131** — gap (C8 reserved 0129–0131; 0129 and 0130 have files, 0131 is unused)
+27. `0132_village_claims.sql` — C9: `village_claims` table and `village_claim` RPC with the daily caps (ADR-0537) — `origin/feat/villages-memory-claims`; builds on 0001, 0003/0006 (`encounter_attempts`)
+28. `0133_village_donations.sql` — C9: `village_donations` table and `village_donate` RPC with the 50-Shells daily cap (ADR-0538) — `origin/feat/villages-memory-claims`; builds on 0001
+29. `0134_village_cleanup.sql` — C9: `village_cleanup` prune for claims and donations (ADR-0537, ADR-0538) — `origin/feat/villages-memory-claims`; builds on 0132 and 0133
 
 ### Number map (gaps included)
 
@@ -154,8 +158,12 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 | 0126 | `0126_trade_states.sql` | `feat/caravan-server-data` | none |
 | 0127 | `0127_villages_prosperity.sql` | `feat/villages-prosperity` | 0011, 0046, 0001–0003 |
 | 0128 | `0128_world_tick_villages.sql` | `feat/villages-prosperity` | 0127, 0064 |
-| 0129–0131 | reserved — C8 trade state + market | — | pending (0126 first) |
-| 0132–0134 | reserved — C9 village memory + requests | — | pending |
+| 0129 | `0129_market_day.sql` | `feat/villages-trade-market` | 0049, 0001 |
+| 0130 | `0130_market_trade.sql` | `feat/villages-trade-market` | 0129, 0126, 0049, 0046 |
+| 0131 | gap | — | — |
+| 0132 | `0132_village_claims.sql` | `feat/villages-memory-claims` | 0001, 0003, 0006 |
+| 0133 | `0133_village_donations.sql` | `feat/villages-memory-claims` | 0001 |
+| 0134 | `0134_village_cleanup.sql` | `feat/villages-memory-claims` | 0132, 0133 |
 
 ### Outside this block and parked branches
 
