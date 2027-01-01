@@ -93,6 +93,87 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 
 ---
 
+## Deploy order: in-flight migrations 0088–0134
+
+State on 2027-01-01 (`origin/main` at `9a5b7f55`: `main` ends at `0085_clan_claim_uniqueness.sql`). Apply the crew-wave list above first (it covers 0040–0085, including the prerequisites named below), then apply the files in this block **in this order**, one at a time, before deploying the Worker that ships them.
+
+All in-flight migrations live on unmerged `origin/...` branches, not on `main`. No number in this block has two different files on `origin`, and every dependency in the block is on a lower-numbered migration (the in-block edges are `0128` → `0127`, `0130` → `0126`/`0129` and `0134` → `0132`/`0133`), so this list is a valid apply order.
+
+### Ordered deploy list (every number 0088–0134)
+
+1. **0088** — gap (no file on `main` or on an `origin` branch at audit time)
+2. `0089_season_rollover.sql` — season rollover resets the weekly track at the season boundary (ADR-0361) — `origin/feat/season-rollover`; builds on 0052 and 0053 (recreates `season_apply_tick`)
+3. **0090–0091** — gaps
+4. `0092_heart_ledger.sql` — Heart history ledger and season story chapters (ADR-0280) — `origin/feat/blight-story-2`, `origin/feat/blight-ledger2`; builds on 0072 and 0028; adds `blight_hearts.defeated_by`/`defeated_by_tribe`, recreates `heart_strike_apply`, adds `heart_ledger`
+5. `0093_blight_surge.sql` — one 24-hour Blight surge each Blight week (ADR-0281) — `origin/feat/blight-story-2`, `origin/feat/blight-ledger2`; builds on 0011; adds `blight_surge_pct`, recreates `blight_step`
+6. **0094–0095** — gaps
+7. `0096_creature_trait.sql` — creature traits on the row (ADR-0290) — `origin/feat/creature-traits`, `origin/feat/trait-detail`; builds on 0001; adds `creatures.trait` and `grant_creature_trait`
+8. **0097–0101** — gaps
+9. `0102_starter_kit.sql` — starter kit of 30 Shells once per profile (ADR-0305) — `origin/feat/starter-kit`; builds on 0001; adds `profiles.starter_kit_at` and `grant_starter_kit`
+10. **0103** — gap
+11. `0104_first_den_bonus.sql` — first guarded den bonus: Shells and the biome's material (ADR-0315) — `origin/feat/first-den-bonus`; builds on 0046 (`grant_material`) and 0050 (`grant_shells`); adds `profiles.den_bonus_at` and `first_den_bonus`
+12. **0105** — gap
+13. `0106_funnel_den_trade_return.sql` — onboarding funnel steps 11–13: first den, first trade, day-2 return (ADR-0320) — `origin/feat/funnel-counters`; builds on 0061 (recreates `onboarding_funnel`), reading 0003, 0006, 0017 and 0049 tables
+14. **0107–0109** — gaps
+15. `0110_event_end_activity.sql` — the `event_end` activity Log kind (ADR-0330) — `origin/feat/event-countdown`; builds on 0050, 0051 and 0072; widens the `activity_events` kind check, recreates `activity_event_add`
+16. **0111–0121** — gaps
+17. `0122_streak_stamps.sql` — streak stamp card: completed streak days survive a missed day (ADR-0431) — `origin/feat/stamp-card`, `origin/feat/streak-stamp-card`; builds on 0082 (latest `quest_claim`) and 0017; adds `quest_streaks.stamps`, recreates `quest_claim`
+18. **0123** — gap
+19. `0124_world_boss.sql` — weekly Heart-aligned world boss with a shared HP pool and damage ledger (ADR-0283) — `origin/feat/world-boss`; new tables `world_bosses` and `world_boss_strikes`, functions `world_boss_ensure` and `world_boss_strike_apply`; uses 0003/0052 `apply_energy_cost` and 0046 `profiles.materials`
+20. **0125** — gap
+21. `0126_trade_states.sql` — living-villages trade state S2: hourly `trade_states` and `trade_tallies` (ADR-0525) — `origin/feat/caravan-server-data`; self-contained (new tables plus `trade_tally_add`, `trade_prune`, `trade_tick_read`, `trade_state_write`, `trade_state_latest`)
+22. `0127_villages_prosperity.sql` — living villages C7: `villages` prosperity row, growth stages and the hourly `village_tick` (ADR-0530, ADR-0531) — `origin/feat/villages-prosperity`; builds on 0011, 0046 and the 0001–0003 action tables
+23. `0128_world_tick_villages.sql` — C7: `world_tick` with the village prosperity step and `state.villages` stage changes (ADR-0530, ADR-0531) — `origin/feat/villages-prosperity`; builds on 0127 and recreates the tick from 0064
+24. `0129_market_day.sql` — living villages trade S3: `profiles.market_day` caps and the 7-day `trades` prune (ADR-0534) — `origin/feat/villages-trade-market`; builds on 0049 and 0001
+25. `0130_market_trade.sql` — S3: atomic, idempotent `market_trade` (ADR-0534) — `origin/feat/villages-trade-market`; builds on 0129, 0126 (`trade_tally_add`), 0049 and 0046
+26. **0131** — gap (C8 reserved 0129–0131; 0129 and 0130 have files, 0131 is unused)
+27. `0132_village_claims.sql` — C9: `village_claims` table and `village_claim` RPC with the daily caps (ADR-0537) — `origin/feat/villages-memory-claims`; builds on 0001, 0003/0006 (`encounter_attempts`)
+28. `0133_village_donations.sql` — C9: `village_donations` table and `village_donate` RPC with the 50-Shells daily cap (ADR-0538) — `origin/feat/villages-memory-claims`; builds on 0001
+29. `0134_village_cleanup.sql` — C9: `village_cleanup` prune for claims and donations (ADR-0537, ADR-0538) — `origin/feat/villages-memory-claims`; builds on 0132 and 0133
+
+### Number map (gaps included)
+
+| Number | File on `main`/`origin` | Origin branch(es) | Builds on |
+|---|---|---|---|
+| 0088 | gap | — | — |
+| 0089 | `0089_season_rollover.sql` | `feat/season-rollover` | 0052, 0053 |
+| 0090–0091 | gap | — | — |
+| 0092 | `0092_heart_ledger.sql` | `feat/blight-story-2`, `feat/blight-ledger2` | 0072, 0028 |
+| 0093 | `0093_blight_surge.sql` | `feat/blight-story-2`, `feat/blight-ledger2` | 0011 |
+| 0094–0095 | gap | — | — |
+| 0096 | `0096_creature_trait.sql` | `feat/creature-traits`, `feat/trait-detail` | 0001 |
+| 0097–0101 | gap | — | — |
+| 0102 | `0102_starter_kit.sql` | `feat/starter-kit` | 0001 |
+| 0103 | gap | — | — |
+| 0104 | `0104_first_den_bonus.sql` | `feat/first-den-bonus` | 0046, 0050 |
+| 0105 | gap | — | — |
+| 0106 | `0106_funnel_den_trade_return.sql` | `feat/funnel-counters` | 0061 |
+| 0107–0109 | gap | — | — |
+| 0110 | `0110_event_end_activity.sql` | `feat/event-countdown` | 0050, 0051, 0072 |
+| 0111–0121 | gap | — | — |
+| 0122 | `0122_streak_stamps.sql` | `feat/stamp-card`, `feat/streak-stamp-card` | 0082, 0017 |
+| 0123 | gap | — | — |
+| 0124 | `0124_world_boss.sql` | `feat/world-boss` | 0046, 0052, 0003 |
+| 0125 | gap | — | — |
+| 0126 | `0126_trade_states.sql` | `feat/caravan-server-data` | none |
+| 0127 | `0127_villages_prosperity.sql` | `feat/villages-prosperity` | 0011, 0046, 0001–0003 |
+| 0128 | `0128_world_tick_villages.sql` | `feat/villages-prosperity` | 0127, 0064 |
+| 0129 | `0129_market_day.sql` | `feat/villages-trade-market` | 0049, 0001 |
+| 0130 | `0130_market_trade.sql` | `feat/villages-trade-market` | 0129, 0126, 0049, 0046 |
+| 0131 | gap | — | — |
+| 0132 | `0132_village_claims.sql` | `feat/villages-memory-claims` | 0001, 0003, 0006 |
+| 0133 | `0133_village_donations.sql` | `feat/villages-memory-claims` | 0001 |
+| 0134 | `0134_village_cleanup.sql` | `feat/villages-memory-claims` | 0132, 0133 |
+
+### Outside this block and parked branches
+
+- `0086_rumours.sql` is on `origin/feat/rumours-0086` (living-world rumours, ADR-0186). It is below this block and depends on nothing here; apply it before 0089 if it merges first.
+- Branches the earlier audit (`docs/deploy-order-audit`) listed but that are not on `origin` now (seen only on shared local branches) are **not** in this order. Their numbers are gaps above; if one of those branches is pushed and merged with its old number it must be renumbered above the highest number on `main` first: 0088 clan pings, 0090 world-diff activity, 0094 material gifts, 0095 craft tier 2, 0112 event archive, 0116 settlements, 0123 Trader unsold items, 0125 clan gifts.
+- Older branches still carry superseded copies of merged work (for example `0044_learnsets_scrolls` for today's `0068`, `0054_fair_knockouts` for `0069`, `0056_world_stories` for `0064`, `0085_rumours` for today's `0085`); ignore those and take the files on `main`.
+- When a number below the highest on `main` stays empty after a merge, add it to `KNOWN_MIGRATION_GAPS` in `scripts/check-deploy.ts`; `pnpm deploy:check` names the missing number.
+
+---
+
 ## 0. Tools
 
 ⌨️ You need Node 24 or newer (`node --version`) and pnpm. From the repo root:

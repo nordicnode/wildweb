@@ -55,7 +55,7 @@ describe("event packages (ADR-0190)", () => {
     expect(starfall?.cosmetic).toMatchObject({
       id: "starwatcher",
       title: "Starwatcher",
-      cost: { material: "starshard", quantity: 3 },
+      cost: { shells: 120 },
     });
     expect(eventPackageMaterial("starshard")?.name).toBe("Starshard");
     expect(eventPackageMaterial("checkmate")).toBeNull();
@@ -166,7 +166,7 @@ describe("event packages (ADR-0190)", () => {
   it("writes a plain-words Log line for an active package", () => {
     const starfall = activeEventPackages([event()], T0)[0];
     expect(packageLogLine(starfall as NonNullable<typeof starfall>)).toBe(
-      "Starfall is active: Starshards drop in the Highlands. Trade 3 Starshards at the Trader for the Starwatcher title.",
+      "Starfall is active: Starshards drop in the Highlands. Trade 120 Shells at the Trader for the Starwatcher title.",
     );
     const festival = activeEventPackages(
       [
