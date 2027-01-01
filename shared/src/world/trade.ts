@@ -7,13 +7,14 @@
 // touches the network or the database, and no value is ever derived from a
 // visited site: the leg ids come from the shared route graph (C4).
 
+import { MATERIAL_IDS, type MaterialId, materialById, materialPrice } from "../materials";
 import { type TradeGraph, tradeGraph } from "../route-graph";
-import { WORLD_BIOMES } from "../worldmap";
+import { LANDMARKS, WORLD_BIOMES } from "../worldmap";
 
 export const TRADE_STATE_VERSION = 1;
 export const TRADE_FAMILIES = 6;
 export const TRADE_BIOMES = 6;
-export const TRADE_SUPPLY_SLOTS = 30;
+export const TRADE_SUPPLY_SLOTS = TRADE_BIOMES * TRADE_FAMILIES;
 export const TRADE_HUB_SLOTS = 24;
 /** How old a stored state may be before a reader treats the market as closed. */
 export const TRADE_STATE_MAX_AGE_HOURS = 3;
@@ -323,4 +324,179 @@ export function tradeInputsFromTallies(
     deliveries,
     hubDeliveries,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Market (trade.md §5.1, living villages trade slice S3).
+//
+// A hub city market buys and sells the twelve forage materials at prices
+// derived from the same trade state the hourly tick writes: a good is cheap
+// where it is made (80% of base) and climbs toward 250% in a cut-off market.
+// Buying costs ceil(base * m * 4) Shells, selling pays floor(base * m * 0.5):
+// the sell ceiling (6) is always below the buy floor (10), whatever the state,
+// so buying to sell always loses Shells.
+
+export const TRADE_MARKET = {
+  /** Buying costs ceil(base * m * 4). */
+  buyFactor: 4,
+  /** Selling pays floor(base * m * 0.5), as a percentage factor. */
+  sellFactorPct: 50,
+  /** Units one player may sell in one UTC day (warden/clan bonuses are S6). */
+  sellCapPerDay: 12,
+  /** Units of one material a player may buy per window. */
+  buyLimitPer4h: 20,
+  /** Buy limit window in hours. */
+  buyWindowHours: 4,
+  /** Most lines one market request may carry. */
+  maxLines: 8,
+  /** Most units one line may ask for. */
+  maxQtyPerLine: 50,
+  /** Price range the database accepts for one unit: buy floor > sell ceiling. */
+  minBuyPrice: 10,
+  maxBuyPrice: 50,
+  minSellPrice: 1,
+  maxSellPrice: 8,
+  /** Trade rows are pruned to this many days (ADR-0534). */
+  tradeRetentionDays: 7,
+  /** Largest count of one material the purse (and the buy) allows. */
+  materialCap: 1000,
+  /** The curated market matrix is read this many hours back, else closed. */
+  priceGraceMs: 2 * 60 * 1000,
+} as const;
+
+export type MarketSide = "buy" | "sell";
+
+/** One of the 24 hub cities that runs a market, in the trade graph's order. */
+export interface MarketHub {
+  /** 0-23: the hub's slot in the trade state (prosper) and its tallies. */
+  index: number;
+  /** The graph node id: `hub:<name-slug>` (never a domain). */
+  id: string;
+  name: string;
+  biome: string;
+  /** 0-5: the hub biome's index in `WORLD_BIOMES`. */
+  biomeIndex: number;
+}
+
+/** The market hubs (the 24 landmark cities) in graph order. */
+export function tradeHubs(graph: TradeGraph = tradeGraph()): MarketHub[] {
+  const hubs: MarketHub[] = [];
+  for (const node of graph.nodes) {
+    if (node.kind !== "hub") {
+      continue;
+    }
+    hubs.push({
+      index: hubs.length,
+      id: node.id,
+      name: node.name,
+      biome: node.biome,
+      biomeIndex: WORLD_BIOMES.indexOf(node.biome as never),
+    });
+  }
+  return hubs;
+}
+
+/** A hub city by node id (`hub:grand-souk`), or null. */
+export function marketHub(hubId: unknown, graph: TradeGraph = tradeGraph()): MarketHub | null {
+  if (typeof hubId !== "string" || hubId.length === 0 || hubId.length > 64) {
+    return null;
+  }
+  return tradeHubs(graph).find((hub) => hub.id === hubId) ?? null;
+}
+
+/** The goods family a material belongs to: its biome's index (0-5), or null. */
+export function marketFamily(materialId: string): number | null {
+  const biome = materialById(materialId)?.biome;
+  if (!biome) {
+    return null;
+  }
+  const index = WORLD_BIOMES.indexOf(biome as never);
+  return index < 0 ? null : index;
+}
+
+/** The supply slot of a material in a market biome: biome * 6 + family. */
+export function marketSlot(biomeIndex: number, family: number): number {
+  return biomeIndex * TRADE_FAMILIES + family;
+}
+
+/** Ceil(base * m * 4): what one unit of a material costs at a market, in Shells. */
+export function marketBuyPrice(materialId: string, multiplierPct: number): number | null {
+  if (marketFamily(materialId) === null) {
+    return null;
+  }
+  const base = materialPrice(materialId);
+  if (base === undefined) {
+    return null;
+  }
+  return Math.ceil((base * multiplierPct * TRADE_MARKET.buyFactor) / 100);
+}
+
+/** Floor(base * m * 0.5): what one unit of a material sells for, in Shells. */
+export function marketSellPrice(materialId: string, multiplierPct: number): number | null {
+  if (marketFamily(materialId) === null) {
+    return null;
+  }
+  const base = materialPrice(materialId);
+  if (base === undefined) {
+    return null;
+  }
+  return Math.floor((base * multiplierPct * TRADE_MARKET.sellFactorPct) / 10_000);
+}
+
+/** The price of one material at one hub this hour, both ways. */
+export interface MarketQuote {
+  material: string;
+  family: number;
+  slot: number;
+  multiplierPct: number;
+  buy: number;
+  sell: number;
+}
+
+export function marketQuote(
+  state: TradeState,
+  hub: MarketHub,
+  materialId: string,
+): MarketQuote | null {
+  const family = marketFamily(materialId);
+  if (family === null) {
+    return null;
+  }
+  const slot = marketSlot(hub.biomeIndex, family);
+  const multiplierPct = priceMultiplierPct(state, slot);
+  const buy = marketBuyPrice(materialId, multiplierPct);
+  const sell = marketSellPrice(materialId, multiplierPct);
+  if (buy === null || sell === null) {
+    return null;
+  }
+  return { material: materialId, family, slot, multiplierPct, buy, sell };
+}
+
+/** The twelve forage materials the market trades (never Blightshard). */
+export const TRADE_MATERIALS: readonly MaterialId[] = MATERIAL_IDS.filter(
+  (material): material is MaterialId => marketFamily(material) !== null,
+);
+
+/** Every traded material at one hub, in `MATERIAL_IDS` order (Blightshard is not traded). */
+export function marketQuotes(state: TradeState, hub: MarketHub): MarketQuote[] {
+  const quotes: MarketQuote[] = [];
+  for (const material of TRADE_MATERIALS) {
+    const quote = marketQuote(state, hub, material);
+    if (quote) {
+      quotes.push(quote);
+    }
+  }
+  return quotes;
+}
+
+/**
+ * True when `at` (the curated site key the extension sends, ADR-0151) is this
+ * hub city's own landmark, which doubles a delivery's prosperity credit. The
+ * value is only compared, never stored or logged.
+ */
+export function isMarketHubAt(hub: MarketHub, at: unknown): boolean {
+  if (typeof at !== "string" || at.length === 0 || at.length > 253) {
+    return false;
+  }
+  return LANDMARKS.some((landmark) => landmark.domain === at && landmark.name === hub.name);
 }

@@ -1,6 +1,7 @@
 import {
   defaultTradeState,
   encodeTradeState,
+  TRADE_SUPPLY_SLOTS,
   tradeForageScope,
   tradeInputsFromTallies,
   tradeSupplyScope,
@@ -70,6 +71,19 @@ describe("trade tick step (ADR-0525)", () => {
     expect(records.map((r) => r.event)).toContain("trade_tick");
   });
 
+  it("replays the same hour's write byte for byte when the tick runs twice", async () => {
+    const topology = tradeTopology();
+    const read = { state: encodeTradeState(defaultTradeState(topology)), tallies: [] };
+    const first = fakeRpc(read);
+    await runTradeTick(first.rpc, NOW, createCaptureLogger([]));
+    const second = fakeRpc(read);
+    await runTradeTick(second.rpc, NOW, createCaptureLogger([]));
+    expect(second.calls[0]?.body).toEqual(first.calls[0]?.body);
+    expect(second.calls[1]?.body).toEqual(first.calls[1]?.body);
+    expect(second.calls[1]?.body.p_hour).toBe(HOUR);
+    expect(String(second.calls[1]?.body.p_state)).toMatch(/^[0-9a-f]+$/);
+  });
+
   it("ignores junk tallies and falls back to neutral on a malformed previous state", async () => {
     const { rpc, calls } = fakeRpc({
       state: "not-hex",
@@ -81,6 +95,6 @@ describe("trade tick step (ADR-0525)", () => {
     await runTradeTick(rpc, NOW, createCaptureLogger([]));
     const topology = tradeTopology();
     const written = String(calls[1]?.body.p_state ?? "");
-    expect(written).toHaveLength((topology.legCount + 30 + 24) * 2);
+    expect(written).toHaveLength((topology.legCount + TRADE_SUPPLY_SLOTS + 24) * 2);
   });
 });

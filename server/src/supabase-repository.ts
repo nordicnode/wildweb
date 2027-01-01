@@ -142,6 +142,7 @@ import type {
   InventoryItemRecord,
   MapBackfillRow,
   MapUnpositionedDen,
+  MarketTradeResult,
   PickTribeResult,
   PrepareChallengeInput,
   PrepareChallengeResult,
@@ -2137,6 +2138,91 @@ export function createSupabaseRepository(
         return { outcome };
       }
       return { outcome: "invalid_trade" };
+    },
+
+    async marketTrade(input): Promise<MarketTradeResult> {
+      const result = await rpc<Record<string, unknown>>("market_trade", {
+        p_user_id: input.userId,
+        p_request_id: input.requestId,
+        p_hub: input.hub,
+        p_hub_at: input.hubAt,
+        p_hour: input.hour,
+        p_state_hour: input.stateHour,
+        p_lines: input.lines.map((line) => ({
+          material: line.material,
+          side: line.side,
+          qty: line.qty,
+          unit: line.unit,
+          scope: line.scope,
+        })),
+        p_buy_limit: input.buyLimit,
+        p_sell_cap: input.sellCap,
+        p_now: iso(input.now),
+      });
+      const outcome = String(result.outcome ?? "");
+      if (outcome === "traded" || outcome === "replayed") {
+        return {
+          outcome,
+          hub: Number(result.hub ?? input.hub),
+          stateHour: Number(result.state_hour ?? input.stateHour),
+          shells: Number(result.shells ?? 0),
+          spent: Number(result.spent ?? 0),
+          earned: Number(result.earned ?? 0),
+          bought: Number(result.bought ?? 0),
+          sold: Number(result.sold ?? 0),
+          soldToday: Number(result.sold_today ?? 0),
+          sellCap: Number(result.sell_cap ?? input.sellCap),
+        };
+      }
+      if (outcome === "sell_cap") {
+        return {
+          outcome: "sell_cap",
+          cap: Number(result.cap ?? input.sellCap),
+          sold: Number(result.sold ?? 0),
+          requested: Number(result.requested ?? 0),
+          shells: Number(result.shells ?? 0),
+        };
+      }
+      if (outcome === "buy_limit") {
+        return {
+          outcome: "buy_limit",
+          material: String(result.material ?? ""),
+          limit: Number(result.limit ?? input.buyLimit),
+          bought: Number(result.bought ?? 0),
+          requested: Number(result.requested ?? 0),
+          shells: Number(result.shells ?? 0),
+        };
+      }
+      if (outcome === "insufficient_materials") {
+        return {
+          outcome: "insufficient_materials",
+          material: String(result.material ?? ""),
+          have: Number(result.have ?? 0),
+          want: Number(result.want ?? 0),
+          shells: Number(result.shells ?? 0),
+        };
+      }
+      if (outcome === "inventory_full") {
+        return {
+          outcome: "inventory_full",
+          material: String(result.material ?? ""),
+          have: Number(result.have ?? 0),
+          requested: Number(result.requested ?? 0),
+          shells: Number(result.shells ?? 0),
+        };
+      }
+      if (outcome === "insufficient_shells") {
+        return {
+          outcome: "insufficient_shells",
+          shells: Number(result.shells ?? 0),
+          cost: Number(result.cost ?? 0),
+          earned: Number(result.earned ?? 0),
+        };
+      }
+      if (outcome === "profile_missing" || outcome === "invalid" || outcome === "invalid_request") {
+        return { outcome };
+      }
+      return { outcome: "invalid" };
     },
 
     async teachCreatureScroll(input) {

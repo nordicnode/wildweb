@@ -96,6 +96,8 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0138_village_favour_tally.sql` — C12: village favour tally; apply after 0137
 - `0139_creature_evolution.sql` — evolution with branches: `creatures.stage`/`evolution`/`evolved_from`/`evolved_at` and the service-role `evolve_creature` RPC (ADR-0176, task #32; renumbered from never-applied 0059); apply after 0138 (and 0058 bond)
 - `0126_trade_states.sql` — living villages trade S2: the hourly `trade_states` record and `trade_tallies` counts (ADR-0525)
+- `0129_market_day.sql` — living villages trade S3: `profiles.market_day` counters and the 7-day `trades_prune` (ADR-0534)
+- `0130_market_trade.sql` — living villages trade S3: `market_trade`, one idempotent market batch with the sell cap, buy limit and delivery tallies (ADR-0534)
 
 `0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0084) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).
 
