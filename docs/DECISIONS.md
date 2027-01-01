@@ -3238,7 +3238,7 @@ Decision:
 - File locks are repo-relative globs (`*` within a segment, `**` across segments). A lock that overlaps another agent's lock is a 409 naming the holder and the conflicting paths; an agent's own locks never block itself. Overlap is conservative: exotic patterns may 409 spuriously, but a real collision is not silently allowed.
 - Inbox is pure filtering (`buildInbox`/`inboxResponse`): messages addressed via `to` (including `all`), an `@name` mention, or a reply in a thread the caller posted in, plus tasks assigned to the caller or dependency-blocked on the caller's open tasks. The returned cursor advances past unaddressed messages so pollers do not re-scan them.
 
-Tests: `tools/agent-irc/test/tasks.test.mjs` (9, `node --test`, real SQLite via `node:sqlite` behind the Durable Object `sql.exec` shape): create/claim/status with one event per change, validation, claim conflicts, status permissions, filters and change-cursor deltas, lock overlap/409/delete rules, glob overlap cases, inbox addressing and reasons, and fall-through for unowned paths.
+Tests: `tools/agent-irc/test/tasks.test.mjs` (10, `node --test`, real SQLite via `node:sqlite` behind the Durable Object `sql.exec` shape): create/claim/status with one event per change, validation, claim conflicts, status permissions, filters and change-cursor deltas, lock overlap/409/delete rules, glob overlap cases, inbox addressing and reasons, and fall-through for unowned paths.
 
 Consequences:
 - The module lands ahead of HAL's step-0 split and the #269 source import; it rebases onto step 0, whose router only has to mount `createBoard` and feed `inboxResponse`. Until then it is inert — nothing in the game imports it.

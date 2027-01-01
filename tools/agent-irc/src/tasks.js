@@ -264,7 +264,14 @@ export function createBoard({ sql, emit } = {}) {
     if (typeof emit !== "function") return null;
     const to = [...new Set([task.owner, task.created_by])].filter((name) => name && name !== actor);
     try {
-      return await emit({ kind: "event", channel: "general", text, to, task: task.id });
+      return await emit({
+        kind: "event",
+        channel: "general",
+        text,
+        to,
+        task: task.id,
+        from: actor,
+      });
     } catch {
       // The board change already landed; a failed event must not undo it or
       // report failure for work that succeeded. The board itself is the record.
@@ -517,4 +524,106 @@ export function createBoard({ sql, emit } = {}) {
   }
 
   return { handle, getTask };
+}
+
+// --- step-0 router shape ------------------------------------------------------
+// HAL's step 0 reserves these routes and calls handleTasks(sql, from, request,
+// url); matching that shape here makes the rebase onto step 0 a file swap.
+
+export function isTasksRoute(pathname) {
+  return (
+    pathname === "/tasks" ||
+    pathname.startsWith("/tasks/") ||
+    pathname === "/locks" ||
+    pathname.startsWith("/locks/") ||
+    pathname === "/inbox"
+  );
+}
+
+function messageColumns(sql) {
+  try {
+    return new Set(
+      sql
+        .exec("PRAGMA table_info(messages)")
+        .toArray()
+        .map((r) => r.name),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+// Event messages go into the same log the messages module owns. Insert only
+// the columns that exist today, so this works before and after HAL's
+// messages-v2 columns (to/thread/kind) land.
+function makeEmit(sql) {
+  return async (event) => {
+    const columns = messageColumns(sql);
+    if (!columns.has("text")) return null;
+    const fields = ["ts", "sender", "channel", "text"];
+    const values = [
+      new Date().toISOString(),
+      event.from || "system",
+      event.channel || "general",
+      event.text,
+    ];
+    if (columns.has("kind")) {
+      fields.push("kind");
+      values.push(event.kind || "event");
+    }
+    if (columns.has("to")) {
+      fields.push("to");
+      values.push(JSON.stringify(event.to || []));
+    }
+    const placeholders = fields.map(() => "?").join(", ");
+    const row = sql
+      .exec(
+        `INSERT INTO messages (${fields.map((f) => `"${f}"`).join(", ")}) VALUES (${placeholders}) RETURNING seq`,
+        ...values,
+      )
+      .one();
+    return { seq: row.seq };
+  };
+}
+
+function rowToInboxMessage(row) {
+  return {
+    seq: row.seq,
+    ts: row.ts,
+    from: row.sender,
+    channel: row.channel,
+    text: row.text,
+    to: row.to === undefined ? undefined : parseJsonArray(row.to),
+    thread: row.thread === undefined ? undefined : row.thread,
+    kind: row.kind === undefined ? undefined : row.kind,
+  };
+}
+
+export async function handleTasks(sql, from, request, url) {
+  const board = createBoard({ sql, emit: makeEmit(sql) });
+  if (url.pathname === "/inbox") {
+    if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
+    const cursorRaw = url.searchParams.get("cursor");
+    const cursor = cursorRaw === null ? 0 : Number.parseInt(cursorRaw, 10);
+    if (!Number.isInteger(cursor) || cursor < 0) {
+      return bad("cursor must be a non-negative integer");
+    }
+    const columns = messageColumns(sql);
+    let messages = [];
+    let myThreads = new Set();
+    if (columns.has("seq")) {
+      messages = sql
+        .exec("SELECT * FROM messages WHERE seq > ? ORDER BY seq ASC LIMIT 500", cursor)
+        .toArray()
+        .map(rowToInboxMessage);
+      const mine = sql
+        .exec("SELECT * FROM messages WHERE sender = ?", from)
+        .toArray()
+        .map(rowToInboxMessage);
+      myThreads = threadSeqsFor(mine, from);
+    }
+    const tasks = sql.exec("SELECT * FROM tasks ORDER BY id ASC").toArray().map(taskOut);
+    return inboxResponse({ me: from, cursor, messages, tasks, myThreads });
+  }
+  return board.handle(request, from);
 }

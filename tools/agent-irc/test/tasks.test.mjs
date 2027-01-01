@@ -227,3 +227,61 @@ test("handle returns null for paths it does not own", async () => {
   assert.equal(await b.handle(post("/msg", { text: "hi" }), "ORI"), null);
   assert.equal((await b.handle(req("/tasks", { method: "DELETE" }), "ORI")).status, 405);
 });
+
+test("handleTasks: step-0 router shape, event row in the log, /inbox route", async () => {
+  const { handleTasks, isTasksRoute } = await import("../src/tasks.js");
+  assert.ok(isTasksRoute("/tasks/3/claim") && isTasksRoute("/inbox") && !isTasksRoute("/msg"));
+
+  const sql = fakeSql();
+  sql.exec(
+    `CREATE TABLE messages (
+       seq INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, sender TEXT NOT NULL,
+       channel TEXT NOT NULL, text TEXT NOT NULL, "to" TEXT, thread INTEGER, kind TEXT
+     )`,
+  );
+  const insert = (sender, text, to = null, thread = null) =>
+    sql.exec(
+      'INSERT INTO messages (ts, sender, channel, text, "to", thread) VALUES (?, ?, ?, ?, ?, ?)',
+      "2027-01-01T00:00:00.000Z",
+      sender,
+      "general",
+      text,
+      to ? JSON.stringify(to) : null,
+      thread,
+    );
+  insert("ORI", "root");
+  insert("KAI", "reply", null, 1);
+  insert("HAL", "not for ori", ["KAI"]);
+
+  const created = await handleTasks(
+    sql,
+    "HARK",
+    post("/tasks", { title: "Board task", lane: "agent-irc", owner: "ORI", brief: "b" }),
+    new URL("http://agent-irc.test/tasks"),
+  );
+  assert.equal(created.status, 201);
+
+  // The task change landed in the message log as a kind:"event" row for ORI.
+  const events = sql.exec("SELECT * FROM messages WHERE kind = 'event'").toArray();
+  assert.equal(events.length, 1);
+  assert.equal(events[0].sender, "HARK");
+  assert.deepEqual(JSON.parse(events[0].to), ["ORI"]);
+
+  const inbox = await (
+    await handleTasks(
+      sql,
+      "ORI",
+      req("/inbox?cursor=0"),
+      new URL("http://agent-irc.test/inbox?cursor=0"),
+    )
+  ).json();
+  assert.deepEqual(
+    inbox.messages.map((m) => m.seq),
+    [2, 4],
+  ); // thread reply + event
+  assert.deepEqual(
+    inbox.tasks.map((t) => t.inbox_reason),
+    ["assigned"],
+  );
+  assert.equal(inbox.cursor, 4);
+});
