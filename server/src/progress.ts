@@ -1,11 +1,13 @@
 import {
   type AwardTarget,
+  type CampMember,
+  campAwards,
   type ProgressAward,
   type ProgressUpdate,
   progressAward,
   type XpSource,
 } from "@wildweb/shared";
-import type { ProgressRepository } from "./repository";
+import type { CreatureRecord, GameRepository, ProgressRepository } from "./repository";
 
 // Creature XP on the server (creature depth D2, ADR-0040). The shared
 // `grantXp(creature, source, amount)` is the pure preview; this is the Worker
@@ -91,6 +93,69 @@ export async function grantXpSafely(
 ): Promise<ProgressUpdate | null> {
   try {
     return await grantXp(repository, userId, creature, source, amount);
+  } catch {
+    onError();
+    return null;
+  }
+}
+
+// Whole-team progression (cohesion audit #3, ADR-0140): partner XP events also
+// pay camp XP to the rest of the healthy team through the same award_progress
+// path (never a second grant to the partner: the camp list is built from the
+// roster minus the partner and the awards are clamped once, in shared).
+
+/** award_progress accepts at most this many awards per call (migration 0014). */
+export const MAX_AWARDS_PER_CALL = 12;
+
+export interface SquadXpOptions {
+  /** Explicit amount, or undefined for the source's default. */
+  amount?: GrantAmount | undefined;
+  /** A creature this action just caught: on the roster already, but not at camp for it. */
+  excludeIds?: readonly string[] | undefined;
+  nowMs: number;
+}
+
+/**
+ * Grants a partner XP event to the whole team (ADR-0140): the partner keeps
+ * 100% through the usual `{ partner: true }` award, then every other healthy
+ * team member earns 40% camp XP and KO'd members earn nothing until they
+ * recover. The partner's award is applied first, so the database itself names
+ * the partner and nobody is ever paid twice. Answers the partner's progress
+ * update (or null). Best effort: a failure is reported to `onError` and never
+ * fails the action that earned the XP.
+ */
+export async function grantSquadXpSafely(
+  repository: Pick<GameRepository, "awardProgress" | "listCreatures">,
+  userId: string,
+  source: XpSource,
+  options: SquadXpOptions,
+  onError: () => void,
+): Promise<ProgressUpdate | null> {
+  try {
+    const partnerAward = progressAward(
+      { partner: true },
+      source,
+      typeof options.amount === "number" ? { xp: options.amount } : options.amount,
+    );
+    if (partnerAward.xp === 0 && partnerAward.tp === 0) {
+      return null;
+    }
+    const [partnerUpdate] = await repository.awardProgress(userId, [partnerAward]);
+    if (partnerUpdate === undefined) {
+      return null;
+    }
+    const roster: CreatureRecord[] = await repository.listCreatures(userId);
+    const awards = campAwards({
+      roster: roster as CampMember[],
+      partnerId: partnerUpdate.creatureId,
+      partnerXp: partnerAward.xp,
+      excludeIds: options.excludeIds,
+      nowMs: options.nowMs,
+    });
+    for (let i = 0; i < awards.length; i += MAX_AWARDS_PER_CALL) {
+      await repository.awardProgress(userId, awards.slice(i, i + MAX_AWARDS_PER_CALL));
+    }
+    return partnerUpdate;
   } catch {
     onError();
     return null;

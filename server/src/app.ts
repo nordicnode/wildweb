@@ -45,7 +45,7 @@ import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
 import { defaultMapCache, type MapCache, registerMapRoutes } from "./map";
 import { registerMaterialRoutes } from "./materials";
-import { grantXpSafely } from "./progress";
+import { grantSquadXpSafely, grantXpSafely } from "./progress";
 import { noteQuest, registerQuestRoutes } from "./quests";
 import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
 import type { GameRepository, TribeCounts } from "./repository";
@@ -502,14 +502,7 @@ export function createApp(deps: AppDeps = {}) {
       wilds: isWildDenKey(domain),
     });
     await noteClan(repository, userId, nowMs, "scout");
-    await grantXpSafely(
-      repository,
-      userId,
-      { partner: true },
-      "scout",
-      undefined,
-      logAwardFailure(userId),
-    );
+    await grantSquadXpSafely(repository, userId, "scout", { nowMs }, logAwardFailure(userId));
     return c.json({
       domain: result.den.domain,
       denKey: result.den.domain,

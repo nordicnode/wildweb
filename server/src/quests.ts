@@ -26,7 +26,7 @@ import {
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { errorResponse } from "./errors";
-import { grantXpSafely } from "./progress";
+import { grantSquadXpSafely } from "./progress";
 import type { GameRepository } from "./repository";
 import type { PulseSource } from "./world";
 
@@ -248,30 +248,30 @@ function logAwardFailure(): void {
 
 /**
  * Grants a claimed quest's XP to the partner (and the streak bonus XP on every
- * 7th streak day). Best effort: a failed award is logged and never undoes the
- * claim, and answers the latest progress update (or null).
+ * 7th streak day), with camp XP for the healthy team alongside it (ADR-0140).
+ * Best effort: a failed award is logged and never undoes the claim, and
+ * answers the latest partner progress update (or null).
  */
 async function grantClaimXp(
   repository: GameRepository,
   userId: string,
   quest: Quest,
   bonus: boolean,
+  nowMs: number,
 ): Promise<ProgressUpdate | null> {
-  let progress = await grantXpSafely(
+  let progress = await grantSquadXpSafely(
     repository,
     userId,
-    { partner: true },
     "quest",
-    quest.reward.xp,
+    { amount: { xp: quest.reward.xp }, nowMs },
     logAwardFailure,
   );
   if (bonus) {
-    const bonusProgress = await grantXpSafely(
+    const bonusProgress = await grantSquadXpSafely(
       repository,
       userId,
-      { partner: true },
       "quest",
-      QUEST.streakBonus.xp,
+      { amount: { xp: QUEST.streakBonus.xp }, nowMs },
       logAwardFailure,
     );
     if (bonusProgress !== null) {
@@ -417,7 +417,7 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
         // retry of a claimed quest answers the original reward and grants nothing.
         const progress =
           result.outcome === "claimed"
-            ? await grantClaimXp(repository, userId, quest, result.bonus !== null)
+            ? await grantClaimXp(repository, userId, quest, result.bonus !== null, nowMs)
             : null;
         return c.json({
           outcome: result.outcome,
