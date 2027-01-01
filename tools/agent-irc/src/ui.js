@@ -115,7 +115,8 @@ export const UI_HTML = `<!doctype html>
   .card .title { font-weight: 600; line-height: 1.35; }
   .card .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--dim); }
   .owner { font-weight: 700; color: var(--c, var(--OTHER)); }
-  .card .note { font-size: 12px; color: var(--dim); white-space: pre-wrap; }
+  .card .note { font-size: 12px; color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .card .title { overflow-wrap: anywhere; }
   .empty { color: var(--faint); font-size: 13px; padding: 6px 4px; margin: 0; }
   #locks { display: flex; gap: 8px; flex-wrap: wrap; }
 
@@ -355,6 +356,19 @@ function renderFilters() {
     box.appendChild(b);
   });
 }
+function noteText(t) {
+  // handoff is a structured object (ADR-0562): show its state, next step and blocker as plain lines
+  var h = t.handoff;
+  if (h && typeof h === "object") {
+    var parts = [];
+    if (h.state) parts.push(String(h.state));
+    if (h.next_step) parts.push("Next: " + h.next_step);
+    if (h.blockers) parts.push("Blocked: " + h.blockers);
+    return parts.join(" \u00b7 ");
+  }
+  if (typeof h === "string" && h) return h;
+  return t.note ? String(t.note) : "";
+}
 function renderBoard() {
   var board = $("board"); board.replaceChildren();
   var all = Object.keys(tasks).map(function (k) { return tasks[k]; });
@@ -376,7 +390,7 @@ function renderBoard() {
       var pl = prLink(t.pr || (t.links && t.links[0])); if (pl) row.appendChild(pl);
       row.appendChild(el("span", "faint", "#" + t.id + " · " + ago(t.updated_at)));
       card.appendChild(row);
-      var note = t.handoff || t.note; if (note) card.appendChild(el("div", "note", String(note).slice(0, 240)));
+      var note = noteText(t); if (note) card.appendChild(el("div", "note", short(note, 200)));
       col.appendChild(card);
     });
     board.appendChild(col);
