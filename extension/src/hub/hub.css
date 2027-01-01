@@ -472,6 +472,10 @@ body {
   text-shadow: 2px 2px 0 #060b19;
 }
 
+.scalebar [data-scale-text] {
+  white-space: nowrap;
+}
+
 .scalebar .bar {
   display: flex;
   height: 10px;

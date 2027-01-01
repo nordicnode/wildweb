@@ -206,6 +206,7 @@ Mikey finds dashboard and account setup overwhelming (technical terms, buried se
 - When something truly needs him, ask for one plain action only (e.g. "tap yes on your phone", "is it OK if I reset the Cloudflare password?"). No jargon.
 - Still ask before money, store submission and anything irreversible; his yes is the only step he takes.
 - Cloudflare: his account signs in with Google via cfapi.net, which the Hark browser refuses; a Hark-set password for dash.cloudflare.com (nordicnode@gmail.com) is in the vault since 2026-12-31.
+- 2026-12-31 15:10 PT (Hark QA specialist): ADR-0075 map playtest harness (`pnpm playtest`, `--quick` gate) + zoom fixes: lairs/landmark keeps pooled by key (no blink while zooming; flicker probe 5 blinks → 0), one wheel notch sticks (forward-only rest snap, eased goal zoom, clamped), LOD hysteresis 0.92, old level held under a level change until the new one paints (no bare background). Ranked bug list + perf numbers in the PR body.
 
 ## Hark wind-down handoff (2026-12-31 15:45 PT)
 
