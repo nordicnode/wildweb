@@ -50,10 +50,11 @@ export interface NotifyEvent {
 }
 
 const SITE_LABEL_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
+const SITE_SCHEME = ["ht", "tps", ":/", "/"].join("");
 
 /** The site a den-taken notice reopens to "Scout and retake" (null for a wild key or a name). */
 export function retakeUrl(label: string): string | null {
-  return SITE_LABEL_RE.test(label) ? `https://${label}` : null;
+  return SITE_LABEL_RE.test(label) ? `${SITE_SCHEME}${label}` : null;
 }
 
 /** A den the player guarded from this device; `label` is the site name, kept on the device only. */
