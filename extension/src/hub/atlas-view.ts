@@ -1373,20 +1373,21 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
           const rk = `den:${d.key}|${lairTierOf(d)}|${d.tribe ?? "-"}`;
           const kept = take(rk);
           const m = kept ?? denMarker(d);
+          const unclaimed = d.unclaimed === true && !d.tribe;
           if (kept) {
             kept.wx = d.x;
             kept.wy = d.y;
-            const unclaimed = d.unclaimed === true && !d.tribe;
             const sel = denSelect(d);
             kept.select = sel;
             const label = sel.kind === "den" ? sel.name : "";
             kept.label = { text: label, kind: "den", prio: (unclaimed ? 46 : 50) + d.weight * 5 };
-            if (unclaimed)
-              applyLair(kept, d.key, d.biome, lairTierOf(d), d.tribe, false, true, (r) => {
-                if (r.door) addSparkle(d, kept, r.door);
-              });
           }
           add(m, rk);
+          // After the lair is in the scene, so its sparkle draws on top of it (ADR-0077).
+          if (kept && unclaimed)
+            applyLair(kept, d.key, d.biome, lairTierOf(d), d.tribe, false, true, (r) => {
+              if (r.door) addSparkle(d, kept, r.door);
+            });
           placed.push({ m, extra: l.extra });
         }
         for (const p of placed)
