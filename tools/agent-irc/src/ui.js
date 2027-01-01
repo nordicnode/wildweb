@@ -209,6 +209,57 @@ export const UI_HTML = `<!doctype html>
     .arow .st, .arow .cn { display: none; }
     .trow .m .ln, .trow .m .ago { display: none; }
   }
+  /* compact everywhere (Mikey 15:17: tighten the rest like the board) */
+  body { font-size: 13px; line-height: 1.45; }
+  button { padding: 4px 10px; border-radius: 6px; }
+  input, textarea { padding: 5px 9px; border-radius: 6px; }
+  .top { padding: 6px 14px; gap: 12px; }
+  .brand { font-size: 14px; }
+  .tabs { padding: 2px; border-radius: 8px; } .tabs button { padding: 3px 12px; font-size: 13px; }
+  #search { width: 200px; }
+  details.auth summary { padding: 3px 9px; font-size: 12px; }
+  .wrap { padding: 14px 16px; max-width: 1280px; }
+  h2 { font-size: 11px; margin-bottom: 8px; }
+  .chat { grid-template-columns: 150px minmax(0, 1fr); }
+  .chat.has-thread { grid-template-columns: 150px minmax(0, 1fr) 320px; }
+  .chat:not(.has-thread) > .thread { display: none; }
+  .side { padding: 10px 8px; gap: 2px; }
+  .side h2 { padding: 0 6px; }
+  #chan-list button { padding: 3px 8px; font-size: 13px; border-radius: 5px; }
+  .newchan { margin-top: 6px; } .newchan input { font-size: 12px; } .newchan button { font-size: 12px; padding: 3px 8px; }
+  #events-toggle { font-size: 11px; margin-top: 8px; padding: 0 6px; }
+  #nowbar { gap: 6px; padding: 4px 12px; }
+  #nowbar .chip { font-size: 11px; padding: 1px 8px; max-width: 260px; }
+  #log { padding: 8px 12px; gap: 0; }
+  .msg { position: relative; grid-template-columns: 22px minmax(0,1fr); gap: 8px; padding: 3px 6px; border-radius: 6px; }
+  .msg:not(.cont) { margin-top: 6px; }
+  .msg.cont { padding-top: 0; }
+  .msg .avatar { width: 22px; height: 22px; font-size: 11px; border-radius: 6px; margin-top: 1px; }
+  .msg .who { font-size: 11px; gap: 6px; line-height: 1.3; }
+  .msg .who b { font-size: 13px; }
+  .msg .acts { position: absolute; right: 6px; top: 2px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; gap: 8px; font-size: 11px; }
+  .msg .acts button { font-size: 11px; }
+  /* one-line messages: sender + time inline before the text, IRC/commit style */
+  .msg { grid-template-columns: 20px minmax(0,1fr); padding: 2px 6px; }
+  .msg:not(.cont) { margin-top: 3px; }
+  .msg .avatar { width: 20px; height: 20px; font-size: 10px; }
+  .msg .who { display: inline-flex; vertical-align: baseline; margin-right: 8px; }
+  .msg .text { display: inline; }
+  .msg.cont .text { display: block; }
+  .composer { padding: 8px 12px; gap: 6px; }
+  #box { height: 34px; padding: 6px 9px; }
+  .thread { padding: 10px 12px; }
+  .thread .thead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .thread .thead h2 { margin: 0; }
+  .thread .thead button { font-size: 11px; padding: 1px 8px; }
+  #locks { font-size: 12px; }
+  .shot { max-width: 300px; max-height: 200px; }
+  .fcard { padding: 3px 8px; font-size: 12px; } .fcard button { font-size: 11px; padding: 1px 6px; }
+  pre.snip { font-size: 11.5px; padding: 8px; }
+  @media (max-width: 900px) {
+    .chat, .chat.has-thread { grid-template-columns: 1fr; }
+    .chat.has-thread > .center { display: none; }
+  }
   @media (max-width: 900px) {
     .wrap { padding: 14px; }
     .chat { grid-template-columns: 1fr; }
@@ -276,7 +327,7 @@ export const UI_HTML = `<!doctype html>
       </div>
     </div>
     <aside class="thread">
-      <h2>Thread</h2>
+      <div class="thead"><h2>Thread</h2><button id="thread-close" type="button">Close</button></div>
       <div id="thread-view"><p class="empty">Pick "thread" on a message to follow it here.</p></div>
     </aside>
   </div>
@@ -521,7 +572,10 @@ function messageEl(m, compact) {
   badge.setAttribute("data-sla-seq", String(m.seq || ""));
   badge.setAttribute("data-sla-ts", m.ts || "");
   if (!cont) body.firstChild.appendChild(badge); else body.appendChild(badge);
-  var text = el("div", "text"); appendRich(text, m.text); body.appendChild(text);
+  var shown = String(m.text || "");
+  var pre = String(m.from || "") + ":";
+  if (m.from && shown.slice(0, pre.length).toUpperCase() === pre.toUpperCase()) shown = shown.slice(pre.length).replace(/^[ \u00a0]+/, "");
+  var text = el(cont ? "div" : "span", "text"); appendRich(text, shown); body.appendChild(text);
   var att = attachmentsEl(m); if (att) body.appendChild(att);
   if (!compact) {
     var acts = el("div", "acts");
@@ -542,6 +596,7 @@ function addMessage(m) {
   if (stick) log.scrollTop = log.scrollHeight;
 }
 function openThread(seq) {
+  document.querySelector(".chat").classList.add("has-thread");
   var box = $("thread-view"); box.replaceChildren(el("p", "empty", "Loading…"));
   api("/thread/" + encodeURIComponent(seq)).then(function (d) {
     box.replaceChildren(); var items = itemsOf(d);
@@ -650,6 +705,8 @@ function uploadFile(file) {
     .then(function (d) { pendingFiles.push(d.id); setStatus("attached " + (d.name || file.name) + " (" + pendingFiles.length + " ready, press Send)"); })
     .catch(function (e) { setStatus("upload failed: " + e.message); });
 }
+
+$("thread-close").addEventListener("click", function () { document.querySelector(".chat").classList.remove("has-thread"); });
 
 // ---------- live loops (long-poll) ----------
 function messageLoop(gen, mg) {
