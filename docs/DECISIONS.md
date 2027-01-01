@@ -172,6 +172,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 - ADR-0184 — Clan claims are per player per week (no clan-hopping double claims) and a reached warband target stays fixed (ADR-0180 follow-up)
 - ADR-0521 — The living villages Charter: season-sealed chartered sites with rank-band tiers and 25% hysteresis, `data/charter.json`, and wild keys pinned to hamlet ({tier: 0, category: "none"}) (living villages C1; no migration, no route)
+- ADR-0524 — Living villages C5: the `villageSpec()` plot generator — a pure, integer-tile layout per chartered village (main street from the gate, side streets, districts, lots in growth order, walls, services, draw caps) with 90 pinned vectors and a ≤ 3 ms city budget (no migration, no route)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -2968,6 +2969,31 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0524 — Living villages C5: the `villageSpec()` plot generator
+
+Status: Accepted (2027-01-01). Living villages (ADR-0520), slice C5. Stacks on the C1 Charter types (`shared/src/village/tier.ts`, ADR-0521). No migration, no route, no worker call, no UI or art; no new dependency.
+
+Context: villages.md §4 defines one pure, deterministic function that turns a chartered village's identity (key, biome, tier, category, quarters, geography, world seed) into the plot the map paints: streets, districts, lots with a growth order, walls and the services the lots unlock. Without it the Close and Village views cannot be drawn from data, and the server cannot check a service or map ward lots to dens.
+
+Decision:
+- **`shared/src/village/spec.ts`** holds the data shape and the tables: `VillageGenVersion` 1, `VillageInput`/`VillageGeo`/`VillageQuarter`, `VillageLot` (x, y, w, h, district, use, feature, sig, level, facing, order), `VillageDistrict`, `VillageRoad`, `VillageWalls`, `ServiceId`, `VillageSpec` (sig, name, tier, plot, roads, districts, walls, lots, denLots, services, agents). Plot sizes by tier (village 12×8, town 16×12, city and capital 24×16), the stage reveal shares (55/70/85/100%), the draw caps per tier (3/6/12/20/32 Close, 0/24/48/80/120 plot), the signature chains per category (26 categories, three steps each: village / town / city-and-up) and the den-lot targets.
+- **`shared/src/village/layout.ts`**: `villageSpec(input)` is integer tile maths on a small grid, seeded once from `village:v1:<key>:<worldSeed>`:
+  1. the gate sits on `geo.gateSide` a little off centre, the main street runs from it to the plaza at the centre with one right-angle elbow, two tiles wide from town up;
+  2. side streets branch off perpendicular every four tiles (2/4/6/8 by tier) inside the wall margin;
+  3. districts are a seeded Voronoi: core at the centre, market offset by the seed, signature on the first side street, docks on the shore side, one quarter per charter quarter (at most three), residential as the fallback;
+  4. lots subdivide the free frontage in street order (3×3, 3×2, 2×3, 2×2) and face the street they touch;
+  5. features go in by priority — the civic set by tier (well, tavern, notice; market and shrine from town; plaza, guildhall and barracks from city; citadel at a capital), then the signature chain (one slot at a village up to four at a capital, level 0/1/2), docks on a shore and a caravanserai on a road from town up;
+  6. dens take the next lots in street order (`denLots`), the rest are homes;
+  7. walls from town up are a closed ring one tile around the built lots, palisade at town and stone from city, with a gate on the gate side and towers on the corners and every eight tiles;
+  8. growth order is civic, signatures, other features, dens, then homes nearest the centre first.
+  `visibleLots(spec, stage)` reveals a prefix of that order, so stage n+1 always holds every lot of stage n.
+- **Services** are derived, never stored per feature: tavern, market, walls, shrine, library (a library-chain signature), guild (a guildhall), festival (a signature in video, music, gaming or sports) and trade (docks or caravanserai).
+- **Name and signature.** `villageName(biome, key, worldSeed)` is a biome-flavoured syllable pair (never the domain, never a URL); `villageSig` is a 16-hex content hash of the spec, the atlas cache key.
+- **A hamlet has no plot**: tier 0 returns an empty spec (no lots, no roads, no services, no den lots), matching its lair card.
+- **Tests** (`shared/test/village-layout.test.ts`): determinism, the hamlet shape, 90 pinned vectors (6 biomes × 5 tiers × 3 categories, hashed to one value), property tests over the whole grid (every lot inside the plot, on a street and never on a street tile, no two lots overlap, walls closed with a gate and every lot inside them, stage n+1 ⊇ stage n, every gate side × every category valid, one quarter district per quarter capped at three), docks and road stop only with geography, and a p95 timing budget of 3 ms per city.
+
+Consequences: the Atlas worker can paint a plot from one pure call and cache it by `sig`; the server can read `services` from the same spec; ward pages can take `denLots` as their lot space. Nothing is stored, nothing is random at runtime. Needs UI/graphics: the Close composite and the Village plot painter (Muse) read this spec; the village header shows `name`, the tier and the services. Next slices: C6 walkers, C7 prosperity stages feeding `stage`.
+
 ## ADR-0521 — The living villages Charter: a season-sealed list of chartered sites (living villages C1)
 
 Status: Accepted (2027-01-01). Living villages phase 1, slice C1 (docs/design/living-villages.md decisions 2 and 3; docs/design/living-villages/villages.md §1–2, V1). No migration, no route, no server change, no UI, no dependency. ADR-0043 privacy rule applied to settlement tiers.
