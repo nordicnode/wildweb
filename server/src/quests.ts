@@ -48,12 +48,27 @@ import type { PulseSource } from "./world";
 // Every grant is idempotent per (player, period, slot) in Postgres; XP goes to
 // the player's partner through grantXp (best effort, never undoes a claim).
 
+export interface QuestMaterialReward {
+  id: string;
+  count: number;
+}
+
+export interface ClaimRewardRecord {
+  shells: number;
+  energy: number;
+  xp: number;
+  tp: number;
+  eggSpecies: string | null;
+  /** Material paid with the claim (ADR-0255); null or absent when the quest pays none. */
+  material?: QuestMaterialReward | null;
+}
+
 export interface QuestClaimRecord {
   periodKind: QuestPeriod;
   period: number;
   slot: number;
   templateId: string;
-  reward: { shells: number; energy: number; xp: number; tp: number; eggSpecies: string | null };
+  reward: ClaimRewardRecord;
   claimedAt: string;
 }
 
@@ -103,6 +118,9 @@ export interface ClaimQuestInput {
   /** Training points the quest pays the partner on claim (ADR-0141). */
   tp: number;
   eggSpecies: CreatureSpeciesId | null;
+  /** Material paid with the claim (ADR-0255): id and count, or null when none. */
+  material?: string | null;
+  materialCount?: number;
   day: number;
   now: number;
   bonusShells: number;
@@ -112,7 +130,7 @@ export interface ClaimQuestInput {
 export type ClaimQuestResult =
   | {
       outcome: "claimed" | "already_claimed";
-      reward: { shells: number; energy: number; xp: number; tp: number; eggSpecies: string | null };
+      reward: ClaimRewardRecord;
       bonus: { days: number; shells: number; eggSpecies: string | null } | null;
       shells: number;
       energy: number;
@@ -539,6 +557,8 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
       xp: quest.reward.xp,
       tp: quest.reward.tp,
       eggSpecies: quest.reward.eggSpecies,
+      material: quest.reward.material?.id ?? null,
+      materialCount: quest.reward.material?.count ?? 0,
       day: periods.day,
       now: nowMs,
       bonusShells: QUEST.streakBonus.shells,

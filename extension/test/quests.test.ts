@@ -115,6 +115,23 @@ describe("quest reward and progress text (ADR-0101)", () => {
     );
   });
 
+  it("adds the material a quest pays on claim (ADR-0255)", () => {
+    expect(
+      questRewardLine({
+        shells: 70,
+        energy: 3,
+        xp: 120,
+        tp: 2,
+        egg: true,
+        eggSpecies: "bognewt",
+        material: { id: "peat", count: 2 },
+      }),
+    ).toBe("+70 Shells, +3 energy, +120 XP, +2 TP, +1 Bognewt egg, +2 Bog Peat");
+    expect(
+      questRewardLine({ shells: 15, energy: 1, xp: 30, tp: 0, eggSpecies: null, material: null }),
+    ).toBe("+15 Shells, +1 energy, +30 XP");
+  });
+
   it("shows progress as n / goal", () => {
     expect(questProgressText({ progress: 0, goal: 3 })).toBe("0 / 3");
     expect(questProgressText({ progress: 2, goal: 2 })).toBe("2 / 2");
