@@ -1,0 +1,48 @@
+name: PR Agent
+
+# Self-hosted AI review with PR-Agent (MIT, github.com/The-PR-Agent/pr-agent)
+# on Gemini Flash's free tier. Reviews every ready pull request and posts code
+# suggestions; it never rewrites PR titles or bodies. Comment commands such as
+# /review or /improve work only for the owner and collaborators, so strangers
+# on this public repo cannot spend the key's quota (ADR-0129).
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+concurrency:
+  group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  pr_agent:
+    if: >-
+      github.event.sender.type != 'Bot' &&
+      (
+        (github.event_name == 'pull_request' && !github.event.pull_request.draft) ||
+        (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+         startsWith(github.event.comment.body, '/') &&
+         contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: PR-Agent
+        uses: the-pr-agent/pr-agent@main
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          config.model: "gemini/gemini-3.8-flash"
+          config.fallback_models: '[]'
+          GOOGLE_AI_STUDIO.GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          github_action_config.auto_review: "true"
+          github_action_config.auto_describe: "false"
+          github_action_config.auto_improve: "true"
+          pr_reviewer.extra_instructions: >-
+            Wildweb is a browser-extension MMO (TypeScript, Supabase, Cloudflare Worker).
+            Read AGENTS.md for the quality bar. Flag privacy leaks (site domains or URLs must never leave the device, ADR-0043),
+            server-authority gaps, missing tests, and migrations that are not idempotent. Be concise.

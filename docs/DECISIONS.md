@@ -2225,3 +2225,11 @@ Consequences:
 - Cost: one extra profile read per catch; no KV, no new table, no new route.
 - Deploy: apply migration 0060 with or before this Worker. The 14-argument call of an older Worker still works on the new function (the new argument defaults to false). Not applied to any live database in this PR.
 - Follow-up: O9 wires the panel (roll with `firstWild: me.firstWildReady`, a catch burst and "{Name} joined your team!" on `firstWild`, then the dex step); O4's funnel view can read `first_catch_at`.
+
+## ADR-0129: Self-hosted AI PR review with PR-Agent on Gemini's free tier (2026-12-31)
+
+Context: the repo went public on 2026-12-31, so GitHub Actions is free and unlimited. CodeRabbit's free open-source plan reviews repos under 10 stars only on manual request and at about 1-10 reviews an hour, far below the crews' PR rate. GitHub Models (key-less inference from Actions) was retired on 2026-07-30.
+
+Decision: run PR-Agent (MIT) as a GitHub Action (`.github/workflows/pr-agent.yml`) with `gemini/gemini-3.8-flash` through a free-tier Google AI Studio key in the `GEMINI_API_KEY` repository secret. It reviews every ready pull request and posts improvement suggestions; `auto_describe` stays off so PR bodies written by the authors are never overwritten. Slash commands in comments run only for OWNER, MEMBER or COLLABORATOR, so strangers on the public repo cannot spend the quota. Fork PRs get no secrets and are skipped by GitHub.
+
+Consequences: crews address PR-Agent findings between tasks; merges still gate on CI, not on the reviewer. If the free tier's daily limit is hit, reviews fail quietly until it resets; the workflow never blocks a merge. CodeRabbit stays installed for on-request reviews.
