@@ -1450,6 +1450,11 @@ button.has-cost {
   border: 1px solid #3a2410;
 }
 
+button[data-action="catch"] .cost-pips .pip {
+  background: #1b1208;
+  border-color: #1b1208;
+}
+
 button:disabled .cost-pips .pip {
   background: var(--edge-hi);
   border-color: var(--edge);
