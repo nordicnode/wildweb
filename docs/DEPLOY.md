@@ -87,6 +87,8 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0082_quests_v2_material_rewards.sql` — Quests 2.0: material rewards on claim, biome forage quests and the reward line (ADR-0255)
 - `0084_trainer_titles.sql` — titles and milestones ledger: `trainer_titles` and its record/list functions (ADR-0260)
 - `0085_clan_claim_uniqueness.sql` — one claim per player per week for the clan tiers and the warband reward, warband target frozen once reached (ADR-0184)
+- `0127_villages_prosperity.sql` — living villages C7: `villages` prosperity row, growth stages and the hourly `village_tick` (ADR-0530, ADR-0531)
+- `0128_world_tick_villages.sql` — C7: `world_tick` with the village prosperity step and `state.villages` (ADR-0530, ADR-0531); recreates the tick from 0074, apply after 0127
 
 `0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0084) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).
 
@@ -124,7 +126,7 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 20. **0125** — gap
 21. `0126_trade_states.sql` — living-villages trade state S2: hourly `trade_states` and `trade_tallies` (ADR-0525) — `origin/feat/caravan-server-data`; self-contained (new tables plus `trade_tally_add`, `trade_prune`, `trade_tick_read`, `trade_state_write`, `trade_state_latest`)
 22. `0127_villages_prosperity.sql` — living villages C7: `villages` prosperity row, growth stages and the hourly `village_tick` (ADR-0530, ADR-0531) — `origin/feat/villages-prosperity`; builds on 0011, 0046 and the 0001–0003 action tables
-23. `0128_world_tick_villages.sql` — C7: `world_tick` with the village prosperity step and `state.villages` stage changes (ADR-0530, ADR-0531) — `origin/feat/villages-prosperity`; builds on 0127 and recreates the tick from 0064
+23. `0128_world_tick_villages.sql` — C7: `world_tick` with the village prosperity step and `state.villages` stage changes (ADR-0530, ADR-0531) — `origin/muse/c7-prosperity-fix` (supersedes `origin/feat/villages-prosperity`, PR #257); builds on 0127 and recreates the tick from 0074 (chained weather forecast seeds kept). **world_tick stack order: 0074 → 0128 (C7) → 0135 (C10 festivals, PR #262)** — whichever recreation applies last must carry all three deltas (0074 seed chain + 0128 `village_tick()` + 0135 festivals publish) or the earlier step is silently reverted; `supabase/test/world-tick-stack.test.ts` guards this. 0135 as fixed in #262 carries 0074 + festivals but not yet the `village_tick()` call, so it must be re-based on 0128 before it applies after it
 24. `0129_market_day.sql` — living villages trade S3: `profiles.market_day` caps and the 7-day `trades` prune (ADR-0534) — `origin/feat/villages-trade-market`; builds on 0049 and 0001
 25. `0130_market_trade.sql` — S3: atomic, idempotent `market_trade` (ADR-0534) — `origin/feat/villages-trade-market`; builds on 0129, 0126 (`trade_tally_add`), 0049 and 0046
 26. **0131** — gap (C8 reserved 0129–0131; 0129 and 0130 have files, 0131 is unused)
@@ -158,7 +160,7 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 | 0125 | gap | — | — |
 | 0126 | `0126_trade_states.sql` | `feat/caravan-server-data` | none |
 | 0127 | `0127_villages_prosperity.sql` | `feat/villages-prosperity` | 0011, 0046, 0001–0003 |
-| 0128 | `0128_world_tick_villages.sql` | `feat/villages-prosperity` | 0127, 0064 |
+| 0128 | `0128_world_tick_villages.sql` | `muse/c7-prosperity-fix` | 0127, 0074 (world_tick stack: 0074 → 0128 → 0135) |
 | 0129 | `0129_market_day.sql` | `feat/villages-trade-market` | 0049, 0001 |
 | 0130 | `0130_market_trade.sql` | `feat/villages-trade-market` | 0129, 0126, 0049, 0046 |
 | 0131 | gap | — | — |
@@ -168,7 +170,7 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 
 ### Outside this block and parked branches
 
-- `0086_rumours.sql` is on `origin/feat/rumours-0086` (living-world rumours, ADR-0186). It is below this block and depends on nothing here; apply it before 0089 if it merges first.
+- `0086_rumours.sql` is on `origin/feat/rumours-0086` (living-world rumours, ADR-0186). It is below this block and depends on nothing here; apply it before 0089 if it merges first. **Warning (2027-01-01 audit): it also recreates `world_tick` from a pre-0074 definition (no wxblock seed chain), so it must be re-based on 0074 — and on 0128/0135 if it applies after them — before it is applied, or it silently reverts the forecast chain (and the village/festival steps).**
 - Branches the earlier audit (`docs/deploy-order-audit`) listed but that are not on `origin` now (seen only on shared local branches) are **not** in this order. Their numbers are gaps above; if one of those branches is pushed and merged with its old number it must be renumbered above the highest number on `main` first: 0088 clan pings, 0090 world-diff activity, 0094 material gifts, 0095 craft tier 2, 0112 event archive, 0116 settlements, 0123 Trader unsold items, 0125 clan gifts.
 - Older branches still carry superseded copies of merged work (for example `0044_learnsets_scrolls` for today's `0068`, `0054_fair_knockouts` for `0069`, `0056_world_stories` for `0064`, `0085_rumours` for today's `0085`); ignore those and take the files on `main`.
 - When a number below the highest on `main` stays empty after a merge, add it to `KNOWN_MIGRATION_GAPS` in `scripts/check-deploy.ts`; `pnpm deploy:check` names the missing number.
