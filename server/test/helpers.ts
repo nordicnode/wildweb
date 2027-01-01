@@ -3925,6 +3925,13 @@ export class MemoryGameRepository implements GameRepository {
     return id;
   }
 
+  async findEventStart(eventId: string): Promise<number | null> {
+    const hit = this.activityEvents.find(
+      (event) => event.kind === "event_start" && event.data?.eventId === eventId,
+    );
+    return hit?.id ?? null;
+  }
+
   async chronicleAdd(input: {
     kind: ChronicleEntryRecord["kind"];
     text: string;

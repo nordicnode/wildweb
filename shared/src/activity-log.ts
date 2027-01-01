@@ -158,6 +158,11 @@ export function activityText(event: ActivityEventRecord): string | null {
         ? `${tribeName(event.tribe)} now controls the ${biomeName(data.biome)}.`
         : `Control of the ${biomeName(data.biome)} changed.`;
     case "event_start": {
+      // An event package writes the full plain-words line (ADR-0193).
+      const line = typeof data.line === "string" && data.line.trim() ? data.line.trim() : null;
+      if (line) {
+        return line;
+      }
       const title = typeof data.title === "string" && data.title.trim() ? data.title.trim() : null;
       return title ? `An event is starting: ${title}.` : "A real-world event is starting.";
     }

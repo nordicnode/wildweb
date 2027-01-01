@@ -1,10 +1,17 @@
 import { CHALLENGE, denCell, mapBits, utcDay } from "@wildweb/shared";
 import { type BustleRepository, runBustleBatch, runBustleDaily } from "./bustle";
 import { ENCOUNTER_ATTEMPT_RETENTION_MS } from "./encounters";
+import { noteEventStarts } from "./event-log";
 import type { Logger } from "./logging";
 import { questCleanupBeforeDay } from "./quests";
 import { RATE_LIMIT_RETENTION_MS } from "./rate-limit";
-import type { GameRepository, MapRepository, WorldEventsRepository } from "./repository";
+import type {
+  ActivityRepository,
+  GameRepository,
+  MapRepository,
+  WorldEventsRepository,
+  WorldRepository,
+} from "./repository";
 import type { SupabaseRpc } from "./supabase-rpc";
 import { runWorldEventsSync } from "./world-events";
 
@@ -227,7 +234,11 @@ export async function runKeepAlive(rpc: SupabaseRpc, logger: Logger): Promise<vo
 
 export interface ScheduledDeps {
   repository: Pick<GameRepository, "decayDens" | "worldTick" | "ageBlightedGuards"> &
-    Partial<Pick<MapRepository, "listUnpositionedDens" | "mapBackfill" | "mapReconcile">>;
+    Partial<Pick<MapRepository, "listUnpositionedDens" | "mapBackfill" | "mapReconcile">> &
+    Partial<
+      Pick<ActivityRepository, "activityEventAdd" | "findEventStart"> &
+        Pick<WorldRepository, "getPulse">
+    >;
   rpc: SupabaseRpc;
   /** Bustle pipeline storage (migration 0029); omitted by older tests that only exercise maintenance. */
   bustle?: Pick<
@@ -273,6 +284,26 @@ export async function runScheduledTask(
       ]);
     }
     steps.push(["world_tick", () => runWorldTick(deps.repository, nowMs, logger)]);
+    const getPulse = deps.repository.getPulse;
+    const activityEventAdd = deps.repository.activityEventAdd;
+    const findEventStart = deps.repository.findEventStart;
+    if (getPulse && activityEventAdd && findEventStart) {
+      steps.push([
+        "event_start_log",
+        async () => {
+          const pulse = await getPulse.call(deps.repository, Math.floor(nowMs / 3_600_000));
+          const written = await noteEventStarts(
+            {
+              activityEventAdd: activityEventAdd.bind(deps.repository),
+              findEventStart: findEventStart.bind(deps.repository),
+            },
+            pulse,
+            nowMs,
+          );
+          logger.info("event_start_log", { written });
+        },
+      ]);
+    }
     steps.push(["blight_guard_decay", () => runBlightGuardDecay(deps.repository, nowMs, logger)]);
     const backfill = deps.repository.listUnpositionedDens;
     const mapBackfill = deps.repository.mapBackfill;

@@ -54,6 +54,23 @@ describe("activity Log feed model (ADR-0156)", () => {
     expect(byKind.get("heart_broken")?.text).toBe("A Blight Heart in the Caverns broke.");
     expect(byKind.get("control_changed")?.text).toBe("Mossborn now controls the Highlands.");
     expect(byKind.get("event_start")?.text).toBe("An event is starting: Starfall.");
+    const withLine = buildActivityFeed({
+      now: NOW,
+      events: [
+        event(
+          7,
+          "event_start",
+          {
+            title: "Starfall",
+            line: "Starfall is active: Starshards drop in the Highlands.",
+          },
+          null,
+        ),
+      ],
+    });
+    expect(withLine.find((e) => e.kind === "event_start")?.text).toBe(
+      "Starfall is active: Starshards drop in the Highlands.",
+    );
     for (const entry of entries) {
       expect(entry.action.label.length).toBeGreaterThan(0);
     }

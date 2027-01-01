@@ -1324,6 +1324,13 @@ export function createSupabaseRepository(
       return Number(id);
     },
 
+    async findEventStart(eventId: string): Promise<number | null> {
+      const rows = await selectRows<{ id: number }>(
+        `activity_events?kind=eq.event_start&player_id=is.null&data->>eventId=eq.${encodeURIComponent(eventId)}&select=id&limit=1`,
+      );
+      return rows[0]?.id ?? null;
+    },
+
     async chronicleAdd(input: ChronicleInput): Promise<number> {
       const id = await rpc<number | string>("chronicle_add", {
         p_kind: input.kind,

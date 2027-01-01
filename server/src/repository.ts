@@ -939,6 +939,8 @@ export interface ActivityRepository {
   ): Promise<ActivityEventRecord[]>;
   /** Records one event (den held/taken, Heart broke, seasons/control) and answers its id. */
   activityEventAdd(input: ActivityEventInput): Promise<number>;
+  /** Id of the world-wide event-start row already written for an event, or null (ADR-0193). */
+  findEventStart(eventId: string): Promise<number | null>;
 }
 
 /** One row to append to the world Chronicle (ADR-0185); plain words only. */
