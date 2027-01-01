@@ -126,7 +126,11 @@ describe("built extension output", () => {
     // main 1,691,030 bytes, this branch 1,716,407 bytes, over the old
     // 1,700,000 cap. Shared raise with KAI #274; whichever lands first,
     // the other rebases onto it.
-    expect(total).toBeLessThan(1_720_000);
+    // 1.73 MB since ADR-0560 (ORI #282): bond display + battle summary
+    // lines join the side panel and Hub. Measured total JS after the
+    // fog veil (#278) landed: main 1,719,075 bytes (925 under the old
+    // cap), this branch 1,723,547 bytes, over the old 1,720,000 cap.
+    expect(total).toBeLessThan(1_730_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.
     expect(all).toContain("pixi.js/unsafe-eval must be loaded");
