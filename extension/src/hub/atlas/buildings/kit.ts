@@ -1,38 +1,31 @@
-// Procedural village buildings (art kit trial B): the first settlement pieces —
-// house (three sizes), market stall, tavern, shrine, dock and a wall with a
-// gate. Same rules as the den lairs (docs/ART.md "Map art style"): four-tone
-// ramps lit from the top left, flat fills with hard breaks, a one-pixel
-// hue-tinted outline, every part attached (nothing floats), a hard contact
-// shadow offset away from the light, and everything from the seed so the same
-// seed always gives the same pixels.
+// Procedural village buildings (art kit trial B, continuing): the first six
+// settlement pieces for one biome — house, market stall, well, wall, shrine
+// and tavern — built from the same primitives and rules as the den lairs
+// (docs/ART.md "Map art style"): four-tone ramps lit from the top left, flat
+// fills with hard breaks, a one-pixel hue-tinted outline, every part attached
+// (nothing floats), a hard contact shadow offset away from the light, and
+// everything from the seed so the same seed always gives the same pixels.
 import type { BiomeId } from "@wildweb/shared";
 import { type Mask, Sketch } from "../lairs/sketch";
 import { hashString, mulberry } from "../noise";
 import { hex, type RGB } from "../pix";
 import { jitter, type Ramp, ramp4 } from "../style";
 
-export const BUILDING_KIT_VERSION = 1;
+export const BUILDING_KIT_VERSION = 2;
 
-export type BuildingKind =
-  | "house-small"
-  | "house-medium"
-  | "house-large"
-  | "market-stall"
-  | "tavern"
-  | "shrine"
-  | "dock"
-  | "wall-gate";
+export type BuildingKind = "house" | "market-stall" | "well" | "wall" | "shrine" | "tavern";
 
 export const BUILDING_KINDS: readonly BuildingKind[] = [
-  "house-small",
-  "house-medium",
-  "house-large",
+  "house",
   "market-stall",
-  "tavern",
+  "well",
+  "wall",
   "shrine",
-  "dock",
-  "wall-gate",
+  "tavern",
 ];
+
+/** The biome this first set is authored, reviewed and pinned for. */
+export const BUILDING_BIOME: BiomeId = "bazaar";
 
 export interface BuildingArt {
   w: number;
@@ -61,27 +54,39 @@ interface Palette {
   wood: string;
   cloth: string;
   cloth2: string;
+  stone: string;
+  gold: string;
+  water: string;
+  plant: string;
   glow: string;
 }
 
-/** Biome anchors near the palette anchors in docs/ART.md (complementing the lair kit). */
+/** Biome anchors near the palette anchors in docs/ART.md. */
 const PALETTE: Record<BiomeId, Palette> = {
   swamp: {
-    wall: "#8f7f52",
+    wall: "#9a8a58",
     roof: "#5c7a3e",
     trim: "#3d5a38",
     wood: "#6a5334",
     cloth: "#c8a24a",
-    cloth2: "#5c7a3e",
+    cloth2: "#e8dca0",
+    stone: "#7d7a62",
+    gold: "#d8b24a",
+    water: "#4a8a8a",
+    plant: "#5d7f3c",
     glow: "#ffe08a",
   },
   bazaar: {
-    wall: "#e0b078",
-    roof: "#c8502e",
+    wall: "#e6b47c",
+    roof: "#c8522e",
     trim: "#8a3c22",
     wood: "#96633a",
-    cloth: "#e06a3a",
-    cloth2: "#f2d08a",
+    cloth: "#de5f38",
+    cloth2: "#f4d99a",
+    stone: "#c9986a",
+    gold: "#e8b53c",
+    water: "#3f9ac8",
+    plant: "#6e9a3c",
     glow: "#ffe6a0",
   },
   caverns: {
@@ -91,6 +96,10 @@ const PALETTE: Record<BiomeId, Palette> = {
     wood: "#57495a",
     cloth: "#4a8a9a",
     cloth2: "#8a6ad0",
+    stone: "#565064",
+    gold: "#6fd8e0",
+    water: "#2c6a88",
+    plant: "#4f8a78",
     glow: "#8ff2ff",
   },
   reef: {
@@ -100,6 +109,10 @@ const PALETTE: Record<BiomeId, Palette> = {
     wood: "#96725e",
     cloth: "#e86a8a",
     cloth2: "#4aa8c8",
+    stone: "#d8c2a8",
+    gold: "#f0c050",
+    water: "#3aa0c8",
+    plant: "#4a9a5e",
     glow: "#ffe6a0",
   },
   jungle: {
@@ -109,6 +122,10 @@ const PALETTE: Record<BiomeId, Palette> = {
     wood: "#77522f",
     cloth: "#e86a9a",
     cloth2: "#3f9440",
+    stone: "#8a7a58",
+    gold: "#e0b040",
+    water: "#3f8a8a",
+    plant: "#3f9a40",
     glow: "#ffe08a",
   },
   highlands: {
@@ -118,18 +135,12 @@ const PALETTE: Record<BiomeId, Palette> = {
     wood: "#87755f",
     cloth: "#68789a",
     cloth2: "#c8b06a",
+    stone: "#8e9096",
+    gold: "#d8b860",
+    water: "#3f7aa8",
+    plant: "#6f9a48",
     glow: "#ffe6a0",
   },
-};
-
-/** Roof character by biome: steepness and how the eave and slopes read. */
-const ROOF_STYLE: Record<BiomeId, { steep: number; ragged: boolean; courses: boolean }> = {
-  swamp: { steep: 0.85, ragged: true, courses: false },
-  bazaar: { steep: 0.78, ragged: false, courses: true },
-  caverns: { steep: 1.25, ragged: false, courses: true },
-  reef: { steep: 1.3, ragged: true, courses: false },
-  jungle: { steep: 0.9, ragged: true, courses: false },
-  highlands: { steep: 1.1, ragged: false, courses: true },
 };
 
 interface Bld {
@@ -142,10 +153,15 @@ interface Bld {
   wood: Ramp;
   cloth: Ramp;
   cloth2: Ramp;
-  /** Door interior: a lit, shaded warm ramp (never a black hole). */
+  stone: Ramp;
+  gold: Ramp;
+  water: Ramp;
+  plant: Ramp;
+  /** Door and niche interior: a lit, shaded warm ramp (never a black hole). */
   inside: Ramp;
   glow: RGB;
   glowLo: RGB;
+  glowHi: RGB;
   cx: number;
   ground: number;
   body: { x0: number; y0: number; x1: number; y1: number };
@@ -162,14 +178,19 @@ function makeBld(rng: () => number, biome: BiomeId, sk: Sketch): Bld {
     rng,
     biome,
     wall: ramp(p.wall),
-    roof: ramp(p.roof),
+    roof: ramp(p.roof, -0.02),
     trim: ramp(p.trim),
     wood: ramp(p.wood),
     cloth: ramp(p.cloth),
     cloth2: ramp(p.cloth2),
-    inside: ramp("#8a5a38", 0.05),
+    stone: ramp(p.stone),
+    gold: ramp(p.gold),
+    water: ramp(p.water),
+    plant: ramp(p.plant),
+    inside: ramp4(jitter(hex("#b4763e"), dh * 0.5, dl), 0.9),
     glow,
     glowLo: ramp4(glow, 0.6)[2]!,
+    glowHi: hex("#fff6d8"),
     cx: CX,
     ground: GROUND,
     body: { x0: CX, y0: GROUND, x1: CX, y1: GROUND },
@@ -185,10 +206,7 @@ function grow(b: Bld, x0: number, y0: number, x1: number, y1: number): void {
 
 // ----- shared parts -----
 
-/**
- * Draws a shaped part as its own outlined piece, optionally in one fixed tone.
- * Used for anything that stands outside the main wall (reeds, crates, awnings).
- */
+/** Draws a shaped part as its own outlined piece, optionally in one fixed tone. */
 function blob(
   b: Bld,
   name: string,
@@ -226,84 +244,84 @@ function rect(
   return blob(b, name, x0, y0, x1, y1, (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1, r, tone);
 }
 
+/** A lit-top, shaded-right timber beam. */
 function beam(b: Bld, name: string, x0: number, y0: number, x1: number, y1: number, r: Ramp): Mask {
   const m = rect(b, name, x0, y0, x1, y1, r);
   if (!m) return b.sk.mask(x0, y0, x1, y1, () => false);
-  // Lit top-left edge, dark foot on the right/bottom.
   for (let x = x0; x <= x1; x++) b.sk.dot(x, y0, r[0]!);
   for (let y = y0; y <= y1; y++) b.sk.dot(x1, y, r[2]!);
   if (y1 > y0 + 1) for (let x = x0; x <= x1; x++) b.sk.dot(x, y1, r[2]!);
   return m;
 }
 
-/** Wall block with a shadow band under the eaves, a lit left edge and a shaded right edge. */
-function wallBlock(b: Bld, name: string, x0: number, x1: number, yTop: number, yBot: number): Mask {
+/** Plaster wall: eave shadow at the top, shaded edges and a stone plinth at the foot. */
+function plasterWall(b: Bld, x0: number, x1: number, yTop: number, yBot: number): void {
   const sk = b.sk;
   const r = b.wall;
   const m = sk.mask(x0, yTop, x1, yBot, (x, y) => x >= x0 && x <= x1 && y >= yTop && y <= yBot);
-  sk.fill(name, m, r, { attach: false });
+  sk.fill("wall", m, r, { attach: false });
   for (let x = x0; x <= x1; x++) {
-    sk.dot(x, yBot, r[3]!);
     sk.dot(x, yTop, r[2]!);
-    if (yTop + 1 < yBot) sk.dot(x, yTop + 1, r[2]!);
+    if (yTop + 1 < yBot - 2) sk.dot(x, yTop + 1, r[2]!);
   }
   for (let y = yTop; y <= yBot; y++) {
     sk.dot(x0, y, r[0]!);
     sk.dot(x1, y, r[2]!);
-    if (x1 - 1 > x0) sk.dot(x1 - 1, y, r[2]!);
+  }
+  // Stone plinth: two rows at the foot, lit on top, dark at the ground.
+  const py0 = yBot - 2;
+  const pm = sk.mask(x0, py0, x1, yBot, (x, y) => x >= x0 && x <= x1 && y >= py0 && y <= yBot);
+  sk.fill("plinth", pm, b.stone, { attach: false, texture: 0.02 });
+  for (let x = x0; x <= x1; x++) {
+    sk.dot(x, py0, b.stone[1]!);
+    sk.dot(x, yBot, b.stone[3]!);
+    if ((x - x0) % 7 === 3) {
+      sk.dot(x, py0 + 1, b.stone[3]!);
+      sk.dot(x, yBot, b.stone[3]!);
+    }
+  }
+  for (let y = py0; y <= yBot; y++) {
+    sk.dot(x0, y, b.stone[0]!);
+    sk.dot(x1, y, b.stone[3]!);
   }
   grow(b, x0, yTop, x1, yBot);
-  return m;
 }
 
-interface RoofOpts {
-  x0: number;
-  x1: number;
-  eaveY: number;
-  peakY: number;
-}
-
-function gableRoof(b: Bld, o: RoofOpts): void {
+/**
+ * Terracotta tile roof: a gable with a scalloped eave, lit top-left slope and
+ * shaded right slope, a ridge cap and horizontal tile courses with a scattered
+ * highlight on each row.
+ */
+function tileRoof(b: Bld, x0: number, x1: number, eaveY: number, peakY: number): void {
   const sk = b.sk;
   const r = b.roof;
-  const style = ROOF_STYLE[b.biome];
-  const cx = (o.x0 + o.x1) / 2;
-  const topAt = (x: number): number => {
-    const d = x <= cx ? (cx - x) / Math.max(1, cx - o.x0) : (x - cx) / Math.max(1, o.x1 - cx);
-    return Math.round(o.peakY + (o.eaveY - o.peakY) * Math.min(1, Math.max(0, d)));
-  };
-  const botAt = (x: number): number =>
-    style.ragged && (hashString(`eave:${b.biome}:${x}`) & 1) === 1 ? o.eaveY + 1 : o.eaveY;
-  const m = sk.mask(o.x0, o.peakY, o.x1, o.eaveY + 1, (x, y) => y >= topAt(x) && y <= botAt(x));
-  if (!sk.fill("roof", m, r, { attach: false })) return;
-  for (let x = o.x0; x <= o.x1; x++) {
+  const cx = (x0 + x1) / 2;
+  const halfW = Math.max(1, (x1 - x0) / 2);
+  const topAt = (x: number): number =>
+    Math.round(peakY + (eaveY - peakY) * Math.min(1, Math.abs(x - cx) / halfW));
+  const eaveAt = (x: number): number => eaveY + ((x - x0) % 3 === 1 ? 1 : 0);
+  const m = sk.mask(x0, peakY, x1, eaveY + 1, (x, y) => y >= topAt(x) && y <= eaveAt(x));
+  if (!sk.fill("roof", m, r, { attach: false, texture: 0.03 })) return;
+  for (let x = x0; x <= x1; x++) {
     const ty = topAt(x);
-    const by = botAt(x);
-    sk.dot(x, ty, x < cx - 0.5 ? r[0]! : r[2]!);
-    if (x < cx - 1 && ty + 1 <= by) sk.dot(x, ty + 1, r[0]!);
-    if (by - 2 >= ty) sk.dot(x, by - 1, r[2]!);
+    const by = eaveAt(x);
+    const left = x < cx - 0.5;
+    // Lit ridge edge on the left slope, shadowed on the right.
+    sk.dot(x, ty, left ? r[0]! : r[2]!);
+    // Horizontal tile courses with a staggered scute highlight.
+    for (let y = ty + 2; y < by; y++) {
+      const row = (y - peakY) % 3;
+      if (row === 0) sk.dot(x, y, left ? r[2]! : r[3]!);
+      else if (row === 2 && (x + row * 2) % 3 === 0) sk.dot(x, y, left ? r[0]! : r[1]!);
+    }
+    // Dark eave line under the tile ends.
     sk.dot(x, by, r[3]!);
+    if (by - 1 > ty) sk.dot(x, by - 1, left ? r[2]! : r[3]!);
   }
-  if (style.courses) {
-    // Shingle courses following both slopes.
-    for (const off of [4, 8]) {
-      for (let x = o.x0 + 2; x <= o.x1 - 2; x++) {
-        const y = topAt(x) + off;
-        if (y > botAt(x) - 2) continue;
-        if ((x + off) % 2 === 0) sk.dot(x, y, x < cx ? r[2]! : r[3]!);
-      }
-    }
-  } else {
-    // Straw strokes standing up from the eave on the shaded side.
-    for (let x = o.x0 + 1; x <= o.x1 - 1; x += 2) {
-      const by = botAt(x);
-      if (by - 3 >= topAt(x)) sk.dot(x, by - 2, r[2]!);
-    }
-  }
-  grow(b, o.x0, o.peakY, o.x1, o.eaveY + 1);
+  grow(b, x0, peakY, x1, eaveY + 1);
 }
 
-/** A lit doorway with a real frame: arched head, warm interior, stone step. */
+/** Lit arched doorway: a stone surround, a warm interior and a step. */
 function doorAt(b: Bld, x: number, w: number, h: number): void {
   const sk = b.sk;
   const yBot = b.ground - 1;
@@ -311,38 +329,62 @@ function doorAt(b: Bld, x: number, w: number, h: number): void {
   const x1 = x0 + w - 1;
   const y0 = yBot - h + 1;
   const arch = Math.max(2, Math.floor(w / 2));
-  const m = sk.mask(x0, y0, x1, yBot, (px, py) => {
+  const opening = sk.mask(x0, y0, x1, yBot, (px, py) => {
     if (px < x0 || px > x1 || py < y0 || py > yBot) return false;
     if (py >= y0 + arch) return true;
     const dx = (px + 0.5 - (x0 + x1 + 1) / 2) / (w / 2);
     const dy = (y0 + arch - py) / arch;
     return dx * dx + dy * dy <= 1;
   });
-  if (!sk.fill("door", m, b.inside, { attach: false })) return;
-  // Frame ring (top and sides) in the trim colour, lit on the left.
-  for (let px = x0 - 1; px <= x1 + 1; px++) {
-    for (let py = y0 - 1; py <= yBot; py++) {
-      const inside = m.has(px, py);
-      const near = m.has(px + 1, py) || m.has(px - 1, py) || m.has(px, py + 1);
-      if (inside || !near) continue;
-      sk.dot(px, py, px < (x0 + x1) / 2 + 0.5 ? b.trim[1]! : b.trim[2]!);
+  // A 2 px stone surround, its own part so the wall draws an inner contour to it.
+  const frame = sk.mask(x0 - 2, y0 - 2, x1 + 2, yBot, (px, py) => {
+    if (px < x0 - 2 || px > x1 + 2 || py < y0 - 2 || py > yBot) return false;
+    if (opening.has(px, py)) return false;
+    return (
+      opening.has(px + 1, py) ||
+      opening.has(px - 1, py) ||
+      opening.has(px, py + 1) ||
+      opening.has(px, py + 2) ||
+      opening.has(px + 1, py + 1) ||
+      opening.has(px - 1, py + 1) ||
+      opening.has(px + 1, py - 1) ||
+      opening.has(px - 1, py - 1)
+    );
+  });
+  if (sk.fill("door-frame", frame, b.stone, { attach: false })) {
+    for (let px = x0 - 2; px <= x1 + 2; px++) {
+      for (let py = y0 - 2; py <= yBot; py++) {
+        if (!frame.has(px, py)) continue;
+        if (px === x0 - 2) sk.dot(px, py, b.stone[0]!);
+        else if (px === x1 + 2 || px === x1 + 1) sk.dot(px, py, b.stone[3]!);
+        else if (!frame.has(px, py - 1))
+          sk.dot(px, py, px < (x0 + x1) / 2 ? b.stone[0]! : b.stone[1]!);
+      }
+    }
+    grow(b, x0 - 2, y0 - 2, x1 + 2, yBot);
+  }
+  if (!sk.fill("door", opening, b.inside, { attach: false })) return;
+  // Warm light pooling at the head of the opening, a shaded threshold below.
+  for (let py = y0; py <= yBot; py++) {
+    for (let px = x0; px <= x1; px++) {
+      if (!opening.has(px, py)) continue;
+      const fromTop = py - y0;
+      if (fromTop <= 1) sk.dot(px, py, b.inside[0]!);
+      else if (py >= yBot - 1) sk.dot(px, py, b.inside[3]!);
+      else if (px === x1) sk.dot(px, py, b.inside[2]!);
+      else if (fromTop === 2 || fromTop === 3) sk.dot(px, py, b.inside[1]!);
     }
   }
-  // Warm light pooling at the top of the opening (never a black hole).
-  for (let px = x0 + 1; px <= x1 - 1; px++) {
-    const py = m.has(px, y0 + 1) ? y0 + 1 : y0 + 2;
-    if (px % 2 === 0) sk.dot(px, py, b.inside[0]!);
-  }
-  // Stone step under the door.
-  for (let px = x0 - 2; px <= x1 + 2; px++) sk.dot(px, b.ground, b.wood[2]!);
-  grow(b, x0 - 1, y0 - 1, x1 + 1, b.ground);
+  // A stone step under the door.
+  for (let px = x0 - 3; px <= x1 + 3; px++) sk.dot(px, b.ground, b.stone[1]!);
+  for (let px = x0 - 2; px <= x1 + 2; px++) sk.dot(px, b.ground, b.stone[2]!);
+  grow(b, x0 - 3, y0 - 2, x1 + 3, b.ground);
 }
 
 /** A lit window: 1 px frame, warm panes, a cross mullion and a sill shadow. */
 function windowAt(b: Bld, x: number, y: number, w = 5, h = 5): void {
   const sk = b.sk;
-  const frame = b.trim[2]!;
-  for (let j = 0; j < h + 2; j++) for (let i = 0; i < w + 2; i++) sk.dot(x + i, y + j, frame);
+  for (let j = 0; j < h + 2; j++) for (let i = 0; i < w + 2; i++) sk.dot(x + i, y + j, b.trim[2]!);
   for (let j = 0; j < h; j++)
     for (let i = 0; i < w; i++) {
       const lit = (i + j) / Math.max(1, w + h - 2);
@@ -350,57 +392,175 @@ function windowAt(b: Bld, x: number, y: number, w = 5, h = 5): void {
     }
   const mx = x + 1 + Math.floor(w / 2);
   const my = y + 1 + Math.floor(h / 2);
-  for (let j = 0; j < h; j++) sk.dot(mx, y + 1 + j, frame);
-  for (let i = 0; i < w; i++) sk.dot(x + 1 + i, my, frame);
+  for (let j = 0; j < h; j++) sk.dot(mx, y + 1 + j, b.trim[2]!);
+  for (let i = 0; i < w; i++) sk.dot(x + 1 + i, my, b.trim[2]!);
   sk.dot(x, y, b.trim[1]!);
+  sk.dot(x + w + 1, y, b.trim[2]!);
   for (let i = -1; i <= w; i++) sk.dot(x + 1 + i, y + h + 1, b.wall[3]!);
   grow(b, x, y, x + w + 1, y + h + 1);
 }
 
+/** A striped cloth awning with a scalloped hem, lit on the left. */
+function awning(b: Bld, x0: number, x1: number, yTop: number): void {
+  const sk = b.sk;
+  const yBot = yTop + 3;
+  const m = sk.mask(x0, yTop, x1, yBot + 1, (x, y) => {
+    if (x < x0 || x > x1 || y < yTop) return false;
+    const hem = (x - x0) % 4 === 3 ? 1 : 0;
+    return y <= yBot + hem;
+  });
+  if (!sk.fill("awning", m, b.cloth, { attach: false })) return;
+  for (let x = x0; x <= x1; x++) {
+    const band = Math.floor((x - x0) / 3) % 2 === 1;
+    const r = band ? b.cloth2 : b.cloth;
+    const hem = (x - x0) % 4 === 3 ? 1 : 0;
+    const by = yBot + hem;
+    const left = x - x0 < (x1 - x0) / 2;
+    for (let y = yTop; y <= by; y++) {
+      if (!m.has(x, y)) continue;
+      const tone = y === yTop ? (left ? 0 : 1) : y >= by ? 3 : left ? 1 : 2;
+      sk.dot(x, y, r[tone]!);
+    }
+  }
+  grow(b, x0, yTop, x1, yBot + 1);
+}
+
 function chimney(b: Bld, x: number, yTop: number, yBot: number): void {
+  const sk = b.sk;
   const w = 5;
   const x1 = Math.min(x + w - 1, b.cx + 34);
   for (let y = yTop; y <= yBot; y++)
     for (let i = 0; i < w; i++) {
       const c = i === 0 ? b.wall[1]! : i >= w - 2 ? b.wall[3]! : b.wall[2]!;
-      b.sk.dot(x + i, y, c);
+      sk.dot(x + i, y, c);
     }
-  for (let i = -1; i <= w; i++) b.sk.dot(x + i, yTop, i <= w - 3 ? b.wall[0]! : b.wall[2]!);
-  for (let i = -1; i <= w; i++) b.sk.dot(x + i, yTop + 1, i <= 1 ? b.wall[1]! : b.wall[3]!);
+  for (let i = -1; i <= w; i++) sk.dot(x + i, yTop, i <= w - 3 ? b.wall[0]! : b.wall[2]!);
+  for (let i = -1; i <= w; i++) sk.dot(x + i, yTop + 1, i <= 1 ? b.wall[1]! : b.wall[3]!);
+  // Cap band at the mouth.
+  for (let i = 0; i < w; i++) sk.dot(x + i, yTop + 2, b.stone[2]!);
   grow(b, x - 1, yTop, Math.max(x1, x + w), yBot);
 }
 
-/** A small reed tuft growing from the ground line. */
-function reed(b: Bld, x: number, tall: number): void {
-  blob(
-    b,
-    "reed",
-    x,
-    b.ground - tall,
-    x + 3,
-    b.ground - 1,
-    (px, py) => {
-      const h = b.ground - py;
-      const stem = Math.round(h / tall);
-      if (px === x + stem) return true;
-      if (h === tall && px === x + 1) return true;
-      return false;
-    },
-    b.cloth2,
-    undefined,
-  );
-  b.sk.dot(x + 1, b.ground - tall, b.cloth2[0]!);
+/** A clay jar standing on the ground line. */
+function pot(b: Bld, x: number, big = false): void {
+  const sk = b.sk;
+  const w = big ? 6 : 5;
+  const h = big ? 8 : 7;
+  const yBot = b.ground - 1;
+  const yTop = yBot - h + 1;
+  const x1 = x + w - 1;
+  const cxm = (x + x1 + 1) / 2;
+  const m = sk.mask(x, yTop, x1, yBot, (px, py) => {
+    const t = (py - yTop) / (h - 1);
+    const prof =
+      t < 0.22 ? 0.6 : t < 0.68 ? 0.6 + ((t - 0.22) / 0.46) * 0.4 : 1 - ((t - 0.68) / 0.32) * 0.28;
+    return Math.abs(px + 0.5 - cxm) <= (w / 2) * prof;
+  });
+  if (!sk.fill("pot", m, b.roof, { attach: false })) return;
+  for (let px = x; px <= x1; px++) {
+    if (m.has(px, yTop)) sk.dot(px, yTop, b.roof[1]!);
+    if (m.has(px, yTop + 1)) sk.dot(px, yTop + 1, b.roof[3]!);
+  }
+  for (let py = yTop; py <= yBot; py++) {
+    for (let px = x; px <= x1; px++) {
+      if (!m.has(px, py)) continue;
+      if (px === x1) sk.dot(px, py, b.roof[3]!);
+      else if (px === x && py > yTop + 1) sk.dot(px, py, b.roof[0]!);
+    }
+  }
+  grow(b, x, yTop, x1, yBot);
 }
 
-/** Biome paraphernalia fastened to the base of the building (never floating). */
-function biomeDetail(b: Bld, x0: number, x1: number): void {
+/** A staved barrel with two iron hoops. */
+function barrel(b: Bld, x: number, baseY: number): void {
   const sk = b.sk;
+  const w = 6;
+  const h = 8;
+  const x1 = x + w - 1;
+  const y0 = baseY - h + 1;
+  const m = sk.mask(x, y0, x1, baseY, (px, py) => {
+    const inset = py === y0 || py === baseY ? 1 : 0;
+    return px >= x + inset && px <= x1 - inset;
+  });
+  if (!sk.fill("barrel", m, b.wood, { attach: false })) return;
+  for (const y of [y0 + 2, baseY - 2])
+    for (let px = x; px <= x1; px++)
+      if (m.has(px, y)) sk.dot(px, y, y === y0 + 2 ? b.stone[1]! : b.stone[2]!);
+  for (let px = x; px <= x1; px++) {
+    if (m.has(px, y0)) sk.dot(px, y0, b.wood[0]!);
+    if (m.has(px, baseY)) sk.dot(px, baseY, b.wood[3]!);
+  }
+  for (let py = y0; py <= baseY; py++) {
+    if (m.has(x + 1, py)) sk.dot(x + 1, py, b.wood[1]!);
+    if (m.has(x1, py)) sk.dot(x1, py, b.wood[3]!);
+  }
+  // Stave seams.
+  for (let py = y0 + 1; py < baseY; py++) {
+    if (m.has(x + 3, py)) sk.dot(x + 3, py, b.wood[2]!);
+    if (m.has(x + 4, py)) sk.dot(x + 4, py, b.wood[2]!);
+  }
+  grow(b, x, y0, x1, baseY);
+}
+
+/** A wooden crate with a plank seam. */
+function crate(b: Bld, x: number, baseY: number, w = 7): void {
+  const sk = b.sk;
+  const h = w;
+  const x1 = x + w - 1;
+  const y0 = baseY - h + 1;
+  const m = sk.mask(x, y0, x1, baseY, (px, py) => px >= x && px <= x1 && py >= y0 && py <= baseY);
+  if (!sk.fill("crate", m, b.wood, { attach: false })) return;
+  for (let px = x; px <= x1; px++) {
+    sk.dot(px, y0, b.wood[0]!);
+    sk.dot(px, baseY, b.wood[3]!);
+  }
+  for (let py = y0; py <= baseY; py++) {
+    sk.dot(x, py, b.wood[0]!);
+    sk.dot(x1, py, b.wood[3]!);
+  }
+  for (let px = x + 1; px < x1; px++) sk.dot(px, y0 + Math.floor(h / 2), b.wood[3]!);
+  grow(b, x, y0, x1, baseY);
+}
+
+/** A little hanging lantern: wooden cap, two lit pixels. */
+function lantern(b: Bld, x: number, y: number): void {
+  const sk = b.sk;
+  sk.dot(x, y, b.wood[2]!);
+  sk.dot(x + 1, y, b.wood[1]!);
+  sk.dot(x, y + 1, b.glowLo);
+  sk.dot(x + 1, y + 1, b.glow);
+  sk.dot(x, y + 2, b.glow);
+  sk.dot(x + 1, y + 2, b.glowLo);
+  sk.dot(x, y + 3, b.wood[2]!);
+  sk.dot(x + 1, y + 3, b.wood[3]!);
+  grow(b, x, y, x + 1, y + 3);
+}
+
+/** Small seeded details fastened to the foot of a piece (never floating). */
+function footDetail(b: Bld, x0: number, x1: number): void {
+  const side = b.rng() < 0.5 ? -1 : 1;
   switch (b.biome) {
+    case "bazaar": {
+      const big = b.rng() < 0.5;
+      if (side < 0) pot(b, x0 - (big ? 6 : 5), big);
+      else pot(b, x1 + 1, big);
+      break;
+    }
     case "swamp": {
-      reed(b, x0 - 4, 6 + Math.floor(b.rng() * 3));
-      if (b.rng() < 0.7) reed(b, x0 - 8, 4 + Math.floor(b.rng() * 2));
-      if (b.rng() < 0.6) reed(b, x1 + 2, 5 + Math.floor(b.rng() * 2));
-      // A moss clump on the wall foot.
+      const tall = 5 + Math.floor(b.rng() * 3);
+      blob(
+        b,
+        "reed",
+        x0 - 3,
+        b.ground - tall,
+        x0 - 1,
+        b.ground - 1,
+        (px, py) => {
+          const h = b.ground - 1 - py;
+          return h <= tall - 1 - Math.abs(px - (x0 - 2));
+        },
+        b.plant,
+      );
       blob(
         b,
         "moss",
@@ -409,62 +569,13 @@ function biomeDetail(b: Bld, x0: number, x1: number): void {
         x0 + 9,
         b.ground - 1,
         (px, py) => py >= b.ground - 2 - ((px + 1) % 2),
-        b.cloth2,
+        b.plant,
       );
-      break;
-    }
-    case "bazaar": {
-      // A striped awning strip over the wall foot with a support post.
-      const ax0 = x0 - 3;
-      const ax1 = ax0 + 11;
-      const ay = b.ground - 9;
-      const m = blob(
-        b,
-        "awning-strip",
-        ax0,
-        ay,
-        ax1,
-        ay + 2,
-        (px, py) => py <= ay + 2 - ((px - ax0) % 4 === 3 ? 1 : 0),
-        b.cloth,
-      );
-      if (m) {
-        for (let px = ax0; px <= ax1; px++) {
-          const band = Math.floor((px - ax0) / 2) % 2 === 1;
-          for (let py = ay; py <= ay + 2; py++)
-            if (m.has(px, py))
-              sk.dot(px, py, (band ? b.cloth2 : b.cloth)[py === ay ? 0 : py === ay + 1 ? 1 : 2]!);
-        }
-        for (let py = ay + 2; py < b.ground; py++) sk.dot(ax0 + 1, py, b.wood[2]!);
-        sk.dot(ax0 + 1, ay, b.wood[0]!);
-      }
-      // A lantern hooked onto the wall edge at knee height.
-      const edge = sk.sideAt(b.ground - 9, 1);
-      if (edge > 0) {
-        blob(
-          b,
-          "lantern",
-          edge,
-          b.ground - 13,
-          edge + 2,
-          b.ground - 9,
-          (px, py) =>
-            px <= edge + 2 &&
-            py >= b.ground - 12 &&
-            px - edge + (b.ground - 12 - py > 0 ? 1 : 0) <= 2,
-          b.wood,
-          2,
-        );
-        sk.dot(edge + 1, b.ground - 11, b.glow);
-        sk.dot(edge + 1, b.ground - 10, b.glowLo);
-        sk.dot(edge, b.ground - 12, b.wood[0]!);
-      }
       break;
     }
     case "caverns": {
-      // A glowing crystal cluster at the base.
       const cxp = x1 + 3;
-      const hgt = 6 + Math.floor(b.rng() * 3);
+      const hgt = 5 + Math.floor(b.rng() * 3);
       blob(
         b,
         "crystal",
@@ -474,51 +585,32 @@ function biomeDetail(b: Bld, x0: number, x1: number): void {
         b.ground - 1,
         (px, py) => {
           const h = b.ground - py;
-          const mid = hgt - Math.max(0, Math.abs(px - cxp) * 2);
-          return h <= mid;
+          return h <= hgt - Math.max(0, Math.abs(px - cxp) * 2);
         },
         b.trim,
         1,
       );
       for (let i = 0; i < hgt - 1; i++)
-        sk.dot(cxp, b.ground - 1 - i, i > hgt - 3 ? hex("#e6fdff") : b.glow);
-      sk.dot(cxp - 1, b.ground - 2, b.glowLo);
-      sk.dot(cxp + 1, b.ground - 2, b.glowLo);
+        b.sk.dot(cxp, b.ground - 1 - i, i > hgt - 3 ? hex("#e6fdff") : b.glow);
+      b.sk.dot(cxp - 1, b.ground - 2, b.glowLo);
       break;
     }
     case "reef": {
-      // A shell and a bead of coral at the base.
-      blob(
-        b,
-        "shell",
-        x0 - 5,
-        b.ground - 3,
-        x0 - 1,
-        b.ground - 1,
-        (px, py) => py >= b.ground - 2 && Math.abs(px - (x0 - 3)) + (b.ground - py) <= 2,
-        b.trim,
-      );
-      sk.dot(x0 - 3, b.ground - 3, b.cloth[0]!);
-      sk.dot(x0 - 4, b.ground - 2, b.trim[0]!);
-      sk.dot(x0 - 2, b.ground - 2, b.cloth[1]!);
-      const cxr = x1 + 2;
       blob(
         b,
         "coral",
-        cxr,
+        x1 + 1,
         b.ground - 5,
-        cxr + 2,
+        x1 + 3,
         b.ground - 1,
-        (px, py) => py >= b.ground - 4 + Math.abs(px - cxr),
+        (px, py) => py >= b.ground - 4 + Math.abs(px - (x1 + 2)),
         b.cloth,
         1,
       );
-      sk.dot(cxr, b.ground - 5, b.cloth[0]!);
-      sk.dot(cxr + 2, b.ground - 4, b.cloth[0]!);
+      b.sk.dot(x1 + 2, b.ground - 5, b.cloth[0]!);
       break;
     }
     case "jungle": {
-      // Fern leaves and a flower growing up the base corner.
       const lx = x1 + 1;
       blob(
         b,
@@ -531,27 +623,24 @@ function biomeDetail(b: Bld, x0: number, x1: number): void {
           const h = b.ground - 1 - py;
           return px <= lx + Math.min(3, Math.floor(h / 2) + 1) && px >= lx + Math.floor(h / 3);
         },
-        b.cloth2,
+        b.plant,
       );
-      sk.dot(lx + 1, b.ground - 8, b.cloth2[0]!);
-      sk.dot(lx, b.ground - 2, b.cloth2[2]!);
+      b.sk.dot(lx + 1, b.ground - 8, b.plant[0]!);
       blob(
         b,
         "flower",
-        x0 - 4,
+        x0 - 3,
         b.ground - 5,
-        x0 - 2,
+        x0 - 1,
         b.ground - 1,
-        (px, py) => px >= x0 - 4 && py >= b.ground - 4 + (px === x0 - 4 ? 1 : 0),
+        (px, py) => px >= x0 - 3 && py >= b.ground - 4 + (px === x0 - 3 ? 1 : 0),
         b.cloth,
         1,
       );
-      sk.dot(x0 - 3, b.ground - 6, b.cloth[0]!);
-      sk.dot(x0 - 4, b.ground - 5, b.cloth[1]!);
+      b.sk.dot(x0 - 2, b.ground - 5, b.cloth[0]!);
       break;
     }
     case "highlands": {
-      // Ivy climbing the base corner and one loose stone.
       blob(
         b,
         "ivy",
@@ -563,60 +652,14 @@ function biomeDetail(b: Bld, x0: number, x1: number): void {
           const h = b.ground - 1 - py;
           return px === x0 + ((h >> 1) % 2) || (h % 3 === 0 && px === x0 - 1);
         },
-        b.cloth2,
+        b.plant,
       );
-      if (b.rng() < 0.6) {
-        blob(
-          b,
-          "stone",
-          x1 + 2,
-          b.ground - 3,
-          x1 + 5,
-          b.ground - 1,
-          (px, py) => py >= b.ground - 2 && px <= x1 + 4 - (py === b.ground - 2 ? 1 : 0),
-          b.wall,
-        );
-      }
       break;
     }
   }
 }
 
-/** Trim along the ridge: moss, tile, glow, coral, leaf or ivy by biome. */
-function ridgeTrim(b: Bld, x0: number, x1: number, peakY: number): void {
-  const sk = b.sk;
-  for (let x = x0; x <= x1; x++) {
-    const d = x - x0;
-    if (b.biome === "caverns") {
-      if (d % 7 === 3) {
-        sk.dot(x, peakY, b.glow);
-        sk.dot(x, peakY + 1, b.glowLo);
-      }
-    } else if (b.biome === "jungle" || b.biome === "swamp") {
-      if (d % 5 < 3) {
-        sk.dot(x, peakY + 1, b.cloth2[0]!);
-        if (d % 5 === 1) sk.dot(x, peakY + 2, b.cloth2[1]!);
-      }
-    } else if (b.biome === "reef") {
-      if (d % 4 === 0) {
-        sk.dot(x, peakY + 1, b.cloth[0]!);
-        sk.dot(x, peakY + 2, b.cloth[1]!);
-      }
-    } else if (b.biome === "bazaar") {
-      if (d % 4 === 1) {
-        sk.dot(x, peakY + 1, b.trim[0]!);
-        sk.dot(x, peakY + 2, b.trim[1]!);
-      }
-    } else {
-      if (d % 6 === 2) {
-        sk.dot(x, peakY + 1, b.cloth2[0]!);
-        sk.dot(x, peakY + 2, b.cloth2[1]!);
-      }
-    }
-  }
-}
-
-// ----- the eight pieces -----
+// ----- the six pieces -----
 
 interface HouseSpec {
   wallW: number;
@@ -624,7 +667,8 @@ interface HouseSpec {
   roofH: number;
   doorW: number;
   doorH: number;
-  windows: number;
+  doorOffset: number;
+  windowOffset: number;
   storeys: number;
 }
 
@@ -634,684 +678,674 @@ function house(b: Bld, spec: HouseSpec): void {
   const x1 = x0 + spec.wallW - 1;
   const wallTop = b.ground - spec.wallH;
   const overhang = 3;
-  const roofH = Math.max(
-    8,
-    Math.round(spec.roofH * ROOF_STYLE[b.biome].steep + (rng() < 0.5 ? 0 : 1)),
-  );
+  const roofH = Math.max(8, spec.roofH + (rng() < 0.5 ? 0 : 1));
   const peak = wallTop - roofH;
 
-  wallBlock(b, "wall", x0, x1, wallTop, b.ground - 1);
+  plasterWall(b, x0, x1, wallTop, b.ground - 1);
+  if (spec.storeys > 1) beam(b, "floor-beam", x0, b.ground - 13, x1, b.ground - 12, b.wood);
 
-  // Timber frame on the timber biomes: two corner posts and a tie beam.
-  const timber =
-    b.biome === "swamp" || b.biome === "jungle" || b.biome === "caverns" || b.biome === "highlands";
-  if (timber) {
-    beam(b, "post-l", x0, wallTop, x0 + 1, b.ground - 1, b.wood);
-    beam(b, "post-r", x1 - 1, wallTop, x1, b.ground - 1, b.wood);
+  tileRoof(b, x0 - overhang, x1 + overhang, wallTop, peak);
+  for (let x = x0 - overhang + 3; x <= x1 + overhang - 3; x++) {
+    if (b.sk.filled(x, peak)) b.sk.dot(x, peak, x < b.cx ? b.roof[0]! : b.roof[1]!);
   }
-  if (spec.storeys > 1) {
-    const midY = wallTop + Math.floor(spec.wallH / 2);
-    beam(b, "floor-beam", x0, midY, x1, midY + 1, b.wood);
-  }
-
-  gableRoof(b, {
-    x0: x0 - overhang,
-    x1: x1 + overhang,
-    eaveY: wallTop,
-    peakY: peak,
-  });
-  ridgeTrim(b, x0 - overhang + 2, x1 + overhang - 2, peak);
 
   // Chimney on the side away from the light (top-left), seated on the roof.
-  if (rng() < 0.65) {
+  if (rng() < 0.55) {
     const side = rng() < 0.5 ? -1 : 1;
     const chx = Math.round(b.cx + side * spec.wallW * 0.26);
-    const base = wallTop - Math.round(roofH * 0.55);
+    const base = wallTop - Math.round(roofH * 0.5);
     chimney(b, chx, peak - 5, base);
   }
 
-  // Door, off centre, with windows beside it.
-  const doorX = b.cx + (rng() < 0.5 ? -1 : 1) * Math.max(3, Math.round(spec.wallW * 0.2));
+  // Door off centre, with a striped awning right above its frame.
+  const dir = rng() < 0.5 ? -1 : 1;
+  const doorX = b.cx + dir * spec.doorOffset;
   doorAt(b, doorX, spec.doorW, spec.doorH);
+  awning(
+    b,
+    doorX - Math.floor(spec.doorW / 2) - 3,
+    doorX + Math.ceil(spec.doorW / 2) + 2,
+    b.ground - spec.doorH - 5,
+  );
 
-  const winY = wallTop + 3;
-  const winY2 = winY + Math.floor(spec.wallH / 2);
-  const spots: number[] = [];
-  if (spec.windows >= 1) spots.push(doorX > b.cx ? b.cx - 9 : b.cx + 4);
-  if (spec.windows >= 2) spots.push(doorX > b.cx ? b.cx + 4 : b.cx - 9);
-  if (spec.windows >= 3) spots.push(b.cx - 12, b.cx + 2);
-  for (let i = 0; i < spots.length; i++) {
-    const wx = spots[i]!;
-    if (wx < x0 + 3 || wx + 6 > x1 - 2) continue;
-    windowAt(b, wx, i >= 2 ? winY2 + 1 : winY, 5, 5);
+  // One lit window on the side away from the door, and an upper pair on the
+  // two-storey house.
+  const wx = b.cx - dir * spec.windowOffset - 3;
+  const wy = spec.storeys > 1 ? b.ground - spec.doorH + 3 : wallTop + 4;
+  if (wx >= x0 + 3 && wx + 7 <= x1 - 2) windowAt(b, wx, wy, 5, 5);
+  if (spec.storeys > 1) {
+    for (const ux of [b.cx - 14, b.cx + 4]) {
+      if (ux < x0 + 4 || ux + 7 > x1 - 3) continue;
+      windowAt(b, ux, wallTop + 3, 5, 5);
+    }
   }
 
-  biomeDetail(b, x0, x1);
+  footDetail(b, x0, x1);
 }
-
-const houseSmall = (b: Bld): void =>
-  house(b, { wallW: 24, wallH: 13, roofH: 11, doorW: 6, doorH: 10, windows: 1, storeys: 1 });
-
-const houseMedium = (b: Bld): void =>
-  house(b, { wallW: 34, wallH: 17, roofH: 14, doorW: 7, doorH: 12, windows: 2, storeys: 1 });
-
-const houseLarge = (b: Bld): void =>
-  house(b, { wallW: 46, wallH: 23, roofH: 17, doorW: 8, doorH: 13, windows: 4, storeys: 2 });
 
 function marketStall(b: Bld): void {
   const sk = b.sk;
-  const half = 15;
+  const half = 14;
   const x0 = b.cx - half;
   const x1 = b.cx + half;
-  const counterTop = b.ground - 12;
+  const counterTop = b.ground - 11;
 
-  // Counter: a plank face, a lighter top ledge, and a dark foot.
-  wallBlock(b, "counter", x0, x1, counterTop, b.ground - 1);
+  // Counter: a plaster face with a timber ledge and a shaded foot.
+  plasterWall(b, x0, x1, counterTop, b.ground - 1);
   beam(b, "ledge", x0 - 1, counterTop - 2, x1 + 1, counterTop - 1, b.wood);
-  // A shadow line under the ledge and the front panel split.
   for (let x = x0; x <= x1; x++) sk.dot(x, counterTop, b.wall[3]!);
 
-  // Two posts holding the awning, on the back edge.
+  // Two posts holding the awning, standing on the counter ledge.
   beam(b, "post-l", x0 + 1, counterTop - 17, x0 + 2, counterTop - 3, b.wood);
   beam(b, "post-r", x1 - 2, counterTop - 17, x1 - 1, counterTop - 3, b.wood);
 
-  // Awning: a slanted striped canopy with a scalloped front edge.
-  const aTop = counterTop - 22;
-  const aBot = counterTop - 11;
+  // Slanted striped canopy with a scalloped hem.
+  const aTop = counterTop - 23;
+  const aBot = counterTop - 12;
   const ax0 = x0 - 4;
   const ax1 = x1 + 4;
   const acx = (ax0 + ax1) / 2;
   const aHalf = (ax1 - ax0) / 2;
-  const awning = blob(
-    b,
-    "awning",
-    ax0,
-    aTop,
-    ax1,
-    aBot + 1,
-    (x, y) => {
-      const d = Math.abs(x - acx) / aHalf;
-      const topY = aTop + Math.round(d * 3);
-      const botY = aBot + ((x - ax0) % 5 === 2 ? 1 : 0);
-      return y >= topY && y <= botY;
-    },
-    b.cloth,
-  );
-  if (awning) {
+  const awningMask = sk.mask(ax0, aTop, ax1, aBot + 1, (x, y) => {
+    const d = Math.abs(x - acx) / aHalf;
+    const topY = aTop + Math.round(d * 3);
+    const hem = (x - ax0) % 5 === 2 ? 1 : 0;
+    return y >= topY && y <= aBot + hem;
+  });
+  if (sk.fill("awning", awningMask, b.cloth, { attach: false })) {
     for (let x = ax0; x <= ax1; x++) {
       const d = Math.abs(x - acx) / aHalf;
       const topY = aTop + Math.round(d * 3);
-      const botY = aBot + ((x - ax0) % 5 === 2 ? 1 : 0);
+      const hem = (x - ax0) % 5 === 2 ? 1 : 0;
+      const botY = aBot + hem;
       const band = Math.floor((x - ax0) / 3) % 2 === 1;
+      const r = band ? b.cloth2 : b.cloth;
+      const left = x < ax0 + (ax1 - ax0) * 0.45;
       for (let y = topY; y <= botY; y++) {
-        if (!awning.has(x, y)) continue;
-        const tone = y <= topY + 1 ? 0 : y >= botY - 1 ? 2 : 1;
-        sk.dot(x, y, (band ? b.cloth2 : b.cloth)[tone]!);
+        if (!awningMask.has(x, y)) continue;
+        const tone = y === topY ? (left ? 0 : 1) : y >= botY ? 3 : left ? 1 : 2;
+        sk.dot(x, y, r[tone]!);
       }
-      // A lit top edge on the left, a shadowed edge on the right.
-      if (x < acx) sk.dot(x, topY, b.cloth[0]!);
-      sk.dot(x, botY, band ? b.cloth2[3]! : b.cloth[3]!);
+    }
+    grow(b, ax0, aTop, ax1, aBot + 1);
+  }
+
+  // Wares on the ledge: a basket of fruit, greens and loaves, each its own part.
+  for (let i = 0; i < 3; i++) {
+    const wx = x0 + 1 + i * 9;
+    const ware = i === 0 ? b.cloth : i === 1 ? b.plant : b.gold;
+    const basket = sk.mask(
+      wx,
+      counterTop - 5,
+      wx + 5,
+      counterTop - 3,
+      (px, py) => px >= wx && px <= wx + 5 && py >= counterTop - 5 && py <= counterTop - 3,
+    );
+    if (sk.fill(`basket-${i}`, basket, b.wood, { attach: false })) {
+      for (let px = wx; px <= wx + 5; px++) {
+        sk.dot(px, counterTop - 5, b.wood[0]!);
+        sk.dot(px, counterTop - 4, (px - wx) % 2 === 0 ? b.wood[1]! : b.wood[2]!);
+        sk.dot(px, counterTop - 3, b.wood[3]!);
+      }
+      sk.dot(wx + 5, counterTop - 5, b.wood[2]!);
+      grow(b, wx, counterTop - 5, wx + 5, counterTop - 3);
+    }
+    const pcx = wx + 3;
+    const pile = sk.mask(wx + 1, counterTop - 9, wx + 5, counterTop - 6, (px, py) => {
+      const dy = counterTop - 6 - py;
+      if (dy < 0 || dy > 3) return false;
+      const half = dy === 0 ? 2.4 : dy === 1 ? 2.2 : dy === 2 ? 1.5 : 0.6;
+      return Math.abs(px + 0.5 - pcx) <= half;
+    });
+    if (sk.fill(`ware-${i}`, pile, ware, { attach: false })) {
+      for (let px = wx; px <= wx + 6; px++) {
+        for (let py = counterTop - 9; py <= counterTop - 6; py++) {
+          if (!pile.has(px, py)) continue;
+          if (!pile.has(px - 1, py - 1) && px < pcx) sk.dot(px, py, ware[0]!);
+          if (!pile.has(px + 1, py + 1)) sk.dot(px, py, ware[3]!);
+        }
+      }
+      grow(b, wx + 1, counterTop - 9, wx + 5, counterTop - 6);
     }
   }
 
-  // Wares on the ledge: small laid-out piles (fruit, loaves, a cloth bolt).
-  const wares = 2 + Math.floor(b.rng() * 2);
-  for (let i = 0; i < wares; i++) {
-    const wx = x0 + 3 + Math.floor(((i + 0.5) / wares) * (x1 - x0 - 6));
-    const col = i % 2 === 0 ? b.trim : b.cloth;
-    blob(
-      b,
-      "ware",
-      wx,
-      counterTop - 6,
-      wx + 3,
-      counterTop - 3,
-      (px, py) =>
-        py >= counterTop - 5 && px >= wx + (py === counterTop - 5 ? 1 : 0) && px <= wx + 2,
-      col,
-    );
-    sk.dot(wx + 1, counterTop - 6, col[0]!);
-    sk.dot(wx + 2, counterTop - 5, col[0]!);
-    sk.dot(wx, counterTop - 4, col[3]!);
-    sk.dot(wx + 3, counterTop - 4, col[3]!);
-  }
-  // A crate leaning on the side.
-  blob(
-    b,
-    "crate",
-    x1 + 3,
-    b.ground - 6,
-    x1 + 8,
-    b.ground - 1,
-    (px, py) => px >= x1 + 3 && px <= x1 + 8 && py >= b.ground - 6,
-    b.wood,
-  );
-  for (let i = 1; i <= 4; i++) {
-    sk.dot(x1 + 3 + i, b.ground - 5, b.wood[0]!);
-    sk.dot(x1 + 3 + i, b.ground - 3, b.wood[3]!);
-  }
-  sk.dot(x1 + 8, b.ground - 1, b.wood[3]!);
+  // A crate on the right and a clay jar on the left, both on the ground.
+  crate(b, x1 + 1, b.ground - 1, b.rng() < 0.5 ? 7 : 6);
+  const potBig = b.rng() < 0.5;
+  pot(b, x0 - (potBig ? 6 : 5), potBig);
 
-  // A hanging lantern on the left post.
-  blob(
-    b,
-    "lantern",
-    x0 - 2,
-    counterTop - 14,
-    x0,
-    counterTop - 11,
-    (px, py) => px >= x0 - 1 && py <= counterTop - 12,
-    b.wood,
-    2,
-  );
-  sk.dot(x0 - 2, counterTop - 13, b.glow);
-  sk.dot(x0 - 2, counterTop - 12, b.glowLo);
-  sk.dot(x0 - 1, counterTop - 13, b.glowLo);
+  // A lantern hung from the left post.
+  lantern(b, x0 - 2, counterTop - 15);
 }
 
-function tavern(b: Bld): void {
+/** A wooden bucket with an iron hoop, standing at `baseY`. */
+function bucket(b: Bld, x: number, baseY: number): void {
   const sk = b.sk;
-  const rng = b.rng;
-  const x0 = b.cx - 26;
-  const x1 = b.cx + 25;
-  const wallH = 24;
-  const wallTop = b.ground - wallH;
-  const roofH = Math.round(19 * ROOF_STYLE[b.biome].steep);
-  const peak = wallTop - roofH;
-
-  wallBlock(b, "wall", x0, x1, wallTop, b.ground - 1);
-  beam(b, "post-l", x0, wallTop, x0 + 1, b.ground - 1, b.wood);
-  beam(b, "post-r", x1 - 1, wallTop, x1, b.ground - 1, b.wood);
-  beam(b, "floor-beam", x0, wallTop + 11, x1, wallTop + 12, b.wood);
-
-  gableRoof(b, {
-    x0: x0 - 4,
-    x1: x1 + 4,
-    eaveY: wallTop,
-    peakY: peak,
+  const w = 6;
+  const h = 5;
+  const x1 = x + w - 1;
+  const y0 = baseY - h + 1;
+  const m = sk.mask(x, y0, x1, baseY, (px, py) => {
+    const inset = py === baseY ? 1 : 0;
+    return px >= x + inset && px <= x1 - inset;
   });
-  ridgeTrim(b, x0 - 2, x1 + 2, peak);
+  if (!sk.fill("bucket", m, b.wood, { attach: false })) return;
+  for (let px = x; px <= x1; px++) {
+    if (m.has(px, y0)) sk.dot(px, y0, b.wood[0]!);
+    if (m.has(px, y0 + 2)) sk.dot(px, y0 + 2, b.trim[2]!);
+    if (m.has(px, baseY)) sk.dot(px, baseY, b.wood[3]!);
+  }
+  for (let py = y0; py <= baseY; py++) {
+    if (m.has(x, py)) sk.dot(x, py, b.wood[0]!);
+    if (m.has(x1, py)) sk.dot(x1, py, b.wood[3]!);
+  }
+  grow(b, x, y0, x1, baseY);
+}
 
-  // Chimney seated on the roof.
-  chimney(b, x0 + 8, peak - 6, wallTop - Math.round(roofH * 0.55));
+function well(b: Bld): void {
+  const sk = b.sk;
+  const cx = b.cx;
+  const g = b.ground;
+  const x0 = cx - 11;
+  const x1 = cx + 10;
+  const rimTop = g - 15;
 
-  // Door in the middle, two lower windows, two upper.
-  doorAt(b, b.cx - 2, 9, 14);
-  windowAt(b, x0 + 4, wallTop + 4, 6, 6);
-  windowAt(b, x1 - 12, wallTop + 4, 6, 6);
-  windowAt(b, x0 + 5, wallTop + 15, 5, 5);
-  windowAt(b, x1 - 11, wallTop + 15, 5, 5);
-
-  // Hanging sign board on a bracket, right of the door.
-  const sx = b.cx + 12;
-  const sy = wallTop + 6;
-  beam(b, "sign-arm", sx, sy, sx + 8, sy, b.wood);
-  const board = blob(
-    b,
-    "sign",
-    sx + 1,
-    sy + 1,
-    sx + 7,
-    sy + 7,
-    (px, py) => px >= sx + 1 && px <= sx + 7 && py >= sy + 1 && py <= sy + 7,
-    b.wood,
-  );
-  if (board) {
-    // The tavern's mark: a tankard in the cloth colour.
-    for (const [dx, dy] of [
-      [3, 3],
-      [4, 3],
-      [5, 3],
-      [3, 4],
-      [4, 4],
-      [5, 4],
-      [4, 2],
-      [3, 5],
-      [5, 5],
-    ] as const) {
-      sk.dot(sx + dx, sy + dy, dy === 5 ? b.cloth[2]! : dy === 2 ? b.cloth[0]! : b.cloth[1]!);
+  // Stone drum: a slightly tapered cylinder with staggered block seams.
+  const dm = sk.mask(x0, rimTop + 2, x1, g - 1, (px, py) => {
+    const t = (py - (rimTop + 2)) / (g - 1 - (rimTop + 2));
+    const inset = t > 0.85 ? 1 : 0;
+    return px >= x0 + inset && px <= x1 - inset;
+  });
+  if (sk.fill("drum", dm, b.stone, { attach: false, texture: 0.03 })) {
+    for (let px = x0; px <= x1; px++) {
+      if (dm.has(px, rimTop + 2)) sk.dot(px, rimTop + 2, b.stone[3]!);
+      if (dm.has(px, g - 1)) sk.dot(px, g - 1, b.stone[3]!);
     }
-    sk.dot(sx + 6, sy + 4, b.cloth[0]!);
-    sk.dot(sx + 1, sy + 1, b.wood[0]!);
-    sk.dot(sx + 7, sy + 7, b.wood[3]!);
+    for (const y of [rimTop + 8, rimTop + 12])
+      for (let px = x0; px <= x1; px++) if (dm.has(px, y)) sk.dot(px, y, b.stone[3]!);
+    for (let px = x0 + 2; px <= x1 - 1; px += 5) {
+      if (dm.has(px, rimTop + 5)) sk.dot(px, rimTop + 5, b.stone[3]!);
+      if (dm.has(px + 2, rimTop + 10)) sk.dot(px + 2, rimTop + 10, b.stone[3]!);
+    }
+    for (let py = rimTop + 2; py <= g - 1; py++) {
+      if (dm.has(x0, py)) sk.dot(x0, py, b.stone[0]!);
+      if (dm.has(x1, py)) sk.dot(x1, py, b.stone[3]!);
+    }
+    grow(b, x0, rimTop, x1, g - 1);
   }
 
-  // A barrel beside the door and a lantern opposite.
-  const bx = b.cx + 7;
-  blob(
-    b,
-    "barrel",
-    bx,
-    b.ground - 8,
-    bx + 5,
-    b.ground - 1,
-    (px, py) =>
-      px >= bx &&
-      px <= bx + 5 &&
-      py >= b.ground - 8 &&
-      px - bx + (py === b.ground - 8 ? 1 : 0) >= 0,
-    b.wood,
+  // Coping rim with the open mouth, and the water inside it.
+  const rx0 = x0 - 1;
+  const rx1 = x1 + 1;
+  const mouthAt = (px: number, py: number): boolean =>
+    ((px + 0.5 - cx) / 7.6) ** 2 + ((py + 0.5 - (rimTop + 1.6)) / 1.9) ** 2 <= 1;
+  const rim = sk.mask(rx0, rimTop, rx1, rimTop + 3, (px, py) => !mouthAt(px, py));
+  if (sk.fill("rim", rim, b.stone, { attach: false })) {
+    for (let px = rx0; px <= rx1; px++) {
+      if (rim.has(px, rimTop)) sk.dot(px, rimTop, px < cx ? b.stone[0]! : b.stone[1]!);
+      if (rim.has(px, rimTop + 3)) sk.dot(px, rimTop + 3, b.stone[3]!);
+    }
+    for (let py = rimTop; py <= rimTop + 3; py++) {
+      if (rim.has(rx0, py)) sk.dot(rx0, py, b.stone[0]!);
+      if (rim.has(rx1, py)) sk.dot(rx1, py, b.stone[3]!);
+    }
+    grow(b, rx0, rimTop, rx1, rimTop + 3);
+  }
+  const mouth = sk.mask(x0, rimTop, x1, rimTop + 3, mouthAt);
+  if (sk.fill("water", mouth, b.water, { attach: false })) {
+    for (let px = x0; px <= x1; px++) {
+      for (let py = rimTop; py <= rimTop + 3; py++) {
+        if (!mouth.has(px, py)) continue;
+        if (py <= rimTop) sk.dot(px, py, b.water[3]!);
+        else if (py === rimTop + 1) sk.dot(px, py, b.water[2]!);
+        else sk.dot(px, py, b.water[1]!);
+      }
+    }
+    sk.dot(cx - 5, rimTop + 2, b.water[0]!);
+    sk.dot(cx - 4, rimTop + 2, b.water[0]!);
+    sk.dot(cx - 3, rimTop + 3, b.water[0]!);
+  }
+
+  // Posts, windlass roller and the little tiled roof over the well.
+  const roofY = rimTop - 17;
+  const postL = cx - 10;
+  const postR = cx + 8;
+  beam(b, "post-l", postL, roofY + 2, postL + 1, rimTop, b.wood);
+  beam(b, "post-r", postR, roofY + 2, postR + 1, rimTop, b.wood);
+  beam(b, "roller", postL + 2, rimTop - 9, postR - 1, rimTop - 7, b.wood);
+  for (let px = postL + 4; px <= postR - 3; px += 3) {
+    sk.dot(px, rimTop - 9, b.cloth2[2]!);
+    sk.dot(px, rimTop - 8, b.cloth2[1]!);
+    sk.dot(px, rimTop - 7, b.cloth2[3]!);
+  }
+  beam(b, "crank", postR + 2, rimTop - 9, postR + 2, rimTop - 4, b.wood);
+  sk.dot(postR + 3, rimTop - 6, b.wood[0]!);
+  sk.dot(postR + 3, rimTop - 5, b.wood[1]!);
+
+  // Rope running from the roller down into the water.
+  for (let py = rimTop - 6; py < rimTop + 2; py++) {
+    sk.dot(cx - 1, py, b.cloth2[1]!);
+    sk.dot(cx - 2, py, b.cloth2[2]!);
+  }
+
+  tileRoof(b, cx - 15, cx + 14, roofY + 2, roofY - 8);
+  for (let px = cx - 12; px <= cx + 11; px++) {
+    if (sk.filled(px, roofY - 8)) sk.dot(px, roofY - 8, px < cx ? b.roof[0]! : b.roof[1]!);
+  }
+
+  // A bucket and a clay jar on the ground either side of the well.
+  const side = b.rng() < 0.5 ? -1 : 1;
+  const potBig = b.rng() < 0.5;
+  if (side < 0) {
+    bucket(b, x0 - 6, g - 1);
+    pot(b, x1 + 1, potBig);
+  } else {
+    pot(b, x0 - (potBig ? 6 : 5), potBig);
+    bucket(b, x1 + 1, g - 1);
+  }
+}
+
+function wallSegment(b: Bld): void {
+  const sk = b.sk;
+  const g = b.ground;
+  const WALL = 44;
+  const x0 = b.cx - WALL / 2;
+  const x1 = x0 + WALL - 1;
+  const wallH = 18;
+  const wallTop = g - wallH;
+  const pierW = 3;
+
+  // Masonry body across the whole segment, so neighbouring pieces meet cleanly.
+  const body = sk.mask(
+    x0,
+    wallTop,
+    x1,
+    g - 1,
+    (px, py) => px >= x0 && px <= x1 && py >= wallTop && py <= g - 1,
   );
-  for (let i = 0; i < 6; i++) {
-    sk.dot(bx + i, b.ground - 7, b.trim[2]!);
-    sk.dot(bx + i, b.ground - 4, b.trim[3]!);
+  if (sk.fill("wall", body, b.stone, { attach: false, texture: 0.04 })) {
+    for (let px = x0; px <= x1; px++) {
+      sk.dot(px, wallTop, b.stone[3]!);
+      sk.dot(px, wallTop + 1, b.stone[2]!);
+      sk.dot(px, g - 2, b.stone[2]!);
+      sk.dot(px, g - 1, b.stone[3]!);
+    }
+    for (let py = wallTop; py <= g - 1; py++) {
+      sk.dot(x0, py, b.stone[0]!);
+      sk.dot(x1, py, b.stone[3]!);
+    }
+    grow(b, x0, wallTop, x1, g - 1);
   }
-  sk.dot(bx + 1, b.ground - 8, b.wood[0]!);
-  sk.dot(bx + 2, b.ground - 8, b.wood[0]!);
-  const lx = b.cx - 8;
-  sk.dot(lx, wallTop + 12, b.glow);
-  sk.dot(lx, wallTop + 13, b.glowLo);
-  sk.dot(lx + 1, wallTop + 13, b.glowLo);
 
-  biomeDetail(b, x0, x1);
-  if (rng() < 0.5 && b.biome !== "jungle" && b.biome !== "swamp") {
-    const st = blob(
-      b,
-      "tub",
-      x1 + 3,
-      b.ground - 5,
-      x1 + 8,
-      b.ground - 1,
-      (px, py) =>
-        px >= x1 + 3 &&
-        px <= x1 + 8 &&
-        py >= b.ground - 5 + (py === b.ground - 5 && px > x1 + 6 ? 1 : 0),
-      b.wood,
+  // Scattered stone blocks (seeded, never a brick grid) and the arrow slit.
+  const sl = b.cx - 1;
+  for (let i = 0; i < 5; i++) {
+    const bx = x0 + pierW + 1 + Math.floor(b.rng() * (WALL - pierW * 2 - 7));
+    const by = wallTop + 3 + Math.floor(b.rng() * (wallH - 10));
+    if (Math.abs(bx + 1 - sl) < 5) continue;
+    for (let dx = 0; dx < 4; dx++) {
+      for (let dy = 0; dy < 2; dy++) {
+        if (!body.has(bx + dx, by + dy)) continue;
+        const c =
+          dy === 0 ? (dx === 0 ? b.stone[0]! : b.stone[1]!) : dx === 3 ? b.stone[2]! : b.stone[3]!;
+        sk.dot(bx + dx, by + dy, c);
+      }
+    }
+  }
+  for (let py = wallTop + 4; py <= wallTop + 10; py++) {
+    sk.dot(sl, py, b.stone[3]!);
+    sk.dot(sl + 1, py, b.stone[3]!);
+  }
+  sk.dot(sl, wallTop + 3, b.stone[0]!);
+  sk.dot(sl + 1, wallTop + 3, b.stone[1]!);
+  sk.dot(sl + 2, wallTop + 4, b.stone[1]!);
+  sk.dot(sl + 2, wallTop + 5, b.stone[2]!);
+
+  // Merlons in a repeating period of 10 px (6 wide), so tiled segments line
+  // up; each wears a terracotta cap tile that ties the wall to the roofs.
+  for (let mx = x0 + 4; mx + 5 <= x1 - pierW; mx += 10) {
+    const m = sk.mask(
+      mx,
+      wallTop - 4,
+      mx + 5,
+      wallTop - 1,
+      (px, py) => px >= mx && px <= mx + 5 && py >= wallTop - 4 && py <= wallTop - 1,
     );
-    if (st) sk.dot(x1 + 4, b.ground - 5, b.wood[0]!);
+    if (!sk.fill("merlon", m, b.stone, { attach: false })) continue;
+    for (let px = mx; px <= mx + 5; px++) {
+      sk.dot(px, wallTop - 4, px === mx ? b.roof[0]! : px < mx + 3 ? b.roof[1]! : b.roof[2]!);
+      sk.dot(px, wallTop - 1, b.stone[3]!);
+    }
+    for (let py = wallTop - 3; py <= wallTop - 1; py++) {
+      sk.dot(mx, py, b.stone[0]!);
+      sk.dot(mx + 5, py, b.stone[3]!);
+    }
+    grow(b, mx, wallTop - 4, mx + 5, wallTop - 1);
+  }
+
+  // Stout end piers, 1 px proud of the wall, with quoins: two segments butt
+  // together to make one column.
+  for (const [px0, left] of [
+    [x0, true],
+    [x1 - pierW + 1, false],
+  ] as const) {
+    const px1 = px0 + pierW - 1;
+    const m = sk.mask(
+      px0,
+      wallTop - 5,
+      px1,
+      g - 1,
+      (px, py) => px >= px0 && px <= px1 && py >= wallTop - 5 && py <= g - 1,
+    );
+    if (!sk.fill("pier", m, b.stone, { attach: false })) continue;
+    for (let py = wallTop - 5; py <= g - 1; py++) {
+      for (let px = px0; px <= px1; px++) {
+        const q = (py - (wallTop - 5)) % 4;
+        const tone = q === 0 ? 0 : q === 2 ? 2 : 1;
+        sk.dot(px, py, left ? b.stone[tone]! : b.stone[Math.min(3, tone + 1)]!);
+      }
+    }
+    for (let px = px0; px <= px1; px++) {
+      sk.dot(px, wallTop - 5, left ? b.roof[1]! : b.roof[2]!);
+      sk.dot(px, g - 1, b.stone[3]!);
+    }
+    for (let py = wallTop - 5; py <= g - 1; py++) {
+      sk.dot(px0, py, left ? b.stone[0]! : b.stone[2]!);
+      sk.dot(px1, py, b.stone[3]!);
+    }
+    grow(b, px0, wallTop - 5, px1, g - 1);
   }
 }
 
 function shrine(b: Bld): void {
   const sk = b.sk;
   const cx = b.cx;
-  const half = 12;
+  const g = b.ground;
 
   // Two stone steps.
-  beam(b, "step-low", cx - half - 4, b.ground - 3, cx + half + 3, b.ground - 1, b.wall);
-  beam(b, "step-high", cx - half - 1, b.ground - 7, cx + half, b.ground - 4, b.wall);
+  beam(b, "step-low", cx - 19, g - 3, cx + 18, g - 1, b.stone);
+  beam(b, "step-high", cx - 13, g - 6, cx + 12, g - 4, b.stone);
+  // Plinth under the columns.
+  beam(b, "plinth", cx - 11, g - 9, cx + 10, g - 7, b.stone);
 
-  // Two columns and the entablature above them.
-  const colTop = b.ground - 27;
-  for (const dx of [-8, 7]) {
-    beam(b, "column", cx + dx, colTop, cx + dx + 2, b.ground - 8, b.wall);
-    for (let y = colTop + 4; y <= b.ground - 10; y++) sk.dot(cx + dx, y, b.wall[0]!);
-    beam(b, "col-base", cx + dx - 1, b.ground - 10, cx + dx + 3, b.ground - 8, b.wood);
-  }
-  beam(b, "lintel", cx - half - 1, colTop - 4, cx + half, colTop - 1, b.wood);
+  const colTop = g - 28;
+  const railTop = g - 10;
 
-  // Roof over the pediment.
-  const roofH = Math.round(13 * ROOF_STYLE[b.biome].steep);
-  const peak = colTop - 5 - roofH;
-  gableRoof(b, {
-    x0: cx - half - 4,
-    x1: cx + half + 3,
-    eaveY: colTop - 5,
-    peakY: peak,
-  });
-  ridgeTrim(b, cx - half, cx + half - 1, peak);
-
-  // A glowing emblem in the pediment: a diamond with a lit heart.
-  for (const [dx, dy, c] of [
-    [0, 0, b.glow],
-    [-1, 1, b.glowLo],
-    [0, 1, hex("#fff6d8")],
-    [1, 1, b.glowLo],
-    [-2, 2, b.glowLo],
-    [-1, 2, b.glow],
-    [0, 2, b.glow],
-    [1, 2, b.glow],
-    [2, 2, b.glowLo],
-    [-1, 3, b.glowLo],
-    [0, 3, b.glow],
-    [1, 3, b.glowLo],
-    [0, 4, b.glowLo],
-  ] as const) {
-    sk.dot(cx + dx, colTop - 11 + dy, c);
-  }
-
-  // The altar fire between the columns: a brazier with a lit flame.
-  const by = b.ground - 14;
-  beam(b, "altar", cx - 5, by + 4, cx + 4, by + 6, b.wall);
-  blob(
-    b,
-    "brazier",
-    cx - 3,
-    by + 2,
-    cx + 2,
-    by + 3,
-    (px, py) => px >= cx - 3 && px <= cx + 2 && py <= by + 3,
-    b.trim,
-  );
-  blob(
-    b,
-    "flame",
-    cx - 2,
-    by - 1,
-    cx + 1,
-    by + 1,
-    (px, py) => {
-      const h = by + 1 - py;
-      return h <= (px === cx - 1 || px === cx ? 3 : 1);
-    },
-    b.cloth,
-  );
-  sk.dot(cx - 1, by, hex("#ffe07a"));
-  sk.dot(cx, by, hex("#fff6d8"));
-  sk.dot(cx - 1, by - 1, b.glow);
-  sk.dot(cx, by - 1, hex("#ffe07a"));
-  sk.dot(cx - 1, by - 2, hex("#fff6d8"));
-
-  biomeDetail(b, cx - half - 3, cx + half + 2);
-}
-
-function dock(b: Bld): void {
-  const sk = b.sk;
-  const rng = b.rng;
-  const half = 32;
-  const x0 = b.cx - half;
-  const x1 = b.cx + half;
-  const deckTop = b.ground - 7;
-  const deckBot = b.ground - 1;
-
-  // Stilts running into the water below the deck.
-  const stilts = [x0 + 4, x0 + 18, x0 + 32, x0 + 46];
-  for (const sx of stilts) {
-    blob(
-      b,
-      "stilt",
-      sx,
-      deckBot + 1,
-      sx + 2,
-      b.ground + 11,
-      (px, py) => px <= sx + 2 && py <= b.ground + 11,
-      b.wood,
-    );
-    for (let y = deckBot + 1; y <= b.ground + 10; y++) {
-      sk.dot(sx, y, b.wood[1]!);
-      sk.dot(sx + 1, y, b.wood[3]!);
-      sk.dot(sx + 2, y, b.wood[3]!);
-    }
-    sk.dot(sx + 2, b.ground + 9, hex("#cfeee6"));
-    sk.dot(sx + 1, b.ground + 10, hex("#a8dad0"));
-    sk.dot(sx + 2, b.ground + 10, hex("#a8dad0"));
-  }
-  // Brace beams under the deck.
-  for (let x = x0 + 2; x <= x1 - 2; x++) sk.dot(x, deckBot + 1, b.wood[3]!);
-
-  // The deck: plank courses as horizontal breaks, a lit top edge, a dark front edge.
-  const m = sk.mask(
-    x0,
-    deckTop,
-    x1,
-    deckBot,
-    (x, y) => x >= x0 && x <= x1 && y >= deckTop && y <= deckBot,
-  );
-  sk.fill("deck", m, b.wood, { attach: false });
-  for (let x = x0; x <= x1; x++) {
-    sk.dot(x, deckTop, b.wood[0]!);
-    sk.dot(x, deckTop + 1, b.wood[1]!);
-    sk.dot(x, deckBot, b.wood[3]!);
-    sk.dot(x, deckBot - 1, b.wood[2]!);
-    if ((x - x0) % 7 === 0) {
-      for (let y = deckTop + 2; y <= deckBot - 2; y++) sk.dot(x, y, b.wood[3]!);
-    }
-  }
-  grow(b, x0, deckTop, x1, deckBot);
-
-  // Bollards along the deck edge, and a rope slung between two of them.
-  const posts = [x0 + 10, x0 + 26, x0 + 42, x1 - 6];
-  for (const [i, bx] of posts.entries()) {
-    const bh = 5 + (i % 2);
-    beam(b, "bollard", bx, deckTop - bh, bx + 1, deckTop - 1, b.wood);
-    sk.dot(bx, deckTop - bh, b.wood[0]!);
-    sk.dot(bx + 1, deckTop - bh, b.wood[2]!);
-  }
-  for (const bx of [posts[0]!, posts[2]!]) {
-    for (let i = 1; i <= 12; i++) {
-      const sag = Math.round(Math.sin((i / 13) * Math.PI) * 2);
-      sk.dot(bx + 1 + i, deckTop - 3 + sag, i % 3 === 0 ? b.cloth[1]! : b.cloth[2]!);
-    }
-  }
-
-  // A low rail along the back half and a stack of crates plus a rope coil on deck.
-  for (let x = x0 + 30; x <= x1 - 4; x += 8) {
-    for (let y = deckTop - 8; y <= deckTop - 1; y++)
-      sk.dot(x, y, y === deckTop - 8 ? b.wood[1]! : b.wood[2]!);
-  }
-  for (let x = x0 + 30; x <= x1 - 4; x++) sk.dot(x, deckTop - 8, b.wood[1]!);
-  for (let x = x0 + 32; x <= x1 - 6; x++) sk.dot(x, deckTop - 5, b.wood[2]!);
-  const crx = x0 + 33;
-  blob(
-    b,
-    "crates",
-    crx,
-    deckTop - 8,
-    crx + 8,
-    deckTop - 1,
-    (px, py) => {
-      const rel = deckTop - 1 - py;
-      return px <= crx + 8 - (rel > 4 ? 3 : 0) && px >= crx && py >= deckTop - 8;
-    },
-    b.wood,
-  );
-  for (let i = 0; i < 8; i++) sk.dot(crx + i, deckTop - 2, b.wood[3]!);
-  sk.dot(crx + 1, deckTop - 8, b.wood[0]!);
-  sk.dot(crx + 2, deckTop - 8, b.wood[0]!);
-  sk.dot(crx + 6, deckTop - 8, b.wood[1]!);
-  sk.dot(crx + 7, deckTop - 8, b.wood[1]!);
-  // Rope coil at the far end.
-  blob(
-    b,
-    "rope",
-    x1 - 14,
-    deckTop - 4,
-    x1 - 5,
-    deckTop - 1,
-    (px, py) => py >= deckTop - 3 && px >= x1 - 13 && px <= x1 - 6,
-    b.cloth,
-    1,
-  );
-  for (let i = 0; i < 6; i++)
-    sk.dot(x1 - 12 + i, deckTop - 4, i % 2 === 0 ? b.cloth[0]! : b.cloth[1]!);
-  for (let i = 0; i < 4; i++) sk.dot(x1 - 11 + i, deckTop - 2, b.cloth[3]!);
-
-  // A lamp post on the land end, with a warm lantern.
-  const lx = x0 + 2;
-  beam(b, "lamp-post", lx, deckTop - 17, lx + 1, deckTop - 1, b.wood);
-  beam(b, "lamp-arm", lx, deckTop - 18, lx + 4, deckTop - 18, b.wood);
-  blob(
-    b,
-    "lamp",
-    lx + 3,
-    deckTop - 17,
-    lx + 5,
-    deckTop - 14,
-    (px, py) => px >= lx + 3 && px <= lx + 5 && py >= deckTop - 17 && py <= deckTop - 15,
-    b.wood,
-    2,
-  );
-  sk.dot(lx + 4, deckTop - 16, b.glow);
-  sk.dot(lx + 4, deckTop - 15, b.glowLo);
-  sk.dot(lx + 3, deckTop - 16, b.glowLo);
-  if (rng() < 0.5) {
-    blob(
-      b,
-      "crate-small",
-      x0 + 5,
-      deckTop - 5,
-      x0 + 9,
-      deckTop - 1,
-      (px, py) => px >= x0 + 5 && px <= x0 + 9 && py >= deckTop - 5,
-      b.wood,
-    );
-    sk.dot(x0 + 6, deckTop - 5, b.wood[0]!);
-  }
-}
-
-function wallGate(b: Bld): void {
-  const sk = b.sk;
-  const half = 31;
-  const x0 = b.cx - half;
-  const x1 = b.cx + half;
-  const wallH = 17;
-  const wallTop = b.ground - wallH;
-  const towerW = 11;
-  const towerTop = wallTop - 9;
-
-  // Curtain wall with merlons along the top.
-  wallBlock(b, "wall", x0, x1, wallTop, b.ground - 1);
-  for (let x = x0 + 2; x + 5 <= x1 - 2; x += 10) {
-    beam(b, "merlon", x, wallTop - 4, x + 5, wallTop - 1, b.wall);
-  }
-  // A dark walkway line under the merlons.
-  for (let x = x0 + 1; x <= x1 - 1; x++) sk.dot(x, wallTop + 1, b.wall[3]!);
-
-  // End towers rising above the wall, each with its own cap and an arrow slit.
-  for (const [tx0, isLeft] of [
-    [x0 - 4, true],
-    [x1 - towerW + 4, false],
-  ] as const) {
-    const tx1 = tx0 + towerW - 1;
-    wallBlock(b, "tower", tx0, tx1, towerTop, b.ground - 1);
-    for (let x = tx0 + 1; x + 3 <= tx1 - 1; x += 6) {
-      beam(b, "tower-merlon", x, towerTop - 4, x + 3, towerTop - 1, b.wall);
-    }
-    // A shadowed string course under the tower cap.
-    for (let x = tx0 + 1; x <= tx1 - 1; x++) sk.dot(x, towerTop + 3, b.wall[3]!);
-    // Arrow slit with a lit top edge.
-    const sx = Math.round((tx0 + tx1) / 2) - 1;
-    for (let y = towerTop + 5; y <= towerTop + 10; y++) {
-      sk.dot(sx, y, b.wall[3]!);
-      sk.dot(sx + 1, y, b.wall[3]!);
-    }
-    sk.dot(sx, towerTop + 4, b.wall[0]!);
-    sk.dot(sx + 1, towerTop + 4, b.wall[1]!);
-    // A lit quoins column on the outer corner.
-    const qx = isLeft ? tx0 : tx1;
-    for (let y = towerTop + 1; y < b.ground - 1; y += 4) {
-      sk.dot(qx, y, b.wall[0]!);
-      sk.dot(qx, y + 1, b.wall[1]!);
-    }
-  }
-
-  // Sparse stone blocks scattered over the wall face (never a brick grid).
-  for (let i = 0; i < 9; i++) {
-    const bx = x0 + 6 + Math.floor(b.rng() * (x1 - x0 - 14));
-    const by = wallTop + 5 + Math.floor(b.rng() * (wallH - 9));
-    if (Math.abs(bx - b.cx) < 12) continue;
-    sk.dot(bx, by, b.wall[0]!);
-    sk.dot(bx + 1, by, b.wall[1]!);
-    sk.dot(bx, by + 1, b.wall[3]!);
-    sk.dot(bx + 1, by + 2, b.wall[3]!);
-  }
-
-  // The gate: an arched opening with a lit interior, a raised portcullis and a step.
-  const gw = 18;
-  const gx0 = b.cx - gw / 2;
-  const gx1 = b.cx + gw / 2 - 1;
-  const gy0 = wallTop + 1;
-  const arch = 6;
-  const m = sk.mask(gx0, gy0, gx1, b.ground - 1, (px, py) => {
-    if (px < gx0 || px > gx1 || py < gy0 || py > b.ground - 1) return false;
-    if (py >= gy0 + arch) return true;
-    const dx = (px + 0.5 - (gx0 + gx1 + 1) / 2) / (gw / 2);
-    const dy = (gy0 + arch - py) / arch;
+  // The niche behind the columns: a warm, shaded recess with an arched head.
+  const nx0 = cx - 6;
+  const nx1 = cx + 5;
+  const ny0 = colTop + 9;
+  const ny1 = g - 7;
+  const niche = sk.mask(nx0, ny0, nx1, ny1, (px, py) => {
+    if (px < nx0 || px > nx1 || py < ny0 || py > ny1) return false;
+    const archH = 4;
+    if (py >= ny0 + archH) return true;
+    const dx = (px + 0.5 - (nx0 + nx1 + 1) / 2) / ((nx1 - nx0 + 1) / 2);
+    const dy = (ny0 + archH - py) / archH;
     return dx * dx + dy * dy <= 1;
   });
-  sk.fill("gate", m, b.inside, { attach: false });
-  // Stone voussoirs around the arch, lit on the left.
-  const gcx = (gx0 + gx1) / 2;
-  for (let px = gx0 - 2; px <= gx1 + 2; px++) {
-    for (let py = gy0 - 2; py <= b.ground - 1; py++) {
-      if (m.has(px, py)) continue;
-      const near = m.has(px + 1, py) || m.has(px - 1, py) || m.has(px, py + 1) || m.has(px, py - 1);
-      if (!near) continue;
-      sk.dot(px, py, px < gcx ? b.wall[0]! : b.wall[2]!);
-    }
-  }
-  // Raised portcullis teeth at the top of the opening.
-  for (let px = gx0 + 2; px <= gx1 - 2; px += 3) {
-    sk.dot(px, gy0 + arch - 1, b.wood[2]!);
-    sk.dot(px, gy0 + arch - 2, b.wood[1]!);
-    sk.dot(px + 1, gy0 + arch - 1, b.wood[3]!);
-  }
-  // Warm light pooling inside the arch and a shadowed threshold step.
-  for (let px = gx0 + 2; px <= gx1 - 2; px += 2) sk.dot(px, gy0 + arch + 1, b.inside[0]!);
-  for (let px = gx0 - 2; px <= gx1 + 2; px++) sk.dot(px, b.ground, b.wood[2]!);
-  for (let px = gx0; px <= gx1; px++) sk.dot(px, b.ground - 1, b.inside[3]!);
-  grow(b, gx0 - 2, gy0 - 2, gx1 + 2, b.ground);
-
-  // Two banners on poles either side of the gate (a neutral cloth, no tribe):
-  // the pole stands on the wall walk and the flag flies outward from it.
-  for (const [px, side] of [
-    [gx0 - 8, -1],
-    [gx1 + 8, 1],
-  ] as const) {
-    const top = wallTop - 15;
-    beam(b, "banner-pole", px, top, px, wallTop - 1, b.wood);
-    const fx0 = side < 0 ? px - 5 : px + 1;
-    const fx1 = side < 0 ? px - 1 : px + 5;
-    const bm = blob(
-      b,
-      "banner",
-      fx0,
-      top + 1,
-      fx1,
-      top + 12,
-      (tx, ty) => {
-        const rel = side < 0 ? px - tx : tx - px;
-        const y = ty - (top + 1);
-        if (rel < 1 || rel > 4 || y > 9) return false;
-        if (y >= 7) return rel <= 9 - y;
-        return true;
-      },
-      b.cloth,
-    );
-    if (bm) {
-      const bx = side < 0 ? px - 4 : px + 1;
-      for (let y = 0; y < 7; y++) {
-        for (let i = 0; i < 4; i++) {
-          if (!bm.has(bx + i, top + 1 + y)) continue;
-          const emblem = (i === 1 || i === 2) && y >= 2 && y <= 4;
-          const tone = emblem ? 0 : y <= 1 ? 1 : y >= 5 ? 3 : 2;
-          sk.dot(bx + i, top + 1 + y, emblem ? b.cloth2[tone]! : b.cloth[tone]!);
-        }
+  if (sk.fill("niche", niche, b.inside, { attach: false })) {
+    for (let px = nx0; px <= nx1; px++) {
+      for (let py = ny0; py <= ny1; py++) {
+        if (!niche.has(px, py)) continue;
+        if (py <= ny0 + 1) sk.dot(px, py, b.inside[1]!);
+        if (py >= ny1 - 1) sk.dot(px, py, b.inside[3]!);
       }
-      if (bm.has(bx, top + 1)) sk.dot(bx, top + 1, b.cloth[0]!);
     }
+    grow(b, nx0, ny0, nx1, ny1);
+  }
+  // A hanging lamp in the niche, its light pooling on the back wall and the
+  // offering bowl on the sill below it.
+  const lx = cx - 1;
+  for (let py = ny0 + 4; py <= ny0 + 8; py++)
+    for (let px = lx - 3; px <= lx + 3; px++)
+      if (niche.has(px, py) && Math.abs(px - lx) + Math.abs(py - (ny0 + 6)) <= 3)
+        sk.dot(px, py, b.inside[0]!);
+  sk.dot(lx, ny0 + 3, b.trim[3]!);
+  sk.dot(lx, ny0 + 4, b.wood[1]!);
+  sk.dot(lx + 1, ny0 + 4, b.wood[2]!);
+  sk.dot(lx, ny0 + 5, b.glow);
+  sk.dot(lx + 1, ny0 + 5, b.glow);
+  sk.dot(lx, ny0 + 6, b.glowHi);
+  sk.dot(lx + 1, ny0 + 6, b.glow);
+  sk.dot(lx, ny0 + 7, b.glowLo);
+  sk.dot(lx + 1, ny0 + 7, b.glowLo);
+  const ox = cx - 2;
+  sk.dot(ox, ny1 - 2, b.gold[0]!);
+  sk.dot(ox + 1, ny1 - 2, b.gold[1]!);
+  sk.dot(ox + 2, ny1 - 2, b.gold[1]!);
+  sk.dot(ox + 3, ny1 - 2, b.gold[2]!);
+  sk.dot(ox + 1, ny1 - 1, b.gold[2]!);
+  sk.dot(ox + 2, ny1 - 1, b.gold[3]!);
+
+  // Two columns with a base, a capital and a fluted shaft.
+  for (const dx of [-10, 6]) {
+    const ux0 = cx + dx;
+    const ux1 = ux0 + 4;
+    beam(b, "column", ux0, colTop + 2, ux1, railTop, b.wall);
+    for (let py = colTop + 5; py <= railTop - 2; py += 4) {
+      sk.dot(ux0 + 1, py, b.wall[2]!);
+      sk.dot(ux0 + 3, py, b.wall[2]!);
+    }
+    beam(b, "capital", ux0 - 1, colTop, ux1 + 1, colTop + 1, b.stone);
+    beam(b, "col-base", ux0 - 1, railTop - 1, ux1 + 1, railTop, b.stone);
+    grow(b, ux0 - 1, colTop, ux1 + 1, railTop);
+  }
+  // A low rail joining the column bases.
+  beam(b, "rail", cx - 8, railTop - 1, cx + 4, railTop, b.stone);
+
+  // Entablature: a stone band with a terracotta dentil course.
+  beam(b, "entablature", cx - 13, colTop - 5, cx + 12, colTop - 2, b.stone);
+  for (let px = cx - 11; px <= cx + 10; px += 3) {
+    sk.dot(px, colTop - 3, b.roof[1]!);
+    sk.dot(px + 1, colTop - 3, b.roof[2]!);
   }
 
-  // A brazier warming the gate on the left and a buttress on the right.
-  const lxp = gx0 - 3;
-  blob(
-    b,
-    "gate-lamp",
-    lxp - 1,
-    wallTop + 9,
-    lxp + 1,
-    wallTop + 12,
-    (px, py) => px >= lxp - 1 && px <= lxp + 1 && py >= wallTop + 9 && py <= wallTop + 12,
-    b.wood,
-    2,
-  );
-  sk.dot(lxp, wallTop + 10, b.glow);
-  sk.dot(lxp, wallTop + 11, b.glowLo);
-  sk.dot(lxp - 1, wallTop + 10, b.glowLo);
-  beam(b, "buttress", gx1 + 3, wallTop + 6, gx1 + 5, b.ground - 1, b.wood);
+  // The golden dome: an onion curve on a terracotta collar, with a finial.
+  const domeBase = colTop - 6;
+  const domeTop = domeBase - 16;
+  const halfW = 12;
+  const dm = sk.mask(cx - halfW, domeTop, cx + halfW - 1, domeBase, (px, py) => {
+    const t = (py - domeTop) / (domeBase - domeTop);
+    // Onion profile: narrow tip, full belly low down, tucked in at the collar.
+    const w =
+      halfW *
+      Math.sin(Math.min(1, t) * Math.PI * 0.5) ** 1.35 *
+      (t > 0.85 ? 1 - (t - 0.85) * 3.2 : 1);
+    return Math.abs(px + 0.5 - cx) <= w;
+  });
+  if (sk.fill("dome", dm, b.gold, { attach: false })) {
+    for (let py = domeTop; py < domeBase; py++) {
+      for (let px = cx - halfW; px <= cx + halfW - 1; px++) {
+        if (!dm.has(px, py)) continue;
+        const dx = px + 0.5 - cx;
+        const t = (py - domeTop) / (domeBase - domeTop);
+        let c = b.gold[1]!;
+        if (!dm.has(px + 1, py)) c = b.gold[3]!;
+        else if (!dm.has(px - 1, py)) c = dx < 0 ? b.gold[0]! : b.gold[2]!;
+        else if (Math.abs(Math.abs(dx) - 4.5) < 0.6) c = b.gold[2]!;
+        else if (dx < -2 && t < 0.42) c = b.gold[0]!;
+        else if (dx > 3 && t > 0.35) c = b.gold[2]!;
+        sk.dot(px, py, c);
+      }
+    }
+    sk.dot(cx - 5, domeTop + 6, b.glowHi);
+    sk.dot(cx - 4, domeTop + 7, b.glowHi);
+    sk.dot(cx - 6, domeTop + 8, b.glowHi);
+    grow(b, cx - halfW, domeTop, cx + halfW - 1, domeBase);
+  }
+  // Collar under the dome.
+  beam(b, "collar", cx - 12, domeBase - 1, cx + 11, domeBase, b.roof);
+  // Finial: a little gold orb on a short pole.
+  const fx = cx - 1;
+  const fin = sk.mask(fx - 1, domeTop - 6, fx + 1, domeTop + 1, (px, py) => {
+    if (py >= domeTop - 3) return px === fx;
+    return py >= domeTop - 6;
+  });
+  if (sk.fill("finial", fin, b.gold, { attach: false })) {
+    for (let px = fx - 1; px <= fx + 1; px++) {
+      for (let py = domeTop - 6; py <= domeTop; py++) {
+        if (!fin.has(px, py)) continue;
+        if (py >= domeTop - 3) sk.dot(px, py, b.gold[1]!);
+        else if (px < fx) sk.dot(px, py, b.gold[0]!);
+        else if (px > fx) sk.dot(px, py, b.gold[2]!);
+      }
+    }
+    sk.dot(fx, domeTop - 6, b.glowHi);
+    grow(b, fx - 1, domeTop - 6, fx + 1, domeTop);
+  }
 
-  biomeDetail(b, x0 - 4, x1 + 4);
+  // A small brazier with a lit flame at each end of the lower step.
+  for (const bx of [cx - 19, cx + 14]) {
+    const base = g - 4;
+    const bm = sk.mask(bx, base - 5, bx + 4, base, (px, py) => {
+      const dx = px - (bx + 2);
+      const dy = base - py;
+      if (dy <= 2) return Math.abs(dx) <= 2;
+      if (dy === 3) return Math.abs(dx) <= 1;
+      if (dy === 4) return dx === 0;
+      return false;
+    });
+    if (!sk.fill("brazier", bm, b.trim, { attach: false })) continue;
+    for (let px = bx; px <= bx + 4; px++) {
+      if (bm.has(px, base)) sk.dot(px, base, b.trim[3]!);
+      if (bm.has(px, base - 1)) sk.dot(px, base - 1, b.trim[2]!);
+    }
+    sk.dot(bx + 2, base - 2, b.glow);
+    sk.dot(bx + 1, base - 2, b.glowLo);
+    sk.dot(bx + 3, base - 2, b.glowLo);
+    sk.dot(bx + 2, base - 3, b.glowHi);
+    sk.dot(bx + 1, base - 3, b.glow);
+    sk.dot(bx + 3, base - 3, b.glow);
+    sk.dot(bx + 2, base - 4, b.glow);
+    grow(b, bx, base - 5, bx + 4, base);
+  }
+
+  footDetail(b, cx - 19, cx + 18);
+}
+
+function tavern(b: Bld): void {
+  const sk = b.sk;
+  const rng = b.rng;
+  const x0 = b.cx - 24;
+  const x1 = b.cx + 23;
+  const wallH = 30;
+  const wallTop = b.ground - wallH;
+  const roofH = 17 + (rng() < 0.5 ? 0 : 1);
+  const peak = wallTop - roofH;
+
+  plasterWall(b, x0, x1, wallTop, b.ground - 1);
+  beam(b, "post-l", x0, wallTop, x0 + 1, b.ground - 1, b.wood);
+  beam(b, "post-r", x1 - 1, wallTop, x1, b.ground - 1, b.wood);
+  beam(b, "floor-beam", x0, b.ground - 18, x1, b.ground - 17, b.wood);
+
+  tileRoof(b, x0 - 4, x1 + 4, wallTop, peak);
+  for (let x = x0 - 1; x <= x1 + 1; x++) {
+    if (sk.filled(x, peak)) sk.dot(x, peak, x < b.cx ? b.roof[0]! : b.roof[1]!);
+  }
+  chimney(b, x0 + 7, peak - 6, wallTop - Math.round(roofH * 0.5));
+
+  // The door sits left of centre under a striped awning; the upper floor has
+  // three lit windows, the lower floor one beside the door.
+  const doorX = b.cx - 8;
+  doorAt(b, doorX, 9, 14);
+  awning(b, doorX - 10, doorX + 9, b.ground - 18);
+  windowAt(b, x0 + 3, wallTop + 3, 5, 5);
+  windowAt(b, b.cx + 0, wallTop + 3, 5, 5);
+  windowAt(b, x1 - 13, wallTop + 3, 5, 5);
+  windowAt(b, b.cx + 12, b.ground - 11, 5, 5);
+
+  // Hanging sign on a bracket right of the door: a cream tankard on wood.
+  const sx = b.cx + 3;
+  const sy = b.ground - 14;
+  beam(b, "sign-arm", sx, sy, sx + 7, sy, b.wood);
+  const board = sk.mask(
+    sx + 1,
+    sy + 1,
+    sx + 7,
+    sy + 7,
+    (px, py) => px >= sx + 1 && px <= sx + 7 && py >= sy + 1 && py <= sy + 7,
+  );
+  if (sk.fill("sign", board, b.wood, { attach: false })) {
+    for (let px = sx + 1; px <= sx + 7; px++) {
+      sk.dot(px, sy + 1, b.wood[0]!);
+      sk.dot(px, sy + 7, b.wood[3]!);
+    }
+    for (let py = sy + 1; py <= sy + 7; py++) {
+      sk.dot(sx + 1, py, b.wood[0]!);
+      sk.dot(sx + 7, py, b.wood[3]!);
+    }
+    // The tavern's mark: a cream tankard with a handle.
+    for (const [dx, dy, c] of [
+      [2, 2, b.cloth2[1]],
+      [3, 2, b.cloth2[1]],
+      [4, 2, b.cloth2[1]],
+      [2, 3, b.cloth2[1]],
+      [3, 3, b.cloth2[2]],
+      [4, 3, b.cloth2[1]],
+      [2, 4, b.cloth2[1]],
+      [3, 4, b.cloth2[2]],
+      [4, 4, b.cloth2[2]],
+      [2, 5, b.cloth2[2]],
+      [3, 5, b.cloth2[3]],
+      [4, 5, b.cloth2[3]],
+      [5, 3, b.cloth2[0]],
+      [5, 4, b.cloth2[1]],
+    ] as const) {
+      sk.dot(sx + dx, sy + dy, c);
+    }
+    grow(b, sx + 1, sy + 1, sx + 7, sy + 7);
+  }
+
+  // A barrel left of the door, a lantern on the right jamb and a clay jar at
+  // the far corner.
+  barrel(b, x0 + 3, b.ground - 1);
+  lantern(b, b.cx - 1, b.ground - 13);
+  pot(b, x1 - 5, true);
 }
 
 const BUILDERS: Record<BuildingKind, (b: Bld) => void> = {
-  "house-small": houseSmall,
-  "house-medium": houseMedium,
-  "house-large": houseLarge,
+  house: (b) => {
+    const sizes: HouseSpec[] = [
+      {
+        wallW: 26,
+        wallH: 15,
+        roofH: 10,
+        doorW: 6,
+        doorH: 9,
+        doorOffset: 6,
+        windowOffset: 6,
+        storeys: 1,
+      },
+      {
+        wallW: 34,
+        wallH: 18,
+        roofH: 13,
+        doorW: 7,
+        doorH: 11,
+        doorOffset: 7,
+        windowOffset: 7,
+        storeys: 1,
+      },
+      {
+        wallW: 44,
+        wallH: 27,
+        roofH: 16,
+        doorW: 8,
+        doorH: 12,
+        doorOffset: 10,
+        windowOffset: 10,
+        storeys: 2,
+      },
+    ];
+    const i = Math.floor(b.rng() * sizes.length);
+    house(b, sizes[i]!);
+  },
   "market-stall": marketStall,
-  tavern,
+  well,
+  wall: wallSegment,
   shrine,
-  dock,
-  "wall-gate": wallGate,
+  tavern,
 };
 
 // ----- finish -----
@@ -1377,7 +1411,7 @@ export function composeBuilding(kind: BuildingKind, biome: BiomeId, seed: string
   const b = makeBld(rng, biome, sk);
   BUILDERS[kind](b);
   sk.outline();
-  return finish(b, sk, [...sk.kept], kind !== "dock");
+  return finish(b, sk, [...sk.kept], true);
 }
 
 /** FNV-1a hash of a composed sprite, for determinism tests. */
