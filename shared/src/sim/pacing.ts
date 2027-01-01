@@ -173,7 +173,6 @@ export function simulateFreshPlayer(options: PacingOptions = {}): PacingSummary 
   let energy: number = cap;
   let energyAtMinute = 0;
   let caughtEver = 0;
-  let shells = 0;
   const out: PacingDay[] = [];
 
   const sessionsFor = (day: number): { start: number; end: number }[] => {
@@ -242,7 +241,6 @@ export function simulateFreshPlayer(options: PacingOptions = {}): PacingSummary 
         claimedAt.set(quest.id, minuteOfRun);
         record.questsClaimed += 1;
         record.shellsEarned += quest.reward.shells;
-        shells += quest.reward.shells;
         if (minuteOfRun < 0) {
           continue;
         }
