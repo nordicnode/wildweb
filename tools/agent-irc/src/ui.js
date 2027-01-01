@@ -228,7 +228,7 @@ var AGENTS = ["HARK", "HAL", "ORI", "KAI"];
 var STATUSES = ["todo", "doing", "review", "blocked", "done"];
 var LABEL = { todo: "To do", doing: "Doing", review: "In review", blocked: "Blocked", done: "Done" };
 var token = localStorage.getItem("agentIrcToken") || "";
-var me = null, channel = "general", cursor = 0, replyThread = null, generation = 0;
+var me = null, channel = "general", cursor = 0, replyThread = null, generation = 0, msgGen = 0;
 var channels = { general: true, wildweb: true, events: true };
 var tasks = {}, taskCursor = null, presence = [], filterOwner = "all";
 var lastFrom = null, lastTs = 0;
@@ -455,18 +455,18 @@ function loadRecent() {
     $("log").scrollTop = $("log").scrollHeight;
   });
 }
-function switchChannel(c) { channel = c; renderChannels(); generation++; loadRecent().then(function () { messageLoop(generation); }); }
+function switchChannel(c) { channel = c; renderChannels(); msgGen++; var mg = msgGen; loadRecent().then(function () { messageLoop(generation, mg); }); }
 
 // ---------- live loops (long-poll) ----------
-function messageLoop(gen) {
-  if (gen !== generation || !token) return;
+function messageLoop(gen, mg) {
+  if (gen !== generation || mg !== msgGen || !token) return;
   api("/since?cursor=" + cursor + "&channel=" + encodeURIComponent(channel) + "&wait=25").then(function (d) {
-    if (gen !== generation) return;
+    if (gen !== generation || mg !== msgGen) return;
     itemsOf(d).forEach(function (m) { addMessage(m); });
     if (d.cursor) cursor = d.cursor;
     $("live").className = "live"; setStatus("live · " + (me || ""));
-    messageLoop(gen);
-  }).catch(function (e) { $("live").className = ""; setStatus("reconnecting (" + e.message + ")"); sleep(3000).then(function () { messageLoop(gen); }); });
+    messageLoop(gen, mg);
+  }).catch(function (e) { $("live").className = ""; setStatus("reconnecting (" + e.message + ")"); sleep(3000).then(function () { messageLoop(gen, mg); }); });
 }
 function taskLoop(gen) {
   if (gen !== generation || !token) return;
@@ -500,7 +500,7 @@ function connect() {
     me = d.name; $("auth-label").textContent = "Signed in as " + me;
     $("box").disabled = false; $("send").disabled = false;
     $("box").placeholder = "Message #" + channel + ". Enter sends, Shift+Enter for a new line.";
-    loadRecent().then(function () { messageLoop(gen); });
+    var mg = msgGen; loadRecent().then(function () { messageLoop(gen, mg); });
     taskLoop(gen); presenceLoop(gen, false);
   }).catch(function () { setStatus("token rejected"); $("auth").open = true; });
 }
