@@ -119,9 +119,9 @@ describe("POST /evolve (ADR-0176)", () => {
     const ctx = setup();
     const { speciesId, branch } = await matchingBranch(ctx);
     const lowLevel = await creature(ctx, { speciesId, xp: 0, bond: 100 });
-    expect((await ctx.post({ creatureId: lowLevel.id, branch: branch.key, biome: "swamp" })).status).toBe(
-      409,
-    );
+    expect(
+      (await ctx.post({ creatureId: lowLevel.id, branch: branch.key, biome: "swamp" })).status,
+    ).toBe(409);
     const lowBond = await creature(ctx, { speciesId, xp: xpForLevel(branch.minLevel), bond: 0 });
     const refused = await ctx.post({ creatureId: lowBond.id, branch: branch.key, biome: "swamp" });
     expect(refused.status).toBe(409);
