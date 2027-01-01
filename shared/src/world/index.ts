@@ -4,6 +4,7 @@ export * from "./bustle";
 export * from "./calendar";
 export * from "./clock";
 export * from "./events";
+export * from "./featured";
 export * from "./pulse";
 export * from "./spawn";
 export * from "./weather";

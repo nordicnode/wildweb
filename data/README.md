@@ -3,6 +3,7 @@
 Static game data bundled with the extension.
 
 - `domains.json` — top ~1,000 domains mapped to one of 6 biomes (M2)
+- `featured-sites.json` — the Site of the Day landmark list (ADR-0225): 12 curated domains per biome, every one listed in `domains.json` with the same biome
 - `public-suffix.json` — compact ICANN section of the Public Suffix List (MPL-2.0) for registrable domains on the device and in the Worker; rebuilt by `scripts/build-public-suffix.ts` (ADR-0043)
 - `site-categories.json` — source category → biome/sensitive mapping for the site table (UT1 categories, Wikidata classes, Cloudflare Radar categories; ADR-0130)
 - `site-table.bin` — bundled snapshot of the weekly site category table (Rice-coded hashes, read by `shared/src/site-table.ts`; CC BY-SA 4.0 from UT1/Wikidata/Tranco; ADR-0130)
