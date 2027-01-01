@@ -29,6 +29,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import { registerActivityRoutes } from "./activity";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
 import { registerBlightRoutes } from "./blight";
+import { awardBondSafely, registerBondRoutes } from "./bond";
 import { registerBreedRoutes } from "./breeding";
 import { registerBustleRoutes } from "./bustle";
 import { registerChallengeRoutes } from "./challenge";
@@ -358,7 +359,10 @@ export function createApp(deps: AppDeps = {}) {
       firstWildReady: firstWildReady(profile),
       creatures: creatures.map((creature) => {
         const loadout = effectiveLoadout(creature.loadout, creature.speciesId);
-        const maxRules = maxOrderSlots({ level: levelForXp(creature.xp ?? 0), bond: 0 });
+        const maxRules = maxOrderSlots({
+          level: levelForXp(creature.xp ?? 0),
+          bond: creature.bond ?? 0,
+        });
         return {
           ...creature,
           ...koStateAt(creature.status, creature.koUntil, nowMs),
@@ -615,6 +619,18 @@ export function createApp(deps: AppDeps = {}) {
       undefined,
       logAwardFailure(userId),
     );
+    // Guarding time builds bond (ADR-0175); best effort, never fails the post.
+    const bondChanges = await awardBondSafely(
+      repository,
+      {
+        userId,
+        now: guardNow,
+        source: "guard",
+        targets: [result.guard.creatureId],
+      },
+      logAwardFailure(userId),
+    );
+    const bondChange = bondChanges.find((change) => change.creatureId === result.guard.creatureId);
     return c.json({
       domain: result.den.domain,
       denKey: result.den.domain,
@@ -630,6 +646,7 @@ export function createApp(deps: AppDeps = {}) {
       refreshed: result.outcome === "refreshed",
       energy: result.energy,
       energyUpdatedAt: result.energyUpdatedAt,
+      ...(bondChange ? { bond: bondChange.bond, bondTier: bondChange.bondTier } : {}),
     });
   });
 
@@ -812,7 +829,10 @@ export function createApp(deps: AppDeps = {}) {
     if (!existing) {
       return errorResponse(c, 404, "creature_not_found", "Creature not found");
     }
-    const maxRules = maxOrderSlots({ level: levelForXp(existing.xp ?? 0), bond: 0 });
+    const maxRules = maxOrderSlots({
+      level: levelForXp(existing.xp ?? 0),
+      bond: existing.bond ?? 0,
+    });
     const rawOrders = body?.orders === null ? { rules: [] } : body?.orders;
     const parsed = parseOrders(rawOrders, { maxRules });
     if (!parsed.ok) {
@@ -828,7 +848,7 @@ export function createApp(deps: AppDeps = {}) {
         const loadout = effectiveLoadout(result.creature.loadout, result.creature.speciesId);
         const slots = maxOrderSlots({
           level: levelForXp(result.creature.xp ?? 0),
-          bond: 0,
+          bond: result.creature.bond ?? 0,
         });
         return c.json({
           creature: {
@@ -894,6 +914,7 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   registerCraftRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, denTargets, now });
+  registerBondRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
   registerEggRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerTraderRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });

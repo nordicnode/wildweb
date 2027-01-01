@@ -69,6 +69,7 @@ The live database already has migrations 0001–0030 applied (Hark, 2026-12-31).
 - `0052_biome_control.sql` — weekly biome control and its tally (ADR-0160)
 - `0053_seasons.sql` — Seasons v1: season clock, land-rush reset, Renown, titles and archive (ADR-0161)
 - `0055_dex_tiers.sql` — dex tiers per species (`player_dex_tiers`) (ADR-0165)
+- `0058_creature_bond.sql` — bond on every creature: `creatures.bond`, `bond_tier`, `nickname`, `award_bond`, `set_creature_nickname` (ADR-0175)
 - `0060_first_wild.sql` — onboarding O3: a guaranteed first wild creature, server-enforced once per account (ADR-0127)
 - `0061_onboarding_progress.sql` — onboarding O4: tutorial progress on the account, day-one quests and count-only funnel (ADR-0128)
 - `0062_clan_goals.sql` — clans that play: warband weekly goals that pay, `yield` goal kind, materials on the clan goal tiers (ADR-0180)

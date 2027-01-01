@@ -30,6 +30,7 @@ import {
 } from "@wildweb/shared";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
+import { awardBondSafely } from "./bond";
 import { noteClan } from "./clans";
 import { genomeHasVariant, noteDexTierSafely } from "./dex";
 import { errorResponse } from "./errors";
@@ -274,6 +275,17 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
             nowMs,
           },
           () => console.error(JSON.stringify({ level: "error", event: "award_progress_failed" })),
+        );
+        // Catching together builds bond with the partner (ADR-0175); best effort.
+        await awardBondSafely(
+          repository,
+          {
+            userId,
+            now: nowMs,
+            source: result.outcome === "caught" ? "catchCaught" : "catchEscaped",
+            targets: [{ partner: true }],
+          },
+          () => console.error(JSON.stringify({ level: "error", event: "award_bond_failed" })),
         );
         return c.json({
           outcome: result.outcome,

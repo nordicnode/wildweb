@@ -28,6 +28,7 @@ import type {
   WorldPulse,
 } from "@wildweb/shared";
 import type { BlightRepository } from "./blight";
+import type { BondRepository } from "./bond";
 import type { BustleRepository } from "./bustle";
 import type { ClanRepository } from "./clans";
 import type { CraftRepository } from "./crafting";
@@ -107,6 +108,12 @@ export interface CreatureRecord {
   heldItem?: string | null;
   /** Saved orders (ADR-0117, migration 0026); empty rules falls back to suggested orders. */
   orders?: Orders;
+  /** Bond 0-100 (ADR-0175, migration 0058); absent before 0058. */
+  bond?: number;
+  /** Highest bond tier reached 0-4; bond never decays below its floor (ADR-0175). */
+  bondTier?: number;
+  /** Player-given name, unlocks at bond 30 (ADR-0175); null or absent means none. */
+  nickname?: string | null;
 }
 
 export type PickTribeResult =
@@ -349,6 +356,7 @@ export interface GameRepository
     TendRepository,
     MaterialsRepository,
     CraftRepository,
+    BondRepository,
     BlightRepository,
     QuestRepository,
     TrailRepository,
@@ -503,6 +511,8 @@ export interface ChallengeAttacker {
   heldItem?: string | null;
   /** Saved orders (ADR-0118); effectiveOrders falls back to the suggested preset. */
   orders?: Orders;
+  /** Bond 0-100 (ADR-0175); unlocks the extra order slot at 60. Absent before 0058. */
+  bond?: number;
 }
 
 export interface ChallengeDefender extends ChallengeAttacker {
