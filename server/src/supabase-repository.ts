@@ -149,6 +149,7 @@ interface DbProfile {
   trail_steps?: number;
   trail_skipped_at?: string | null;
   trail_show_everything?: boolean;
+  first_catch_at?: string | null;
 }
 
 interface DbTrail {
@@ -179,7 +180,6 @@ function isoOrNull(value: string | null | undefined): string | null {
 
 function optionalMask(value: unknown): number | null {
   return value === null || value === undefined ? null : Number(value);
-  first_catch_at?: string | null;
 }
 
 interface DbCreature {
