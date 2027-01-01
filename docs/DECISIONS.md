@@ -166,6 +166,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0236 — Schema privilege hardening from the security review: revoke EXECUTE on every function in `public` (nine legacy helpers plus the newer ones such as `profiles_guard_first_catch`) and add a PGlite regression test that no table, sequence or function is reachable by the Supabase client roles (migration 0079)
 
 - ADR-0465 — Server route auth matrix test (Backlog B-34): a table-driven test over the Worker's registered routes proves every protected route answers 401 without an account and 429 when the account is rate limited, and every public route is listed and reachable without an account (no migration)
+- ADR-0420 — Shells repeatable sink matrix (backlog B-25): the Trader alone leaves a regular player ~5,000 and a grinder ~9,300 idle Shells at day 84, and of the three candidates the Bazaar material trade (20 Shells -> 1 material, endless) is the only one that closes the hoard on every lifestyle (squad tonics cut it to ~5,700 for a grinder, rotating titles to ~7,500); test only, no migration, no Trader table change
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
@@ -2967,3 +2968,34 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+
+## ADR-0420 — Shells repeatable sink matrix: which sink closes the hoard (backlog B-25)
+
+Status: Accepted (2027-01-01). Backlog B-25, ADR block 0420-0424. Test and ADR only: no migration, no Trader table change, no game code, no new dependency, no UI/art.
+
+Context: the Trader's shelf is finite (ADR-0230, WILA-20's `shared/src/sim/economy.ts`), so once a player owns it every Shell is banked. WILA-20 modelled three candidate sinks as a price and a capacity in `shared/src/sim/sinks.ts` (ADR-0296): **squad tonics** (a tonic usable on every creature in the squad, 40 Shells, 90 purchases = 3,600 Shells), a **Bazaar material trade** (20 Shells for one biome material, endless) and **rotating season titles** (300 Shells, 6 per season). This fills in the comparison on the real sim and picks one for Hark to rule on.
+
+Numbers, seed `sim:sinks:b25:v1`, 84 days, Shells left at day 84 (`compareSinkProposals`, `simulateEconomy`):
+
+| variant | casual | regular | grinder |
+|---|---|---|---|
+| Trader alone (`none`) | 1,260 | 5,064 | 9,288 |
+| + squad tonics (3,600 shelf) | 9 | 1,449 | 5,686 |
+| + rotating titles (1,800/season) | 60 | 3,264 | 7,488 |
+| + Bazaar material trade (20 Shells) | 6 | 14 | 15 |
+| all three stacked | 6 | 14 | 15 |
+
+- **Bazaar material trade closes the hoard on every lifestyle** and does so at every price tried from 10 to 60 Shells (day-84 idle stays under 100 for all three archetypes), so the price is a feel choice, not a drain lever. Purchases at 20 Shells by day 84: casual 72, regular 252, grinder 464.
+- **Squad tonics cut the grinder's hoard by about 39%** (`9,288 -> 5,686`) and the regular player's by 71% (`5,064 -> 1,449`), because the tonic shelf is limited by the 90 TP the squad can hold, not by Shells.
+- **Rotating titles barely move it** (grinder `9,288 -> 7,488`, 19%): 1,800 Shells a season is small beside a grinder's day-21 saturating shelf.
+
+Decision:
+- **Recommend the Bazaar material trade to Hark** as the repeatable Shells sink, with **squad tonics** as the second step (it is the sink that plugs into training and battle, and it is capped, so it never becomes a treadmill). Rotating titles are a seasonal cosmetic, not a sink to count on.
+- **Caveat recorded in the test**: the Bazaar trade is also a materials faucet — at 20 Shells a grinder buys ~464 materials by day 84 and the sim still counts only foraged and den-yielded materials in `materials.gained`. The trade converts one hoard into another until materials have a sink of their own (crafting, ADR-0146 / WILA-5's note), so pair it with that sink or gate the trade behind it.
+- **No Trader table edit here** — the Trader's goods belong to WILA-6 and the balance call to Hark. This ADR records the numbers and the pick.
+- **Test `shared/test/shells-sink-matrix.test.ts`** (6 tests, seed `sim:sinks:b25:v1`): the Trader-alone hoard at day 84 for each lifestyle, the ranking none > titles > tonics > Bazaar for regular and grinder, the Bazaar trade under 100 Shells at day 84 for every lifestyle, the same under every price 10-60, the three stacked still under 100, and the materials-faucet flag (purchases >= 400 for a grinder; `materials.gained` unchanged by the trade).
+
+Consequences:
+- One recommendation for Hark with numbers behind it instead of three unfocused proposals; a future balance change that would reverse the ranking fails the matrix test.
+- **Needs design (Hark)**: pick the Bazaar material trade (recommended), squad tonics, or both, and say whether the trade waits for the materials sink.
+- **Needs UI / graphics**: none.
