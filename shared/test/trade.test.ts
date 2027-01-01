@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { tradeGraph } from "../src/route-graph";
 import {
   defaultTradeState,
   encodeTradeState,
@@ -11,6 +12,7 @@ import {
   type TradeTickInputs,
   type TradeTopology,
   tradeTick,
+  tradeTopology,
 } from "../src/world/trade";
 
 // Living villages trade S2 (ADR-0525): the hourly state is pure integer maths
@@ -142,5 +144,36 @@ describe("trade state (ADR-0525)", () => {
       state = tradeTick(state, inputs(), TOPOLOGY);
     }
     expect(state.prosper[0]).toBeLessThan(startProsper);
+  });
+
+  it("takes its topology from the shared route graph: 39 legs, every pair routed", () => {
+    const graph = tradeGraph();
+    const topology = tradeTopology(graph);
+    expect(topology.legCount).toBe(39);
+    expect(graph.legs).toHaveLength(39);
+    let routed = 0;
+    for (let to = 0; to < 6; to += 1) {
+      for (let from = 0; from < 6; from += 1) {
+        const legs = topology.routeLegs[to]?.[from] ?? [];
+        if (to === from) {
+          expect(legs).toEqual([]);
+          continue;
+        }
+        expect(legs.length, `${to}<-${from}`).toBeGreaterThan(0);
+        for (const leg of legs) {
+          expect(leg).toBeGreaterThanOrEqual(0);
+          expect(leg).toBeLessThan(39);
+        }
+        routed += 1;
+      }
+    }
+    expect(routed).toBe(30);
+  });
+
+  it("ticks the real world with the shared topology and stays inside 300 bytes", () => {
+    const topology = tradeTopology(tradeGraph());
+    const state = tradeTick(defaultTradeState(topology), inputs(), topology);
+    expect(encodeTradeState(state).length).toBe((39 + 30 + 24) * 2);
+    expect(encodeTradeState(state).length).toBeLessThanOrEqual(300);
   });
 });
