@@ -114,7 +114,8 @@ export interface Quest {
   hint: string;
   reward: QuestReward & {
     eggSpecies: CreatureSpeciesId | null;
-    material: QuestMaterialReward | null;
+    /** Material the claim pays (ADR-0255); null or absent when none. */
+    material?: QuestMaterialReward | null;
   };
   /** The filled parameter, when the template has one (a biome, a type or `biome.weather`). */
   param: string | null;
