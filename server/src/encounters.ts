@@ -170,7 +170,8 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     const controlFactor = catchChanceFactor(control, profile?.tribeId ?? null, den.biome);
     const guaranteed = spawn.firstWild === true;
     // The first wild creature is always caught (ADR-0127); every other catch keeps its odds.
-    const caught = guaranteed || rollCatch(seed, spawn.rarity, blightFactor * factor * controlFactor);
+    const caught =
+      guaranteed || rollCatch(seed, spawn.rarity, blightFactor * factor * controlFactor);
     // Eclipse weather (E1, ADR-0122): a caught wild creature can be Titanborn.
     // The roll uses the secret catch seed; the client never knows it.
     let genome = spawn.genome;
