@@ -17,8 +17,8 @@ import { creatureLoadout } from "./loadout";
 
 export type OrdersTextParse = { ok: true; orders: Orders } | { ok: false; error: string };
 
-export function creatureOrderSlots(creature: Pick<Creature, "xp">): number {
-  return maxOrderSlots({ level: levelForXp(creature.xp ?? 0), bond: 0 });
+export function creatureOrderSlots(creature: Pick<Creature, "xp" | "bond">): number {
+  return maxOrderSlots({ level: levelForXp(creature.xp ?? 0), bond: creature.bond ?? 0 });
 }
 
 /** Pretty JSON for the text editor. */
