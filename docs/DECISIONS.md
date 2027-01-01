@@ -2984,7 +2984,8 @@ Numbers the ruling was made on (28 days, `advanceStreak` over real `QUEST` const
 - Every-day player: 4 of 4 bonuses (unchanged).
 - One missed day: **3** (was 0).
 - Six days a week, every week: **3** (was 0), 24 stamps.
-- Two misses: 2.
+
+The streak simulator (`shared/src/sim/streak.ts`, ADR-0430) now compares the old reset rule with the live stamp card over 56 days (seed `sim:streak:v1`): perfect 8 bonuses / 800 Shells under both; miss-weekly 0 → 6 / 600; miss-every-4th 0 → 6; two 3-day gaps 6 → 7; alternate 0 → 4; random-half 0 → 3; random-80 3 → 6. No pattern passes the perfect ceiling of 8.
 
 Consequences:
 - The bonus is reachable at any attendance rate: every seven completed days pays, however they fall. No grace logic, no reset, no streak loss to a missed day.

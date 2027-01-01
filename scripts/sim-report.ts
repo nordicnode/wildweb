@@ -87,11 +87,11 @@ console.log(
 // Streak fairness (Backlog B-27, ADR-0430): what one missed day costs, and a one-day grace.
 console.log("\nStreak fairness (seed sim:streak:v1, 56 days)");
 console.log(
-  "pattern              no-grace bonuses/shells  resets loss | 1-grace bonuses/shells  gain",
+  "pattern              old-rule bonuses/shells  resets loss | stamp-card bonuses/shells  gain",
 );
 for (const row of compareStreakPatterns({ seed: "sim:streak:v1", days: 56 })) {
   console.log(
-    `${row.pattern.padEnd(20)} ${String(row.noGrace.bonuses).padStart(4)} / ${String(row.noGrace.bonusShells).padStart(4)}          ${String(row.noGrace.resets).padStart(3)} ${String(row.noGrace.worstLoss).padStart(4)} | ${String(row.oneGrace.bonuses).padStart(4)} / ${String(row.oneGrace.bonusShells).padStart(4)}      +${row.gainShells}`,
+    `${row.pattern.padEnd(20)} ${String(row.legacy.bonuses).padStart(4)} / ${String(row.legacy.bonusShells).padStart(4)}          ${String(row.legacy.resets).padStart(3)} ${String(row.legacy.worstLoss).padStart(4)} | ${String(row.stampCard.bonuses).padStart(4)} / ${String(row.stampCard.bonusShells).padStart(4)}      +${row.gainShells}`,
   );
 }
 // Fresh-player pacing (ADR-0295): the first three days of a brand-new account.
