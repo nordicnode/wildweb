@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { evolutionBranches } from "@wildweb/shared";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProfile, createTestDb, STATS } from "./helpers";
 
 // Migration 0059 (ADR-0176): evolution with branches.

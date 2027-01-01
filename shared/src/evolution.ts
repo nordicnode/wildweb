@@ -20,7 +20,7 @@ import { TECHNIQUES } from "./battle/v2/techniques";
 import { BIOME_IDS, BIOMES } from "./constants";
 import { speciesBiome, speciesName } from "./creature-species";
 import { baseTypes } from "./creature-types";
-import { type PhaseId, PHASE_IDS } from "./world/clock";
+import { PHASE_IDS, type PhaseId } from "./world/clock";
 import { WEATHER_TABLES, weatherDefById } from "./world/weather";
 
 export const EVOLUTION = {
@@ -125,7 +125,7 @@ export function signatureTechnique(speciesId: string, key: string): string | nul
   if (key === "") {
     return pool[0] ?? null;
   }
-  return pick(pool, `${hashSeed(speciesId)}:signature:${key}`) ?? (pool[0] ?? null);
+  return pick(pool, `${hashSeed(speciesId)}:signature:${key}`) ?? pool[0] ?? null;
 }
 
 function branchName(speciesId: string, kind: EvolutionKind, value: string): string {

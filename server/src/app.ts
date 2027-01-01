@@ -43,8 +43,8 @@ import {
 import { registerDenBattleRoutes } from "./den-battle";
 import { registerEggRoutes } from "./eggs";
 import { registerEncounterRoutes } from "./encounters";
-import { registerEvolutionRoutes } from "./evolution";
 import { errorResponse } from "./errors";
+import { registerEvolutionRoutes } from "./evolution";
 import { createJsonLogger, type Logger } from "./logging";
 import { defaultMapCache, type MapCache, registerMapRoutes } from "./map";
 import { registerMaterialRoutes } from "./materials";

@@ -100,7 +100,6 @@ import type {
   HeartRecord,
   NamedRegion,
 } from "../src/blight";
-import type {
   BustleApplyBatchInput,
   BustleApplyBatchResult,
   BustleHistoryRecord,
@@ -113,7 +112,6 @@ import type {
   BustleStoreFetchInput,
   BustleStoreFetchResult,
 } from "../src/bustle";
-import type {
   ClanForPlayerRecord,
   ClanGoalClaimInput,
   ClanGoalClaimResult,
@@ -139,7 +137,6 @@ import type {
   NoteClanInput,
   NoteClanResult,
 } from "../src/clans";
-import type {
   ClaimQuestInput,
   ClaimQuestResult,
   PinQuestSystemsInput,
@@ -148,7 +145,6 @@ import type {
   QuestStateRecord,
   RerollQuestResult,
 } from "../src/quests";
-import type {
   ApplyChallengeInput,
   ApplyChallengeResult,
   AttemptCatchInput,
@@ -211,14 +207,12 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
 }
 
 import type { BondAward, BondChange } from "../src/bond";
-import type {
+import type { EvolveCreatureInput, EvolveCreatureResult } from "../src/evolution";
   ForageInput,
   ForageResult,
   GrantMaterialResult,
   InventoryRecord,
 } from "../src/materials";
-import type { BondAward, BondChange } from "../src/bond";
-import type { EvolveCreatureInput, EvolveCreatureResult } from "../src/evolution";
 import type { TendCreatureInput, TendCreatureResult } from "../src/tend";
 
 export const TEST_EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
