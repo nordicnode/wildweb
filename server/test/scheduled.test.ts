@@ -114,9 +114,14 @@ describe("scheduled database maintenance", () => {
     expect(calls).toEqual([
       { name: "keep_alive", body: { p_source: "worker-cron" } },
       { name: "biome_control_tally", body: { p_now: "2026-12-31T00:00:00.000Z" } },
+      { name: "season_apply_tick", body: { p_now: "2026-12-31T00:00:00.000Z" } },
     ]);
     expect(decayed).toEqual([]);
-    expect(records.map((r) => r.event)).toEqual(["supabase_keep_alive", "biome_control_tally"]);
+    expect(records.map((r) => r.event)).toEqual([
+      "supabase_keep_alive",
+      "biome_control_tally",
+      "season_tick",
+    ]);
   });
 
   it("runs den decay, rate-limit, encounter and battle cleanup on the hourly tick", async () => {
