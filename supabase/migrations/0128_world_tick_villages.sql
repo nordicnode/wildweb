@@ -3,10 +3,12 @@
 --
 -- world_tick (0064) with villages: same pulse, plus one call to village_tick()
 -- (0127) with the fresh hour and this hour's Blight grid, and its stage changes
--- published as `state.villages`: `[[key, stage, fort], ...]`, changed entries
--- only (empty and absent when no village changed stage this hour). Nothing is
--- written per player action and no new cron is added: the hourly world tick is
--- the only writer of the villages table.
+-- published as `state.villages`: `[[village_id, stage, fort], ...]`, changed
+-- entries only (empty and absent when no village changed stage this hour).
+-- `village_id` is the site-free 16-hex village token, never the site key, so
+-- the public pulse leaks nothing (ADR-0043, ADR-0530). Nothing is written per
+-- player action and no new cron is added: the hourly world tick is the only
+-- writer of the villages table.
 --
 -- Deploy order: apply 0127 and 0128 before the Worker that ships the shared
 -- pulse parse (ADR-0531).
