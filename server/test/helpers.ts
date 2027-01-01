@@ -100,6 +100,7 @@ import type {
   HeartRecord,
   NamedRegion,
 } from "../src/blight";
+import type {
   BustleApplyBatchInput,
   BustleApplyBatchResult,
   BustleHistoryRecord,
@@ -112,6 +113,7 @@ import type {
   BustleStoreFetchInput,
   BustleStoreFetchResult,
 } from "../src/bustle";
+import type {
   ClanForPlayerRecord,
   ClanGoalClaimInput,
   ClanGoalClaimResult,
@@ -137,6 +139,7 @@ import type {
   NoteClanInput,
   NoteClanResult,
 } from "../src/clans";
+import type {
   ClaimQuestInput,
   ClaimQuestResult,
   PinQuestSystemsInput,
@@ -145,6 +148,7 @@ import type {
   QuestStateRecord,
   RerollQuestResult,
 } from "../src/quests";
+import type {
   ApplyChallengeInput,
   ApplyChallengeResult,
   AttemptCatchInput,
@@ -208,6 +212,7 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
 
 import type { BondAward, BondChange } from "../src/bond";
 import type { EvolveCreatureInput, EvolveCreatureResult } from "../src/evolution";
+import type {
   ForageInput,
   ForageResult,
   GrantMaterialResult,
