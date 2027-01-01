@@ -1,4 +1,4 @@
-import { computeStats, readProgress, xpForLevel } from "@wildweb/shared";
+import { computeStats, displayStatsFor, readProgress, xpForLevel } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { statPanelModel } from "../src/stat-panel";
 
@@ -53,6 +53,21 @@ describe("stat panel model (ADR-0040)", () => {
     expect(model).toMatchObject({ level: 1, temperament: "Steady", temperamentNote: "no lean" });
     expect(model?.rows.every((r) => r.grade === "B")).toBe(true);
     expect(statPanelModel({ speciesId: "from-a-newer-server" })).toBeNull();
+  });
+
+  it("is the same view model the hatch card reads (issue #210)", () => {
+    // The Hub renders statPanelModel; the hatch card renders displayStatsFor.
+    // One source: every displayed field of the two is identical.
+    const creatureWithTp = { ...creature, tpUnspent: 4 };
+    const hub = statPanelModel(creatureWithTp);
+    const hatch = displayStatsFor(creatureWithTp);
+    expect(hub).not.toBeNull();
+    expect(hub).toEqual(hatch);
+    expect(hub?.rows.map((r) => r.value)).toEqual(hatch?.rows.map((r) => r.value));
+    expect(hub?.line).toBe(hatch?.line);
+    expect(statPanelModel({ speciesId: "not-a-species" })).toEqual(
+      displayStatsFor({ speciesId: "not-a-species" }),
+    );
   });
 
   it("shows max level without an XP target at level 50", () => {

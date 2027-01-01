@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computeStats, geneGrade, readProgress } from "../src/creature-stats";
+import { geneGrade } from "../src/creature-stats";
 import { displayStatsFor, displayStatsLine } from "../src/display-stats";
 import { STAT7_KEYS, STAT7_NAMES } from "../src/species-stats-rules";
 
@@ -28,14 +28,19 @@ describe("display stats (issue #210)", () => {
     }
   });
 
-  it("matches the numbers the shared formula gives the Hub", () => {
-    const display = displayStatsFor(HATCHED);
-    const progress = readProgress(HATCHED);
-    const stats = computeStats({ speciesId: HATCHED.speciesId, ...progress });
-    expect(stats).not.toBeNull();
+  it("carries the bar fill, training points and temperament lean the card draws", () => {
+    const display = displayStatsFor({ ...HATCHED, temperament: "fierce", tpUnspent: 2 });
+    const byKey = Object.fromEntries((display?.rows ?? []).map((r) => [r.key, r]));
     for (const row of display?.rows ?? []) {
-      expect(row.value).toBe(stats?.[row.key]);
+      expect(row.pct).toBeGreaterThanOrEqual(4);
+      expect(row.pct).toBeLessThanOrEqual(100);
+      expect(row.mood).toBe(row.key === "bite" ? 1 : row.key === "spark" ? -1 : 0);
     }
+    expect(byKey.vigor?.tp).toBe(1);
+    expect(byKey.bite?.tp).toBe(2);
+    expect(display?.tpUnspent).toBe(2);
+    expect(display?.temperament).toBe("Fierce");
+    expect(display?.temperamentNote).toBe("+Bite −Spark");
     expect(display?.level).toBe(1);
   });
 
