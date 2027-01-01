@@ -2,6 +2,7 @@ import type { Context } from "hono";
 
 export type ErrorCode =
   | "already_attempted"
+  | "already_foraged"
   | "already_hatched"
   | "account_too_new"
   | "already_in_clan"
@@ -32,6 +33,7 @@ export type ErrorCode =
   | "insufficient_energy"
   | "internal_error"
   | "forbidden"
+  | "forage_cap"
   | "invalid_clan_tier"
   | "invalid_domain"
   | "invalid_item"

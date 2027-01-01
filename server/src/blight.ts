@@ -3,6 +3,7 @@ import {
   type BiomeId,
   BLIGHT,
   BLIGHT_CELL_COUNT,
+  BLIGHT_SHARDS,
   blightBounds,
   cellBiome,
   HOUR_MS,
@@ -248,6 +249,19 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
           result.rewarded > 0 && result.heart
             ? { eggSpeciesId: HEART_REWARD_SPECIES[result.heart.biome], energyRefill: true }
             : null;
+        // Blightshards (ADR-0145): cleansing is the one way to get them. Best
+        // effort like the quest counters: a failed grant never undoes the cleanse.
+        const shards =
+          result.outcome === "struck" ? BLIGHT_SHARDS.perHeartStrike : BLIGHT_SHARDS.perCleanse;
+        let materials: Array<{ material: string; granted: number; count: number }> = [];
+        try {
+          const granted = await repository.grantMaterial(userId, "blightshard", shards, nowMs);
+          if (granted.outcome === "granted") {
+            materials = [{ material: "blightshard", granted: shards, count: granted.count }];
+          }
+        } catch {
+          console.error(JSON.stringify({ level: "error", event: "grant_material_failed" }));
+        }
         return c.json({
           outcome: result.outcome,
           cell: result.cell,
@@ -260,6 +274,7 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
           clanCredit: result.clanCredit ?? [],
           namedRegion: result.namedRegion ?? null,
           reward,
+          materials,
           energy: result.energy,
           energyUpdatedAt: result.energyUpdatedAt,
         });

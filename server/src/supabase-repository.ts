@@ -85,6 +85,7 @@ import type {
   NoteClanResult,
 } from "./clans";
 import type { ServerEnv } from "./config";
+import type { ForageResult, GrantMaterialResult, InventoryRecord } from "./materials";
 import type { ClaimQuestResult, QuestStateRecord, RerollQuestResult } from "./quests";
 import type {
   ApplyChallengeInput,
@@ -2326,6 +2327,53 @@ export function createSupabaseRepository(
         firstCaughtAt: row.first_caught_at,
         owned: Number(row.owned),
       }));
+    },
+
+    async forageMaterial(input): Promise<ForageResult> {
+      const result = await rpc<{
+        outcome: string;
+        material?: string;
+        count?: number;
+        forages_today?: number;
+      }>("forage_material", {
+        p_user_id: input.userId,
+        p_den_key: input.denKey,
+        p_material: input.material,
+        p_day: input.day,
+        p_daily_cap: input.dailyCap,
+        p_now: iso(input.now),
+      });
+      if (result.outcome === "foraged") {
+        return {
+          outcome: "foraged",
+          material: result.material ?? input.material,
+          count: Number(result.count ?? 0),
+          foragesToday: Number(result.forages_today ?? 0),
+        };
+      }
+      return {
+        outcome: result.outcome as "already_foraged" | "daily_cap" | "invalid" | "profile_missing",
+      };
+    },
+
+    async grantMaterial(userId, material, count, now): Promise<GrantMaterialResult> {
+      const result = await rpc<{ outcome: string; count?: number }>("grant_material", {
+        p_user_id: userId,
+        p_material: material,
+        p_count: count,
+        p_now: iso(now),
+      });
+      if (result.outcome === "granted") {
+        return { outcome: "granted", material, count: Number(result.count ?? 0) };
+      }
+      return { outcome: result.outcome === "profile_missing" ? "profile_missing" : "invalid" };
+    },
+
+    async listInventory(userId): Promise<InventoryRecord[]> {
+      const rows = await selectRows<{ material: string; count: number }>(
+        `inventory?owner_id=eq.${encodeURIComponent(userId)}&count=gt.0&order=material.asc`,
+      );
+      return rows.map((row) => ({ material: row.material, count: Number(row.count) }));
     },
   };
 }

@@ -44,6 +44,7 @@ import { registerEncounterRoutes } from "./encounters";
 import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
 import { defaultMapCache, type MapCache, registerMapRoutes } from "./map";
+import { registerMaterialRoutes } from "./materials";
 import { grantXpSafely } from "./progress";
 import { noteQuest, registerQuestRoutes } from "./quests";
 import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
@@ -336,6 +337,7 @@ export function createApp(deps: AppDeps = {}) {
       ? await repository.clanForPlayer(userId, nowMs)
       : { clan: null, cooldownUntil: null };
     const guardedDens = profile ? await repository.listGuardedDens(userId, nowMs) : [];
+    const inventory = profile ? await repository.listInventory(userId) : [];
     return c.json({
       userId,
       profile,
@@ -351,6 +353,7 @@ export function createApp(deps: AppDeps = {}) {
         };
       }),
       eggs,
+      inventory,
       clan: clanView.clan ? presentClan(clanView.clan) : null,
       clanCooldownUntil: clanView.cooldownUntil,
       guardedDens: guardedDens.map((den) => ({
@@ -861,6 +864,15 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   registerTendRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+
+  registerMaterialRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    resolveRepository,
+    resolveGameSeed: (env) => deps.gameSeed ?? env.GAME_SEED ?? DEFAULT_GAME_SEED,
+    denTargets,
+    now,
+  });
   registerEggRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerBlightRoutes(app, {
