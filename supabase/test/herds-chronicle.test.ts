@@ -2,6 +2,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   blightCells,
   encodeBlightGrid,
+  herdHomeBiomes,
+  MIGRATORY_SPECIES,
   type PulseMigration,
   stepHerds,
   WORLD_BIOMES,
@@ -140,6 +142,42 @@ describe("0064 herds and Chronicle (ADR-0185)", () => {
     expect(sql).toEqual(ts);
     for (const m of sql) {
       expect(m.from).not.toBe(m.to);
+    }
+  });
+
+  it("keeps herd_tick's home biomes identical to herdHomeBiomes for every weekly species", async () => {
+    const seeds = [
+      WEEK_SEED,
+      "00000000000000000000000000000000",
+      "ffffffffffffffffffffffffffffffff",
+      "1234567890abcdef1234567890abcdef",
+      "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+      "c0ffee00c0ffee00c0ffee00c0ffee00",
+    ];
+    for (const seed of seeds) {
+      const sql = await rpc<PulseMigration[]>(
+        db,
+        "select public.herd_tick($1::jsonb, $2::jsonb, $3::jsonb, $4, $5::timestamptz) as result",
+        ["[]", "{}", "{}", seed, iso(BASE)],
+      );
+      for (const species of MIGRATORY_SPECIES) {
+        const move = sql.find((m) => m.species === species);
+        expect(move).toBeDefined();
+        expect(herdHomeBiomes(species)).toContain(move?.from);
+        expect(move?.from).not.toBe(move?.to);
+      }
+      // And the whole hourly step still equals the shared reference.
+      expect(sql).toEqual(
+        stepHerds({
+          prev: [],
+          abundance: {},
+          blightByBiome: {},
+          weekSeed: seed,
+          now: BASE,
+        }),
+      );
     }
   });
 
