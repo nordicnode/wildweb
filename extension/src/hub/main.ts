@@ -51,9 +51,8 @@ import { LEVEL_ZOOM, type LodName } from "./atlas/lod";
 import { resolveTypedSite, type SearchResult, searchNames } from "./atlas/search";
 import type { AtlasSelection, AtlasView, HerePin, LayerToggles, MapHover } from "./atlas-view";
 import { createDenCard } from "./den-card";
-import { createDexTab, type DexTab, dexTabBadge } from "./dex";
+import type { DexTab } from "./dex";
 import { exploredPercent } from "./model";
-import { renderTeam } from "./team";
 import { TileDataSource } from "./tile-source";
 
 // The full-page Hub (ADR-0028, ADR-0044). The Map tab is the painted atlas:
@@ -144,16 +143,38 @@ function openSidePanel(): Promise<string> {
 }
 
 // Dex tab (O11, ADR-0083): GET /me/dex when signed in, at most once a minute.
+// The Dex grid module is loaded the first time the tab opens so it stays out of
+// the Hub's first paint (ADR-0440).
 let dexTab: DexTab | null = null;
 let dexLoadedAt = 0;
 let dexLoading: Promise<void> | null = null;
+let dexModule: Promise<typeof import("./dex")> | null = null;
+
+function dexTabModule(): Promise<typeof import("./dex")> {
+  dexModule ??= import("./dex");
+  return dexModule;
+}
+
+async function createDexTabOnce(): Promise<DexTab> {
+  if (dexTab) return dexTab;
+  const { createDexTab } = await dexTabModule();
+  dexTab ??= createDexTab(query("[data-dex-host]"), {
+    openPanel: openSidePanel,
+    retry: () => void loadDex(true),
+    showOnTeam: (speciesId) => {
+      teamHighlight = speciesId;
+      selectTab("team");
+    },
+  });
+  return dexTab;
+}
 
 function loadDex(force = false): Promise<void> {
-  if (!dexTab) return Promise.resolve();
-  if (!force && dexTab.model?.loaded && Date.now() - dexLoadedAt < 60_000) return Promise.resolve();
+  if (!force && dexTab?.model?.loaded && Date.now() - dexLoadedAt < 60_000)
+    return Promise.resolve();
   dexLoading ??= (async () => {
-    const tab = dexTab;
-    if (!tab) return;
+    const tab = await createDexTabOnce();
+    const { dexTabBadge } = await dexTabModule();
     const signedIn = config.apiUrl ? await auth.hasSession().catch(() => false) : false;
     if (!signedIn) {
       tab.show(null);
@@ -859,12 +880,21 @@ async function strikeHeart(id: number): Promise<void> {
   await renderBlightPanel(message);
 }
 
-// Team tab: the roster the side panel cached on this device (ADR-0033).
+// Team tab: the roster the side panel cached on this device (ADR-0033). The
+// team module loads the first time the tab opens (ADR-0440) and again whenever
+// the roster changes after that.
 let teamHighlight: CreatureSpeciesId | null = null;
+let teamModule: Promise<typeof import("./team")> | null = null;
+let teamShown = false;
+
 async function renderRoster(): Promise<void> {
   const roster = await readRoster(store);
   setTabCount("team", roster.length > 0 ? String(roster.length) : "");
+  if (activeTab !== "team" && !teamShown) return;
+  teamModule ??= import("./team");
+  const { renderTeam } = await teamModule;
   renderTeam(query("[data-team-host]"), roster, { openPanel: openSidePanel }, teamHighlight);
+  teamShown = true;
   teamHighlight = null;
 }
 
@@ -888,15 +918,6 @@ function init(): void {
       hubWindowId = win.id;
     })
     .catch(() => undefined);
-  dexTab = createDexTab(query("[data-dex-host]"), {
-    openPanel: openSidePanel,
-    retry: () => void loadDex(true),
-    showOnTeam: (speciesId) => {
-      teamHighlight = speciesId;
-      selectTab("team");
-    },
-  });
-  dexTab.loading();
   renderLegend();
   const start = location.hash.slice(1);
   selectTab(isTab(start) ? start : "map");

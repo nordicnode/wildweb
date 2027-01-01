@@ -136,6 +136,8 @@ describe("built extension output", () => {
     // join a first-paint set.
     // Caps ~6% above that baseline: side panel 680,000, Hub 590,000, worker
     // 535,000. Raise one only with a new measurement in the ADR and PR.
+    // ADR-0083 loads the Dex grid and Team tab on first open, so the Hub first
+    // paint stays at 575,189 bytes (below the 577,298 measured on main).
     const side = firstPaint("sidepanel.js");
     expect(side.total).toBeLessThan(680_000);
     expect(side.files.some((file) => file.includes("atlas-view"))).toBe(false);
