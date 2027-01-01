@@ -189,7 +189,6 @@ import {
 } from "./site-sorting";
 import { sparAgainstGuards } from "./spar";
 import { renderStatPanel, statPanelModel } from "./stat-panel";
-import { readStoredControl, siteControlLine, writeStoredControl } from "./tribe-control";
 import {
   canAfford,
   titleLabel,
@@ -199,6 +198,7 @@ import {
   traderPurseLine,
   traderSections,
 } from "./trader";
+import { readStoredControl, siteControlLine, writeStoredControl } from "./tribe-control";
 import { obtainTurnstileToken } from "./turnstile";
 import { creatureTypeChips, renderTypeChips } from "./type-chips";
 import { VISITS_KEY, type VisitStatus, visitStatus } from "./visits";
