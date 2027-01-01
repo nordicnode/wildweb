@@ -53,6 +53,7 @@ import type {
   HeartRecord,
   NamedRegion,
 } from "./blight";
+import type { BondChange, SetNicknameResult } from "./bond";
 import type {
   BustleApplyBatchInput,
   BustleApplyBatchResult,
@@ -95,7 +96,6 @@ import type {
   NoteClanInput,
   NoteClanResult,
 } from "./clans";
-import type { BondChange, SetNicknameResult } from "./bond";
 import type { ServerEnv } from "./config";
 import type {
   ApplyHeartStrikeInput,
