@@ -23,6 +23,14 @@ const clanJson = {
   week_points: 4,
   total_points: 12,
   goal: { week: 2975, kind: "tend", progress: 7, target: 30, tiers_claimed: [1] },
+  warband_goal: {
+    week: 2975,
+    warband: 1,
+    kind: "scout",
+    progress: 3,
+    target: 24,
+    claimed: false,
+  },
 };
 
 describe("Supabase repository clans adapter", () => {
@@ -72,10 +80,24 @@ describe("Supabase repository clans adapter", () => {
             outcome: "claimed",
             tier: 3,
             shells: 100,
+            material: "peat",
+            material_count: 6,
             egg_species: "bognewt",
             total_shells: 130,
             progress: 30,
             threshold: 30,
+          };
+          break;
+        case "clan_warband_claim":
+          payload = {
+            outcome: "claimed",
+            warband: 1,
+            shells: 25,
+            material: "peat",
+            material_count: 3,
+            total_shells: 155,
+            progress: 24,
+            target: 24,
           };
           break;
         case "clan_summary":
@@ -267,6 +289,14 @@ describe("Supabase repository clans adapter", () => {
       weekPoints: 4,
       totalPoints: 12,
       goal: { week: 2975, kind: "tend", progress: 7, target: 30, tiersClaimed: [1] },
+      warbandGoal: {
+        week: 2975,
+        warband: 1,
+        kind: "scout",
+        progress: 3,
+        target: 24,
+        claimed: false,
+      },
     });
 
     const created = await repo.createClan({ userId: PLAYER_ID, name: "Amber Wardens", now: NOW });
@@ -301,8 +331,18 @@ describe("Supabase repository clans adapter", () => {
       outcome: "claimed",
       tier: 3,
       shells: 100,
+      material: "peat",
+      materialCount: 6,
       eggSpecies: "bognewt",
       totalShells: 130,
+    });
+    expect(await repo.claimClanWarbandGoal({ userId: PLAYER_ID, week: 2975, now: NOW })).toEqual({
+      outcome: "claimed",
+      warband: 1,
+      shells: 25,
+      material: "peat",
+      materialCount: 3,
+      totalShells: 155,
     });
 
     const summary = await repo.clanSummary({ userId: PLAYER_ID, clanId: CLAN_ID, now: NOW });
@@ -402,6 +442,7 @@ describe("Supabase repository clans adapter", () => {
         "clan_manage_member",
         "note_clan_activity",
         "clan_goal_claim",
+        "clan_warband_claim",
         "clan_summary",
         "clan_roster",
         "clan_list",

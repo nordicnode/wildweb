@@ -130,11 +130,13 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
 - ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
 - ADR-0161 — Seasons v1: four-week season clock, land-rush den reset, Renown track (capped daily), territory score, final-72h underdog boost, end rewards (titles, banner, prestige star) and season archive, `GET /season` (migration 0053)
+- ADR-0162 — Season track view model: `seasonTrack` turns the season state and the player’s Renown, tribe and underdog flag into the exact text and goals for the panel (day of 28, time left, what an action pays today, Explorer/Champion/Victor goals); pure shared helper, no migration
 - ADR-0230 — Seeded economy and battle band simulator: a deterministic day-loop ledger (`shared/src/sim/economy.ts`) over the real energy, quest, den yield, Trader and training point constants for casual/regular/grinder players, a quick seeded win-rate band check with home advantage and bought training (`shared/src/sim/battle-bands.ts`), tests that catch runaway sources and sinks, and `scripts/sim-report.ts` for the numbers (no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0252 — The extension test suite tolerates a loaded CI runner: a 20 s vitest timeout and `--bypass-lock` on the temp-dir Firefox build so the two parallel vite builds stop clashing (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0235 — Trader purchase guards from the security review: `trade_buy` refuses an item stack already at 99 (`inventory_full`), a tonic that would only partly fit under the 120 budget (`tp_overflow`) and a rename to a name another trainer already uses (`trainer_name_taken`), never charging Shells for a refusal (migration 0078)
+- ADR-0430 — Streak fairness model: `shared/src/sim/streak.ts` simulates seven play patterns over 56 days on the real `advanceStreak` / `QUEST.streakDays` / `QUEST.streakBonus`; one missed day costs up to 6 streak-days and a player who misses one day a week earns no streak bonus at all, while a one-day-per-cycle grace restores it without passing the perfect ceiling (no migration)
 
 - ADR-0225 — Site of the day: one curated landmark per biome per day picked from the pulse's day seed (`data/featured-sites.json`), featured spawns (chance ×1.5, rare weight ×1.5) applied identically on the device and the Worker, site card line and Hub list of six (no migration; CODE-AGENT-BRIEF Task 14)
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
@@ -142,6 +144,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0255 — Quests 2.0: quest rewards in the new economy — a quest may pay a material with its claim (`grant_material` in the same transaction), biome forage quests pay that biome's material, and the reward line shows it (migration 0082)
 - ADR-0256 — Quests 2.0: forage, trade and breed families with server-truthful counters recorded only after the action succeeded
 - ADR-0257 — Quests 2.0: more real-world event quests (Aurora, Eclipse) offered only while their event condition is active
+- ADR-0180 — Warband goals that pay: a seeded small weekly goal per warband (12-member crew) paid in Shells and the week's material to every member who claims, a `yield` goal kind counted by the daily den yield, and materials on the clan goal tiers (migration 0062)
 
 
 New ADRs take the next free number and are added by the PRs that own them.
@@ -2046,10 +2049,6 @@ Consequences:
 - Follow-up: a link from the side-panel dex to the Hub tab and a "next tier" highlight once the layout lands.
 
 
-
-
-
-
 ## ADR-0142 — Fair knockouts: one creature stays home on a first loss
 
 Status: Accepted (2026-12-31). Cohesion audit #7 (ADR-0125), the KO rule. Migration 0069 (`supabase/migrations/0069_fair_knockouts.sql`). No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or art; no UI is changed in this PR (the copy helper `stayedHomeLine` and the `Needs UI:` item in the Code agent log are the hand-off to Hark).
@@ -2395,8 +2394,6 @@ Consequences:
 - Follow-ups: O7 replaces the several "Guard with X" buttons with one Guard button and a picker; O9 adds the Next step bar under the header; O10 unlocks tabs per trail; O11 gives the Hub a real Dex (the panel keeps its Dex fold until then); season standing replaces the weekly one when Seasons v1 lands.
 
 
-
-
 ## ADR-0225 — Site of the day: a daily spotlight in every biome (Task 14)
 
 Status: Accepted (2027-01-01). No migration. Builds on the World Pulse (ADR-0034), live spawns (ADR-0038) and the curated domain list (ADR-0018). Task 14 of `docs/CODE-AGENT-BRIEF.md`, `docs/design/living-world.md` §2.4. (ADR-0116 from the brief's Task 14 header is taken on main by battle engine B2b, so the crew block 0225-0229 is used as the crew numbering table assigns.)
@@ -2416,8 +2413,6 @@ Consequences:
 - Privacy unchanged: only curated domains in the bundled list are ever featured; nothing about the player's browsing is sent, stored or logged, and the Worker never learns which site a player is on until they act.
 - **Needs UI (Hark)**: show the site card line (`featuredHereLine(state.pulse, site)`, plain text row, suggested hook `data-featured-site`) when it is non-null, and a "Site of the day" list in the Hub map legend from `featuredPanelModel(pulse)` (title, six lines, empty state; suggested hooks `data-featured-sites`/`data-featured-biome`). **Needs graphics:** a map banner / spotlight pin for the day's featured site in the Hub (data: `featuredSites(pulse)` in shared).
 - Follow-up: when materials land (Task 15), add the 2× material yield at the featured site through the same `isFeaturedSiteKey` check; a titan day can defer the spotlight by reading `pulse.state.events` here (titans wait on Mikey).
-
-
 
 
 ## ADR-0260 — Titles and milestones ledger: a reason to look back at what you have done
@@ -2470,3 +2465,87 @@ Consequences:
 - **Needs graphics (Hark)**: Heart phase art/skins on the Heart marker and the Hub Heart card (data: `heartPhase(hp, maxHp)`, `phaseBefore/phaseAfter` in the strike response, hooks `data-heart`, `data-hearts`), a strike replay using the returned v2 `log` (the existing den battle replay can take it as-is), a Blightshards icon (`MATERIAL_ART` entry for id `blightshard`, which is already in `data/materials.json` `special`), and a ceremony flourish on the `heart_ceremony` Log row.
 - **Deploy order**: apply migration 0072 before the Worker that ships ADR-0215 (the route calls `heart_strike_apply`; `activity_event_add` with `heart_ceremony` needs the widened kind check). An old extension keeps working against the new Worker and the old Worker keeps working against the new schema.
 - ADR-0215 — Heart strikes: the Blight Heart as a shared raid on the v2 engine — a defender squad by phase, `POST /hearts/strike`, damage feeding the shared HP, Blightshards and a season story beat on the break, the naming ceremony in the Log, idempotent requests (migration 0072)
+## ADR-0430 — Streak fairness model: what one missed day costs on the daily streak
+
+Status: Accepted (2027-01-01). No migration. Backlog B-27 (balance and simulation stream). Dev tooling only; no UI, no art, no route, no new dependency. Uses the B-27 ADR block (0430–0434).
+
+Context: the daily streak pays `QUEST.streakBonus` (100 Shells, 150 XP, an egg) on every 7th consecutive day with all three dailies claimed (`quest_claim` in migration 0017 and `advanceStreak` in `shared/src/quests.ts`). Any missed day resets `current` to 1. Backlog B-27 asks whether that punishes a missed day too hard, measured rather than guessed.
+
+Decision:
+- **`shared/src/sim/streak.ts`** — `simulateStreak({ seed, days, pattern, graceDays })` runs the real `advanceStreak` over a completion pattern and reports bonuses, bonus Shells/XP, resets, the longest streak, the first bonus day and the worst progress lost to one miss. Seven patterns (`STREAK_PATTERNS`): perfect, miss-weekly (one missed day in seven), miss-every-4th, miss-three-straight (two 3-day gaps), alternate, random-half, random-80.
+- **A grace variant** (`graceDays`): one missed day per 7-day cycle is forgiven — the streak continues and still counts toward its bonus. `compareStreakPatterns({ seed, days })` reports the live rule beside the grace for every pattern. This is a proposal for a design call, not a change to the rule: `quest_claim` is untouched.
+
+Numbers (seed `sim:streak:v1`, 56 days, Shells from streak bonuses only):
+
+| pattern | live rule: bonuses / Shells (resets, worst loss) | one-grace: bonuses / Shells | gain |
+|---|---|---|---|
+| perfect | 8 / 800 (0, 0) | 8 / 800 | +0 |
+| miss-weekly | 0 / 0 (8, 6) | 8 / 800 | +800 |
+| miss-every-4th | 0 / 0 (14, 3) | 5 / 500 | +500 |
+| miss-three-straight | 6 / 600 (2, 6) | 6 / 600 | +0 |
+| alternate | 0 / 0 (28, 1) | 0 / 0 | +0 |
+| random-half | 0 / 0 (14, 5) | 1 / 100 | +100 |
+| random-80 | 3 / 300 (10, 6) | 4 / 400 | +100 |
+
+Findings:
+- **One missed day costs up to 6 streak-days of progress** (the cap is `QUEST.streakDays - 1`), and a player who is perfect six days a week but misses the seventh earns **zero** streak bonuses in eight weeks (perfect earns 800 Shells). An 80%-active player earns 3 bonuses (300 Shells).
+- A **one-per-cycle grace** restores the weekly misser to the full 800, gives the every-4th-day player 500, and never lets any pattern pass the perfect ceiling (8 bonuses) — so it rewards returning without making the bonus farmable.
+- Reported to the Captain as a design call (grace day in `quest_claim`/`advanceStreak`); the simulator and tests pin whichever rule is chosen.
+
+Tests (`shared/test/streak-sim.test.ts`, 6): determinism and every pattern covered; a perfect player earns exactly one bonus per 7 days and no pattern ever exceeds that ceiling; a miss loses at most 6 streak-days and two 3-day gaps still leave four clean weeks; the harsh case (weekly miss = 0 bonuses) and the grace recovery (8) are documented; the grace never pays more than a perfect run; a partial player is never punished more with a grace than without.
+
+Consequences:
+- The streak curve is now measured; a future change to `streakDays`, the bonus or the reset rule re-runs in one command (`scripts/sim-report.ts` prints the table).
+- **Needs UI / graphics**: none. Follow-up: the grace rule, if Hark wants it, is a small change in `advanceStreak` and `quest_claim` with a migration (the B-27 block reserves 0122–0123).
+
+
+## ADR-0162 — Season track view model
+
+Status: Accepted (2027-01-01). No migration, no route, no dependency, no CSS, no graphics. Pure shared helper plus tests; UI is Hark’s.
+
+Context: ADR-0161 gave the Worker a season clock and `/season` feed and gave the extension copy lines (`seasonLine`, `seasonStandingsLine`, `seasonArchiveLine`, `titlesLine`). Those lines say where the season stands and who leads, but nothing turns the season and the player’s own numbers into a track the panel can show: how far through the four weeks the player is, what an action pays today with the underdog boost, and which of the season’s three rewards they are on course for. Hark’s panel needs one tested view model rather than re-deriving those rules in markup.
+
+Decision:
+- **`seasonTrack(input)` in `shared/src/seasons.ts`** takes `{state, nowMs, renown, tribe, underdog}` (the `SeasonState` from `/season`, the player’s profile `renown` and tribe, and the cached control `isUnderdog`) and returns a plain object with exact copy:
+  - `headline`: `"Season 1 · day 5 of 28"` in a running season, `"Season 1 · starts soon"` before the anchor.
+  - `clockLine`: `"24d 0h left"` while open, `"Land rush · 12h 0m left"` in the land rush, `"Final 72 hours · 1d 12h left"` in the last 72 hours, `"Starts in 3d 4h"` while upcoming.
+  - `progressBp`: how far through the season, 0..10000.
+  - `rateLine`: the Renown an action pays today from `RENOWN_AWARDS` and `renownFor` — `"A catch pays 5 Renown · challenge win 6 · daily cap 60"`, with `(underdog ×1.25)` or `(×1.5)` in the final 72 hours.
+  - `goals`: the three season rewards as `{key, label, hint, met}` — Explorer (1 Renown), Champion (top 10, with "N more Renown to reach the top 10" against the 10th place when ten are ranked) and Victor (the player’s tribe leads the territory score).
+- **No new route or storage**: the model reads only data that already exists (`GET /season`, `GET /me`, `GET /tribes/control`). The strings in `seasonTrack` are the source of truth for the track copy: if the panel words a goal differently, change it here and in `shared/test/season-track.test.ts` so the two never drift.
+- **Tests**: `shared/test/season-track.test.ts` (5): day count and time left, upcoming/land-rush/final clock lines, the underdog rate line in the final 72 hours, the three goals behind the top 10 and in it, and a state parsed from the wire.
+
+Consequences:
+- The panel can render the season track from one tested helper with no game rules in markup.
+- **Needs UI (Hark)**: season track block in the profile section — headline, clock line, a progress bar driven by `progressBp`, the rate line, and the three goals (check mark plus hint); call `seasonTrack({state, nowMs: Date.now(), renown: profile.renown ?? 0, tribe: profile.tribeId, underdog: isUnderdog(control, profile.tribeId)})` with `state` from `api.getSeason()`. Suggested hooks: `data-season-track`, `data-season-goal="explorer|champion|victor"`.
+## ADR-0180 — Warband goals that pay: a small weekly goal per warband, a `yield` goal counted by the daily den yield, and materials on the clan goal tiers
+
+Status: Accepted (2027-01-01). Cohesion audit #13 (`docs/design/cohesion-audit.md` §7 row 13 "Clans v1 that play"), `docs/design/clans.md` phase 2 ("Warbands ... small goals"). Migration 0062. No graphics, CSS, new dependencies, permissions, `.github/workflows` or wrangler environment changes. Clans v0 (ADR-0119) unchanged in shape: same tables, caps, anti-abuse delays (3-day account, 24 h join delay, 24 h contribution delay, 20/day member cap) and privacy rule.
+
+Context: Clans v0 gave a clan one weekly goal; the warband (up to 12 members, auto-joined on clan join) was a label on a roster. The new systems pay daily (den yields, ADR-0155: Shells + the biome's material) but the clan goal never asked for them, and its tiers paid only Shells and an egg, so a small crew inside a big clan had nothing of its own to chase.
+
+Decision:
+- **Shared rules (`shared/src/clans.ts`)** — pure, mirrored in SQL and parity tested.
+  - `ClanGoalKind` gains `"yield"` ("Bring in den yields", base 12); it joins the end of the weekly rotation, now 7 kinds (`clanWeeklyGoal(week)`).
+  - Clan goal tiers now pay the week's material as well as Shells: tier 1 = 30 Shells + 2, tier 2 = 60 + 4, tier 3 = 100 + 6 + the week's egg. `clanGoalBiome(week)` / `clanGoalMaterial(week)` = the rotating biome's primary material (`DEN_BIOME_MATERIAL`); `ClanGoalTierView` carries `material` and `materialId`.
+  - **Warband goal**: `CLAN_WARBAND_GOALS` (same verified action kinds, smaller bases 12/12/10/8/12/8/6, including `yield`), `clanWarbandGoal(week, warband)` seeded from `(week × 3 + warband) mod 7` so squads chase different targets, `clanWarbandGoalView` with target `clanGoalTarget(base, activeInWarband)`, a single reward `CLAN.warbandReward = { shells: 25, material: 3 }` per member per week, and `claimable` when the warband reached its target.
+- **Migration 0062 (`supabase/migrations/0062_clan_goals.sql`)**:
+  - Helpers recreated/extended: `clan_week_goal_kind`/`clan_week_goal_base` (7 kinds), `clan_goal_material`, `clan_goal_material_count`, `clan_warband_goal_kind`, `clan_warband_goal_base`.
+  - New tables `clan_warband_weeks (clan_id, warband, week, progress, target, created_at)` and `clan_warband_claims (clan_id, warband, player_id, week, claimed_at)`; RLS enabled, service_role only.
+  - `note_clan_activity` recreated: accepts `yield`, and a verified contribution now counts toward the clan goal and/or the contributor's warband goal when the kind matches either (same 24 h delay, same 20/day per-member cap and daily resets; a contribution can count for both when both weeks ask for the same kind). Warband row created/retargeted on demand with the current active warband count.
+  - `clan_goal_claim` recreated: grants the week's material with the Shells and the egg, returns `material`/`material_count`.
+  - `clan_warband_claim(user, week, now)`: one claim per member per current week when the warband row's progress reached its target; pays `CLAN.warbandReward`; refuses `incomplete`, `too_new` (< 24 h), `wrong_week`, `not_in_clan`.
+  - `clan_for_player` recreated: adds `warband_goal { week, warband, kind, progress, target, claimed }`.
+  - `den_yield_tick` recreated from the latest definition on main (0050) with one added line: each paid guard owner counts one `yield` toward a matching goal (`note_clan_activity(v_owner, 'yield', 1, p_now)`), best effort under the same caps.
+- **Server (`server/src/clans.ts`, `supabase-repository.ts`, test helpers)**: `ClanForPlayerRecord.warbandGoal`, `presentClan` adds `warbandGoal` (view built from the shared helper), `POST /clans/warband/claim` (`requireAuth` + `enforceRateLimit`), `ClanRepository.claimClanWarbandGoal` with Supabase RPC mapping and memory mirror; the clan goal claim response carries the material reward; `noteClan` accepts `yield`.
+- **Extension data layer (`extension/src/api.ts`, `clans.ts`)**: API types (`ClanSummaryForMe.warbandGoal`, material in `ClanGoalClaimResponse`) and the `claimClanWarbandGoal()` client call; pure view-model helpers returning exact text: `warbandGoalLine`, `warbandRewardLine`, `warbandClaimNotice` and material in `clanTierRows`/`clanGoalClaimNotice`. No UI, CSS or art (see Needs UI below).
+- **Integrates**: den yields (ADR-0155) feed the new goal kind and the material rewards; materials (crew 3) are the reward; the clan hall and weekly goal (ADR-0119) stay the way in; claiming pays Shells (Trader sink, ADR-0150/0151) and materials (forage/crafting sink).
+- **Tests**: shared `clans.test.ts` (rotation of 7, material per tier, warband seeding/target/claim); PGlite `clan-goals.test.ts` (parity of all helpers, warband contribution + claim + once per member + claimed flag in `clan_for_player` + warbands kept apart, `den_yield_tick` counting `yield` for the clan and a warband goal and the material on the tier-3 claim); server `clans.test.ts` (the goal test moved to a "tend" week; a new warband-goal route test incl. incomplete/claimed/already claimed/not in clan and contribution), `clans-adapter.test.ts` (new RPC + material mapping).
+- **Deploy order**: apply migration 0062 before the Worker that ships this ADR; release the extension with the Worker. The weekly kind for the current week changes with the 7-kind rotation (progress is kept).
+
+Consequences:
+- A warband now has a small goal of its own that pays every member who claims it, and the weekly clan goal asks for den yields and pays materials, so the dens, materials and economy loops connect to clans.
+- Warband goals are derived from the same action hooks as the clan goal (no new routes for counting, no per-member fan-out: one row per warband per week, one claim row per member per week).
+- The tier-1/2/3 clan rewards are larger now (materials added); `CLAN.warbandReward` is the only new reward constant to balance later.
+- **Needs UI (Hark)**: on the clan card, under the weekly goal tiers, show the warband goal block: `warbandGoalLine(clan.warbandGoal)` and `warbandRewardLine(clan.warbandGoal)` as plain lines, a "Claim warband reward" button when `clan.warbandGoal.claimable` and not `claimed` calling `api.claimClanWarbandGoal()`, a "Warband goal reward claimed this week." line when claimed, and the notice `warbandClaimNotice(result)` after claiming (data: `GET /me` and `GET /clans/:id` carry `warbandGoal`; `POST /clans/warband/claim`). Material icons (crew 3 art) can sit next to the reward line.
+- Follow-up: clan contributions can count toward both goals when their kinds match (intended: a catch helps your clan and your squad); revisit the warband bases once a few hundred players are active.
