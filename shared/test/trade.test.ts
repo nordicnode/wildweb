@@ -182,7 +182,7 @@ describe("trade state (ADR-0525)", () => {
   it("ticks the real world with the shared topology and stays inside 300 bytes", () => {
     const topology = tradeTopology(tradeGraph());
     const state = tradeTick(defaultTradeState(topology), inputs(), topology);
-    expect(encodeTradeState(state).length).toBe((39 + 30 + 24) * 2);
+    expect(encodeTradeState(state).length).toBe((39 + TRADE_SUPPLY_SLOTS + 24) * 2);
     expect(encodeTradeState(state).length).toBeLessThanOrEqual(300);
   });
 

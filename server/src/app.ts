@@ -54,6 +54,7 @@ import { errorResponse } from "./errors";
 import { registerHeartStrikeRoutes } from "./heart-strike";
 import { createJsonLogger, type Logger } from "./logging";
 import { defaultMapCache, type MapCache, registerMapRoutes } from "./map";
+import { registerMarketRoutes } from "./market";
 import { registerMaterialRoutes } from "./materials";
 import { grantSquadXpSafely, grantXpSafely } from "./progress";
 import { noteQuest, registerQuestRoutes } from "./quests";
@@ -1065,6 +1066,7 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   registerTraderRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+  registerMarketRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerTitleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 

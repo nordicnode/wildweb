@@ -77,3 +77,51 @@ export function compareSinkProposals(options: { seed?: string } = {}): SinkCompa
   }
   return rows;
 }
+
+export interface MarketLedgerRow {
+  archetype: ArchetypeId;
+  /** "none" is the game's economy today; "market" is the same run with the hub market (ADR-0535). */
+  variant: "none" | "market";
+  shellsEarned: number;
+  shellsSpent: number;
+  shellsEnd28: number;
+  shellsEnd84: number;
+  saturationDay28: number | null;
+  saturationDay84: number | null;
+  marketBought: number;
+  marketSold: number;
+  marketSpent: number;
+  marketEarned: number;
+}
+
+/**
+ * The hub market before and after (ADR-0535): the same player with the real
+ * Trader alone and with the market beside it, at 28 and 84 days. Deterministic
+ * per seed.
+ */
+export function compareMarketLedger(options: { seed?: string } = {}): MarketLedgerRow[] {
+  const seed = options.seed ?? "sim:market:v1";
+  const rows: MarketLedgerRow[] = [];
+  for (const archetype of ARCHETYPES) {
+    for (const variant of ["none", "market"] as const) {
+      const market = variant === "market";
+      const short = simulateEconomy({ seed, days: 28, archetype, market });
+      const long = simulateEconomy({ seed, days: 84, archetype, market });
+      rows.push({
+        archetype,
+        variant,
+        shellsEarned: short.shells.earned,
+        shellsSpent: short.shells.spent,
+        shellsEnd28: short.shells.end,
+        shellsEnd84: long.shells.end,
+        saturationDay28: short.sinkSaturationDay,
+        saturationDay84: long.sinkSaturationDay,
+        marketBought: short.market.bought,
+        marketSold: short.market.sold,
+        marketSpent: short.market.spent,
+        marketEarned: short.market.earned,
+      });
+    }
+  }
+  return rows;
+}

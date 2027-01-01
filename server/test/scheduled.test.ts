@@ -174,6 +174,11 @@ describe("scheduled database maintenance", () => {
         name: "activity_events_prune",
         body: { p_before: new Date(NOW - 14 * 24 * 60 * 60 * 1000).toISOString() },
       },
+      // Trade rows older than 7 days (ADR-0534).
+      {
+        name: "trades_prune",
+        body: { p_before: new Date(NOW - 7 * 24 * 60 * 60 * 1000).toISOString() },
+      },
     ]);
     expect(records.find((r) => r.event === "wild_action_cleanup")?.fields.deleted).toBe(4);
     expect(records.find((r) => r.event === "quest_cleanup")?.fields.deleted).toBe(5);
@@ -235,6 +240,7 @@ describe("scheduled database maintenance", () => {
       "wild_action_cleanup",
       "quest_cleanup",
       "activity_events_prune",
+      "trades_prune",
     ]);
     expect(records.find((r) => r.event === "cron_step_failed")).toMatchObject({
       level: "error",
