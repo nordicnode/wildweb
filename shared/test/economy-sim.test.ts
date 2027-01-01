@@ -1,16 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { ENERGY } from "../src/constants";
+import { CREATURE_STATS } from "../src/creature-stats";
+import { DEN_YIELD, FORAGE, MATERIAL_IDS } from "../src/materials";
 import {
-  CREATURE_STATS,
-  DEN_YIELD,
-  ENERGY,
-  MATERIAL_IDS,
   SHELL_SOURCES,
   SIM_ARCHETYPES,
   type SimArchetype,
   simulateEconomy,
-  TRADER,
-  traderGoods,
-} from "../src/index";
+} from "../src/sim/economy";
+import { TRADER, traderGoods } from "../src/trader";
 
 // Seeded economy bands (ADR-0230). The simulator drives the real constants;
 // these tests fail when a new source outruns every sink, when a sink price
@@ -141,11 +139,11 @@ describe("economy simulator (ADR-0230)", () => {
   });
 
   it("bounds the materials supply by the forage cap and den yield", () => {
-    const forageCap = 20;
+    const forageCap = FORAGE.dailyCap;
     for (const archetype of ["casual", "regular", "grinder"] as const) {
       const sim = run(archetype);
       const dens = SIM_ARCHETYPES[archetype].dens;
-      const perDayCap = forageCap + dens * DEN_YIELD[3].material;
+      const perDayCap = forageCap * FORAGE.yieldPerForage + dens * DEN_YIELD[3].material;
       for (const day of sim.ledger) {
         expect(day.materialsGained, `${archetype} day ${day.day}`).toBeLessThanOrEqual(perDayCap);
       }

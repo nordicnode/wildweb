@@ -2,7 +2,7 @@ import { ACTION_COSTS, ENERGY } from "../constants";
 import { CREATURE_STATS, levelForXp, XP_AWARDS } from "../creature-stats";
 import { type DenTier, denStrengthAt, denTierAt } from "../den";
 import { ENCOUNTER } from "../encounter";
-import { DEN_BIOME_MATERIAL, DEN_HELD_AWARD, DEN_YIELD } from "../materials";
+import { DEN_BIOME_MATERIAL, DEN_HELD_AWARD, DEN_YIELD, FORAGE } from "../materials";
 import { QUEST, QUEST_POOL, type QuestTemplate } from "../quests";
 import { createRng, type Rng } from "../rng";
 import { TRADER, type TraderGood, traderGoods, traderPrice } from "../trader";
@@ -234,7 +234,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
   const archetype: SimArchetype = { ...SIM_ARCHETYPES[archetypeId], ...options.overrides };
   const rng = createRng(seed);
   const cap = ENERGY.cap;
-  const forageCap = 20;
+  const forageCap = FORAGE.dailyCap;
   const biomeIds = Object.keys(DEN_BIOME_MATERIAL) as (keyof typeof DEN_BIOME_MATERIAL)[];
 
   const dens: GuardSlot[][] = [];
@@ -422,9 +422,10 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       if (foragesLeft > 0) {
         const biome = biomeIds[rng.nextInt(0, biomeIds.length)] as keyof typeof DEN_BIOME_MATERIAL;
         const mat = DEN_BIOME_MATERIAL[biome];
-        materials += foragesLeft;
-        materialsByType[mat] = (materialsByType[mat] ?? 0) + foragesLeft;
-        record.materialsGained += foragesLeft;
+        const amount = foragesLeft * FORAGE.yieldPerForage;
+        materials += amount;
+        materialsByType[mat] = (materialsByType[mat] ?? 0) + amount;
+        record.materialsGained += amount;
         record.actions.forage += foragesLeft;
         foragesLeft = 0;
       }

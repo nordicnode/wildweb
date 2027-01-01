@@ -147,7 +147,6 @@ describe("shared/ stays portable", () => {
       "./energy",
       "./quests",
       "./rng",
-      "./sim",
       "./species",
       "./species-stats",
       "./species-stats-rules",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BATTLE_BAND_LIMITS, runBattleBands } from "../src/index";
+import { BATTLE_BAND_LIMITS, runBattleBands } from "../src/sim/battle-bands";
 
 // Seeded win-rate bands (ADR-0230). The deep balance harness stays in
 // battle-v2-balance.test.ts (1,000 battles a tier); this quick band check
