@@ -3,6 +3,7 @@ export * from "./content";
 export * from "./den";
 export * from "./engine";
 export * from "./field";
+export * from "./learnset";
 export * from "./loadout";
 export * from "./matchup";
 export * from "./orders";

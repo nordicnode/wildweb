@@ -48,6 +48,7 @@ describe("migrations", () => {
       "dens",
       "eggs",
       "encounter_attempts",
+      "event_grants",
       "heartbeat",
       "landmark_names",
       "map_cells",

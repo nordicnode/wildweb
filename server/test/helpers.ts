@@ -178,6 +178,9 @@ import type {
   DenSnapshotResult,
   DexRecord,
   EggRecord,
+  EventMaterialRecord,
+  EventRewardGrantInput,
+  EventRewardGrantResult,
   GameRepository,
   GuardDenInput,
   GuardDenResult,
@@ -203,6 +206,8 @@ import type {
   SetLoadoutResult,
   SetOrdersInput,
   SetOrdersResult,
+  TeachScrollInput,
+  TeachScrollResult,
   TitleRecord,
   TradeBuyInput,
   TradeBuyResult,
@@ -245,6 +250,8 @@ function withProgress(c: CreatureRecord): { progress?: CreatureProgressFields } 
 function withChallengeFields(c: CreatureRecord) {
   return {
     ...withProgress(c),
+    ...(c.genome ? { genome: c.genome } : {}),
+    ...(c.knownTechniques ? { knownTechniques: [...c.knownTechniques] } : {}),
     ...(Array.isArray(c.loadout) ? { loadout: [...c.loadout] } : {}),
     ...(c.heldItem !== undefined ? { heldItem: c.heldItem } : {}),
     ...(c.orders !== undefined ? { orders: c.orders } : {}),
@@ -394,6 +401,8 @@ export class MemoryGameRepository implements GameRepository {
   readonly trades = new Map<string, TradeBuyResult>();
   /** Titles and milestones (ADR-0260): earned title id -> earned_at, per player. */
   readonly titles = new Map<string, Map<string, string>>();
+  /** Event grant keys already paid, per player (ADR-0190). */
+  readonly eventGrants = new Map<string, Set<string>>();
   readonly eggs: Array<{
     id: string;
     ownerId: string;
@@ -1934,6 +1943,45 @@ export class MemoryGameRepository implements GameRepository {
     return profile;
   }
 
+  async grantEventReward(input: EventRewardGrantInput): Promise<EventRewardGrantResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    const grants = this.eventGrants.get(input.userId) ?? new Set<string>();
+    const owned = profile.materials ?? {};
+    if (grants.has(input.grantKey)) {
+      return {
+        outcome: "already_granted",
+        itemId: input.itemId,
+        quantity: input.quantity,
+        balance: owned[input.itemId] ?? 0,
+        capped: false,
+      };
+    }
+    grants.add(input.grantKey);
+    this.eventGrants.set(input.userId, grants);
+    // Event materials live in the one materials purse (profiles.materials, ADR-0155).
+    const before = owned[input.itemId] ?? 0;
+    const next = Math.min(1000, before + input.quantity);
+    profile.materials = { ...owned, [input.itemId]: next };
+    return {
+      outcome: "granted",
+      itemId: input.itemId,
+      quantity: input.quantity,
+      balance: next,
+      capped: before + input.quantity > 1000,
+    };
+  }
+
+  async listEventMaterials(userId: string): Promise<EventMaterialRecord[]> {
+    const materials = this.profiles.get(userId)?.materials ?? {};
+    return Object.entries(materials)
+      .filter(([, quantity]) => quantity > 0)
+      .map(([materialId, quantity]) => ({ materialId, quantity }))
+      .sort((a, b) => a.materialId.localeCompare(b.materialId));
+  }
+
   async tradeBuy(input: TradeBuyInput): Promise<TradeBuyResult> {
     const profile = this.profiles.get(input.userId);
     if (!profile) {
@@ -2082,7 +2130,32 @@ export class MemoryGameRepository implements GameRepository {
     return { outcome: "updated", creature: { ...creature, orders: parsed.orders } };
   }
 
-  /** Mirrors 0006/0012/0060 attempt_catch: same checks, same order, same outcomes. */
+  async teachCreatureScroll(input: TeachScrollInput): Promise<TeachScrollResult> {
+    if (!/^[a-z][a-z0-9-]{1,31}$/.test(input.technique)) {
+      return { outcome: "invalid_technique" };
+    }
+    const profile = this.profiles.get(input.userId);
+    if (!profile || !(profile.scrolls ?? []).includes(input.scrollId)) {
+      return { outcome: "missing_scroll" };
+    }
+    const creature = this.creatures.find(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (!creature) {
+      return { outcome: "creature_not_found" };
+    }
+    const taught = creature.knownTechniques ?? [];
+    if (taught.includes(input.technique)) {
+      return { outcome: "already_known", creature: { ...creature, knownTechniques: [...taught] } };
+    }
+    creature.knownTechniques = [...taught, input.technique];
+    return {
+      outcome: "taught",
+      creature: { ...creature, knownTechniques: [...creature.knownTechniques] },
+    };
+  }
+
+  /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */ /** Mirrors 0006/0012/0060 attempt_catch: same checks, same order, same outcomes. */
   async attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult> {
     const profile = this.profiles.get(input.userId);
     if (!profile) {

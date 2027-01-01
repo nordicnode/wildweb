@@ -17,13 +17,13 @@ import {
   computeStats,
   DEN_HELD_AWARD,
   denChallengeLevel,
-  effectiveLoadout,
   effectiveOrders,
   hasHomeAdvantage,
   isItemId,
   isValidRequestId,
   KO_RECOVERY_MS,
   koUntilFrom,
+  loadoutFor,
   maxOrderSlots,
   type ProgressAward,
   phaseAt,
@@ -280,7 +280,15 @@ export function buildChallengeV2Combatant(
   if (!stats) {
     throw new Error(`battle v2: unknown species ${speciesId}`);
   }
-  const loadout = effectiveLoadout(c.loadout, speciesId);
+  const loadout = loadoutFor(
+    {
+      speciesId,
+      level: progress.level,
+      genome: c.genome ?? null,
+      taught: c.knownTechniques ?? [],
+    },
+    c.loadout ?? null,
+  );
   const orders = effectiveOrders(c.orders, loadout, {
     maxRules: maxOrderSlots({ level: progress.level, bond: c.bond ?? 0 }),
   });

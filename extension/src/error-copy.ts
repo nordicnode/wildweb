@@ -90,7 +90,9 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   training_stat_cap: "That stat is fully trained (40 points).",
   training_total_cap: "All 120 training points are assigned.",
   invalid_stat: "That isn't a stat that can be trained.",
-  invalid_loadout: "Pick 1 to 4 different techniques that exist.",
+  invalid_loadout: "Pick 1 to 4 different techniques this creature knows.",
+  invalid_scroll: "That scroll does not match this creature's types.",
+  scroll_missing: "You do not own that scroll yet.",
   invalid_item: "Pick a held item that exists.",
   item_not_owned: "You don't own that item yet. Earn Shells from quests and buy it at the Trader.",
   insufficient_shells:

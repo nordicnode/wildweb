@@ -32,6 +32,8 @@ function creature(over: Partial<Creature> = {}): Creature {
     tp: { vigor: 0, stamina: 0, bite: 0, guard: 0, spark: 0, ward: 0, wits: 0 },
     tpUnspent: 0,
     loadout: ["maul", "tackle", "brace"],
+    // Taught by scrolls so the fixture knows them (loadouts are known-only, ADR-0195).
+    taught: ["maul", "tackle", "brace"],
     ...over,
   };
 }

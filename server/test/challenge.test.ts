@@ -3,8 +3,10 @@ import {
   CHALLENGE,
   DEN_HELD_AWARD,
   KO_RECOVERY_MS,
+  knownTechniques,
   type StatBlock,
   type StoredBattleInputV2,
+  TECHNIQUE_IDS,
   type TribeId,
   XP_AWARDS,
   xpForLevel,
@@ -284,6 +286,30 @@ describe("POST /challenge rules", () => {
 });
 
 describe("POST /challenge results", () => {
+  it("fights only with techniques the creature knows, never a stale stored loadout", async () => {
+    const ctx = setup();
+    const { attackers } = await ctx.standard();
+    const attacker = attackers[0] as CreatureRecord;
+    const known = knownTechniques({ speciesId: attacker.speciesId, level: 50 });
+    const unknown = TECHNIQUE_IDS.filter((id) => !known.includes(id));
+    expect(unknown.length).toBeGreaterThan(1);
+    attacker.loadout = [unknown[0] as string, unknown[1] as string];
+    const ids = attackers.map((a) => a.id);
+    const { res, body } = await ctx.challenge({
+      denKey: DEN,
+      creatureIds: ids,
+      requestId: "req-00000001",
+    });
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    const stored = ctx.repository.battles[0]?.input as StoredBattleInputV2;
+    const mine = stored.sides[0].creatures.find((c) => c.id === attacker.id);
+    expect(mine?.techniques.length).toBeGreaterThan(0);
+    for (const id of mine?.techniques ?? []) {
+      expect(known).toContain(id);
+    }
+    expect(mine?.techniques).not.toContain(unknown[0]);
+  });
+
   it("flips the den on a win, KOs and returns the guards home, posts the attackers", async () => {
     const ctx = setup();
     const { guard, attackers } = await ctx.standard();
