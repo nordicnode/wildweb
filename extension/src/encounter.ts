@@ -97,7 +97,10 @@ export function encounterState(options: {
     return { kind: "empty" };
   }
   // The guaranteed first wild creature is never hidden by the day's soft cap.
-  if (spawn.firstWild !== true && !taperKeepsSpawn(playerId ?? "", siteKey, spawn.slot, visit.factor)) {
+  if (
+    spawn.firstWild !== true &&
+    !taperKeepsSpawn(playerId ?? "", siteKey, spawn.slot, visit.factor)
+  ) {
     return { kind: "quiet" };
   }
   return { kind: "spawn", spawn };
