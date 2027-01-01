@@ -51,7 +51,7 @@ function claim(
   const day = o.day ?? DAY;
   return call(
     db,
-    "public.quest_claim($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, 3, 7, 100, 'bognewt', 12, $12, $13)",
+    "public.quest_claim($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, 3, 7, 100, 'bognewt', 12, 0, $12, $13)",
     [
       user,
       o.kind ?? "daily",

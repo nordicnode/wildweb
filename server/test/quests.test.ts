@@ -552,6 +552,7 @@ describe("POST /quests/claim", () => {
       xp: quest.reward.xp,
       tp: quest.reward.tp,
       eggSpecies: quest.reward.eggSpecies,
+      material: quest.reward.material ?? null,
     });
     expect(claim.shells).toBe(quest.reward.shells);
     expect(claim.bonus).toBeNull();
