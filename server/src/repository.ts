@@ -4,6 +4,7 @@ import type {
   BattleSide,
   BiomeControlState,
   BiomeId,
+  ChronicleKind,
   CreatureGenome,
   CreatureProgressFields,
   CreatureSpeciesId,
@@ -371,6 +372,7 @@ export interface GameRepository
     InventoryRepository,
     TribeControlRepository,
     ActivityRepository,
+    ChronicleRepository,
     TraderRepository,
     SeasonRepository,
     TitleRepository,
@@ -907,4 +909,27 @@ export interface ActivityRepository {
   ): Promise<ActivityEventRecord[]>;
   /** Records one event (den held/taken, Heart broke, seasons/control) and answers its id. */
   activityEventAdd(input: ActivityEventInput): Promise<number>;
+}
+
+/** One row to append to the world Chronicle (ADR-0185); plain words only. */
+export interface ChronicleInput {
+  kind: ChronicleKind;
+  text: string;
+  biome: BiomeId | null;
+  tribe: TribeId | null;
+  now: number;
+}
+
+export interface ChronicleEntryRecord {
+  id: number;
+  kind: ChronicleKind;
+  text: string;
+  biome: BiomeId | null;
+  tribe: TribeId | null;
+  createdAt: number;
+}
+
+export interface ChronicleRepository {
+  chronicleAdd(input: ChronicleInput): Promise<number>;
+  chroniclePage(options?: { before?: number; limit?: number }): Promise<ChronicleEntryRecord[]>;
 }
