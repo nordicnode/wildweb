@@ -7,7 +7,14 @@ import type { GameRepository, NoteDexTierInput } from "./repository";
 // action the player already completed.
 
 export function genomeHasVariant(genome: CreatureGenome | null | undefined): boolean {
-  return genome != null && creatureVariants(genome).length > 0;
+  if (genome == null || !Array.isArray(genome.mutations)) {
+    return false;
+  }
+  try {
+    return creatureVariants(genome).length > 0;
+  } catch {
+    return false;
+  }
 }
 
 export async function noteDexTierSafely(
