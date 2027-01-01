@@ -1,13 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { getTrait, isTraitId, TRAIT_IDS, TRAITS } from "../src/battle/v2";
 import {
-  getTrait,
-  isTraitId,
   rollWildTrait,
   TRAIT_BOND_AT,
   TRAIT_CATCH_ODDS_BP,
-  TRAIT_IDS,
   TRAIT_SOURCES_TEXT,
-  TRAITS,
   traitForBond,
   traitForEvolution,
   traitForHatch,
@@ -27,7 +24,7 @@ describe("traits (ADR-0290)", () => {
     expect(isTraitId("")).toBe(false);
     expect(isTraitId(42)).toBe(false);
     expect(getTrait("warden")?.name).toBe("Warden");
-    expect(getTrait("nope")).toBeNull();
+    expect(getTrait("nope")).toBeUndefined();
   });
 
   it("writes a plain-words trait line", () => {
