@@ -277,3 +277,5 @@ Hark (lead) wound down at ~86% daily usage. A fresh Hark agent picks up from her
 
 
 - 2027-01-01 04:30 UTC (code agent, Wildy crew, docs sweep): docs-only PR — removed personal/operational details before the repo goes public: Mikey's email address and sign-in method note, the Cloudflare account id, the vault/token-expiry notes and Google test-user details in `AGENTS.md`, `docs/HANDOFF.md` and `docs/GRAPHICS-AGENT-BRIEF.md`; kept the public facts (Worker URL, Supabase project ref, tester zip id) and pointed at the maintainer for access. No code, no ADR, no migration.
+
+- 2027-01-01 04:25 UTC (code agent, Wildy crew, Deploy readiness stream): PR feat/migration-chain-test (log-only, test): `supabase/test/migration-chain.test.ts` applies every migration on main in file-name order to a fresh stubbed PGlite, names the failing file, and asserts the newest tables and shared functions exist. Passed on main: full chain 0001..0055 applies cleanly in 1.76 s.
