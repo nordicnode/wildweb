@@ -300,7 +300,7 @@ export class TileDataSource implements MapDataSource {
   }
 
   visitedPlaces(): readonly DenPoint[] {
-    return this.visitedPoints;
+    return this.visitedPoints.filter((p) => this.ownerOf(p.key) === null);
   }
 
   ownerOf(key: string): TribeId | null {
@@ -422,9 +422,16 @@ export class TileDataSource implements MapDataSource {
 
   /** Unclaimed visited places inside the bounds, on dry ground (ADR-0077). */
   private placesIn(bounds: TileRect): DenPoint[] {
+    // Ownership can arrive after setVisited (a tile or owner file loads later), so
+    // a place that turns out to be held is dropped here, not only when it was set.
     return this.visitedPoints.filter(
       (p) =>
-        !p.landmark && p.x >= bounds.x0 && p.y >= bounds.y0 && p.x <= bounds.x1 && p.y <= bounds.y1,
+        !p.landmark &&
+        this.ownerOf(p.key) === null &&
+        p.x >= bounds.x0 &&
+        p.y >= bounds.y0 &&
+        p.x <= bounds.x1 &&
+        p.y <= bounds.y1,
     );
   }
 

@@ -38,7 +38,12 @@ import { classifySiteOnDevice } from "../site-sorting";
 import { renderStatPanel, statPanelModel } from "../stat-panel";
 import { creatureTypeChips, renderTypeChips } from "../type-chips";
 import { readVisitedPlaces, VISITED_PLACES_KEY } from "../visited-places";
-import { cachedDenInfo, cachedDenKey, listCachedDenKeys, WILD_KEYS_KEY } from "../wild-keys";
+import {
+  cachedDenInfos,
+  cachedDenKey,
+  listCachedDenKeys,
+  WILD_KEYS_KEY,
+} from "../wild-keys";
 import {
   continentSkies,
   currentPulse,
@@ -446,10 +451,11 @@ async function startMap(): Promise<void> {
     const places: VisitedPlace[] = here
       ? [{ key: here.key, name: here.domain, biome: here.biome }]
       : [];
+    const cachedKeys = entries.some((e) => e.key.includes(":"))
+      ? await cachedDenInfos(store).catch(() => new Map())
+      : new Map();
     for (const e of entries) {
-      const cached = e.key.includes(":")
-        ? await cachedDenInfo(store, e.name).catch(() => null)
-        : null;
+      const cached = e.key.includes(":") ? (cachedKeys.get(e.name) ?? null) : null;
       places.push({ key: cached?.key ?? e.key, name: e.name, biome: cached?.biome ?? e.biome });
     }
     const sig = places.map((p) => `${p.key}|${p.name}|${p.biome}`).join(",");

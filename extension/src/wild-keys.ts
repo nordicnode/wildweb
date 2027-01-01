@@ -71,6 +71,16 @@ export async function cachedDenInfo(
   return entry ? { key: entry[0], biome: entry[2] } : null;
 }
 
+/** Every remembered wild site, read once for a batch of lookups (ADR-0077). */
+export async function cachedDenInfos(store: KeyValueStore): Promise<Map<string, CachedDenInfo>> {
+  const keys = decode(await store.get(WILD_KEYS_KEY));
+  const out = new Map<string, CachedDenInfo>();
+  for (const [domain, entry] of Object.entries(keys.entries)) {
+    out.set(domain, { key: entry[0], biome: entry[2] });
+  }
+  return out;
+}
+
 /**
  * The den key for a site as far as this device knows: the domain for a curated
  * site, the cached key for a wild site, or null for a wild site never acted on.

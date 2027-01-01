@@ -83,6 +83,7 @@ export async function rememberVisitedPlace(
     return false;
   const list = await readVisitedPlaces(store);
   const first = list[0];
+  const at = Math.floor(nowMs / TOUCH_MS) * TOUCH_MS;
   if (
     first &&
     first.name === site.domain &&
@@ -92,7 +93,7 @@ export async function rememberVisitedPlace(
   )
     return false;
   const next = [
-    { name: site.domain, key, at: nowMs, biome },
+    { name: site.domain, key, at, biome },
     ...list.filter((e) => e.name !== site.domain),
   ].slice(0, VISITED_PLACES_MAX);
   await store.set(VISITED_PLACES_KEY, encode(next));
