@@ -193,6 +193,7 @@ describe("GET /me", () => {
     expect(await before.json()).toEqual({
       userId: "user-1",
       profile: null,
+      firstWildReady: false,
       creatures: [],
       eggs: [],
       clan: null,
@@ -214,7 +215,13 @@ describe("GET /me", () => {
     const after = await request(app, env, "/me");
     const body = (await after.json()) as {
       userId: string;
-      profile: { displayName: string; tribeId: string; hatchedAt: string | null };
+      profile: {
+        displayName: string;
+        tribeId: string;
+        hatchedAt: string | null;
+        firstCatchAt: string | null;
+      };
+      firstWildReady: boolean;
       creatures: Array<{ id: string }>;
     };
     expect(body.userId).toBe("user-1");
@@ -223,6 +230,9 @@ describe("GET /me", () => {
     expect(body.profile.hatchedAt).not.toBeNull();
     expect(body.creatures).toHaveLength(1);
     expect(body.creatures[0]?.id).toBe(hatched.creature.id);
+    // Hatched and nothing caught yet: the first wild creature is owed (ADR-0127).
+    expect(body.profile.firstCatchAt).toBeNull();
+    expect(body.firstWildReady).toBe(true);
   });
 });
 

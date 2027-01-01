@@ -342,7 +342,8 @@ describe("Blighted creature purification (0021)", () => {
       ["service_role", true],
     ] as const) {
       for (const signature of [
-        "public.attempt_catch(uuid, text, timestamptz, text, text, boolean, jsonb, int, timestamptz, int, int, jsonb, jsonb, boolean)",
+        // 0060 added a trailing p_first_wild (ADR-0127).
+        "public.attempt_catch(uuid, text, timestamptz, text, text, boolean, jsonb, int, timestamptz, int, int, jsonb, jsonb, boolean, boolean)",
         "public.tend_creature(uuid, uuid, timestamptz, int, int, int, int)",
       ]) {
         const res = await db.query<{ allowed: boolean }>(

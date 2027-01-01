@@ -30,6 +30,7 @@ export type ErrorCode =
   | "egg_not_ready"
   | "egg_ready"
   | "enemy_den"
+  | "first_wild_claimed"
   | "heart_cell"
   | "heart_gone"
   | "insufficient_energy"

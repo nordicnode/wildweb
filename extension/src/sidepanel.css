@@ -536,6 +536,43 @@ li::marker {
   letter-spacing: 1px;
 }
 
+/* Logo (ADR-0081): the lockup is pixel art at integer scales; the name stays as
+   hidden text so the heading still reads "Wildweb" to screen readers. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.header-bar h1.brand {
+  display: flex;
+  align-items: center;
+  line-height: 0;
+  text-shadow: none;
+}
+
+.onboarding-logo {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 10px;
+}
+
+.onboarding-logo .pixel-art {
+  max-width: 100%;
+  height: auto;
+}
+
+.about-logo {
+  margin: 2px 0 8px;
+  line-height: 0;
+}
+
 .header-tools button {
   margin: 0 0 0 4px;
   padding: 3px 6px;
