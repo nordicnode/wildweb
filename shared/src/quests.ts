@@ -270,20 +270,23 @@ function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestT
   let material: QuestMaterialReward | null = null;
   if (reward.material !== undefined && reward.material !== null) {
     const rawMaterial = reward.material;
+    if (!isRecord(rawMaterial) || typeof rawMaterial.id !== "string") {
+      return fail(`${id}: reward.material must be { id, count }`);
+    }
     const biomeMaterial = rawMaterial.id === "biome" && param === "biome";
+    const rawCount = rawMaterial.count;
     if (
-      !isRecord(rawMaterial) ||
-      typeof rawMaterial.id !== "string" ||
       (!isKnownMaterialId(rawMaterial.id) && !biomeMaterial) ||
-      !Number.isSafeInteger(rawMaterial.count) ||
-      (rawMaterial.count as number) < 1 ||
-      (rawMaterial.count as number) > QUEST.materialRewardCap
+      typeof rawCount !== "number" ||
+      !Number.isSafeInteger(rawCount) ||
+      rawCount < 1 ||
+      rawCount > QUEST.materialRewardCap
     ) {
       return fail(
         `${id}: reward.material must be { id, count } with a known material and 1..${QUEST.materialRewardCap}`,
       );
     }
-    material = { id: rawMaterial.id, count: rawMaterial.count as number };
+    material = { id: rawMaterial.id, count: rawCount };
   }
   const cap = QUEST.serverRewardCap[period];
   if (
