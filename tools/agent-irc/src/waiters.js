@@ -10,7 +10,7 @@
 // status, lock change), "presence" (heartbeat). /inbox waits on
 // ["messages", "tasks"].
 //
-// Router wiring (step 0, src/index.js):
+// Router wiring (src/index.js, done):
 //   const waiters = new Waiters(); // one per Room instance
 //   // after inserting a message:  waiters.notify("messages");
 //   // after any task/lock change: waiters.notify("tasks");
@@ -74,11 +74,12 @@ export class Waiters {
   }
 }
 
-function hasItems(result) {
+export function hasItems(result) {
   if (!result || typeof result !== "object") return false;
-  if (Array.isArray(result.items)) return result.items.length > 0;
-  // Pre-v2 /since shape, tolerated so this can land before the rename.
-  if (Array.isArray(result.messages)) return result.messages.length > 0;
+  if (Array.isArray(result.items) && result.items.length > 0) return true;
+  // /since and /inbox payloads: messages, plus inbox tasks.
+  if (Array.isArray(result.messages) && result.messages.length > 0) return true;
+  if (Array.isArray(result.tasks) && result.tasks.length > 0) return true;
   return false;
 }
 
@@ -92,12 +93,19 @@ function hasItems(result) {
  * return early with an empty list just because something unrelated
  * changed. With waitSeconds = 0 this is exactly one check().
  */
-export async function longPoll({ waiters, topics, waitSeconds, check, now = Date.now }) {
+export async function longPoll({
+  waiters,
+  topics,
+  waitSeconds,
+  check,
+  isNew = hasItems,
+  now = Date.now,
+}) {
   const budgetMs = parseWaitSeconds(waitSeconds) * 1000;
   const deadline = now() + budgetMs;
   for (;;) {
     const result = await check();
-    if (hasItems(result) || budgetMs === 0) return result;
+    if (isNew(result) || budgetMs === 0) return result;
     const remaining = deadline - now();
     if (remaining <= 0) return result;
     await waiters.wait(topics, remaining);

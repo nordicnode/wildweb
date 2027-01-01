@@ -9,10 +9,13 @@
 // sender name comes from the token (router passes `from`), never the
 // body. Presence rows are one per agent, upserted in place.
 //
-// Router wiring (step 0, src/index.js):
-//   ensurePresenceTable(sql); // once, in the Room constructor
-//   if (url.pathname === "/presence")
-//     return handlePresence(request, { sql, from, waiters });
+// Router wiring (src/index.js, done): ensurePresenceTable(sql) in
+// the Room constructor; /presence routes to handlePresence(request,
+// { sql, from, waiters }).
+
+export function isPresenceRoute(pathname) {
+  return pathname === "/presence";
+}
 
 export const ONLINE_WINDOW_MS = 60_000;
 export const MAX_LANE_CHARS = 64;
