@@ -151,7 +151,7 @@ export async function awardBattleBond(
     {
       userId: attackerId,
       now: nowMs,
-      source: "battleLoss",
+      source: winner === "attacker" ? "battleWin" : "battleLoss",
       amount: attackerAmount,
       targets: attackerCreatureIds,
     },
@@ -173,7 +173,7 @@ export async function awardBattleBond(
       {
         userId: ownerId,
         now: nowMs,
-        source: "battleLoss",
+        source: winner === "defender" ? "battleWin" : "battleLoss",
         amount: defenderAmount,
         targets: creatureIds,
       },

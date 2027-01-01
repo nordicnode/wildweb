@@ -89,6 +89,9 @@ describe("nicknames (ADR-0175)", () => {
     expect(parseNickname("abcdefghijklmnop")).toEqual({ ok: true, nickname: "abcdefghijklmnop" });
     expect(parseNickname("abcdefghijklmnopq")).toEqual({ ok: false, reason: "too_long" });
     expect(parseNickname("Pip\u0007")).toEqual({ ok: false, reason: "bad_characters" });
+    expect(parseNickname("Pip\u200b")).toEqual({ ok: false, reason: "bad_characters" });
+    expect(parseNickname("Pip\u202e")).toEqual({ ok: false, reason: "bad_characters" });
+    expect(parseNickname("Pip\u2066")).toEqual({ ok: false, reason: "bad_characters" });
     expect(parseNickname(42)).toEqual({ ok: false, reason: "bad_characters" });
   });
 });

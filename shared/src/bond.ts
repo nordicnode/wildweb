@@ -132,6 +132,18 @@ export type NicknameCheck =
   { ok: true; nickname: string | null } | { ok: false; reason: "too_long" | "bad_characters" };
 
 /**
+ * Code points a nickname may not carry: C0 controls, DEL, zero-width joiner
+ * marks and the bidi overrides that could flip text another player reads.
+ */
+const NICKNAME_BAD_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x00, 0x1f],
+  [0x7f, 0x7f],
+  [0x200b, 0x200f],
+  [0x202a, 0x202e],
+  [0x2066, 0x2069],
+];
+
+/**
  * Clean a player-typed nickname: trimmed, 1-16 characters, no control
  * characters. An empty string clears it (null).
  */
@@ -151,7 +163,7 @@ export function parseNickname(value: unknown): NicknameCheck {
   }
   for (const char of trimmed) {
     const code = char.codePointAt(0) ?? 0;
-    if (code < 0x20 || code === 0x7f) {
+    if (NICKNAME_BAD_RANGES.some(([lo, hi]) => code >= lo && code <= hi)) {
       return { ok: false, reason: "bad_characters" };
     }
   }
