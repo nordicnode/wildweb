@@ -398,6 +398,7 @@ export interface GameRepository
    * balance, or null when the profile is missing or the amount is not positive.
    */
   grantShells(userId: string, amount: number, now: number): Promise<number | null>;
+}
 
 // Wild encounters (M3-3, ADR-0030).
 
