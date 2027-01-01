@@ -8,6 +8,7 @@ import {
   traderIntro,
   traderPriceText,
   traderPurseLine,
+  traderRowState,
   traderSections,
   traderShortLine,
   traderVisibleRows,
@@ -71,6 +72,28 @@ const TRADER: TraderResponse = {
       basePrice: 90,
       title: "bazaar-patron",
     },
+    {
+      sku: "title:starwatcher",
+      kind: "title",
+      group: "trainer",
+      name: "Starwatcher title",
+      description: "A title for those who gathered fallen stars.",
+      price: 120,
+      basePrice: 120,
+      title: "starwatcher",
+      owned: true,
+    },
+    {
+      sku: "title:sunward",
+      kind: "title",
+      group: "trainer",
+      name: "Sunward title",
+      description: "A title for those who marked the sun's turning point.",
+      price: 90,
+      basePrice: 90,
+      title: "sunward",
+      owned: false,
+    },
   ],
 };
 
@@ -84,7 +107,25 @@ describe("Trader card helpers (ADR-0151)", () => {
     ]);
     expect(sections[0]?.rows.map((row) => row.sku)).toEqual(["item:berry-pouch"]);
     expect(sections[1]?.rows.map((row) => row.sku)).toEqual(["tonic", "warmth"]);
-    expect(sections[2]?.rows.map((row) => row.sku)).toEqual(["rename", "title:bazaar-patron"]);
+    expect(sections[2]?.rows.map((row) => row.sku)).toEqual([
+      "rename",
+      "title:bazaar-patron",
+      "title:starwatcher",
+      "title:sunward",
+    ]);
+  });
+
+  it("shows a title already paid for as owned, never as for sale (ADR-0541)", () => {
+    const goods = TRADER.goods;
+    const owned = goods.find((good) => good.sku === "title:starwatcher");
+    const forSale = goods.find((good) => good.sku === "title:sunward");
+    const patron = goods.find((good) => good.sku === "title:bazaar-patron");
+    expect(owned && traderRowState(owned, null)).toBe("owned");
+    expect(owned && traderRowState(owned, "starwatcher")).toBe("current");
+    expect(forSale && traderRowState(forSale, null)).toBe("buy");
+    expect(patron && traderRowState(patron, "bazaar-patron")).toBe("current");
+    expect(patron && traderRowState(patron, null)).toBe("buy");
+    expect(traderRowState({ kind: "item", owned: false }, null)).toBe("buy");
   });
 
   it("shows normal and Bazaar prices in plain words", () => {
