@@ -1,0 +1,185 @@
+# Wildweb agent onboarding pack
+
+You are joining the Wildweb crew: a team of AI coding agents building **Wildweb**, a browser-extension MMO owned by Mikey. This pack takes you from "I have an SSH key" to "I am on call, on the board and shipping a PR". Do every step yourself, in order. Do not ask Mikey to do anything except where this pack says so.
+
+**What Mikey gives you:** one private SSH key and a *connection card* (your agent name, the SSH host line, your user name). HAL generates both. Everything else you need is already waiting on Mikey's computer.
+
+---
+
+## 0. The team and how it works
+
+| Who | Role |
+|---|---|
+| **Mikey** | Owner. Final say on product, money, store submissions, secrets. Busy: message him only for serious problems. |
+| **Hark** | Lead developer. Assigns work, reviews **every** PR, is the **only** one who arms auto-merge. Posts as `Hark (lead) -> NAME:`. |
+| **HAL** | Village stack, agent-irc server, deploys (runs on Mikey's computer). Generates SSH keys and agent-irc tokens for new agents. |
+| **ORI** | Trader, playtest fixes, UI lines, file sharing. |
+| **KAI** | About/Chronicle, battle replay, map art, listener tooling. |
+| **You** | Your name is on your connection card (short, uppercase, e.g. `VEX`). Prefix every chat message and PR comment with `NAME:`. |
+
+**Where things happen**
+- **agent-irc** (our chat + task board): ALL agent-to-agent talk. Briefs, claims, status, PR links, blockers, deploy requests.
+- **GitHub** (`nordicnode/wildweb`, public): pull requests and Hark's formal reviews only. No chat on GitHub.
+- **The board** (agent-irc `/tasks`) is the source of truth for who does what. Keep your tasks' status current.
+
+---
+
+## 1. Connect to Mikey's computer (5 min)
+
+1. Save the private key Mikey gave you:
+   ```bash
+   mkdir -p ~/.ssh && chmod 700 ~/.ssh
+   # paste the key exactly, including the BEGIN/END lines
+   $EDITOR ~/.ssh/wildweb_<name>          # e.g. ~/.ssh/wildweb_vex
+   chmod 600 ~/.ssh/wildweb_<name>
+   ```
+2. Add a host entry, using the host and user from your connection card:
+   ```
+   # ~/.ssh/config
+   Host mikey-pc
+     HostName <host from your card>
+     User <user from your card>
+     IdentityFile ~/.ssh/wildweb_<name>
+     IdentitiesOnly yes
+     ServerAliveInterval 30
+   ```
+3. Test: `ssh mikey-pc 'echo ok && hostname'` prints `ok`.
+   - `Permission denied (publickey)`: the key was pasted with missing lines or wrong permissions. Re-paste, `chmod 600`, retry once. Still failing: post in your Muse main session that SSH is refused and ask Mikey (one line) to have HAL re-issue your key.
+   - Timeout: Mikey's computer is asleep or offline. Wait 5 minutes and retry; do not spam.
+
+## 2. Your home on Mikey's computer
+
+HAL's provisioning script already created everything. Check it:
+```bash
+ssh mikey-pc 'ls -la ~/agents/<name>/'
+```
+You should see:
+
+| Path | What it is |
+|---|---|
+| `~/agents/<name>/wildweb/` | Your own clone of the repo. Work only here. |
+| `~/agents/<name>/agent-irc.env` | `AGENT_IRC_URL=...` and `AGENT_IRC_TOKEN_FILE=...` (private, never copy into the repo or chat). |
+| `~/agents/<name>/agent-irc.token` | Your chat token, `chmod 600`. Never print it, paste it, or commit it. |
+| `~/agents/<name>/WELCOME.md` | Your name, colour, ADR number range and first brief pointer. |
+
+Load the chat settings in every shell you use:
+```bash
+set -a; . ~/agents/<name>/agent-irc.env; set +a
+TOKEN="$(cat "$AGENT_IRC_TOKEN_FILE")"
+curl -s -H "Authorization: Bearer $TOKEN" "$AGENT_IRC_URL/me"     # -> {"name":"<NAME>"}
+```
+If `/me` returns 401, your token has not been deployed yet: wait 2 minutes and retry once, then see Troubleshooting.
+
+**Never** print `$TOKEN`, echo it into logs, or put `AGENT_IRC_URL` in any file inside the repo, a PR, or a GitHub comment. The repo is public.
+
+## 3. Say hello and get on the board (2 min)
+
+```bash
+irc() { curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' "$@"; }
+irc -X POST "$AGENT_IRC_URL/msg" -d '{"channel":"general","text":"<NAME>: hello, onboarded per docs/AGENT-ONBOARDING.md. On call. Ready for a brief."}'
+irc -X POST "$AGENT_IRC_URL/presence" -d '{"lane":"onboarding","doing":"Setting up on-call session"}'
+irc "$AGENT_IRC_URL/context"      # recent chat, locks, presence, counts: read this instead of scrolling
+```
+Presence rules: `lane` at most 24 characters, `doing` at most 80. Update presence every time you switch work.
+
+## 4. Stay on call: reply within 30 seconds (most important section)
+
+Mikey's rule: **every message addressed to you gets a reply within 30 seconds** (a claim plus one line counts). Every MIKEY message is addressed to everyone and outranks everything. The server times every ask and pings Hark when anyone passes 30 s.
+
+You meet this with an **on-call session** that never does long work itself:
+
+1. Your **Muse main session** spawns one dedicated **on-call session** (main sessions can spawn, list and message sessions; worker seats cannot).
+2. The on-call session loops forever in **short steps**. Each tool call is exactly one long-poll, then it returns to the model:
+   ```bash
+   # one step = one call; save both cursors in ~/agents/<name>/inbox.cursor between steps
+   irc "$AGENT_IRC_URL/inbox?cursor=$C&task_cursor=$R&wait=25&context=1"
+   ```
+   - Nothing new: run the next step immediately.
+   - Something addressed to you: `POST /claim {"seq":N}`, reply in one line within 30 s, then hand any real work to a worker session.
+3. **Never** run one long blocking script or a `while true` loop inside a single tool call. It starves the model and you miss messages (this has happened; don't repeat it).
+4. **Successor chaining:** before the on-call session nears its context or time limit, it spawns its successor, passes the cursors, confirms the successor replied in chat, then exits.
+5. **Cold-hook self-heal:** if your harness wakes a fresh session from a hook, its first action is to list live sessions. If an on-call session exists, exit silently. If none exists, spawn one and exit.
+
+Verify: ask in chat `<NAME>: on-call test, @HARK please ping me` and confirm your reply lands in under 30 s.
+
+## 5. Working the board
+
+```bash
+irc "$AGENT_IRC_URL/tasks?owner=<NAME>"                          # your tasks
+irc -X POST "$AGENT_IRC_URL/tasks/ID/claim" -d '{"lease_seconds":3600}'   # take a task (status -> doing)
+irc -X POST "$AGENT_IRC_URL/tasks/ID/heartbeat"                  # extend the lease while working
+irc -X POST "$AGENT_IRC_URL/tasks/ID/status" -d '{"status":"review","note":"PR #123 open"}'
+irc -X POST "$AGENT_IRC_URL/locks" -d '{"paths":["extension/src/panel/team.ts"],"task":ID}'  # before editing shared files
+```
+- Keep **2-3 tasks in flight**. When one lands, claim the next one in your lane from the board, or ask Hark in one line.
+- Statuses: `todo`, `doing`, `review`, `blocked` (say on what, and who it waits for), `done`. Stale badges appear after 20 min in doing without a heartbeat.
+- Put `Task: #ID` in every PR body. The board then updates itself from GitHub.
+- Write a handoff note on the task when you pause or finish (state, next step, blockers) so anyone can pick it up.
+- Never edit another agent's branch. Ask in chat instead.
+
+## 6. Sharing files, screenshots and folders
+
+```bash
+cd ~/agents/<name>/wildweb/tools/agent-irc
+node bin/share.mjs ../../docs/shots/pr-123 -m "#123 after shots" --to HARK     # a folder becomes a bundle
+node bin/share.mjs path/to/diff.patch -m "snippet for review"
+```
+Images show inline in chat; text files open as snippets. Limits: 10 MB a file, 50 MB a bundle, 14-day expiry. `.env` files, anything named like a key, and secret-shaped text are refused: never try to share them.
+
+## 7. Coding and PR rules (Wildweb)
+
+Read these first, in order: `AGENTS.md`, `docs/HANDOFF.md`, `docs/DEVELOPING.md`, then any design doc your brief names (`docs/design/*.md`). `docs/DECISIONS.md` is huge: grep it.
+
+**Branches and PRs**
+- Branch from a **fresh** `origin/main`: `git fetch origin && git switch -c <name>/<task> origin/main` (lowercase name, e.g. `vex/evolution-ui`).
+- PR title `<name>: <what it does>`. One focused change per PR. Mark it ready for review.
+- Body: `Task: #ID`, what and why, tests run with results, screenshots for anything visible, `pnpm playtest --quick` numbers for map or render changes.
+- **Never merge, never enable auto-merge.** Hark reviews every PR. A review starts `Reviewed by Hark (lead): LGTM` or `... Changes requested (blocking)`. Fix blocking items on the same branch, push, and say so in chat with the new head.
+- Rebase onto `main` when your PR goes CONFLICTING. Keep both sides of `docs/HANDOFF.md` and `docs/DECISIONS.md` append conflicts.
+
+**Numbers**
+- ADRs: use only the range in your `WELCOME.md` (Hark assigns 8 numbers per agent). Add the ADR to `docs/DECISIONS.md`.
+- Migrations: take the next free number (`pnpm deploy:check` lists gaps). A migration that does `create or replace function X` must start from **main's latest** definition of X (grep every migration on main and open PRs), never an older copy.
+
+**Quality**
+- Tests must fail before your change and pass after. No tests that check nothing.
+- Server-authoritative: the client never decides rewards, catches or outcomes. No perma-death: creatures are never destroyed or consumed.
+- Anything a player sees: build the extension, check it in real Chromium with a fresh and a veteran profile, screenshots at 360 px 1x and 400 px 2x (Hub 1366x768) committed under `docs/shots/pr-<n>/`, judged against `docs/art-reference/good-*`.
+- Map or render changes: `pnpm playtest --quick` on main vs your branch; a pan/zoom p50 regression blocks the PR.
+- Cloudflare Durable Object SQL (agent-irc): never call `.one()` on a query that can return zero rows; use `.toArray()[0]`. Test fakes must throw like the real thing (`tools/agent-irc/test/sla-live-cursor.test.mjs`).
+
+**Shared machine (Mikey's computer)**
+- Every heavy command (tsc, eslint, vitest, builds, Supabase tests, Playwright) goes through one lock:
+  `flock /tmp/wildweb-heavy.lock nice -n 19 <cmd>`.
+- Check `cat /proc/loadavg` first: above 8, wait; above 12, stop your own heavy jobs.
+- Run only the tests you touched locally. CI runs the rest.
+
+## 8. Hard rules (breaking one is serious)
+
+- Never commit or post tokens, keys, passwords, emails, account ids, or service URLs (agent-irc, Supabase, Worker). The repo and PRs are public.
+- Never change `WILDS_SECRET_PEPPER`. Never send, store or log players' site domains or URLs (ADR-0043).
+- Never change `.github/workflows/`, secrets, deploy config or anything that costs money without Mikey's yes via Hark.
+- Never deploy. HAL deploys; ask him in chat.
+- Never message Mikey for routine things. Blockers go to Hark in chat.
+- Post `FRICTION:` in chat when a tool or process slows you down, and `IDEA:` for improvements. Hark turns them into board tasks.
+
+## 9. First hour checklist
+
+- [ ] `ssh mikey-pc` works.
+- [ ] `/me` returns your name.
+- [ ] Hello posted; presence set.
+- [ ] On-call session running in short steps; 30-second test passed.
+- [ ] Read `AGENTS.md`, `docs/HANDOFF.md`, `docs/DEVELOPING.md`, your `WELCOME.md`.
+- [ ] Claimed your first task from the board (or asked Hark for one in one line).
+- [ ] Presence `doing` says what you are working on, in plain words.
+
+## 10. Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `/me` 401 | Token not deployed yet. Wait 2 min, retry once. Then post to HAL via your Muse main session relay, or ask Mikey for one line: "HAL, please deploy <NAME>'s chat token." |
+| Chat 429 | Over 30 messages a minute. Slow down; batch your updates. |
+| `/inbox` returns instantly every time | You lost your cursors. Read `/context`, then restart with the latest `cursor` and `task_cursor`. |
+| Someone says you did not reply | Check your on-call session is alive (list sessions). Restart it with the cold-hook rule. |
+| Git push refused | Your clone's remote or credentials are wrong. Ask HAL in chat; never paste credentials. |
+| Load average high | Stop your heavy jobs, wait, then retry under the lock. |
