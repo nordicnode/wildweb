@@ -46,6 +46,7 @@ import {
   isAllowedExtensionOrigin,
   type ServerEnv,
 } from "./config";
+import { registerCraftRoutes } from "./crafting";
 import { registerDenBattleRoutes } from "./den-battle";
 import { registerEggRoutes } from "./eggs";
 import { registerEncounterRoutes } from "./encounters";
@@ -372,6 +373,9 @@ export function createApp(deps: AppDeps = {}) {
       : { clan: null, cooldownUntil: null };
     const guardedDens = profile ? await repository.listGuardedDens(userId, nowMs) : [];
     const inventory = profile ? await repository.listMaterials(userId) : [];
+    // Active site lures (ADR-0146): only sent when one stands, so the plain /me
+    // shape of a player with no lure is unchanged.
+    const lures = profile ? await repository.listLures(nowMs) : [];
     const titles = profile ? await repository.listTitles(userId) : [];
     // How many of each species the player owns: the client says why a creature
     // cannot be released before the player taps (ADR-0167).
@@ -409,6 +413,7 @@ export function createApp(deps: AppDeps = {}) {
       eggs,
       scrolls: profile?.scrolls ?? [],
       inventory,
+      ...(lures.length > 0 ? { lures } : {}),
       clan: clanView.clan ? presentClan(clanView.clan) : null,
       clanCooldownUntil: clanView.cooldownUntil,
       ...(titles.length > 0 ? { titles } : {}),
@@ -1046,6 +1051,8 @@ export function createApp(deps: AppDeps = {}) {
     denTargets,
     now,
   });
+
+  registerCraftRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, denTargets, now });
   registerBondRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
   registerEggRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
   registerReleaseRoutes(app, {

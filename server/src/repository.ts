@@ -32,6 +32,7 @@ import type { BlightRepository } from "./blight";
 import type { BondRepository } from "./bond";
 import type { BustleRepository } from "./bustle";
 import type { ClanRepository } from "./clans";
+import type { CraftRepository } from "./crafting";
 import type { HeartStrikeRepository } from "./heart-strike";
 import type { MaterialsRepository } from "./materials";
 import type { QuestRepository } from "./quests";
@@ -362,6 +363,7 @@ export interface GameRepository
     WorldEventsRepository,
     TendRepository,
     MaterialsRepository,
+    CraftRepository,
     BondRepository,
     BlightRepository,
     QuestRepository,
