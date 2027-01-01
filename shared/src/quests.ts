@@ -466,8 +466,33 @@ function pickOne<T>(rng: Rng, items: readonly T[]): T {
   return items[rng.nextInt(0, items.length)] as T;
 }
 
+const SINGULARS: Record<string, string> = {
+  biomes: "biome",
+  challenges: "challenge",
+  creatures: "creature",
+  dens: "den",
+  guards: "guard",
+  hours: "hour",
+  types: "type",
+};
+
+/**
+ * Fill a quest title/hint/metric template. At a goal of one the copy reads
+ * naturally (#245): "{n} times" becomes "once" and a plural noun after {n}
+ * singularises, so no quest ever says "Forage 1 times" or "Catch 1 creatures".
+ * Metrics never carry those words, so they fill exactly as before.
+ */
 function fill(text: string, values: Record<string, string>): string {
-  return text.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match);
+  let out = text;
+  if (values.n === "1") {
+    out = out
+      .replace(/\{n\} times\b/g, "once")
+      .replace(
+        /\{n\} (biomes|challenges|creatures|dens|guards|hours|types)\b/g,
+        (_match, noun: string) => `1 ${SINGULARS[noun] ?? noun}`,
+      );
+  }
+  return out.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match);
 }
 
 /** The material a template pays: a fixed id, or the biome's first forage material. */

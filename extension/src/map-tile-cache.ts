@@ -145,5 +145,14 @@ export class MemoryTileCache implements TileCache {
       body,
       bytes: new TextEncoder().encode(body).length,
     });
+    // The fallback prunes to the same byte budget as IndexedDB (#220), so a
+    // device without IndexedDB cannot grow the in-memory cache unbounded.
+    const kept = pruneTileCache([...this.rows.values()], MAP_TILE_MAX_BYTES);
+    if (kept.length < this.rows.size) {
+      const keep = new Set(kept.map((row) => row.url));
+      for (const key of this.rows.keys()) {
+        if (!keep.has(key)) this.rows.delete(key);
+      }
+    }
   }
 }

@@ -25,10 +25,17 @@ function heartPhaseOf(hp: number, maxHp: number): HeartPhase {
   return 3;
 }
 
+// Mirrors heartOrdinal in shared/src/heart-strike.ts (#245): words for the
+// first three, then 4th, 11th-13th, 21st, 22nd, 23rd, 101st, 111th.
 function ordinal(n: number): string {
   if (n === 1) return "first";
   if (n === 2) return "second";
   if (n === 3) return "third";
+  const lastTwo = n % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) return `${n}th`;
+  if (n % 10 === 1) return `${n}st`;
+  if (n % 10 === 2) return `${n}nd`;
+  if (n % 10 === 3) return `${n}rd`;
   return `${n}th`;
 }
 

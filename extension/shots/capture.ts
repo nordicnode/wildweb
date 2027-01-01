@@ -164,9 +164,35 @@ async function launch(
 }
 
 const errors: string[] = [];
+// Demo-API routes the client treats as "not available" by design (#247): the
+// demo does not model the World Pulse, the legacy den snapshot or the
+// fixed bustle sites table (the bundled copy is the fallback), and every
+// caller falls back quietly. Their 404s are printed by URL as expected; any
+// other failed request is a page error, also printed by URL — never the old
+// unnamed "Failed to load resource: 404" lines.
+const EXPECTED_DEMO_404 = ["/world", "/dens/snapshot", "/sites"];
+const expected404s = new Set<string>();
 function watch(page: Page): void {
+  page.on("response", (r) => {
+    if (r.status() < 400) return;
+    const url = r.url();
+    const path = url.startsWith(DEMO_API_URL) ? new URL(url).pathname : null;
+    if (r.status() === 404 && path !== null && EXPECTED_DEMO_404.includes(path)) {
+      if (!expected404s.has(url)) {
+        expected404s.add(url);
+        console.log("expected 404 (demo does not model it):", url);
+      }
+      return;
+    }
+    errors.push(`${r.status()} ${url}`);
+    console.log("failed request:", r.status(), url);
+  });
   page.on("console", (m) => {
-    if (m.type() === "error") errors.push(m.text());
+    if (m.type() !== "error") return;
+    // Resource-load failures are reported above with their URL.
+    if (m.text().includes("Failed to load resource")) return;
+    const url = m.location().url;
+    errors.push(url ? `${m.text()} (${url})` : m.text());
   });
   page.on("pageerror", (e) => errors.push(e.message));
 }

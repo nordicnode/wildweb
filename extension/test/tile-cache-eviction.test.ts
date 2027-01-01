@@ -281,8 +281,29 @@ describe("IndexedDB map tile cache eviction (ADR-0132, B-14)", () => {
   it("falls back to memory when IndexedDB is unavailable", async () => {
     (globalThis as { indexedDB?: unknown }).indexedDB = undefined;
     const cache = new IndexedDbTileCache();
-    await cache.put("https://map.test/fallback", "body");
-    expect(await cache.get("https://map.test/fallback")).toBe("body");
+    await cache.put("https://map.invalid/fallback", "body");
+    expect(await cache.get("https://map.invalid/fallback")).toBe("body");
+  });
+
+  it("prunes the memory fallback to the byte budget, oldest first (#220)", async () => {
+    (globalThis as { indexedDB?: unknown }).indexedDB = undefined;
+    const cache = new IndexedDbTileCache();
+    const urls = Array.from({ length: PER_TILE + 1 }, (_, i) => `https://map.invalid/${i}`);
+    const tile = body("tile", MB);
+    for (const url of urls) {
+      await cache.put(url, tile);
+      vi.advanceTimersByTime(1_000);
+    }
+    // One tile over the budget: the oldest is dropped, the rest fit exactly.
+    expect(await cache.get(urls[0] as string)).toBeNull();
+    expect((await cache.get(urls[1] as string))?.length).toBe(MB);
+    expect((await cache.get(urls[urls.length - 1] as string))?.length).toBe(MB);
+    let kept = 0;
+    for (const url of urls) {
+      if ((await cache.get(url)) !== null) kept++;
+    }
+    expect(kept).toBe(PER_TILE);
+    expect(kept * MB).toBeLessThanOrEqual(MAP_TILE_MAX_BYTES);
   });
 
   it("names the database it opens", () => {
