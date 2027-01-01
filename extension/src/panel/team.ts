@@ -5,12 +5,14 @@ import {
   ENCOUNTER,
   formatKoRemaining,
   materialName,
+  parseNickname,
   type Stat7Key,
   TEND,
 } from "@wildweb/shared";
 import { ApiError, type BreedResult, type Creature } from "../api";
 import { materialArt, pixelArt } from "../art";
 import { availabilityOf, newRequestId } from "../battle-replay";
+import { namedTitle, nicknameRowState, renderBondRow } from "../bond-view";
 import {
   BREED_PICK_SIZE,
   breedNotice,
@@ -230,6 +232,33 @@ export function saveOrders(creature: Creature, text: string): void {
     }
     state.ordersEdit = null;
     state.notice = `Orders saved for ${creatureDisplayName(creature)}.`;
+    void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
+  });
+}
+
+/** Name or rename a Trusted creature; the server decides (ADR-0175, ADR-0560). */
+export function saveNickname(creature: Creature, text: string): void {
+  const parsed = parseNickname(text);
+  if (!parsed.ok) {
+    state.message =
+      parsed.reason === "too_long"
+        ? "That name is too long: 16 characters at most."
+        : "That name has characters a name can't carry.";
+    render();
+    return;
+  }
+  void withBusy(async () => {
+    const { creature: updated } = await api.setNickname(creature.id, parsed.nickname);
+    if (state.me) {
+      state.me = {
+        ...state.me,
+        creatures: state.me.creatures.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)),
+      };
+    }
+    state.nicknameEdit = null;
+    state.notice = parsed.nickname
+      ? `Named ${parsed.nickname}.`
+      : `${creatureDisplayName(creature)}'s name is cleared.`;
     void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
   });
 }
@@ -488,6 +517,48 @@ function creatureDetail(
       data: isKo ? { koCountdown: creature.id } : {},
     }),
   );
+  // Bond (ADR-0175, ADR-0560): the bond line and tier pips replace the old
+  // Care number, and a Name/Rename row unlocks at Trusted.
+  card.append(renderBondRow(creature));
+  const nameState = nicknameRowState(creature);
+  const nameRow = el("div", {
+    className: "pick-row nickname-row",
+    data: { nickname: creature.id },
+  });
+  if (!nameState.allowed) {
+    nameRow.append(el("p", { text: nameState.lockedText ?? "", className: "tend-note" }));
+  } else if (state.nicknameEdit === creature.id) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = creature.nickname ?? "";
+    input.maxLength = 16;
+    input.placeholder = "Nickname (blank clears)";
+    input.setAttribute("aria-label", "Nickname (blank clears)");
+    input.dataset.nicknameInput = creature.id;
+    input.disabled = state.busy;
+    nameRow.append(
+      input,
+      actionButton("Save name", { action: "nickname-save", creature: creature.id }, () =>
+        saveNickname(creature, input.value),
+      ),
+      actionButton("Cancel", { action: "nickname-cancel" }, () => {
+        state.nicknameEdit = null;
+        render();
+      }),
+    );
+  } else {
+    nameRow.append(
+      actionButton(
+        nameState.actionLabel,
+        { action: "nickname-edit", creature: creature.id },
+        () => {
+          state.nicknameEdit = creature.id;
+          render();
+        },
+      ),
+    );
+  }
+  card.append(nameRow);
   const trait = blightTraitText(creature);
   if (trait) {
     const kind = creature.cleansed ? "cleansed" : "blighted";
@@ -723,7 +794,7 @@ export function renderCreatureRow(creature: Creature, now: number): HTMLElement 
   }
   if (state.tended === creature.id) sprite.classList.add("tend-pulse");
   const name = el("span", { className: "roster-name" });
-  name.append(el("strong", { text: creatureDisplayName(creature) }));
+  name.append(el("strong", { text: namedTitle(creature, creatureDisplayName(creature)) }));
   const badges = variantBadgeElement(creature);
   if (badges) name.append(" ", badges);
   const meta = el("span", { className: "roster-meta" });

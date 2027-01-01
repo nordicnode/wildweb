@@ -1,4 +1,5 @@
 import type { CreatureSpeciesId, CreatureStatus } from "@wildweb/shared";
+import { namedTitle, renderBondRow } from "../bond-view";
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "../creature-art";
 import type { RosterCreature } from "../roster";
 import { renderStatPanel, statPanelModel } from "../stat-panel";
@@ -95,7 +96,7 @@ export function renderTeam(
         item.classList.add("is-highlight");
         first ??= item;
       }
-      const name = el("h3", "", creatureDisplayName(creature));
+      const name = el("h3", "", namedTitle(creature, creatureDisplayName(creature)));
       const badges = variantBadgeElement(creature);
       if (badges) name.append(" ", badges);
       const frame = el("span", "team-art");
@@ -105,7 +106,13 @@ export function renderTeam(
         `team-status is-${creature.status}`,
         TEAM_STATUS_WORDS[creature.status] ?? "",
       );
-      item.append(frame, name, renderTypeChips(creatureTypeChips(creature)), state);
+      item.append(
+        frame,
+        name,
+        renderTypeChips(creatureTypeChips(creature)),
+        state,
+        renderBondRow(creature),
+      );
       // Read-only stat panel (ADR-0040); training happens in the side panel.
       const model = statPanelModel(creature);
       if (model) item.append(renderStatPanel(model));

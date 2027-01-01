@@ -1819,3 +1819,37 @@ button:disabled .cost-pips .pip {
     top: 112px;
   }
 }
+
+/* Bond row (ADR-0175, ADR-0560): bond line plus one pip per tier, existing tokens. */
+.bond-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.bond-line {
+  margin: 2px 0;
+  font-size: 0.85rem;
+}
+.bond-pips {
+  display: inline-flex;
+  gap: 3px;
+}
+.bond-pips .pip {
+  width: 12px;
+  height: 8px;
+  border: 2px solid var(--edge-hi, var(--edge));
+  background: var(--bg, var(--panel));
+}
+.bond-pips .pip.on {
+  background: var(--accent);
+  border-color: var(--accent-hi, var(--accent));
+}
+.battle-summary p {
+  margin: 2px 0;
+  font-size: 0.85rem;
+}
+
+.roster-card .bond-row {
+  justify-content: center;
+}

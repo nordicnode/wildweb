@@ -182,6 +182,8 @@ export interface UiState {
   trader: TraderResponse | null;
   /** Creature whose text orders editor is open (ADR-0117). */
   ordersEdit: string | null;
+  /** Creature whose nickname editor is open (ADR-0175, ADR-0560). */
+  nicknameEdit: string | null;
   /** Local sparring result for the current site (ADR-0117); never sent to the server. */
   spar: { siteKey: string | null; text: string } | null;
   /** Open clan text card panel (ADR-0119): found/browse/roster/summary. */
@@ -229,6 +231,7 @@ export const state: UiState = {
   inventory: null,
   trader: null,
   ordersEdit: null,
+  nicknameEdit: null,
   spar: null,
   clanPanel: null,
   control: null,
