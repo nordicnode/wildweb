@@ -305,6 +305,62 @@ describe("0132-0134 village claims and donations (ADR-0537/0538)", () => {
     expect(still.rows[0]?.shells).toBe(2);
   });
 
+  it("credits the chartered village's pending prosperity when C7's table exists", async () => {
+    // C9 runs on its own first (no villages table): a donation still succeeds.
+    await db.query("update public.profiles set shells = 100 where id = $1", [USER_A]);
+    const standalone = await rpc<Record<string, unknown>>(
+      db,
+      "select public.village_donate($1::uuid, $2::date, $3, 10, $4::timestamptz, $5) as r",
+      [USER_A, DAY, BUCKET_A, NOW, "github.com"],
+    );
+    expect(standalone).toMatchObject({ outcome: "donated", pending_credited: false });
+
+    // With C7's villages table (migration 0127) present, the donation lands in pending_d.
+    await db.exec(`create table public.villages (
+      key text primary key check (char_length(key) between 1 and 200 and key !~ '^wilds:'),
+      prosperity smallint not null default 0 check (prosperity between 0 and 1000),
+      fort smallint not null default 0 check (fort between 0 and 5),
+      stage smallint not null default 0 check (stage between 0 and 3),
+      pending_d int not null default 0 check (pending_d >= 0),
+      updated_hour int not null,
+      changed_hour int not null default 0
+    )`);
+    const first = await rpc<Record<string, unknown>>(
+      db,
+      "select public.village_donate($1::uuid, $2::date, $3, 20, $4::timestamptz, $5) as r",
+      [USER_A, NEXT_DAY, BUCKET_A, "2027-01-05T10:00:00.000Z", "github.com"],
+    );
+    expect(first).toMatchObject({ outcome: "donated", pending_credited: true });
+    const second = await rpc<Record<string, unknown>>(
+      db,
+      "select public.village_donate($1::uuid, $2::date, $3, 25, $4::timestamptz, $5) as r",
+      [USER_A, NEXT_DAY, BUCKET_B, "2027-01-05T11:00:00.000Z", "github.com"],
+    );
+    expect(second).toMatchObject({ outcome: "donated", pending_credited: true });
+    const row = await db.query<{ pending_d: number; updated_hour: number }>(
+      "select pending_d, updated_hour from public.villages where key = $1",
+      ["github.com"],
+    );
+    expect(row.rows[0]?.pending_d).toBe(45);
+    expect(row.rows[0]?.updated_hour).toBeGreaterThan(0);
+
+    // A wild key is never accepted as a chartered village; null skips the row.
+    const wild = await rpc<Record<string, unknown>>(
+      db,
+      "select public.village_donate($1::uuid, $2::date, $3, 5, $4::timestamptz, $5) as r",
+      [USER_A, NEXT_DAY, BUCKET_A, "2027-01-05T12:00:00.000Z", "wilds:swamp:0a1b"],
+    );
+    expect(wild.outcome).toBe("invalid");
+    const noVillage = await rpc<Record<string, unknown>>(
+      db,
+      "select public.village_donate($1::uuid, $2::date, $3, 5, $4::timestamptz, null) as r",
+      [USER_A, NEXT_DAY, BUCKET_A, "2027-01-05T12:00:00.000Z"],
+    );
+    expect(noVillage).toMatchObject({ outcome: "donated", pending_credited: false });
+    const rows = await db.query<{ n: number }>("select count(*)::int as n from public.villages");
+    expect(rows.rows[0]?.n).toBe(1);
+  });
+
   it("prunes claim and donation rows older than the cutoff", async () => {
     await db.query("update public.profiles set shells = 100 where id = $1", [USER_A]);
     await claim(db, USER_A, {

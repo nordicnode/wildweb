@@ -3271,12 +3271,14 @@ export function createSupabaseRepository(
         donated_today?: number;
         remaining?: number;
         shells?: number;
+        pending_credited?: boolean;
       }>("village_donate", {
         p_user_id: input.userId,
         p_utc_day: input.day,
         p_bucket16: input.bucket16,
         p_shells: input.shells,
         p_now: iso(input.now),
+        p_village_key: input.villageKey,
       });
       switch (result.outcome) {
         case "donated":
@@ -3286,6 +3288,7 @@ export function createSupabaseRepository(
             donatedToday: Number(result.donated_today ?? 0),
             remaining: Number(result.remaining ?? 0),
             shells: Number(result.shells ?? 0),
+            pendingCredited: result.pending_credited === true,
           };
         case "daily_cap":
           return {
