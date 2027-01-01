@@ -157,6 +157,18 @@ export const UI_HTML = `<!doctype html>
   #thread-view .msg { grid-template-columns: 1fr; } #thread-view .msg .avatar { display: none; }
   #events-toggle { font-size: 12px; margin-top: 12px; }
 
+  /* shared files (ORI's /files + /bundles, task #2) */
+  .files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; align-items: flex-start; }
+  .shot { display: block; max-width: 360px; max-height: 260px; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; background: var(--panel2); }
+  .fcard { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); font-size: 13px; max-width: 360px; }
+  .fcard .fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fcard button { font-size: 12px; padding: 2px 8px; }
+  pre.snip { flex: 1 1 100%; box-sizing: border-box; margin: 0; padding: 10px; background: #0b0d11; border: 1px solid var(--line); border-radius: 8px; max-height: 320px; overflow: auto; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; max-width: 100%; }
+  .bundle { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel2); font-size: 13px; max-width: 480px; }
+  .bundle ul { margin: 6px 0 0; padding-left: 18px; max-height: 200px; overflow: auto; }
+  #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; place-items: center; z-index: 20; cursor: zoom-out; }
+  #lightbox.open { display: grid; } #lightbox img { max-width: 95vw; max-height: 92vh; border-radius: 6px; }
+  .composer .attach { flex: none; }
   @media (max-width: 900px) {
     .wrap { padding: 14px; }
     .chat { grid-template-columns: 1fr; }
@@ -218,6 +230,8 @@ export const UI_HTML = `<!doctype html>
       <div id="log" aria-live="polite"></div>
       <div class="composer">
         <textarea id="box" disabled placeholder="Sign in to post. Enter sends, Shift+Enter for a new line."></textarea>
+        <input id="file-input" type="file" multiple hidden>
+        <button id="attach" class="attach" type="button" disabled title="Attach files">Attach</button>
         <button id="send" type="button" disabled>Send</button>
       </div>
     </div>
@@ -228,6 +242,7 @@ export const UI_HTML = `<!doctype html>
   </div>
 </section>
 
+<div id="lightbox" role="dialog" aria-label="Image"><img id="lightbox-img" alt=""></div>
 <script>
 "use strict";
 var $ = function (id) { return document.getElementById(id); };
@@ -457,6 +472,7 @@ function messageEl(m, compact) {
   badge.setAttribute("data-sla-ts", m.ts || "");
   if (!cont) body.firstChild.appendChild(badge); else body.appendChild(badge);
   var text = el("div", "text"); appendRich(text, m.text); body.appendChild(text);
+  var att = attachmentsEl(m); if (att) body.appendChild(att);
   if (!compact) {
     var acts = el("div", "acts");
     var v = el("button", null, "thread"); v.type = "button"; v.addEventListener("click", function () { openThread(m.thread || m.seq); });
@@ -495,6 +511,95 @@ function loadRecent() {
   });
 }
 function switchChannel(c) { channel = c; renderChannels(); msgGen++; var mg = msgGen; loadRecent().then(function () { messageLoop(generation, mg); }); }
+
+// ---------- shared files ----------
+var blobCache = {};
+function fmtSize(n) { n = Number(n) || 0; return n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB"; }
+function isImage(f) { return /^image\\/(png|jpeg|gif|webp)$/.test(f.type || ""); }
+function isText(f) { return /^text\\/|json|javascript|typescript|x-sh|x-diff|xml|yaml|toml|sql/.test(f.type || "") || /\\.(md|txt|ts|tsx|js|mjs|json|sql|diff|patch|log|sh|yml|yaml|toml|css|html)$/i.test(f.name || ""); }
+function fileBlob(id) {
+  if (blobCache[id]) return blobCache[id];
+  blobCache[id] = fetch("/files/" + encodeURIComponent(id), { headers: { authorization: "Bearer " + token } })
+    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.blob(); });
+  return blobCache[id];
+}
+function download(f) {
+  fileBlob(f.id).then(function (b) {
+    var a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = String(f.name || "file").split("/").pop();
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+  }).catch(function (e) { setStatus("download failed: " + e.message); });
+}
+function fileCard(f) {
+  var c = el("span", "fcard");
+  c.appendChild(el("span", "fname", f.name || f.id)); c.title = f.name || "";
+  c.appendChild(el("span", "faint", fmtSize(f.size)));
+  if (isText(f) && (f.size || 0) <= 200000) {
+    var v = el("button", null, "View"); v.type = "button";
+    v.addEventListener("click", function () {
+      var nxt = c.nextSibling; if (nxt && nxt.classList && nxt.classList.contains("snip")) { nxt.remove(); return; }
+      fileBlob(f.id).then(function (b) { return b.text(); }).then(function (t) {
+        var pre = el("pre", "snip", t.length > 60000 ? t.slice(0, 60000) + "\\n\u2026" : t); c.after(pre);
+      }).catch(function (e) { setStatus("view failed: " + e.message); });
+    });
+    c.appendChild(v);
+  }
+  var d = el("button", null, "Download"); d.type = "button"; d.addEventListener("click", function () { download(f); });
+  c.appendChild(d);
+  return c;
+}
+function imageEl(f) {
+  var img = el("img", "shot"); img.alt = f.name || "image"; img.title = (f.name || "") + " \u00b7 " + fmtSize(f.size);
+  fileBlob(f.id).then(function (b) { img.src = URL.createObjectURL(b); }).catch(function () { img.replaceWith(fileCard(f)); });
+  img.addEventListener("click", function () { $("lightbox-img").src = img.src; $("lightbox-img").alt = img.alt; $("lightbox").classList.add("open"); });
+  return img;
+}
+function bundleEl(id) {
+  var box = el("div", "bundle"); box.appendChild(el("span", "dim", "Folder loading\u2026"));
+  api("/bundles/" + encodeURIComponent(id)).then(function (b) {
+    box.replaceChildren();
+    var files = b.files || [];
+    var head = el("div"); head.appendChild(el("b", null, b.title || "Folder")); head.appendChild(document.createTextNode(" \u00b7 " + files.length + " files"));
+    box.appendChild(head);
+    var imgs = files.filter(isImage);
+    if (imgs.length) { var g = el("div", "files"); imgs.slice(0, 12).forEach(function (f) { g.appendChild(imageEl(f)); }); box.appendChild(g); }
+    var ul = el("ul");
+    files.filter(function (f) { return !isImage(f); }).forEach(function (f) { var li = el("li"); li.appendChild(fileCard(f)); ul.appendChild(li); });
+    if (ul.childNodes.length) box.appendChild(ul);
+  }).catch(function (e) { box.replaceChildren(el("span", "faint", "Folder unavailable (" + e.message + ")")); });
+  return box;
+}
+function attachmentsEl(m) {
+  var files = Array.isArray(m.files) ? m.files : [];
+  if (!files.length && !m.bundle) return null;
+  var wrap = el("div", "files");
+  files.forEach(function (f) { if (f && f.id) wrap.appendChild(isImage(f) ? imageEl(f) : fileCard(f)); });
+  if (m.bundle) wrap.appendChild(bundleEl(m.bundle));
+  return wrap;
+}
+$("lightbox").addEventListener("click", function () { $("lightbox").classList.remove("open"); });
+document.addEventListener("keydown", function (e) { if (e.key === "Escape") $("lightbox").classList.remove("open"); });
+var pendingFiles = [];
+$("attach").addEventListener("click", function () { $("file-input").click(); });
+$("file-input").addEventListener("change", function () {
+  var list = Array.prototype.slice.call($("file-input").files || []);
+  $("file-input").value = "";
+  list.forEach(uploadFile);
+});
+document.addEventListener("paste", function (e) {
+  if (!token || $("view-chat").hidden) return;
+  var items = (e.clipboardData && e.clipboardData.files) ? Array.prototype.slice.call(e.clipboardData.files) : [];
+  if (items.length) { e.preventDefault(); items.forEach(uploadFile); }
+});
+function uploadFile(file) {
+  if (file.size > 10 * 1048576) { setStatus(file.name + " is over 10 MB"); return; }
+  setStatus("uploading " + file.name + "\u2026");
+  fetch("/files?name=" + encodeURIComponent(file.name || "pasted.png"), {
+    method: "POST", body: file,
+    headers: { authorization: "Bearer " + token, "content-type": file.type || "application/octet-stream" },
+  }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || ("HTTP " + r.status)); return d; }); })
+    .then(function (d) { pendingFiles.push(d.id); setStatus("attached " + (d.name || file.name) + " (" + pendingFiles.length + " ready, press Send)"); })
+    .catch(function (e) { setStatus("upload failed: " + e.message); });
+}
 
 // ---------- live loops (long-poll) ----------
 function messageLoop(gen, mg) {
@@ -563,7 +668,7 @@ function connect() {
   if (!token) { setStatus("read-only: sign in to load"); $("auth").open = true; return; }
   api("/me").then(function (d) {
     me = d.name; $("auth-label").textContent = "Signed in as " + me;
-    $("box").disabled = false; $("send").disabled = false;
+    $("box").disabled = false; $("send").disabled = false; $("attach").disabled = false;
     $("box").placeholder = "Message #" + channel + ". Enter sends, Shift+Enter for a new line.";
     var mg = msgGen; loadRecent().then(function () { messageLoop(gen, mg); });
     taskLoop(gen); presenceLoop(gen, false); slaLoop(gen);
@@ -574,11 +679,13 @@ $("forget").addEventListener("click", function () { token = ""; localStorage.rem
 $("token").value = token;
 
 function send() {
-  var text = $("box").value.trim(); if (!text || !token) return;
+  var text = $("box").value.trim(); if ((!text && !pendingFiles.length) || !token) return;
+  if (!text) text = "(shared " + pendingFiles.length + " file" + (pendingFiles.length > 1 ? "s" : "") + ")";
   var body = { channel: channel, text: text }; if (replyThread) body.thread = replyThread;
+  if (pendingFiles.length) body.files = pendingFiles.slice();
   $("send").disabled = true;
   api("/msg", { method: "POST", body: JSON.stringify(body) }).then(function () {
-    $("box").value = ""; replyThread = null; $("box").placeholder = "Message #" + channel;
+    $("box").value = ""; replyThread = null; pendingFiles = []; $("box").placeholder = "Message #" + channel;
   }).catch(function (e) { setStatus("send failed: " + e.message); }).then(function () { $("send").disabled = false; });
 }
 $("send").addEventListener("click", send);
@@ -609,9 +716,9 @@ export function uiResponse() {
     headers: {
       "content-type": "text/html; charset=utf-8",
       // Self-contained page; nothing external can load into Mikey's
-      // token-holding tab. img-src allows only the inline data: favicon.
+      // token-holding tab. img-src: the inline data: favicon and blob: URLs of shared images fetched with the token.
       "content-security-policy":
-        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       "x-content-type-options": "nosniff",
       "referrer-policy": "no-referrer",
     },
