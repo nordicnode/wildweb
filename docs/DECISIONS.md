@@ -2312,6 +2312,8 @@ Consequences:
 
 **Consequences.** Brand colours are gold (wordmark), otter brown and leaf green (emblem) on the panel navy; no tribe colour is the brand. Any later logo change edits the grids and re-runs the script; the test catches a stale PNG. Follow-ups: Chrome Web Store promo tiles (440 × 280, 1400 × 560) can be composed from the banner parts the same way when store submission comes up (needs Mikey's yes).
 ## ADR-0252 — A 20 s test timeout for the extension package so heavy render tests stop flaking on CI
+- **Shared package (added with #187):** `shared/vitest.config.ts` sets `testTimeout: 20_000` too, because the 10,000-genome `creature-quality.test.ts` sweep hit 5,174 ms on a loaded runner. Same load-shaped timeout, same cap.
+
 ## ADR-0252 — The extension test suite tolerates a loaded CI runner: 20 s timeout and no vite project-lock clash
 ## ADR-0440 — Panel first-render budget: each page's first-paint JS is measured and bounded
 
