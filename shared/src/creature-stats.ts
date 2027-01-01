@@ -486,6 +486,8 @@ export interface StatProfile {
    * reads as 2, no lean. See `sizeLean`.
    */
   size?: number | null;
+  /** Evolution stage (ADR-0176): 0 base form, 1 evolved (+10% on every stat). */
+  stage?: number | null;
 }
 
 /** Base points moved from Wits to Vigor per size step above 2 (and back below it). */
@@ -545,6 +547,7 @@ export function computeStatsFrom(
   const base = leanedBase(speciesBase, profile.size);
   const level = clampLevel(profile.level);
   const temperament = getTemperament(profile.temperament);
+  const evolved = (profile.stage ?? 0) >= 1;
   const out = {} as Stats7;
   for (const key of STAT7_KEYS) {
     const b = base[key];
@@ -553,6 +556,7 @@ export function computeStatsFrom(
     let value: number;
     if (key === "vigor") {
       value = Math.floor(((2 * b + 2 * g + t) * level) / 100) + level + 10;
+      if (evolved) value = Math.floor((value * 11) / 10);
       value = Math.min(CREATURE_STATS.hpCap, value);
     } else if (key === "stamina") {
       value = 10 + Math.floor(((b + 2 * g + t) * level) / 200);
@@ -561,6 +565,7 @@ export function computeStatsFrom(
       value = Math.floor(((2 * b + 2 * g + t) * level) / 100) + 5;
       if (temperament.up === key) value = Math.floor((value * 11) / 10);
       if (temperament.down === key) value = Math.floor((value * 9) / 10);
+      if (evolved) value = Math.floor((value * 11) / 10);
       value = Math.min(CREATURE_STATS.statCap, value);
     }
     out[key] = value;
@@ -569,6 +574,7 @@ export function computeStatsFrom(
   let stamina = out.stamina;
   if (temperament.up === "stamina") stamina = Math.floor((stamina * 11) / 10);
   if (temperament.down === "stamina") stamina = Math.floor((stamina * 9) / 10);
+  if (evolved) stamina = Math.floor((stamina * 11) / 10);
   out.stamina = Math.min(CREATURE_STATS.staminaCap, stamina);
   return out;
 }
@@ -667,6 +673,8 @@ export interface CreatureProgressFields {
   tpUnspent?: number | null;
   /** The genome's size gene (genome.size), when the caller has the genome. */
   size?: number | null;
+  /** Evolution stage (ADR-0176): 0 or 1; absent reads as 0. */
+  stage?: number | null;
 }
 
 export interface CreatureProgress {
@@ -678,6 +686,8 @@ export interface CreatureProgress {
   level: number;
   /** The genome's size gene, or null when unknown (no lean). */
   size: number | null;
+  /** Evolution stage (ADR-0176): 0 base form, 1 evolved. */
+  stage: number;
 }
 
 /** Genes every stat 8 (the middle "Good" grade): used when a row has none yet. */
@@ -706,5 +716,6 @@ export function readProgress(fields: CreatureProgressFields): CreatureProgress {
     xp,
     level: levelForXp(xp),
     size: isSizeGene(fields.size) ? fields.size : null,
+    stage: fields.stage === 1 ? 1 : 0,
   };
 }
