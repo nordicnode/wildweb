@@ -93,7 +93,9 @@ export function sceneLayout(scene: Scene): Slot[] {
   });
   return scene.fighters.map((f, i) => {
     const r = Math.min(2, rank.get(i) ?? 0);
-    const back = r * 22;
+    // 16px steps keep the back row's whole 48px sprite on the 164px strip
+    // (cx 26..138, sprite edge at 2..162) even with a 1px knockback.
+    const back = r * 16;
     const cx = f.side === "attacker" ? 58 - back : SCENE_W - 58 + back;
     return { cx, footY: SCENE_H - 3 - r * 8 };
   });
@@ -459,6 +461,7 @@ export function createReplayView(
   let index = reduced ? frames.length - 1 : 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let playing = false;
+  let destroyed = false;
 
   const paint = () => {
     const frame = frames[index];
@@ -505,6 +508,7 @@ export function createReplayView(
     if (index >= frames.length - 1) sync();
   };
   const play = () => {
+    if (destroyed) return;
     if (index >= frames.length - 1) index = 0;
     playing = true;
     paint();
@@ -542,10 +546,19 @@ export function createReplayView(
   paint();
   sync();
   void loadSceneSprites(scene).then((loaded) => {
+    // The card may have closed (or moved to another den) while sprites
+    // loaded: a destroyed view must not paint or start its timer.
+    if (destroyed) return;
     sprites = loaded;
     paint();
     if (!reduced && !playing && index === 0) play();
   });
 
-  return { root, destroy: stop };
+  return {
+    root,
+    destroy: () => {
+      destroyed = true;
+      stop();
+    },
+  };
 }

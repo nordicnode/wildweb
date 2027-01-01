@@ -126,10 +126,13 @@ describe("built extension output", () => {
     // main 1,691,030 bytes, this branch 1,716,407 bytes, over the old
     // 1,700,000 cap. Shared raise with KAI #274; whichever lands first,
     // the other rebases onto it.
+    // 1.72 MB since ADR-0069: the den card's animated battle replay (scene +
+    // pixel renderer, ~22 KB) ships in the lazy den-card chunk, never in a
+    // first-paint set (1,709,616 bytes built; main without it 1,687,197).
     // 1.73 MB since ADR-0560 (ORI #282): bond display + battle summary
     // lines join the side panel and Hub. Measured total JS after the
     // fog veil (#278) landed: main 1,719,075 bytes (925 under the old
-    // cap), this branch 1,723,547 bytes, over the old 1,720,000 cap.
+    // cap), that branch 1,723,547 bytes, over the old 1,720,000 cap.
     expect(total).toBeLessThan(1_730_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.

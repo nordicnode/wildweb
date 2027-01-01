@@ -189,6 +189,58 @@ describe("battle scene from logs", () => {
     );
   });
 
+  it("treats a 0-turn status as Focused landing, then as it being used up", () => {
+    // Focused is untilUsed (duration 0): the engine logs turns=0 both when it
+    // lands and when removeStatus takes it off after the forced crit.
+    const scene = sceneFromLog({
+      ...V2,
+      events: [
+        [1, "status", 0, "focused", 0, 50],
+        [1, "hit", 0, 1, 0, 20, 40, 2],
+        [1, "status", 0, "focused", 0, 50],
+        [1, "end", "defender"],
+      ],
+    });
+    if (!scene) throw new Error("no scene");
+    expect(scene.beats.filter((b) => b.kind === "status")).toEqual([
+      { kind: "status", turn: 1, actor: 0, status: "focused", on: true },
+      { kind: "status", turn: 1, actor: 0, status: "focused", on: false },
+    ]);
+    const frames = sceneFrames(scene);
+    expect(frames.some((f) => f.fighters[0]?.status === "focused")).toBe(true);
+    expect(frames.at(-1)?.fighters[0]?.status).toBeNull();
+    expect(sceneTextLines(scene)).toContain("Turn 1: Attacker bognewt is focused.");
+    expect(sceneTextLines(scene)).toContain("Turn 1: Attacker bognewt shakes off focused.");
+  });
+
+  it("shows overexertion HP loss from sta events in the final frame", () => {
+    // Overexerting pays HP before the sta event; no hit/tick beat carries it.
+    const scene = sceneFromLog({
+      ...V2,
+      events: [
+        [1, "hit", 1, 0, 0, 20, 30, 0],
+        [1, "sta", 0, 0, 22],
+        [1, "status", 0, "winded", 2, 22],
+        [2, "sta", 0, 10, 22],
+        [2, "end", "defender"],
+      ],
+    });
+    if (!scene) throw new Error("no scene");
+    expect(scene.beats).toContainEqual({
+      kind: "chip",
+      turn: 1,
+      actor: 0,
+      damage: 8,
+      hpAfter: 22,
+    });
+    // The last frame is what reduced motion shows: HP must match the log.
+    expect(
+      sceneFrames(scene)
+        .at(-1)
+        ?.fighters.map((f) => f.hp),
+    ).toEqual([22, 60]);
+  });
+
   it("writes a text log for v2 battles", () => {
     const scene = sceneFromLog(V2);
     if (!scene) throw new Error("no scene");
@@ -213,8 +265,9 @@ describe("battle scene drawing", () => {
     );
     const slots = sceneLayout({ version: 1, winner: "attacker", turns: 1, fighters, beats: [] });
     for (const s of slots) {
-      expect(s.cx).toBeGreaterThanOrEqual(0);
-      expect(s.cx).toBeLessThan(SCENE_W);
+      // The whole 48px sprite fits on the strip, back row included.
+      expect(s.cx - 24).toBeGreaterThanOrEqual(0);
+      expect(s.cx + 24).toBeLessThanOrEqual(SCENE_W);
       expect(s.footY).toBeLessThan(SCENE_H);
     }
     expect(Math.max(...slots.slice(0, 3).map((s) => s.cx))).toBeLessThan(
@@ -323,5 +376,17 @@ describe("replay view", () => {
     const canvas = nodes.find((n) => n.tag === "canvas");
     expect(canvas?.dataset.frame).toBe(String(sceneFrames(scene).length - 1));
     view.destroy();
+  });
+
+  it("does not start playback when destroyed before the sprites load", async () => {
+    const scene = sceneFromLog(V1);
+    if (!scene) throw new Error("no scene");
+    const view = createReplayView(scene, "jungle", { reducedMotion: false });
+    view.destroy();
+    await vi.runAllTimersAsync();
+    const nodes = walk(view.root as unknown as Fake);
+    const canvas = nodes.find((n) => n.tag === "canvas");
+    expect(canvas?.dataset.frame).toBe("0");
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

@@ -501,10 +501,15 @@ async function routeDemoApi(
 
 /**
  * The den card's animated battle replay (ADR-0069), signed in against the demo
- * API: one shot mid-fight and one of the card after Skip.
+ * API: mid-fight and after Skip at Hub size, at 360px DPR1 and 400px DPR2,
+ * and the reduced-motion static card. Full viewport plus a card clip each.
  */
-async function battleShots(): Promise<void> {
-  buildDemo();
+async function battleShotSet(
+  label: string,
+  viewport: { width: number; height: number },
+  dpr: number,
+  reducedMotion = false,
+): Promise<void> {
   const now = Date.now();
   const { ctx, id } = await launch(
     {
@@ -512,18 +517,25 @@ async function battleShots(): Promise<void> {
       "wildweb.fog": fog,
       "wildweb.onboarding": { seen: true, version: 99, seenAt: now },
     },
-    2,
+    dpr,
     demoPath,
     { "wildweb.auth.accessToken": "demo-token", "wildweb.auth.expiresAt": now + 86_400_000 },
   );
   await routeDemoApi(ctx);
   const page = await ctx.newPage();
-  await page.setViewportSize({ width: 1600, height: 1048 });
+  await page.setViewportSize(viewport);
+  if (reducedMotion) await page.emulateMedia({ reducedMotion: "reduce" });
   watch(page);
   await page.goto(`chrome-extension://${id}/hub.html`);
   await page.waitForSelector("[data-map-host][data-map-state='ready']", { timeout: 30_000 });
   await page.waitForSelector("[data-map-host][data-atlas-ready='1']", { timeout: 60_000 });
-  await page.evaluate(() => (window as unknown as ShotWindow).wildwebMap.flyTo(131, 115.4, 80));
+  // Narrow viewports: centre west of the den so its marker lands in the
+  // clear strip left of the Hub chrome instead of off the left edge.
+  const centreX = 131 - Math.max(0, 560 - viewport.width) / 80;
+  await page.evaluate(
+    (cx) => (window as unknown as ShotWindow).wildwebMap.flyTo(cx, 115.4, 80),
+    centreX,
+  );
   await page.waitForTimeout(700);
   await page.waitForFunction(
     () =>
@@ -532,38 +544,90 @@ async function battleShots(): Promise<void> {
     null,
     { timeout: 90_000, polling: 250 },
   );
-  const target = await page.evaluate(() => {
+  const targets = await page.evaluate((vp) => {
     const ms = (window as unknown as ShotWindow).wildwebMap
       .markersOnScreen()
       // A curated site's landmark (youtube.com here) or any den well inside the map.
       .filter((m) => m.id.startsWith("lm:") || m.id.startsWith("den:"))
-      .filter((m) => m.x > 160 && m.x < 1000 && m.y > 140 && m.y < 860);
-    ms.sort((a, b) => Math.hypot(a.x - 560, a.y - 400) - Math.hypot(b.x - 560, b.y - 400));
-    return ms[0] ?? null;
-  });
+      .filter((m) => m.x > 40 && m.x < vp.width - 100 && m.y > 160 && m.y < vp.height - 320);
+    ms.sort(
+      (a, b) =>
+        Math.hypot(a.x - vp.width / 2, a.y - vp.height / 2) -
+        Math.hypot(b.x - vp.width / 2, b.y - vp.height / 2),
+    );
+    return ms.slice(0, 6);
+  }, viewport);
   const box = await page.locator("[data-map-host] canvas").first().boundingBox();
-  if (target && box) await page.mouse.click(box.x + target.x, box.y + target.y - 20);
+  // At narrow widths the first marker can sit under the Hub chrome; try the
+  // nearest few until a den card with a Last battle button opens.
+  for (const target of targets) {
+    if (!box) break;
+    let opened = false;
+    for (const dy of [-20, 0]) {
+      await page.mouse.click(box.x + target.x, box.y + target.y + dy);
+      opened = await page
+        .waitForSelector("[data-card-action='last-battle']", { timeout: 2_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (opened) break;
+    }
+    if (opened) break;
+  }
   await page.waitForTimeout(300);
   await page.evaluate(() =>
     document.querySelector<HTMLButtonElement>("[data-card-action='last-battle']")?.click(),
   );
-  await page.waitForSelector("[data-replay] canvas[data-frame]");
+  // On a build without the replay (before shots from main) the card shows the
+  // text log instead; either way the shown battle is what gets captured.
+  try {
+    await page.waitForSelector("[data-last-battle='shown']", { timeout: 15_000 });
+  } catch (error) {
+    const state = await page.evaluate(() => ({
+      card: document.querySelector("[data-den-card]")?.outerHTML.slice(0, 600),
+      lastBattle: document.querySelector("[data-last-battle]")?.getAttribute("data-last-battle"),
+      buttons: [...document.querySelectorAll("[data-card-action]")].map((b) => [
+        b.getAttribute("data-card-action"),
+        (b as HTMLButtonElement).disabled,
+      ]),
+    }));
+    console.log("battle shot debug", label, JSON.stringify(state));
+    await page.screenshot({ path: path.join(out, `hub-den-battle-${label}-debug.png`) });
+    throw error;
+  }
   const card = page.locator("[data-den-card]");
-  await page.waitForTimeout(1500);
-  const mid = path.join(out, "hub-den-battle-mid.png");
-  // The card follows the map, so it is never "stable": clip the page instead.
-  const clip = await card.boundingBox();
-  await page.screenshot({ path: mid, ...(clip ? { clip } : {}) });
-  console.log("wrote", mid);
-  await page.evaluate(() =>
-    document.querySelector<HTMLButtonElement>("[data-replay-action='skip']")?.click(),
-  );
-  await page.waitForTimeout(200);
-  const end = path.join(out, "hub-den-battle.png");
-  const clip2 = await card.boundingBox();
-  await page.screenshot({ path: end, ...(clip2 ? { clip: clip2 } : {}) });
-  console.log("wrote", end);
+  const shoot = async (suffix: string) => {
+    const full = path.join(out, `hub-den-battle-${label}-${suffix}.png`);
+    await page.screenshot({ path: full });
+    console.log("wrote", full);
+    const clip = await card.boundingBox();
+    if (clip) {
+      const clipped = path.join(out, `hub-den-battle-${label}-${suffix}-card.png`);
+      // The card follows the map, so it is never "stable": clip the page instead.
+      await page.screenshot({ path: clipped, clip });
+      console.log("wrote", clipped);
+    }
+  };
+  if (reducedMotion) {
+    await page.waitForTimeout(600);
+    await shoot("static");
+  } else {
+    await page.waitForTimeout(1500);
+    await shoot("mid");
+    await page.evaluate(() =>
+      document.querySelector<HTMLButtonElement>("[data-replay-action='skip']")?.click(),
+    );
+    await page.waitForTimeout(200);
+    await shoot("final");
+  }
   await ctx.close();
+}
+
+async function battleShots(): Promise<void> {
+  buildDemo();
+  await battleShotSet("hub1366", { width: 1366, height: 768 }, 1);
+  await battleShotSet("360", { width: 360, height: 760 }, 1);
+  await battleShotSet("400", { width: 400, height: 760 }, 2);
+  await battleShotSet("reduced400", { width: 400, height: 760 }, 2, true);
 }
 
 // Signed-in panel: a second build whose API and auth URLs point at reserved

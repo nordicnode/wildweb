@@ -111,6 +111,11 @@ function v2Beats(events: unknown[], fighters: SceneFighter[]): SceneBeat[] | nul
   const n = fighters.length;
   const who = (i: unknown): i is number => num(i) && Number.isInteger(i) && i >= 0 && i < n;
   const beats: SceneBeat[] = [];
+  // Tracked so a 0-turn status can be told apart (Focused landing vs being
+  // used up: the engine logs turns=0 for both) and so HP paid by
+  // overexertion, which only the sta event records, still shows.
+  const hp = fighters.map((f) => f.maxHp);
+  const active = fighters.map(() => new Set<string>());
   for (const e of events) {
     if (!Array.isArray(e) || !num(e[0]) || typeof e[1] !== "string") return null;
     const turn = e[0];
@@ -127,6 +132,7 @@ function v2Beats(events: unknown[], fighters: SceneFighter[]): SceneBeat[] | nul
           hpAfter: Math.max(0, f),
           crit: num(g) && (g & HIT_CRIT) !== 0,
         });
+        hp[b] = Math.max(0, f);
         break;
       case "miss":
       case "block":
@@ -144,24 +150,48 @@ function v2Beats(events: unknown[], fighters: SceneFighter[]): SceneBeat[] | nul
         if (c < 0)
           beats.push({ kind: "chip", turn, actor: a, damage: -c, hpAfter: Math.max(0, d) });
         else if (c > 0) beats.push({ kind: "heal", turn, actor: a, amount: c, hpAfter: d });
+        hp[a] = Math.max(0, d);
         break;
       case "recoil":
         if (!who(a) || !num(b) || !num(c)) break;
         if (b > 0) beats.push({ kind: "chip", turn, actor: a, damage: b, hpAfter: Math.max(0, c) });
+        hp[a] = Math.max(0, c);
         break;
       case "hazard-hit":
       case "passive-hit":
         if (!who(a) || !num(c) || !num(d)) break;
         if (c > 0) beats.push({ kind: "chip", turn, actor: a, damage: c, hpAfter: Math.max(0, d) });
+        hp[a] = Math.max(0, d);
         break;
       case "heal":
         if (!who(a) || !num(b) || !num(c)) break;
         if (b > 0) beats.push({ kind: "heal", turn, actor: a, amount: b, hpAfter: c });
+        hp[a] = Math.max(0, c);
         break;
-      case "status":
+      case "status": {
         if (!who(a) || typeof b !== "string" || !num(c)) break;
-        beats.push({ kind: "status", turn, actor: a, status: b as StatusId, on: c !== 0 });
+        // Timed statuses land with turns > 0 and leave with 0; an untilUsed
+        // status (Focused) lands with 0 too, so a 0 for a status that is not
+        // on the creature is it landing, and a 0 for one that is, it leaving.
+        const on = c > 0 || !(active[a]?.has(b) ?? false);
+        if (on) active[a]?.add(b);
+        else active[a]?.delete(b);
+        beats.push({ kind: "status", turn, actor: a, status: b as StatusId, on });
+        if (num(d)) hp[a] = Math.max(0, d);
         break;
+      }
+      case "sta": {
+        // [turn, "sta", actor, staAfter, hpAfter]. Ordinary stamina spend and
+        // regen keep hpAfter; overexertion pays HP first, and this event is
+        // the only record of that loss.
+        if (!who(a) || !num(c)) break;
+        const hpAfter = Math.max(0, c);
+        const before = hp[a] ?? hpAfter;
+        if (hpAfter < before)
+          beats.push({ kind: "chip", turn, actor: a, damage: before - hpAfter, hpAfter });
+        hp[a] = hpAfter;
+        break;
+      }
       case "stage":
         if (!who(a) || typeof b !== "string" || !num(c)) break;
         if (c !== 0) beats.push({ kind: "stage", turn, actor: a, up: c > 0, stat: b });
@@ -181,7 +211,7 @@ function v2Beats(events: unknown[], fighters: SceneFighter[]): SceneBeat[] | nul
         beats.push({ kind: "ko", turn, actor: a });
         break;
       default:
-        // round, tech, rest, sta, buff, veil, hazard, taunt, brace, cover,
+        // round, tech, rest, buff, veil, hazard, taunt, brace, cover,
         // reset, trait/quirk/item, enter, end and kinds added later: not drawn.
         break;
     }
