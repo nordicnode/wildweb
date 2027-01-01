@@ -66,6 +66,7 @@ pnpm --filter @wildweb/extension test       # package tests only (same for @wild
 pnpm build:firefox                          # the Firefox build (dist-firefox)
 pnpm lint:firefox                           # build Firefox and run web-ext lint
 pnpm shots                                  # rebuild the extension and refresh docs/screenshots (needs the art hooks)
+pnpm playtest --quick                       # ~2 min headless-Chromium playtest of the built extension (ADR-0075); full run: pnpm playtest
 pnpm extension:key                          # once: pins the Chrome tester build's extension id (keep .keys/ backed up)
 pnpm package:extension                      # production build -> dist/wildweb-extension-v<version>.zip (+ -chrome-testers.zip)
 ```
