@@ -31,6 +31,7 @@ export interface SiteBlightView {
   title: string;
   note: string;
   cleanseLabel: string;
+  cleanseCost: number;
   canCleanse: boolean;
 }
 
@@ -63,7 +64,8 @@ export function siteBlightView(options: {
       heart,
       title: "A Blight Heart beats here",
       note: `${heart.hp} / ${heart.maxHp} HP. Every strike counts for everyone who joins in.`,
-      cleanseLabel: `Strike the Heart (${BLIGHT.cleanseCost} energy)`,
+      cleanseLabel: "Strike the Heart",
+      cleanseCost: BLIGHT.cleanseCost,
       canCleanse: affordable && !options.busy,
     };
   }
@@ -75,7 +77,8 @@ export function siteBlightView(options: {
     note: blighted
       ? `Blighted creatures turn up here and are harder to catch. ${BLIGHT.cellClearPoints} cleanses clear it at the top of the next hour.`
       : "The Blight has not reached this part of the map.",
-    cleanseLabel: `Cleanse (${BLIGHT.cleanseCost} energy)`,
+    cleanseLabel: "Cleanse",
+    cleanseCost: BLIGHT.cleanseCost,
     canCleanse: blighted && affordable && !options.busy,
   };
 }
