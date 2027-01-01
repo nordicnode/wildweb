@@ -166,6 +166,8 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0236 — Schema privilege hardening from the security review: revoke EXECUTE on every function in `public` (nine legacy helpers plus the newer ones such as `profiles_guard_first_catch`) and add a PGlite regression test that no table, sequence or function is reachable by the Supabase client roles (migration 0079)
 
 - ADR-0465 — Server route auth matrix test (Backlog B-34): a table-driven test over the Worker's registered routes proves every protected route answers 401 without an account and 429 when the account is rate limited, and every public route is listed and reachable without an account (no migration)
+- ADR-0455 — Query index audit (Backlog B-32): the hot-path read list with its supporting index checked by a PGlite catalog test, plus four missing indexes (`world_events.source`, `world_events.ends_at`, `quest_rerolls.day`, the Log's world rows) (migration 0080)
+
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
@@ -2967,3 +2969,22 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0455 — Query index audit: every hot-path read has a supporting index
+
+Status: Accepted (2027-01-01). Backlog B-32 (security and abuse review stream, WILA-21). Migration 0080 (`supabase/migrations/0080_query_indexes.sql`). No dependency, permission, route, cron, binding, UI or art change.
+
+Context: the economy wave added tables and RPCs read on every action (trades, inventory, activity Log, den yield, biome control, materials, dex tiers), and the review asked for an explicit check that each hot-path read is backed by an index instead of assuming it. Numbering note: the backlog reserves migration 0126-0127 for B-32, but main's migrations run 0001-0069 and `scripts/check-deploy.ts` fails on a contiguous gap, so this PR takes the next free number above the stream's block (0080) and the ADR block 0455 as reserved.
+
+Decision:
+- **Audit list (`supabase/test/indexes.test.ts`, `HOT_PATHS`)**: 35 hot reads named by the route, RPC or cron they back, each with the table and the index leading columns it needs (profiles by id, creatures by owner and KO sweep, dens by tribe, den guards by den/player/posted_at, eggs by owner, battles by den/attacker/age, encounter attempts key, dex and dex tiers, owned items, trades by request id, activity Log own rows, world rows and prune, den yield day, biome control week, forage per site and per day, quest claims, quest activity/rerolls/wild-action day counters, rate-limit hit and cleanup, pulse hour, clan list and roster, blight hearts by week). The test reads `pg_indexes` and checks some index on the table has those columns as its leading columns in order, so it is deterministic on an empty database (no planner statistics).
+- **Migration 0080** adds the four indexes the audit found missing (all `create index if not exists`, additive, RLS untouched):
+  - `world_events_source_idx (source)` — the hourly event sync deletes a source's rows first (`world_events_replace_source`);
+  - `world_events_ends_idx (ends_at)` — `world_tick` clears events that ended a week ago;
+  - `quest_rerolls_day_idx (day)` — `quest_cleanup` deletes old rerolls by day (the primary key leads with `player_id`);
+  - `activity_events_world_idx (id desc) where player_id is null` — the Log's world rows, which the `(player_id, id desc)` index cannot serve on its own.
+- **Catalog test** also names the four added indexes, so a later migration cannot drop them silently.
+
+Consequences:
+- Every hot-path filter has an index, and the list is executable: a new hot query without an index fails `supabase/test/indexes.test.ts` until the list (and the migration) are updated.
+- The `world_tick` hourly clean-up and the event sync no longer scan `world_events`, and the Log's world rows have their own partial index.
+- Not indexed on purpose: `profiles.tribe_id` (tribe counts scan a few hundred rows), `dens` strength ordering (computed by `current_den_strength` from guards, not a column), and the tiny `world_pulses`/`map_cells` lookups already covered by their primary keys.

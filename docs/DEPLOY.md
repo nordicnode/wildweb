@@ -83,6 +83,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0072_heart_strikes.sql` — Heart strikes: `blight_heart_strikes`, `heart_strike_apply`, `heart_phase` and the `heart_ceremony` activity kind (ADR-0215)
 - `0078_trade_purchase_guards.sql` — Trader purchase guards: `trade_buy` refuses purchases that would take Shells and hand back nothing (ADR-0235)
 - `0079_function_grants.sql` — every public function is service-role only: revokes EXECUTE from the client roles (ADR-0236)
+- `0080_query_indexes.sql` — query index audit: four missing hot-path indexes (Backlog B-32, ADR-0455)
 - `0082_quests_v2_material_rewards.sql` — Quests 2.0: material rewards on claim, biome forage quests and the reward line (ADR-0255)
 - `0084_trainer_titles.sql` — titles and milestones ledger: `trainer_titles` and its record/list functions (ADR-0260)
 - `0085_clan_claim_uniqueness.sql` — one claim per player per week for the clan tiers and the warband reward, warband target frozen once reached (ADR-0184)
