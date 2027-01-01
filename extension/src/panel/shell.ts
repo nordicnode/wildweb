@@ -321,7 +321,7 @@ export function renderReveal(root: HTMLElement): void {
     stats.append(el("li", { text: `${label}: ${creature.stats[key]}` }));
   }
   section.append(stats);
-  section.append(el("p", { text: `Care: ${creature.care}`, data: { care: "" } }));
+  // The legacy Care number stays in data but is hidden until care actions exist (onboarding-v2 §8.1).
   section.append(
     actionButton("Enter Wildweb", { action: "continue" }, () => {
       state.reveal = null;

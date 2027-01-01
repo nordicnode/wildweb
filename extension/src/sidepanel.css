@@ -1335,6 +1335,10 @@ li::marker {
   border: 2px solid var(--edge-hi);
 }
 
+.price-was {
+  color: var(--muted);
+}
+
 .price-chip.is-short {
   color: var(--muted);
 }

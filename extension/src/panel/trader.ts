@@ -65,7 +65,12 @@ export function renderTrader(): HTMLElement | null {
         className: `price-chip${canAfford(trader.shells, good.price) ? "" : " is-short"}`,
         data: { tradePrice: String(good.price) },
       });
-      price.append(iconCanvas(SHELL_ICON, 1, "shell"), traderPriceText(good, trader.atBazaar));
+      price.title = traderPriceText(good, trader.atBazaar);
+      price.setAttribute("aria-label", price.title);
+      price.append(iconCanvas(SHELL_ICON, 1, "shell"), String(good.price));
+      if (good.basePrice > good.price) {
+        price.append(el("s", { text: String(good.basePrice), className: "price-was" }));
+      }
       head.append(price);
       row.append(head);
       row.append(el("p", { text: good.description, className: "tend-note" }));

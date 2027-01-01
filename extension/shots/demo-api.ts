@@ -298,6 +298,9 @@ function emptyResponse(pathname: string, now: number): DemoResponse | null {
     };
   }
   if (pathname === "/activity") return { status: 200, body: { events: [] } };
+  if (pathname === "/quests") {
+    return { status: 200, body: { ...(demoQuests(now) as Record<string, unknown>), shells: 0 } };
+  }
   if (pathname === "/inventory")
     return { status: 200, body: { items: [], starterItemId: "berry-pouch" } };
   if (pathname === "/tribes/control") {
@@ -314,10 +317,48 @@ export function demoResponse(
   method: string,
   url: string,
   now: number,
-  options: { empty?: boolean } = {},
+  options: { empty?: boolean; actions?: boolean } = {},
 ): DemoResponse {
   const parsed = new URL(url);
   const { pathname } = parsed;
+  if (options.actions && method === "POST" && pathname === "/forage") {
+    return {
+      status: 200,
+      body: {
+        outcome: "foraged",
+        material: "crystal",
+        name: "Glow Crystal",
+        biome: "caverns",
+        denKey: "github.com",
+        count: 1,
+        foragesToday: 3,
+        dailyCap: 20,
+      },
+    };
+  }
+  if (options.actions && method === "POST" && pathname === "/scout") {
+    return {
+      status: 200,
+      body: {
+        domain: "github.com",
+        denKey: "github.com",
+        biome: "caverns",
+        ownerTribe: "tidewalkers",
+        strength: 140,
+        guards: [
+          {
+            creatureId: "g-1",
+            playerId: "p-2",
+            speciesId: "bognewt",
+            postedAt: new Date(now - 3_600_000).toISOString(),
+          },
+        ],
+        egg: null,
+        energy: 6,
+        energyUpdatedAt: new Date(now).toISOString(),
+      },
+    };
+  }
   if (options.empty && method === "GET") {
     const empty = emptyResponse(pathname, now);
     if (empty) return empty;

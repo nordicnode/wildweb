@@ -336,7 +336,8 @@ async function homeShots(want: View[], empty = false): Promise<void> {
   await ctx.route(`${DEMO_API_URL}/**`, (route) => {
     const req = route.request();
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
-    const res = demoResponse(req.method(), req.url(), Date.now(), { empty });
+    const actions = want.includes("tabs") && !empty;
+    const res = demoResponse(req.method(), req.url(), Date.now(), { empty, actions });
     return route.fulfill({
       status: res.status,
       headers: cors,
@@ -374,6 +375,13 @@ async function homeShots(want: View[], empty = false): Promise<void> {
     for (const tab of ["here", "team", "quests", "tribe"]) {
       await page.locator(`[data-tab-bar] [data-tab='${tab}']`).click();
       await page.waitForTimeout(500);
+      if (tab === "here" && !empty) {
+        // Populated Here: scout (den yield line) and forage (visible feedback).
+        await page.locator("[data-action='scout']").click();
+        await page.waitForSelector("[data-den-yield]:not([data-den-yield='unknown'])");
+        await page.locator("[data-action='forage']").click();
+        await page.waitForSelector("[data-forage-text='done']");
+      }
       await fitToContent(page);
       const file = path.join(out, `panel-tab-${tab}-${suffix}.png`);
       await page.screenshot({ path: file });

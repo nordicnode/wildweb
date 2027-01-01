@@ -542,6 +542,8 @@ export function renderSiteCard(energy: number): HTMLElement {
       }),
     );
   }
+  // The den's buttons follow who holds it, so the reason reads first.
+  card.append(actions);
   for (const creature of enemyHeld ? [] : guardChoices(state.me?.creatures ?? [])) {
     const name = creatureDisplayName(creature);
     const availability = availabilityOf(creature, now);
