@@ -46,6 +46,9 @@ export function signOut(): void {
       localStore.remove("wildweb.myDens"),
       clearWildKeys(localStore),
       clearVisitedPlaces(localStore),
+      // Lazy: village memory is background-worker code; keep it out of the
+      // side panel first-paint bundle (ADR-0440 budget).
+      import("../village-memory").then((m) => m.clearVillageMemory(localStore)),
       chrome.alarms.clear(KO_RECOVERY_ALARM),
     ]).catch(() => undefined);
   });

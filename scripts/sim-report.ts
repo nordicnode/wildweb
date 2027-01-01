@@ -51,6 +51,9 @@ for (const archetype of ARCHETYPES) {
     `renown: ${sim.renown.total} total (${fmt(sim.renown.perActiveDay)}/active day, cap 60/day, ${sim.renown.cappedDays} days at cap)`,
   );
   console.log(
+    `village: request shells ${sim.village.requestShells} (${fmt(sim.village.requestShells / Math.max(1, sim.activeDays))}/active day), materials spent ${sim.village.materialSpent}, donations ${sim.village.donations}`,
+  );
+  console.log(
     `trader: spent ${sim.trader.spent} (proposals ${sim.trader.proposalSpent}), items owned ${sim.trader.ownedItems}, sink saturated on day ${sim.sinkSaturationDay ?? "never"}`,
   );
   const purchases = Object.entries(sim.trader.purchases);

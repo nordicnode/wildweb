@@ -7,6 +7,7 @@ import { QUEST, QUEST_POOL, type QuestTemplate } from "../quests";
 import { createRng, type Rng } from "../rng";
 import { RENOWN_AWARDS, SEASON_RULES } from "../seasons";
 import { TRADER, type TraderGood, traderGoods, traderPrice } from "../trader";
+import { VILLAGE_REQUEST_CAPS } from "../village-requests";
 import { BLIGHT } from "../world/blight";
 
 // Seeded economy simulator (ADR-0230). It drives the real constants — energy
@@ -59,6 +60,10 @@ export interface SimArchetype {
   clanTier: 0 | 1 | 2 | 3;
   /** Expected failed challenges against the player's dens per day. */
   denHeldPerDay: number;
+  /** Village request claims per day (capped at 5, 1 per village; ADR-0537). */
+  villageRequestsPerDay: number;
+  /** Shells donated to villages per day (capped at 50; ADR-0538). */
+  villageDonationsPerDay: number;
 }
 
 export const SIM_ARCHETYPES: Readonly<Record<ArchetypeId, SimArchetype>> = {
@@ -79,6 +84,8 @@ export const SIM_ARCHETYPES: Readonly<Record<ArchetypeId, SimArchetype>> = {
     buys: true,
     clanTier: 0,
     denHeldPerDay: 0.2,
+    villageRequestsPerDay: 1,
+    villageDonationsPerDay: 0,
   },
   regular: {
     id: "regular",
@@ -97,6 +104,8 @@ export const SIM_ARCHETYPES: Readonly<Record<ArchetypeId, SimArchetype>> = {
     buys: true,
     clanTier: 2,
     denHeldPerDay: 0.5,
+    villageRequestsPerDay: 2,
+    villageDonationsPerDay: 10,
   },
   grinder: {
     id: "grinder",
@@ -115,11 +124,13 @@ export const SIM_ARCHETYPES: Readonly<Record<ArchetypeId, SimArchetype>> = {
     buys: true,
     clanTier: 3,
     denHeldPerDay: 1,
+    villageRequestsPerDay: 5,
+    villageDonationsPerDay: 50,
   },
 };
 
 export type ShellSource =
-  "questDaily" | "questWeekly" | "streak" | "denYield" | "denHeld" | "clanGoal";
+  "questDaily" | "questWeekly" | "streak" | "denYield" | "denHeld" | "clanGoal" | "villageRequest";
 
 export const SHELL_SOURCES: readonly ShellSource[] = [
   "questDaily",
@@ -128,6 +139,7 @@ export const SHELL_SOURCES: readonly ShellSource[] = [
   "denYield",
   "denHeld",
   "clanGoal",
+  "villageRequest",
 ];
 
 export interface EconomyDay {
@@ -208,6 +220,7 @@ export interface EconomySummary {
   };
   denYield: { shells: number; material: number; dens: number; averageTier: number };
   renown: { total: number; perActiveDay: number; maxDay: number; cappedDays: number };
+  village: { requestShells: number; materialSpent: number; donations: number };
   trader: {
     spent: number;
     /** Shells spent on sink proposals, kept apart so proposal ledgers compare cleanly. */
@@ -245,7 +258,15 @@ function expectedWhole(value: number, rng: Rng): number {
 }
 
 function emptyBySource(): Record<ShellSource, number> {
-  return { questDaily: 0, questWeekly: 0, streak: 0, denYield: 0, denHeld: 0, clanGoal: 0 };
+  return {
+    questDaily: 0,
+    questWeekly: 0,
+    streak: 0,
+    denYield: 0,
+    denHeld: 0,
+    clanGoal: 0,
+    villageRequest: 0,
+  };
 }
 
 /** Runs the day loop for one simulated player. Same seed + options, same ledger. */
@@ -255,6 +276,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
   const archetypeId = options.archetype ?? "regular";
   const archetype: SimArchetype = { ...SIM_ARCHETYPES[archetypeId], ...options.overrides };
   const rng = createRng(seed);
+  const villageRng = createRng(`sim:village:v1:${seed}`);
   const cap = ENERGY.cap;
   const forageCap = FORAGE.dailyCap;
   const biomeIds = Object.keys(DEN_BIOME_MATERIAL) as (keyof typeof DEN_BIOME_MATERIAL)[];
@@ -315,6 +337,9 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
   let denShells = 0;
   let denMaterial = 0;
   let renownTotal = 0;
+  let villageRequestShells = 0;
+  let villageMaterialSpent = 0;
+  let villageDonations = 0;
   let renownMaxDay = 0;
   let renownCappedDays = 0;
   let denTierSum = 0;
@@ -559,6 +584,43 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       record.levelUps += awardXp(held * DEN_HELD_AWARD.xp);
     }
 
+    // Village requests (ADR-0537): up to 5 paid claims a day, 1 per village.
+    // Family weights and Shells bands are data/village-requests.json's:
+    // delivery 4/9 (12-18, consumes 2 materials), show 3/9 (10-14),
+    // catch 2/9 (12-16); all below Trader value.
+    const claims = Math.min(
+      VILLAGE_REQUEST_CAPS.perDay,
+      expectedWhole(archetype.villageRequestsPerDay, villageRng),
+    );
+    for (let i = 0; i < claims; i++) {
+      const roll = villageRng.nextFloat();
+      const delivery = roll < 4 / 9;
+      if (delivery) {
+        if (materials < 2) {
+          continue;
+        }
+        materials -= 2;
+        villageMaterialSpent += 2;
+      }
+      const reward = delivery
+        ? villageRng.nextInt(12, 19)
+        : roll < 7 / 9
+          ? villageRng.nextInt(10, 15)
+          : villageRng.nextInt(12, 17);
+      addShells("villageRequest", reward);
+      villageRequestShells += reward;
+    }
+    const donationTarget = Math.min(
+      VILLAGE_REQUEST_CAPS.donationShellsPerDay,
+      expectedWhole(archetype.villageDonationsPerDay, villageRng),
+    );
+    const donation = Math.min(donationTarget, Math.max(0, shells));
+    if (donation > 0) {
+      shells -= donation;
+      record.shellsSpent += donation;
+      villageDonations += donation;
+    }
+
     // Trader: buy tonics until TP is full, then every held item, title and rename.
     if (archetype.buys) {
       let bought = true;
@@ -719,6 +781,11 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       perActiveDay: activeDays > 0 ? renownTotal / activeDays : 0,
       maxDay: renownMaxDay,
       cappedDays: renownCappedDays,
+    },
+    village: {
+      requestShells: villageRequestShells,
+      materialSpent: villageMaterialSpent,
+      donations: villageDonations,
     },
     trader: { spent: traderSpent, proposalSpent, purchases, ownedItems },
     sinkSaturationDay,

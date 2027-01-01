@@ -36,12 +36,14 @@ export * from "./map-scale";
 export * from "./materials";
 export * from "./onboarding";
 export * from "./page-classify";
+export * from "./place-names";
 export * from "./public-suffix";
 export * from "./quests";
 export * from "./recipes";
 export * from "./release";
 export * from "./rng";
 export * from "./seasons";
+export * from "./sha256";
 export * from "./site-table";
 export * from "./species";
 export * from "./species-stats";
@@ -54,6 +56,9 @@ export * from "./trader";
 export * from "./tribes";
 export * from "./type-chart";
 export * from "./types";
+export * from "./village";
+// village-requests is server-only data (request templates/caps): import it
+// via "@wildweb/shared/village-requests" so it stays out of the extension bundle.
 export * from "./wild-daily";
 export * from "./world";
 export * from "./worldmap";

@@ -73,10 +73,18 @@ import {
 import { renderBattle, renderHereTab } from "./here";
 import { GEAR_ICON, TAB_ICONS, TAB_LABELS } from "./icons";
 import { renderQuestsTab } from "./quests";
-import { renderSettings, signOutButton } from "./settings";
 import { renderTeamTab } from "./team";
 import { openTrader, renderTraderView } from "./trader";
 import { renderTribeTab } from "./tribe";
+
+// Settings loads on first open (ADR-0440 first-paint budget): the panel
+// settings module and village-memory clearing stay out of sidepanel.js.
+function signOutButton(): HTMLButtonElement {
+  return actionButton("Sign out", { action: "signout" }, () => {
+    void import("./settings").then((m) => m.signOut());
+  });
+}
+
 export function signIn(provider: OAuthProvider): void {
   if (!signInConfigured) {
     return;
@@ -502,7 +510,11 @@ function renderPanel(): void {
   const tabs = state.step === "home" && Boolean(state.me?.profile) && !state.reveal;
   root.classList.toggle("has-tabs", tabs);
   if (state.view === "settings") {
-    renderSettings(root);
+    void import("./settings").then((m) => {
+      if (state.view === "settings" && root.isConnected) {
+        m.renderSettings(root);
+      }
+    });
     return;
   }
   if (state.view === "trader") {

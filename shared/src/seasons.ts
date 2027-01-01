@@ -32,6 +32,7 @@ export const RENOWN_AWARDS = {
   tend: 2,
   quest: 3,
   hatch: 2,
+  villageHelp: 5,
 } as const;
 
 export type RenownSource = keyof typeof RENOWN_AWARDS;
