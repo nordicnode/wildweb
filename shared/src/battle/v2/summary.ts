@@ -11,6 +11,13 @@ import { getTechnique } from "./techniques";
 
 export type BattleSummarySide = "attacker" | "defender";
 
+/**
+ * Whose eyes the summary is read from. `"none"` is for a reader who fought
+ * neither side: it names "the attacker's" and "the defender's" creatures
+ * instead of calling either side "your".
+ */
+export type BattleSummaryPerspective = BattleSummarySide | "none";
+
 export interface BattleSummary {
   /** Up to three lines: biggest hit, type edge, knockout cause. */
   lines: string[];
@@ -67,17 +74,23 @@ function readCombatants(log: BattleLogV2): CombatantInfo[] {
 }
 
 /**
- * Builds the three-line summary of a v2 battle log from the attacker's (the
- * challenger's) point of view: "your" creatures are the attacker side.
+ * Builds the three-line summary of a v2 battle log from one point of view:
+ * "your" creatures are the side the reader fought on. `"attacker"` by default
+ * (the challenger); `"defender"` for the den's holder; `"none"` when the
+ * reader fought neither side.
  */
 export function battleSummaryV2(
   log: BattleLogV2,
-  perspective: BattleSummarySide = "attacker",
+  perspective: BattleSummaryPerspective = "attacker",
 ): BattleSummary {
   const combatants = readCombatants(log);
   const at = (index: number): CombatantInfo | undefined => combatants[index];
-  const possessive = (side: BattleSummarySide | undefined) =>
-    side === perspective ? "your" : "their";
+  const possessive = (side: BattleSummarySide | undefined) => {
+    if (perspective === "none") {
+      return side === "attacker" ? "the attacker's" : "the defender's";
+    }
+    return side === perspective ? "your" : "their";
+  };
   const nameOf = (index: number) => at(index)?.name ?? "a creature";
   const sidesOf = (index: number) => at(index)?.side;
   const lines: string[] = [];
@@ -194,7 +207,7 @@ function knockSentence(
 /** Convenience: the three lines only. */
 export function battleSummaryLinesV2(
   log: BattleLogV2,
-  perspective: BattleSummarySide = "attacker",
+  perspective: BattleSummaryPerspective = "attacker",
 ): string[] {
   return battleSummaryV2(log, perspective).lines;
 }

@@ -2,6 +2,7 @@ import {
   type BattleLog,
   type BattleLogV2,
   type BattleSide,
+  type BattleSummaryPerspective,
   battleSummaryV2,
   type TribeId,
 } from "@wildweb/shared";
@@ -55,6 +56,13 @@ export function registerDenBattleRoutes(app: Hono<AppEnv>, ctx: DenBattleRouteCo
       return errorResponse(c, 404, "no_battle", "No battle recorded for this den");
     }
     const log = battleLogFor(battle);
+    const summary =
+      "combatants" in log
+        ? battleSummaryV2(
+            log,
+            await summaryPerspective(repository, c.get("userId") as string, battle, log),
+          ).lines
+        : null;
     const body: DenBattleResponse = {
       denKey: battle.denDomain,
       winner: battle.winner,
@@ -63,8 +71,29 @@ export function registerDenBattleRoutes(app: Hono<AppEnv>, ctx: DenBattleRouteCo
       defenderTribe: battle.defenderTribe,
       createdAt: battle.createdAt,
       log,
-      summary: "combatants" in log ? battleSummaryV2(log).lines : null,
+      summary,
     };
     return c.json(body);
   });
+}
+
+/**
+ * Whose eyes the summary is written for (ADR-0172): the challenger sees "your"
+ * about the attacker side, a den guard's owner sees "your" about the defender
+ * side, and anyone else reads "the attacker's" / "the defender's".
+ */
+async function summaryPerspective(
+  repository: GameRepository,
+  userId: string,
+  battle: { attackerId: string },
+  log: BattleLogV2,
+): Promise<BattleSummaryPerspective> {
+  if (userId === battle.attackerId) {
+    return "attacker";
+  }
+  const defenderIds = new Set(
+    log.combatants.filter((combatant) => combatant.side === "defender").map((c) => c.id),
+  );
+  const creatures = await repository.listCreatures(userId);
+  return creatures.some((creature) => defenderIds.has(creature.id)) ? "defender" : "none";
 }

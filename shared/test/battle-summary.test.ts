@@ -108,6 +108,19 @@ describe("battleSummaryV2 (ADR-0172)", () => {
     expect(summary.lines[2]).toContain(`your ${speciesName("glowmoth")}`);
   });
 
+  it("names both sides in the third person for a reader who fought neither", () => {
+    const summary = battleSummaryV2(
+      log([
+        [1, "hit", 0, 1, 0, 18, 11, 0],
+        [2, "ko", 1],
+      ]),
+      "none",
+    );
+    expect(summary.lines[0]).toContain(`the attacker's ${speciesName("bognewt")}`);
+    expect(summary.lines[2]).toContain(`the defender's ${speciesName("glowmoth")}`);
+    expect(summary.lines.join(" ")).not.toContain("your");
+  });
+
   it("names the status when a tick finishes a creature off", () => {
     const summary = battleSummaryV2(
       log([
