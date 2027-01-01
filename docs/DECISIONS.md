@@ -190,6 +190,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0562 — Handoff notes pinned to agent-irc tasks: state, next step, blockers, head and evidence in one read before claiming or resuming, additive `task.handoff` (no migration)
 - ADR-0561 — Trader cleanup (#209 #243 #244): unwired progression items (Lucky Clover, Stillstone, Bond Ribbon) leave the catalogue and are refused server-side, dev notes leave item descriptions, Incubator Warmth only offers eggs still incubating, and owned titles show "Owned" with no Buy button (no migration)
 - ADR-0559 — Playtest fixes (#245 #247 #220): quest titles/hints read naturally at a goal of one ("Forage once"), Heart story ordinals are correct past the third Heart (21st, 111th), the veteran demo API serves /map/v1/* matching the Tribe tab's 43/36/21 shares, shots print failed URLs with an expected-404 allow-list, and the memory tile-cache fallback prunes to its byte budget (no migration)
+- ADR-0522 — Village identity: every website is a village with a name, a patron species, a speciality and its own lines, all derived from the den key (`shared/src/village.ts`; living villages C2, no migration)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -3350,3 +3351,24 @@ Tests: `tools/agent-irc/test/tasks.test.mjs` gains pin/read/replace/clear with b
 Consequences:
 - Claiming or resuming starts with one read (`GET /tasks` or the inbox task) carrying state, next step, blockers, head and evidence.
 - Additive only: no existing field, route or auth rule changed; HAL's lease/claim work on tasks.js conflicts only if it touches the same column-add/taskOut lines.
+## ADR-0522 — Village identity: every website is a village with a name, a patron and its own lines (living villages C2)
+
+Status: Accepted (2027-01-01). Living villages direction ADR-0520, reasons.md slice 1. No migration, no dependency, no route, no UI or art change: shared code, tests and a log entry.
+
+Context: a site in the game today is a biome, a den and a spawn roll; two Swamp sites are interchangeable and only a curated landmark has a name. The living villages design makes the website itself the village — identity, then memory, requests and favour — and its first slice has to derive a village's whole face from the den key alone, on the device and on the Worker, without ever reading a domain (ADR-0043).
+
+Decision:
+- **The name generator moves to shared** (`shared/src/place-names.ts`): `placeName(key, biome)` keeps the exact syllable table, `mulberry32` and FNV-1a hash it had in `extension/src/hub/atlas/features.ts`, so every map place name already on a player's map is unchanged. `features.ts` re-exports it from `@wildweb/shared`, so the atlas and the art side import the same function as before. `villageName(denKey, biome)` is `placeName` over a salted key (`wildweb:village-name:v1:`), so a village name can never equal a map place name for the same key.
+- **`shared/src/sha256.ts`**: a small synchronous SHA-256 (FIPS 180-4) over UTF-8 text, because a village seed is derived inside pure shared code where Web Crypto's promise is not available. Pinned to the published vectors.
+- **`shared/src/village.ts`**: `villageSeed(denKey) = sha256("wildweb:village:v1:" + denKey)`, `villageId(denKey)` is its first 16 hex, and `villageFor(denKey, biome)` returns the identity — `{ id, name, biome, patron, speciality, specialities, greetings }`:
+  - **patron**: a weighted pick from the biome's own spawn table (common ×4, uncommon ×2, rare ×1), so a village is proud of the creature its players actually meet there;
+  - **speciality**: one of the biome's two forage materials, picked by the lowest bit of the seed's first byte; `specialities` lists both with the speciality first;
+  - **greetings**: three distinct plain-words lines (no ids, no JSON, no timestamps) built from the village and patron names and the speciality, shuffled by the village's own rng.
+- **Privacy**: the only input is the den key. The village carries no domain, no player and no timestamp, and a test asserts the den key itself is not echoed back in the identity. Nothing is stored server-side in this slice.
+- **Function shapes**: `placeName(key, biome)`, `villageFor(denKey, biome)`, `villageSeed(denKey)` and `villageId(denKey)` are the public surface; `Village` is a plain object the views read as is.
+
+Consequences:
+- Every village has a name, a patron, a speciality and lines to say before any server state exists; the site card, the map marker and the art side can read one pure function per visit.
+- Map place names are byte-identical to before (the atlas test stays green); a village name cannot collide with a map place name.
+- Later slices (charter size tiers and population, village memory, requests, favour) build on this identity and add their state separately; no number here changes a spawn roll, a forage roll or a reward.
+- Needs graphics (Hark/Muse): village markers and the settlement card read `villageFor(denKey, biome)` for the name, patron species icon and speciality material icon.

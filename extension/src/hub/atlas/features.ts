@@ -7,6 +7,7 @@ import {
   CONTINENTS,
   LANDMARKS,
   placeDen,
+  placeName,
   WORLD_BIOMES,
   WORLD_HEIGHT,
   WORLD_SEED,
@@ -89,99 +90,8 @@ export const SEA_LANE_PAIRS: readonly (readonly [BiomeId, BiomeId])[] = [
 
 export const PLACES_PER_BIOME = 44;
 
-const SYL: Record<BiomeId, readonly [readonly string[], readonly string[]]> = {
-  jungle: [
-    [
-      "Vine",
-      "Fern",
-      "Liana",
-      "Thorn",
-      "Drum",
-      "Orchid",
-      "Jade",
-      "Monkey",
-      "Root",
-      "Leaf",
-      "Tangle",
-      "Howl",
-      "Mango",
-      "Ember",
-      "Glow",
-    ],
-    [
-      "hollow",
-      "glade",
-      "reach",
-      "nest",
-      "fall",
-      "wick",
-      "drop",
-      "crown",
-      "den",
-      "ford",
-      "brake",
-      "rest",
-    ],
-  ],
-  swamp: [
-    [
-      "Bog",
-      "Mire",
-      "Reed",
-      "Murk",
-      "Fen",
-      "Newt",
-      "Peat",
-      "Silt",
-      "Toad",
-      "Rush",
-      "Willow",
-      "Heron",
-    ],
-    ["mere", "wallow", "moor", "hollow", "pool", "end", "stead", "marsh", "wick", "sink", "fen"],
-  ],
-  bazaar: [
-    [
-      "Spice",
-      "Copper",
-      "Saffron",
-      "Lantern",
-      "Silk",
-      "Dune",
-      "Brass",
-      "Amber",
-      "Coin",
-      "Date",
-      "Jackal",
-    ],
-    ["row", "market", "gate", "well", "stall", "cross", "yard", "court", "post", "warren"],
-  ],
-  caverns: [
-    ["Glim", "Quartz", "Echo", "Shard", "Ember", "Gloom", "Ore", "Moth", "Flint", "Rune", "Geode"],
-    ["delve", "hollow", "vault", "pit", "drift", "deep", "seam", "grotto", "forge"],
-  ],
-  reef: [
-    ["Coral", "Shell", "Puffer", "Tide", "Kelp", "Pearl", "Gull", "Salt", "Brine", "Conch"],
-    ["key", "cay", "shoal", "cove", "bar", "spit", "isle", "reach", "point"],
-  ],
-  highlands: [
-    ["Ibex", "Cairn", "Heather", "Crag", "Slate", "Wind", "Frost", "Stone", "Thistle", "Eagle"],
-    ["ridge", "fell", "tor", "crest", "moor", "pass", "knoll", "scar", "law"],
-  ],
-};
-
-/** A fantasy name from biome syllables, stable per key. Never derived from a domain. */
-export function placeName(key: string, biome: BiomeId): string {
-  const r = mulberry(hashString(key));
-  const [a, b] = SYL[biome];
-  let n = a[Math.floor(r() * a.length)]! + b[Math.floor(r() * b.length)]!;
-  const q = r();
-  if (q < 0.1) n = `Old ${n}`;
-  else if (q < 0.18) n = `Little ${n}`;
-  else if (q < 0.24) n = `${n} Camp`;
-  else if (q < 0.3) n = `Upper ${n}`;
-  return n;
-}
+/** Map place names live in shared so villages use the same syllables (ADR-0522). */
+export { placeName };
 
 export function chaikin(pts: readonly Pt[], n: number): Pt[] {
   let p = [...pts];
