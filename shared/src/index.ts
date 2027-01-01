@@ -34,6 +34,7 @@ export * from "./heart-strike";
 export * from "./inventory";
 export * from "./map-scale";
 export * from "./materials";
+export * from "./next-step";
 export * from "./onboarding";
 export * from "./page-classify";
 export * from "./public-suffix";

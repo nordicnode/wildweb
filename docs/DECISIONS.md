@@ -122,6 +122,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0165 — Dex tiers: six pips per species (seen, caught, variant, night, every weather, bred) recorded server-side from catches, hatches and breeds in `player_dex_tiers`, exposed on `GET /me/dex` (migration 0055)
 - ADR-0166 — Dex where-to-find hints from spawn tables and the World Pulse, and biome-completion titles (`GET /me/dex` adds `where` per species and `titles`)
 - ADR-0260 — Titles and milestones ledger: one ledger of what a trainer has done (levels, dens taken, tribe, bond, seasons) that pays free cosmetic titles, recorded once in `trainer_titles`, equipping earned or bought titles on `profile.title` (migration 0084)
+- ADR-0300 — One Next step at all times: a pure model over live account facts picks the single next action (blocking, trail, urgent, here, ambient) in plain words, so the panel bar and the Map header can never disagree (backlog B-01, no migration)
 - ADR-0168 — Hub Dex tab view model: `dexTabModel` over `GET /me/dex` (summary, entries with tiers/hints, titles, signed-out and empty copy); no Hub markup — layout and tier pips are Hark's
 - ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
@@ -2967,3 +2968,23 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0300 — One Next step at all times (backlog B-01)
+
+Status: Accepted (2027-01-01). Backlog B-01, design `docs/design/onboarding-v2.md` §7. No migration, no route, no dependency, no art, no UI change. Number 0300 is B-01's own block in the backlog table.
+
+Context: the design asks for a bar pinned under the panel header that is never empty: one sentence and one button telling a player what to do next ("A wild creature is rustling here. [Catch]"). Without a model behind it, the panel and the Map header each guess, and the two disagree the way the hatch card and the Hub card did (issue #210, ADR-0143). Every system the game already has — the First Trail, dens, Tend, eggs, quests, the Trader, the Log — can feed that one line, but only if something decides which of them speaks first.
+
+Decision:
+- **One pure model (`shared/src/next-step.ts`)**: `nextStep(state)` reads live account facts (signed in, tribe, egg hatched, the tutorial record, dens, team, quests, the current site, and what the account has done so far) and returns `{ kind, band, line, action, target }` for the single first match in the design's priority order — blocking (sign in → tribe → hatch), the active trail step, urgent (a guarded den taken, an egg ready, a claimable quest, a creature to tend), here (a wild creature, Blight, an unscouted den), ambient (first den, the Trader, the Log, a resting team, a biome suggestion).
+- **Never empty**: the last ambient branch always answers. A trainer with no den who has taken nothing yet is told "Scout your first site to find a den." — the empty state is an instruction, not a blank bar. A trainer with nothing to do anywhere still gets the first-den line.
+- **The trail step knows when guarding is off the table**: `activeTrailStep(trail, canGuardHere)` skips guarding when an enemy holds the site's den (design §6.2: the guide says so and points at the next step), and the whole trail band is left alone once the tutorial was skipped or "Show everything" is on.
+- **Copy is plain words and counted**: repeats are spelled out ("An egg is ready to hatch." / "3 eggs are ready to hatch."), times read "back in 2h 10m" from `timeUntilLine(ms)`, and no id, JSON or timestamp reaches a line (onboarding-v2 glossary, ADR-0240).
+- **`firstSessionComplete(state)`** is the five first-session facts in one place: egg hatched, a den taken, a quest claimed, the Trader visited, the Log read.
+- **Tests (`shared/test/next-step.test.ts`, 30)**: a table row per state the bar can show (every kind, its line's action and its target), the band order when several are true at once, the guard skip, the skipped and Show-everything paths, the counted lines, the resting line and the time formatter, and the first-session check.
+- **No UI in this PR**: the crew rule keeps the bar, the Map header copy and the guide bubble with Hark, so the Code agent log carries a `Needs UI:` line with the fields to render.
+
+Consequences:
+- The panel bar and the Map header read one function, so they can never tell a player two different next moves.
+- Every existing system feeds the bar without a new endpoint or table: the model takes facts the account already has, and adding a system later is one more branch in the same order.
+- Privacy unchanged: no site, den key, domain or URL is part of the state or the output (ADR-0043).
+- Follow-up: the panel and Map wiring (`Needs UI`), and the "daily quest suggestion" ambient line once the quest model exposes the nearest claimable one.
