@@ -85,6 +85,8 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   cell_cleansing: "This spot is fully cleansed. The Blight lifts here at the next pulse.",
   cleanse_cap: `You've cleansed ${BLIGHT.dailyCleanseCap} times today. More tomorrow (UTC).`,
   cleanse_throttled: "Catch your breath. You can cleanse again in a few seconds.",
+  strike_cap: `You've struck Hearts ${BLIGHT.dailyCleanseCap} times today. More tomorrow (UTC).`,
+  strike_throttled: "Catch your breath. You can strike again in a few seconds.",
   no_training_points: "No training points left. Battles earn more.",
   training_stat_cap: "That stat is fully trained (40 points).",
   training_total_cap: "All 120 training points are assigned.",

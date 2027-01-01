@@ -1,5 +1,6 @@
 import { BIOMES, TRIBES } from "./constants";
 import { type CreatureSpeciesId, speciesName } from "./creature-species";
+import { heartCeremonyText } from "./heart-strike";
 import { materialName } from "./materials";
 import type { BiomeId, TribeId } from "./types";
 
@@ -14,6 +15,7 @@ export const ACTIVITY_KINDS = [
   "den_taken",
   "den_yield",
   "heart_broken",
+  "heart_ceremony",
   "control_changed",
   "event_start",
 ] as const;
@@ -89,9 +91,10 @@ const PRIORITY: Record<ActivityEntryKind, number> = {
   quest_claimable: 4,
   streak_at_risk: 5,
   heart_broken: 6,
-  control_changed: 7,
-  event_start: 8,
-  den_yield: 9,
+  heart_ceremony: 7,
+  control_changed: 8,
+  event_start: 9,
+  den_yield: 10,
 };
 
 const ACTIONS: Record<ActivityEntryKind, ActivityAction> = {
@@ -99,6 +102,7 @@ const ACTIONS: Record<ActivityEntryKind, ActivityAction> = {
   den_held: { label: "See your dens", kind: "map" },
   den_yield: { label: "See your dens", kind: "map" },
   heart_broken: { label: "See the Blight", kind: "map" },
+  heart_ceremony: { label: "See the Blight", kind: "map" },
   control_changed: { label: "Open the map", kind: "map" },
   event_start: { label: "See the event", kind: "events" },
   egg_ready: { label: "Hatch", kind: "hatch" },
@@ -142,6 +146,13 @@ export function activityText(event: ActivityEventRecord): string | null {
     }
     case "heart_broken":
       return `A Blight Heart in the ${biomeName(data.biome)} broke.`;
+    case "heart_ceremony":
+      return heartCeremonyText({
+        biome: typeof data.biome === "string" ? data.biome : "",
+        region: typeof data.region === "string" ? data.region : null,
+        clanName: typeof data.clan === "string" ? data.clan : null,
+        chapter: typeof data.chapter === "number" ? data.chapter : null,
+      });
     case "control_changed":
       return event.tribe
         ? `${tribeName(event.tribe)} now controls the ${biomeName(data.biome)}.`

@@ -11,6 +11,7 @@ import type {
   CreatureSpeciesId,
   CreatureStatus,
   DenTier,
+  HeartPhase,
   Orders,
   Quest,
   QuestPeriod,
@@ -521,6 +522,43 @@ export interface CleanseResult {
   energyUpdatedAt: string;
 }
 
+/** `POST /hearts/strike`: one strike battle on a Blight Heart (ADR-0215). */
+export interface HeartStrikeRequest {
+  heartId: number;
+  creatureIds: string[];
+  active?: string[];
+  requestId: string;
+}
+
+/** `POST /hearts/strike` answer: the battle, its damage and the Heart after it. */
+export interface HeartStrikeResult {
+  outcome: "struck";
+  heartId: number;
+  biome: BiomeId;
+  damage: number;
+  hpBefore: number;
+  heart: BlightHeartView;
+  phaseBefore: HeartPhase;
+  phaseAfter: HeartPhase;
+  phaseChanged: boolean;
+  broke: boolean;
+  rewarded: number;
+  /** Blightshards paid to you for the break, else 0. */
+  blightshards: number;
+  /** How many Hearts have broken this season (the story chapter). */
+  chapter: number;
+  clanCredit: BlightClanCredit[];
+  namedRegion: NamedRegion | null;
+  reward: { eggSpeciesId: CreatureSpeciesId; energyRefill: boolean } | null;
+  winner: BattleSide;
+  turns: number;
+  knockedOut: string[];
+  log: BattleLogV2;
+  energy: number;
+  energyUpdatedAt: string;
+  replayed: boolean;
+}
+
 /** `POST /cleanse` target: a cell with the site the player is on (ADR-0043), or a heart id. */
 export type CleanseTarget = { cell: number; site: string; biome?: BiomeId } | { heart: number };
 
@@ -729,6 +767,8 @@ export interface ApiClient {
   tend(creatureId: string): Promise<TendResult>;
   /** 2 energy: a cell (with the current site) or a heart (ADR-0037). */
   cleanse(target: CleanseTarget): Promise<CleanseResult>;
+  /** 2 energy: fight a Blight Heart's defenders; the damage feeds its shared HP (ADR-0215). */
+  strikeHeart(input: HeartStrikeRequest): Promise<HeartStrikeResult>;
   getBlight(): Promise<BlightStatusResponse>;
   /** Spend training points on one stat (ADR-0040). */
   train(creatureId: string, stat: Stat7Key, points?: number): Promise<{ creature: Creature }>;
@@ -929,6 +969,8 @@ export function createApiClient(options: {
         body: { creatureId, orders },
       }),
     cleanse: (target) => request<CleanseResult>("/cleanse", { method: "POST", body: target }),
+    strikeHeart: (input) =>
+      request<HeartStrikeResult>("/hearts/strike", { method: "POST", body: input }),
     getBlight: () => request<BlightStatusResponse>("/blight"),
     getClans: (q = "", page = 1) =>
       request<ClanListResponse>(
