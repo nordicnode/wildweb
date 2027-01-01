@@ -24,6 +24,7 @@ export * from "./den-position";
 export * from "./domains";
 export * from "./encounter";
 export * from "./energy";
+export * from "./inventory";
 export * from "./map-scale";
 export * from "./page-classify";
 export * from "./public-suffix";

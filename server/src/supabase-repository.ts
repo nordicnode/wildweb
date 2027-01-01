@@ -108,6 +108,7 @@ import type {
   HatchEggInput,
   HatchEggResult,
   HatchResult,
+  InventoryItemRecord,
   MapBackfillRow,
   MapUnpositionedDen,
   PickTribeResult,
@@ -1461,7 +1462,29 @@ export function createSupabaseRepository(
       if (result.outcome === "invalid_item") {
         return { outcome: "invalid_item" };
       }
+      if (result.outcome === "item_not_owned") {
+        return { outcome: "item_not_owned" };
+      }
       return { outcome: "creature_not_found" };
+    },
+
+    async listInventory(userId): Promise<InventoryItemRecord[]> {
+      const rows = await selectRows<{ item_id: string; quantity: number }>(
+        `player_items?user_id=eq.${encodeURIComponent(userId)}&select=item_id,quantity&order=item_id.asc`,
+      );
+      return rows.map((row) => ({ itemId: row.item_id, quantity: Number(row.quantity) }));
+    },
+
+    async grantItem(userId, itemId, quantity = 1): Promise<InventoryItemRecord> {
+      const result = await rpc<{ outcome: string; quantity?: number }>("grant_item", {
+        p_user_id: userId,
+        p_item_id: itemId,
+        p_quantity: quantity,
+      });
+      if (result.outcome !== "granted") {
+        return { itemId, quantity: 0 };
+      }
+      return { itemId, quantity: Number(result.quantity ?? quantity) };
     },
 
     async setCreatureOrders(input) {

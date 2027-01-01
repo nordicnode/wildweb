@@ -113,8 +113,10 @@ describe("POST /creatures/item (ADR-0116)", () => {
   });
 
   it("equips, swaps and clears a held item and shows it on /me", async () => {
-    const { post, me, creature, player } = setup();
+    const { post, me, creature, player, repository } = setup();
     await player("attacker");
+    await repository.grantItem("attacker", "storm-totem");
+    await repository.grantItem("attacker", "shell-bell");
     const record = creature("attacker");
     const initial = await me();
     expect(initial.body.creatures.find((c) => c.id === record.id)?.heldItem).toBeNull();
@@ -145,6 +147,8 @@ describe("POST /creatures/item (ADR-0116)", () => {
   it("refuses bad creature ids, bad items, unknown items and other players' creatures", async () => {
     const { post, creature, player, repository } = setup();
     await player("attacker");
+    await repository.grantItem("attacker", "storm-totem");
+    await repository.grantItem("attacker", "last-leaf");
     const mine = creature("attacker");
     const theirs = creature("bystander");
     const badId = await post("/creatures/item", { creatureId: "nope", item: "storm-totem" });

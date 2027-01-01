@@ -307,7 +307,8 @@ export interface GameRepository
     QuestRepository,
     ClanRepository,
     BustleRepository,
-    MapRepository {
+    MapRepository,
+    InventoryRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
@@ -560,7 +561,21 @@ export interface SetItemInput {
 
 export type SetItemResult =
   | { outcome: "updated"; creature: CreatureRecord }
-  | { outcome: "creature_not_found" | "invalid_item" };
+  | { outcome: "creature_not_found" | "invalid_item" | "item_not_owned" };
+
+// Item ownership (audit #1, ADR-0150).
+
+export interface InventoryItemRecord {
+  itemId: string;
+  quantity: number;
+}
+
+export interface InventoryRepository {
+  /** Owned held items with their quantities (ADR-0150). */
+  listInventory(userId: string): Promise<InventoryItemRecord[]>;
+  /** Adds quantity of an item to a player's inventory (the Trader and rewards). */
+  grantItem(userId: string, itemId: string, quantity?: number): Promise<InventoryItemRecord>;
+}
 
 export interface SetOrdersInput {
   userId: string;
@@ -584,7 +599,10 @@ export interface ProgressRepository {
   trainCreature(input: TrainCreatureInput): Promise<TrainCreatureResult>;
   /** Equip a creature's loadout (ADR-0113); allowed in any state, like training. */
   setCreatureLoadout(input: SetLoadoutInput): Promise<SetLoadoutResult>;
-  /** Equip or clear a creature's held item (ADR-0116); allowed in any state, like training. */
+  /**
+   * Equip or clear a creature's held item (ADR-0116); allowed in any state,
+   * like training. Only an item the player owns can be equipped (ADR-0150).
+   */
   setCreatureItem(input: SetItemInput): Promise<SetItemResult>;
   /** Replace a creature's orders (ADR-0117); allowed in any state, like training. */
   setCreatureOrders(input: SetOrdersInput): Promise<SetOrdersResult>;
