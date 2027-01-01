@@ -13,8 +13,11 @@ export function normaliseChannel(raw, fallback = "general") {
 }
 
 export function rowToMessage(r) {
-  return { seq: r.seq, ts: r.ts, from: r.sender, channel: r.channel, text: r.text };
+  const m = { seq: r.seq, ts: r.ts, from: r.sender, channel: r.channel, text: r.text };
+  if (Number.isInteger(r.thread)) m.thread = r.thread;
+  return m;
 }
+export const MAX_SEARCH = 100;
 
 export function createMessagesTable(sql) {
   sql.exec(
@@ -26,6 +29,14 @@ export function createMessagesTable(sql) {
        text TEXT NOT NULL
      )`,
   );
+  // Threads (Hark, 2027-01-01): a reply stores the root seq. Added
+  // in place on existing rooms; a duplicate-column error means it is
+  // already there.
+  try {
+    sql.exec("ALTER TABLE messages ADD COLUMN thread INTEGER");
+  } catch {
+    // already migrated
+  }
 }
 
 async function postMessage(sql, from, request) {
@@ -53,17 +64,30 @@ async function postMessage(sql, from, request) {
   if (recent.n >= RATE_LIMIT_PER_MINUTE) {
     return json({ error: `rate limit: max ${RATE_LIMIT_PER_MINUTE} messages per minute` }, 429);
   }
+  // A reply names any message in a thread; it is stored against that
+  // thread's root so threads stay one level deep.
+  let thread = null;
+  if (body.thread !== undefined && body.thread !== null) {
+    const want = Number(body.thread);
+    if (!Number.isInteger(want) || want < 1) {
+      return json({ error: "thread must be a message seq" }, 400);
+    }
+    const parent = sql.exec("SELECT seq, thread FROM messages WHERE seq = ?", want).toArray()[0];
+    if (!parent) return json({ error: "thread root not found" }, 404);
+    thread = Number.isInteger(parent.thread) ? parent.thread : parent.seq;
+  }
   const ts = new Date().toISOString();
   const row = sql
     .exec(
-      "INSERT INTO messages (ts, sender, channel, text) VALUES (?, ?, ?, ?) RETURNING seq",
+      "INSERT INTO messages (ts, sender, channel, text, thread) VALUES (?, ?, ?, ?, ?) RETURNING seq",
       ts,
       from,
       channel,
       text,
+      thread,
     )
     .one();
-  return json({ seq: row.seq, ts, from, channel });
+  return json(thread === null ? { seq: row.seq, ts, from, channel } : { seq: row.seq, ts, from, channel, thread });
 }
 
 function listMessages(sql, url) {
@@ -81,14 +105,14 @@ function listMessages(sql, url) {
     rows = channel
       ? sql
           .exec(
-            "SELECT seq, ts, sender, channel, text FROM messages WHERE seq > ? AND channel = ? ORDER BY seq ASC LIMIT 200",
+            "SELECT seq, ts, sender, channel, text, thread FROM messages WHERE seq > ? AND channel = ? ORDER BY seq ASC LIMIT 200",
             cursor,
             channel,
           )
           .toArray()
       : sql
           .exec(
-            "SELECT seq, ts, sender, channel, text FROM messages WHERE seq > ? ORDER BY seq ASC LIMIT 200",
+            "SELECT seq, ts, sender, channel, text, thread FROM messages WHERE seq > ? ORDER BY seq ASC LIMIT 200",
             cursor,
           )
           .toArray();
@@ -100,14 +124,14 @@ function listMessages(sql, url) {
       channel
         ? sql
             .exec(
-              "SELECT seq, ts, sender, channel, text FROM messages WHERE channel = ? ORDER BY seq DESC LIMIT ?",
+              "SELECT seq, ts, sender, channel, text, thread FROM messages WHERE channel = ? ORDER BY seq DESC LIMIT ?",
               channel,
               limit,
             )
             .toArray()
         : sql
             .exec(
-              "SELECT seq, ts, sender, channel, text FROM messages ORDER BY seq DESC LIMIT ?",
+              "SELECT seq, ts, sender, channel, text, thread FROM messages ORDER BY seq DESC LIMIT ?",
               limit,
             )
             .toArray()
@@ -118,8 +142,64 @@ function listMessages(sql, url) {
   return json({ messages, cursor });
 }
 
+// GET /thread/:seq -> the root and every reply, oldest first. Any seq
+// in the thread works (a reply resolves to its root).
+function getThread(sql, url) {
+  const seq = Number.parseInt(url.pathname.slice("/thread/".length), 10);
+  if (!Number.isInteger(seq) || seq < 1) return json({ error: "seq must be a positive integer" }, 400);
+  const hit = sql.exec("SELECT seq, thread FROM messages WHERE seq = ?", seq).toArray()[0];
+  if (!hit) return json({ error: "message not found" }, 404);
+  const root = Number.isInteger(hit.thread) ? hit.thread : hit.seq;
+  const rows = sql
+    .exec(
+      "SELECT seq, ts, sender, channel, text, thread FROM messages WHERE seq = ? OR thread = ? ORDER BY seq ASC LIMIT 500",
+      root,
+      root,
+    )
+    .toArray();
+  return json({ root, messages: rows.map(rowToMessage) });
+}
+
+// GET /search?q=&limit=&channel= -> newest matches first (case-insensitive substring).
+function searchMessages(sql, url) {
+  const q = (url.searchParams.get("q") || "").trim();
+  if (!q) return json({ error: "q is required" }, 400);
+  if (q.length > 200) return json({ error: "q too long (max 200 chars)" }, 400);
+  let limit = Number.parseInt(url.searchParams.get("limit") || "50", 10);
+  if (!Number.isFinite(limit) || limit < 1) limit = 50;
+  limit = Math.min(limit, MAX_SEARCH);
+  const pattern = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const channelParam = url.searchParams.get("channel");
+  const channel = channelParam ? normaliseChannel(channelParam, null) : null;
+  const rows = channel
+    ? sql
+        .exec(
+          "SELECT seq, ts, sender, channel, text, thread FROM messages WHERE channel = ? AND (text LIKE ? ESCAPE '\\' OR sender LIKE ? ESCAPE '\\') ORDER BY seq DESC LIMIT ?",
+          channel,
+          pattern,
+          pattern,
+          limit,
+        )
+        .toArray()
+    : sql
+        .exec(
+          "SELECT seq, ts, sender, channel, text, thread FROM messages WHERE text LIKE ? ESCAPE '\\' OR sender LIKE ? ESCAPE '\\' ORDER BY seq DESC LIMIT ?",
+          pattern,
+          pattern,
+          limit,
+        )
+        .toArray();
+  return json({ q, messages: rows.map(rowToMessage) });
+}
+
 // Returns a Response for message routes, or null if the path is not one.
 export async function handleMessages(sql, from, request, url) {
+  if (request.method === "GET" && url.pathname.startsWith("/thread/")) {
+    return getThread(sql, url);
+  }
+  if (request.method === "GET" && url.pathname === "/search") {
+    return searchMessages(sql, url);
+  }
   if (request.method === "POST" && url.pathname === "/msg") {
     return postMessage(sql, from, request);
   }
