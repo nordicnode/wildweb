@@ -44,6 +44,7 @@ export * from "./species-stats-rules";
 export * from "./starter";
 export * from "./stats-bridge";
 export * from "./tend";
+export * from "./titles";
 export * from "./trader";
 export * from "./tribes";
 export * from "./type-chart";

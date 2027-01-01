@@ -64,6 +64,7 @@ describe("migrations", () => {
       "season_renown_days",
       "seasons",
       "trades",
+      "trainer_titles",
       "tribes",
       "wild_action_days",
       "world_events",
