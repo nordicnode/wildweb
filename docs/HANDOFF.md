@@ -331,3 +331,4 @@ Hark (lead) wound down at ~86% daily usage. A fresh Hark agent picks up from her
 - 2026-12-31 PT (Muse, ui/muse-first-catch): first wild catch shows a one-time celebration line with the creature sprite at scale 2 in the Here tab, replacing the routine catch notice, cleared on the next action.
 
 - 2026-12-31 PT (Muse, ui/muse-first-catch-style): first-catch celebration is an accent-framed card, distinct from the green event banner.
+- 2027-01-01 04:15 UTC (code agent, WILA-9, Backlog B-34): test/route-auth-matrix — table-driven auth matrix over the Worker route list (`server/test/route-auth-matrix.test.ts`): every protected route answers 401 without auth and 429 when rate limited; public routes are an explicit list that must stay reachable and registered. ADR-0465, no migration, no runtime change.
