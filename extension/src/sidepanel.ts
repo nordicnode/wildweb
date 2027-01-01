@@ -98,7 +98,6 @@ import {
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "./creature-art";
 import { badgeFor, readStoredSnapshot } from "./dens";
-import { dexEntryDetail, dexTitlesElement } from "./dex-view";
 import { eggPalette, eggRows } from "./eggs";
 import {
   type AttemptOutcome,
@@ -2646,18 +2645,9 @@ function renderDex(): HTMLElement {
     if (row.types.length > 0) {
       item.append(renderTypeChips(row.types));
     }
-    const entry = state.dex?.species.find((s) => s.speciesId === row.speciesId);
-    const detail = entry ? dexEntryDetail(entry) : "";
-    if (detail.length > 0) {
-      item.append(el("span", { text: detail }));
-    }
     grid.append(item);
   }
   details.append(grid);
-  const titles = dexTitlesElement(state.dex?.titles);
-  if (titles) {
-    details.append(titles);
-  }
   return details;
 }
 

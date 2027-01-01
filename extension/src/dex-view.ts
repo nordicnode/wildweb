@@ -40,23 +40,3 @@ export function dexTitleLines(titles: readonly DexTitleView[] | undefined): stri
     return `${title.title} (${biome}) — ${title.caught.length} of ${title.total} caught`;
   });
 }
-
-/** The biome title list as plain paragraphs, or null when there are none. */
-export function dexTitlesElement(titles: readonly DexTitleView[] | undefined): HTMLElement | null {
-  const lines = dexTitleLines(titles);
-  if (lines.length === 0) {
-    return null;
-  }
-  const box = document.createElement("div");
-  box.dataset.dexTitles = "";
-  const heading = document.createElement("p");
-  heading.textContent = "Biome titles";
-  box.append(heading);
-  for (const line of lines) {
-    const row = document.createElement("p");
-    row.dataset.titleLine = "";
-    row.textContent = line;
-    box.append(row);
-  }
-  return box;
-}
