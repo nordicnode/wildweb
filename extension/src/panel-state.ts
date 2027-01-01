@@ -124,7 +124,7 @@ export const WHILE_THEY_REST: readonly { id: string; text: string }[] = [
     text: "Catch wild creatures on the sites you visit. New catches can fight right away.",
   },
   { id: "scout", text: "Scout dens to see who holds them." },
-  { id: "explore", text: "Explore: every new site lights up more of the map in the Hub." },
+  { id: "explore", text: "Explore: every new site lights up more of the Map." },
   { id: "dex", text: "Fill your dex with new species." },
   { id: "tend", text: "Tend your team: each tend takes 30 minutes off their rest." },
 ];
@@ -175,9 +175,9 @@ export function settlingText(): string {
 
 /** Shown when the soft daily cap hid this hour's spawn on a new wild site (ADR-0043). */
 export function quietWildsText(now: number): string {
-  return `The wilds are quiet here. You've explored a lot of new sites today, so creatures are shyer until tomorrow (UTC). ${noSpawnText(now)}`;
+  return `The wilds are quiet here. You've explored a lot of new sites today, so creatures are shyer until tomorrow. ${noSpawnText(now)}`;
 }
 
 export function pulseWaitingText(): string {
-  return "The world is waking up for this hour. Wild creatures appear as soon as the World Pulse arrives, usually within a minute.";
+  return "The hour has just turned. Wild creatures show up in a moment, usually within a minute.";
 }

@@ -132,16 +132,16 @@ export function sparAgainstGuards(
   if (squad.length === 0) {
     return {
       ok: false,
-      error: "You need a healthy creature to spar.",
-      text: "Spar: you need a healthy creature first.",
+      error: "You need a healthy creature for a practice fight.",
+      text: "Practice fight: you need a healthy creature first.",
     };
   }
   const ghostGuards = guards.slice(0, 3);
   if (ghostGuards.length === 0) {
     return {
       ok: false,
-      error: "Scout the den first to spar its guards.",
-      text: "Spar: scout the den first to spar its guards.",
+      error: "Scout the den first to practice against its guards.",
+      text: "Practice fight: scout the den first.",
     };
   }
   const attackerLineup = splitLineup(squad.map(buildAttackerCombatant));
@@ -179,7 +179,7 @@ export function sparAgainstGuards(
   const turns = `${result.turns} turn${result.turns === 1 ? "" : "s"}`;
   const knocked = result.knockedOut.map((id) => names.get(id) ?? id).join(", ");
   const text =
-    `Spar vs ${guardLabel}: ${outcome} in ${turns}. ` +
+    `Practice fight vs ${guardLabel}: ${outcome} in ${turns}. ` +
     (knocked.length > 0 ? `Knocked out: ${knocked}.` : "Nobody was knocked out.");
   return {
     ok: true,

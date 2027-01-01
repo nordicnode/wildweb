@@ -127,7 +127,7 @@ describe("cleanse feedback", () => {
     expect(cleanseMessage(cleanseResult({ points: 2 }))).toBe(
       "Cleansed 2 / 3. 1 more cleanse to clear it.",
     );
-    expect(cleanseMessage(cleanseResult({ points: 3 }))).toContain("next pulse");
+    expect(cleanseMessage(cleanseResult({ points: 3 }))).toContain("at the top of the next hour");
   });
 
   it("reports heart strikes and a heart breaking", () => {
