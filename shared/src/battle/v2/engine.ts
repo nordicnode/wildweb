@@ -51,7 +51,6 @@ import {
   type StatusId,
   type Technique,
   type TechniqueEffect,
-  type TechniqueSynergy,
   type TerrainId,
   type VeilId,
 } from "./techniques";
@@ -640,14 +639,6 @@ function passivesOfKind<K extends PassiveEffect["kind"]>(
     }
   }
   return out;
-}
-
-function hasPassiveEffect(
-  fighter: FighterState,
-  content: BattleContent,
-  kind: PassiveEffect["kind"],
-): boolean {
-  return sourcedPassives(fighter, content).some(({ effect }) => effect.kind === kind);
 }
 
 function hasPassiveStatusImmunity(
@@ -1266,14 +1257,14 @@ function synergyPartner(
   actor: FighterState,
   tech: Technique,
   state: BattleState,
-  content: BattleContent,
+  _content: BattleContent,
 ): FighterState | null {
   const synergy = tech.synergy;
   if (!synergy || hasStatus(actor, "glitched")) {
     return null;
   }
   const partner = activePartner(actor, state.fighters);
-  if (!partner || !partner.types.includes(synergy.partnerType)) {
+  if (!partner?.types.includes(synergy.partnerType)) {
     return null;
   }
   return partner;
@@ -1557,7 +1548,7 @@ function computeDamage(
   return { damage, flags, typeBp };
 }
 
-function accuracyBpFor(actor: FighterState, tech: Technique, state: BattleState): number {
+function accuracyBpFor(_actor: FighterState, tech: Technique, state: BattleState): number {
   if (weatherIdOf(state) === "thunderhead" && tech.type === "storm") {
     return BP;
   }
@@ -2134,7 +2125,7 @@ function stageValue(
   actor: FighterState,
   target: FighterState,
   effect: Extract<TechniqueEffect, { kind: "stage" }>,
-  state: BattleState,
+  _state: BattleState,
   content: BattleContent,
 ): number {
   const before = target.stages[effect.stat];
@@ -2159,7 +2150,7 @@ function stageValue(
 
 function effectScore(
   actor: FighterState,
-  tech: Technique,
+  _tech: Technique,
   effect: TechniqueEffect,
   techniqueTargets: readonly FighterState[],
   fighters: readonly FighterState[],
