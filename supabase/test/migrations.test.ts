@@ -47,6 +47,7 @@ describe("migrations", () => {
       "dens",
       "eggs",
       "encounter_attempts",
+      "event_grants",
       "heartbeat",
       "landmark_names",
       "map_cells",
@@ -96,7 +97,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(49);
+    expect(rows.rows).toHaveLength(50);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }
