@@ -23,10 +23,10 @@ import {
   rollWorldSpawn,
   STARTER_QUEST_SYSTEMS,
   TYPE_IDS,
-  weekStartDay,
   WORLD_BIOMES,
   type WorldPulse,
   weatherAt,
+  weekStartDay,
 } from "@wildweb/shared";
 import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app";

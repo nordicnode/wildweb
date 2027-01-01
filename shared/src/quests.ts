@@ -1,9 +1,12 @@
 import questsJson from "../../data/quests.json";
 import { BIOMES } from "./constants";
-import { biomeForageMaterials, isKnownMaterialId } from "./materials";
 import type { CreatureSpeciesId } from "./creature-species";
 import type { RarityTier } from "./encounter";
+<<<<<<< HEAD
 import { ALL_QUEST_SYSTEMS, metricSystems, STARTER_QUEST_SYSTEMS } from "./onboarding";
+=======
+import { biomeForageMaterials, isKnownMaterialId } from "./materials";
+>>>>>>> 6ae3ea7 (style(quests): biome formatting and drop the unused challenge import from main)
 import { createRng, type Rng } from "./rng";
 import { TYPE_CHART, TYPE_IDS, type TypeId } from "./type-chart";
 import type { BiomeId } from "./types";
@@ -465,10 +468,7 @@ function fill(text: string, values: Record<string, string>): string {
 }
 
 /** The material a template pays: a fixed id, or the biome's first forage material. */
-function resolveMaterial(
-  template: QuestTemplate,
-  biome: BiomeId,
-): QuestMaterialReward | null {
+function resolveMaterial(template: QuestTemplate, biome: BiomeId): QuestMaterialReward | null {
   const reward = template.reward.material;
   if (!reward) {
     return null;

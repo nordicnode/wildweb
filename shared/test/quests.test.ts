@@ -418,7 +418,11 @@ describe("quests 2.0 (ADR-0255): new families, tags, materials and event quests"
         periodIndex: 20_820,
         activeEvents: ["aurora", "eclipse"],
       });
-      if (active.some((q) => q.templateId === "event-aurora-catch" || q.templateId === "event-eclipse-catch")) {
+      if (
+        active.some(
+          (q) => q.templateId === "event-aurora-catch" || q.templateId === "event-eclipse-catch",
+        )
+      ) {
         withEvent += 1;
       }
     }

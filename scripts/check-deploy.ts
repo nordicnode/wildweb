@@ -40,8 +40,13 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
 =======
   // latest definition (0050); 62-68 are in flight too, and Quests 2.0 uses 0082
   // (ADR-0255), so 70-81 stay gaps until their crews land.
+<<<<<<< HEAD
   44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
 >>>>>>> ff5437c (feat(quests): Quests 2.0 — material rewards, forage/trade/breed counters, aurora and eclipse event quests (ADR-0255-0257, migration 0082))
+=======
+  44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68,
+  70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
+>>>>>>> 6ae3ea7 (style(quests): biome formatting and drop the unused challenge import from main)
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";
