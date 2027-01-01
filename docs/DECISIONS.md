@@ -122,6 +122,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0165 — Dex tiers: six pips per species (seen, caught, variant, night, every weather, bred) recorded server-side from catches, hatches and breeds in `player_dex_tiers`, exposed on `GET /me/dex` (migration 0055)
 - ADR-0166 — Dex where-to-find hints from spawn tables and the World Pulse, and biome-completion titles (`GET /me/dex` adds `where` per species and `titles`)
 - ADR-0260 — Titles and milestones ledger: one ledger of what a trainer has done (levels, dens taken, tribe, bond, seasons) that pays free cosmetic titles, recorded once in `trainer_titles`, equipping earned or bought titles on `profile.title` (migration 0084)
+- ADR-0475 — Migration round trip: every migration applies to an empty database in a strict number ladder, seeded rows survive, and a second run adds nothing (backlog B-36, no migration)
 - ADR-0168 — Hub Dex tab view model: `dexTabModel` over `GET /me/dex` (summary, entries with tiers/hints, titles, signed-out and empty copy); no Hub markup — layout and tier pips are Hark's
 - ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
@@ -2967,3 +2968,21 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0475 — Migration round trip: the ladder applies clean and a replay changes nothing (backlog B-36)
+
+Status: Accepted (2027-01-01). Backlog B-36, test-only. No migration, no production code, no route, no dependency (PGlite is already the test database).
+
+Context: the live database is built by applying migrations by hand in file-name order (docs/DEPLOY.md), and PGlite tests each build only what the test needs. Nothing proved that the whole chain applies to an empty database from scratch, that the numbering is a clean ladder with no duplicate or empty file, or that applying the chain twice over a seeded database leaves the data alone.
+
+Decision:
+- **A round-trip test (`supabase/test/migrations-roundtrip.test.ts`, 4 cases)**:
+  - every migration file is `NNNN_lower_snake.sql`, numbered strictly upward with no duplicates, and not empty;
+  - a bare Postgres (Supabase roles and `auth.users` stubs, `pgcrypto`, no migrations) takes every file in order through `applyMigrations` without error;
+  - a database seeded through the existing helpers (`createProfile` with a starter creature) keeps its rows after the full chain has been applied over it;
+  - a second run of the chain over the same database adds nothing and changes nothing — the idempotence guard.
+- **No new schema**: the test exercises the migrations that are already on `main`, so it fails the moment a migration is out of order, cannot be replayed, or quietly drops a seeded row.
+
+Consequences:
+- Any PR that adds a migration now also runs the whole chain from empty and over seeded data, so a hand-pasted migration that only works on top of one developer's database shows up in CI instead of at deploy time.
+- The ladder rule pins the numbering convention the crew blocks and `scripts/check-deploy.ts` rely on.
+- Follow-up: when the deploy wave moves to a real migration runner, this test's `applyMigrations` helper is the place to swap the runner in.
