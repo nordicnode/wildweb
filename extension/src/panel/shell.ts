@@ -11,7 +11,6 @@ import {
 import { pixelArt, TRIBE_ART } from "../art";
 import { AuthError, chromeLaunchWebAuthFlow, type OAuthProvider } from "../auth";
 import { BIOME_VOTES_KEY } from "../biome-votes";
-import { bondHowTo } from "../bond-view";
 import { creatureArt, creatureDisplayName } from "../creature-art";
 import { eggRows } from "../eggs";
 import { applyHatch, resolveStep } from "../flow";
@@ -53,6 +52,7 @@ import {
   localStore,
   moveOnboarding,
   openOnboarding,
+  openTrader,
   PANEL_TAB_KEY,
   PANEL_TABS,
   type PanelTab,
@@ -73,19 +73,17 @@ import {
 } from "./core";
 import { renderBattle, renderHereTab } from "./here";
 import { GEAR_ICON, TAB_ICONS, TAB_LABELS } from "./icons";
-import { renderQuestsTab } from "./quests";
-import { renderTeamTab } from "./team";
-import { openTrader, renderTraderView } from "./trader";
-import { renderTribeTab } from "./tribe";
+import { lazyView } from "./lazy";
+import { signOutButton } from "./sign-out";
 
-// Settings loads on first open (ADR-0440 first-paint budget): the panel
-// settings module and village-memory clearing stay out of sidepanel.js.
-function signOutButton(): HTMLButtonElement {
-  return actionButton("Sign out", { action: "signout" }, () => {
-    void import("./settings").then((m) => m.signOut());
-  });
-}
-
+// The Team, Quests and Tribe tabs, the Trader page and the Settings/About
+// page load on first open (ADR-0566), so their code stays out of the side
+// panel's first paint (ADR-0440). Here is the opening tab and stays eager.
+const teamView = lazyView("Team", () => import("./team"));
+const questsView = lazyView("Quests", () => import("./quests"));
+const tribeView = lazyView("Tribe", () => import("./tribe"));
+const traderView = lazyView("Trader", () => import("./trader"));
+const settingsView = lazyView("Settings", () => import("./settings"));
 export function signIn(provider: OAuthProvider): void {
   if (!signInConfigured) {
     return;
@@ -302,13 +300,13 @@ export function renderHome(section: HTMLElement): void {
       renderHereTab(section, energy);
       break;
     case "team":
-      renderTeamTab(section);
+      teamView.renderInto(section, ({ renderTeamTab }) => renderTeamTab(section));
       break;
     case "quests":
-      renderQuestsTab(section);
+      questsView.renderInto(section, ({ renderQuestsTab }) => renderQuestsTab(section));
       break;
     case "tribe":
-      renderTribeTab(section);
+      tribeView.renderInto(section, ({ renderTribeTab }) => renderTribeTab(section));
       break;
   }
 }
@@ -322,8 +320,7 @@ export function renderReveal(root: HTMLElement): void {
   section.append(creatureArt(creature, 3));
   section.append(el("h2", { text: `A ${creatureDisplayName(creature)} hatched!` }));
   section.append(revealStatsList(creature));
-  // Bond (ADR-0175, ADR-0560): how bond grows, in place of the old Care line.
-  section.append(el("p", { text: bondHowTo(), className: "tend-note", data: { bondHowTo: "" } }));
+  // The legacy Care number stays in data but is hidden until care actions exist (onboarding-v2 §8.1).
   section.append(
     actionButton("Enter Wildweb", { action: "continue" }, () => {
       state.reveal = null;
@@ -512,11 +509,7 @@ function renderPanel(): void {
   const tabs = state.step === "home" && Boolean(state.me?.profile) && !state.reveal;
   root.classList.toggle("has-tabs", tabs);
   if (state.view === "settings") {
-    void import("./settings").then((m) => {
-      if (state.view === "settings" && root.isConnected) {
-        m.renderSettings(root);
-      }
-    });
+    settingsView.renderInto(root, ({ renderSettings }) => renderSettings(root));
     return;
   }
   if (state.view === "trader") {
@@ -526,7 +519,7 @@ function renderPanel(): void {
     if (state.message) {
       root.append(el("div", { text: state.message, className: "message", data: { message: "" } }));
     }
-    renderTraderView(root);
+    traderView.renderInto(root, ({ renderTraderView }) => renderTraderView(root));
     return;
   }
   const eventBanner = eventBannerElement();

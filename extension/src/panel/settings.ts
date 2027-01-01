@@ -1,62 +1,22 @@
-import { KO_RECOVERY_ALARM, setKoWatch } from "../notify";
 import { resetOnboarding } from "../onboarding";
-import { writeRoster } from "../roster";
 import { type Settings, updateSettings } from "../settings";
 import { removeSharperSortingPermission, requestSharperSortingPermission } from "../site-sorting";
 import { clearVisitedPlaces } from "../visited-places";
-import { clearWildKeys } from "../wild-keys";
 import { EVENT_CREDITS } from "../world";
 import {
   actionButton,
   applySettings,
-  auth,
   brandLockup,
   changeSetting,
   el,
   localStore,
   openOnboarding,
-  POSTED_GUARDS_KEY,
   render,
   state,
-  withBusy,
 } from "./core";
+import { signOutButton } from "./sign-out";
 /** Privacy policy URL, set before the public listing (docs/privacy-policy-draft.md). */
 export const PRIVACY_POLICY_URL = "";
-
-export function signOut(): void {
-  void withBusy(async () => {
-    await auth.signOut();
-    state.me = null;
-    void writeRoster(localStore, []).catch(() => undefined);
-    state.nudge = null;
-    state.reveal = null;
-    state.quests = null;
-    state.breedPick = null;
-    state.loadoutEdit = null;
-    state.itemEdit = null;
-    state.ordersEdit = null;
-    state.spar = null;
-    state.clanPanel = null;
-    state.step = "signed-out";
-    state.view = "game";
-    // Per-account notification bookkeeping goes with the session.
-    await Promise.all([
-      localStore.remove(POSTED_GUARDS_KEY),
-      setKoWatch(localStore, []),
-      localStore.remove("wildweb.myDens"),
-      clearWildKeys(localStore),
-      clearVisitedPlaces(localStore),
-      // Lazy: village memory is background-worker code; keep it out of the
-      // side panel first-paint bundle (ADR-0440 budget).
-      import("../village-memory").then((m) => m.clearVillageMemory(localStore)),
-      chrome.alarms.clear(KO_RECOVERY_ALARM),
-    ]).catch(() => undefined);
-  });
-}
-
-export function signOutButton(): HTMLButtonElement {
-  return actionButton("Sign out", { action: "signout" }, signOut);
-}
 
 export function toggleRow(
   label: string,

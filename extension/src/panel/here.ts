@@ -60,10 +60,13 @@ import { matchupLineWithAlso } from "../matchup-line";
 import { rememberDen } from "../notify";
 import {
   allKnockedOut,
+  formatWait,
   noSpawnText,
   pulseWaitingText,
   quietWildsText,
+  restingCreatures,
   settlingText,
+  WHILE_THEY_REST,
 } from "../panel-state";
 import { iconCanvas, SHELL_ICON } from "../pixel-icons";
 import { featuredHereLine } from "../site-of-the-day";
@@ -85,7 +88,6 @@ import {
   updateBadge,
   withBusy,
 } from "./core";
-import { renderResting } from "./team";
 export let skipReplay: (() => void) | null = null;
 
 export function catchSpawn(slot: number): void {
@@ -947,6 +949,38 @@ function renderForage(): HTMLElement | null {
     box.append(actionButton("Forage", { action: "forage" }, forage));
   }
   return box;
+}
+
+/** The all-KO resting card, shown on Here (moved from the Team tab, ADR-0566). */
+export function renderResting(creatures: Creature[], now: number): HTMLElement {
+  const card = el("div", { className: "resting-card", data: { empty: "all-ko" } });
+  card.append(el("h2", { text: "Your team is resting" }));
+  const rows = restingCreatures(creatures, now, creatureDisplayName);
+  const soonest = rows[0];
+  card.append(
+    el("p", {
+      text: soonest
+        ? `${soonest.name} is back in ${formatWait(soonest.koRemainingMs)}. Knocked-out creatures always recover.`
+        : "Knocked-out creatures always recover.",
+    }),
+  );
+  card.append(el("h3", { text: "While they rest" }));
+  const list = el("ul", { className: "rest-list", data: { whileTheyRest: "" } });
+  for (const item of WHILE_THEY_REST) {
+    list.append(el("li", { text: item.text, data: { restItem: item.id } }));
+  }
+  card.append(list);
+  const team = el("ul", { className: "rest-team" });
+  for (const row of rows) {
+    team.append(
+      el("li", {
+        text: `${row.name} · back in ${formatWait(row.koRemainingMs)}${row.tend.canTend ? " · can be tended now" : ""}`,
+        data: { koCountdown: row.id },
+      }),
+    );
+  }
+  card.append(team);
+  return card;
 }
 
 /** The Here tab: this site's card, its wild creature and its forage. */
