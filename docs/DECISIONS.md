@@ -3180,3 +3180,61 @@ Consequences:
 - One place defines how many folk live somewhere, how many are out, and where; the settlement card (F4), the renderer (F3, F5) and any server rumour line read the same numbers.
 - The pools are a pure function of public data, so the Worker can derive them without new state or a new route.
 - Nothing draws or sends anything yet: C3 changes no player-visible behaviour, and no file in `shared/src/index.ts`'s export surface was touched, so the extension bundle does not grow.
+
+## ADR-0527 — Walk graph: settlement routes built in the map worker (living villages C6, people.md F2)
+
+Status: Accepted (2027-01-01). Slice C6, part 1 of `docs/design/living-villages/people.md` §3.1 and F2. No migration, no route, no dependency, no UI. Branch `feat/villages-walkers` forks from `origin/feat/shared-route-graph` (C4, ADR-0524) and merges `origin/feat/living-villages-folk` (C3, ADR-0523) so it reads the unmerged folk model and the shared route graph as they stand.
+
+Context: people.md §3.1 asks for a per-settlement route network in art-pixel coordinates, built in the atlas worker and never on the main thread, so the renderer only has to sample a polyline. A 4×4-tile map cell is the settlement unit (the map's own `MAP_CELL_TILES`, the same cell the folk model counts dens in).
+
+Decision:
+- **`extension/src/hub/atlas/folk/walkgraph.ts`** (pure; imported by the worker and the tests) builds one graph per cell: `WalkGraph` is a packed set of typed arrays (`points`, `cum`, `routeStart`, `routeLen`, `routeBounds`, `routeLength`, `actStart`, `actCount`, `walkableTiles`, `v`) in Close art px (40 per tile), so the renderer draws without rescaling and the allocator can drop a route whose bounding box misses the view. Caps: `MAX_ROUTES` 64, `MAX_ROUTE_POINTS` 24, route length 0.4–12 tiles.
+- **Lairs of the cell**: the page's den lairs (`dens` passed in the request) plus the seed's hamlet lairs whose anchor lies in the cell (`hamletLairs`), sorted by y, x, tier so the output order is stable.
+- **Walkable ground**: a dry-land mask sampled at half-tile steps with a four-corner test, a quarter-tile lair-body mask (a point is never inside a drawn lair body, `LAIR_FOOT` plus a 0.1-tile margin) and a river grid built from `closeRiverPts`/`riverRadius` (never in or on a river bank). The same `walkable()` counts `walkableTiles`: dry, lair-free tiles in the cell plus 3 tiles each side (100 tiles at most).
+- **Routes**: up to 16 doors (a seeded, evenly strided subset of the cell's lairs whose doorstep in front of the body is walkable; `LAIR_DOOR` 0.25 tiles matches `close/spurs.ts`). Spots are seeded walkable points per activity ring (home, field, market, gate, shore, workshop, square, road, lore, the folk model's nine activity order); gate and road prefer points on the Close roads. A route is a direct walkable line, else the lair's own footpath (`lairSpurs` — the same geometry the roads layer draws, and only the chosen doors' dens are passed so a 400-den cell never lays 400 trails) cut in half or in full, then a line to the spot. Polylines are deduped, thinned to ≤ 24 points, and every segment is re-verified after thinning.
+- **Worker protocol**: `ToWorker { type: "walkgraph"; id; cell; dens }` → `FromWorker { type: "walkgraph"; id; graph; ms }`. The worker keeps an LRU of 48 graphs keyed `cell:WALKGRAPH_VERSION:dens signature` (`walkGraphKey`); the pool gains `walkgraph(cell, dens, wanted)` with the same `wanted()` pruning as paint jobs, and `walkGraph.v` bumps when the layout changes.
+- **Determinism and privacy**: only seed features, the cell and the public dens list go in; nothing here reads a clock, a player or (ADR-0043) a domain. Same inputs give byte-identical arrays.
+
+Tests (`extension/test/folk-walkers.test.ts`): same features/cell/dens give the same graph; every sampled walker point over 10k random (slot, t) is on dry ground and never inside a lair body; route and point caps; a 400-den city fixture builds warm in ≤ 5 ms (measured ~1.8 ms on the load box, after the half-tile land mask and lair body mask replaced per-point `sample()` calls and per-point lair scans).
+
+Consequences:
+- The main thread never sees Close geometry: the worker owns it as it already owns terrain and roads.
+- Footpaths and walkers agree because both read `close/spurs.ts` and `close/paths.ts`.
+
+## ADR-0528 — Stateless walkers, throng tiles and Region particles under the tier caps (C6, people.md F2/F3/F4)
+
+Status: Accepted (2027-01-01). Slice C6, part 2. No migration, no route, no dependency. Placeholder dots only: sprite templates, the 512×512 atlas, throng art and Region art are a separate art task (M1/F3).
+
+Decision:
+- **Position is a function of (seed, slot, shift, t)** — `extension/src/hub/atlas/folk/agents.ts`. A slot's shift length is 60–180 s for walkers and 5–15 min for dwellers (`DWELLER_SHIFT_S`, `WALKER_SHIFT_S`), the slot's phase is `hash01(seed, activity, slot) * L`, the shift index is `floor((t + phase) / L)`, and the per-shift hash picks route, speed `(0.5 + 0.3 · hash01)` tiles/s and walk frame (`WALKER_ANIM_FPS` 12) exactly as people.md §3.2 describes. `walkerHash` is pure integer mixing so the evaluator never builds a string. Nothing per person is stored or synced.
+- **Timeline over the shift**: 0.25 s fade-in, walk out, dwell, walk back, 0.25 s fade-out. When the round trip is longer than the shift the walker turns around part-way instead of jumping. The evaluator (`evalWalker`, `evalSettlement`) writes a fixed 6-float stride (x, y, alpha, dir, frame, activity) into a caller-owned `Float32Array` and allocates nothing. 1,500 walkers evaluate in ≤ 0.3 ms median in node (measured ~0.05 ms).
+- **Caps and allocator**: `FOLK_CAP` high 1,500 walkers + 300 throngs, low 500 + 120; `REGION_CAP` 400 Region particles; `visibleWalkers = min(3 · walkableTiles, round(sqrt(outdoors)))`; `throngTiles` is 0 at or below 40 outdoors per walkable tile (the honest-density rule of people.md §3.3) and then 3 tiles per density unit, capped at 24 per settlement. `allocateWalkers` asks each visible settlement for its honest count and throngs, then shares a tight budget by weight (`on-screen area × (1.5 − distance from centre)`) with largest remainders, never granting more than a settlement asked for. `allocateActivities` splits a settlement's grant across the nine pools by the folk model's `N[a]`.
+- **Region particles** (`folk/region.ts`): smoke `∝ log10(N_home)` (≤ 8), lit windows `∝ log10(N_home) · lit(phase) · bustle` (≤ 16), one haze patch and up to 4 caravan dots per settlement, scaled together to 400 by the same largest remainder allocator. `windowLit` maps the web-day phase (night 1, dusk 0.6, dawn 0.3, day 0.05).
+- **The Close layer** (`folk/layer.ts`) mounts two containers in the atlas LOD roots (Close dots in Close art px, Region dots in Region art px), evaluates the allocated slots and draws placeholder dots in one `Graphics` each. It exposes `data-folk-count` / `data-folk-throngs` / `data-folk-region` / `data-folk-budget` on the map host for the playtest counter, and the atlas view gains `setBustle` (already called by the hub when present) plus a per-cell `folkPools` input (dens count, biome, bustle, web-day phase and dayT).
+
+Tests: caps and allocator (the tier caps and never exceeded across 40 heavy settlements, honest counts kept when they fit, zero budget sheds all, activity split sums exactly, Region ≤ 400, throng rule, visible count formula), same seed and t = same placement and a different seed or t moves it.
+
+Consequences:
+- The folk layer has no state to reconcile, no storage and no new fetch: everything it reads is on the device.
+- Caravans on the Region trade graph (`caravanPositions` from C4) are wired through the `caravans` demand but left at 0 in C6; the Region art pass (F4) turns them on.
+
+## ADR-0529 — Frame-budget governor: folk shed walkers first (C6, people.md §4.1)
+
+Status: Accepted (2027-01-01). Slice C6, part 3. No migration, no route, no dependency.
+
+Context: at Close the ticker redraws the whole stage per frame, so the folk layer must yield when the device cannot keep up. people.md §4.1 fixes the rule: an adaptive governor watches the frame deltas and steps the walker budget down while the p95 stays over 22 ms, then back up after a period of headroom, and never trades away any game feature.
+
+Decision:
+- **`extension/src/hub/atlas/folk/governor.ts`**: `FolkGovernor(tier)` keeps the last second of frame deltas, computes their p95, and:
+  - if p95 > 22 ms continuously for 3 s → one step down the ladder (high 1500 → 800 → 300 → 0; low 500 → 300 → 150 → 0);
+  - if p95 ≤ 22 ms continuously for 30 s → one step up;
+  - throngs scale with the walker share (`throngs = tierThrongs · walkers / tierWalkers`), so 0 walkers means 0 throngs and no other layer is touched.
+- **Start tier**: `tierForDevice(renderer, hardwareConcurrency)` picks low for SwiftShader or llvmpipe renderers or ≤ 4 cores, else high. The map view reads `WEBGL_debug_renderer_info` once at start.
+- **Cadence and quiet paths** (atlas view): the folk timer runs at 12 fps at Close and 8 fps at Region, stops while the tab is hidden (`visibilitychange`), sleeps after 60 s without camera input, and is not armed at all under `prefers-reduced-motion`; a reduced-motion frame draws the folk once, frozen at the current clock second, so the world still looks inhabited. `pinToMax` keeps a full tier for the playtest measurement.
+- **Frame cost**: the layer measures its render frame and feeds each delta to `recordFrame(ms, now)`, which both updates the governor and reports the tier's p95 on `stats()` (`folkWalkers`, `folkThrongs`, `folkRegion`, `folkBudget`, `folkLevel`, `folkP95Ms`).
+
+Tests: the ladder under fake slow frames (3 s per step, stops at 0, never below), 30 s headroom before stepping back up and not sooner, no step down for fast frames or a slow burst shorter than the hold, the low tier ladder and 120 throngs, the start-tier device rule, and determinism of the same frame sequence.
+
+Consequences:
+- A slow device drops to placeholder-less folk (0 walkers) before it loses map frames; the game itself is never degraded.
+- The playtest can pin the high tier so the caps are measured at full load, as people.md §8 asks.

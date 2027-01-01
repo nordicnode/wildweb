@@ -5,6 +5,7 @@
 // available, otherwise as raw pixels.
 import type { InfluenceGrid } from "./datasource";
 import { type AtlasFeatures, buildFeatures } from "./features";
+import { buildWalkGraph, type WalkGraph, walkGraphKey } from "./folk/walkgraph";
 import { composeLair } from "./lairs/kit";
 import { composeLandmark } from "./lairs/landmarks";
 import { type FogField, paintFog, paintRoads, paintTerrain, paintTerritory } from "./paint";
@@ -13,6 +14,9 @@ import type { FromWorker, ToWorker } from "./protocol";
 let features: AtlasFeatures | null = null;
 let territory: InfluenceGrid | null = null;
 let fog: FogField | null = null;
+/** Route networks built this session, least recently used first out (people.md 3.1: 48). */
+const walkGraphs = new Map<string, WalkGraph>();
+const WALKGRAPH_CACHE = 48;
 
 const scope = self as unknown as {
   postMessage(message: FromWorker, transfer?: Transferable[]): void;
@@ -75,6 +79,25 @@ scope.onmessage = (event) => {
     }
     if (msg.type === "fog") {
       fog = msg.field;
+      return;
+    }
+    if (msg.type === "walkgraph") {
+      if (!features) throw new Error("atlas worker is not initialised");
+      const t0 = performance.now();
+      const key = walkGraphKey(msg.cell, msg.dens);
+      let graph = walkGraphs.get(key);
+      if (graph) {
+        walkGraphs.delete(key);
+        walkGraphs.set(key, graph);
+      } else {
+        graph = buildWalkGraph(features, msg.cell, msg.dens);
+        walkGraphs.set(key, graph);
+        if (walkGraphs.size > WALKGRAPH_CACHE) {
+          const oldest = walkGraphs.keys().next().value;
+          if (oldest !== undefined) walkGraphs.delete(oldest);
+        }
+      }
+      scope.postMessage({ type: "walkgraph", id: msg.id, graph, ms: performance.now() - t0 });
       return;
     }
     if (msg.type === "lair") {

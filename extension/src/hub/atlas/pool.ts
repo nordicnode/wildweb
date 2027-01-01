@@ -5,6 +5,7 @@ import type { BiomeId, TribeId } from "@wildweb/shared";
 import type { DenFoot } from "./close/ground";
 import type { InfluenceGrid } from "./datasource";
 import type { AtlasFeatures } from "./features";
+import type { WalkGraph, WalkLair } from "./folk/walkgraph";
 import type { LairTier } from "./lairs/kit";
 import type { Lod } from "./lod";
 import type { FogField, Layer } from "./paint";
@@ -23,11 +24,13 @@ export interface ImageResult {
   door?: { x: number; y: number };
 }
 
+export type PoolResult = ImageResult | WalkGraph | null;
+
 type Job = {
   id: number;
   msg: ToWorker & { id: number };
   wanted: () => boolean;
-  resolve: (r: ImageResult | null) => void;
+  resolve: (r: PoolResult) => void;
   reject: (e: Error) => void;
 };
 
@@ -111,7 +114,10 @@ export class AtlasPool {
     blob = false,
     dens?: DenFoot[] | undefined,
   ): Promise<ImageResult | null> {
-    return this.enqueue({ type: "paint", id: 0, layer, lod, cx, cy, blob, dens }, wanted);
+    return this.enqueue(
+      { type: "paint", id: 0, layer, lod, cx, cy, blob, dens },
+      wanted,
+    ) as Promise<ImageResult | null>;
   }
 
   lair(
@@ -127,7 +133,15 @@ export class AtlasPool {
       { type: "lair", id: 0, key, biome, tier, tribe, landmark, unclaimed },
       wanted,
       true,
-    );
+    ) as Promise<ImageResult | null>;
+  }
+
+  /** The Close walk graph of one settlement cell (built in the worker, never on the page). */
+  walkgraph(cell: number, dens: WalkLair[], wanted: () => boolean): Promise<WalkGraph | null> {
+    return this.enqueue(
+      { type: "walkgraph", id: 0, cell, dens },
+      wanted,
+    ) as Promise<WalkGraph | null>;
   }
 
   queued(): number {
@@ -148,7 +162,7 @@ export class AtlasPool {
     msg: ToWorker & { id: number },
     wanted: () => boolean,
     urgent = false,
-  ): Promise<ImageResult | null> {
+  ): Promise<PoolResult> {
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
       const job: Job = { id, msg: { ...msg, id }, wanted, resolve, reject };
@@ -178,7 +192,9 @@ export class AtlasPool {
     this.busy[index] = null;
     if (job && msg.id === job.id) {
       if (msg.type === "error") job.reject(new Error(msg.message));
-      else {
+      else if (msg.type === "walkgraph") {
+        job.resolve(msg.graph);
+      } else {
         if (job.msg.type === "paint") {
           this.stats.painted++;
           this.stats.totalMs += msg.ms;
