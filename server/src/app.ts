@@ -25,6 +25,7 @@ import {
   type TribeId,
 } from "@wildweb/shared";
 import { Hono, type MiddlewareHandler } from "hono";
+import { registerActivityRoutes } from "./activity";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
 import { registerBlightRoutes } from "./blight";
 import { registerBreedRoutes } from "./breeding";
@@ -896,6 +897,7 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   registerDenBattleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
+  registerActivityRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
 
   deps.extend?.(app);
 

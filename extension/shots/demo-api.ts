@@ -127,6 +127,48 @@ export function demoQuests(now: number): unknown {
   };
 }
 
+export function demoActivity(now: number): unknown {
+  return {
+    events: [
+      {
+        id: 5,
+        kind: "den_taken",
+        tribe: "emberclaw",
+        data: { biome: "swamp" },
+        createdAt: now - 40 * 60_000,
+      },
+      {
+        id: 4,
+        kind: "den_held",
+        tribe: "tidewalkers",
+        data: { biome: "reef" },
+        createdAt: now - 3 * 3_600_000,
+      },
+      {
+        id: 3,
+        kind: "den_yield",
+        tribe: "mossborn",
+        data: { biome: "jungle", shells: 3, material: "vine", materialCount: 1 },
+        createdAt: now - 9 * 3_600_000,
+      },
+      {
+        id: 2,
+        kind: "heart_broken",
+        tribe: null,
+        data: { biome: "caverns" },
+        createdAt: now - 20 * 3_600_000,
+      },
+      {
+        id: 1,
+        kind: "control_changed",
+        tribe: "mossborn",
+        data: { biome: "highlands" },
+        createdAt: now - 26 * 3_600_000,
+      },
+    ],
+  };
+}
+
 export function demoDex(): unknown {
   const species = SPECIES_IDS.map((speciesId, i) => ({
     speciesId,
@@ -144,6 +186,7 @@ export function demoResponse(method: string, url: string, now: number): DemoResp
   const { pathname } = new URL(url);
   if (method === "GET" && pathname === "/me") return { status: 200, body: demoMe(now) };
   if (method === "GET" && pathname === "/quests") return { status: 200, body: demoQuests(now) };
+  if (method === "GET" && pathname === "/activity") return { status: 200, body: demoActivity(now) };
   if (method === "GET" && pathname === "/me/dex") return { status: 200, body: demoDex() };
   return { status: 404, body: { error: "not_found", message: "Not in the demo" } };
 }

@@ -1,4 +1,6 @@
 import {
+  type ActivityEventKind,
+  type ActivityEventRecord,
   type BattleSide,
   type BiomeId,
   type BustleHistoryEntry,
@@ -88,6 +90,7 @@ import type {
 import type { ServerEnv } from "./config";
 import type { ClaimQuestResult, QuestStateRecord, RerollQuestResult } from "./quests";
 import type {
+  ActivityEventInput,
   ApplyChallengeInput,
   ApplyChallengeResult,
   AttemptCatchResult,
@@ -625,6 +628,57 @@ function mapProfile(row: DbProfile): ProfileRecord {
   };
 }
 
+const ACTIVITY_KINDS_LOCAL = new Set<ActivityEventKind>([
+  "den_held",
+  "den_taken",
+  "den_yield",
+  "heart_broken",
+  "control_changed",
+  "event_start",
+]);
+
+export function parseActivityEvents(raw: unknown): ActivityEventRecord[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const out: ActivityEventRecord[] = [];
+  for (const row of raw) {
+    if (typeof row !== "object" || row === null) continue;
+    const r = row as Record<string, unknown>;
+    const id = Number(r.id);
+    const kind = r.kind;
+    const createdAt = Number(r.createdAt);
+    const tribe = r.tribe;
+    const data = r.data;
+    if (
+      !Number.isFinite(id) ||
+      typeof kind !== "string" ||
+      !ACTIVITY_KINDS_LOCAL.has(kind as ActivityEventKind)
+    ) {
+      continue;
+    }
+    if (!Number.isFinite(createdAt)) continue;
+    if (
+      tribe !== null &&
+      tribe !== undefined &&
+      !(TRIBE_IDS as readonly string[]).includes(String(tribe))
+    ) {
+      continue;
+    }
+    out.push({
+      id,
+      kind: kind as ActivityEventKind,
+      tribe: (tribe ?? null) as TribeId | null,
+      data:
+        typeof data === "object" && data !== null && !Array.isArray(data)
+          ? (data as Record<string, unknown>)
+          : {},
+      createdAt,
+    });
+  }
+  return out;
+}
+
 function mapMaterials(value: unknown): Record<string, number> {
   const out: Record<string, number> = {};
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
@@ -956,6 +1010,31 @@ export function createSupabaseRepository(
         return Number(result.shells ?? 0);
       }
       return null;
+    },
+
+    async activityFeed(
+      userId,
+      options: { limit?: number; sinceId?: number } = {},
+    ): Promise<ActivityEventRecord[]> {
+      const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 30)));
+      const sinceId = Math.max(0, Math.floor(options.sinceId ?? 0));
+      const raw = await rpc<unknown>("activity_feed", {
+        p_player_id: userId,
+        p_limit: limit,
+        p_since_id: sinceId,
+      });
+      return parseActivityEvents(raw);
+    },
+
+    async activityEventAdd(input: ActivityEventInput): Promise<number> {
+      const id = await rpc<number | string>("activity_event_add", {
+        p_player_id: input.playerId,
+        p_kind: input.kind,
+        p_tribe: input.tribe,
+        p_data: input.data,
+        p_created_at: iso(input.now),
+      });
+      return Number(id);
     },
 
     async scoutDen(input): Promise<ScoutDenResult> {

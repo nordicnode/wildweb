@@ -1,4 +1,9 @@
-import { TRIBES, type TribeId } from "@wildweb/shared";
+import {
+  ACTIVITY_NOTIFY_KINDS,
+  type ActivityEntryKind,
+  TRIBES,
+  type TribeId,
+} from "@wildweb/shared";
 import { DEN_SNAPSHOT_KEY } from "./dens";
 import type { KeyValueStore } from "./session";
 import { loadSettings } from "./settings";
@@ -32,7 +37,7 @@ export const NOTIFY_LIMITS = {
   fadeGraceMs: 30 * 60 * 1000,
 } as const;
 
-export type NotifyKind = "den_flipped" | "recovered";
+export type NotifyKind = "den_flipped" | "recovered" | "activity";
 
 export interface NotifyAction {
   label: string;
@@ -195,6 +200,47 @@ export function recoveryEvents(
           message: "Your team has recovered and is ready to guard or fight again.",
         };
   return { events: [event], remaining, nextWake };
+}
+
+export interface ActivityNotifyEntry {
+  id: string;
+  kind: ActivityEntryKind;
+  text: string;
+}
+
+const ACTIVITY_TITLES: Partial<Record<ActivityEntryKind, string>> = {
+  den_taken: "Your den was taken",
+  den_held: "Your guards held",
+  egg_ready: "An egg is ready",
+};
+
+/** The three Log kinds that may notify (ADR-0156): the top three only. */
+export function activityNotifyEvents(entries: readonly ActivityNotifyEntry[]): NotifyEvent[] {
+  const events: NotifyEvent[] = [];
+  for (const entry of entries) {
+    if (!ACTIVITY_NOTIFY_KINDS.includes(entry.kind)) {
+      continue;
+    }
+    const title = ACTIVITY_TITLES[entry.kind];
+    if (!title) {
+      continue;
+    }
+    events.push({
+      key: `activity:${entry.id}`,
+      kind: "activity",
+      title,
+      message: entry.text,
+    });
+  }
+  return events;
+}
+
+/** Shows the top-three Log entries as system notifications (capped, honouring Settings). */
+export async function notifyActivityFeed(
+  deps: NotifyDeps,
+  entries: readonly ActivityNotifyEntry[],
+): Promise<NotifyEvent[]> {
+  return deliver(deps, activityNotifyEvents(entries));
 }
 
 /** Frequency caps: de-duplicates by key, then at most perHour / perDay. */
