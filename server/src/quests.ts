@@ -7,6 +7,7 @@ import {
   ENERGY,
   eventConditionTags,
   generateQuests,
+  hasLiveHerd,
   type ProgressUpdate,
   QUEST,
   type Quest,
@@ -241,7 +242,10 @@ function periodsFor(pulse: WorldPulse | null, nowMs: number): Periods | null {
     week,
     weekStart: weekStartDay(week),
     daySeed: pulse.state.day.seed,
-    events: eventConditionTags(pulse.state.events),
+    events: [
+      ...eventConditionTags(pulse.state.events),
+      ...(hasLiveHerd(pulse.state.migrations, nowMs) ? ["herd"] : []),
+    ],
   };
 }
 

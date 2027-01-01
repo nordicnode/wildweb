@@ -13,6 +13,7 @@ import {
   firstWildReady,
   genomeTypes,
   grantVariant,
+  herdTagsFor,
   isCreatureSpeciesId,
   isWildDenKey,
   phaseAtHour,
@@ -236,7 +237,10 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
           rarity: spawn.rarity,
           shiny: spawn.genome.shiny === true,
           blighted: spawn.blighted === true,
-          events: eventTagsFor(pulse.state.events, den.biome),
+          events: [
+            ...eventTagsFor(pulse.state.events, den.biome),
+            ...herdTagsFor(pulse.state.migrations, den.biome, nowMs),
+          ],
         });
         if (result.outcome === "caught") {
           await noteClan(repository, userId, nowMs, "catch");

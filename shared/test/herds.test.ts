@@ -2,8 +2,10 @@ import {
   encodeBlightGrid,
   HERD_NEIGHBOURS,
   HERDS,
+  hasLiveHerd,
   herdHomeBiomes,
   herdLine,
+  herdTagsFor,
   herdWeights,
   MIGRATORY_SPECIES,
   type PulseMigration,
@@ -247,5 +249,16 @@ describe("herd migrations (ADR-0185)", () => {
     // Leaving the Caverns makes the native Glowmoth clearly rarer at home.
     expect(atHomeWith).toBeGreaterThan(0);
     expect(atHomeWith).toBeLessThan(atHomeWithout * 0.6);
+  });
+
+  it("tags a catch and opens a quest only while a herd is passing through", () => {
+    const herd: PulseMigration = { species: "glowmoth", from: "swamp", to: "reef", until: 10_000 };
+    expect(herdTagsFor([herd], "reef", 5_000)).toEqual(["herd"]);
+    expect(herdTagsFor([herd], "reef", 10_000)).toEqual([]);
+    expect(herdTagsFor([herd], "swamp", 5_000)).toEqual([]);
+    expect(herdTagsFor(undefined, "reef", 5_000)).toEqual([]);
+    expect(hasLiveHerd([herd], 5_000)).toBe(true);
+    expect(hasLiveHerd([herd], 10_000)).toBe(false);
+    expect(hasLiveHerd(undefined, 5_000)).toBe(false);
   });
 });

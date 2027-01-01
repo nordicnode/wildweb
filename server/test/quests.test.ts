@@ -1083,3 +1083,62 @@ describe("quests 2.0 (ADR-0255): material rewards and the new counters", () => {
     expect(held.find((row) => row.material === "peat")?.count).toBe(1);
   });
 });
+
+describe("herds feed quests (ADR-0187)", () => {
+  it("offers a herd quest only while a migration is passing through", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const pulse = await ctx.world();
+    const stored = ctx.repository.pulses.get(pulse.hour);
+    expect(stored).toBeTruthy();
+    const day = questDay(ctx.now());
+    const week = questWeek(day);
+    // Find a day seed whose daily set carries the herd quest while the herd runs.
+    let seed = "";
+    for (let i = 0; i < 400 && !seed; i++) {
+      const candidate = (i * 2654435761).toString(16).padStart(32, "0").slice(-32);
+      const daily = generateQuests({
+        period: "daily",
+        seed: candidate,
+        playerId: USER,
+        periodIndex: day,
+        activeEvents: ["herd"],
+      });
+      const without = generateQuests({
+        period: "daily",
+        seed: candidate,
+        playerId: USER,
+        periodIndex: day,
+        activeEvents: [],
+      });
+      if (
+        daily.some((q) => q.templateId === "event-herd") &&
+        !without.some((q) => q.templateId === "event-herd")
+      ) {
+        seed = candidate;
+      }
+    }
+    expect(seed).not.toBe("");
+    if (stored) {
+      stored.state.day.seed = seed;
+      stored.state.migrations = [
+        { species: "glowmoth", from: "swamp", to: "reef", until: ctx.now() + HOUR_MS },
+      ];
+    }
+    const res = await ctx.get(`/quests?day=${day}&week=${week}`);
+    expect(res.status).toBe(200);
+    const list = res.body as Listing;
+    expect(list.daily.some((q) => q.templateId === "event-herd")).toBe(true);
+    const herdQuest = list.daily.find((q) => q.templateId === "event-herd");
+    expect(herdQuest?.metric).toBe("catch.event.herd");
+
+    // With no live herd the same day seed brings back the normal set.
+    if (stored) {
+      stored.state.migrations = [];
+    }
+    const after = await ctx.get(`/quests?day=${day}&week=${week}`);
+    expect(after.status).toBe(200);
+    const list2 = after.body as Listing;
+    expect(list2.daily.some((q) => q.templateId === "event-herd")).toBe(false);
+  });
+});
