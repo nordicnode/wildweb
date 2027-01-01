@@ -73,7 +73,6 @@ The live database already has migrations 0001–0030 applied (Hark, 2026-12-31).
 - `0061_onboarding_progress.sql` — onboarding O4: tutorial progress on the account, day-one quests and count-only funnel (ADR-0128)
 - `0062_clan_goals.sql` — clans that play: warband weekly goals that pay, `yield` goal kind, materials on the clan goal tiers (ADR-0180)
 - `0064_world_stories.sql` — the living world talks: herd migrations, the world Chronicle and an hourly activity prune (ADR-0185)
-- `0065_rumours.sql` — rumours: the world sifts its own news into the Log and opens rumour quests (ADR-0186)
 - `0066_event_packages.sql` — event packages: `event_grants` and the idempotent `grant_event_reward` (ADR-0190)
 - `0068_learnsets_scrolls.sql` — B5: creature learnsets, scroll-taught techniques and `profiles.scrolls` (ADR-0195)
 - `0069_fair_knockouts.sql` — fair knockouts: `challenge_apply` recreates with one spared creature on a first loss (ADR-0142)
@@ -81,6 +80,7 @@ The live database already has migrations 0001–0030 applied (Hark, 2026-12-31).
 - `0078_trade_purchase_guards.sql` — Trader purchase guards: `trade_buy` refuses purchases that would take Shells and hand back nothing (ADR-0235)
 - `0082_quests_v2_material_rewards.sql` — Quests 2.0: material rewards on claim, biome forage quests and the reward line (ADR-0255)
 - `0084_trainer_titles.sql` — titles and milestones ledger: `trainer_titles` and its record/list functions (ADR-0260)
+- `0085_rumours.sql` — rumours: the world sifts its own news into the Log and opens rumour quests (ADR-0186)
 
 `pnpm deploy:check` fails if a migration on `main` after 0030 is missing from this list or out of order. Each migration must be applied **before** the Worker that reads its tables and functions; when in doubt, apply the whole list in order, then deploy the Worker.
 

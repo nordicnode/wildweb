@@ -2,7 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProfile, createTestDb } from "./helpers";
 
-// Migration 0065 (ADR-0186): the living-world rumour sifters.
+// Migration 0085 (ADR-0186): the living-world rumour sifters.
 
 const HOUR_MS = 60 * 60 * 1000;
 // 2027-01-06T12:00Z, a Wednesday.
@@ -34,7 +34,7 @@ async function rumours(db: PGlite) {
   return res.rows;
 }
 
-describe("0065 rumour sifters (ADR-0186)", () => {
+describe("0085 rumour sifters (ADR-0186)", () => {
   let db: PGlite;
 
   beforeEach(async () => {

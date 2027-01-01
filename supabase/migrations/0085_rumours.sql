@@ -8,16 +8,17 @@
 -- so the Log and the panel show it with no new table and no new endpoint.
 -- Text comes from in-SQL templates and never names a den key or a domain
 -- (ADR-0043); a wild den is only ever "the {biome} wilds".
--- Deploy order: apply 0065 before the Worker that ships ADR-0186.
+-- Deploy order: apply 0085 (after 0072, which recreates activity_event_add)
+-- before the Worker that ships ADR-0186.
 
 alter table public.activity_events drop constraint if exists activity_events_kind_check;
 alter table public.activity_events
   add constraint activity_events_kind_check check (kind in (
     'den_held', 'den_taken', 'den_yield',
-    'heart_broken', 'control_changed', 'event_start', 'rumour'
+    'heart_broken', 'heart_ceremony', 'control_changed', 'event_start', 'rumour'
   ));
 
--- activity_event_add (0051) with the seventh kind.
+-- activity_event_add (0072, which added heart_ceremony) plus the rumour kind.
 create or replace function public.activity_event_add(
   p_player_id uuid,
   p_kind text,
@@ -36,7 +37,7 @@ declare
 begin
   if p_kind is null or p_kind not in (
     'den_held', 'den_taken', 'den_yield',
-    'heart_broken', 'control_changed', 'event_start', 'rumour'
+    'heart_broken', 'heart_ceremony', 'control_changed', 'event_start', 'rumour'
   ) then
     raise exception 'unknown activity kind';
   end if;
