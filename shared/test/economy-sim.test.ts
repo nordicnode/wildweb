@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ENERGY } from "../src/constants";
 import { CREATURE_STATS } from "../src/creature-stats";
 import { DEN_YIELD, FORAGE, MATERIAL_IDS } from "../src/materials";
+import { SEASON_RULES } from "../src/seasons";
 import {
   SHELL_SOURCES,
   SIM_ARCHETYPES,
@@ -153,5 +154,34 @@ describe("economy simulator (ADR-0230)", () => {
         expect(MATERIAL_IDS as readonly string[]).toContain(id);
       }
     }
+  });
+
+  it("caps season Renown per day and lifts it no further for an underdog", () => {
+    for (const archetype of ["casual", "regular", "grinder"] as const) {
+      const sim = run(archetype);
+      for (const day of sim.ledger) {
+        expect(day.renownGained, `${archetype} day ${day.day}`).toBeLessThanOrEqual(
+          SEASON_RULES.dailyCap,
+        );
+      }
+      const sum = sim.ledger.reduce((total, day) => total + day.renownGained, 0);
+      expect(sum).toBe(sim.renown.total);
+      expect(sim.renown.perActiveDay, `${archetype} renown/day`).toBeGreaterThan(5);
+      expect(sim.renown.maxDay).toBeLessThanOrEqual(SEASON_RULES.dailyCap);
+    }
+    // A regular player does enough in a day to sit at the cap often.
+    expect(run("regular").renown.cappedDays).toBeGreaterThanOrEqual(10);
+    // The underdog x1.25 multiplier (ADR-0161) cannot raise the cap.
+    const plain = simulateEconomy({ seed: SEED, days: 7, archetype: "regular" });
+    const boosted = simulateEconomy({
+      seed: SEED,
+      days: 7,
+      archetype: "regular",
+      renownMultiplierBp: 12_500,
+    });
+    for (const day of boosted.ledger) {
+      expect(day.renownGained).toBeLessThanOrEqual(SEASON_RULES.dailyCap);
+    }
+    expect(boosted.renown.total).toBeGreaterThanOrEqual(plain.renown.total);
   });
 });
