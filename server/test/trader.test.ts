@@ -29,6 +29,7 @@ interface TraderResponse {
     basePrice: number;
     itemId?: string;
     title?: string;
+    owned?: boolean;
   }>;
 }
 
@@ -142,6 +143,49 @@ describe("GET /trader (ADR-0151)", () => {
       title: "bazaar-patron",
       price: 90,
     });
+    const starwatcher = body.goods.find((good) => good.sku === "title:starwatcher");
+    expect(starwatcher).toMatchObject({
+      kind: "title",
+      group: "trainer",
+      title: "starwatcher",
+      price: 120,
+      basePrice: 120,
+      owned: false,
+    });
+    for (const slug of [
+      "lantern-bearer",
+      "eclipse-watcher",
+      "aurora-chaser",
+      "sunward",
+      "equinox-balance",
+    ]) {
+      expect(
+        body.goods.find((good) => good.sku === `title:${slug}`),
+        slug,
+      ).toMatchObject({
+        kind: "title",
+        group: "trainer",
+        owned: false,
+      });
+    }
+  });
+
+  it("marks a title the player already paid for as owned (ADR-0541)", async () => {
+    const { get, post, player } = setup();
+    await player("attacker", 300);
+    const before = (await get("/trader")).body as unknown as TraderResponse;
+    expect(before.goods.find((good) => good.sku === "title:bazaar-patron")?.owned).toBe(false);
+
+    const bought = await post("/trade", {
+      sku: "title:starwatcher",
+      requestId: "req-title-star1",
+    });
+    expect(bought.status).toBe(200);
+
+    const after = (await get("/trader")).body as unknown as TraderResponse;
+    expect(after.goods.find((good) => good.sku === "title:starwatcher")?.owned).toBe(true);
+    // The standing titles the player never bought stay for sale.
+    expect(after.goods.find((good) => good.sku === "title:trailblazer")?.owned).toBe(false);
   });
 
   it("takes 10% off at a curated Bazaar landmark and leaves everything else full price", async () => {
@@ -378,6 +422,62 @@ describe("POST /trade (ADR-0151)", () => {
     expect(titled.status).toBe(200);
     expect(titled.body).toMatchObject({ kind: "title", title: "bazaar-patron", shells: 90 });
     expect(repository.profiles.get("attacker")?.title).toBe("bazaar-patron");
+  });
+
+  it("buys an event title and refuses buying it twice without charging again", async () => {
+    const { post, player, repository } = setup();
+    await player("attacker", 400);
+    const shells = () => repository.profiles.get("attacker")?.shells;
+
+    const bought = await post("/trade", {
+      sku: "title:starwatcher",
+      requestId: "req-event-star1",
+    });
+    expect(bought.status).toBe(200);
+    expect(bought.body).toMatchObject({
+      outcome: "purchased",
+      kind: "title",
+      sku: "title:starwatcher",
+      title: "starwatcher",
+      price: 120,
+      shells: 280,
+    });
+    expect(repository.profiles.get("attacker")?.title).toBe("starwatcher");
+
+    const again = await post("/trade", {
+      sku: "title:starwatcher",
+      requestId: "req-event-star2",
+    });
+    expect(again.status).toBe(409);
+    expect(again.body.error?.code).toBe("title_owned");
+    expect(shells()).toBe(280);
+
+    const lantern = await post("/trade", {
+      sku: "title:lantern-bearer",
+      requestId: "req-event-lant1",
+    });
+    expect(lantern.status).toBe(200);
+    expect(lantern.body).toMatchObject({ title: "lantern-bearer", price: 120, shells: 160 });
+    expect(repository.profiles.get("attacker")?.title).toBe("lantern-bearer");
+  });
+
+  it("refuses buying a standing title that is already owned without charging", async () => {
+    const { post, player, repository } = setup();
+    await player("attacker", 200);
+    const first = await post("/trade", {
+      sku: "title:trailblazer",
+      requestId: "req-trail-0001",
+    });
+    expect(first.status).toBe(200);
+    expect(repository.profiles.get("attacker")?.shells).toBe(140);
+
+    const second = await post("/trade", {
+      sku: "title:trailblazer",
+      requestId: "req-trail-0002",
+    });
+    expect(second.status).toBe(409);
+    expect(second.body.error?.code).toBe("title_owned");
+    expect(repository.profiles.get("attacker")?.shells).toBe(140);
   });
 
   it("refuses a full item stack, a tonic that would overflow and another trainer's name without charging", async () => {
