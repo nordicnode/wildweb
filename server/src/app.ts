@@ -54,6 +54,7 @@ import { noteRenown, registerSeasonRoutes } from "./seasons";
 import { createSupabaseRepository } from "./supabase-repository";
 import { createSupabaseRpc, hasSupabaseConfig } from "./supabase-rpc";
 import { registerTendRoutes } from "./tend";
+import { registerTitleRoutes } from "./titles";
 import { registerTraderRoutes } from "./trader";
 import { registerTrailRoutes } from "./trail";
 import { createControlSource, registerTribeRoutes } from "./tribes";
@@ -888,6 +889,8 @@ export function createApp(deps: AppDeps = {}) {
   registerEggRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerTraderRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+
+  registerTitleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerBlightRoutes(app, {
     requireAuth,

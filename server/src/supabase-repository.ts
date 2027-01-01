@@ -123,6 +123,7 @@ import type {
   PrepareChallengeResult,
   ProfileRecord,
   ScoutDenResult,
+  TitleRecord,
   TradeBuyResult,
   TribeCounts,
 } from "./repository";
@@ -2595,7 +2596,7 @@ export function createSupabaseRepository(
     },
 
     async listTitles(userId: string) {
-      const raw = await rpc<unknown>("player_titles_list", { p_user_id: userId });
+      const raw = await rpc<unknown>("trainer_titles_list", { p_user_id: userId });
       return Array.isArray(raw) ? raw.filter((t): t is string => typeof t === "string") : [];
     },
 
@@ -2722,6 +2723,59 @@ export function createSupabaseRepository(
       return { outcome: result.outcome === "profile_missing" ? "profile_missing" : "invalid" };
     },
 
+    async notePlayerTitles(userId, titleIds, now): Promise<string[]> {
+      const added = await rpc<string[] | null>("note_trainer_titles", {
+        p_user_id: userId,
+        p_title_ids: [...titleIds],
+        p_now: iso(now),
+      });
+      return Array.isArray(added) ? added.map(String) : [];
+    },
+    async listPlayerTitles(userId): Promise<TitleRecord[]> {
+      const rows = await rpc<Array<{ title_id: string; earned_at: string }> | null>(
+        "trainer_titles_list",
+        { p_user_id: userId },
+      );
+      return (rows ?? []).map((row) => ({ titleId: row.title_id, earnedAt: row.earned_at }));
+    },
+    async countDenWins(userId): Promise<number> {
+      const rows = await selectRows<{ id: string }>(
+        `battles?attacker_id=eq.${encodeURIComponent(userId)}&winner=eq.attacker&select=id`,
+      );
+      return rows.length;
+    },
+    async listOwnedTitles(userId): Promise<string[]> {
+      const rows = await selectRows<{ sku: string }>(
+        `trades?user_id=eq.${encodeURIComponent(userId)}&sku=like.title:*&select=sku`,
+      );
+      const slugs = new Set<string>();
+      for (const row of rows) {
+        const slug = row.sku.startsWith("title:") ? row.sku.slice("title:".length) : "";
+        if (slug) {
+          slugs.add(slug);
+        }
+      }
+      return [...slugs].sort();
+    },
+    async setProfileTitle(userId, slug): Promise<ProfileRecord | null> {
+      const response = await fetchImpl(
+        `${baseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`,
+        {
+          method: "PATCH",
+          headers: {
+            ...headers,
+            "Content-Type": "application/json",
+            Prefer: "return=representation",
+          },
+          body: JSON.stringify({ title: slug }),
+        },
+      );
+      if (!response.ok) {
+        throw new Error(`Supabase update failed with status ${response.status}`);
+      }
+      const rows = (await response.json()) as DbProfile[];
+      return rows[0] ? mapProfile(rows[0]) : null;
+    },
     async listMaterials(userId): Promise<InventoryRecord[]> {
       const rows = await selectRows<{ materials: Record<string, number> | null }>(
         `profiles?id=eq.${encodeURIComponent(userId)}&select=materials&limit=1`,
