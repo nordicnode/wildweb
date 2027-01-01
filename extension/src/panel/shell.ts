@@ -76,6 +76,7 @@ import { renderQuestsTab } from "./quests";
 import { renderTeamTab } from "./team";
 import { openTrader, renderTraderView } from "./trader";
 import { renderTribeTab } from "./tribe";
+
 // Settings loads on first open (ADR-0440 first-paint budget): the panel
 // settings module and village-memory clearing stay out of sidepanel.js.
 function signOutButton(): HTMLButtonElement {
