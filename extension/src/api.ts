@@ -144,6 +144,8 @@ export interface TraderGoodView {
   basePrice: number;
   itemId?: string;
   title?: string;
+  /** For kind "title": the trainer already paid for this title (ADR-0541). */
+  owned?: boolean;
 }
 
 export interface TraderResponse {

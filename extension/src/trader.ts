@@ -87,6 +87,25 @@ export function canAfford(shells: number, price: number): boolean {
   return shells >= price;
 }
 
+/** What a Trader row offers: buy it, it is the equipped title, or it is owned. */
+export type TraderRowState = "buy" | "current" | "owned";
+
+/** A title already paid for is never shown as for sale again (ADR-0541). */
+export function traderRowState(
+  good: Pick<TraderGoodView, "kind" | "title" | "owned">,
+  equippedTitle: string | null,
+): TraderRowState {
+  if (good.kind === "title") {
+    if (good.title && equippedTitle === good.title) {
+      return "current";
+    }
+    if (good.owned) {
+      return "owned";
+    }
+  }
+  return "buy";
+}
+
 /** The name of a cosmetic title slug ("bazaar-patron" -> "Bazaar Patron"). */
 export function titleLabel(slug: string | null | undefined): string | null {
   if (!slug) {
@@ -97,4 +116,21 @@ export function titleLabel(slug: string | null | undefined): string | null {
     .filter((part) => part.length > 0)
     .map((part) => part[0]?.toUpperCase() + part.slice(1))
     .join(" ");
+}
+
+/** How many rows each Trader group shows before its "Show all" toggle. */
+export const TRADER_PREVIEW_COUNT = 4;
+
+/** The rows a group shows: the first few, or all when expanded. */
+export function traderVisibleRows<T>(rows: readonly T[], expanded: boolean): readonly T[] {
+  return expanded ? rows : rows.slice(0, TRADER_PREVIEW_COUNT);
+}
+
+/** "You need 12 more Shells." when short, else null. */
+export function traderShortLine(shells: number, price: number): string | null {
+  const missing = price - shells;
+  if (missing <= 0) {
+    return null;
+  }
+  return `You need ${missing} more ${missing === 1 ? "Shell" : "Shells"}.`;
 }

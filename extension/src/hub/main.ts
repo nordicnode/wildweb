@@ -28,6 +28,7 @@ import {
 } from "../blight";
 import { bustleBiomeValues } from "../bustle";
 import { readExtensionConfig } from "../config";
+import { withCost } from "../cost-pips";
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "../creature-art";
 import { friendlyError } from "../error-copy";
 import { FOG_CELL_TILES, FOG_KEY, type FogState, isRevealed, readFog } from "../fog";
@@ -781,7 +782,8 @@ async function renderBlightPanel(message: string | null = null): Promise<void> {
         const button = document.createElement("button");
         button.type = "button";
         button.dataset.action = "strike";
-        button.textContent = `Strike (${BLIGHT.cleanseCost} energy)`;
+        button.textContent = "Strike";
+        withCost(button, BLIGHT.cleanseCost);
         button.disabled = striking;
         button.addEventListener("click", () => void strikeHeart(row.id));
         item.append(button);

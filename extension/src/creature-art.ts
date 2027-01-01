@@ -14,11 +14,63 @@ import {
   variantBadges,
 } from "@wildweb/shared";
 import { ART_SIZES, CREATURE_ART, CREATURE_PARTS_ART, pixelArt } from "./art";
+import { IdbCache } from "./hub/atlas/cache";
 
 // Procedural creature sprites (ADR-0033). A creature that carries a genome is
 // drawn by composing parts from the bundled parts atlas onto a 48x48 canvas;
 // a creature without one keeps its hand-made founder sprite (ADR-0029). The
 // atlas is decoded once; each genome's pixels are cached by its genome key.
+//
+// Composing one sprite costs tens of milliseconds of main-thread time, and the
+// side panel is a fresh page every time it opens, so the bakes are also kept
+// on the device (ADR-0080): IndexedDB rows keyed by a hash of the genome key,
+// under a version prefix that changes whenever the creature art code or the
+// parts atlas changes. A cached canvas is painted in the same task it is
+// created, so a redraw never shows an empty frame.
+
+/** Bump to drop every stored creature bake. */
+export const CREATURE_BAKE_VERSION = 1;
+declare const __CREATURE_ART_HASH__: string | undefined;
+/** Content hash of the creature art sources, set at build time (vite.config.ts). */
+const ART_HASH = typeof __CREATURE_ART_HASH__ === "string" ? __CREATURE_ART_HASH__ : "dev";
+export const CREATURE_BAKE_PREFIX = `creature:b${CREATURE_BAKE_VERSION}:${ART_HASH}`;
+export const CREATURE_BAKE_MAX = 512;
+const SPRITE_BYTES = ART_SIZES.creature.width * ART_SIZES.creature.height * 4;
+
+/** Where genome bakes persist between page loads; null keeps them in memory only. */
+export interface SpriteStore {
+  get(key: string): Promise<unknown>;
+  put(key: string, value: Uint8ClampedArray): Promise<void>;
+  prune(): Promise<void>;
+}
+
+let spriteStore: SpriteStore | null | undefined;
+function store(): SpriteStore | null {
+  if (spriteStore === undefined) {
+    spriteStore =
+      typeof indexedDB === "undefined"
+        ? null
+        : new IdbCache(CREATURE_BAKE_PREFIX, "wildweb-art", CREATURE_BAKE_MAX);
+  }
+  return spriteStore;
+}
+
+/** Swaps the persistent store (tests) and clears the memory cache. */
+export function setSpriteStore(next: SpriteStore | null): void {
+  spriteStore = next;
+  spriteCache.clear();
+  pending.clear();
+  pruned = false;
+}
+
+/** The stored row key for a genome: a SHA-256 of its genome key (no genome is stored in clear). */
+export async function bakeKey(genome: CreatureGenome): Promise<string> {
+  const bytes = new TextEncoder().encode(genomeKey(genome));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  let hex = "";
+  for (const b of digest.subarray(0, 16)) hex += b.toString(16).padStart(2, "0");
+  return hex;
+}
 
 export const PARTS_ATLAS = CREATURE_PARTS_ART;
 
@@ -49,13 +101,16 @@ export const loadAtlasFromImage: AtlasLoader = async () => {
 let atlasLoader: AtlasLoader = loadAtlasFromImage;
 let atlasPromise: Promise<RgbaImage> | null = null;
 const spriteCache = new Map<string, Uint8ClampedArray>();
+const pending = new Map<string, Promise<Uint8ClampedArray>>();
 const SPRITE_CACHE_MAX = 256;
+let pruned = false;
 
-/** Swaps the atlas loader (tests) and clears every cache. */
+/** Swaps the atlas loader (tests) and clears the memory cache. */
 export function setAtlasLoader(loader: AtlasLoader): void {
   atlasLoader = loader;
   atlasPromise = null;
   spriteCache.clear();
+  pending.clear();
 }
 
 export function loadPartsAtlas(): Promise<RgbaImage> {
@@ -68,20 +123,68 @@ export function loadPartsAtlas(): Promise<RgbaImage> {
   return atlasPromise;
 }
 
-/** The 48x48 RGBA pixels for a genome, composed once and cached. */
+function remember(key: string, pixels: Uint8ClampedArray): void {
+  if (spriteCache.size >= SPRITE_CACHE_MAX) {
+    const oldest = spriteCache.keys().next().value;
+    if (oldest !== undefined) spriteCache.delete(oldest);
+  }
+  spriteCache.set(key, pixels);
+}
+
+async function bake(genome: CreatureGenome): Promise<Uint8ClampedArray> {
+  const persistent = store();
+  const row = persistent ? await bakeKey(genome).catch(() => null) : null;
+  if (persistent && row) {
+    const stored = await persistent.get(row).catch(() => null);
+    if (stored instanceof Uint8ClampedArray && stored.length === SPRITE_BYTES) {
+      return stored;
+    }
+  }
+  const pixels = composeCreature(genome, await loadPartsAtlas());
+  if (persistent && row) {
+    void persistent
+      .put(row, pixels)
+      .then(() => {
+        if (pruned) return;
+        pruned = true;
+        return persistent.prune();
+      })
+      .catch(() => undefined);
+  }
+  return pixels;
+}
+
+/** The genome's pixels when they are already in memory (no work, no wait). */
+export function cachedGenomeSprite(genome: CreatureGenome): Uint8ClampedArray | null {
+  return spriteCache.get(genomeKey(genome)) ?? null;
+}
+
+/**
+ * The 48x48 RGBA pixels for a genome: from memory, else from the device
+ * cache, else composed (once, however many callers ask at the same time).
+ */
 export async function genomeSprite(genome: CreatureGenome): Promise<Uint8ClampedArray> {
   const key = genomeKey(genome);
   const hit = spriteCache.get(key);
   if (hit) {
     return hit;
   }
-  const pixels = composeCreature(genome, await loadPartsAtlas());
-  if (spriteCache.size >= SPRITE_CACHE_MAX) {
-    const oldest = spriteCache.keys().next().value;
-    if (oldest !== undefined) spriteCache.delete(oldest);
+  let job = pending.get(key);
+  if (!job) {
+    job = bake(genome).then(
+      (pixels) => {
+        pending.delete(key);
+        remember(key, pixels);
+        return pixels;
+      },
+      (error: unknown) => {
+        pending.delete(key);
+        throw error;
+      },
+    );
+    pending.set(key, job);
   }
-  spriteCache.set(key, pixels);
-  return pixels;
+  return job;
 }
 
 export function spriteCacheSize(): number {
@@ -104,15 +207,22 @@ export function genomeArt(genome: CreatureGenome, scale = 1): HTMLCanvasElement 
   canvas.className = "pixel-art art-creature";
   canvas.setAttribute("aria-hidden", "true");
   canvas.dataset.genome = genomeKey(genome);
+  const paint = (pixels: Uint8ClampedArray): void => {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const image = ctx.createImageData(width, height);
+    image.data.set(pixels);
+    ctx.putImageData(image, 0, 0);
+    canvas.dataset.painted = "true";
+  };
+  // A sprite already in memory is painted now, so a redraw never flashes empty.
+  const ready = cachedGenomeSprite(genome);
+  if (ready) {
+    paint(ready);
+    return canvas;
+  }
   void genomeSprite(genome)
-    .then((pixels) => {
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      const image = ctx.createImageData(width, height);
-      image.data.set(pixels);
-      ctx.putImageData(image, 0, 0);
-      canvas.dataset.painted = "true";
-    })
+    .then(paint)
     .catch(() => {
       canvas.dataset.painted = "failed";
     });
