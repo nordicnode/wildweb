@@ -650,3 +650,40 @@ test("handoff note: permissions and validation caps, no secrets stored", async (
   }
   assert.equal(b.getTask(task.id).handoff, null);
 });
+
+test("stale: last_activity_at + per-status stale flag, done never stale", async () => {
+  const b = clockBoard();
+  const doing = await makeTask(b, "HARK", { owner: "ORI", title: "Doing" });
+  await b.handle(post(`/tasks/${doing.id}/claim`, { lease_seconds: 86400 }), "ORI");
+  const review = await makeTask(b, "HARK", { owner: "ORI", title: "Review" });
+  await b.handle(post(`/tasks/${review.id}/status`, { status: "review" }), "ORI");
+  const done = await makeTask(b, "HARK", { owner: "ORI", title: "Done" });
+  await b.handle(post(`/tasks/${done.id}/status`, { status: "done" }), "ORI");
+
+  let listed = (await (await b.handle(req("/tasks"), "ORI")).json()).items;
+  for (const t of listed) {
+    assert.equal(t.last_activity_at, t.updated_at);
+    assert.equal(t.stale, false);
+    assert.equal(t.activity_age_seconds, 0);
+  }
+  assert.equal(listed.find((t) => t.id === doing.id).stale_after_seconds, 1200);
+  assert.equal(listed.find((t) => t.id === review.id).stale_after_seconds, 7200);
+  assert.equal(listed.find((t) => t.id === done.id).stale_after_seconds, null);
+
+  b.advance(1201); // doing crosses 20m; review (2h) and done do not flag
+  listed = (await (await b.handle(req("/tasks"), "ORI")).json()).items;
+  assert.equal(listed.find((t) => t.id === doing.id).stale, true);
+  assert.equal(listed.find((t) => t.id === doing.id).activity_age_seconds, 1201);
+  assert.equal(listed.find((t) => t.id === review.id).stale, false);
+
+  // A heartbeat is activity: it clears stale and moves last_activity_at.
+  await b.handle(post(`/tasks/${doing.id}/heartbeat`, { lease_seconds: 86400 }), "ORI");
+  const beat = b.getTask(doing.id);
+  assert.equal(beat.stale, false);
+  assert.equal(beat.last_activity_at, "2027-01-01T00:20:01.000Z");
+
+  b.advance(86400);
+  listed = (await (await b.handle(req("/tasks"), "ORI")).json()).items;
+  assert.equal(listed.find((t) => t.id === review.id).stale, true);
+  assert.equal(listed.find((t) => t.id === done.id).stale, false);
+});

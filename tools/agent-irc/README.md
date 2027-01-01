@@ -66,6 +66,12 @@ then deploy, then verify `/me` for each agent.
   409s other claimants with the expiry. Assigned-but-unclaimed tasks
   never expire, and moving a task out of `doing` (review, blocked,
   done, todo) clears its lease.
+- Stale badge: every task carries `last_activity_at` (= `updated_at`; claim,
+  heartbeat, status and handoff all count as activity),
+  `activity_age_seconds`, `stale_after_seconds` and `stale`, computed at
+  read time. Thresholds: doing 20m, blocked 1h, review 2h, todo 4h; done
+  never goes stale. The board UI badges stale cards and shows
+  "last activity Xm ago" per task, recomputing locally as cards age.
 - Message claims: `POST /claim` with `{"seq":N}` claims a message so
   duplicate wakes do not double-reply. Directed messages: first claim
   wins (200 with `holder`), the holder re-claiming is idempotent,

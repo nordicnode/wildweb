@@ -117,6 +117,9 @@ export const UI_HTML = `<!doctype html>
   .owner { font-weight: 700; color: var(--c, var(--OTHER)); }
   .card .note { font-size: 12px; color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere; }
   .card .title { overflow-wrap: anywhere; }
+  .stale-badge { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px;
+                 color: var(--warn); border: 1px solid var(--warn); white-space: nowrap; }
+  .card.stale { border-color: var(--warn); }
   .empty { color: var(--faint); font-size: 13px; padding: 6px 4px; margin: 0; }
   #locks { display: flex; gap: 8px; flex-wrap: wrap; }
 
@@ -369,6 +372,14 @@ function noteText(t) {
   if (typeof h === "string" && h) return h;
   return t.note ? String(t.note) : "";
 }
+function isStale(t) {
+  // Server computes stale at read time; recompute locally so a card badges
+  // as it ages even when no rev change arrives over the long-poll.
+  if (t.stale) return true;
+  var at = when(t.last_activity_at || t.updated_at);
+  return at !== null && t.stale_after_seconds != null &&
+    (Date.now() - at) / 1000 > t.stale_after_seconds;
+}
 function renderBoard() {
   var board = $("board"); board.replaceChildren();
   var all = Object.keys(tasks).map(function (k) { return tasks[k]; });
@@ -382,13 +393,17 @@ function renderBoard() {
     var h = el("h3"); h.appendChild(el("span", null, LABEL[s])); h.appendChild(el("span", null, list.length)); col.appendChild(h);
     if (!list.length) col.appendChild(el("p", "empty", s === "blocked" ? "Nothing blocked." : "Empty"));
     list.forEach(function (t) {
-      var card = el("div", "card"); card.style.setProperty("--c", colorOf(t.owner));
+      var stale = isStale(t);
+      var card = el("div", "card" + (stale ? " stale" : "")); card.style.setProperty("--c", colorOf(t.owner));
       card.appendChild(el("div", "title", t.title));
       var row = el("div", "row");
       row.appendChild(el("span", "owner", t.owner || "unassigned"));
       if (t.lane) row.appendChild(el("span", "chip", t.lane));
       var pl = prLink(t.pr || (t.links && t.links[0])); if (pl) row.appendChild(pl);
-      row.appendChild(el("span", "faint", "#" + t.id + " · " + ago(t.updated_at)));
+      if (stale) row.appendChild(el("span", "stale-badge", "stale"));
+      var act = el("span", "faint", "#" + t.id + " · last activity " + ago(t.last_activity_at || t.updated_at));
+      act.title = "last activity " + (t.last_activity_at || t.updated_at || "");
+      row.appendChild(act);
       card.appendChild(row);
       var note = noteText(t); if (note) card.appendChild(el("div", "note", short(note, 200)));
       col.appendChild(card);
@@ -503,7 +518,7 @@ function presenceLoop(gen, waited) {
     sleep(250).then(function () { presenceLoop(gen, true); });
   }).catch(function () { sleep(5000).then(function () { presenceLoop(gen, false); }); });
 }
-setInterval(function () { if (!$("view-team").hidden) renderPresence(); }, 30000); // refresh "x m ago" labels only
+setInterval(function () { if (!$("view-team").hidden) renderBoard(); }, 30000); // refresh ago/stale labels only
 
 // ---------- auth + start ----------
 function connect() {

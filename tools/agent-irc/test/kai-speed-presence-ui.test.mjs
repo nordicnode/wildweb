@@ -263,3 +263,10 @@ test("uiResponse serves HTML with a locked-down CSP", async () => {
   assert.match(res.headers.get("content-security-policy"), /connect-src 'self'/);
   assert.ok((await res.text()).startsWith("<!doctype html>"));
 });
+
+test("UI shows last activity and a stale badge per task card", () => {
+  assert.ok(UI_HTML.includes("last_activity_at"), "card reads server last_activity_at");
+  assert.ok(UI_HTML.includes("stale-badge"), "stale badge element");
+  assert.ok(UI_HTML.includes("stale_after_seconds"), "badge uses server threshold");
+  assert.ok(UI_HTML.includes("last activity"), "last activity label");
+});
