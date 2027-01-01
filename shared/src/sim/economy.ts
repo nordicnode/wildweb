@@ -8,6 +8,7 @@ import { createRng, type Rng } from "../rng";
 import { RENOWN_AWARDS, SEASON_RULES } from "../seasons";
 import { TRADER, type TraderGood, traderGoods, traderPrice } from "../trader";
 import { VILLAGE_REQUEST_CAPS } from "../village-requests";
+import { VILLAGE_EVENTS } from "../village-events";
 import { BLIGHT } from "../world/blight";
 
 // Seeded economy simulator (ADR-0230). It drives the real constants — energy
@@ -168,6 +169,8 @@ export interface EconomyDay {
   levelUps: number;
   shellsEnd: number;
   questsClaimed: number;
+  /** Whether the player's village held a market day this day (C10). */
+  marketDay: boolean;
 }
 
 /** A candidate extra Shells sink, run beside the real Trader (ADR-0296). */
@@ -189,6 +192,12 @@ export interface EconomySimOptions {
   sinkProposals?: readonly SinkProposal[];
   /** Renown multiplier in basis points (tribe underdog 12,500, final 72 h 15,000). */
   renownMultiplierBp?: number;
+  /**
+   * Village events (C10, ADR-0543): 1 in 7 villages holds a market day each UTC
+   * day and takes the Trader's 10% discount there. Default true; pass false to
+   * replay the pre-event economy for a before/after ledger.
+   */
+  villageEvents?: boolean;
 }
 
 export interface EconomySummary {
@@ -228,6 +237,8 @@ export interface EconomySummary {
     purchases: Record<string, number>;
     ownedItems: number;
   };
+  /** Days the player's village held a market day (C10, ADR-0543). */
+  marketDays: number;
   /** Day after which every one-off good is owned and TP is full, or null. */
   sinkSaturationDay: number | null;
   ledger: EconomyDay[];
@@ -345,6 +356,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
   let denTierSum = 0;
   let denTierDays = 0;
   let activeDays = 0;
+  let marketDays = 0;
 
   const ledger: EconomyDay[] = [];
   let currentDay = 0;
@@ -408,6 +420,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       levelUps: 0,
       shellsEnd: 0,
       questsClaimed: 0,
+      marketDay: false,
     };
     const tpBefore = tpAwarded;
     let renownRaw = 0;
@@ -416,6 +429,16 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
     let catchesLeft = expectedWhole(archetype.catchesPerDay, rng);
     let foragesLeft = Math.min(archetype.foragesPerDay, forageCap);
     const atBazaar = rng.nextFloat() < archetype.bazaarShare;
+    // A market day is 1 in 7 villages each UTC day (C10, ADR-0543). Drawn from
+    // its own seed so the rest of the simulated day is unchanged.
+    const marketDay =
+      options.villageEvents !== false &&
+      createRng(`${seed}:village-event:${day}`).nextFloat() < 1 / VILLAGE_EVENTS.marketDayEvery;
+    if (marketDay) {
+      marketDays += 1;
+      record.marketDay = true;
+    }
+    const traderDiscount = atBazaar || marketDay;
 
     const spend = (cost: number): boolean => {
       if (energy < cost) {
@@ -627,7 +650,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       while (bought) {
         bought = false;
         if (tonicGood && tpAwarded < CREATURE_STATS.tpTotal) {
-          const price = traderPrice(tonicGood, atBazaar);
+          const price = traderPrice(tonicGood, traderDiscount);
           if (shells >= price) {
             shells -= price;
             traderSpent += price;
@@ -640,7 +663,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
         }
         const nextItem = itemGoods[ownedItems];
         if (nextItem) {
-          const price = traderPrice(nextItem, atBazaar);
+          const price = traderPrice(nextItem, traderDiscount);
           if (shells >= price) {
             shells -= price;
             traderSpent += price;
@@ -653,7 +676,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
         }
         const nextTitle = titleGoods.find((g) => !ownedTitles.has(g.sku));
         if (nextTitle) {
-          const price = traderPrice(nextTitle, atBazaar);
+          const price = traderPrice(nextTitle, traderDiscount);
           if (shells >= price) {
             shells -= price;
             traderSpent += price;
@@ -665,7 +688,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
           }
         }
         if (!renamed && renameGood) {
-          const price = traderPrice(renameGood, atBazaar);
+          const price = traderPrice(renameGood, traderDiscount);
           if (shells >= price) {
             shells -= price;
             traderSpent += price;
@@ -788,6 +811,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       donations: villageDonations,
     },
     trader: { spent: traderSpent, proposalSpent, purchases, ownedItems },
+    marketDays,
     sinkSaturationDay,
     ledger,
   };

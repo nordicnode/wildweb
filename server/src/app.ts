@@ -1063,6 +1063,7 @@ export function createApp(deps: AppDeps = {}) {
     resolveRepository,
     resolveGameSeed: (env) => deps.gameSeed ?? env.GAME_SEED ?? DEFAULT_GAME_SEED,
     denTargets,
+    pulses,
     now,
   });
 
@@ -1079,7 +1080,7 @@ export function createApp(deps: AppDeps = {}) {
     now,
   });
 
-  registerTraderRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+  registerTraderRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, pulses, now });
 
   registerTitleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 

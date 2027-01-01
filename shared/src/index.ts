@@ -62,8 +62,8 @@ export * from "./village";
 // village-requests is server-only data (request templates/caps): import it
 // via "@wildweb/shared/village-requests" so it stays out of the extension bundle.
 export * from "./village-favour";
+export * from "./village-events";
 export * from "./wild-daily";
 export * from "./world";
 export * from "./world-boss";
 export * from "./worldmap";
-
