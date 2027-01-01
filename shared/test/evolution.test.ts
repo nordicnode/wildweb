@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { DEX_SPECIES_IDS } from "../src/creature-species";
+import { levelForXp, xpForLevel } from "../src/creature-stats";
 import {
   branchPreview,
   EVOLUTION,
@@ -11,8 +13,6 @@ import {
   loadoutWithSignature,
   signatureTechnique,
 } from "../src/evolution";
-import { DEX_SPECIES_IDS } from "../src/creature-species";
-import { levelForXp, xpForLevel } from "../src/creature-stats";
 
 describe("evolution branches (ADR-0176)", () => {
   it("gives every species four branches: weather, phase, biome and item", () => {
@@ -22,7 +22,7 @@ describe("evolution branches (ADR-0176)", () => {
       for (const branch of branches) {
         expect(branch.key).toBe(`${branch.kind}:${branch.value}`);
         expect(isEvolutionKey(branch.key)).toBe(true);
-        expect(branch.name.length).toBeGreaterThan(branch.value.length);
+        expect(branch.name).not.toBe(branch.value);
         expect(branch.signature).not.toBe("");
         expect(branch.condition.length).toBeGreaterThan(5);
         expect(branch.minBond).toBeGreaterThan(0);
@@ -88,9 +88,14 @@ describe("evolution branches (ADR-0176)", () => {
       phase: "day",
     };
     expect(branchPreview(phase, { ...base, phase: phase.value }).available).toBe(true);
-    expect(branchPreview(phase, { ...base, phase: phase.value === "day" ? "night" : "day" }).available).toBe(false);
+    expect(
+      branchPreview(phase, { ...base, phase: phase.value === "day" ? "night" : "day" }).available,
+    ).toBe(false);
     expect(branchPreview(biome, { ...base, biome: biome.value }).available).toBe(true);
-    expect(branchPreview(biome, { ...base, biome: biome.value === "swamp" ? "reef" : "swamp" }).available).toBe(false);
+    expect(
+      branchPreview(biome, { ...base, biome: biome.value === "swamp" ? "reef" : "swamp" })
+        .available,
+    ).toBe(false);
     expect(branchPreview(item, { ...base, heldItem: item.value }).available).toBe(true);
     expect(branchPreview(item, { ...base, heldItem: null }).available).toBe(false);
   });

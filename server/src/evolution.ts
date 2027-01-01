@@ -73,7 +73,12 @@ export function registerEvolutionRoutes(app: Hono<AppEnv>, ctx: EvolutionRouteCo
     }
     const branch = body?.branch;
     if (!isEvolutionKey(branch)) {
-      return errorResponse(c, 400, "invalid_branch", "branch must name one of the creature's paths");
+      return errorResponse(
+        c,
+        400,
+        "invalid_branch",
+        "branch must name one of the creature's paths",
+      );
     }
     const repository = ctx.resolveRepository(c.env);
     if (!repository) {
@@ -95,9 +100,7 @@ export function registerEvolutionRoutes(app: Hono<AppEnv>, ctx: EvolutionRouteCo
       return errorResponse(c, 503, "world_unavailable", "The world pulse is not ready yet");
     }
     const rawBiome = body?.biome;
-    const biome = isBiomeId(rawBiome)
-      ? rawBiome
-      : (speciesBiome(existing.speciesId) ?? "swamp");
+    const biome = isBiomeId(rawBiome) ? rawBiome : (speciesBiome(existing.speciesId) ?? "swamp");
     const hour = worldHour(nowMs);
     const preview = branchPreview(branchDef, {
       level: levelForXp(existing.xp ?? 0),
@@ -129,7 +132,11 @@ export function registerEvolutionRoutes(app: Hono<AppEnv>, ctx: EvolutionRouteCo
         });
       case "already_evolved":
         if (result.branch === branchDef.key) {
-          return c.json({ outcome: "already_evolved", creature: result.creature, branch: branchDef });
+          return c.json({
+            outcome: "already_evolved",
+            creature: result.creature,
+            branch: branchDef,
+          });
         }
         return errorResponse(
           c,
@@ -140,11 +147,21 @@ export function registerEvolutionRoutes(app: Hono<AppEnv>, ctx: EvolutionRouteCo
       case "creature_not_found":
         return errorResponse(c, 404, "creature_not_found", "Creature not found");
       case "too_early":
-        return errorResponse(c, 409, "evolution_unmet", `Still needs: reach level ${branchDef.minLevel}.`);
+        return errorResponse(
+          c,
+          409,
+          "evolution_unmet",
+          `Still needs: reach level ${branchDef.minLevel}.`,
+        );
       case "bond_low":
         return errorResponse(c, 409, "bond_low", `Still needs: bond ${branchDef.minBond}.`);
       default:
-        return errorResponse(c, 400, "invalid_branch", "branch must name one of the creature's paths");
+        return errorResponse(
+          c,
+          400,
+          "invalid_branch",
+          "branch must name one of the creature's paths",
+        );
     }
   });
 }

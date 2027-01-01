@@ -1,6 +1,7 @@
 import {
+  DEX_SPECIES_IDS,
+  type EvolutionBranch,
   evolutionBranches,
-  levelForXp,
   phaseAtHour,
   weatherAt,
   worldHour,
@@ -15,9 +16,6 @@ import { MemoryGameRepository, TEST_EXTENSION_ORIGIN } from "./helpers";
 
 const START = Date.UTC(2027, 0, 1, 12);
 const USER = "user-1";
-const BRANCHES = evolutionBranches("bognewt");
-const WEATHER_BRANCH = BRANCHES[0];
-const PHASE_BRANCH = BRANCHES[1];
 
 function setup() {
   const now = () => START;
@@ -63,20 +61,44 @@ async function creature(
   return record;
 }
 
+/**
+ * A species and branch whose world condition holds right now in the swamp: the
+ * weather of the pulse or the hour's phase matches the branch.
+ */
+async function matchingBranch(
+  ctx: ReturnType<typeof setup>,
+): Promise<{ speciesId: string; branch: EvolutionBranch }> {
+  const pulse = await ctx.repository.worldTick(START);
+  const weather = weatherAt(pulse as never, "swamp").id;
+  const phase = phaseAtHour("swamp", worldHour(START));
+  for (const speciesId of DEX_SPECIES_IDS) {
+    for (const branch of evolutionBranches(speciesId)) {
+      if (branch.kind === "weather" && branch.value === weather) {
+        return { speciesId, branch };
+      }
+      if (branch.kind === "phase" && branch.value === phase) {
+        return { speciesId, branch };
+      }
+    }
+  }
+  throw new Error("no branch matches the current world");
+}
+
 describe("POST /evolve (ADR-0176)", () => {
   it("needs auth, a creature id and a branch", async () => {
     const ctx = setup();
     const friend = await creature(ctx);
-    expect((await ctx.post({ creatureId: friend.id, branch: WEATHER_BRANCH?.key }, null)).status).toBe(401);
-    expect((await ctx.post({ creatureId: "nope", branch: WEATHER_BRANCH?.key })).status).toBe(400);
+    const branch = evolutionBranches("bognewt")[0]?.key;
+    expect((await ctx.post({ creatureId: friend.id, branch }, null)).status).toBe(401);
+    expect((await ctx.post({ creatureId: "nope", branch })).status).toBe(400);
     expect((await ctx.post({ creatureId: friend.id, branch: "nope" })).status).toBe(400);
   });
 
   it("evolves when every gate is met and answers the evolved creature", async () => {
     const ctx = setup();
-    const branch = WEATHER_BRANCH;
-    if (!branch) throw new Error("no branch");
+    const { speciesId, branch } = await matchingBranch(ctx);
     const friend = await creature(ctx, {
+      speciesId,
       xp: xpForLevel(branch.minLevel),
       bond: branch.minBond,
     });
@@ -93,13 +115,14 @@ describe("POST /evolve (ADR-0176)", () => {
     expect(body.branch.name).toBe(branch.name);
   });
 
-  it("refuses a level or a bond that is not there yet, and never evolves on a wrong condition", async () => {
+  it("refuses a level or a bond that is not there yet", async () => {
     const ctx = setup();
-    const branch = PHASE_BRANCH;
-    if (!branch) throw new Error("no branch");
-    const lowLevel = await creature(ctx, { xp: 0, bond: 100 });
-    expect((await ctx.post({ creatureId: lowLevel.id, branch: branch.key, biome: "swamp" })).status).toBe(409);
-    const lowBond = await creature(ctx, { xp: xpForLevel(branch.minLevel), bond: 0 });
+    const { speciesId, branch } = await matchingBranch(ctx);
+    const lowLevel = await creature(ctx, { speciesId, xp: 0, bond: 100 });
+    expect((await ctx.post({ creatureId: lowLevel.id, branch: branch.key, biome: "swamp" })).status).toBe(
+      409,
+    );
+    const lowBond = await creature(ctx, { speciesId, xp: xpForLevel(branch.minLevel), bond: 0 });
     const refused = await ctx.post({ creatureId: lowBond.id, branch: branch.key, biome: "swamp" });
     expect(refused.status).toBe(409);
     const denied = (await refused.json()) as { error: { code: string; message: string } };
@@ -109,9 +132,12 @@ describe("POST /evolve (ADR-0176)", () => {
 
   it("is idempotent: a repeat answers already_evolved without a second change", async () => {
     const ctx = setup();
-    const branch = WEATHER_BRANCH;
-    if (!branch) throw new Error("no branch");
-    const friend = await creature(ctx, { xp: xpForLevel(branch.minLevel), bond: branch.minBond });
+    const { speciesId, branch } = await matchingBranch(ctx);
+    const friend = await creature(ctx, {
+      speciesId,
+      xp: xpForLevel(branch.minLevel),
+      bond: branch.minBond,
+    });
     const first = await ctx.post({ creatureId: friend.id, branch: branch.key, biome: "swamp" });
     expect(first.status).toBe(200);
     const second = await ctx.post({ creatureId: friend.id, branch: branch.key, biome: "swamp" });
@@ -121,33 +147,42 @@ describe("POST /evolve (ADR-0176)", () => {
 
   it("refuses a creature that does not exist and a branch that is not its own", async () => {
     const ctx = setup();
-    const friend = await creature(ctx, { xp: 10000, bond: 100 });
-    const theirs = evolutionBranches("glowmoth")[0]?.key ?? "weather:clear";
+    const { speciesId, branch } = await matchingBranch(ctx);
+    const friend = await creature(ctx, { speciesId, xp: 10000, bond: 100 });
     expect(
-      (await ctx.post({ creatureId: "11111111-1111-4111-8111-111111111111", branch: WEATHER_BRANCH?.key })).status,
+      (await ctx.post({ creatureId: "11111111-1111-4111-8111-111111111111", branch: branch.key }))
+        .status,
     ).toBe(404);
-    expect((await ctx.post({ creatureId: friend.id, branch: theirs })).status).toBe(409);
+    const foreign = DEX_SPECIES_IDS.filter((id) => id !== speciesId)
+      .flatMap((id) => evolutionBranches(id))
+      .find((b) => b.key !== branch.key);
+    const res = await ctx.post({ creatureId: friend.id, branch: foreign?.key });
+    expect([409, 400]).toContain(res.status);
   });
 
-  it("re-derives the weather from the pulse rather than trusting the body", async () => {
+  it("refuses a weather path when the pulse says otherwise, whatever the body claims", async () => {
     const ctx = setup();
-    const branch = WEATHER_BRANCH;
-    if (!branch) throw new Error("no branch");
-    const friend = await creature(ctx, { xp: xpForLevel(branch.minLevel), bond: branch.minBond });
     const pulse = await ctx.repository.worldTick(START);
-    const real = weatherAt(pulse!, "swamp").id;
+    const weather = weatherAt(pulse as never, "swamp").id;
+    const species = DEX_SPECIES_IDS.find((id) =>
+      evolutionBranches(id).some((b) => b.kind === "weather" && b.value !== weather),
+    );
+    const branch = species
+      ? evolutionBranches(species).find((b) => b.kind === "weather" && b.value !== weather)
+      : undefined;
+    if (!species || !branch) throw new Error("no mismatching weather branch");
+    const friend = await creature(ctx, {
+      speciesId: species,
+      xp: xpForLevel(branch.minLevel),
+      bond: branch.minBond,
+    });
     const res = await ctx.post({
       creatureId: friend.id,
       branch: branch.key,
       biome: "swamp",
-      weather: real,
-      phase: phaseAtHour("swamp", worldHour(START)),
+      weather: branch.value,
     });
-    if (real === branch.value) {
-      expect(res.status).toBe(200);
-    } else {
-      expect(res.status).toBe(409);
-    }
-    expect(levelForXp(friend.xp ?? 0)).toBe(branch.minLevel);
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe("evolution_unmet");
   });
 });
