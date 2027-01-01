@@ -13,7 +13,7 @@ import {
 // nothing new is sent or stored. DOM-free so the helpers are testable.
 
 export const FEATURED_TITLE = "Site of the day";
-export const FEATURED_EMPTY = "The day's featured sites appear once the world pulse arrives.";
+export const FEATURED_EMPTY = "The day's featured sites appear once this hour's update arrives.";
 
 /** True when the player is standing on today's featured curated site. */
 export function isFeaturedHere(

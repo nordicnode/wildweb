@@ -190,11 +190,11 @@ export function encounterView(options: {
   const name = spawnName(spawn);
   let note: string | null = null;
   if (outcome === "caught") {
-    note = `${name} joined your roster!`;
+    note = `${name} joined your team!`;
   } else if (outcome === "escaped") {
     note = `The ${name} got away. Another may appear next hour.`;
   } else if (outcome === "tried") {
-    note = "You already tried for this one. Spawns change every hour.";
+    note = "You already tried for this one. New wildlife turns up each hour.";
   } else if (energy < ENCOUNTER.catchCost) {
     note = "Not enough energy to catch. It refills 1 every 20 minutes.";
   }
@@ -230,7 +230,7 @@ export function catchMessage(
 ): string {
   const name = spawnName(result.genome ? { ...result, genome: result.genome } : result);
   return result.outcome === "caught"
-    ? `Caught! ${RARITY_LABEL[result.rarity]} ${name} added to your roster.`
+    ? `Caught! ${RARITY_LABEL[result.rarity]} ${name} added to your team.`
     : `The ${name} broke free and fled.`;
 }
 
@@ -238,11 +238,11 @@ export function catchMessage(
 export function catchErrorMessage(code: string): string | null {
   switch (code) {
     case "no_spawn":
-      return "The creature has wandered off. Spawns change every hour.";
+      return "The creature has wandered off. New wildlife turns up each hour.";
     case "already_attempted":
       return "You already tried for this one.";
     case "catch_cap":
-      return `You've used today's ${ENCOUNTER.dailyAttemptCap} catch attempts. More tomorrow (UTC).`;
+      return `You've used today's ${ENCOUNTER.dailyAttemptCap} catch attempts. More tomorrow.`;
     case "roster_full":
       return `Your roster is full (${ENCOUNTER.rosterCap} creatures).`;
     default:

@@ -58,11 +58,11 @@ describe("plain-text orders editor helpers (ADR-0117)", () => {
     });
     expect(parseOrdersText("", 3)).toEqual({
       ok: false,
-      error: "Type orders as JSON, or pick a preset.",
+      error: "Type the battle orders, or pick a preset.",
     });
     expect(parseOrdersText("{nope", 3)).toEqual({
       ok: false,
-      error: "Orders must be valid JSON.",
+      error: "The battle orders couldn't be read. Check the brackets and commas.",
     });
     expect(parseOrdersText('{"rules":[{"do":"nope"}]}', 3)).toEqual({
       ok: false,
