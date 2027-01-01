@@ -3,6 +3,8 @@ import { speciesName } from "@wildweb/shared";
 import type { TradeRequest, TraderGoodView } from "../api";
 import { newRequestId } from "../battle-replay";
 import { creatureDisplayName } from "../creature-art";
+import { itemIcon } from "../item-icons";
+import { iconCanvas, SHELL_ICON } from "../pixel-icons";
 import {
   canAfford,
   tradeNotice,
@@ -18,19 +20,21 @@ import {
   loadInventory,
   loadTrader,
   refreshMe,
+  render,
   state,
   withBusy,
 } from "./core";
-
 /** The Trader's plain-text card (ADR-0151): the Shells sink for items, training, eggs, rename and titles. */
 export function renderTrader(): HTMLElement | null {
   const trader = state.trader;
   if (!trader) {
     return null;
   }
-  const card = el("div", { className: "site-card", data: { trader: "" } });
+  const card = el("div", { className: "site-card trader-card", data: { trader: "" } });
   card.append(el("h2", { text: "Trader" }));
-  card.append(el("p", { text: traderPurseLine(trader.shells), data: { traderPurse: "" } }));
+  const purse = el("p", { className: "with-art purse", data: { traderPurse: "" } });
+  purse.append(iconCanvas(SHELL_ICON, 2, "shell"), traderPurseLine(trader.shells));
+  card.append(purse);
   card.append(
     el("p", { text: traderIntro(trader), className: "tend-note", data: { traderIntro: "" } }),
   );
@@ -40,8 +44,30 @@ export function renderTrader(): HTMLElement | null {
     card.append(el("h3", { text: section.label, data: { traderGroup: section.group } }));
     const list = el("ul", { className: "rest-list" });
     for (const good of section.rows) {
-      const row = el("li", { data: { tradeGood: good.sku } });
-      row.append(el("span", { text: `${good.name} — ${traderPriceText(good, trader.atBazaar)}` }));
+      const row = el("li", { className: "trade-row", data: { tradeGood: good.sku } });
+      const head = el("div", { className: "trade-head" });
+      const art = good.itemId ? itemIcon(good.itemId) : undefined;
+      if (art) head.append(iconCanvas(art, 2, "item"));
+      head.append(el("span", { text: good.name, className: "trade-name" }));
+      const owned = good.itemId
+        ? ((state.inventory ?? []).find((item) => item.id === good.itemId)?.quantity ?? 0)
+        : 0;
+      if (owned > 0) {
+        head.append(
+          el("span", {
+            text: `own ×${owned}`,
+            className: "tp-pip",
+            data: { owned: String(owned) },
+          }),
+        );
+      }
+      const price = el("span", {
+        className: `price-chip${canAfford(trader.shells, good.price) ? "" : " is-short"}`,
+        data: { tradePrice: String(good.price) },
+      });
+      price.append(iconCanvas(SHELL_ICON, 1, "shell"), traderPriceText(good, trader.atBazaar));
+      head.append(price);
+      row.append(head);
       row.append(el("p", { text: good.description, className: "tend-note" }));
       let hasTarget = true;
       if (good.kind === "tonic") {
@@ -158,4 +184,40 @@ export function buyFromTrader(good: TraderGoodView, row: HTMLElement): void {
       await loadInventory();
     }
   });
+}
+
+/** Opens the Trader page from anywhere Shells are shown. */
+export function openTrader(): void {
+  state.view = "trader";
+  state.message = null;
+  void loadTrader().then(render);
+  render();
+  window.scrollTo(0, 0);
+}
+
+/** The Trader as its own page over the tabs, with a way back. */
+export function renderTraderView(root: HTMLElement): void {
+  const section = el("section", { className: "trader-view", data: { state: "trader" } });
+  section.append(
+    actionButton("Back", { action: "trader-back" }, () => {
+      state.view = "game";
+      render();
+    }),
+  );
+  const card = renderTrader();
+  if (card) {
+    section.append(card);
+  } else {
+    const empty = el("div", { className: "site-card", data: { trader: "", empty: "trader" } });
+    empty.append(el("h2", { text: "Trader" }));
+    empty.append(
+      el("p", {
+        text: state.me
+          ? "The Trader is setting out the stall. Give it a moment, or try again shortly."
+          : "Sign in to trade Shells for items, training and titles.",
+      }),
+    );
+    section.append(empty);
+  }
+  root.append(section);
 }

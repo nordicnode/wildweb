@@ -42,7 +42,6 @@ import { DEFAULT_SETTINGS, type Settings, updateSettings } from "../settings";
 import { readStoredControl, writeStoredControl } from "../tribe-control";
 import { type VisitStatus, visitStatus } from "../visits";
 import { loadWorldPulse, readStoredPulse } from "../world";
-
 export const config = readExtensionConfig();
 
 export const signInConfigured = isSignInConfigured(config);
@@ -150,7 +149,15 @@ export interface UiState {
   /** Fixed-URL sites tier table, looked up on device (ADR-0120), or null until loaded. */
   bustleSites: ReadonlyMap<string, number> | null;
   /** Main view or the Settings/About page (ADR-0036). */
-  view: "game" | "settings";
+  view: "game" | "settings" | "trader";
+  /** The open panel tab, remembered on this device (ADR-0082). */
+  tab: PanelTab;
+  /** Creatures whose detail is open on the Team tab. */
+  openCreatures: Set<string>;
+  /** Folds the player opened (dex, bag lists), kept open across redraws. */
+  openFolds: Set<string>;
+  /** Today's forage on this site, once the player has foraged or been told they have. */
+  forage: { siteKey: string | null; text: string; material: string | null } | null;
   settings: Settings;
   onboarding: OnboardingState;
   /** Re-runs the last action after a network, rate-limit or server error. */
@@ -218,7 +225,33 @@ export const state: UiState = {
   spar: null,
   clanPanel: null,
   control: null,
+  tab: "here",
+  openCreatures: new Set(),
+  openFolds: new Set(),
+  forage: null,
 };
+
+export type PanelTab = "here" | "team" | "quests" | "tribe";
+export const PANEL_TABS: readonly PanelTab[] = ["here", "team", "quests", "tribe"];
+/** The last open tab, per device (onboarding-v2 §8.1). */
+export const PANEL_TAB_KEY = "wildweb.panelTab";
+
+export function isPanelTab(value: unknown): value is PanelTab {
+  return typeof value === "string" && (PANEL_TABS as readonly string[]).includes(value);
+}
+
+/** Switches tab, remembers it on this device and redraws at the top. */
+export function setTab(tab: PanelTab, focus?: string): void {
+  state.tab = tab;
+  state.view = "game";
+  void localStore.set(PANEL_TAB_KEY, tab).catch(() => undefined);
+  render();
+  if (focus) {
+    document.querySelector<HTMLElement>(focus)?.scrollIntoView({ block: "start" });
+  } else {
+    window.scrollTo(0, 0);
+  }
+}
 
 /** Local record of which creatures were guarding at the last /me, for "while you were away". */
 export const POSTED_GUARDS_KEY = "wildweb.postedGuards";

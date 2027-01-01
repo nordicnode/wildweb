@@ -18,7 +18,6 @@ import {
   state,
   withBusy,
 } from "./core";
-
 /** Privacy policy URL, set before the public listing (docs/privacy-policy-draft.md). */
 export const PRIVACY_POLICY_URL = "";
 

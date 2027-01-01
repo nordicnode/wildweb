@@ -1,6 +1,15 @@
 // Team tab: your creatures, their training, items, orders, tending and breeding.
-import { formatKoRemaining, type Stat7Key, TEND } from "@wildweb/shared";
+import {
+  BLIGHT,
+  DEN_YIELD,
+  ENCOUNTER,
+  formatKoRemaining,
+  materialName,
+  type Stat7Key,
+  TEND,
+} from "@wildweb/shared";
 import { ApiError, type BreedResult, type Creature } from "../api";
+import { materialArt, pixelArt } from "../art";
 import { availabilityOf, newRequestId } from "../battle-replay";
 import {
   BREED_PICK_SIZE,
@@ -10,15 +19,48 @@ import {
   canBreedCreature,
   toggleBreedPick,
 } from "../breeding";
-import { creatureArt, creatureDisplayName } from "../creature-art";
+import { creatureArt, creatureDisplayName, variantBadgeElement } from "../creature-art";
 import { eggPalette } from "../eggs";
 import { dexRows, dexSummary } from "../encounter";
-import { parseItemText, parseLoadoutText } from "../loadout";
-import { creatureOrderSlots, parseOrdersText } from "../orders";
-import { formatWait, restingCreatures, WHILE_THEY_REST } from "../panel-state";
-import { EGG_ICON, iconCanvas } from "../pixel-icons";
+import { inventorySummary, ownedItemLines } from "../inventory";
+import { itemIcon } from "../item-icons";
+import {
+  creatureItem,
+  creatureLoadout,
+  formatItemInput,
+  formatItemText,
+  formatLoadoutInput,
+  formatLoadoutText,
+  itemCatalogueLines,
+  parseItemText,
+  parseLoadoutText,
+  techniqueCatalogueLines,
+} from "../loadout";
+import {
+  creatureOrderSlots,
+  creatureOrders,
+  formatOrdersInput,
+  formatOrdersText,
+  orderPresets,
+  ordersCatalogueLines,
+  parseOrdersText,
+  presetOrdersForCreature,
+  suggestedOrdersForCreature,
+} from "../orders";
+import { blightTraitText, formatWait, restingCreatures, WHILE_THEY_REST } from "../panel-state";
+import {
+  BLIGHT_ICON,
+  barSegments,
+  CLEANSED_ICON,
+  carePips,
+  EGG_ICON,
+  iconCanvas,
+  SHELL_ICON,
+} from "../pixel-icons";
 import { writeRoster } from "../roster";
-import { renderTypeChips } from "../type-chips";
+import { renderStatPanel, statPanelModel } from "../stat-panel";
+import { trainSpotModel } from "../train-spot";
+import { creatureTypeChips, renderTypeChips } from "../type-chips";
 import {
   actionButton,
   api,
@@ -31,7 +73,8 @@ import {
   syncKoWatch,
   withBusy,
 } from "./core";
-
+import { BAG_ICON } from "./icons";
+import { openTrader } from "./trader";
 export function openBreedPicker(): void {
   state.breedPick = { selected: [], requestId: null };
   state.message = null;
@@ -202,7 +245,7 @@ export function tendControl(
   if (tend.canTend) {
     box.append(
       actionButton(
-        `Tend ${name} (−${TEND.cutMs / 60_000} min, free)`,
+        `Tend ${name} · −${TEND.cutMs / 60_000} min`,
         { action: "tend", creatureId: creature.id },
         () => tendCreature(creature),
       ),
@@ -351,10 +394,8 @@ export function renderBreeding(): HTMLElement | null {
 }
 
 export function renderDex(): HTMLElement {
-  const details = document.createElement("details");
-  details.className = "dex";
+  const details = foldDetails("dex", dexSummary(state.dex), "dex-fold");
   details.dataset.dex = "";
-  details.append(el("summary", { text: dexSummary(state.dex) }));
   const rows = dexRows(state.dex);
   if (rows.length === 0) {
     details.append(el("p", { text: "Catch creatures on your travels to fill the dex." }));
@@ -378,4 +419,489 @@ export function renderDex(): HTMLElement {
   }
   details.append(grid);
   return details;
+}
+
+/** Status chip text for a roster row: home, guarding or resting with its time left. */
+function statusChip(creature: Creature, now: number): { text: string; kind: string } {
+  const availability = availabilityOf(creature, now);
+  if (availability.available) return { text: "Home", kind: "home" };
+  if (availability.reason === "ko") {
+    return { text: `Resting ${formatKoRemaining(availability.koRemainingMs)}`, kind: "resting" };
+  }
+  return { text: "Guarding", kind: "guarding" };
+}
+
+/** The Train spot drawn as a small frame: points waiting, a bar per trained stat, the next step. */
+function trainSpotCard(creature: Creature): HTMLElement {
+  const model = trainSpotModel(creature);
+  const box = el("div", { className: "train-spot", data: { trainSpot: String(model.spent) } });
+  const head = el("div", { className: "train-head" });
+  head.append(el("span", { text: "Train spot", className: "train-title" }));
+  head.append(
+    el("span", {
+      text: model.unspent > 0 ? `${model.unspent} to spend` : `${model.spent} spent`,
+      className: model.unspent > 0 ? "tp-pip is-ready" : "tp-pip",
+      data: { tpUnspent: String(model.unspent) },
+    }),
+  );
+  box.append(head);
+  const trained = model.rows.filter((row) => row.points > 0);
+  if (trained.length > 0) {
+    const most = Math.max(...trained.map((row) => row.points));
+    const list = el("ul", { className: "train-rows" });
+    for (const row of trained) {
+      const item = el("li", { data: { trainStat: row.key } });
+      item.append(el("span", { text: row.name, className: "train-name" }));
+      const bar = el("span", { className: "pixel-bar" });
+      const lit = barSegments(row.points, most, 8);
+      for (let i = 0; i < 8; i++) bar.append(el("span", { className: i < lit ? "seg on" : "seg" }));
+      item.append(bar, el("span", { text: `+${row.points}`, className: "train-points" }));
+      list.append(item);
+    }
+    box.append(list);
+  }
+  box.append(el("p", { text: model.line, className: "tend-note", data: { trainLine: "" } }));
+  box.append(el("p", { text: model.hint, className: "tend-note", data: { trainHint: "" } }));
+  return box;
+}
+
+/** The full creature detail under an open roster row (was the Home creature card). */
+function creatureDetail(
+  card: HTMLElement,
+  creature: Creature,
+  now: number,
+  sprite: HTMLElement,
+): void {
+  const availability = availabilityOf(creature, now);
+  const isKo = !availability.available && availability.reason === "ko";
+  card.append(renderTypeChips(creatureTypeChips(creature)));
+  const statusText = availability.available
+    ? "At home, ready for anything"
+    : availability.reason === "ko"
+      ? `Resting · back in ${formatKoRemaining(availability.koRemainingMs)}`
+      : "Guarding a den";
+  const restingRow = isKo ? restingCreatures([creature], now, creatureDisplayName)[0] : undefined;
+  card.append(
+    el("p", {
+      text: statusText,
+      className: "tend-note",
+      data: isKo ? { koCountdown: creature.id } : {},
+    }),
+  );
+  const trait = blightTraitText(creature);
+  if (trait) {
+    const kind = creature.cleansed ? "cleansed" : "blighted";
+    sprite.classList.add(kind === "cleansed" ? "is-cleansed" : "is-blight-sick");
+    card.classList.add(kind === "cleansed" ? "has-cleansed" : "has-blight");
+    const row = el("div", { className: `blight-trait is-${kind}`, data: { blightTrait: kind } });
+    row.append(iconCanvas(kind === "cleansed" ? CLEANSED_ICON : BLIGHT_ICON, 2, `trait-${kind}`));
+    const body = el("div", { className: "blight-trait-body" });
+    body.append(el("p", { text: trait, className: "blight-trait-text" }));
+    if (kind === "blighted") {
+      const total = BLIGHT.careDays;
+      const done = carePips(creature.blightCareDays ?? 0, total);
+      const pips = el("div", { className: "care-pips", data: { carePips: String(done) } });
+      pips.setAttribute("role", "img");
+      pips.setAttribute("aria-label", `${done} of ${total} days of care`);
+      for (let i = 0; i < total; i++) {
+        pips.append(el("span", { className: i < done ? "pip on" : "pip" }));
+      }
+      body.append(pips);
+    }
+    row.append(body);
+    card.append(row);
+  }
+  // Seven stats, genes, temperament and level (ADR-0040), from the shared formula.
+  const model = statPanelModel(creature);
+  if (model) {
+    card.append(
+      renderStatPanel(model, {
+        onTrain: (stat) => trainCreature(creature, stat),
+        busy: state.busy,
+      }),
+    );
+    card.append(trainSpotCard(creature));
+  }
+  // Battle plan fold (onboarding-v2 §8.1): the loadout and orders editors sit
+  // behind one fold so the everyday detail stays short.
+  const prep = foldDetails(`prep:${creature.id}`, "Battle plan: moves and orders", "battle-prep");
+  // Plain-text loadout editor (ADR-0113): 1-4 techniques from the launch set.
+  const loadoutIds = creatureLoadout(creature);
+  const loadoutRow = el("div", { className: "pick-row", data: { loadout: creature.id } });
+  loadoutRow.append(
+    el("p", { text: `Loadout: ${formatLoadoutText(loadoutIds)}`, className: "tend-note" }),
+  );
+  if (state.loadoutEdit === creature.id) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = formatLoadoutInput(loadoutIds);
+    input.placeholder = "sludge-spit, mudslap, ...";
+    input.setAttribute("aria-label", "Loadout techniques (ids or names)");
+    input.dataset.loadoutInput = creature.id;
+    input.disabled = state.busy;
+    loadoutRow.append(
+      input,
+      actionButton("Save loadout", { action: "loadout-save", creature: creature.id }, () =>
+        saveLoadout(creature, input.value),
+      ),
+      actionButton("Cancel", { action: "loadout-cancel" }, () => {
+        state.loadoutEdit = null;
+        render();
+      }),
+    );
+    const catalogue = document.createElement("details");
+    catalogue.className = "dex";
+    const lines = techniqueCatalogueLines();
+    catalogue.append(el("summary", { text: `Techniques (${lines.length})` }));
+    const list = el("ul", { className: "rest-list" });
+    for (const line of lines) {
+      list.append(el("li", { text: line }));
+    }
+    catalogue.append(list);
+    loadoutRow.append(catalogue);
+  } else {
+    loadoutRow.append(
+      actionButton("Edit loadout", { action: "loadout-edit", creature: creature.id }, () => {
+        state.loadoutEdit = creature.id;
+        render();
+      }),
+    );
+  }
+  prep.append(loadoutRow);
+  // Plain-text held item picker (ADR-0116): one item from data/items.json, blank clears.
+  const heldItem = creatureItem(creature);
+  const itemRow = el("div", { className: "pick-row", data: { item: creature.id } });
+  const heldLine = el("p", {
+    text: `Held item: ${formatItemText(heldItem)}`,
+    className: "tend-note with-art",
+  });
+  const heldArt = heldItem ? itemIcon(heldItem) : undefined;
+  if (heldArt) heldLine.prepend(iconCanvas(heldArt, 2, "item"));
+  itemRow.append(heldLine);
+  if (state.itemEdit === creature.id) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.value = formatItemInput(heldItem);
+    input.placeholder = "storm-totem (blank for none)";
+    input.setAttribute("aria-label", "Held item (id or name, blank for none)");
+    input.dataset.itemInput = creature.id;
+    input.disabled = state.busy;
+    itemRow.append(
+      input,
+      actionButton("Save item", { action: "item-save", creature: creature.id }, () =>
+        saveItem(creature, input.value),
+      ),
+      actionButton("Cancel", { action: "item-cancel" }, () => {
+        state.itemEdit = null;
+        render();
+      }),
+    );
+    const catalogue = document.createElement("details");
+    catalogue.className = "dex";
+    const lines = state.inventory !== null ? ownedItemLines(state.inventory) : itemCatalogueLines();
+    catalogue.append(
+      el("summary", {
+        text: state.inventory !== null ? `Your items (${lines.length})` : `Items (${lines.length})`,
+      }),
+    );
+    const list = el("ul", { className: "rest-list" });
+    for (const line of lines) {
+      list.append(el("li", { text: line }));
+    }
+    catalogue.append(list);
+    itemRow.append(catalogue);
+    if (state.inventory !== null) {
+      itemRow.append(
+        el("p", {
+          text: inventorySummary(state.inventory),
+          className: "tend-note",
+          data: { inventory: "" },
+        }),
+      );
+    }
+  } else {
+    itemRow.append(
+      actionButton("Edit item", { action: "item-edit", creature: creature.id }, () => {
+        state.itemEdit = creature.id;
+        render();
+      }),
+    );
+  }
+  card.append(itemRow);
+  // Plain-text orders editor (ADR-0117): JSON rules, presets and "Suggest orders".
+  const orders = creatureOrders(creature);
+  const ordersRow = el("div", { className: "pick-row", data: { orders: creature.id } });
+  ordersRow.append(
+    el("p", { text: `Orders: ${formatOrdersText(orders)}`, className: "tend-note" }),
+  );
+  if (state.ordersEdit === creature.id) {
+    const input = document.createElement("textarea");
+    input.value = formatOrdersInput(orders);
+    input.rows = 8;
+    input.setAttribute("aria-label", "Orders JSON");
+    input.dataset.ordersInput = creature.id;
+    input.disabled = state.busy;
+    ordersRow.append(input);
+    const presetRow = el("div", { className: "pick-row" });
+    for (const preset of orderPresets()) {
+      presetRow.append(
+        actionButton(
+          preset.name,
+          { action: "orders-preset", preset: preset.id, creature: creature.id },
+          () => {
+            input.value = formatOrdersInput(presetOrdersForCreature(creature, preset.id));
+          },
+        ),
+      );
+    }
+    presetRow.append(
+      actionButton("Suggest orders", { action: "orders-suggest", creature: creature.id }, () => {
+        input.value = formatOrdersInput(suggestedOrdersForCreature(creature));
+      }),
+    );
+    ordersRow.append(presetRow);
+    ordersRow.append(
+      actionButton("Save orders", { action: "orders-save", creature: creature.id }, () =>
+        saveOrders(creature, input.value),
+      ),
+      actionButton("Cancel", { action: "orders-cancel" }, () => {
+        state.ordersEdit = null;
+        render();
+      }),
+    );
+    const catalogue = document.createElement("details");
+    catalogue.className = "dex";
+    const lines = ordersCatalogueLines();
+    catalogue.append(el("summary", { text: `Order conditions and targets (${lines.length})` }));
+    const list = el("ul", { className: "rest-list" });
+    for (const line of lines) {
+      list.append(el("li", { text: line }));
+    }
+    catalogue.append(list);
+    ordersRow.append(catalogue);
+  } else {
+    ordersRow.append(
+      actionButton("Edit orders", { action: "orders-edit", creature: creature.id }, () => {
+        state.ordersEdit = creature.id;
+        render();
+      }),
+    );
+  }
+  prep.append(ordersRow);
+  card.append(prep);
+  if (restingRow) {
+    card.append(tendControl(creature, restingRow.tend, now));
+  }
+}
+
+function toggleCreature(id: string): void {
+  if (state.openCreatures.has(id)) state.openCreatures.delete(id);
+  else state.openCreatures.add(id);
+  render();
+}
+
+/** One roster row: sprite, name, level, status, held item and points; tap for the detail. */
+export function renderCreatureRow(creature: Creature, now: number): HTMLElement {
+  const availability = availabilityOf(creature, now);
+  const isKo = !availability.available && availability.reason === "ko";
+  const open = state.openCreatures.has(creature.id);
+  const card = el("div", {
+    className: `creature-card roster-row${isKo ? " is-resting" : ""}${open ? " is-open" : ""}`,
+    data: { creature: creature.id },
+  });
+  const head = document.createElement("button");
+  head.type = "button";
+  head.className = "roster-head";
+  head.dataset.creatureToggle = creature.id;
+  head.setAttribute("aria-expanded", String(open));
+  const sprite = creatureArt(creature, 1);
+  if (isKo) sprite.classList.add("is-ko");
+  if (blightTraitText(creature)) {
+    const cleansed = Boolean(creature.cleansed);
+    sprite.classList.add(cleansed ? "is-cleansed" : "is-blight-sick");
+    card.classList.add(cleansed ? "has-cleansed" : "has-blight");
+  }
+  if (state.tended === creature.id) sprite.classList.add("tend-pulse");
+  const name = el("span", { className: "roster-name" });
+  name.append(el("strong", { text: creatureDisplayName(creature) }));
+  const badges = variantBadgeElement(creature);
+  if (badges) name.append(" ", badges);
+  const meta = el("span", { className: "roster-meta" });
+  const level = statPanelModel(creature)?.level;
+  if (level !== undefined)
+    meta.append(el("span", { text: `Lv ${level}`, className: "roster-level" }));
+  const chip = statusChip(creature, now);
+  meta.append(
+    el("span", {
+      text: chip.text,
+      className: `status-chip is-${chip.kind}`,
+      data: isKo ? { koCountdown: creature.id } : {},
+    }),
+  );
+  const held = creatureItem(creature);
+  const heldArt = held ? itemIcon(held) : undefined;
+  if (heldArt) {
+    const icon = iconCanvas(heldArt, 1, "item");
+    icon.title = formatItemText(held);
+    meta.append(icon);
+  }
+  if ((creature.tpUnspent ?? 0) > 0) {
+    const points = creature.tpUnspent ?? 0;
+    meta.append(
+      el("span", {
+        text: `+${points} pt${points === 1 ? "" : "s"}`,
+        className: "tp-pip is-ready",
+        data: { tpUnspent: String(points) },
+      }),
+    );
+  }
+  name.append(meta);
+  head.append(sprite, name, el("span", { text: open ? "−" : "+", className: "roster-caret" }));
+  head.addEventListener("click", () => toggleCreature(creature.id));
+  card.append(head);
+  if (open) {
+    const detail = el("div", { className: "roster-detail" });
+    creatureDetail(detail, creature, now, sprite);
+    card.append(detail);
+  } else if (isKo) {
+    const row = restingCreatures([creature], now, creatureDisplayName)[0];
+    if (row?.tend.canTend) card.append(tendControl(creature, row.tend, now));
+  }
+  return card;
+}
+
+/** Materials, owned items and Shells in one bag, with the Trader one tap away. */
+export function renderBag(): HTMLElement {
+  const profile = state.me?.profile;
+  const card = el("div", { className: "site-card bag-card", data: { bag: "" } });
+  const head = el("h2", { className: "with-art" });
+  head.append(iconCanvas(BAG_ICON, 2, "bag"), "Bag");
+  card.append(head);
+  const purse = el("div", { className: "purse-row" });
+  const shells = el("span", {
+    className: "with-art purse",
+    data: { bagShells: String(profile?.shells ?? 0) },
+  });
+  shells.append(iconCanvas(SHELL_ICON, 2, "shell"), `${profile?.shells ?? 0} Shells`);
+  purse.append(shells, actionButton("Trader", { action: "open-trader" }, openTrader));
+  card.append(purse);
+  const materials = Object.entries(profile?.materials ?? {})
+    .filter(([, count]) => count > 0)
+    .sort(([a], [b]) => materialName(a).localeCompare(materialName(b)));
+  card.append(el("h3", { text: "Materials" }));
+  if (materials.length === 0) {
+    card.append(
+      el("p", {
+        text: "No materials yet. Forage on any site from the Here tab, or guard a den: dens pay their biome's material every day.",
+        className: "tend-note",
+        data: { bagEmpty: "materials" },
+      }),
+    );
+  } else {
+    const grid = el("ul", {
+      className: "bag-grid",
+      data: { bagMaterials: String(materials.length) },
+    });
+    for (const [id, count] of materials) {
+      const item = el("li", { className: "bag-slot", data: { material: id } });
+      const art = materialArt(id);
+      if (art) item.append(pixelArt(art, "icon", 2));
+      else item.append(iconCanvas(BLIGHT_ICON, 2, "material"));
+      item.append(el("span", { text: materialName(id), className: "bag-name" }));
+      item.append(el("span", { text: `×${count}`, className: "bag-count" }));
+      grid.append(item);
+    }
+    card.append(grid);
+  }
+  const dens = state.me?.guardedDens ?? [];
+  if (dens.length > 0) {
+    let shellsADay = 0;
+    for (const den of dens) shellsADay += DEN_YIELD[den.tier]?.shells ?? 0;
+    card.append(
+      el("p", {
+        text: `Your ${dens.length} guarded den${dens.length === 1 ? "" : "s"} pay about ${shellsADay} Shells and materials each day.`,
+        className: "tend-note",
+        data: { denIncome: String(shellsADay) },
+      }),
+    );
+  }
+  card.append(el("h3", { text: "Held items" }));
+  const items = (state.inventory ?? []).filter((item) => item.quantity > 0);
+  if (state.inventory === null) {
+    card.append(el("p", { text: "Loading your items…", className: "tend-note" }));
+  } else if (items.length === 0) {
+    card.append(
+      el("p", {
+        text: "No held items yet. Buy one at the Trader, then give it to a creature from its detail.",
+        className: "tend-note",
+        data: { bagEmpty: "items" },
+      }),
+    );
+  } else {
+    const grid = el("ul", { className: "bag-grid", data: { bagItems: String(items.length) } });
+    for (const item of items) {
+      const slot = el("li", { className: "bag-slot", data: { ownedItem: item.id } });
+      const art = itemIcon(item.id);
+      if (art) slot.append(iconCanvas(art, 2, "item"));
+      slot.append(el("span", { text: item.name, className: "bag-name" }));
+      slot.append(el("span", { text: `×${item.quantity}`, className: "bag-count" }));
+      grid.append(slot);
+    }
+    card.append(grid);
+  }
+  return card;
+}
+
+/** The Team tab: roster, bag, breeding and the dex. */
+export function renderTeamTab(section: HTMLElement): void {
+  const creatures = state.me?.creatures ?? [];
+  const now = Date.now();
+  const roster = el("div", {
+    className: "site-card roster-card",
+    data: { roster: String(creatures.length) },
+  });
+  const head = el("div", { className: "card-head" });
+  head.append(el("h2", { text: "Your team" }));
+  head.append(
+    el("span", { text: `${creatures.length}/${ENCOUNTER.rosterCap}`, className: "tend-note" }),
+  );
+  roster.append(head);
+  const partner = creatures[0];
+  if (partner && !state.openFolds.has("team-opened")) {
+    // The partner starts open so a new player sees what a creature can do.
+    state.openFolds.add("team-opened");
+    state.openCreatures.add(partner.id);
+  }
+  if (creatures.length === 0) {
+    roster.append(
+      el("p", { text: "No creatures yet. Hatch your starter to begin.", data: { empty: "team" } }),
+    );
+  } else {
+    roster.append(
+      el("p", {
+        text: "Tap a creature to train it, give it an item or set its battle plan.",
+        className: "tend-note",
+      }),
+    );
+    for (const creature of creatures) roster.append(renderCreatureRow(creature, now));
+  }
+  section.append(roster);
+  section.append(renderBag());
+  const breeding = renderBreeding();
+  if (breeding) section.append(breeding);
+  section.append(renderDex());
+}
+
+/** A fold whose open state survives the panel's redraws. */
+export function foldDetails(key: string, summary: string, className = ""): HTMLDetailsElement {
+  const fold = document.createElement("details");
+  fold.className = `dex fold ${className}`.trim();
+  fold.dataset.fold = key;
+  fold.open = state.openFolds.has(key);
+  fold.append(el("summary", { text: summary }));
+  fold.addEventListener("toggle", () => {
+    if (fold.open) state.openFolds.add(key);
+    else state.openFolds.delete(key);
+  });
+  return fold;
 }

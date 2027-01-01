@@ -1,10 +1,14 @@
 // Quests tab: daily and weekly quests, the Log and eggs.
 import type { ActivityActionKind } from "@wildweb/shared";
+import { renderActivityCard } from "../activity-card";
 import type { QuestView } from "../api";
 import { creatureDisplayName } from "../creature-art";
 import { eggPalette, eggRows } from "../eggs";
+import type { PixelIcon } from "../pixel-icons";
 import {
+  BLIGHT_ICON,
   barSegments,
+  CLEANSED_ICON,
   EGG_CRACKED_ICON,
   EGG_ICON,
   iconCanvas,
@@ -12,18 +16,30 @@ import {
   TICK_ICON,
 } from "../pixel-icons";
 import { type QuestRow, questClaimNotice, questSectionModel } from "../quests";
-import { actionButton, api, applyEnergy, el, refreshMe, state, withBusy } from "./core";
+import {
+  actionButton,
+  activityEntries,
+  api,
+  applyEnergy,
+  el,
+  refreshMe,
+  render,
+  setTab,
+  state,
+  withBusy,
+} from "./core";
+import { HERE_ICON, QUESTS_ICON, TRIBE_ICON } from "./icons";
 import { openHub } from "./shell";
-
+import { openTrader } from "./trader";
 /** One action per Log row: jump to the card it names, or open the Hub map. */
 export function runActivityAction(kind: ActivityActionKind): void {
   if (kind === "map" || kind === "events") {
+    state.notice = "Opening the map in a new tab.";
     void openHub().catch(() => undefined);
+    render();
     return;
   }
-  const selector = kind === "hatch" ? "[data-eggs]" : "[data-quests]";
-  const target = document.querySelector<HTMLElement>(selector);
-  target?.scrollIntoView({ block: "start", behavior: "smooth" });
+  setTab("quests", kind === "hatch" ? "[data-eggs]" : "[data-quests]");
 }
 
 /** Refreshes the quests after an action without throwing or redrawing. */
@@ -84,12 +100,15 @@ export function renderQuests(): HTMLElement | null {
   const model = questSectionModel(listing);
   const card = el("div", { className: "site-card", data: { quests: "" } });
   card.append(el("h2", { text: "Quests" }));
-  card.append(
-    el("p", {
-      text: `${model.shellsText} · ${model.streakText}`,
-      data: { questsSummary: "" },
-    }),
-  );
+  const summary = el("div", { className: "purse-row" });
+  const line = el("p", {
+    text: `${model.shellsText} · ${model.streakText}`,
+    className: "with-art",
+    data: { questsSummary: "" },
+  });
+  line.prepend(iconCanvas(SHELL_ICON, 2, "shell"));
+  summary.append(line, actionButton("Trader", { action: "open-trader" }, openTrader));
+  card.append(summary);
   for (const [label, rows, quests] of [
     ["Daily", model.daily, listing.daily],
     ["Weekly", model.weekly, listing.weekly],
@@ -180,5 +199,63 @@ export function renderEggs(): HTMLElement | null {
     list.append(item);
   }
   card.append(list);
+  return card;
+}
+
+/** Quests tab: quests, the Log and eggs; every empty state says what to do. */
+export function renderQuestsTab(section: HTMLElement): void {
+  const quests = renderQuests();
+  if (quests) {
+    section.append(quests);
+  } else {
+    const card = el("div", { className: "site-card", data: { quests: "", empty: "quests" } });
+    card.append(el("h2", { text: "Quests" }));
+    card.append(
+      el("p", {
+        text: "Fetching today's quests. They reset every day, with bigger ones each week.",
+      }),
+    );
+    section.append(card);
+  }
+  if (state.activity !== null) {
+    section.append(logCard());
+  }
+  const eggs = renderEggs();
+  if (eggs) {
+    section.append(eggs);
+  } else {
+    const card = el("div", { className: "site-card", data: { eggs: "", empty: "eggs" } });
+    card.append(el("h2", { text: "Eggs" }));
+    card.append(
+      el("p", {
+        text: "No eggs waiting. Scout dens, finish quests or breed two creatures on the Team tab to find one.",
+        className: "tend-note",
+      }),
+    );
+    section.append(card);
+  }
+}
+
+const LOG_ICONS: Readonly<Record<string, PixelIcon>> = {
+  den_taken: TRIBE_ICON,
+  den_held: HERE_ICON,
+  den_yield: SHELL_ICON,
+  heart_broken: BLIGHT_ICON,
+  control_changed: TRIBE_ICON,
+  event_start: CLEANSED_ICON,
+  egg_ready: EGG_CRACKED_ICON,
+  quest_claimable: TICK_ICON,
+  streak_at_risk: QUESTS_ICON,
+};
+
+/** The Log card with a small pixel icon on each row. */
+function logCard(): HTMLElement {
+  const card = renderActivityCard({ entries: activityEntries(), onAction: runActivityAction });
+  card.classList.add("log-card");
+  for (const row of card.querySelectorAll<HTMLElement>("[data-activity-row]")) {
+    row.classList.add("log-row");
+    const icon = LOG_ICONS[row.dataset.activityRow ?? ""];
+    if (icon) row.prepend(iconCanvas(icon, icon.width <= 8 ? 2 : 1, "log"));
+  }
   return card;
 }

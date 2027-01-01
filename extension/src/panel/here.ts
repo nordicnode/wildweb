@@ -3,9 +3,14 @@ import {
   ACTION_COSTS,
   BIOMES,
   battleFieldFromWorld,
+  biomeForageMaterials,
+  DEN_BIOME_MATERIAL,
+  DEN_YIELD,
+  denTierAt,
   ENCOUNTER,
   formatKoRemaining,
   isBiomeId,
+  materialName,
   phaseAt,
   resolveFormation,
   type SiteInfo,
@@ -15,7 +20,7 @@ import {
   type TribeId,
 } from "@wildweb/shared";
 import { ApiError, type ChallengeResult, type Creature, type ScoutResult } from "../api";
-import { BIOME_ART, pixelArt, TRIBE_ART } from "../art";
+import { BIOME_ART, materialArt, pixelArt, TRIBE_ART } from "../art";
 import {
   availabilityOf,
   buildReplayAny,
@@ -47,7 +52,14 @@ import {
 import { guardChoices } from "../flow";
 import { recordDenVisit } from "../fog";
 import { rememberDen } from "../notify";
-import { noSpawnText, pulseWaitingText, quietWildsText, settlingText } from "../panel-state";
+import {
+  allKnockedOut,
+  noSpawnText,
+  pulseWaitingText,
+  quietWildsText,
+  settlingText,
+} from "../panel-state";
+import { iconCanvas, SHELL_ICON } from "../pixel-icons";
 import { sparAgainstGuards } from "../spar";
 import { siteControlLine } from "../tribe-control";
 import { renderTypeChips } from "../type-chips";
@@ -66,7 +78,7 @@ import {
   updateBadge,
   withBusy,
 } from "./core";
-
+import { renderResting } from "./team";
 export let skipReplay: (() => void) | null = null;
 
 export function catchSpawn(slot: number): void {
@@ -430,9 +442,13 @@ export function renderSiteCard(energy: number): HTMLElement {
   const card = el("div", { className: "site-card", data: { siteCard: "" } });
   const site = state.site;
   if (!site) {
+    card.classList.add("is-empty");
+    card.append(el("h2", { text: state.hostname ? "Not part of the wilds" : "No website open" }));
     card.append(
       el("p", {
-        text: "Outside the game. Nothing to claim here.",
+        text: state.hostname
+          ? "This page sits outside the game. Switch to any other website to find its den and wild creatures."
+          : "Open any website in this tab. Its den and wild creatures show up here.",
         data: { untamed: "" },
       }),
     );
@@ -444,7 +460,7 @@ export function renderSiteCard(energy: number): HTMLElement {
   if (site.tier === "wilds") {
     card.append(
       el("h2", {
-        text: `${site.domain} · Deep wilds (${biome.name})`,
+        text: `${site.domain} · the wilds (${biome.name})`,
         data: { wilds: site.biome },
       }),
     );
@@ -483,9 +499,7 @@ export function renderSiteCard(energy: number): HTMLElement {
     }
     card.append(denLine);
     if (scout.guards.length > 0) {
-      card.append(
-        actionButton("Spar scouted den (free, local)", { action: "spar" }, () => sparDen(scout)),
-      );
+      card.append(actionButton("Practice fight (free)", { action: "spar" }, () => sparDen(scout)));
       if (state.spar && state.spar.siteKey === state.siteKey) {
         card.append(
           el("p", {
@@ -497,12 +511,23 @@ export function renderSiteCard(energy: number): HTMLElement {
       }
     }
   }
-  card.append(
-    actionButton(
-      `Scout (${ACTION_COSTS.scout} energy)`,
-      { action: "scout" },
-      scoutSite,
-      energy < ACTION_COSTS.scout,
+  if (scout) {
+    card.append(denYieldLine(site.biome, scout.strength, scout.ownerTribe));
+  } else {
+    card.append(
+      el("p", {
+        text: "Scout to see who holds this den and what it pays its guards each day.",
+        className: "tend-note",
+        data: { denYield: "unknown" },
+      }),
+    );
+  }
+  const actions = el("div", { className: "den-actions" });
+  card.append(actions);
+  actions.append(
+    withCost(
+      actionButton("Scout this den", { action: "scout" }, scoutSite, energy < ACTION_COSTS.scout),
+      ACTION_COSTS.scout,
     ),
   );
   const now = Date.now();
@@ -520,12 +545,15 @@ export function renderSiteCard(energy: number): HTMLElement {
   for (const creature of enemyHeld ? [] : guardChoices(state.me?.creatures ?? [])) {
     const name = creatureDisplayName(creature);
     const availability = availabilityOf(creature, now);
-    card.append(
-      actionButton(
-        `Guard with ${name} (${ACTION_COSTS.guard} energy)`,
-        { action: "guard", creatureId: creature.id },
-        () => guardSite(creature),
-        energy < ACTION_COSTS.guard || (!availability.available && availability.reason === "ko"),
+    actions.append(
+      withCost(
+        actionButton(
+          `Guard with ${name}`,
+          { action: "guard", creatureId: creature.id },
+          () => guardSite(creature),
+          energy < ACTION_COSTS.guard || (!availability.available && availability.reason === "ko"),
+        ),
+        ACTION_COSTS.guard,
       ),
     );
   }
@@ -534,12 +562,15 @@ export function renderSiteCard(energy: number): HTMLElement {
     if (state.picker) {
       card.append(renderPicker(energy));
     } else {
-      card.append(
-        actionButton(
-          `Challenge (${ACTION_COSTS.challenge} energy)`,
-          { action: "challenge" },
-          openPicker,
-          energy < ACTION_COSTS.challenge,
+      actions.append(
+        withCost(
+          actionButton(
+            "Challenge this den",
+            { action: "challenge" },
+            openPicker,
+            energy < ACTION_COSTS.challenge,
+          ),
+          ACTION_COSTS.challenge,
         ),
       );
     }
@@ -771,4 +802,126 @@ export function renderSky(biomeId: SiteInfo["biome"]): HTMLElement {
     );
   }
   return row;
+}
+
+/** Draws an action's energy cost as pips after its label (onboarding-v2 §9). */
+export function withCost(button: HTMLButtonElement, cost: number): HTMLButtonElement {
+  const pips = el("span", { className: "cost-pips" });
+  pips.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < cost; i++) pips.append(el("span", { className: "pip is-full" }));
+  button.append(pips);
+  button.setAttribute("aria-label", `${button.textContent ?? ""}, costs ${cost} energy`);
+  button.classList.add("has-cost");
+  return button;
+}
+
+/** What this den pays each of its guards' owners a day (ADR-0155). */
+function denYieldLine(
+  biome: SiteInfo["biome"],
+  strength: number,
+  owner: TribeId | null,
+): HTMLElement {
+  const tier = denTierAt(strength);
+  const pay = DEN_YIELD[tier];
+  const material = DEN_BIOME_MATERIAL[biome];
+  const line = el("div", { className: "yield-row", data: { denYield: String(tier) } });
+  const shells = el("span", { className: "with-art" });
+  shells.append(iconCanvas(SHELL_ICON, 1, "shell"), `${pay.shells}`);
+  const mat = el("span", { className: "with-art" });
+  const art = materialArt(material);
+  if (art) mat.append(pixelArt(art, "icon", 1));
+  mat.append(`${pay.material} ${materialName(material)}`);
+  const mine = owner !== null && owner === (state.me?.profile?.tribeId ?? null);
+  line.append(
+    el("span", { text: mine || owner === null ? "Guards earn a day:" : "Pays its guards a day:" }),
+    shells,
+    mat,
+  );
+  return line;
+}
+
+/** Free daily forage on this site (ADR-0145): one material, once per site a day. */
+function forage(): void {
+  const site = state.site;
+  if (!site) return;
+  void withBusy(async () => {
+    try {
+      const result = await api.forage(site.domain, wildHint(site));
+      await learnDenKey(site, result.denKey, result.biome);
+      state.forage = {
+        siteKey: state.siteKey,
+        text: `You found ${result.name}! You have ${result.count} now. ${result.foragesToday}/${result.dailyCap} forages today.`,
+        material: result.material,
+      };
+      if (state.me?.profile) {
+        state.me.profile.materials = {
+          ...(state.me.profile.materials ?? {}),
+          [result.material]: result.count,
+        };
+      }
+      void loadQuests();
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "already_foraged") {
+        state.forage = {
+          siteKey: state.siteKey,
+          text: "You already foraged here today. Come back tomorrow, or forage another site.",
+          material: null,
+        };
+        return;
+      }
+      if (error instanceof ApiError && error.code === "forage_cap") {
+        state.forage = {
+          siteKey: state.siteKey,
+          text: "Your bag is full for today. Forage again tomorrow.",
+          material: null,
+        };
+        return;
+      }
+      throw error;
+    }
+  });
+}
+
+function renderForage(): HTMLElement | null {
+  const site = state.site;
+  if (!site) return null;
+  const box = el("div", { className: "forage-row", data: { forage: site.biome } });
+  const done = state.forage && state.forage.siteKey === state.siteKey ? state.forage : null;
+  const options = biomeForageMaterials(site.biome);
+  const icons = el("span", { className: "forage-icons" });
+  for (const material of options) {
+    const art = materialArt(material.id);
+    if (art) icons.append(pixelArt(art, "icon", done?.material === material.id ? 2 : 1));
+  }
+  const text = el("div", { className: "forage-body" });
+  text.append(el("p", { text: "Forage", className: "forage-title" }));
+  text.append(
+    el("p", {
+      text: done
+        ? done.text
+        : `Free, once a day here. You might find ${options.map((m) => m.name).join(" or ")}.`,
+      className: done?.material ? "notice forage-burst" : "tend-note",
+      data: { forageText: done ? "done" : "ready" },
+    }),
+  );
+  box.append(icons, text);
+  if (!done) {
+    box.append(actionButton("Forage", { action: "forage" }, forage));
+  }
+  return box;
+}
+
+/** The Here tab: this site's card, its wild creature and its forage. */
+export function renderHereTab(section: HTMLElement, energy: number): void {
+  const creatures = state.me?.creatures ?? [];
+  const now = Date.now();
+  if (allKnockedOut(creatures, now)) {
+    section.append(renderResting(creatures, now));
+  }
+  const card = renderSiteCard(energy);
+  const forageRow = renderForage();
+  if (forageRow) card.append(forageRow);
+  section.append(card);
+  const encounter = renderEncounter(energy);
+  if (encounter) section.append(encounter);
 }

@@ -1,4 +1,14 @@
 import {
+  BIOME_IDS,
+  BIOMES,
+  controllerOf,
+  controlWeekStart,
+  isUnderdog,
+  standingOf,
+  TRIBES,
+} from "@wildweb/shared";
+import { pixelArt, TRIBE_ART } from "../art";
+import {
   bracketLabel,
   clanCooldownText,
   clanGoalClaimNotice,
@@ -13,6 +23,7 @@ import {
   regionLines,
   rosterLines,
 } from "../clans";
+import { barSegments } from "../pixel-icons";
 import {
   actionButton,
   api,
@@ -23,7 +34,6 @@ import {
   state,
   withBusy,
 } from "./core";
-
 export function emptyClanPanel(mode: ClanPanelState["mode"]): ClanPanelState {
   return {
     mode,
@@ -428,4 +438,132 @@ export function renderClan(): HTMLElement | null {
   card.append(actionButton("Found a clan", { action: "clan-found-open" }, openClanFound));
   card.append(actionButton("Browse clans", { action: "clan-browse-open" }, openClanBrowse));
   return card;
+}
+
+/** When the next weekly count lands, on the player's own clock. */
+function nextCountText(now: number): string {
+  const weekStart = Date.parse(`${controlWeekStart(now)}T00:00:00Z`);
+  const next = Number.isFinite(weekStart) ? weekStart + 7 * 86_400_000 : now + 7 * 86_400_000;
+  const when = new Date(next).toLocaleString(undefined, { weekday: "long", hour: "numeric" });
+  return `The map is counted again ${when}.`;
+}
+
+function shareBar(shareBp: number, label: string): HTMLElement {
+  const bar = el("div", { className: "pixel-bar" });
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-label", label);
+  bar.setAttribute("aria-valuetext", `${Math.round(shareBp / 100)}%`);
+  const lit = barSegments(shareBp, 10_000);
+  for (let i = 0; i < 10; i++) bar.append(el("span", { className: i < lit ? "seg on" : "seg" }));
+  return bar;
+}
+
+/** Your tribe, this week's standing and who holds each biome (ADR-0160). */
+export function renderTribeControl(): HTMLElement {
+  const tribe = state.me?.profile?.tribeId ?? null;
+  const control = state.control;
+  const card = el("div", { className: "site-card tribe-card", data: { tribeControl: "card" } });
+  const head = el("h2", { className: "with-art" });
+  if (tribe) head.append(pixelArt(TRIBE_ART[tribe], "tribe"));
+  head.append(tribe ? TRIBES[tribe].name : "No tribe yet");
+  card.append(head);
+  if (!control) {
+    card.append(
+      el("p", {
+        text: "Fetching this week's map. Every den your tribe guards counts toward holding its biome.",
+        data: { empty: "control" },
+      }),
+    );
+    return card;
+  }
+  const now = Date.now();
+  const mine = tribe ? standingOf(control, tribe) : null;
+  const underdog = isUnderdog(control, tribe);
+  card.append(
+    el("p", {
+      text: "Guard dens to win biomes for your tribe. Holding a biome gives +10% catch chance there and home advantage in its dens.",
+      className: "tend-note",
+    }),
+  );
+  card.append(el("h3", { text: "This week's standing" }));
+  const standings = [...control.tribes].sort((a, b) => b.shareBp - a.shareBp);
+  if (standings.length === 0 || control.total === 0) {
+    card.append(
+      el("p", {
+        text: "No dens are held yet this week. Guard one and your tribe takes the lead.",
+        data: { empty: "standing" },
+      }),
+    );
+  } else {
+    const list = el("ul", { className: "standing-list", data: { standings: "" } });
+    standings.forEach((row, index) => {
+      const item = el("li", {
+        className: `standing-row${row.tribe === tribe ? " is-mine" : ""}`,
+        data: { standing: row.tribe },
+      });
+      item.append(el("span", { text: `${index + 1}`, className: "standing-rank" }));
+      item.append(pixelArt(TRIBE_ART[row.tribe], "tribe"));
+      const body = el("div", { className: "standing-body" });
+      const name = el("p", { text: TRIBES[row.tribe].name });
+      if (row.underdog)
+        name.append(el("span", { text: "underdog", className: "status-chip is-underdog" }));
+      body.append(name, shareBar(row.shareBp, `${TRIBES[row.tribe].name} share of held dens`));
+      item.append(
+        body,
+        el("span", { text: `${Math.round(row.shareBp / 100)}%`, className: "standing-share" }),
+      );
+      list.append(item);
+    });
+    card.append(list);
+  }
+  if (mine && tribe) {
+    card.append(
+      el("p", {
+        text: underdog
+          ? "Your tribe is the underdog: you get +1 max energy until it holds a quarter of the dens."
+          : `Your tribe holds ${Math.round(mine.shareBp / 100)}% of the guarded dens this week.`,
+        className: underdog ? "notice" : "tend-note",
+        data: { underdog: String(underdog) },
+      }),
+    );
+  }
+  card.append(el("h3", { text: "Who holds each biome" }));
+  const grid = el("ul", { className: "biome-control", data: { biomeControl: "" } });
+  for (const biome of BIOME_IDS) {
+    const holder = controllerOf(control, biome);
+    const home = holder !== null && holder === tribe;
+    const item = el("li", {
+      className: `biome-cell${home ? " is-home" : ""}${holder ? "" : " is-open"}`,
+      data: { biome, holder: holder ?? "none" },
+    });
+    item.append(el("span", { text: BIOMES[biome].name, className: "biome-name" }));
+    if (holder) {
+      item.append(pixelArt(TRIBE_ART[holder], "tribe"));
+      item.append(
+        el("span", {
+          text: home ? "Yours · home advantage" : TRIBES[holder].name,
+          className: "biome-holder",
+        }),
+      );
+    } else {
+      item.append(el("span", { text: "Up for grabs", className: "biome-holder" }));
+    }
+    grid.append(item);
+  }
+  card.append(grid);
+  card.append(
+    el("p", {
+      text: nextCountText(now),
+      className: "tend-note",
+      data: { controlWeek: control.weekStart },
+    }),
+  );
+  return card;
+}
+
+/** The Tribe tab: standing and biome control, then your clan. */
+export function renderTribeTab(section: HTMLElement): void {
+  section.append(renderTribeControl());
+  const clan = renderClan();
+  if (clan) section.append(clan);
 }

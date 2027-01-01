@@ -1,34 +1,20 @@
 // Side-panel shell: header, tabs, sign-in steps, event banner, tab tracking and start-up.
 import {
-  BLIGHT,
   ENERGY,
   encounterSlot,
   energyCapFor,
-  formatKoRemaining,
   siteKeyFor,
   TRIBE_IDS,
   TRIBES,
   type TribeId,
 } from "@wildweb/shared";
-import { renderActivityCard } from "../activity-card";
 import type { Creature } from "../api";
 import { pixelArt, TRIBE_ART } from "../art";
 import { AuthError, chromeLaunchWebAuthFlow, type OAuthProvider } from "../auth";
-import { availabilityOf, homeCards } from "../battle-replay";
 import { BIOME_VOTES_KEY } from "../biome-votes";
-import { creatureArt, creatureDisplayName, variantBadgeElement } from "../creature-art";
+import { creatureArt, creatureDisplayName } from "../creature-art";
+import { eggRows } from "../eggs";
 import { applyHatch, resolveStep } from "../flow";
-import { inventorySummary, ownedItemLines } from "../inventory";
-import {
-  creatureItem,
-  creatureLoadout,
-  formatItemInput,
-  formatItemText,
-  formatLoadoutInput,
-  formatLoadoutText,
-  itemCatalogueLines,
-  techniqueCatalogueLines,
-} from "../loadout";
 import {
   closeOnboarding,
   nextStep,
@@ -37,46 +23,37 @@ import {
   shouldShowOnboarding,
   startOnboarding,
 } from "../onboarding";
-import {
-  creatureOrders,
-  formatOrdersInput,
-  formatOrdersText,
-  orderPresets,
-  ordersCatalogueLines,
-  presetOrdersForCreature,
-  suggestedOrdersForCreature,
-} from "../orders";
 import { titleOnlySignals } from "../page-signals";
-import { allKnockedOut, blightTraitText, energyStatus, restingCreatures } from "../panel-state";
-import { BLIGHT_ICON, CLEANSED_ICON, carePips, iconCanvas } from "../pixel-icons";
+import { type EnergyStatus, energyStatus, restingCreatures } from "../panel-state";
+import { iconCanvas, SHELL_ICON } from "../pixel-icons";
 import { loadSettings, updateSettings } from "../settings";
 import {
   classifySiteOnDevice,
   hasSharperSortingPermission,
   readFullPageSignals,
 } from "../site-sorting";
-import { renderStatPanel, statPanelModel } from "../stat-panel";
 import { titleLabel } from "../trader";
-import { renderTrainSpot } from "../train-spot";
 import { obtainTurnstileToken } from "../turnstile";
-import { creatureTypeChips, renderTypeChips } from "../type-chips";
 import { VISITS_KEY } from "../visits";
 import { cachedDenKey } from "../wild-keys";
 import { eventBannerFor, skyView } from "../world";
 import {
   type ActiveTab,
   actionButton,
-  activityEntries,
   api,
   applySettings,
   auth,
   config,
   el,
   handleError,
+  isPanelTab,
   loadTrader,
   localStore,
   moveOnboarding,
   openOnboarding,
+  PANEL_TAB_KEY,
+  PANEL_TABS,
+  type PanelTab,
   readActiveTab,
   refreshControl,
   refreshMe,
@@ -84,28 +61,20 @@ import {
   refreshVisit,
   render,
   setRenderer,
+  setTab,
   signInConfigured,
   state,
   turnstileConfigured,
   updateBadge,
   withBusy,
 } from "./core";
-import { renderBattle, renderEncounter, renderSiteCard } from "./here";
-import { renderEggs, renderQuests, runActivityAction } from "./quests";
+import { renderBattle, renderHereTab } from "./here";
+import { GEAR_ICON, TAB_ICONS, TAB_LABELS } from "./icons";
+import { renderQuestsTab } from "./quests";
 import { renderSettings, signOutButton } from "./settings";
-import {
-  renderBreeding,
-  renderDex,
-  renderResting,
-  saveItem,
-  saveLoadout,
-  saveOrders,
-  tendControl,
-  trainCreature,
-} from "./team";
-import { renderTrader } from "./trader";
-import { renderClan } from "./tribe";
-
+import { renderTeamTab } from "./team";
+import { openTrader, renderTraderView } from "./trader";
+import { renderTribeTab } from "./tribe";
 export const REVEAL_STATS: Array<{ key: keyof Creature["stats"]; label: string }> = [
   { key: "vigor", label: "Vigor" },
   { key: "bite", label: "Bite" },
@@ -266,320 +235,77 @@ export function renderHatch(section: HTMLElement): void {
   section.append(signOutButton());
 }
 
+/** Energy for the header: the cap includes the underdog bonus (ADR-0160). */
+function currentEnergy(): EnergyStatus | null {
+  const profile = state.me?.profile;
+  if (!profile || state.step !== "home") return null;
+  const bonus = state.control ? energyCapFor(state.control, profile.tribeId) - ENERGY.cap : 0;
+  return energyStatus(profile, Date.now(), bonus);
+}
+
+/** Small counts on the tab bar for things waiting on the player. */
+function tabBadges(): Partial<Record<PanelTab, number>> {
+  const now = Date.now();
+  const quests = state.quests;
+  const claimable = quests
+    ? [...quests.daily, ...quests.weekly].filter((q) => q.complete && !q.claimed).length
+    : 0;
+  const eggs = eggRows(state.me?.eggs ?? [], now).filter((row) => row.canHatch).length;
+  const creatures = state.me?.creatures ?? [];
+  const tendable = restingCreatures(creatures, now, creatureDisplayName).filter(
+    (row) => row.tend.canTend,
+  ).length;
+  const points = creatures.filter((creature) => (creature.tpUnspent ?? 0) > 0).length;
+  return { quests: claimable + eggs, team: tendable + points };
+}
+
+function renderTabBar(root: HTMLElement): void {
+  const bar = el("nav", { className: "tab-bar", data: { tabBar: state.tab } });
+  bar.setAttribute("role", "tablist");
+  bar.setAttribute("aria-label", "Panel sections");
+  const badges = tabBadges();
+  for (const tab of PANEL_TABS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = tab === state.tab ? "tab is-current" : "tab";
+    button.dataset.tab = tab;
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-selected", String(tab === state.tab));
+    button.append(iconCanvas(TAB_ICONS[tab], 2, `tab-${tab}`));
+    button.append(el("span", { text: TAB_LABELS[tab], className: "tab-label" }));
+    const count = badges[tab] ?? 0;
+    if (count > 0) {
+      button.append(
+        el("span", { text: String(count), className: "tab-dot", data: { tabDot: String(count) } }),
+      );
+    }
+    button.addEventListener("click", () => setTab(tab));
+    bar.append(button);
+  }
+  root.append(bar);
+}
+
 export function renderHome(section: HTMLElement): void {
   const profile = state.me?.profile;
-  const creatures = state.me?.creatures ?? [];
   if (!profile) {
     return;
   }
-  const tribeName = profile.tribeId ? TRIBES[profile.tribeId].name : "No tribe";
-  const title = titleLabel(profile.title);
-  const trainer = title ? `${profile.displayName} · ${title}` : profile.displayName;
-  const status = el("p", {
-    text: `${trainer} · ${tribeName}`,
-    className: "with-art",
-    data: { status: "" },
-  });
-  if (profile.tribeId) {
-    status.prepend(pixelArt(TRIBE_ART[profile.tribeId], "tribe"));
+  const energy = currentEnergy()?.energy ?? 0;
+  section.dataset.tab = state.tab;
+  switch (state.tab) {
+    case "here":
+      renderHereTab(section, energy);
+      break;
+    case "team":
+      renderTeamTab(section);
+      break;
+    case "quests":
+      renderQuestsTab(section);
+      break;
+    case "tribe":
+      renderTribeTab(section);
+      break;
   }
-  section.append(status);
-  const energyCapBonus = state.control
-    ? energyCapFor(state.control, profile.tribeId) - ENERGY.cap
-    : 0;
-  const energy = energyStatus(profile, Date.now(), energyCapBonus);
-  const gained = state.shownEnergy !== null && energy.energy > state.shownEnergy;
-  state.shownEnergy = energy.energy;
-  const energyLine = el("p", {
-    className: `energy-line${gained ? " energy-gain" : ""}${energy.energy === 0 ? " is-empty" : ""}`,
-    data: { energy: String(energy.energy) },
-  });
-  const pips = el("span", { className: "energy-pips" });
-  pips.setAttribute("aria-hidden", "true");
-  for (let i = 0; i < energy.cap; i++) {
-    pips.append(el("span", { className: i < energy.energy ? "pip is-full" : "pip" }));
-  }
-  energyLine.append(pips, el("span", { text: energy.text, data: { energyText: "" } }));
-  section.append(energyLine);
-  if (profile.smallestTribeBonus) {
-    section.append(
-      el("p", {
-        text: "Smallest-tribe bonus: +1 starter care",
-        data: { bonus: "" },
-      }),
-    );
-  }
-  const now = Date.now();
-  if (allKnockedOut(creatures, now)) {
-    section.append(renderResting(creatures, now));
-  }
-  section.append(renderSiteCard(energy.energy));
-  const encounter = renderEncounter(energy.energy);
-  if (encounter) {
-    section.append(encounter);
-  }
-  if (state.activity !== null) {
-    section.append(renderActivityCard({ entries: activityEntries(), onAction: runActivityAction }));
-  }
-  const quests = renderQuests();
-  if (quests) {
-    section.append(quests);
-  }
-  const trader = renderTrader();
-  if (trader) {
-    section.append(trader);
-  }
-  const eggs = renderEggs();
-  if (eggs) {
-    section.append(eggs);
-  }
-  const breeding = renderBreeding();
-  if (breeding) {
-    section.append(breeding);
-  }
-  const clan = renderClan();
-  if (clan) {
-    section.append(clan);
-  }
-  for (const creature of homeCards(creatures, now)) {
-    const availability = availabilityOf(creature, now);
-    const isKo = !availability.available && availability.reason === "ko";
-    const card = el("div", {
-      className: isKo ? "creature-card is-resting" : "creature-card",
-      data: { creature: creature.id },
-    });
-    const sprite = creatureArt(creature, 2);
-    if (isKo) {
-      sprite.classList.add("is-ko");
-    }
-    if (state.tended === creature.id) {
-      sprite.classList.add("tend-pulse");
-    }
-    card.append(sprite);
-    const title = el("h2", { text: creatureDisplayName(creature) });
-    const badges = variantBadgeElement(creature);
-    if (badges) title.append(" ", badges);
-    card.append(title);
-    card.append(renderTypeChips(creatureTypeChips(creature)));
-    const statusText = availability.available
-      ? "home"
-      : availability.reason === "ko"
-        ? `KO · recovers in ${formatKoRemaining(availability.koRemainingMs)}`
-        : "guarding a den";
-    const restingRow = isKo ? restingCreatures([creature], now, creatureDisplayName)[0] : undefined;
-    card.append(
-      el("p", {
-        text: `Care ${creature.care} · ${statusText}`,
-        data: isKo ? { koCountdown: creature.id } : {},
-      }),
-    );
-    const trait = blightTraitText(creature);
-    if (trait) {
-      const kind = creature.cleansed ? "cleansed" : "blighted";
-      sprite.classList.add(kind === "cleansed" ? "is-cleansed" : "is-blight-sick");
-      card.classList.add(kind === "cleansed" ? "has-cleansed" : "has-blight");
-      const row = el("div", { className: `blight-trait is-${kind}`, data: { blightTrait: kind } });
-      row.append(iconCanvas(kind === "cleansed" ? CLEANSED_ICON : BLIGHT_ICON, 2, `trait-${kind}`));
-      const body = el("div", { className: "blight-trait-body" });
-      body.append(el("p", { text: trait, className: "blight-trait-text" }));
-      if (kind === "blighted") {
-        const total = BLIGHT.careDays;
-        const done = carePips(creature.blightCareDays ?? 0, total);
-        const pips = el("div", { className: "care-pips", data: { carePips: String(done) } });
-        pips.setAttribute("role", "img");
-        pips.setAttribute("aria-label", `${done} of ${total} days of care`);
-        for (let i = 0; i < total; i++) {
-          pips.append(el("span", { className: i < done ? "pip on" : "pip" }));
-        }
-        body.append(pips);
-      }
-      row.append(body);
-      card.append(row);
-    }
-    // Seven stats, genes, temperament and level (ADR-0040), from the shared formula.
-    const model = statPanelModel(creature);
-    if (model) {
-      card.append(
-        renderStatPanel(model, {
-          onTrain: (stat) => trainCreature(creature, stat),
-          busy: state.busy,
-        }),
-      );
-      card.append(renderTrainSpot(creature));
-    }
-    // Plain-text loadout editor (ADR-0113): 1-4 techniques from the launch set.
-    const loadoutIds = creatureLoadout(creature);
-    const loadoutRow = el("div", { className: "pick-row", data: { loadout: creature.id } });
-    loadoutRow.append(
-      el("p", { text: `Loadout: ${formatLoadoutText(loadoutIds)}`, className: "tend-note" }),
-    );
-    if (state.loadoutEdit === creature.id) {
-      const input = document.createElement("input");
-      input.type = "text";
-      input.value = formatLoadoutInput(loadoutIds);
-      input.placeholder = "sludge-spit, mudslap, ...";
-      input.setAttribute("aria-label", "Loadout techniques (ids or names)");
-      input.dataset.loadoutInput = creature.id;
-      input.disabled = state.busy;
-      loadoutRow.append(
-        input,
-        actionButton("Save loadout", { action: "loadout-save", creature: creature.id }, () =>
-          saveLoadout(creature, input.value),
-        ),
-        actionButton("Cancel", { action: "loadout-cancel" }, () => {
-          state.loadoutEdit = null;
-          render();
-        }),
-      );
-      const catalogue = document.createElement("details");
-      catalogue.className = "dex";
-      const lines = techniqueCatalogueLines();
-      catalogue.append(el("summary", { text: `Techniques (${lines.length})` }));
-      const list = el("ul", { className: "rest-list" });
-      for (const line of lines) {
-        list.append(el("li", { text: line }));
-      }
-      catalogue.append(list);
-      loadoutRow.append(catalogue);
-    } else {
-      loadoutRow.append(
-        actionButton("Edit loadout", { action: "loadout-edit", creature: creature.id }, () => {
-          state.loadoutEdit = creature.id;
-          render();
-        }),
-      );
-    }
-    card.append(loadoutRow);
-    // Plain-text held item picker (ADR-0116): one item from data/items.json, blank clears.
-    const heldItem = creatureItem(creature);
-    const itemRow = el("div", { className: "pick-row", data: { item: creature.id } });
-    itemRow.append(
-      el("p", { text: `Held item: ${formatItemText(heldItem)}`, className: "tend-note" }),
-    );
-    if (state.itemEdit === creature.id) {
-      const input = document.createElement("input");
-      input.type = "text";
-      input.value = formatItemInput(heldItem);
-      input.placeholder = "storm-totem (blank for none)";
-      input.setAttribute("aria-label", "Held item (id or name, blank for none)");
-      input.dataset.itemInput = creature.id;
-      input.disabled = state.busy;
-      itemRow.append(
-        input,
-        actionButton("Save item", { action: "item-save", creature: creature.id }, () =>
-          saveItem(creature, input.value),
-        ),
-        actionButton("Cancel", { action: "item-cancel" }, () => {
-          state.itemEdit = null;
-          render();
-        }),
-      );
-      const catalogue = document.createElement("details");
-      catalogue.className = "dex";
-      const lines =
-        state.inventory !== null ? ownedItemLines(state.inventory) : itemCatalogueLines();
-      catalogue.append(
-        el("summary", {
-          text:
-            state.inventory !== null ? `Your items (${lines.length})` : `Items (${lines.length})`,
-        }),
-      );
-      const list = el("ul", { className: "rest-list" });
-      for (const line of lines) {
-        list.append(el("li", { text: line }));
-      }
-      catalogue.append(list);
-      itemRow.append(catalogue);
-      if (state.inventory !== null) {
-        itemRow.append(
-          el("p", {
-            text: inventorySummary(state.inventory),
-            className: "tend-note",
-            data: { inventory: "" },
-          }),
-        );
-      }
-    } else {
-      itemRow.append(
-        actionButton("Edit item", { action: "item-edit", creature: creature.id }, () => {
-          state.itemEdit = creature.id;
-          render();
-        }),
-      );
-    }
-    card.append(itemRow);
-    // Plain-text orders editor (ADR-0117): JSON rules, presets and "Suggest orders".
-    const orders = creatureOrders(creature);
-    const ordersRow = el("div", { className: "pick-row", data: { orders: creature.id } });
-    ordersRow.append(
-      el("p", { text: `Orders: ${formatOrdersText(orders)}`, className: "tend-note" }),
-    );
-    if (state.ordersEdit === creature.id) {
-      const input = document.createElement("textarea");
-      input.value = formatOrdersInput(orders);
-      input.rows = 8;
-      input.setAttribute("aria-label", "Orders JSON");
-      input.dataset.ordersInput = creature.id;
-      input.disabled = state.busy;
-      ordersRow.append(input);
-      const presetRow = el("div", { className: "pick-row" });
-      for (const preset of orderPresets()) {
-        presetRow.append(
-          actionButton(
-            preset.name,
-            { action: "orders-preset", preset: preset.id, creature: creature.id },
-            () => {
-              input.value = formatOrdersInput(presetOrdersForCreature(creature, preset.id));
-            },
-          ),
-        );
-      }
-      presetRow.append(
-        actionButton("Suggest orders", { action: "orders-suggest", creature: creature.id }, () => {
-          input.value = formatOrdersInput(suggestedOrdersForCreature(creature));
-        }),
-      );
-      ordersRow.append(presetRow);
-      ordersRow.append(
-        actionButton("Save orders", { action: "orders-save", creature: creature.id }, () =>
-          saveOrders(creature, input.value),
-        ),
-        actionButton("Cancel", { action: "orders-cancel" }, () => {
-          state.ordersEdit = null;
-          render();
-        }),
-      );
-      const catalogue = document.createElement("details");
-      catalogue.className = "dex";
-      const lines = ordersCatalogueLines();
-      catalogue.append(el("summary", { text: `Order conditions and targets (${lines.length})` }));
-      const list = el("ul", { className: "rest-list" });
-      for (const line of lines) {
-        list.append(el("li", { text: line }));
-      }
-      catalogue.append(list);
-      ordersRow.append(catalogue);
-    } else {
-      ordersRow.append(
-        actionButton("Edit orders", { action: "orders-edit", creature: creature.id }, () => {
-          state.ordersEdit = creature.id;
-          render();
-        }),
-      );
-    }
-    card.append(ordersRow);
-    if (restingRow) {
-      card.append(tendControl(creature, restingRow.tend, now));
-    }
-    section.append(card);
-  }
-  const roster = state.me?.creatures.length ?? 0;
-  if (roster > 1) {
-    section.append(
-      el("p", { text: `Roster: ${roster} creatures`, data: { roster: String(roster) } }),
-    );
-  }
-  section.append(renderDex());
 }
 
 export function renderReveal(root: HTMLElement): void {
@@ -613,7 +339,8 @@ export function openHub(): Promise<chrome.tabs.Tab> {
 export function openHubButton(): HTMLButtonElement {
   const node = document.createElement("button");
   node.type = "button";
-  node.textContent = "Open the Hub";
+  node.textContent = "Map";
+  node.title = "Open the Wildweb map in a new tab";
   node.dataset.openHub = "";
   node.addEventListener("click", () => {
     void openHub().catch(() => undefined);
@@ -621,21 +348,69 @@ export function openHubButton(): HTMLButtonElement {
   return node;
 }
 
+/** Energy pips and Shells, pinned in the header so every tab shows them. */
+function headerStatus(): HTMLElement | null {
+  const profile = state.me?.profile;
+  const energy = currentEnergy();
+  if (!profile || !energy) return null;
+  const row = el("div", { className: "header-status" });
+  const gained = state.shownEnergy !== null && energy.energy > state.shownEnergy;
+  state.shownEnergy = energy.energy;
+  const energyLine = el("p", {
+    className: `energy-line${gained ? " energy-gain" : ""}${energy.energy === 0 ? " is-empty" : ""}`,
+    data: { energy: String(energy.energy) },
+  });
+  energyLine.title = energy.text;
+  const pips = el("span", { className: "energy-pips" });
+  pips.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < energy.cap; i++) {
+    pips.append(el("span", { className: i < energy.energy ? "pip is-full" : "pip" }));
+  }
+  energyLine.append(pips, el("span", { text: energy.text, data: { energyText: "" } }));
+  const shells = document.createElement("button");
+  shells.type = "button";
+  shells.className = "shells-chip";
+  shells.dataset.action = "open-trader";
+  shells.dataset.shells = String(profile.shells ?? 0);
+  shells.title = "Spend Shells at the Trader";
+  shells.append(iconCanvas(SHELL_ICON, 1, "shell"), String(profile.shells ?? 0));
+  shells.addEventListener("click", openTrader);
+  row.append(energyLine, shells);
+  return row;
+}
+
 export function headerBar(): HTMLElement {
   const bar = el("div", { className: "header-bar" });
-  bar.append(el("h1", { text: "Wildweb" }));
+  const brand = el("div", { className: "header-brand" });
+  brand.append(el("h1", { text: "Wildweb" }));
+  const profile = state.me?.profile;
+  if (profile && state.step === "home") {
+    const title = titleLabel(profile.title);
+    const status = el("p", {
+      text: title ? `${profile.displayName} · ${title}` : profile.displayName,
+      className: "header-trainer with-art",
+      data: { status: "" },
+    });
+    if (profile.tribeId) status.prepend(pixelArt(TRIBE_ART[profile.tribeId], "tribe"));
+    brand.append(status);
+  }
+  bar.append(brand);
   const tools = el("div", { className: "header-tools" });
   tools.append(openHubButton());
   const help = document.createElement("button");
   help.type = "button";
-  help.textContent = "?";
+  help.textContent = "Guide";
   help.title = "How to play";
-  help.setAttribute("aria-label", "How to play");
+  help.setAttribute("aria-label", "Guide: how to play");
   help.dataset.action = "help";
   help.addEventListener("click", openOnboarding);
   const gear = document.createElement("button");
   gear.type = "button";
-  gear.textContent = state.view === "settings" ? "Back" : "Settings";
+  gear.className = state.view === "settings" ? "gear is-current" : "gear";
+  gear.append(iconCanvas(GEAR_ICON, 2, "gear"));
+  gear.title = state.view === "settings" ? "Back to the game" : "Settings";
+  gear.setAttribute("aria-label", gear.title);
+  gear.setAttribute("aria-pressed", String(state.view === "settings"));
   gear.dataset.action = "settings";
   gear.addEventListener("click", () => {
     state.view = state.view === "settings" ? "game" : "settings";
@@ -643,6 +418,8 @@ export function headerBar(): HTMLElement {
   });
   tools.append(help, gear);
   bar.append(tools);
+  const status = headerStatus();
+  if (status) bar.append(status);
   return bar;
 }
 
@@ -723,16 +500,22 @@ function renderPanel(): void {
   if (state.onboarding.open) {
     renderOnboarding(root);
   }
+  const tabs = state.step === "home" && Boolean(state.me?.profile) && !state.reveal;
+  root.classList.toggle("has-tabs", tabs);
   if (state.view === "settings") {
     renderSettings(root);
     return;
   }
-  root.append(
-    el("p", {
-      text: state.hostname ? `Current site: ${state.hostname}` : "No website open in this tab.",
-      data: { site: "" },
-    }),
-  );
+  if (state.view === "trader") {
+    if (state.notice) {
+      root.append(el("p", { text: state.notice, className: "notice", data: { notice: "" } }));
+    }
+    if (state.message) {
+      root.append(el("div", { text: state.message, className: "message", data: { message: "" } }));
+    }
+    renderTraderView(root);
+    return;
+  }
   const eventBanner = eventBannerElement();
   if (eventBanner) {
     root.append(eventBanner);
@@ -788,6 +571,9 @@ function renderPanel(): void {
       break;
   }
   root.append(section);
+  if (tabs && !state.battle) {
+    renderTabBar(root);
+  }
   // One-shot animations play once, not on every redraw.
   state.tended = null;
 }
@@ -860,6 +646,10 @@ export async function init(): Promise<void> {
     applySettings(await updateSettings(localStore, { sharperSorting: false }));
   } else {
     applySettings(settings);
+  }
+  const savedTab = await localStore.get(PANEL_TAB_KEY).catch(() => null);
+  if (isPanelTab(savedTab)) {
+    state.tab = savedTab;
   }
   if (await shouldShowOnboarding(localStore)) {
     state.onboarding = startOnboarding();
