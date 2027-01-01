@@ -35,6 +35,7 @@ import {
   ENERGY,
   encodeBlightGrid,
   energyAt,
+  type HeartLedger,
   HOUR_MS,
   heartPhase,
   isBiomeId,
@@ -573,6 +574,8 @@ export class MemoryGameRepository implements GameRepository {
   private nextHeartId = 1;
   /** Stored Heart strikes by "user:requestId" (ADR-0215, idempotent requests). */
   readonly heartStrikes = new Map<string, HeartStrikeStoredRecord>();
+  /** Who landed the breaking blow on each broken Heart (ADR-0280 ledger). */
+  readonly heartBrokenBy = new Map<number, string>();
 
   private blightTick(hour: number, seed: string, prev: WorldPulse | null) {
     const week = Math.floor(hour / BLIGHT_WEEK_HOURS);
@@ -707,6 +710,7 @@ export class MemoryGameRepository implements GameRepository {
           p.energyUpdatedAt = new Date(input.now).toISOString();
         }
       }
+      if (!this.heartBrokenBy.has(heart.id)) this.heartBrokenBy.set(heart.id, input.userId);
       clanCredit = this.clanCreditForHeart(heart.id);
       if (clanCredit.length > 0) {
         const top = clanCredit[0] as BlightClanCredit;
@@ -829,6 +833,7 @@ export class MemoryGameRepository implements GameRepository {
     let clanCredit: BlightClanCredit[] = [];
     let namedRegion: NamedRegion | null = null;
     if (heart.defeatedAt !== null) {
+      if (!this.heartBrokenBy.has(heart.id)) this.heartBrokenBy.set(heart.id, input.userId);
       for (const [entryKey, entry] of this.heartContributions) {
         const [id, player] = entryKey.split(":");
         if (Number(id) !== heart.id || entry.rewarded) continue;
@@ -908,6 +913,92 @@ export class MemoryGameRepository implements GameRepository {
       result,
     });
     return result;
+  }
+
+
+  async blightHistory(userId: string, now: number): Promise<HeartLedger> {
+    const week = Math.floor(now / 3_600_000 / BLIGHT_WEEK_HOURS);
+    const seasonStartWeek = Math.floor(week / 4) * 4;
+    const broken = this.hearts
+      .filter(
+        (h) =>
+          h.defeatedAt !== null && h.week >= seasonStartWeek && h.week <= week,
+      )
+      .sort(
+        (a, b) =>
+          Date.parse(a.defeatedAt as string) - Date.parse(b.defeatedAt as string) || a.id - b.id,
+      );
+    const chapters: HeartLedger["chapters"] = broken.map((h, index) => {
+      const land = this.landmarkAtCell(h.cell);
+      const brokenBy = this.heartBrokenBy.get(h.id);
+      return {
+        chapter: index + 1,
+        heartId: h.id,
+        week: h.week,
+        biome: h.biome,
+        region: land?.name ?? null,
+        clanName: land?.clanName ?? null,
+        brokenByTribe: brokenBy ? (this.profiles.get(brokenBy)?.tribeId ?? null) : null,
+        defeatedAt: h.defeatedAt,
+      };
+    });
+    const chapterOf = new Map<number, number>(chapters.map((c) => [c.heartId, c.chapter]));
+    const hearts: HeartLedger["hearts"] = this.hearts
+      .filter((h) => h.week >= week - 7 && h.week <= week)
+      .slice()
+      .sort((a, b) => b.week - a.week || b.id - a.id)
+      .map((h) => {
+        const prefix = `${h.id}:`;
+        const entries = [...this.heartContributions.entries()]
+          .filter(([key]) => key.startsWith(prefix))
+          .map(([key, value]) => ({ playerId: key.slice(prefix.length), ...value }));
+        const tribeTotals = new Map<string, { damage: number; strikers: Set<string> }>();
+        const clanTotals = new Map<string, number>();
+        for (const entry of entries) {
+          const tribe = this.profiles.get(entry.playerId)?.tribeId ?? null;
+          const tribeKey = tribe ?? "unknown";
+          const current = tribeTotals.get(tribeKey) ?? { damage: 0, strikers: new Set<string>() };
+          current.damage += entry.damage;
+          current.strikers.add(entry.playerId);
+          tribeTotals.set(tribeKey, current);
+          if (entry.clanId) {
+            const clanName = this.clans.get(entry.clanId)?.name ?? entry.clanId;
+            clanTotals.set(clanName, (clanTotals.get(clanName) ?? 0) + entry.damage);
+          }
+        }
+        const mine = entries.find((entry) => entry.playerId === userId);
+        const land = this.landmarkAtCell(h.cell);
+        const brokenBy = this.heartBrokenBy.get(h.id);
+        return {
+          id: h.id,
+          week: h.week,
+          cell: h.cell,
+          biome: h.biome,
+          maxHp: h.maxHp,
+          hp: h.hp,
+          placedAt: null,
+          defeatedAt: h.defeatedAt,
+          cleared: h.cleared,
+          damage: Math.max(h.maxHp - h.hp, 0),
+          tribes: [...tribeTotals.entries()]
+            .map(([tribe, value]) => ({
+              tribe: tribe === "unknown" ? null : (tribe as TribeId),
+              damage: value.damage,
+              strikers: value.strikers.size,
+            }))
+            .sort((a, b) => b.damage - a.damage),
+          clans: [...clanTotals.entries()]
+            .map(([clanName, damage]) => ({ clanName, damage }))
+            .sort((a, b) => b.damage - a.damage),
+          myDamage: mine?.damage ?? 0,
+          myStrikes: mine?.strikes ?? 0,
+          brokenByTribe: brokenBy ? (this.profiles.get(brokenBy)?.tribeId ?? null) : null,
+          brokenByMe: brokenBy === userId,
+          region: land?.name ?? null,
+          chapter: chapterOf.get(h.id) ?? null,
+        };
+      });
+    return { week, seasonStartWeek, chapters, hearts };
   }
 
   async blightStatus(userId: string, now: number): Promise<BlightStatusRecord> {

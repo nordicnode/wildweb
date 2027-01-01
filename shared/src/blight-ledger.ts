@@ -164,12 +164,16 @@ export function heartLedgerRow(heart: HeartLedgerHeart): HeartLedgerRow {
 }
 
 export function heartLedgerChapterLine(chapter: HeartLedgerChapter): string {
-  const place = chapter.region ? `${chapter.region}` : `the ${biomeName(chapter.biome)}`;
+  const place = chapter.region ? ` at ${chapter.region}` : "";
   const by = chapter.brokenByTribe
     ? `, broken by the ${tribeName(chapter.brokenByTribe)} tribe`
     : "";
-  const clan = chapter.clanName ? `; the ${chapter.clanName} clan named the land` : "";
-  return `Chapter ${chapter.chapter}: the Heart of the ${biomeName(chapter.biome)} fell at ${place}${by}${clan}.`;
+  const clan = chapter.clanName
+    ? chapter.region
+      ? `; the ${chapter.clanName} clan named the land`
+      : `; the ${chapter.clanName} clan answered the call`
+    : "";
+  return `Chapter ${chapter.chapter}: the Heart of the ${biomeName(chapter.biome)} fell${place}${by}${clan}.`;
 }
 
 export function heartLedgerModel(ledger: HeartLedger): HeartLedgerModel {
