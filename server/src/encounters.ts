@@ -35,6 +35,7 @@ import { errorResponse } from "./errors";
 import { grantSquadXpSafely } from "./progress";
 import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
+import { noteRenown } from "./seasons";
 import type { ControlSource } from "./tribes";
 import { attemptBucketKey, type DenTargets, denTargetError } from "./wild-sites";
 import type { PulseSource } from "./world";
@@ -212,6 +213,9 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
             weather: weatherAt(pulse, den.biome).id,
             now: nowMs,
           });
+          await noteRenown(repository, userId, nowMs, "catch", ctx.control);
+        } else {
+          await noteRenown(repository, userId, nowMs, "catchEscaped", ctx.control);
         }
         // The partner earns XP for every attempt, and the healthy team at home
         // earns camp XP alongside it (ADR-0040, ADR-0140); best effort. A

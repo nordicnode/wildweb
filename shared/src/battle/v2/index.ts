@@ -5,6 +5,7 @@ export * from "./engine";
 export * from "./field";
 export * from "./learnset";
 export * from "./loadout";
+export * from "./matchup";
 export * from "./orders";
 export * from "./passives";
 export * from "./rules";

@@ -51,6 +51,7 @@ describe("migrations", () => {
       "player_dex",
       "player_dex_tiers",
       "player_items",
+      "player_titles",
       "profiles",
       "quest_activity",
       "quest_claims",
@@ -58,6 +59,8 @@ describe("migrations", () => {
       "quest_streaks",
       "quest_weeks",
       "rate_limit_windows",
+      "season_renown_days",
+      "seasons",
       "trades",
       "tribes",
       "wild_action_days",
@@ -88,7 +91,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(41);
+    expect(rows.rows).toHaveLength(44);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }

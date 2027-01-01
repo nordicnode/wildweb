@@ -5,6 +5,7 @@ import { noteClan } from "./clans";
 import { errorResponse } from "./errors";
 import { noteQuest } from "./quests";
 import type { CreatureRecord, GameRepository } from "./repository";
+import { noteRenown } from "./seasons";
 
 // Tending KO'd creatures (ADR-0036, amendment to the KO rule of ADR-0031). Free,
 // once an hour per creature, 30 minutes off per tend, at most 4 tends per KO.
@@ -77,6 +78,7 @@ export function registerTendRoutes(app: Hono<AppEnv>, ctx: TendRouteContext): vo
       case "tended":
         await noteQuest(repository, userId, nowMs, { kind: "tend" });
         await noteClan(repository, userId, nowMs, "tend");
+        await noteRenown(repository, userId, nowMs, "tend");
         return c.json({
           creature: {
             ...result.creature,

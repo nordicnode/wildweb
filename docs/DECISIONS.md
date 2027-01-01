@@ -51,7 +51,14 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0046 — Code-drawn features switched off: no wild, starter or bred creature grows or shows an ADR-0045 feature until each kind is redrawn to base-part quality
 - ADR-0047 — Creature coherence: one animal per creature (families and stances), seam and split gate faults, head/tail/crest size limits, shape-carrying parts kept
 - ADR-0048 — Creature variety within families: length/span/curl shape genes, kin fit room, 12 more swatches, calmer coats, a seated Titanborn crown and a `mark` gate fault
+- ADR-0049 — Close ("Den") view art at creature density: autotiled ground, outlined flora, wide rivers, meandering roads with bridges, bigger lairs and landmarks, decluttered labels
 - ADR-0050 — Titanborn look: a gold rim that follows the creature's shading instead of brick plating; shiny glints set into the coat instead of a detached sparkle frame
+- ADR-0051 — Titanborn: one crown, spike tips left in their coat, a soft single-row rim on pale coats
+- ADR-0052 — Close-view props at a believable scale: mushrooms, crystals, reeds and cacti redrawn smaller than the trees
+- ADR-0053 — Side-panel dark pixel theme: the Hub's palette, bundled pixel fonts and square pixel frames, plus signed-in panel shots against a local demo API
+- ADR-0054 — Quest card art: a procedural pixel Shells icon, segmented pixel progress bars, quest rows as tiles
+- ADR-0055 — Egg art: speckled pixel egg per species family, a cracked glowing egg when ready, a shake on hatch
+- ADR-0056 — Breeding preview: two parent slots, an arrow and the egg they will lay
 - ADR-0057 — Blighted and Cleansed creature visuals: pixel spore and sprig marks, care-day pips, tinted or glowing sprite, Blighted creatures keep a home card
 - ADR-0058 — Lairs sized by real den strength: held dens take their lair size from the snapshot tier (ADR-0104); the hash weight only fills in without one
 - ADR-0059 — World view labels breathe: weather glyphs keep off labels and den icons, biome subtitles sit clear of their titles
@@ -59,13 +66,13 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0061 — Quality gate catches floating hips and box heads: foreign legs whose bare hip bar hangs in the air, and foreign heads cut square
 - ADR-0062 — Gilded facets on the finished sprite: one-pixel gold lattice at a fixed 6 px pitch, brighter gold tint, so Gilded reads cleanly at every size
 - ADR-0063 — Pebble Golem gets a face: a heavy lit brow over its eye and a jaw line with a lit chin, so it reads as a creature rather than a rock pile
+- ADR-0064 — Jersey 10 body font: sentences in the side panel and Hub use bundled Jersey 10 (OFL) instead of Pixelify Sans; Silkscreen keeps headings, labels and buttons
+- ADR-0065 — Battle status icons: 21 procedural 16 px pixel-art icons, one per battle status id, drawn in code in the type-icon style and exported as `STATUS_ICONS` for battle UI
+- ADR-0066 — Roads reach doors: terrain-following trails from remote den and hamlet lairs to the nearest road, hamlet path or ferry landing in the Close view
 - ADR-0067 — Swamp nest lair: a reed-and-mud mound with a tunnel mouth shaded in receding mud rings (dark, never a black hole); Blighted/Cleansed and winter lair variants wait on den state and a season value
 - ADR-0068 — Forage material icons: twelve code-drawn 16 px icons (two per biome) with four-tone ramps and tinted outlines, ids in data/materials.json, `MATERIAL_ART` lookup; no gameplay wired
 - ADR-0070 — Held item icons: 31 code-drawn 16 px icons, one per id in data/items.json (12 type totems share a carved post crowned with the type emblem), material-icon style with tinted outlines, `ITEM_ICONS` / `itemIcon(id)` PixelIcon lookup; no UI wired
 - ADR-0071 — Shiny wings and markings stay clean: trim hues kept out of olive and khaki, a chroma floor on coloured trim, and every ramp's steps held near its middle hue
-- ADR-0065 — Battle status icons: 21 procedural 16 px pixel-art icons, one per battle status id, drawn in code in the type-icon style and exported as `STATUS_ICONS` for battle UI
-- ADR-0064 — Jersey 10 body font: sentences in the side panel and Hub use bundled Jersey 10 (OFL) instead of Pixelify Sans; Silkscreen keeps headings, labels and buttons
-- ADR-0066 — Roads reach doors: terrain-following trails from remote den and hamlet lairs to the nearest road, hamlet path or ferry landing in the Close view
 - ADR-0072 — Shore clearance: Close-view roads, door paths and den trails are routed a full shore band clear of the sea, lakes and river banks; only plank bridges cross water
 - ADR-0075 — Map playtest harness and steady zoom: `pnpm playtest` drives the built extension like a player (fresh and veteran profiles, screenshots, console/page errors, frame times, settle times, heap), lairs and landmark keeps pooled by key so zooming never blanks them, one wheel notch sticks (forward-only rest snap), level hysteresis, and the old level held under a level change until the new one is painted
 - ADR-0100 — Daily and weekly quests (L4): server-trusted quest counters, Shells, streaks, XP through grantXp, site-less quest eggs (migration 0017)
@@ -76,6 +83,10 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0105 — Den battle history for the den card: `GET /dens/battle?denKey=` returns the latest stored battle's BattleLog and public tribes/outcome only (no player ids or names), text-only "Last battle" in the den card (no migration)
 - ADR-0107 — Deploy readiness check: local read-only `pnpm deploy:check` (`scripts/check-deploy.ts`) verifies migration order, Worker crons, Worker secrets in DEPLOY.md, extension env example and warns on empty PRIVACY_POLICY_URL (no migration)
 - ADR-0108 — Blighted creature trait and purification: `attempt_catch` stamps `blighted_at` for Blighted spawns, seven distinct UTC days of `POST /tend` set `cleansed_at`, `/me` exposes blighted/cleansed/blightCareDays and the creature card shows the trait as text (migration 0021)
+- ADR-0109 — Species abundance (L5 slice): hourly `A' = A + r(A0 − A) − hC/E` per biome and species inside `world_tick()`, spawn weight × A, Scarce halves catch XP, extension shows a text tag
+- ADR-0110 — Guard decay in Blighted dens: guards fade 1.5x faster where the Blight sits, applied hourly by the Worker through `age_den_guards` (migration 0023)
+- ADR-0111 — Per-isolate positive DNS cache for wild-site verification (TTL 10 minutes)
+- ADR-0112 — Battle engine v2: design spike (types, abilities, positions, replay events)
 - ADR-0113 — Battle engine v2 core (D3/B1): pure integer engine in `shared/src/battle/v2/` with damage, STAB, types, stamina/Rest/overexertion/Winded, priority, cooldowns, default AI and a compact event log; first 40 techniques in `data/techniques.json`; `battles.version` and creature loadouts with `POST /creatures/loadout` and a plain-text loadout editor; `/challenge` stays v1 (migration 0024)
 - ADR-0114 — CI saves Actions minutes: no CI for docs-only changes or drafts, browser tests only when game code changes, Playwright browsers cached
 - ADR-0115 — Battle engine v2 effects (B2a/D4 part 1): stat stages, timed buffs, statuses (`statuses.json`, 21 ids), weather/terrain/veils/hazards/cleanses, all 80 techniques and the field/AI/status rules they need (no migration; traits/items/auras land in B2b)
@@ -85,29 +96,34 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0119 — Clans v0 (C1): clans, warbands, weekly clan goal and Blight Heart clan credit, region naming from curated words (migration 0028)
 - ADR-0120 — Bustle pipeline (L1): real public traffic for region bustle on GET /world, fixed-URL sites tier table and bundled snapshot, optional Radar helper (migration 0029)
 - ADR-0121 — Explicit den snapshot cap: top 1,000 by strength with total/limit/capped metadata, no silent PostgREST truncation (migration 0030)
-- ADR-0123 — Onboarding v2 direction: a playable First Trail taught by the starter, a guaranteed first catch, a Next step bar, progressive unlocks, four panel tabs and a cleaned-up Hub (design only; docs/design/onboarding-v2.md)
-- ADR-0125 — Whole-game cohesion audit and quality bar: systems map, scores, core/daily/weekly/seasonal loops, the 15 highest-impact improvements, and a PR standard in AGENTS.md (design only)
 - ADR-0122 — Real-world events first slice (E1): bundled sky calendar (moon phases, real eclipses, solstices/equinoxes), ~10 IMO meteor-shower peaks a year, curated festival dates and NOAA SWPC planetary K-index aurora events; `world_events` + pulse events, event weather/spawn/quest-condition/Titanborn hooks, banner and IMO/NOAA credits (migration 0043)
 - ADR-0195 — Battle v2 B5 (D7): archetype learnsets, reusable technique scrolls and ADR-0033 part techniques; `known_techniques` + `profiles.scrolls`, `POST /creatures/teach`, known-only loadouts and its view-model helpers (migration 0068)
+- ADR-0123 — Onboarding v2 direction: a playable First Trail taught by the starter, a guaranteed first catch, a Next step bar, progressive unlocks, four panel tabs and a cleaned-up Hub (design only; docs/design/onboarding-v2.md)
+- ADR-0124 — Onboarding v2 O2: pure Next step model and trail unlocks
+- ADR-0125 — Whole-game cohesion audit and quality bar: systems map, scores, core/daily/weekly/seasonal loops, the 15 highest-impact improvements, and a PR standard in AGENTS.md (design only)
 - ADR-0126 — Error and interstitial pages never count as real visits: browser-owned schemes on the committed and pending URL, host-titled error pages (with or without www.), and known error/interstitial titles normalised, all on the device (no migration, no new permission)
 - ADR-0130 — Site category table (site sorting v2, S1): weekly Tranco + UT1 + Wikidata (+ Cloudflare Radar) build, Rice-coded 32-bit hashes + 4 bits, `shared/src/site-table.ts` lookup, `site-table` branch, not yet wired into classifySite
 - ADR-0131 — Site sorting v2 S2, page signals on the device (behind a flag): pure deterministic scorer `shared/src/page-classify.ts` (schema.org/og:type rules + hashed-token Naive Bayes, abstains), `data/page-nb.bin` trained by `scripts/train-page-nb.ts`, self-contained extractor `extension/src/page-signals.ts`, per-domain vote lock `extension/src/biome-votes.ts`, optional `scripting` + `<all_urls>` in the manifest, eval set `data/eval-domains.csv` (no migration)
 - ADR-0132 — Map scale MS1: versioned Cache-API map files (`/map/v1/world`, `/map/v1/owners`, `/map/v1/close/<tx>/<ty>/<ver>`, `/map/v1/village/<cell>/<ward>/<ver>`), `dens.cell`/`map_bits`/`map_score` + `map_cells` with cron backfill/reconcile, ranked K=9 per cell, on-device promotion and local-only badge feeds, snapshot capped by map score (migration 0041)
 - ADR-0135 — Site sorting v2 S3: stable dens (`wilds:<hash>` + biome on the den row), category table and page signals wired into `classifySite` and the Worker, embedded Worker table, opt-in Sharper sorting (`scripting` + `<all_urls>`), privacy line and credits (migration 0040)
-- ADR-0150 — Owned held items: every player owns a starter Berry Pouch and keeps it, `player_items` + `grant_item`, `POST /creatures/item` refuses an unowned item, `GET /inventory` and the item picker shows what you own (migration 0048)
-- ADR-0160 — Tribes with a stake: weekly biome control — the strongest tribe per biome at the weekly tally controls it for a week (+10% catch chance, home advantage in its dens), underdog boost (+1 energy cap) replaces the +1 Care bonus, `GET /tribes/control` (migration 0052)
-- ADR-0155 — Dens that pay and tell stories: a daily den yield by tier (Shells + the biome's material) in `world_tick`, guard owners paid XP and Shells when a challenge fails, `den_held`/`den_taken`/`den_yield` events in `activity_events`, the "Scout and retake" den-taken notice and a flip trophy line on the den card (migration 0050)
 - ADR-0140 — Whole-team progression: camp XP, 40% of every partner scout/catch/quest award to each healthy teammate (shared `campXpFor`/`campAwards`, server `grantSquadXpSafely` through award_progress, no double grants, KO'd members get nothing); no migration
-- ADR-0142 — Fair knockouts: "one creature stays home" on a first loss so a first loss never knocks out the whole roster; repeat losses unchanged; 8 h KO, Tend and replays unchanged (migration 0069)
-- ADR-0156 — The activity Log and actionable notifications: shared pure feed model and `GET /activity` over `activity_events` (own events plus world events, never a domain), plain-text Log rows with one action each and a plain-words empty state, and system notifications only for the top three kinds under the existing caps and Settings (migration 0051)
-- ADR-0151 — The Trader: `GET /trader`, `POST /trade` (Shells sink for held items, training tonics +TP, incubator warmth -6 h, a rename, cosmetic titles, 10% off at curated Bazaar landmarks), `trades` idempotency, never negative Shells, the Shells ledger (migration 0049)
 - ADR-0141 — Training points from level-ups (2 per level) and weekly quests (2 TP, stored on the claim) alongside 1 TP per battle; a Train spot line on every creature shows where its points went (migration 0044)
+- ADR-0142 — Fair knockouts: "one creature stays home" on a first loss so a first loss never knocks out the whole roster; repeat losses unchanged; 8 h KO, Tend and replays unchanged (migration 0069)
+- ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
+- ADR-0150 — Owned held items: every player owns a starter Berry Pouch and keeps it, `player_items` + `grant_item`, `POST /creatures/item` refuses an unowned item, `GET /inventory` and the item picker shows what you own (migration 0048)
+- ADR-0151 — The Trader: `GET /trader`, `POST /trade` (Shells sink for held items, training tonics +TP, incubator warmth -6 h, a rename, cosmetic titles, 10% off at curated Bazaar landmarks), `trades` idempotency, never negative Shells, the Shells ledger (migration 0049)
+- ADR-0155 — Dens that pay and tell stories: a daily den yield by tier (Shells + the biome's material) in `world_tick`, guard owners paid XP and Shells when a challenge fails, `den_held`/`den_taken`/`den_yield` events in `activity_events`, the "Scout and retake" den-taken notice and a flip trophy line on the den card (migration 0050)
+- ADR-0156 — The activity Log and actionable notifications: shared pure feed model and `GET /activity` over `activity_events` (own events plus world events, never a domain), plain-text Log rows with one action each and a plain-words empty state, and system notifications only for the top three kinds under the existing caps and Settings (migration 0051)
+- ADR-0160 — Tribes with a stake: weekly biome control — the strongest tribe per biome at the weekly tally controls it for a week (+10% catch chance, home advantage in its dens), underdog boost (+1 energy cap) replaces the +1 Care bonus, `GET /tribes/control` (migration 0052)
 - ADR-0165 — Dex tiers: six pips per species (seen, caught, variant, night, every weather, bred) recorded server-side from catches, hatches and breeds in `player_dex_tiers`, exposed on `GET /me/dex` (migration 0055)
 - ADR-0166 — Dex where-to-find hints from spawn tables and the World Pulse, and biome-completion titles (`GET /me/dex` adds `where` per species and `titles`)
 - ADR-0168 — Hub Dex tab view model: `dexTabModel` over `GET /me/dex` (summary, entries with tiers/hints, titles, signed-out and empty copy); no Hub markup — layout and tier pips are Hark's
+- ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
 - ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
+- ADR-0161 — Seasons v1: four-week season clock, land-rush den reset, Renown track (capped daily), territory score, final-72h underdog boost, end rewards (titles, banner, prestige star) and season archive, `GET /season` (migration 0053)
+- ADR-0230 — Seeded economy and battle band simulator: a deterministic day-loop ledger (`shared/src/sim/economy.ts`) over the real energy, quest, den yield, Trader and training point constants for casual/regular/grinder players, a quick seeded win-rate band check with home advantage and bought training (`shared/src/sim/battle-bands.ts`), tests that catch runaway sources and sinks, and `scripts/sim-report.ts` for the numbers (no migration)
+- ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 
-- ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
 New ADRs take the next free number and are added by the PRs that own them.
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
@@ -1954,8 +1970,6 @@ Consequences:
 - **Needs graphics / Task 15**: scroll item art and inventory, scroll crafting recipes referencing the new `grant_scroll` hook, quest/bounty/titan-chest scroll rewards, and a styled technique/known list in the side panel (current line and buttons use existing text classes).
 - Next: B6 evolution branches (branch conditions, signature techniques, `POST /evolve` re-deriving weather and phase from the pulse, text branch preview), then Tasks 11–15 and stretch S4/S5.
 
-
-
 ## ADR-0165 — Dex tiers: six goals per species, recorded from real events
 
 Status: Accepted (2027-01-01, crew 1 — dex with depth). Cohesion audit #8. Migration 0055. No graphics, CSS, dependencies, permissions, `.github/workflows`, deploy or wrangler changes. Numbering note: the stream's block is migrations 0054-0055; this PR takes 0055 (the second of the pair) and the next dex PR takes 0054 if still free, else the next free number above the block.
@@ -2070,3 +2084,101 @@ Decision:
 Consequences:
 - Once wired, the status line matches what the player sees at every zoom; a fresh profile at Den view over open sea reads "No dens claimed yet. No dens in view — pan to find one." instead of being told to zoom in.
 - The same line keeps up while the player zooms or pans between levels.
+
+## ADR-0161 — Seasons v1
+
+Status: Accepted (2027-01-01). Migration 0053 (`0053_seasons.sql`). Takes the season block's ADR 0161 and migration 0053. No CSS, graphics, dependencies, permissions, `.github/workflows`, wrangler environment or new cron slot changes.
+
+Context: the audit (§3.15, §7 row 2) found seasons were a constant (`SEASON_MS`) and a sentence at the tribe pick; there was no season number, reset, track, reward or archive. This change makes the month matter: a numbered four-week season with a land-rush reset, a Renown track fed by every action, the territory score, a closing 72-hour underdog push, end rewards and an archive.
+
+Decision:
+- **Shared (`shared/src/seasons.ts`)**: `SEASON_ANCHOR_MS` (2027-01-04 00:00 UTC = season 1), `SEASON_RULES` (4 weeks, 24 h land rush, final 72 h, Renown daily cap 60, underdog ×1.25, final-72h underdog ×1.5, top 10 champions); a moment before a season’s anchor is phase `upcoming` (the panel says "Season 1 starts in …"), never the land rush, `RENOWN_AWARDS` (catch 5, catch escaped 1, scout 2, guard 2, challenge win 6, loss 2, cleanse 4, heart strike 5, tend 2, quest 3, hatch 2), `seasonAt`, `renownMultiplierBp`, `renownFor`, `SeasonState` + strict `parseSeasonState`.
+- **Migration 0053**: `seasons` (number, starts_at, ends_at, archived_at, winner_tribe, scores), `season_renown_days` (player, day, renown), `player_titles` (player, season, kind veteran/victor/champion, title; unique), `profiles.renown` (resets each season) and `profiles.prestige`; all RLS + service_role only. `season_number_at`, `season_add_renown` (daily cap 60 per UTC day), `season_apply_tick` (archives every finished unarchived season: territory scores and winner from live den strength, a "Season N Explorer" title for every player with Renown, "Season N Victor" + a prestige star for the winning tribe's members, "Season N Champion" + a prestige star for the top 10, then opens the new season with the land rush: guards return home, creatures go home, dens return to unowned, Renown resets), `season_state` (clock, phase, territory scores, top 10, last 5 archived seasons) and `player_titles_list`.
+- **Review fixes**: `season_apply_tick` never opens a season before its anchor (`p_now >= v_start`), so an early cron run cannot wipe dens or Renown; `season_state` reports `upcoming` before the start; `season_add_renown` locks the profile row before reading the day's total so concurrent actions cannot overshoot the 60 cap; `noteRenown` reuses the request's cached `ControlSource` when the route has one (catch, challenge, scout, guard, hatch) instead of re-running the aggregation.
+- **Server**: `SeasonRepository` in `GameRepository` (Supabase RPCs + memory mirror); `GET /season` public, `Cache-Control: public, max-age=300`; `noteRenown(repository, userId, now, source)` applies the underdog ×1.25 / final-72h ×1.5 multiplier from live control state and is called best-effort after catch (caught or escaped), scout, guard, challenge, quest claim, tend, cleanse/heart strike and hatch; daily `season` cron runs `season_apply_tick` after the keep-alive and the biome-control tally; `/me` returns `titles`.
+- **Extension**: `api.getSeason()`; `extension/src/seasons.ts` pure plain-words copy helpers (`seasonLine`, `seasonStandingsLine`, `seasonArchiveLine`, `titlesLine`, `formatSpan`) with tests — no panel markup changes (UI is Hark’s). `seasonLine` says "Season 1 · starts in …" while the phase is `upcoming`. **Needs UI (Hark)**: panel profile section shows the season line, standings line, last archive line and title plates from `api.getSeason()` and those helpers (hooks `data-season`, `data-season="standings"`, `data-season="archive"`, `data-titles`).
+- **Tests**: `supabase/test/seasons.test.ts` (5: clock/phase boundaries, Renown cap and day reset, land-rush reset of dens/guards/creatures/Renown, archive with winner/titles/prestige, anon closure); `server/test/seasons.test.ts` (4: public feed + cache header, underdog ×1.25, final-72h ×1.5 + daily cap, tick archive + reset); `shared/test/seasons.test.ts` (3); `extension/test/seasons.test.ts` (3); `scheduled.test.ts` and `bustle.test.ts` updated for the daily `season_tick` step; `migrations.test.ts` table list updated.
+- **Deploy order**: apply 0053 after 0052 and before the Worker that ships ADR-0161; the extension shows the season lines once the Worker is live.
+
+Consequences:
+- Every action now pays Renown towards a numbered season; the tracker resets each season with a land-rush den reset, the last 72 hours pay underdogs ×1.5, and the season closes with titles, prestige stars and an archive that stays visible in the panel.
+- The daily tick is idempotent: a missed cron day still archives and opens the right season on the next run; the archive uses the standings at the moment of the tick (before the reset). A tick before a season’s anchor archives nothing and opens nothing (`p_now >= v_start` guard; `season_state` reads `upcoming`), so an early cron run cannot wipe dens or Renown ahead of 2027-01-04; `season_apply_tick` also takes a transaction advisory lock, and prestige stars are added only when the title row is actually inserted.
+- **Needs graphics (Hark)**: season banner, season track card (Renown, day of 28, top 10), and styled title plates/prestige star icon (data hooks `data-season`, `data-season="standings"`, `data-season="archive"`, `data-titles`).
+- Follow-up: tie the season track to the "next step" bar and the Log, add season-long dex goals for a featured species, and the season's real-world events (audit §6.4).
+## ADR-0230 — Seeded economy and battle band simulator: a deterministic ledger that catches runaway sources and sinks
+
+Status: Accepted (2027-01-01). No migration. Balance and simulation stream (WILA-20), cohesion audit §4 and §5.4. No new dependency, permission, cron, KV/R2/DO binding, workflow or wrangler environment; no player-visible change (no UI, no art).
+
+Context: the cohesion audit (§5.4) found Shells with no sink, TP that took 120 fights, materials with no source and dens that paid nothing. Eight economy changes then landed in one wave — the Trader (ADR-0151), den yield (ADR-0155), whole-team XP (ADR-0140), training points from level-ups and weekly quests (ADR-0141), tribe control (ADR-0160), materials/forage (ADR-0145), seasons (ADR-0161) — each with its own tests, but nothing checked the sum: whether income can be spent, whether a rate limit still holds, or whether a bought advantage or home edge bends battle win rates. `shared/test/battle-v2-balance.test.ts` (ADR-0118) already pins the deep battle balance at 1,000 battles per tier; it cannot tell us whether the economy is sound.
+
+Decision:
+- **`shared/src/sim/economy.ts`** — `simulateEconomy({ seed, days, archetype, overrides })` runs a deterministic minute-level day loop for one simulated player and returns a ledger (per day) and a summary. It reads the real game constants, never copies them: `ENERGY` (cap 12, 1 per 20 min), `ACTION_COSTS` (scout 1, guard 2, challenge 3), `ENCOUNTER.catchCost`/`dailyAttemptCap`, `BLIGHT.cleanseCost`, `DEN_YIELD` + `DEN_HELD_AWARD` + `DEN_BIOME_MATERIAL`, `denStrengthAt`/`denTierAt` (guard fade over 72 h and the 4/9/15 tier thresholds), `QUEST_POOL` templates weighted by `weight` + `QUEST` slots/streak bonus, `traderGoods()`/`traderPrice()` with the Bazaar discount, `CREATURE_STATS.tpPerLevel`/`tpTotal`, `levelForXp` and `XP_AWARDS`. Forage reads `FORAGE` from ADR-0145 (`dailyCap` 20, `yieldPerForage` 1, free); the archetype's `foragesPerDay` (2 / 5 / 10) is how many sites the player forages in a day, clamped to the cap. A `sinkSaturationDay` marks the day every one-off good is owned and one creature's TP is full.
+- **Three lifestyles (`SIM_ARCHETYPES`)**: casual (2 check-ins a day, 45% of dailies, 1 den with 1 guard, 0.5 challenges), regular (3 check-ins, 85% of dailies, 2 dens with 2 guards, 1.5 challenges), grinder (6 check-ins — the full 72 energy a day — 100% of quests, 3 dens with 3 guards, 4 challenges).
+- **`shared/src/sim/battle-bands.ts`** — `runBattleBands({ seed, battlesPerTier, pairedBattles })`, a quick seeded tournament on the real v2 engine (real species, genes, temperaments, levels, loadouts, orders, tiers 1v1/2v2/3v3), plus two paired checks for the new economy: **home advantage** (defender has `SideInputV2.home` from tribe control, ADR-0160) and **paid training** (attacker side holds a Trader `crystal-totem` and 20 TP in Bite, ADR-0151). `BATTLE_BAND_LIMITS` holds the bands the tests enforce.
+- **`scripts/sim-report.ts`** prints the numbers (deterministic, ~2 s): `node --import ./scripts/art/ts-hooks.mjs scripts/sim-report.ts [days]`.
+
+Numbers (seed `sim:report:v1`, 28 days; one season):
+
+| | casual | regular | grinder |
+|---|---|---|---|
+| energy spent per active day (available max 84) | 24.0 | 36.0 | 72.0 |
+| Shells earned per active day | 41.4 | 90.2 | 142.9 |
+| Shells spent per active day | 41.4 | 85.4 | 91.1 |
+| Shells left after 28 days | 0 | 135 | 1,449 |
+| quest share of Shells | 97% | 83% | 68% |
+| den yield share of Shells | 2.4% | 6.6% | 10.5% |
+| den yield average tier (1 guard / 2 / 3) | 0.00 | 2.00 | 3.00 |
+| materials per active day (forage + den) | 3.0 | 7.0 | 16.0 |
+| TP from play without tonics (28 days) | 57 | 56 | 72 |
+| day the 120 TP cap fills (buying tonics) | 20 | 9 | 7 |
+| largest single-day Shells income | 198 | 286 | 522 |
+
+Battle bands (seed `sim:report:v1`, 240 battles per tier, 200 paired): attacker win rate 1v1 50.8%, 2v2 51.2%, 3v3 50.0%; newcomer 49.2%; species 37.1% (heather-pony) to 70.0% (reed-heron) over 18 species with 60+ appearances; types 45.8% (circuit) to 53.6% (tide) over 12 types; defender home advantage takes the attacker from 44.0% to 38.5% (−5.5pp); paid training (a 40-Shell totem and 20 tonic TP on each attacker) goes 53.5% to 48.5% (−5.0pp, inside noise — buying does not break the band).
+
+Tests:
+- `shared/test/economy-sim.test.ts` (7): determinism; energy is the rate limit (spent ≤ available, per-day ≤ cap + regen, 30–100% used); income per active day in its band and a single spike day ≤ 600; every Shell comes from a known source and den yield ≤ 25% of income; every Trader price > 0 and ≤ `TRADER.maxPrice`, the cheapest good is affordable within two casual days, the one-off shelf is worth 14–90 days of a regular player's income, a buyer spends ≥ 50% of income, the grinder exhausts the shelf inside one season and the 84-day hoard stays bounded; training points come from level-ups and weekly quests (not battles alone) and the tonic path fills 120 within two weeks with nothing above the cap; den yield per den and per day never exceeds `DEN_YIELD[3]`; materials per day never exceed the 20-forage cap plus top-tier den yield and only use real material ids.
+- `shared/test/battle-bands.test.ts` (6): determinism, tier bands, species/type bands (non-vacuous: ≥ 20 species and ≥ 4 types), newcomer band, home-advantage delta band, paid-training delta band.
+- `purity.test.ts` includes the three new shared files.
+
+Imbalances found, reported to the owning crews (PR comments; no other crew's table was edited):
+1. **Shells outrun the sink after the catalogue is owned.** The one-off shelf is 2,110 Shells (31 items 1,790 + 3 titles 300 + rename 20) plus tonics to 120 TP. A grinder owns all of it by day 21 and then banks ~52 Shells a day (1,449 idle at day 28, 9,521 by day 84); a regular player saturates on day 31 (5,232 by day 84); a casual player on day 62. Suggested fix for the Trader (WILA-6): a repeatable Shells sink that stays useful after the catalogue is owned (tonics for the whole squad, cosmetic titles/banners, Bazaar material trades), or lower the quest Shells. The band test above notices the first symptom (saturation inside 28 days) rather than failing today.
+2. **One low guard drops to tier 0 before the daily yield tick.** `den_yield_tick` runs once a UTC day; a guard posted up to 24 h earlier has faded to two thirds of its Guard stat (5 × 0.667 = 3.3, below the tier 1 threshold of 4). A casual player with one guard per den (2 energy a day) is paid tier 0: 1 Shell + 1 material a day, 2.4% of their income. Suggested fix for den yield (WILA-7): take the day's peak strength for the tier, refresh guards every 12 h with two guards, or lower the tier 1 threshold to 3 — the simulator pins whichever number changes.
+3. **Materials have no sink yet.** With forage (ADR-0145) plus den yield they total 84–448 in 28 days and never leave the wallet. Crafting recipes (ADR-0146, WILA-5) are the missing sink; the test bounds the supply until then.
+4. **TP is healthy**: level-ups now out-supply battles (38 vs 14 TP for a regular player in 28 days) and the cap is reachable in 7–9 days with tonics; the audit's 120-fight complaint is closed.
+
+Consequences:
+- Every economy change from now on can be measured in one command, and the tests fail when a source outruns the sinks, a sink leaves reach, energy stops being the limit, den yield or forage escapes its cap, or a bought advantage or home edge bends the battle band.
+- The simulator is dev tooling only: nothing in the game imports it, and it is deterministic per seed, so a PR can quote exact numbers.
+- **Needs UI / graphics**: none (no player-visible change). A future UI could show the report on the Hub; not asked for here.
+- Next: re-run `scripts/sim-report.ts` after materials/forage (ADR-0145), seasons Renown (ADR-0161) and crafting (ADR-0146) land, and re-tune the archetypes' forage numbers to the real module; take up the Trader saturation and guard-tier findings with WILA-6 and WILA-7.
+
+## ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" (audit #7)
+
+Status: Accepted (2027-01-01). Cohesion audit #7 (`docs/design/cohesion-audit.md` §7 row 7, §3.5). No migration, no new route, no dependency, no UI/CSS/art.
+
+Context: the den card showed who holds a den and how strong it is, but never what the player is about to fight. Battle v2 has a 12-type chart with dual-type multipliers (ADR-0035), and the scout response already lists the guards' species ids (`DenGuard.speciesId`), so the defenders' types and the best attack type can be computed on the device with no new server data and no stored domain (ADR-0043 untouched).
+
+Decision:
+- **Shared pure module (`shared/src/battle/v2/matchup.ts`, re-exported from the battle v2 index)**: `buildDenMatchup(defenders)` takes the scouted guards (`{ speciesId, types? }[]`) and returns a `DenMatchup`: `defenders` (species id, display name, type views with id/name/colour for chips), `defenderTypes` (each type the guards carry with its count, most common first), `bring` and `alsoGood` (the attacking types with the best average effectiveness in basis points over the defenders, from `effectivenessBp`, dual types included; at most two runners-up), the plain-words `line` ("Their guard is Gilt / Gale. Bring Crystal." or "No guards are posted here yet.") and a `note` when the guard has no weakness above neutral ("Their guard has no clear weakness. Bring your strongest creature.").
+- **Types come from the species** (`CREATURE_SPECIES` / `baseTypes`), the same source the battle uses, so the hint never disagrees with the fight; an explicit `types` override is accepted for callers that already know them. An unknown species carries no types and no hint rather than a wrong one.
+- **Also exported**: `rankAttackTypes(defenders)` (the full ranked list of the 12 types, deterministic tie-breaks) and `typeAdviceLine(id)` ("Crystal: strong against Mire, Feral.").
+- **No server or storage change**: the client reads `scout.guards` it already receives; nothing is logged, stored or sent.
+- **Tests**: `shared/test/den-matchup.test.ts` (6: defender views and type counts, the best type and the plain line matching the chart, a guard with no weak spot, an empty guard list, explicit defender types, ranking order and advice line).
+
+Consequences:
+- The den card can say what a player is about to face and which type to bring, from data it already has: `buildDenMatchup(scout.guards.map(g => ({ speciesId: g.speciesId })))`.
+- **Needs UI (Hark)**: on the den card after Scout, render `matchup.defenders`/`matchup.defenderTypes` as type chips (`id`, `name`, `colour`) and the plain `matchup.line` (plus `note` when present); `alsoGood` can be shown as "or X".
+- Follow-ups: the prep screen (ADR-0170) can show the same `bring` beside the squad; per-technique effectiveness in the picker later.
+## ADR-0251 — A claimed quest updates the panel's Shells and creature at once
+
+Status: Accepted (2027-01-01). Bug bash (WILA-24). No migration, no route, no new dependency, no CSS, no graphics.
+
+Context: `POST /quests/claim` answers the new Shells total and the claimed creature's XP and unspent training points, but the side panel only applied the energy, the notice and the quest listing. The Trader card kept showing the old Shells, and the creature card and Train spot kept the old XP and training points until the next `/me` refresh — visible whenever a weekly quest gave its +2 TP (ADR-0141) or a quest paid Shells (ADR-0151).
+
+Decision:
+- **Pure `applyQuestClaim(me, result)` in `extension/src/quest-claim-state.ts`**: sets `profile.shells` to the answer's total and, when the answer carries `progress`, the named creature's `xp` and `tpUnspent`; everything else is returned unchanged.
+- **UI wiring belongs to Hark (Needs UI)**: in `extension/src/sidepanel.ts` `claimQuest`, after `api.claimQuest` succeeds, set `state.me = applyQuestClaim(state.me, result)` (when `state.me` exists), rewrite the roster cache (`writeRoster`), set the Trader purse to `result.shells` and call `loadTrader()`, and when `result.reward.eggSpecies` or `result.bonus?.eggSpecies` is set, call `refreshMe()` so the Eggs card shows the new egg.
+- **Tests**: `extension/test/quest-claim-state.test.ts` covers Shells plus creature progress, a claim without creature progress, and a profile-less account.
+
+Consequences:
+- Once wired, claiming a quest shows the Shells, XP and training points immediately on the quest card, the Trader and the creature card; no stale numbers until reopen.

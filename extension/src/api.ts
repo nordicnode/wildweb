@@ -19,7 +19,12 @@ import type {
   TribeId,
   WorldPulse,
 } from "@wildweb/shared";
-import { type BiomeControlState, parseBiomeControlState } from "@wildweb/shared";
+import {
+  type BiomeControlState,
+  parseBiomeControlState,
+  parseSeasonState,
+  type SeasonState,
+} from "@wildweb/shared";
 import type { AuthManager } from "./auth";
 
 export interface Profile {
@@ -38,6 +43,9 @@ export interface Profile {
   materials?: Record<string, number>;
   /** Cosmetic title slug bought at the Trader (ADR-0151); absent from older servers. */
   title?: string | null;
+  /** Season Renown this season and lifetime prestige stars (ADR-0161); absent from older servers. */
+  renown?: number;
+  prestige?: number;
 }
 
 export interface Creature {
@@ -188,6 +196,8 @@ export interface MeResponse {
   clan?: ClanSummaryForMe | null;
   /** When the 24 h leave cooldown ends, if the player recently left a clan. */
   clanCooldownUntil?: string | null;
+  /** Title plates earned in past seasons (ADR-0161), newest first. */
+  titles?: string[];
   /** Dens the player currently guards (ADR-0132 personal map promotion). */
   guardedDens?: Array<{
     domain: string;
@@ -646,6 +656,8 @@ export interface ApiClient {
   getWorld(): Promise<WorldResponse>;
   /** Public weekly biome control and tribal standings (ADR-0160). */
   getControl(): Promise<BiomeControlState>;
+  /** Public season clock, territory scores, top 10 and archive (ADR-0161). */
+  getSeason(): Promise<SeasonState>;
   /**
    * Fixed public URL for the compact sites tier table (ADR-0120): no query, no
    * hash, no domain and no auth. The client looks its own site up on device.
@@ -917,6 +929,17 @@ export function createApiClient(options: {
         throw await errorFromResponse(response);
       }
       return (await response.json()) as WorldResponse;
+    },
+    getSeason: async () => {
+      const response = await fetchImpl(`${baseUrl}/season`, { method: "GET" });
+      if (!response.ok) {
+        throw await errorFromResponse(response);
+      }
+      const parsed = parseSeasonState(await response.json());
+      if (!parsed) {
+        throw new ApiError(500, "bad_season_state", "Unexpected season answer");
+      }
+      return parsed;
     },
     getControl: async () => {
       const response = await fetchImpl(`${baseUrl}/tribes/control`, { method: "GET" });

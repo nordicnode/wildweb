@@ -29,6 +29,7 @@ import {
   parseMapWorldFile,
   parseOrders,
   parsePulse,
+  parseSeasonState,
   type QuestPeriod,
   type QuestStreak,
   type StatBlock,
@@ -137,6 +138,8 @@ interface DbProfile {
   hatched_at: string | null;
   created_at: string;
   smallest_tribe_bonus: boolean;
+  renown?: number | null;
+  prestige?: number | null;
   shells?: number;
   materials?: unknown;
   title?: string | null;
@@ -629,6 +632,8 @@ function mapProfile(row: DbProfile): ProfileRecord {
     hatchedAt: row.hatched_at,
     createdAt: row.created_at,
     smallestTribeBonus: row.smallest_tribe_bonus,
+    ...(row.renown !== undefined ? { renown: Number(row.renown ?? 0) } : {}),
+    ...(row.prestige !== undefined ? { prestige: Number(row.prestige ?? 0) } : {}),
     ...(row.shells !== undefined ? { shells: Number(row.shells) } : {}),
     ...(row.materials !== undefined ? { materials: mapMaterials(row.materials) } : {}),
     ...(row.title !== undefined ? { title: row.title } : {}),
@@ -2502,6 +2507,43 @@ export function createSupabaseRepository(
 
     async getPulse(hour): Promise<WorldPulse | null> {
       return parsePulse(await rpc<unknown>("world_pulse_at", { p_hour: iso(hour * HOUR_MS) }));
+    },
+
+    async listTitles(userId: string) {
+      const raw = await rpc<unknown>("player_titles_list", { p_user_id: userId });
+      return Array.isArray(raw) ? raw.filter((t): t is string => typeof t === "string") : [];
+    },
+
+    async seasonState(now: number) {
+      const raw = await rpc<unknown>("season_state", { p_now: iso(now) });
+      const parsed = parseSeasonState(raw);
+      if (!parsed) {
+        throw new Error("season_state returned invalid data");
+      }
+      return parsed;
+    },
+
+    async seasonApplyTick(now: number) {
+      const raw = await rpc<{ season?: number; started?: boolean; archived?: number[] }>(
+        "season_apply_tick",
+        { p_now: iso(now) },
+      );
+      return {
+        season: Number(raw?.season) || 0,
+        started: raw?.started === true,
+        archived: Array.isArray(raw?.archived)
+          ? raw.archived.map(Number).filter(Number.isFinite)
+          : [],
+      };
+    },
+
+    async seasonAddRenown(userId: string, amount: number, now: number) {
+      const granted = await rpc<number>("season_add_renown", {
+        p_user_id: userId,
+        p_amount: amount,
+        p_now: iso(now),
+      });
+      return Number(granted) || 0;
     },
 
     async biomeControl(now: number) {
