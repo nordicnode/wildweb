@@ -179,6 +179,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0524 — Shared route graph (living villages C4): `mst`, `coastToward` and the caravan walk move from the atlas into `shared/src/route-graph.ts`, caravan positions come from the seed and the clock alone, and the features cache version bumps to 2 (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 - ADR-0184 — Clan claims are per player per week (no clan-hopping double claims) and a reached warband target stays fixed (ADR-0180 follow-up)
+- ADR-0523 — Folk model (C3, living-villages decision 4): one pure `shared/src/world/folk.ts` — chartered population by rank, hamlets by dens, bustle and the hour's awake share, role mix × web-day schedule into nine activity pools, the Blight flee and the reaction modifiers; no storage, no allocation per tick, no domain in any input (no migration)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -3150,3 +3151,32 @@ Consequences:
 - No visible change: same roads, same harbours, same lanes; the repaint after the cache bump draws the same map.
 
 Tests: `shared/test/route-graph.test.ts` (11) pins the MST's edge count and total length and its determinism, the coast search landing on real landmarks of each continent and centring in its tile, the polyline walk, and the caravan physics (same seed and clock → same place, an hour moves one hour's pace, both directions, changes with the seed, wraps over a day, nothing on a route with no length). `shared/test/trade-graph.test.ts` (10) is the 39-leg acceptance test: 24 hubs + 14 ports = 38 nodes, 32 road + 7 sea legs, 30 between-biome routes + 6 home routes, every leg's ends known and cells on the map, every route a connected chain from its biome to the other, home routes road-only on their own continent, no domain in any id or name, and the same graph on every read.
+## ADR-0523 — Folk model: one pure population function (C3, living-villages decision 4)
+
+Status: Accepted (2027-01-01). Slice F1 of `docs/design/living-villages/people.md` (design on the `docs/living-villages` branch). Shared code only: `shared/src/world/folk.ts` and `shared/test/folk.test.ts`. No migration, no route, no wire change, no dependency, no UI.
+
+Context: living-villages decision 4 replaces the population formulas in villages.md 5 and people.md 2.1 with a single function in `shared/src/world/folk.ts`: chartered `2,000,000 / rank^0.75` (capitals use the best rank of their sites), hamlets and districts `120 · dens^0.9`, both scaled by the region's bustle and the hour's awake share. people.md F1 wraps that in the aggregate model: eight roles, a web-day schedule, nine activity pools, the Blight flee and the reaction modifiers to weather, festivals, flags and the Blight.
+
+Decision:
+- **Population, one chain.** `folkBase(site)` is decision 4 exactly: a chartered site is `2,000,000 / max(1, rank)^0.75` (rank 1 = 2.0M, 10 = 356k, 100 = 63k, 10,000 = 2k), a hamlet or district is `120 · dens^0.9` (13 dens = 1.2k, 400 = 26k, 3,000 = 162k) and no dens is nobody. A capital passes `bestSiteRank(ranks)`, the smallest rank among its sites. `folkResidents` = base × `bustleFactor` (`0.5 + bustle`, 0.5 at a quiet hour to 1.5 at full) × `(1 − blightFlee)`; `folkPopulation` = residents × `awakeShare(phase, festival)` (day 1, dawn and dusk 0.8, night 0.55, festival ×1.15 capped at 1).
+- **The awake share scales the hour, not the town.** Decision 4's "the hour's awake share" is the clock factor on the headcount: `folkResidents` is the settlement total (the card's "Population 412,300"), `folkPopulation` is who is up and about this hour (the card's "71% awake"), and the nine pools always sum to `folkPopulation`. Reading awake share into the residents total would have a town lose a third of its people every night.
+- **Roles and schedule.** `FOLK_MIX` is people.md 2.2's eight roles (farm, trade, guard, lore, fish, craft, tend, young) per biome and `FOLK_SCHEDULE` is the four-keyframe web-day table (dawn, day, dusk, night midpoints in `dayT`, each row summing to 1, farm's night home 0.98, guards on the gate at night). `folkShares(biome, dayT, out)` folds the mix into the keyframes once at module load and only blends two rows per call, which is what keeps the aggregate budget.
+- **Pools.** `folkPools(input, out)` = shares × modifiers M[a], renormalised so `Σ N[a] = folkPopulation` (within float32 rounding), written into a caller-owned nine-float slice; `folkTick(inputs, out, count)` walks a whole 2,560-cell world into one 92 KB Float32Array and returns the world total. Both allocate nothing: module scratch arrays only, verified by a heap-delta test.
+- **Reactions (people.md 2.3), all multiplicative.** Rain/downpour: outdoor ×0.55, shore ×0.2 more. Storm, canopy storm, riptide: outdoor ×0.25. Snow: outdoor ×0.5 (and `FOLK.snowWalkerSpeed` 0.8 for the renderer). Gold rain: market ×1.6, square ×1.3. Festival or site of the day: square ×4, market ×2. Night market: dusk with bustle ≥ 0.75 gives the market ×1.5. Contested: gate ×3, square ×0.5, home ×1.2. Flipped: square ×1.5. Blight ≥ 4: fields empty. Aurora or glowfall at night: 5% of the home pool moves to the square to look up. The pilgrim and refugee streams stay for F5; the coefficients are pinned in `FOLK` (`pilgrimShare` 0.02).
+- **Superseded by decision 4, recorded here.** people.md's `2000 · 2.2^tier` landmark formula and its "tier 7 gives 400k–600k" figure are gone: a curated landmark now counts by its public rank, and the rank-5 to rank-8 sites are the ones that read 400k–600k (the test pins that band, so the spirit of the old acceptance still holds). villages.md's `12 + mapBits % 40 + 6 · heldDens` hamlet count and its `0.85 + 0.3 · bustle` factor are replaced by the dens formula and `(0.5 + bustle)`.
+- **Inputs are public only (ADR-0043).** `FolkInput` is site (rank or dens), biome, region bustle, Blight level, map flags, festival, weather icon, phase and `dayT`, and a test fails on any field named for a domain, url, host, key, player or account.
+
+F1 acceptance, as tested in `shared/test/folk.test.ts`:
+- `Σ N[a] = P` within ±1 across every biome × phase × weather × flag × blight combination.
+- Same inputs give the same output, pinned to two published vectors (a swamp chartered rank-100 day and a bazaar 400-den night).
+- Night home share ≥ 0.9 for farm (schedule row 0.98; a swamp hamlet at night 0.904) and the guard's night gate 0.6.
+- `blightFlee` monotonic, and `P(I=7) = 0.1 · P0`.
+- Festival makes the square at least 3× (a highlands day, 3.03×, modifier pinned at ×4); contested makes the gate at least 2.5× (a bazaar day 2.80×, modifier pinned at ×3).
+- Storms cut every outdoor share (storm, rain and snow, against clear).
+- 2,560 cells recompute in ≤ 1 ms (measured 0.52 ms best of 60 in node on the load box); 0 allocations per tick (heap delta flat over 2,000 ticks of 256 cells).
+- No domain in any input type (a test over the input keys).
+
+Consequences:
+- One place defines how many folk live somewhere, how many are out, and where; the settlement card (F4), the renderer (F3, F5) and any server rumour line read the same numbers.
+- The pools are a pure function of public data, so the Worker can derive them without new state or a new route.
+- Nothing draws or sends anything yet: C3 changes no player-visible behaviour, and no file in `shared/src/index.ts`'s export surface was touched, so the extension bundle does not grow.
