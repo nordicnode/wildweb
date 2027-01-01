@@ -127,7 +127,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0161 — Seasons v1: four-week season clock, land-rush den reset, Renown track (capped daily), territory score, final-72h underdog boost, end rewards (titles, banner, prestige star) and season archive, `GET /season` (migration 0053)
 - ADR-0162 — Season track view model: `seasonTrack` turns the season state and the player’s Renown, tribe and underdog flag into the exact text and goals for the panel (day of 28, time left, what an action pays today, Explorer/Champion/Victor goals); pure shared helper, no migration
 - ADR-0230 — Seeded economy and battle band simulator: a deterministic day-loop ledger (`shared/src/sim/economy.ts`) over the real energy, quest, den yield, Trader and training point constants for casual/regular/grinder players, a quick seeded win-rate band check with home advantage and bought training (`shared/src/sim/battle-bands.ts`), tests that catch runaway sources and sinks, and `scripts/sim-report.ts` for the numbers (no migration)
-- ADR-0295 — Fresh-player pacing model: `shared/src/sim/pacing.ts` simulates the first days of a brand-new account with the real energy tank, per-site encounter roll, catch chances, scout eggs and generated daily quest set; flags where a new player stalls (44% claim a day-1 quest, 0% claim all three, 1.24 of 3 day-1 quests are out of reach) (no migration)
+- ADR-0295 — Fresh-player pacing model: `shared/src/sim/pacing.ts` simulates the first days of a brand-new account with the real energy tank, per-site encounter roll, catch chances, scout eggs and generated daily quest set; flags where a new player stalls (50% claim a day-1 quest, 0% claim all three, 1.06 of 3 day-1 quests are out of reach) (no migration)
 - ADR-0296 — Repeatable Shells sink proposals: `shared/src/sim/sinks.ts` measures three candidate sinks beside the Trader (squad tonics, Bazaar material trades, rotating season titles) against the same three lifestyles; Bazaar trades close the day-84 hoard to ≤ 4 Shells, squad tonics cut it 38–72% (no migration)
 - ADR-0297 — Season Renown in the economy ledger: `simulateEconomy` now carries the ADR-0161 Renown awards behind `SEASON_RULES.dailyCap`; every lifestyle sits at the 60/day cap after a few actions and the underdog multiplier cannot lift it (no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
@@ -2591,15 +2591,15 @@ Numbers (seed `pacing:test:v1`; sweep seed `sim:report:sweep`, 50 accounts):
 | median first catch (50 accounts) | day 1 00:02 |
 | first-session catch rate | 96% (100% of players who saw a spawn once the guaranteed first catch, ADR-0127, is on) |
 | day-one catch rate | 100% |
-| players claiming any day-one quest | 44% (10-min session) / 48% (20–30-min) |
+| players claiming any day-one quest | 50% (10-min session) / 54% (20–30-min) |
 | players claiming all three day-one quests | 0% |
-| day-one quests out of reach (of 3) | 1.24 — `cleanse`, `battle`, `guard`, `care` families and other-biome goals |
-| first quest claimed / first Shells (single player run) | day 2 09:01 (33 h after the first action) |
+| day-one quests out of reach (of 3) | 1.06 — `cleanse`, `battle`, `guard`, `care` families and other-biome goals (ADR-0128 day-one gating has already cut this from 1.24 since the first run) |
+| first quest claimed / first Shells (single player run) | day 2 09:03 (33 h after the first action) |
 | energy stall inside sessions | 0 min at 10–30 min sessions; appears only once a session passes the 12-energy tank (45-min session: stall > 0, longest wait ≤ 20 min) |
 
-The stall the model flags: **a new player can only scout and catch, but two of their three day-one quests usually need a system they have not unlocked**, so most accounts earn their first Shells on day 2 rather than in the first session. The energy tank is not the limit in a normal 10–30-minute session; the quest mix is. That is onboarding and Next step data (a day-one quest drawn from the scout/catch families, or a guaranteed day-one quest, would close it).
+The stall the model flags: **a new player can only scout and catch, but about one of their three day-one quests usually needs a system they have not unlocked**, so most accounts earn their first Shells on day 2 rather than in the first session. The energy tank is not the limit in a normal 10–30-minute session; the quest mix is. That is onboarding and Next step data (a day-one quest drawn from the scout/catch families, or a guaranteed day-one quest, would close it).
 
-Tests (`shared/test/pacing-sim.test.ts`, 7): determinism; energy never overspends the tank and a 10-minute session never stalls; first scout and first catch inside day one; every quest has a claim or a reason and no quest is claimed below its goal; the sweep flags the mostly-locked day-one set (≥ 1 locked quest per account, < 100% claiming any, ≥ 70% first-session catches); the guaranteed first catch lifts the stragglers; a 45-minute session stalls while a 10-minute one does not.
+Tests (`shared/test/pacing-sim.test.ts`, 7): determinism; energy never overspends the tank and a 10-minute session never stalls; first scout and first catch inside day one; every quest has a claim or a reason and no quest is claimed below its goal; the sweep flags the partly-locked day-one set (some locked quests per account on average, < 100% claiming any, ≥ 70% first-session catches); the guaranteed first catch lifts the stragglers; a 45-minute session stalls while a 10-minute one does not.
 
 Consequences:
 - Onboarding copy and the Next step bar can quote real numbers instead of guesses; re-run `scripts/sim-report.ts` after any change to energy, spawn chance, catch chance or the quest pool.

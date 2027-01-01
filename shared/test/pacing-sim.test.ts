@@ -74,12 +74,12 @@ describe("fresh-player pacing (ADR-0295)", () => {
     expect(claimedTotal).toBeGreaterThanOrEqual(1);
   });
 
-  it("flags that a fresh player's day-one quest set is mostly out of reach", () => {
+  it("flags that a fresh player's day-one quest set is still partly out of reach", () => {
     // The stall the onboarding has to cover: a brand-new account can only
     // scout and catch, while the daily set draws from every family.
     const sweep = sweepFreshPlayers({ players: 60, seed: "pacing:test:sweep", sessionMinutes: 10 });
     expect(sweep.players).toBe(60);
-    expect(sweep.averageLockedDayOne).toBeGreaterThanOrEqual(1);
+    expect(sweep.averageLockedDayOne).toBeGreaterThan(0);
     expect(sweep.claimedDayOnePct).toBeLessThan(1);
     expect(sweep.caughtInFirstSessionPct).toBeGreaterThanOrEqual(0.7);
     expect(sweep.medianFirstCatchMinute).not.toBeNull();
