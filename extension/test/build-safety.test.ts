@@ -128,6 +128,8 @@ describe("built extension output", () => {
     // shared chunk 478,456 + stat-panel 41,392 + visits 9,559), Hub 552,836,
     // service worker 498,836. The Hub map (atlas-view, PixiJS and its workers)
     // is loaded on demand and must never join a first-paint set.
+    // Caps ~4% above that baseline: side panel 630,000, Hub 575,000, worker
+    // 520,000. Raise one only with a new measurement in the ADR and PR.
     const side = firstPaint("sidepanel.js");
     expect(side.total).toBeLessThan(630_000);
     expect(side.files.some((file) => file.includes("atlas-view"))).toBe(false);
