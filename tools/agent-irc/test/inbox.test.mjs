@@ -138,7 +138,7 @@ test("backwards compatible: plain /inbox unchanged shape, no context key", async
   const sql = fakeSql();
   seed(sql);
   const res = await (await call(sql, "/inbox?cursor=0")).json();
-  assert.deepEqual(Object.keys(res).sort(), ["cursor", "messages", "tasks"]);
+  assert.deepEqual(Object.keys(res).sort(), ["cursor", "messages", "task_cursor", "tasks"]);
   assert.deepEqual(
     res.messages.map((m) => m.seq),
     [1, 4],
