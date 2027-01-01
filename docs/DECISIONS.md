@@ -159,6 +159,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)
 - ADR-0143 — One displayed stat set per creature: shared `displayStatsFor` returns the seven battle-v2 rows and a plain-words line so the hatch card and the Hub read the same numbers (issue #210, no migration)
 - ADR-0143 — One displayed stat set per creature: shared `displayStatsFor` is the single stat view model (rows, bar fill, training points, temperament lean, plain-words line) that `statPanelModel` and the hatch card both read, so the Hub and the side panel cannot disagree (issue #210, no migration)
+- ADR-0236 — Schema privilege hardening from the security review: revoke EXECUTE on every function in `public` (nine legacy helpers plus the newer ones such as `profiles_guard_first_catch`) and add a PGlite regression test that no table, sequence or function is reachable by the Supabase client roles (migration 0079)
 
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
@@ -2858,3 +2859,17 @@ Decision:
 Consequences:
 - The hatch card, the side-panel cards and the Hub Creatures tab read the same function, so a creature is described the same way everywhere.
 - The hatch reveal, the side-panel team cards and the Hub Creatures tab all render the same seven rows now; the reveal keeps its plain `Name: value` list, so it is a text version of the Hub card rather than a copy of its bars.
+## ADR-0236 — Schema privilege hardening: every public object is service-role only
+
+Status: Accepted (2027-01-01). Security review of the economy wave (WILA-21). Migration 0079 (`supabase/migrations/0079_function_grants.sql`). No dependency, permission, cron, binding, workflow, UI or art change.
+
+Context: the economy wave added five tables (`player_items`, `trades`, `den_yield_runs`, `activity_events`, `biome_control`) and eleven RPCs (`grant_item`, `set_creature_item` recreate, `trade_buy`, `grant_shells`, `den_yield_tick`, `activity_feed`, `activity_event_add`, `activity_events_prune`, `tribe_biome_strength`, `tribe_weekly_strength`, `tribe_is_underdog`, `biome_control_state`, `biome_control_tally`, `apply_energy_cost` recreate, `note_dex_tier` from 0055) and every one of them is RLS-on, revoked from `public, anon, authenticated` and granted to `service_role` only. Auditing the whole schema surfaced functions that were never revoked — `creature_hash_genes`, `creature_hash_temperament`, `creature_temperaments`, `creature_tp_ok`, `creature_tp_sum`, `creatures_claim_starter`, `creatures_fill_training`, `creatures_reset_ko_tends`, `profiles_guard_immutable` from 0001/0010/0014, and `profiles_guard_first_catch` from 0060 — so the Supabase client roles still had EXECUTE on them. A hand-written list goes stale the moment main adds another helper (0060 proved it inside one day), so the migration sweeps the catalog instead. None is `security definer` and their tables are RLS-closed, so there was no data path; it was a standing footgun for the next function that does become definer. Tables and sequences were already closed (revokes are present on all 37 table migrations; `0001_init.sql` also revokes the schema defaults).
+
+Decision:
+- **Migration 0079** loops over `pg_proc` in the `public` schema and, for every function, revokes EXECUTE from `public, anon, authenticated` and grants it to `service_role`. Extensions live in their own `extensions` schema (0009), so `public` holds only our own functions. The trigger functions run as the role doing the DML and the check helpers run for the role writing the row; only `service_role` (the Worker) and the migration owner write those tables, so nothing in the game loses access. On a fresh database 0079 runs before later migrations create their functions, so the regression test, not the sweep, is what keeps those closed.
+- **Regression test `supabase/test/privileges.test.ts`** (PGlite, three tests) enumerates the catalog rather than a list: every relation in `public` has no `SELECT/INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER` for `anon` or `authenticated`, every sequence has no `USAGE/SELECT/UPDATE`, every function in `public` has no `EXECUTE` for either role. The test database sets Supabase's permissive default privileges, so a table, sequence or function that forgets its revoke fails the suite.
+- **Deploy order**: apply 0079 any time after 0001; it touches no data.
+
+Consequences:
+- The whole `public` schema is reachable only through the Worker's service role, and that invariant is now tested on every future migration instead of being checked by eye.
+- An unknown client role calling a legacy helper through PostgREST now gets `permission denied` instead of a deterministic value.
