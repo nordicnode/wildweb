@@ -29,7 +29,7 @@ Shared by both: `docs/DECISIONS.md` (each side adds only its own ADRs), `docs/HA
 
 > **Owner's rule (2026-12-30).** The code agent must not touch graphical work, except really basic UI.
 >
-> **Allowed basic UI:** wiring a button to an action; showing a value or a line of text; laying out a list or card **with existing components and existing CSS classes** (for example the `el(...)` and `actionButton(...)` helpers in `extension/src/sidepanel.ts`); hiding or disabling an element.
+> **Allowed basic UI:** wiring a button to an action; showing a value or a line of text; laying out a list or card **with existing components and existing CSS classes** (for example the `el(...)` and `actionButton(...)` helpers in `extension/src/panel/core.ts`); hiding or disabling an element.
 >
 > **Forbidden:** any sprite, pixel, canvas, WebGL or PixiJS drawing code; creature rendering or anything that changes how a genome looks; map, tile, lair, landmark or atlas art; palettes and colours; fonts; new images or icons; new or changed CSS rules; restyling or theme changes; animation.
 >

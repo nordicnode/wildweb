@@ -185,13 +185,13 @@ describe("deploy check: privacy policy (ADR-0107)", () => {
     ).toEqual([
       {
         level: "ok",
-        message: "Privacy policy: PRIVACY_POLICY_URL is set in extension/src/sidepanel.ts",
+        message: "Privacy policy: PRIVACY_POLICY_URL is set in extension/src/panel/settings.ts",
       },
     ]);
     expect(checkPrivacyPolicy("const OTHER = 1;\n")).toEqual([
       {
         level: "error",
-        message: "PRIVACY_POLICY_URL constant not found in extension/src/sidepanel.ts",
+        message: "PRIVACY_POLICY_URL constant not found in extension/src/panel/settings.ts",
       },
     ]);
   });

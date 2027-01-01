@@ -89,7 +89,9 @@ describe("built extension output", () => {
     // non-JS asset; 1,501,886 bytes built).
     // 1.62 MB since ADR-0161: the season clock, state parser and plain-words
     // season helpers join the side panel bundle (1,601,613 bytes built).
-    expect(total).toBeLessThan(1_620_000);
+    // 1.7 MB since ADR-0082: the panel tabs draw held items and materials with
+    // the shared item-icon generators in the side panel.
+    expect(total).toBeLessThan(1_700_000);
     const all = jsFiles.map((file) => readFileSync(file, "utf8")).join("\n");
     // The no-eval stubs from vite.config.ts replaced Pixi's code generators.
     expect(all).toContain("pixi.js/unsafe-eval must be loaded");
