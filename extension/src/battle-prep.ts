@@ -21,6 +21,8 @@ export function prepCreatureInput(creature: Creature, now: number): PrepCreature
     speciesId: creature.speciesId,
     xp: creature.xp ?? 0,
     loadout: creature.loadout ?? null,
+    genome: creature.genome ?? null,
+    taught: creature.taught ?? [],
     heldItem: creature.heldItem ?? null,
     orders: creature.orders,
     available: availability.available,

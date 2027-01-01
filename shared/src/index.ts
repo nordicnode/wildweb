@@ -5,6 +5,7 @@ export * from "./battle";
 export * from "./battle/v2";
 export * from "./bond";
 export * from "./challenge";
+export * from "./chronicle";
 export * from "./clans";
 export * from "./classify";
 export * from "./constants";

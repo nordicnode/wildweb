@@ -4,6 +4,7 @@ import type {
   BattleSide,
   BiomeControlState,
   BiomeId,
+  ChronicleKind,
   CreatureGenome,
   CreatureProgressFields,
   CreatureSpeciesId,
@@ -58,6 +59,8 @@ export interface ProfileRecord {
   materials?: Record<string, number>;
   /** Cosmetic title slug bought at the Trader (ADR-0151); null or absent means none. */
   title?: string | null;
+  /** Reusable technique scrolls owned by the player (ADR-0195, migration 0068). */
+  scrolls?: string[];
   /** Tutorial progress (onboarding O4, ADR-0128); absent before migration 0061. */
   trail?: TrailRecord;
   /**
@@ -108,6 +111,8 @@ export interface CreatureRecord {
   heldItem?: string | null;
   /** Saved orders (ADR-0117, migration 0026); empty rules falls back to suggested orders. */
   orders?: Orders;
+  /** Technique ids taught by scrolls (ADR-0195, migration 0068); learnset and part moves derive on read. */
+  knownTechniques?: string[];
   /** Bond 0-100 (ADR-0175, migration 0058); absent before 0058. */
   bond?: number;
   /** Highest bond tier reached 0-4; bond never decays below its floor (ADR-0175). */
@@ -366,6 +371,7 @@ export interface GameRepository
     InventoryRepository,
     TribeControlRepository,
     ActivityRepository,
+    ChronicleRepository,
     TraderRepository,
     SeasonRepository,
     TitleRepository,
@@ -506,7 +512,11 @@ export interface ChallengeAttacker {
   stats: StatBlock;
   /** D2 fields (ADR-0040) the Worker turns into v1 battle stats via the shared bridge. */
   progress?: CreatureProgressFields;
-  /** Equipped loadout ids (ADR-0118): v2 battles use effectiveLoadout when absent. */
+  /** Its genome: parts unlock techniques, so the battle loadout knows them (ADR-0195). */
+  genome?: CreatureGenome | null;
+  /** Scroll-taught technique ids (ADR-0195). */
+  knownTechniques?: string[];
+  /** Equipped loadout ids (ADR-0118): v2 battles use loadoutFor, known-only, when absent. */
   loadout?: string[];
   /** Held item id (ADR-0118); null/absent means none. */
   heldItem?: string | null;
@@ -767,6 +777,18 @@ export type SetOrdersResult =
   | { outcome: "updated"; creature: CreatureRecord }
   | { outcome: "creature_not_found" | "invalid_orders" };
 
+export interface TeachScrollInput {
+  userId: string;
+  creatureId: string;
+  scrollId: string;
+  /** Technique the scroll teaches, already checked against data/scrolls.json. */
+  technique: string;
+}
+
+export type TeachScrollResult =
+  | { outcome: "taught" | "already_known"; creature: CreatureRecord }
+  | { outcome: "creature_not_found" | "missing_scroll" | "invalid_technique" };
+
 export interface ProgressRepository {
   /**
    * Applies XP/TP awards (built with shared `progressAward`) for play the Worker
@@ -785,6 +807,8 @@ export interface ProgressRepository {
   setCreatureItem(input: SetItemInput): Promise<SetItemResult>;
   /** Replace a creature's orders (ADR-0117); allowed in any state, like training. */
   setCreatureOrders(input: SetOrdersInput): Promise<SetOrdersResult>;
+  /** Teach an owned reusable scroll's technique to a creature (ADR-0195). */
+  teachCreatureScroll(input: TeachScrollInput): Promise<TeachScrollResult>;
 }
 
 // Activity feed (ADR-0156).
@@ -842,4 +866,27 @@ export interface ActivityRepository {
   ): Promise<ActivityEventRecord[]>;
   /** Records one event (den held/taken, Heart broke, seasons/control) and answers its id. */
   activityEventAdd(input: ActivityEventInput): Promise<number>;
+}
+
+/** One row to append to the world Chronicle (ADR-0185); plain words only. */
+export interface ChronicleInput {
+  kind: ChronicleKind;
+  text: string;
+  biome: BiomeId | null;
+  tribe: TribeId | null;
+  now: number;
+}
+
+export interface ChronicleEntryRecord {
+  id: number;
+  kind: ChronicleKind;
+  text: string;
+  biome: BiomeId | null;
+  tribe: TribeId | null;
+  createdAt: number;
+}
+
+export interface ChronicleRepository {
+  chronicleAdd(input: ChronicleInput): Promise<number>;
+  chroniclePage(options?: { before?: number; limit?: number }): Promise<ChronicleEntryRecord[]>;
 }

@@ -171,6 +171,7 @@ import type {
   BreedCreaturesResult,
   ChallengeDefender,
   ChallengeRefusal,
+  ChronicleEntryRecord,
   CreatureRecord,
   DecayResult,
   DenGuardRecord,
@@ -204,6 +205,8 @@ import type {
   SetLoadoutResult,
   SetOrdersInput,
   SetOrdersResult,
+  TeachScrollInput,
+  TeachScrollResult,
   TitleRecord,
   TradeBuyInput,
   TradeBuyResult,
@@ -247,6 +250,8 @@ function withProgress(c: CreatureRecord): { progress?: CreatureProgressFields } 
 function withChallengeFields(c: CreatureRecord) {
   return {
     ...withProgress(c),
+    ...(c.genome ? { genome: c.genome } : {}),
+    ...(c.knownTechniques ? { knownTechniques: [...c.knownTechniques] } : {}),
     ...(Array.isArray(c.loadout) ? { loadout: [...c.loadout] } : {}),
     ...(c.heldItem !== undefined ? { heldItem: c.heldItem } : {}),
     ...(c.orders !== undefined ? { orders: c.orders } : {}),
@@ -374,6 +379,8 @@ export class MemoryGameRepository implements GameRepository {
   >();
   readonly activityEvents: ActivityEventRecord[] = [];
   private activityId = 0;
+  readonly chronicle: ChronicleEntryRecord[] = [];
+  private chronicleId = 0;
   readonly creatures: CreatureRecord[] = [];
   readonly clans = new Map<string, MemoryClan>();
   readonly clanMembers = new Map<string, MemoryClanMember>();
@@ -2314,7 +2321,32 @@ export class MemoryGameRepository implements GameRepository {
     return { outcome: "updated", creature: { ...creature, orders: parsed.orders } };
   }
 
-  /** Mirrors 0006/0012/0060 attempt_catch: same checks, same order, same outcomes. */
+  async teachCreatureScroll(input: TeachScrollInput): Promise<TeachScrollResult> {
+    if (!/^[a-z][a-z0-9-]{1,31}$/.test(input.technique)) {
+      return { outcome: "invalid_technique" };
+    }
+    const profile = this.profiles.get(input.userId);
+    if (!profile || !(profile.scrolls ?? []).includes(input.scrollId)) {
+      return { outcome: "missing_scroll" };
+    }
+    const creature = this.creatures.find(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (!creature) {
+      return { outcome: "creature_not_found" };
+    }
+    const taught = creature.knownTechniques ?? [];
+    if (taught.includes(input.technique)) {
+      return { outcome: "already_known", creature: { ...creature, knownTechniques: [...taught] } };
+    }
+    creature.knownTechniques = [...taught, input.technique];
+    return {
+      outcome: "taught",
+      creature: { ...creature, knownTechniques: [...creature.knownTechniques] },
+    };
+  }
+
+  /** Mirrors 0006/0012 attempt_catch: same checks, same order, same outcomes. */ /** Mirrors 0006/0012/0060 attempt_catch: same checks, same order, same outcomes. */
   async attemptCatch(input: AttemptCatchInput): Promise<AttemptCatchResult> {
     const profile = this.profiles.get(input.userId);
     if (!profile) {
@@ -3723,6 +3755,36 @@ export class MemoryGameRepository implements GameRepository {
       ...({ playerId: input.playerId } as object),
     } as ActivityEventRecord);
     return id;
+  }
+
+  async chronicleAdd(input: {
+    kind: ChronicleEntryRecord["kind"];
+    text: string;
+    biome: BiomeId | null;
+    tribe: TribeId | null;
+    now: number;
+  }): Promise<number> {
+    const id = ++this.chronicleId;
+    this.chronicle.push({
+      id,
+      kind: input.kind,
+      text: input.text,
+      biome: input.biome,
+      tribe: input.tribe,
+      createdAt: input.now,
+    });
+    return id;
+  }
+
+  async chroniclePage(
+    options: { before?: number; limit?: number } = {},
+  ): Promise<ChronicleEntryRecord[]> {
+    const before = Math.max(0, Math.floor(options.before ?? 0));
+    const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 20)));
+    return this.chronicle
+      .filter((e) => before <= 0 || e.id < before)
+      .sort((a, b) => b.id - a.id)
+      .slice(0, limit);
   }
 
   async grantShells(userId: string, amount: number, _now: number): Promise<number | null> {

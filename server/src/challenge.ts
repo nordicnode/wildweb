@@ -6,10 +6,12 @@ import {
   type BattleInputV2,
   type BattleLog,
   type BattleLogV2,
+  BIOMES,
   BOND_AWARDS,
   baseTypes,
   battleFieldFromWorld,
   battleLogV2For,
+  battleSummaryV2,
   bridgeBattleStats,
   CHALLENGE,
   type Combatant,
@@ -17,13 +19,13 @@ import {
   computeStats,
   DEN_HELD_AWARD,
   denChallengeLevel,
-  effectiveLoadout,
   effectiveOrders,
   hasHomeAdvantage,
   isItemId,
   isValidRequestId,
   KO_RECOVERY_MS,
   koUntilFrom,
+  loadoutFor,
   maxOrderSlots,
   type ProgressAward,
   phaseAt,
@@ -38,6 +40,7 @@ import {
   type StoredBattleInputV2,
   simulateBattle,
   simulateBattleV2,
+  TRIBES,
   toBattleLog,
   toStoredBattleInput,
   toStoredBattleInputV2,
@@ -280,7 +283,15 @@ export function buildChallengeV2Combatant(
   if (!stats) {
     throw new Error(`battle v2: unknown species ${speciesId}`);
   }
-  const loadout = effectiveLoadout(c.loadout, speciesId);
+  const loadout = loadoutFor(
+    {
+      speciesId,
+      level: progress.level,
+      genome: c.genome ?? null,
+      taught: c.knownTechniques ?? [],
+    },
+    c.loadout ?? null,
+  );
   const orders = effectiveOrders(c.orders, loadout, {
     maxRules: maxOrderSlots({ level: progress.level, bond: c.bond ?? 0 }),
   });
@@ -437,6 +448,7 @@ function battleBody(
       ? new Date(createdAt + CHALLENGE.denCooldownMs).toISOString()
       : null,
     log,
+    summary: "combatants" in log ? battleSummaryV2(log).lines : null,
     energy: extra.energy,
     energyUpdatedAt: extra.energyUpdatedAt,
     createdAt: battle.createdAt,
@@ -635,6 +647,20 @@ export function registerChallengeRoutes(app: Hono<AppEnv>, ctx: ChallengeRouteCo
           battleAwards(prepared.attackers, prepared.defenders, winner),
           () => ctx.logger.error("award_progress_failed", { requestId: c.get("requestId") }),
         );
+        if (winner === "attacker" && applied.battle.flipped) {
+          const biome = applied.den?.biome ?? prepared.den.biome;
+          try {
+            await repository.chronicleAdd({
+              kind: "den_flip",
+              text: `${TRIBES[applied.battle.attackerTribe].name} took a ${BIOMES[biome].name} den from ${TRIBES[applied.battle.defenderTribe].name}.`,
+              biome,
+              tribe: applied.battle.attackerTribe,
+              now: nowMs,
+            });
+          } catch {
+            // Best effort: a missing Chronicle line never fails the battle.
+          }
+        }
         if (winner === "defender") {
           await awardHeldDefenders(repository, prepared.defenders, nowMs, () =>
             ctx.logger.error("award_held_failed", { requestId: c.get("requestId") }),

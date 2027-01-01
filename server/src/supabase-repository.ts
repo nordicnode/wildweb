@@ -8,6 +8,7 @@ import {
   type BustleHistoryEntry,
   type BustleTrendSource,
   blightGuardShiftMs,
+  type ChronicleKind,
   type ClanBracketId,
   type ClanGoalKind,
   type CreatureSpeciesId,
@@ -118,6 +119,8 @@ import type {
   BreedCreaturesResult,
   BreedEggRecord,
   ChallengeRefusal,
+  ChronicleEntryRecord,
+  ChronicleInput,
   CreatureRecord,
   DecayResult,
   DenGuardRecord,
@@ -164,6 +167,7 @@ interface DbProfile {
   shells?: number;
   materials?: unknown;
   title?: string | null;
+  scrolls?: unknown;
   trail_done?: number;
   trail_steps?: number;
   trail_skipped_at?: string | null;
@@ -226,6 +230,7 @@ interface DbCreature {
   loadout?: unknown;
   held_item?: string | null;
   orders?: unknown;
+  known_techniques?: unknown;
   bond?: number;
   bond_tier?: number;
   nickname?: string | null;
@@ -825,6 +830,9 @@ function mapProfile(row: DbProfile): ProfileRecord {
     ...(row.shells !== undefined ? { shells: Number(row.shells) } : {}),
     ...(row.materials !== undefined ? { materials: mapMaterials(row.materials) } : {}),
     ...(row.title !== undefined ? { title: row.title } : {}),
+    ...(Array.isArray(row.scrolls)
+      ? { scrolls: row.scrolls.filter((entry): entry is string => typeof entry === "string") }
+      : {}),
     ...(row.trail_done !== undefined
       ? {
           trail: mapTrail({
@@ -847,6 +855,45 @@ const ACTIVITY_KINDS_LOCAL = new Set<ActivityEventKind>([
   "control_changed",
   "event_start",
 ]);
+
+export function parseChronicleRows(raw: unknown): ChronicleEntryRecord[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const out: ChronicleEntryRecord[] = [];
+  for (const row of raw) {
+    if (typeof row !== "object" || row === null) continue;
+    const r = row as Record<string, unknown>;
+    const id = Number(r.id);
+    const createdAt = Number(r.createdAt);
+    if (!Number.isFinite(id) || !Number.isFinite(createdAt)) continue;
+    if (typeof r.kind !== "string" || typeof r.text !== "string") continue;
+    if (!(CHRONICLE_KINDS_LOCAL as readonly string[]).includes(r.kind)) continue;
+    const biome = typeof r.biome === "string" && isBiomeId(r.biome) ? r.biome : null;
+    const tribe =
+      typeof r.tribe === "string" && (TRIBE_IDS as readonly string[]).includes(r.tribe)
+        ? (r.tribe as TribeId)
+        : null;
+    out.push({
+      id,
+      kind: r.kind as ChronicleKind,
+      text: r.text.slice(0, 240),
+      biome,
+      tribe,
+      createdAt,
+    });
+  }
+  return out;
+}
+
+const CHRONICLE_KINDS_LOCAL: readonly ChronicleKind[] = [
+  "heart_broken",
+  "region_named",
+  "den_flip",
+  "herd",
+  "first",
+  "record",
+];
 
 export function parseActivityEvents(raw: unknown): ActivityEventRecord[] {
   if (!Array.isArray(raw)) {
@@ -997,6 +1044,13 @@ function mapCreature(row: DbCreature): CreatureRecord {
       : {}),
     ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
     ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
+    ...(Array.isArray(row.known_techniques)
+      ? {
+          knownTechniques: row.known_techniques.filter(
+            (entry): entry is string => typeof entry === "string",
+          ),
+        }
+      : {}),
     ...(row.bond !== undefined ? { bond: normaliseBond(row.bond) } : {}),
     ...(row.bond_tier !== undefined ? { bondTier: Number(row.bond_tier) } : {}),
     ...(row.nickname !== undefined ? { nickname: row.nickname } : {}),
@@ -1012,6 +1066,9 @@ interface DbProgressRow {
   tp_unspent?: number;
   /** genome->size, for the size lean (ADR-0040); null for a creature without a genome. */
   size?: unknown;
+  /** Genome and scroll-taught techniques: what the battle loadout may hold (ADR-0195). */
+  genome?: unknown;
+  known_techniques?: unknown;
   /** Loadout, held item and saved orders for v2 challenge combatants (ADR-0118). */
   loadout?: unknown;
   held_item?: string | null;
@@ -1260,6 +1317,26 @@ export function createSupabaseRepository(
         p_created_at: iso(input.now),
       });
       return Number(id);
+    },
+
+    async chronicleAdd(input: ChronicleInput): Promise<number> {
+      const id = await rpc<number | string>("chronicle_add", {
+        p_kind: input.kind,
+        p_text: input.text,
+        p_biome: input.biome,
+        p_tribe: input.tribe,
+        p_created_at: iso(input.now),
+      });
+      return Number(id);
+    },
+
+    async chroniclePage(
+      options: { before?: number; limit?: number } = {},
+    ): Promise<ChronicleEntryRecord[]> {
+      const before = Math.max(0, Math.floor(options.before ?? 0));
+      const limit = Math.max(1, Math.min(50, Math.floor(options.limit ?? 20)));
+      const raw = await rpc<unknown>("chronicle_page", { p_before: before, p_limit: limit });
+      return parseChronicleRows(raw);
     },
 
     async scoutDen(input): Promise<ScoutDenResult> {
@@ -1540,7 +1617,7 @@ export function createSupabaseRepository(
         const progressRows =
           ids.length > 0
             ? await selectRows<DbProgressRow>(
-                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,loadout,held_item,orders,bond`,
+                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,genome,known_techniques,loadout,held_item,orders,bond`,
               )
             : [];
         const progress = new Map(
@@ -1559,6 +1636,19 @@ export function createSupabaseRepository(
                 },
                 ...(Array.isArray(row.loadout)
                   ? { loadout: row.loadout.filter((id): id is string => typeof id === "string") }
+                  : {}),
+                ...(row.genome !== undefined
+                  ? {
+                      genome:
+                        row.genome !== null && isCreatureGenome(row.genome) ? row.genome : null,
+                    }
+                  : {}),
+                ...(Array.isArray(row.known_techniques)
+                  ? {
+                      knownTechniques: row.known_techniques.filter(
+                        (id): id is string => typeof id === "string",
+                      ),
+                    }
                   : {}),
                 ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
                 ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
@@ -1977,6 +2067,28 @@ export function createSupabaseRepository(
         return { outcome };
       }
       return { outcome: "invalid_trade" };
+    },
+
+    async teachCreatureScroll(input) {
+      const result = await rpc<{ outcome: string; creature?: DbCreature }>(
+        "teach_creature_scroll",
+        {
+          p_user_id: input.userId,
+          p_creature_id: input.creatureId,
+          p_scroll_id: input.scrollId,
+          p_technique: input.technique,
+        },
+      );
+      if ((result.outcome === "taught" || result.outcome === "already_known") && result.creature) {
+        return { outcome: result.outcome, creature: mapCreature(result.creature) };
+      }
+      switch (result.outcome) {
+        case "missing_scroll":
+        case "invalid_technique":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "creature_not_found" };
+      }
     },
 
     async setCreatureOrders(input) {

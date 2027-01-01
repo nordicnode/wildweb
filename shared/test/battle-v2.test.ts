@@ -20,6 +20,7 @@ import {
   effectiveLoadout,
   HIT_FLAGS,
   initiativeWits,
+  knownTechniques,
   LAUNCH_TECHNIQUE_ORDER,
   type LoadoutParse,
   overexertHpPerPoint,
@@ -852,26 +853,21 @@ describe("battle v2 loadouts (ADR-0113)", () => {
     expect(parseLoadout([1]).ok).toBe(false);
   });
 
-  it("derives sensible default loadouts for the founders from their types", () => {
-    expect(defaultLoadout("bognewt")).toEqual(["mudslap", "bog-surge", "sludge-spit", "miasma"]);
-    expect(defaultLoadout("gilded-magpie")).toEqual(["coin-toss", "golden-ram", "gust", "cyclone"]);
-    expect(defaultLoadout("glowmoth")).toEqual([
-      "shard-shot",
-      "crystal-lance",
-      "prism-beam",
-      "facet-wall",
-    ]);
+  it("derives sensible default loadouts from the level-10 archetype learnsets", () => {
+    expect(defaultLoadout("bognewt")).toEqual(["mudslap", "sludge-spit", "tackle", "mirefield"]);
+    expect(defaultLoadout("gilded-magpie")).toEqual(["coin-toss", "gust", "tackle", "haggle"]);
+    expect(defaultLoadout("glowmoth")).toEqual(["shard-shot", "resonance", "tackle", "shardfield"]);
     expect(defaultLoadout("reef-puffer")).toEqual([
       "splash-jet",
-      "tsunami",
-      "undertow",
+      "brine-spray",
+      "tackle",
       "drizzle-call",
     ]);
-    expect(defaultLoadout("canopy-howler")).toEqual(["swipe", "maul", "vine-lash", "canopy-crash"]);
+    expect(defaultLoadout("canopy-howler")).toEqual(["swipe", "vine-lash", "tackle", "pounce"]);
     expect(defaultLoadout("highland-ibex")).toEqual([
       "frost-nip",
-      "avalanche",
       "ice-fang",
+      "tackle",
       "snowfall",
     ]);
     for (const speciesId of [
@@ -887,6 +883,13 @@ describe("battle v2 loadouts (ADR-0113)", () => {
       expect(new Set(loadout).size).toBe(4);
       expect(parseLoadout(loadout).ok).toBe(true);
     }
+    // Higher levels unlock signature moves from the learnset.
+    expect(knownTechniques({ speciesId: "canopy-howler", level: 40 })).toContain("pack-hunt");
+    expect(knownTechniques({ speciesId: "bognewt", level: 40 })).toContain("miasma");
+    expect(knownTechniques({ speciesId: "bognewt", level: 1 })).toEqual(["tackle", "sludge-spit"]);
+    // A loadout must be known when a known list is supplied.
+    expect(parseLoadout(["zap"], ["sludge-spit"]).ok).toBe(false);
+    expect(parseLoadout(["sludge-spit"], ["sludge-spit"]).ok).toBe(true);
   });
 
   it("reads stored loadouts leniently and falls back to the default", () => {
