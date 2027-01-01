@@ -2021,6 +2021,7 @@ Consequences:
 
 
 ## ADR-0166 — Dex where-to-find hints and biome-completion titles
+Status: Accepted (2027-01-01). Cohesion audit #11 (`docs/design/cohesion-audit.md` §7 row 11, "The living world talks: rumours, Chronicle, migrations" — first slice), CODE-AGENT-BRIEF §5 Task 11. Migration 0064 (lore stream block 0064–0065, renumbered from 0056 when the block was reassigned; gaps 0053–0063 are listed in `scripts/check-deploy.ts` until those crews land) and ADR-0185 (block 0185–0189). No new dependencies, permissions, KV writes, cron slots or wrangler changes; no graphics-owned files.
 
 Status: Accepted (2027-01-01, crew 1 — dex with depth). Cohesion audit #8. No migration, no new route, no graphics/CSS/dependencies/permissions/workflow/deploy changes.
 
