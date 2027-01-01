@@ -61,7 +61,7 @@ export function evolutionTraitFor(speciesId: string, branchKey: string): string 
  * trait yet earns one. Answers the creature when a trait was granted.
  */
 export async function grantBondTraitSafely(
-  repository: Pick<GameRepository, "awardBond" | "getCreature" | "grantCreatureTrait">,
+  repository: Pick<GameRepository, "getCreature" | "grantCreatureTrait">,
   userId: string,
   change: { creatureId: string; bond: number },
   onError?: () => void,
