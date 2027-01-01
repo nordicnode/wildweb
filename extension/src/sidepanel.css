@@ -1926,6 +1926,25 @@ button:disabled .cost-pips .pip {
   font-size: 11px;
 }
 
+/* The Chronicle (ADR-0185): plain server lines with a quiet age. */
+.chronicle-card .quest-list li.chronicle-row {
+  padding-bottom: 6px;
+  border-bottom: 2px solid var(--edge);
+}
+
+.chronicle-card .quest-list li.chronicle-row:last-child {
+  border-bottom: 0;
+}
+
+.chronicle-row p {
+  margin: 0;
+}
+
+.chronicle-when {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
 .site-card.is-empty h2 {
   margin-top: 0;
 }

@@ -15,6 +15,7 @@ export function signOut(): void {
     state.nudge = null;
     state.reveal = null;
     state.quests = null;
+    state.chronicle = { status: "signed-out" };
     state.breedPick = null;
     state.loadoutEdit = null;
     state.itemEdit = null;

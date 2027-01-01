@@ -239,6 +239,47 @@ export function demoActivity(now: number): unknown {
   };
 }
 
+/** The shared Chronicle (ADR-0185): plain server lines, newest first, paged by id. */
+export function demoChronicle(now: number, before?: number): unknown {
+  const hour = 3_600_000;
+  const entries = [
+    {
+      id: 6,
+      kind: "herd",
+      text: "A herd of Glowmoth arrived in the Caverns.",
+      biome: "caverns",
+      tribe: null,
+      createdAt: now - 2 * hour,
+    },
+    {
+      id: 5,
+      kind: "heart_broken",
+      text: "A Blight Heart in the Caverns broke.",
+      biome: "caverns",
+      tribe: null,
+      createdAt: now - 20 * hour,
+    },
+    {
+      id: 4,
+      kind: "den_flip",
+      text: "The Emberclaw took a den in the Swamp.",
+      biome: "swamp",
+      tribe: "emberclaw",
+      createdAt: now - 30 * hour,
+    },
+    {
+      id: 3,
+      kind: "region_named",
+      text: "The Caverns heartland was named the Glowdeep.",
+      biome: "caverns",
+      tribe: null,
+      createdAt: now - 3 * 24 * hour,
+    },
+  ];
+  const page = before === undefined ? entries.slice(0, 3) : entries.filter((e) => e.id < before);
+  return { entries: page, nextBefore: before === undefined ? 4 : null };
+}
+
 export function demoDex(now = Date.UTC(2027, 0, 1, 12)): unknown {
   const hour = Math.floor(now / 3_600_000);
   const seed = "0123456789abcdef0123456789abcdef";
@@ -537,6 +578,7 @@ function emptyResponse(pathname: string, now: number): DemoResponse | null {
     };
   }
   if (pathname === "/activity") return { status: 200, body: { events: [] } };
+  if (pathname === "/chronicle") return { status: 200, body: { entries: [], nextBefore: null } };
   if (pathname === "/season") {
     const season = demoSeason(now) as Record<string, unknown>;
     return { status: 200, body: { ...season, tribes: [], top: [], archive: [] } };
@@ -707,6 +749,13 @@ export function demoResponse(
   if (method === "GET" && pathname === "/me") return { status: 200, body: demoMe(now) };
   if (method === "GET" && pathname === "/quests") return { status: 200, body: demoQuests(now) };
   if (method === "GET" && pathname === "/activity") return { status: 200, body: demoActivity(now) };
+  if (method === "GET" && pathname === "/chronicle") {
+    const before = Number(parsed.searchParams.get("before"));
+    return {
+      status: 200,
+      body: demoChronicle(now, Number.isFinite(before) && before > 0 ? before : undefined),
+    };
+  }
   if (method === "GET" && pathname === "/me/dex") {
     return { status: 200, body: demoDex(now) };
   }
