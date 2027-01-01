@@ -58,6 +58,15 @@ function scoreOf(hay: string, q: string): number {
 
 export interface SearchIndex {
   places: readonly Place[];
+  /** The player's visited places with their names (ADR-0077), on this device only. */
+  visited?: readonly {
+    key: string;
+    biome: BiomeId;
+    x: number;
+    y: number;
+    name?: string;
+    unclaimed?: boolean;
+  }[];
 }
 
 /** Synchronous matches over public, bundled names (no browsing data involved). */
@@ -98,6 +107,21 @@ export function searchNames(index: SearchIndex, query: string, limit = 8): Searc
         score: s,
       });
     }
+    for (const v of index.visited ?? []) {
+      if (!v.name) continue;
+      const s = scoreOf(v.name, q);
+      if (s <= 0) continue;
+      out.push({
+        kind: "visited",
+        title: v.name,
+        detail: `${v.unclaimed ? "Unclaimed" : "Held"} · you've been here · ${BIOMES[v.biome].name}`,
+        biome: v.biome,
+        x: v.x,
+        y: v.y,
+        denKey: v.key,
+        score: s + 10,
+      });
+    }
     for (const pl of index.places) {
       const s = scoreOf(pl.name, q);
       if (s > 0)
@@ -113,7 +137,12 @@ export function searchNames(index: SearchIndex, query: string, limit = 8): Searc
         });
     }
   }
-  return out.sort((a, b) => b.score - a.score || (a.title < b.title ? -1 : 1)).slice(0, limit);
+  // A visited curated site also matches as a plain site: keep the visited row.
+  const visitedTitles = new Set(out.filter((r) => r.kind === "visited").map((r) => r.title));
+  return out
+    .filter((r) => r.kind === "visited" || !visitedTitles.has(r.title))
+    .sort((a, b) => b.score - a.score || (a.title < b.title ? -1 : 1))
+    .slice(0, limit);
 }
 
 /**

@@ -1,19 +1,32 @@
-// On-device cache for seed-only atlas data (ADR-0044): the features JSON and
-// painted terrain/road chunks as PNG blobs in IndexedDB. Everything cached here
-// is derived from the public world seed; no browsing or player data is stored.
-// Live layers (territory, fog, dens) are never cached here.
+// On-device caches for procedural art, in IndexedDB.
+//
+// AtlasCache (ADR-0044): the features JSON and painted terrain/road chunks as
+// PNG blobs. Everything cached there is derived from the public world seed.
+// Live layers (territory, fog, dens) are never cached.
+//
+// ArtCache (ADR-0080): genome-only creature sprite bakes, in their own
+// database so neither cache's pruning can drop the other's rows. Keys are
+// hashes; no browsing data, site names or URLs are stored.
+//
+// Every key starts with a version prefix. Pruning drops rows of any other
+// prefix (an older style) and then the oldest rows past the size cap.
 
-const DB = "wildweb-atlas";
-const STORE = "kv";
 export const CACHE_MAX_ENTRIES = 1600;
+const STORE = "kv";
 
-function open(): Promise<IDBDatabase | null> {
+function open(name: string): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
     if (typeof indexedDB === "undefined") {
       resolve(null);
       return;
     }
-    const req = indexedDB.open(DB, 1);
+    let req: IDBOpenDBRequest;
+    try {
+      req = indexedDB.open(name, 1);
+    } catch {
+      resolve(null);
+      return;
+    }
     req.onupgradeneeded = () => {
       const store = req.result.createObjectStore(STORE);
       store.createIndex("at", "at");
@@ -28,18 +41,53 @@ interface Row {
   value: unknown;
 }
 
-export class AtlasCache {
-  private db: Promise<IDBDatabase | null> = open();
+/**
+ * Which keys to delete, given every key oldest first: rows from another
+ * version prefix always go, and then the oldest until at most `max` remain.
+ */
+export function keysToPrune(
+  keysOldestFirst: readonly string[],
+  prefix: string,
+  max: number,
+): string[] {
+  const current = (key: string) => key.startsWith(`${prefix}:`);
+  let extra = keysOldestFirst.filter(current).length - max;
+  const out: string[] = [];
+  for (const key of keysOldestFirst) {
+    if (!current(key)) out.push(key);
+    else if (extra > 0) {
+      out.push(key);
+      extra--;
+    }
+  }
+  return out;
+}
 
-  constructor(private readonly prefix: string) {}
+export class IdbCache {
+  private db: Promise<IDBDatabase | null>;
+
+  constructor(
+    private readonly prefix: string,
+    dbName: string,
+    private readonly maxEntries: number,
+  ) {
+    this.db = open(dbName);
+  }
 
   async get<T>(key: string): Promise<T | null> {
     const db = await this.db;
     if (!db) return null;
     return new Promise((resolve) => {
-      const req = db.transaction(STORE, "readonly").objectStore(STORE).get(`${this.prefix}:${key}`);
-      req.onsuccess = () => resolve(((req.result as Row | undefined)?.value as T) ?? null);
-      req.onerror = () => resolve(null);
+      try {
+        const req = db
+          .transaction(STORE, "readonly")
+          .objectStore(STORE)
+          .get(`${this.prefix}:${key}`);
+        req.onsuccess = () => resolve(((req.result as Row | undefined)?.value as T) ?? null);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
     });
   }
 
@@ -47,38 +95,50 @@ export class AtlasCache {
     const db = await this.db;
     if (!db) return;
     await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put({ at: Date.now(), value } satisfies Row, `${this.prefix}:${key}`);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+      try {
+        const tx = db.transaction(STORE, "readwrite");
+        tx.objectStore(STORE).put({ at: Date.now(), value } satisfies Row, `${this.prefix}:${key}`);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      } catch {
+        resolve();
+      }
     });
   }
 
-  /** Keeps the store under CACHE_MAX_ENTRIES, dropping the oldest rows and other versions. */
+  /** Keeps the store under its cap, dropping other versions and then the oldest rows. */
   async prune(): Promise<void> {
     const db = await this.db;
     if (!db) return;
     await new Promise<void>((resolve) => {
-      const tx = db.transaction(STORE, "readwrite");
-      const store = tx.objectStore(STORE);
-      const count = store.count();
-      count.onsuccess = () => {
-        let extra = count.result - CACHE_MAX_ENTRIES;
-        const cursor = store.index("at").openCursor();
+      try {
+        const tx = db.transaction(STORE, "readwrite");
+        const store = tx.objectStore(STORE);
+        const keys: string[] = [];
+        const cursor = store.index("at").openKeyCursor();
         cursor.onsuccess = () => {
           const c = cursor.result;
-          if (!c) return;
-          const stale =
-            typeof c.primaryKey === "string" && !c.primaryKey.startsWith(`${this.prefix}:`);
-          if (stale || extra > 0) {
-            c.delete();
-            extra--;
+          if (c) {
+            keys.push(String(c.primaryKey));
+            c.continue();
+            return;
           }
-          c.continue();
+          for (const key of keysToPrune(keys, this.prefix, this.maxEntries)) store.delete(key);
         };
-      };
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      } catch {
+        resolve();
+      }
     });
+  }
+}
+
+/** Seed-only atlas data (ADR-0044). */
+export class AtlasCache extends IdbCache {
+  constructor(prefix: string) {
+    super(prefix, "wildweb-atlas", CACHE_MAX_ENTRIES);
   }
 }

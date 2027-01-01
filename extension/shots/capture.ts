@@ -39,13 +39,15 @@ const ALL_VIEWS = [
   "region",
   "den",
   "close",
-  "creatures",
+  "team",
+  "dex-empty",
   "intro",
   "panel",
   "home",
   "breed",
   "trader",
   "tabs",
+  "dex",
 ] as const;
 // Close (Den-level) view centred on one spot per biome, no den card open.
 const CLOSE_SPOTS: Record<string, [number, number]> = {
@@ -250,12 +252,21 @@ async function hubShots(want: View[]): Promise<void> {
       console.log("wrote", file);
     }
   }
-  if (want.includes("creatures")) {
-    await page.click("[data-tab='creatures']");
+  if (want.includes("team")) {
+    await page.click("[data-tab='team']");
     await page.waitForSelector("[data-roster] .roster-card");
     await page.waitForTimeout(800); // genome sprites compose asynchronously
-    const file = path.join(out, "hub-creatures.png");
+    const file = path.join(out, "hub-team.png");
     await page.screenshot({ path: file, fullPage: true });
+    console.log("wrote", file);
+  }
+  if (want.includes("dex-empty")) {
+    // A local build has no server, so the Dex shows its signed-out state.
+    await page.click("[data-tab='dex']");
+    await page.waitForSelector("[data-dex-empty]");
+    await page.waitForTimeout(400);
+    const file = path.join(out, "hub-dex-signed-out.png");
+    await page.screenshot({ path: file });
     console.log("wrote", file);
   }
   await ctx.close();
@@ -291,7 +302,7 @@ async function panelShots(want: View[]): Promise<void> {
   await ctx.close();
 }
 
-if (views.some((v) => ["world", "region", "den", "close", "creatures"].includes(v))) {
+if (views.some((v) => ["world", "region", "den", "close", "team", "dex-empty"].includes(v))) {
   await hubShots(views);
 }
 if (views.includes("intro") || views.includes("panel")) {
@@ -464,10 +475,39 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
     await card.screenshot({ path: file });
     console.log("wrote", file);
   }
+  if (want.includes("dex")) {
+    // The Map's Dex tab against the demo /me/dex (4 caught, 5 seen of 50).
+    const hub = await ctx.newPage();
+    await hub.setViewportSize({ width: 1600, height: 1048 });
+    watch(hub);
+    await hub.goto(`chrome-extension://${id}/hub.html#dex`);
+    await hub.waitForSelector("[data-dex-grid] .dex-card", { timeout: 15_000 });
+    await hub.waitForTimeout(1000); // genome sprites compose asynchronously
+    let file = path.join(out, "hub-dex.png");
+    await hub.screenshot({ path: file });
+    console.log("wrote", file);
+    await hub.locator(".dex-card.is-caught .dex-card-btn").first().click();
+    await hub.waitForSelector("[data-dex-detail]");
+    await hub.waitForTimeout(500);
+    file = path.join(out, "hub-dex-detail.png");
+    await hub.screenshot({ path: file });
+    console.log("wrote", file);
+    await hub.keyboard.press("Escape");
+    await hub.locator("[data-dex-filters] [data-value='caught']").click();
+    await hub.waitForTimeout(500);
+    file = path.join(out, "hub-dex-filtered.png");
+    await hub.screenshot({ path: file, fullPage: true });
+    console.log("wrote", file);
+  }
   await ctx.close();
 }
 
-if (views.includes("home") || views.includes("breed") || views.includes("trader")) {
+if (
+  views.includes("home") ||
+  views.includes("breed") ||
+  views.includes("trader") ||
+  views.includes("dex")
+) {
   await homeShots(views.filter((v) => v !== "tabs"));
 }
 if (views.includes("tabs")) {

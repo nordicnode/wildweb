@@ -258,9 +258,18 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
     await expect(mapHost).toHaveAttribute("data-chunks-pending", "0", { timeout: 60_000 });
     await hub.locator("[data-zoom='reset']").click();
     await expect(mapHost).toHaveAttribute("data-map-detail", "world");
+    await expect(hub).toHaveTitle("Wildweb Map");
+    await expect(hub.locator("[data-tab='clan']")).toHaveCount(0);
     await hub.locator("[data-tab='dex']").click();
     await expect(hub.locator("[data-panel='dex']")).toBeVisible();
     await expect(hub.locator("[data-panel='map']")).toBeHidden();
+    // A local build has no server: the Dex says how to sign in, with a way to do it.
+    await expect(hub.locator("[data-dex-empty]")).toContainText("Sign in to see your dex");
+    await hub.locator("[data-dex-empty] [data-action='open-panel']").click();
+    await expect(hub.locator("[data-dex-status]")).not.toBeEmpty();
+    await hub.locator("[data-tab='team']").click();
+    await expect(hub.locator("[data-panel='team']")).toBeVisible();
+    await expect(hub.locator("[data-panel='team']")).toContainText("Tribe tab");
     await hub.locator("[data-tab='map']").click();
     await expect(hub.locator("[data-panel='map']")).toBeVisible();
 
