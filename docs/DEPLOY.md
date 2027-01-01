@@ -89,6 +89,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0126_trade_states.sql` — living villages trade S2: the hourly `trade_states` record and `trade_tallies` counts (ADR-0525)
 - `0129_market_day.sql` — living villages trade S3: `profiles.market_day` counters and the 7-day `trades_prune` (ADR-0534)
 - `0130_market_trade.sql` — living villages trade S3: `market_trade`, one idempotent market batch with the sell cap, buy limit and delivery tallies (ADR-0534)
+- `0131_trade_buy_request_ids.sql` — audit WILA-43: `trade_buy` refuses a request id already used by a market batch instead of replaying it (ADR-0534)
 
 `0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0084) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).
 

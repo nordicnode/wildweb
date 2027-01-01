@@ -153,7 +153,7 @@ describe("market_trade (migrations 0129-0130, ADR-0534)", () => {
     expect(marketDay.rows[0]?.market_day.sold).toBe(0);
   });
 
-  it("sells a material: Shells in, purse out, supply and hub tallies in", async () => {
+  it("sells a material: Shells in, purse out, supply and hub tallies in (1x always)", async () => {
     await setShells(0);
     await setMaterial("peat", 5);
     const res = await trade(
@@ -168,8 +168,8 @@ describe("market_trade (migrations 0129-0130, ADR-0534)", () => {
     expect(await shells()).toBe(5);
     expect(await held("peat")).toBe(0);
     expect(await tally(100, 2)).toBe(5);
-    // Standing on the hub's own landmark doubles the prosperity credit.
-    expect(await tally(204, 2)).toBe(10);
+    // The hub_at flag is client-asserted: the tally credits 1x always (audit WILA-43).
+    expect(await tally(204, 2)).toBe(5);
   });
 
   it("replays a repeated request id with no second charge and no second tally", async () => {
@@ -184,6 +184,33 @@ describe("market_trade (migrations 0129-0130, ADR-0534)", () => {
     expect(await shells()).toBe(70);
     expect(await held("peat")).toBe(3);
     expect(await tally(100, 2)).toBe(3);
+  });
+
+  it("never replays a Trader row with the same request id (audit WILA-43)", async () => {
+    await setShells(100);
+    await db.query(
+      `insert into public.trades (user_id, request_id, sku, price, outcome)
+       values ($1, $2, 'tonic', 40, '{"outcome":"purchased","shells":60,"price":40}'::jsonb)`,
+      [USER, "market-request-0001"],
+    );
+    const res = await trade([line({ material: "peat", side: "buy", qty: 1, unit: 10 })]);
+    expect(res.outcome).toBe("invalid_request");
+    expect(await shells()).toBe(100);
+    expect(await held("peat")).toBe(0);
+  });
+
+  it("never replays a market row through trade_buy (audit WILA-43)", async () => {
+    await setShells(100);
+    await trade([line({ material: "peat", side: "buy", qty: 1, unit: 10 })]);
+    expect(await shells()).toBe(90);
+    const trader = await db.query<{ r: { outcome: string } }>(
+      `select public.trade_buy(
+         $1::uuid, $2, $3, 'tonic', 40, null, null, null, null, 4, $4::timestamptz
+       ) as r`,
+      [USER, "market-request-0001", "tonic", NOW.toISOString()],
+    );
+    expect(trader.rows[0]?.r.outcome).toBe("invalid_request");
+    expect(await shells()).toBe(90);
   });
 
   it("refuses the 13th sale in a day and takes nothing", async () => {

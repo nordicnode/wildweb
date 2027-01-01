@@ -39,6 +39,7 @@ as $$
 declare
   v_profile public.profiles;
   v_existing jsonb;
+  v_existing_sku text;
   v_outcome jsonb;
   v_line jsonb;
   v_record record;
@@ -133,11 +134,16 @@ begin
     return jsonb_build_object('outcome', 'profile_missing');
   end if;
 
-  -- Idempotency: a repeated request id returns the original result.
-  select outcome into v_existing
+  -- Idempotency: a repeated market request id returns the original result.
+  -- A request id already used by a Trader purchase is refused, never replayed
+  -- as a market batch (audit WILA-43).
+  select outcome, sku into v_existing, v_existing_sku
     from public.trades
    where user_id = p_user_id and request_id = p_request_id;
   if found then
+    if v_existing_sku is distinct from 'market:batch' then
+      return jsonb_build_object('outcome', 'invalid_request');
+    end if;
     return v_existing || jsonb_build_object('outcome', 'replayed', 'shells', v_profile.shells);
   end if;
 
@@ -264,12 +270,10 @@ begin
     v_scope := (v_line ->> 'scope')::int;
     perform public.trade_tally_add(p_hour, v_scope::smallint, 2::smallint, v_qty);
     if v_line ->> 'side' = 'sell' then
-      perform public.trade_tally_add(
-        p_hour,
-        (200 + p_hub)::smallint,
-        2::smallint,
-        case when coalesce(p_hub_at, false) then v_qty * 2 else v_qty end
-      );
+      -- One prosperity credit per sold unit. The client-asserted hub_at
+      -- flag buys nothing extra (audit WILA-43): it stays in the signature
+      -- only so a caller can pass it without a second migration.
+      perform public.trade_tally_add(p_hour, (200 + p_hub)::smallint, 2::smallint, v_qty);
     end if;
   end loop;
 
