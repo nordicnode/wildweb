@@ -9,6 +9,7 @@ import {
   eventPackageById,
   eventPackageForEvent,
   eventPackageMaterial,
+  openEventQuestTemplates,
   packageLogLine,
   parseEventPackages,
 } from "../src/world/packages";
@@ -226,5 +227,24 @@ describe("event packages (ADR-0190)", () => {
       /duplicate id/,
     );
     expect(() => parseEventPackages({ version: 2, packages: [] })).toThrow(/expected/);
+  });
+
+  it("opens one event quest per chain and the next once the first is claimed (ADR-0192)", () => {
+    const packages = EVENT_PACKAGES;
+    const festival = eventPackageById("festival");
+    const starfall = eventPackageById("starfall");
+    if (!festival || !starfall) {
+      throw new Error("festival and starfall packages must exist");
+    }
+    expect(openEventQuestTemplates([festival], [])).toEqual(["event-festival-catch"]);
+    expect(openEventQuestTemplates([festival], ["event-festival-catch"])).toEqual([
+      "event-festival-trade",
+    ]);
+    expect(
+      openEventQuestTemplates([festival], ["event-festival-catch", "event-festival-trade"]),
+    ).toEqual([]);
+    expect(openEventQuestTemplates([starfall], ["event-starfall"])).toEqual([]);
+    expect(openEventQuestTemplates(packages, [])).toContain("event-starfall");
+    expect(openEventQuestTemplates(packages, [])).not.toContain("event-festival-trade");
   });
 });

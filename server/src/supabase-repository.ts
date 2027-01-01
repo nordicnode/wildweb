@@ -2896,6 +2896,13 @@ export function createSupabaseRepository(
       }
     },
 
+    async listClaimedEventTemplates(userId): Promise<string[]> {
+      const rows = await selectRows<{ template_id: string }>(
+        `quest_claims?player_id=eq.${encodeURIComponent(userId)}&template_id=like.event-*&select=template_id`,
+      );
+      return [...new Set(rows.map((row) => row.template_id))].sort();
+    },
+
     async claimQuest(input): Promise<ClaimQuestResult> {
       const result = await rpc<{
         outcome: string;

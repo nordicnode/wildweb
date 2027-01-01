@@ -325,6 +325,28 @@ export function eventDropHits(drop: Pick<EventPackageDrop, "chanceBp">, roll: nu
   return roll >= 0 && roll < 1 && Math.floor(roll * 10_000) < drop.chanceBp;
 }
 
+/**
+ * Event quest templates open to a player right now (ADR-0192): each package's
+ * chain opens one quest at a time, so a two-step chain offers only the first
+ * template the player has not claimed yet. A package with no chain opens none.
+ */
+export function openEventQuestTemplates(
+  packages: readonly EventPackage[],
+  claimed: readonly string[],
+): string[] {
+  const done = new Set(claimed);
+  const open: string[] = [];
+  for (const pkg of packages) {
+    for (const templateId of pkg.questChain) {
+      if (!done.has(templateId)) {
+        open.push(templateId);
+        break;
+      }
+    }
+  }
+  return open;
+}
+
 /** Idempotency key for one drop of one event: "<eventId>:<material>:<index>". */
 export function eventDropGrantKey(eventId: string, materialId: string, index: number): string {
   return `${eventId}:${materialId}:${index}`;

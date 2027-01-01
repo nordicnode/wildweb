@@ -452,4 +452,23 @@ describe("quests 2.0 (ADR-0255): new families, tags, materials and event quests"
     expect(withoutEvent).toBe(0);
     expect(withEvent).toBeGreaterThan(0);
   });
+
+  it("never offers an event quest the package chain has not opened (ADR-0192)", () => {
+    const offered = new Set<string>();
+    for (let i = 0; i < 60; i++) {
+      const set = generateQuests({
+        period: "daily",
+        seed: seedFor(i),
+        playerId: PLAYER,
+        periodIndex: 20_820,
+        activeEvents: ["festival"],
+        openEventQuests: ["event-festival-catch"],
+      });
+      for (const q of set) {
+        offered.add(q.templateId);
+      }
+    }
+    expect(offered.has("event-festival-catch")).toBe(true);
+    expect(offered.has("event-festival-trade")).toBe(false);
+  });
 });

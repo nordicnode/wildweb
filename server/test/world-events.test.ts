@@ -416,6 +416,63 @@ describe("pulse events on GET /world and quests", () => {
     expect(claimRes.status).toBe(200);
     expect(await claimRes.json()).toMatchObject({ outcome: "claimed" });
   });
+
+  it("offers only the first quest of an event chain until it is claimed (ADR-0192)", async () => {
+    const now = STARFALL_DAY;
+    const day = Math.floor(now / 86_400_000);
+    const festivalEvent = parseWorldEventRecord({
+      id: "festival-holi-2027",
+      kind: "real",
+      category: "festival",
+      source: "festival",
+      startsAt: Date.UTC(2027, 7, 13, 0),
+      endsAt: Date.UTC(2027, 7, 14, 0),
+      biome: "bazaar",
+      intensity: 2,
+      effect: { tag: "festival", ambient: "lanterns", priority: 9 },
+      copyKey: "festival-holi",
+    });
+    let daySeed: string | null = null;
+    for (let i = 1; i <= 400 && !daySeed; i++) {
+      const seed = i.toString(16).padStart(32, "0");
+      const quests = generateQuests({
+        period: "daily",
+        seed,
+        playerId: USER,
+        periodIndex: day,
+        activeEvents: ["festival"],
+        openEventQuests: ["event-festival-catch"],
+      });
+      if (quests.some((q) => q.templateId === "event-festival-catch")) {
+        daySeed = seed;
+      }
+    }
+    expect(daySeed).not.toBeNull();
+    if (daySeed === null) throw new Error("no festival day seed found");
+    const hour = encounterSlot(now);
+    const repository = new MemoryGameRepository(() => now);
+    repository.pulses.set(hour, pulseAt(hour, [festivalEvent], daySeed));
+    await repository.createProfileIfMissing(USER, "Ada");
+    const app = createApp({
+      tokenVerifier: async (token) =>
+        token === "token-user" ? { userId: USER, displayName: "Ada" } : null,
+      repository,
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      now: () => now,
+      rateLimiter: { consume: async () => ({ allowed: true, retryAfterSeconds: 0 }) },
+    });
+    const env = { EXTENSION_ORIGIN: TEST_EXTENSION_ORIGIN };
+    const res = await app.request(
+      "/quests",
+      { headers: { Authorization: "Bearer token-user" } },
+      env,
+    );
+    expect(res.status).toBe(200);
+    const listing = (await res.json()) as { daily: Array<{ templateId: string }> };
+    const templates = listing.daily.map((q) => q.templateId);
+    expect(templates).toContain("event-festival-catch");
+    expect(templates).not.toContain("event-festival-trade");
+  });
 });
 
 describe("Eclipse Titanborn catch", () => {

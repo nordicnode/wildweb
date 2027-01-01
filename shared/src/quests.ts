@@ -586,6 +586,11 @@ export interface GenerateQuestsInput {
   /** Event condition tags active today (E1, ADR-0122); event templates need theirs. */
   activeEvents?: readonly string[];
   /**
+   * Event quest templates open to this player now (ADR-0192), from
+   * `openEventQuestTemplates`. Omitted: every active event template is eligible.
+   */
+  openEventQuests?: readonly string[];
+  /**
    * Quest systems the player has unlocked (onboarding O4, ADR-0128).
    * Omitted or ALL_QUEST_SYSTEMS: no limit, and the set is exactly what it was
    * before O4.
@@ -603,8 +608,13 @@ export interface GenerateQuestsInput {
 export function generateQuests(input: GenerateQuestsInput): Quest[] {
   const fullPool = input.pool ?? QUEST_POOL;
   const activeEvents = new Set(input.activeEvents ?? []);
+  const openEvent = input.openEventQuests ? new Set(input.openEventQuests) : null;
   const eventPool = fullPool.event.filter(
-    (t) => t.period === input.period && t.event !== undefined && activeEvents.has(t.event),
+    (t) =>
+      t.period === input.period &&
+      t.event !== undefined &&
+      activeEvents.has(t.event) &&
+      (openEvent === null || openEvent.has(t.id)),
   );
   const pool = limitedPool(
     [...fullPool[input.period], ...eventPool],

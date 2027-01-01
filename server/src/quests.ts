@@ -1,5 +1,6 @@
 import {
   ALL_QUEST_SYSTEMS,
+  activeEventPackages,
   BIOMES,
   type CreatureSpeciesId,
   DAY_MS,
@@ -7,6 +8,7 @@ import {
   ENERGY,
   eventConditionTags,
   generateQuests,
+  openEventQuestTemplates,
   type ProgressUpdate,
   QUEST,
   type Quest,
@@ -161,6 +163,8 @@ export interface QuestRepository {
   ): Promise<void>;
   /** Null when the player has no profile. */
   questState(input: QuestStateInput): Promise<QuestStateRecord | null>;
+  /** Event quest template ids the player has claimed at least once (ADR-0192). */
+  listClaimedEventTemplates(userId: string): Promise<string[]>;
   rerollQuest(userId: string, day: number, slot: number, now: number): Promise<RerollQuestResult>;
   claimQuest(input: ClaimQuestInput): Promise<ClaimQuestResult>;
   /**
@@ -228,6 +232,8 @@ interface Periods {
   daySeed: string;
   /** Active real-world event condition tags (E1, ADR-0122). */
   events: readonly string[];
+  /** Event quest templates open to the player now (ADR-0192); undefined: no gate. */
+  openEventQuests?: readonly string[];
 }
 
 function periodsFor(pulse: WorldPulse | null, nowMs: number): Periods | null {
@@ -322,6 +328,7 @@ function buildSets(
     periodIndex: periods.day,
     rerolledSlot: state.rerollSlot,
     activeEvents: periods.events,
+    ...(periods.openEventQuests ? { openEventQuests: periods.openEventQuests } : {}),
     systems: systems.daily,
   });
   const weekly = generateQuests({
@@ -330,6 +337,7 @@ function buildSets(
     playerId: userId,
     periodIndex: periods.week,
     activeEvents: periods.events,
+    ...(periods.openEventQuests ? { openEventQuests: periods.openEventQuests } : {}),
     systems: systems.weekly,
   });
   return { daily, weekly };
@@ -441,13 +449,19 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
         response: errorResponse(c, 500, "internal_error", "Repository unavailable"),
       };
     }
-    const periods = periodsFor(await ctx.pulses.current(repository, nowMs), nowMs);
+    const pulse = await ctx.pulses.current(repository, nowMs);
+    const periods = periodsFor(pulse, nowMs);
     if (!periods) {
       return {
         ok: false,
         response: errorResponse(c, 503, "world_unavailable", "Today's World Pulse is not ready"),
       };
     }
+    // Event quest chains open one quest at a time (ADR-0192).
+    periods.openEventQuests = openEventQuestTemplates(
+      activeEventPackages(pulse?.state.events, nowMs).map((entry) => entry.package),
+      await repository.listClaimedEventTemplates(userId),
+    );
     const state = await repository.questState({
       userId,
       day: periods.day,

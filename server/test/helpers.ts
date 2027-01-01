@@ -2647,6 +2647,16 @@ export class MemoryGameRepository implements GameRepository {
     };
   }
 
+  async listClaimedEventTemplates(userId: string): Promise<string[]> {
+    return [
+      ...new Set(
+        this.questClaims
+          .filter((claim) => claim.playerId === userId && claim.templateId.startsWith("event-"))
+          .map((claim) => claim.templateId),
+      ),
+    ].sort();
+  }
+
   async questState(input: QuestStateInput): Promise<QuestStateRecord | null> {
     const profile = this.profiles.get(input.userId);
     if (!profile) return null;
