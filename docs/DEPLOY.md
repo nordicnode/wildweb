@@ -56,6 +56,8 @@ Two env files, two different jobs:
 
 The live database already has migrations 0001–0030 applied (Hark, 2026-12-31). Every migration on `main` after that is part of the crew wave. Apply them **in this file-name order**, one at a time, via step 1's SQL editor, before deploying the Worker that matches `main`; then release the extension with that Worker.
 
+Some of the crew-wave files sort **before** migrations already applied (for example `0054_release_to_wild.sql` sits under the applied 0084). The Supabase CLI skips files that sort below the last applied version unless told otherwise, so push the wave with `supabase db push --include-all` (or paste the files in this list's order in the SQL editor, which ignores the ordering rule).
+
 - `0040_site_sorting_stable_dens.sql` — site sorting v2 stable dens, biome on the den row, rekeyed wild dens (ADR-0135)
 - `0041_map_scale_tiles.sql` — map scale MS1: den cells, ranking, versioned map files (ADR-0132)
 - `0043_world_events.sql` — real-world events E1: `world_events` table and pulse events (ADR-0122)

@@ -10,14 +10,16 @@ import type { BiomeId } from "./types";
 // number; the constants here are the shared rules.
 
 export const RELEASE = {
-  /** Shells paid for releasing one duplicate creature. */
-  shells: 12,
+  /** Shells paid for releasing one duplicate creature (small: an outlet, not a farm). */
+  shells: 4,
   /** Extra Shells when the released creature shows a variant. */
-  variantShells: 8,
+  variantShells: 2,
   /** Abundance added (thousandths, base 1000, max 2000) in the player's biome. */
   abundanceGain: 120,
-  /** Releases per player per UTC day. */
-  dailyCap: 5,
+  /** Releases per player per UTC day: about 18 Shells a day at most, well under a day's quests. */
+  dailyCap: 3,
+  /** Hours a creature must have been owned before a release pays Shells (ADR-0167 review). */
+  minOwnedHours: 24,
 } as const;
 
 /** Why a creature cannot be released (null when it can). Mirrors the Worker's checks. */
@@ -77,5 +79,9 @@ export function releaseDoneText(options: {
     options.abundanceAfter > options.abundanceBefore
       ? ` ${options.speciesName} is more common in the ${biome} now.`
       : "";
-  return `${options.speciesName} went back to the wild. +${options.shells} Shells.${rose}`;
+  const paid =
+    options.shells > 0
+      ? ` +${options.shells} Shells.`
+      : " It was with you less than a day, so it paid no Shells.";
+  return `${options.speciesName} went back to the wild.${paid}${rose}`;
 }

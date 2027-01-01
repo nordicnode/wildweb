@@ -92,6 +92,7 @@ function addCreature(
     isStarter?: boolean;
     status?: CreatureRecord["status"];
     shiny?: boolean;
+    ownedHoursAgo?: number;
   } = {},
 ): CreatureRecord {
   const genome = options.shiny
@@ -106,7 +107,7 @@ function addCreature(
     careDay: null,
     status: options.status ?? "home",
     koUntil: null,
-    createdAt: new Date(START).toISOString(),
+    createdAt: new Date(START - (options.ownedHoursAgo ?? 48) * HOUR).toISOString(),
     ...(options.isStarter ? { isStarter: true } : {}),
     ...(genome ? { genome } : {}),
   };
@@ -139,6 +140,30 @@ describe("POST /creatures/release (ADR-0167)", () => {
     expect(ctx.pulse.state.abundance?.[BIOME]?.bognewt).toBe(1000 + RELEASE.abundanceGain);
     // Privacy (ADR-0043): the site the player named never comes back.
     expect(res.text).not.toContain(SITE);
+  });
+
+  it("pays nothing for a creature owned less than a day, and still releases it", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const today = addCreature(ctx, { ownedHoursAgo: 1 });
+    const other = addCreature(ctx);
+    const res = await ctx.release({ creatureId: today.id, site: SITE });
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ outcome: "released", shellsAwarded: 0, shells: 0 });
+    expect(ctx.repository.creatures.map((c) => c.id)).toEqual([other.id]);
+  });
+
+  it("counts one abundance raise per player per biome per pulse hour", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const first = addCreature(ctx);
+    const second = addCreature(ctx);
+    addCreature(ctx);
+    await ctx.release({ creatureId: first.id, site: SITE });
+    expect(ctx.pulse.state.abundance?.[BIOME]?.bognewt).toBe(1000 + RELEASE.abundanceGain);
+    const again = await ctx.release({ creatureId: second.id, site: SITE });
+    expect(again.status).toBe(200);
+    expect(ctx.pulse.state.abundance?.[BIOME]?.bognewt).toBe(1000 + RELEASE.abundanceGain);
   });
 
   it("pays the variant bonus when the creature shows a variant", async () => {

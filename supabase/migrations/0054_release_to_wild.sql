@@ -58,6 +58,9 @@ declare
   v_prev int;
   v_next int;
   v_shells int;
+  v_paid int;
+  v_gain int;
+  v_counts boolean;
 begin
   select * into v_profile from public.profiles where id = p_user_id for update;
   if not found then
@@ -102,6 +105,28 @@ begin
     return jsonb_build_object('outcome', 'release_cap', 'retry_at', v_retry_at);
   end if;
 
+  -- Shells only for a creature that has been with the player for a day: a
+  -- release is an outlet for a duplicate, never a catch-and-release farm
+  -- (ADR-0167 review). A younger creature still goes back to the wild, unpaid.
+  if v_creature.created_at > p_now - interval '24 hours' then
+    v_paid := 0;
+  else
+    v_paid := greatest(0, p_shells);
+  end if;
+
+  -- One counted abundance raise per player per biome per pulse hour: the
+  -- shared world must not be pushable by one account (ADR-0167 review).
+  v_hour := to_timestamp(floor(extract(epoch from p_now) / 3600)::bigint * 3600);
+  v_counts := not exists (
+    select 1
+      from public.creature_releases
+     where player_id = p_user_id
+       and biome = p_biome
+       and released_at >= v_hour
+       and released_at < v_hour + interval '1 hour'
+  );
+  v_gain := case when v_counts then greatest(0, p_gain) else 0 end;
+
   delete from public.creatures where id = p_creature_id;
 
   insert into public.creature_releases (
@@ -109,22 +134,21 @@ begin
   )
   values (
     p_user_id, p_creature_id, v_creature.species_id, p_biome,
-    greatest(0, p_shells), p_now
+    v_paid, p_now
   );
 
-  v_shells := v_profile.shells + greatest(0, p_shells);
+  v_shells := v_profile.shells + v_paid;
   update public.profiles set shells = v_shells where id = p_user_id;
 
   -- Raise the species' abundance in the current hour's pulse (the input of the
   -- next abundance_tick). Without a pulse for the hour the release still counts.
-  v_hour := to_timestamp(floor(extract(epoch from p_now) / 3600)::bigint * 3600);
   select * into v_pulse from public.world_pulses where hour = v_hour for update;
   if not found then
     return jsonb_build_object(
       'outcome', 'released',
       'species_id', v_creature.species_id,
       'biome', p_biome,
-      'shells_awarded', greatest(0, p_shells),
+      'shells_awarded', v_paid,
       'shells', v_shells,
       'abundance_before', null,
       'abundance_after', null
@@ -133,7 +157,7 @@ begin
   v_abundance := coalesce(v_pulse.state -> 'abundance', '{}'::jsonb);
   v_row := coalesce(v_abundance -> p_biome, '{}'::jsonb);
   v_prev := coalesce((v_row ->> v_creature.species_id)::int, 1000);
-  v_next := least(2000, greatest(100, v_prev + greatest(0, p_gain)));
+  v_next := least(2000, greatest(100, v_prev + v_gain));
   v_row := v_row || jsonb_build_object(v_creature.species_id, v_next);
   v_abundance := v_abundance || jsonb_build_object(p_biome, v_row);
   update public.world_pulses
@@ -144,7 +168,7 @@ begin
     'outcome', 'released',
     'species_id', v_creature.species_id,
     'biome', p_biome,
-    'shells_awarded', greatest(0, p_shells),
+    'shells_awarded', v_paid,
     'shells', v_shells,
     'abundance_before', v_prev,
     'abundance_after', v_next

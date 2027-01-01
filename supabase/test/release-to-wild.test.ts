@@ -24,12 +24,19 @@ interface ReleaseResult {
 
 async function addCreature(
   db: PGlite,
-  options: { owner?: string; species?: string; starter?: boolean } = {},
+  options: { owner?: string; species?: string; starter?: boolean; ownedHoursAgo?: number } = {},
 ): Promise<string> {
+  const createdAt = new Date(Date.parse(T0) - (options.ownedHoursAgo ?? 48) * 3_600_000);
   const res = await db.query<{ id: string }>(
-    `insert into public.creatures (owner_id, species_id, stats, care, is_starter)
-     values ($1, $2, $3::jsonb, 0, $4) returning id`,
-    [options.owner ?? USER_A, options.species ?? "bognewt", STATS, options.starter ?? false],
+    `insert into public.creatures (owner_id, species_id, stats, care, is_starter, created_at)
+     values ($1, $2, $3::jsonb, 0, $4, $5::timestamptz) returning id`,
+    [
+      options.owner ?? USER_A,
+      options.species ?? "bognewt",
+      STATS,
+      options.starter ?? false,
+      createdAt.toISOString(),
+    ],
   );
   return res.rows[0]?.id as string;
 }
@@ -204,6 +211,34 @@ describe("release to the wild (0054)", () => {
       now: "2027-01-02T00:05:00Z",
     });
     expect(tomorrow.outcome).toBe("released");
+  });
+
+  it("pays nothing for a creature caught today and still releases it", async () => {
+    const today = await addCreature(db, { ownedHoursAgo: 1 });
+    await addCreature(db);
+    await seedPulse(db);
+    const result = await release(db, today);
+    expect(result).toMatchObject({ outcome: "released", shells_awarded: 0, shells: 0 });
+    const left = await db.query<{ id: string }>("select id from public.creatures where id = $1", [
+      today,
+    ]);
+    expect(left.rows).toHaveLength(0);
+  });
+
+  it("counts one abundance raise per player per biome per pulse hour", async () => {
+    const first = await addCreature(db);
+    const second = await addCreature(db);
+    await addCreature(db);
+    await seedPulse(db);
+    expect(await release(db, first)).toMatchObject({
+      abundance_before: 1000,
+      abundance_after: 1120,
+    });
+    expect(await release(db, second)).toMatchObject({
+      abundance_before: 1120,
+      abundance_after: 1120,
+    });
+    expect((await pulseAbundance(db)).swamp?.bognewt).toBe(1120);
   });
 
   it("keeps the table and function service-role only", async () => {

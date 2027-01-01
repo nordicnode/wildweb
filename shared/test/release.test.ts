@@ -71,5 +71,22 @@ describe("release to the wild (ADR-0167)", () => {
         abundanceAfter: null,
       }),
     ).toBe("Bognewt went back to the wild. +12 Shells.");
+    expect(
+      releaseDoneText({
+        speciesName: "Bognewt",
+        biome: "swamp",
+        shells: 0,
+        abundanceBefore: 1000,
+        abundanceAfter: 1120,
+      }),
+    ).toBe(
+      "Bognewt went back to the wild. It was with you less than a day, so it paid no Shells. Bognewt is more common in the Swamp now.",
+    );
+  });
+
+  it("keeps the daily payout below a day's quests and needs a day of ownership", () => {
+    const day = RELEASE.dailyCap * releaseShells(true);
+    expect(day).toBeLessThanOrEqual(18);
+    expect(RELEASE.minOwnedHours).toBe(24);
   });
 });

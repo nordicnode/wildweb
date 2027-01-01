@@ -80,6 +80,7 @@ export interface Creature {
   bredAt?: string | null;
   /** True for the player's starter creature (ADR-0167); absent from older servers. */
   isStarter?: boolean;
+  sameSpeciesCount?: number;
   /** Blight purification (ADR-0108); absent from older servers. */
   blighted?: boolean;
   cleansed?: boolean;

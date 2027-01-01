@@ -2463,27 +2463,38 @@ export class MemoryGameRepository implements GameRepository {
     if (today >= input.dailyCap) {
       return { outcome: "release_cap", retryAt: new Date(dayStart + 86_400_000).toISOString() };
     }
+    // A creature owned for less than a day pays no Shells (ADR-0167 review).
+    const paid = Date.parse(creature.createdAt) > input.now - 24 * 3_600_000 ? 0 : input.shells;
+    const hourStart = Math.floor(input.now / 3_600_000) * 3_600_000;
+    // One counted abundance raise per player per biome per pulse hour.
+    const counts = !this.creatureReleases.some(
+      (row) =>
+        row.playerId === input.userId &&
+        row.biome === input.biome &&
+        row.releasedAt >= hourStart &&
+        row.releasedAt < hourStart + 3_600_000,
+    );
     this.creatures.splice(index, 1);
     this.creatureReleases.push({
       playerId: input.userId,
       creatureId: creature.id,
       speciesId: creature.speciesId,
       biome: input.biome,
-      shells: input.shells,
+      shells: paid,
       releasedAt: input.now,
     });
     const profile = this.profiles.get(input.userId) as ProfileRecord;
-    profile.shells = (profile.shells ?? 0) + input.shells;
+    profile.shells = (profile.shells ?? 0) + paid;
 
     let abundanceBefore: number | null = null;
     let abundanceAfter: number | null = null;
-    const hour = Math.floor(input.now / 3_600_000);
-    const pulse = this.pulses.get(hour);
+    const pulse = this.pulses.get(Math.floor(input.now / 3_600_000));
     if (pulse) {
       const abundance = pulse.state.abundance ?? {};
       const row = abundance[input.biome] ?? {};
       abundanceBefore = row[creature.speciesId] ?? 1000;
-      abundanceAfter = Math.min(2000, Math.max(100, abundanceBefore + input.gain));
+      const gain = counts ? input.gain : 0;
+      abundanceAfter = Math.min(2000, Math.max(100, abundanceBefore + gain));
       pulse.state.abundance = {
         ...abundance,
         [input.biome]: { ...row, [creature.speciesId]: abundanceAfter },
@@ -2493,7 +2504,7 @@ export class MemoryGameRepository implements GameRepository {
       outcome: "released",
       speciesId: creature.speciesId,
       biome: input.biome,
-      shellsAwarded: input.shells,
+      shellsAwarded: paid,
       shells: profile.shells,
       abundanceBefore,
       abundanceAfter,
