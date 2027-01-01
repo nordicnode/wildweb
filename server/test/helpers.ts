@@ -317,7 +317,7 @@ interface MemoryMapEntry {
 export class MemoryGameRepository implements GameRepository {
   readonly profiles = new Map<string, ProfileRecord>();
   /** Materials (ADR-0145): held counts and the once-a-day-per-site forages. */
-  readonly inventory = new Map<string, Map<string, number>>();
+  readonly materialInventory = new Map<string, Map<string, number>>();
   readonly materialForages = new Map<string, Set<string>>();
   readonly creatures: CreatureRecord[] = [];
   readonly clans = new Map<string, MemoryClan>();
@@ -1399,8 +1399,8 @@ export class MemoryGameRepository implements GameRepository {
       return { outcome: "daily_cap" };
     }
     seen.add(dayKey);
-    const held = this.inventory.get(input.userId) ?? new Map<string, number>();
-    this.inventory.set(input.userId, held);
+    const held = this.materialInventory.get(input.userId) ?? new Map<string, number>();
+    this.materialInventory.set(input.userId, held);
     const count = (held.get(input.material) ?? 0) + 1;
     held.set(input.material, count);
     return { outcome: "foraged", material: input.material, count, foragesToday: today + 1 };
@@ -1418,15 +1418,15 @@ export class MemoryGameRepository implements GameRepository {
     if (!this.profiles.has(userId)) {
       return { outcome: "profile_missing" };
     }
-    const held = this.inventory.get(userId) ?? new Map<string, number>();
-    this.inventory.set(userId, held);
+    const held = this.materialInventory.get(userId) ?? new Map<string, number>();
+    this.materialInventory.set(userId, held);
     const next = (held.get(material) ?? 0) + count;
     held.set(material, next);
     return { outcome: "granted", material, count: next };
   }
 
-  async listInventory(userId: string): Promise<InventoryRecord[]> {
-    const held = this.inventory.get(userId);
+  async listMaterials(userId: string): Promise<InventoryRecord[]> {
+    const held = this.materialInventory.get(userId);
     if (!held) {
       return [];
     }

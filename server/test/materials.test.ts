@@ -188,7 +188,7 @@ describe("POST /forage (ADR-0145)", () => {
     expect(body.material).not.toBe("blightshard");
     expect(biomeForageMaterials("caverns").map((m) => m.id)).toContain(body.material);
     expect(body.count).toBe(1);
-    const held = await ctx.repository.listInventory(USER);
+    const held = await ctx.repository.listMaterials(USER);
     expect(held.find((entry) => entry.material === "blightshard")).toBeUndefined();
   });
 
@@ -212,7 +212,7 @@ describe("POST /forage (ADR-0145)", () => {
     const dump = JSON.stringify({
       text,
       logs: ctx.logs,
-      inventory: [...ctx.repository.inventory.entries()],
+      inventory: [...ctx.repository.materialInventory.entries()],
       forages: [...ctx.repository.materialForages.entries()].map(([id, set]) => [id, [...set]]),
     });
     expect(dump).not.toContain("heron");
@@ -269,6 +269,6 @@ describe("Blightshards come from cleansing only (ADR-0145)", () => {
     await ready(ctx);
     const res = await ctx.cleanse({ cell: 0, denKey: DEN_OF.swamp });
     expect(res.status).toBe(409);
-    expect(await ctx.repository.listInventory(USER)).toEqual([]);
+    expect(await ctx.repository.listMaterials(USER)).toEqual([]);
   });
 });

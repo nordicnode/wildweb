@@ -2369,7 +2369,7 @@ export function createSupabaseRepository(
       return { outcome: result.outcome === "profile_missing" ? "profile_missing" : "invalid" };
     },
 
-    async listInventory(userId): Promise<InventoryRecord[]> {
+    async listMaterials(userId): Promise<InventoryRecord[]> {
       const rows = await selectRows<{ material: string; count: number }>(
         `inventory?owner_id=eq.${encodeURIComponent(userId)}&count=gt.0&order=material.asc`,
       );

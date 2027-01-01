@@ -89,7 +89,7 @@ describe("Supabase repository: materials (ADR-0145)", () => {
     });
     expect(granted).toEqual({ outcome: "granted", material: "blightshard", count: 2 });
 
-    const inventory = await repo.listInventory("user-1");
+    const inventory = await repo.listMaterials("user-1");
     expect(requests[1]?.url).toContain("inventory?owner_id=eq.user-1&count=gt.0");
     expect(inventory).toEqual([
       { material: "blightshard", count: 2 },

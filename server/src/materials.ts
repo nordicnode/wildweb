@@ -65,8 +65,8 @@ export interface MaterialsRepository {
     count: number,
     now: number,
   ): Promise<GrantMaterialResult>;
-  /** Materials the player holds with a positive count. */
-  listInventory(userId: string): Promise<InventoryRecord[]>;
+  /** Materials the player holds with a positive count (held items have their own list). */
+  listMaterials(userId: string): Promise<InventoryRecord[]>;
 }
 
 async function readBody(c: Context<AppEnv>): Promise<Record<string, unknown> | null> {
@@ -141,7 +141,7 @@ export function registerMaterialRoutes(app: Hono<AppEnv>, ctx: MaterialRouteCont
     if (!repository) {
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
-    const inventory = await repository.listInventory(userId);
+    const inventory = await repository.listMaterials(userId);
     c.header("Cache-Control", "no-store");
     return c.json({
       inventory: inventory.map((entry) => ({

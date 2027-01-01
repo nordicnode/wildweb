@@ -337,7 +337,7 @@ export function createApp(deps: AppDeps = {}) {
       ? await repository.clanForPlayer(userId, nowMs)
       : { clan: null, cooldownUntil: null };
     const guardedDens = profile ? await repository.listGuardedDens(userId, nowMs) : [];
-    const inventory = profile ? await repository.listInventory(userId) : [];
+    const inventory = profile ? await repository.listMaterials(userId) : [];
     return c.json({
       userId,
       profile,
