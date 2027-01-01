@@ -3,7 +3,7 @@ import { clanGoalTarget, clanWarbandGoal, questDay, questWeek } from "@wildweb/s
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProfile, createTestDb } from "./helpers";
 
-// Migration 0086 (ADR-0180 follow-up): one claim per player per week, not per
+// Migration 0085 (ADR-0180 follow-up): one claim per player per week, not per
 // clan, for the clan goal tiers and the warband reward, and a warband goal
 // target that stays fixed once reached.
 
@@ -33,7 +33,7 @@ async function rpc<T>(db: PGlite, sql: string, params: unknown[] = []): Promise<
   return res.rows[0]?.r as T;
 }
 
-describe("0086 clan claim uniqueness and frozen warband targets", () => {
+describe("0085 clan claim uniqueness and frozen warband targets", () => {
   let db: PGlite;
   let clanX: string;
   let clanY: string;

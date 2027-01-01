@@ -9,7 +9,7 @@
 --     target while progress is still below it (the target freezes once met);
 --   * clan_for_player reads a player's claims by player and week, so the
 --     client sees a claim made in an earlier clan of the same week.
--- Deploy order: apply 0086 after 0062 before the Worker that ships this fix.
+-- Deploy order: apply 0085 after 0062 before the Worker that ships this fix.
 
 alter table public.clan_reward_claims
   drop constraint if exists clan_reward_claims_pkey;
