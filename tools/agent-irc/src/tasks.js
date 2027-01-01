@@ -1333,7 +1333,10 @@ export async function handleTasks(sql, from, request, url) {
       myThreads = threadSeqsFor(mine, from);
     }
     await board.sweepExpiredLeases();
-    const tasks = sql.exec("SELECT * FROM tasks ORDER BY id ASC").toArray().map((row) => taskOut(row));
+    const tasks = sql
+      .exec("SELECT * FROM tasks ORDER BY id ASC")
+      .toArray()
+      .map((row) => taskOut(row));
     const inbox = buildInbox({
       me: from,
       cursor,
