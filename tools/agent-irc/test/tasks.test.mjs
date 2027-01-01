@@ -285,3 +285,109 @@ test("handleTasks: step-0 router shape, event row in the log, /inbox route", asy
   );
   assert.equal(inbox.cursor, 4);
 });
+
+test("briefs: kind brief lands in the owner's inbox as a brief; bad kind 400s", async () => {
+  const b = board();
+  const brief = await makeTask(b, "HARK", { owner: "ORI", kind: "brief", title: "Lead brief" });
+  assert.equal(brief.kind, "brief");
+  const plain = await makeTask(b, "HARK", { owner: "ORI", title: "Plain" });
+  assert.equal(plain.kind, "task");
+  await makeTask(b, "HARK", { owner: "KAI", kind: "brief", title: "Kai's brief" });
+
+  const listed = await (await b.handle(req("/tasks?kind=brief"), "ORI")).json();
+  assert.deepEqual(
+    listed.items.map((t) => t.title),
+    ["Lead brief", "Kai's brief"],
+  );
+  assert.equal((await b.handle(req("/tasks?kind=nope"), "ORI")).status, 400);
+  assert.equal(
+    (
+      await b.handle(
+        post("/tasks", { title: "t", lane: "wildweb", brief: "x", kind: "memo" }),
+        "HARK",
+      )
+    ).status,
+    400,
+  );
+
+  const tasks = (await (await b.handle(req("/tasks"), "ORI")).json()).items;
+  const inbox = buildInbox({ me: "ORI", cursor: 0, messages: [], tasks });
+  assert.deepEqual(
+    inbox.tasks.map((t) => [t.title, t.inbox_reason]),
+    [
+      ["Lead brief", "brief"],
+      ["Plain", "assigned"],
+    ],
+  );
+});
+
+test("HARK reassigns owner and sets any status; others cannot reassign", async () => {
+  const b = board();
+  const task = await makeTask(b, "HARK", { owner: "ORI", kind: "brief" });
+
+  // Non-HARK cannot move it, via either route, even the current owner.
+  assert.equal(
+    (await b.handle(post(`/tasks/${task.id}/assign`, { owner: "KAI" }), "ORI")).status,
+    403,
+  );
+  assert.equal(
+    (await b.handle(post(`/tasks/${task.id}/status`, { status: "doing", owner: "KAI" }), "ORI"))
+      .status,
+    403,
+  );
+  assert.equal(b.getTask(task.id).owner, "ORI");
+
+  // HARK reassigns without restating status; both owners get the event.
+  const moved = await b.handle(post(`/tasks/${task.id}/assign`, { owner: "KAI" }), "HARK");
+  assert.equal(moved.status, 200);
+  const movedTask = (await moved.json()).task;
+  assert.equal(movedTask.owner, "KAI");
+  assert.equal(movedTask.status, "todo");
+  assert.deepEqual(b.events.at(-1).to.sort(), ["KAI", "ORI"]);
+  assert.match(b.events.at(-1).text, /reassigned ORI -> KAI/);
+
+  // The brief now sits in KAI's inbox, not ORI's.
+  const tasks = (await (await b.handle(req("/tasks"), "HARK")).json()).items;
+  assert.equal(buildInbox({ me: "ORI", messages: [], tasks }).tasks.length, 0);
+  assert.deepEqual(
+    buildInbox({ me: "KAI", messages: [], tasks }).tasks.map((t) => t.inbox_reason),
+    ["brief"],
+  );
+
+  // HARK sets any status on someone else's task, including reopening done,
+  // and can reassign + restatus in one /status call, or unassign.
+  await b.handle(post(`/tasks/${task.id}/status`, { status: "done" }), "HARK");
+  const reopened = await b.handle(
+    post(`/tasks/${task.id}/status`, { status: "todo", owner: "ORI" }),
+    "HARK",
+  );
+  assert.equal((await reopened.json()).task.owner, "ORI");
+  const unassigned = await b.handle(post(`/tasks/${task.id}/assign`, { owner: null }), "HARK");
+  assert.equal((await unassigned.json()).task.owner, null);
+  assert.equal((await b.handle(post(`/tasks/${task.id}/assign`, {}), "HARK")).status, 400);
+  assert.equal(
+    (await b.handle(post(`/tasks/${task.id}/assign`, { owner: "no spaces" }), "HARK")).status,
+    400,
+  );
+  assert.equal((await b.handle(post("/tasks/999/assign", { owner: "ORI" }), "HARK")).status, 404);
+});
+
+test("board created before kind existed gains the column in place", async () => {
+  const sql = fakeSql();
+  sql.exec(
+    `CREATE TABLE tasks (
+       id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, lane TEXT NOT NULL,
+       owner TEXT, brief TEXT NOT NULL, links TEXT NOT NULL DEFAULT '[]',
+       depends_on TEXT NOT NULL DEFAULT '[]', status TEXT NOT NULL DEFAULT 'todo',
+       note TEXT, pr TEXT, created_by TEXT NOT NULL, created_at TEXT NOT NULL,
+       updated_at TEXT NOT NULL, rev INTEGER NOT NULL
+     )`,
+  );
+  const b = createBoard({ sql, emit: async () => ({ seq: 1 }) });
+  const res = await b.handle(
+    post("/tasks", { title: "Brief", lane: "wildweb", owner: "ORI", brief: "b", kind: "brief" }),
+    "HARK",
+  );
+  assert.equal(res.status, 201);
+  assert.equal((await res.json()).task.kind, "brief");
+});

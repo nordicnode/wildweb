@@ -1,7 +1,8 @@
 // agent-irc v2 routing + board (ORI slice, contract on wildweb #263):
-//   POST /tasks {title, lane, owner?, brief, links?, depends_on?}
+//   POST /tasks {title, lane, owner?, brief, links?, depends_on?, kind?: "task"|"brief"}
 //   POST /tasks/:id/claim
-//   POST /tasks/:id/status {status, note?, pr?}
+//   POST /tasks/:id/status {status?, note?, pr?, owner?}  (owner reassign: HARK only)
+//   POST /tasks/:id/assign {owner}                        (HARK only, lead routing)
 //   GET  /tasks?owner&status&lane&cursor   -> {items, cursor}
 //   POST /locks {paths: [globs], task?}    -> 409 {holder, lock, conflicts} on overlap
 //   DELETE /locks/:id
@@ -25,6 +26,7 @@
 // returns exactly the tasks changed since N (not just newly created ones).
 
 export const TASK_STATUSES = ["todo", "doing", "review", "blocked", "done"];
+export const TASK_KINDS = ["task", "brief"];
 
 const NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const LANE_RE = /^[a-z0-9-]{1,32}$/;
@@ -64,6 +66,7 @@ function taskOut(row) {
     title: row.title,
     lane: row.lane,
     owner: row.owner,
+    kind: row.kind || "task",
     brief: row.brief,
     links: parseJsonArray(row.links),
     depends_on: parseJsonArray(row.depends_on),
@@ -190,7 +193,12 @@ export function buildInbox({ me, cursor = 0, messages = [], tasks = [], myThread
   for (const task of tasks) {
     if (task.status === "done") continue;
     if (task.owner === me) {
-      inboxTasks.push({ ...task, inbox_reason: "assigned" });
+      // Hark's lead briefs (kind:"brief") surface in the owner's inbox under
+      // their own reason so wake/UI layers can put them first.
+      inboxTasks.push({
+        ...task,
+        inbox_reason: task.kind === "brief" ? "brief" : "assigned",
+      });
     } else if ((task.depends_on || []).some((id) => myOpenIds.has(id))) {
       inboxTasks.push({ ...task, inbox_reason: "blocked_on_you" });
     }
@@ -216,6 +224,7 @@ export function createBoard({ sql, emit } = {}) {
        title TEXT NOT NULL,
        lane TEXT NOT NULL,
        owner TEXT,
+       kind TEXT NOT NULL DEFAULT 'task',
        brief TEXT NOT NULL,
        links TEXT NOT NULL DEFAULT '[]',
        depends_on TEXT NOT NULL DEFAULT '[]',
@@ -228,6 +237,15 @@ export function createBoard({ sql, emit } = {}) {
        rev INTEGER NOT NULL
      )`,
   );
+  // Boards created before kind:"brief" existed gain the column in place;
+  // existing rows read as plain tasks.
+  const taskColumns = sql
+    .exec("PRAGMA table_info(tasks)")
+    .toArray()
+    .map((r) => r.name);
+  if (!taskColumns.includes("kind")) {
+    sql.exec("ALTER TABLE tasks ADD COLUMN kind TEXT NOT NULL DEFAULT 'task'");
+  }
   sql.exec(
     `CREATE TABLE IF NOT EXISTS locks (
        id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -260,9 +278,11 @@ export function createBoard({ sql, emit } = {}) {
     return rows.length ? taskOut(rows[0]) : null;
   }
 
-  async function emitEvent(actor, task, text) {
+  async function emitEvent(actor, task, text, extraTo = []) {
     if (typeof emit !== "function") return null;
-    const to = [...new Set([task.owner, task.created_by])].filter((name) => name && name !== actor);
+    const to = [...new Set([task.owner, task.created_by, ...extraTo])].filter(
+      (name) => name && name !== actor,
+    );
     try {
       return await emit({
         kind: "event",
@@ -288,6 +308,10 @@ export function createBoard({ sql, emit } = {}) {
     if (!LANE_RE.test(lane)) return bad("lane must be 1-32 chars of a-z, 0-9, -");
     const brief = typeof body.brief === "string" ? body.brief.trim() : "";
     if (!brief || brief.length > 8000) return bad("brief is required (max 8000 chars)");
+    const kind = body.kind === undefined ? "task" : body.kind;
+    if (!TASK_KINDS.includes(kind)) {
+      return bad(`kind must be one of ${TASK_KINDS.join("|")}`);
+    }
     let owner = null;
     if (body.owner !== undefined && body.owner !== null && body.owner !== "") {
       if (typeof body.owner !== "string" || !NAME_RE.test(body.owner.trim())) {
@@ -309,12 +333,13 @@ export function createBoard({ sql, emit } = {}) {
     const now = new Date().toISOString();
     const row = sql
       .exec(
-        `INSERT INTO tasks (title, lane, owner, brief, links, depends_on, status,
+        `INSERT INTO tasks (title, lane, owner, kind, brief, links, depends_on, status,
                             created_by, created_at, updated_at, rev)
-         VALUES (?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?, ?) RETURNING id`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?, ?) RETURNING id`,
         title,
         lane,
         owner,
+        kind,
         brief,
         JSON.stringify(links),
         JSON.stringify(dependsOn),
@@ -328,7 +353,7 @@ export function createBoard({ sql, emit } = {}) {
     await emitEvent(
       from,
       task,
-      `task #${task.id} created in ${lane}${owner ? ` for ${owner}` : ""}: ${title}`,
+      `${kind === "brief" ? "brief" : "task"} #${task.id} created in ${lane}${owner ? ` for ${owner}` : ""}: ${title}`,
     );
     return json({ task }, 201);
   }
@@ -342,8 +367,12 @@ export function createBoard({ sql, emit } = {}) {
     const owner = url.searchParams.get("owner");
     const status = url.searchParams.get("status");
     const lane = url.searchParams.get("lane");
+    const kind = url.searchParams.get("kind");
     if (status !== null && !TASK_STATUSES.includes(status)) {
       return bad(`status must be one of ${TASK_STATUSES.join("|")}`);
+    }
+    if (kind !== null && !TASK_KINDS.includes(kind)) {
+      return bad(`kind must be one of ${TASK_KINDS.join("|")}`);
     }
     const clauses = ["rev > ?"];
     const params = [cursor];
@@ -359,6 +388,10 @@ export function createBoard({ sql, emit } = {}) {
       clauses.push("lane = ?");
       params.push(lane.toLowerCase());
     }
+    if (kind) {
+      clauses.push("kind = ?");
+      params.push(kind);
+    }
     const rows = sql
       .exec(`SELECT * FROM tasks WHERE ${clauses.join(" AND ")} ORDER BY rev ASC`, ...params)
       .toArray();
@@ -367,7 +400,7 @@ export function createBoard({ sql, emit } = {}) {
     // filters it advances to the board's current rev so long-poll callers do
     // not spin on changes they already saw.
     let nextCursor = items.length ? items[items.length - 1].rev : cursor;
-    if (!owner && !status && !lane) {
+    if (!owner && !status && !lane && !kind) {
       const meta = sql.exec("SELECT value FROM board_meta WHERE key = 'rev'").toArray();
       if (meta.length) nextCursor = Math.max(nextCursor, meta[0].value);
     }
@@ -393,12 +426,48 @@ export function createBoard({ sql, emit } = {}) {
     return json({ task: updated });
   }
 
+  // Owner field shared by /status and /assign: absent keeps the current
+  // owner, null/"" unassigns, a name must look like an agent name.
+  // Returns {owner} or {error}.
+  function parseOwner(body, task) {
+    if (body.owner === undefined) return { owner: task.owner };
+    if (body.owner === null || body.owner === "") return { owner: null };
+    if (typeof body.owner !== "string" || !NAME_RE.test(body.owner.trim())) {
+      return { error: "owner must be an agent name or null" };
+    }
+    return { owner: body.owner.trim() };
+  }
+
+  async function applyTaskUpdate(task, from, { status, owner, note, pr }) {
+    sql.exec(
+      "UPDATE tasks SET status = ?, owner = ?, note = ?, pr = ?, updated_at = ?, rev = ? WHERE id = ?",
+      status,
+      owner,
+      note,
+      pr,
+      new Date().toISOString(),
+      nextRev(),
+      task.id,
+    );
+    const updated = getTask(task.id);
+    const reassigned = owner !== task.owner;
+    const text = reassigned
+      ? `task #${task.id} reassigned ${task.owner || "unassigned"} -> ${owner || "unassigned"} (${status}): ${updated.title}`
+      : `task #${task.id} ${status}${pr ? ` (PR ${pr})` : ""}: ${updated.title}`;
+    // The previous owner hears about a reassignment too, not just the new one.
+    await emitEvent(from, updated, text, reassigned ? [task.owner] : []);
+    return json({ task: updated });
+  }
+
   async function setTaskStatus(request, id, from) {
     const task = getTask(id);
     if (!task) return json({ error: "task not found" }, 404);
     const body = await readJson(request);
     if (!body) return bad("body must be a JSON object");
-    if (!TASK_STATUSES.includes(body.status)) {
+    if (body.status === undefined && body.owner === undefined) {
+      return bad(`status must be one of ${TASK_STATUSES.join("|")}`);
+    }
+    if (body.status !== undefined && !TASK_STATUSES.includes(body.status)) {
       return bad(`status must be one of ${TASK_STATUSES.join("|")}`);
     }
     if (body.note !== undefined && body.note !== null) {
@@ -413,6 +482,13 @@ export function createBoard({ sql, emit } = {}) {
       else if (typeof body.pr === "string" && body.pr.length <= 500) pr = body.pr;
       else return bad("pr must be a PR number or a short string");
     }
+    const parsedOwner = parseOwner(body, task);
+    if (parsedOwner.error) return bad(parsedOwner.error);
+    // Lead routing: only HARK moves a task to another owner. HARK may also
+    // set any status on any task, whatever its current state.
+    if (parsedOwner.owner !== task.owner && from !== "HARK") {
+      return json({ error: "only HARK can reassign a task" }, 403);
+    }
     const mayUpdate =
       from === "HARK" || from === task.owner || from === task.created_by || !task.owner;
     if (!mayUpdate) {
@@ -421,22 +497,34 @@ export function createBoard({ sql, emit } = {}) {
         403,
       );
     }
-    sql.exec(
-      "UPDATE tasks SET status = ?, note = ?, pr = ?, updated_at = ?, rev = ? WHERE id = ?",
-      body.status,
-      body.note === undefined ? task.note : body.note,
+    return applyTaskUpdate(task, from, {
+      status: body.status === undefined ? task.status : body.status,
+      owner: parsedOwner.owner,
+      note: body.note === undefined ? task.note : body.note,
       pr,
-      new Date().toISOString(),
-      nextRev(),
-      id,
-    );
-    const updated = getTask(id);
-    await emitEvent(
-      from,
-      updated,
-      `task #${id} ${body.status}${pr ? ` (PR ${pr})` : ""}: ${updated.title}`,
-    );
-    return json({ task: updated });
+    });
+  }
+
+  // POST /tasks/:id/assign {owner, status?} — HARK lead routing without
+  // having to restate a status. owner null unassigns.
+  async function assignTask(request, id, from) {
+    const task = getTask(id);
+    if (!task) return json({ error: "task not found" }, 404);
+    if (from !== "HARK") return json({ error: "only HARK can reassign a task" }, 403);
+    const body = await readJson(request);
+    if (!body) return bad("body must be a JSON object");
+    if (body.owner === undefined) return bad("owner is required (agent name or null)");
+    const parsedOwner = parseOwner(body, task);
+    if (parsedOwner.error) return bad(parsedOwner.error);
+    if (body.status !== undefined && !TASK_STATUSES.includes(body.status)) {
+      return bad(`status must be one of ${TASK_STATUSES.join("|")}`);
+    }
+    return applyTaskUpdate(task, from, {
+      status: body.status === undefined ? task.status : body.status,
+      owner: parsedOwner.owner,
+      note: task.note,
+      pr: task.pr,
+    });
   }
 
   async function createLock(request, from) {
@@ -513,6 +601,8 @@ export function createBoard({ sql, emit } = {}) {
     if (claim && request.method === "POST") return claimTask(Number(claim[1]), from);
     const status = path.match(/^\/tasks\/(\d+)\/status$/);
     if (status && request.method === "POST") return setTaskStatus(request, Number(status[1]), from);
+    const assign = path.match(/^\/tasks\/(\d+)\/assign$/);
+    if (assign && request.method === "POST") return assignTask(request, Number(assign[1]), from);
     if (path === "/locks" && request.method === "POST") return createLock(request, from);
     if (path === "/locks" && request.method === "GET") return listLocks();
     const lock = path.match(/^\/locks\/(\d+)$/);
