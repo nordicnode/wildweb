@@ -152,6 +152,8 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 
 
 - ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)
+- ADR-0143 — One displayed stat set per creature: shared `displayStatsFor` returns the seven battle-v2 rows and a plain-words line so the hatch card and the Hub read the same numbers (issue #210, no migration)
+
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
@@ -2809,3 +2811,17 @@ Consequences:
 - The Chronicle is a real history every player shares, fed by systems players already play, with a cursor to read older pages; the Log table is pruned every hour on the existing cleanup cron.
 - **Needs UI (Hark)**: (1) a Chronicle card in the side panel (a `div.site-card` with a plain-text list, an empty state that says what to do next and a "Read older" button that pages with `getChronicle({ before: nextBefore, limit })`; data: `ChronicleEntry { id, kind, text, biome, tribe, createdAt }` and `nextBefore` from `GET /chronicle`, helper `parseChronicleEntries`); (2) one plain line on the site card while a herd is passing through that biome — `herdLine(state.pulse?.state.migrations, site.biome, Date.now())` returns the exact text; (3) the Log already renders the world's rows (no work needed for the prune).
 - **Needs graphics (Hark)**: herd trails on the map for pulse `migrations` (a dotted arrow from `from` to `to` biome edge with the species dot), a small pin per Chronicle kind (`herd`, `heart_broken`, `den_flip`), and the Chronicle history layout (data fields above).
+## ADR-0143 — One displayed stat set per creature (issue #210)
+
+Status: Accepted (2027-01-01). Bug fix from the hourly playtest. No migration, no route, no dependency, no art; UI stays Hark's.
+
+Context: after hatching a starter, the side-panel hatch card listed the legacy four stats (Vigor 4, Bite 5, Guard 6, Wits 6, Care 0) while the Hub Creatures card for the same creature showed the battle-v2 rows (Lv 3, Vigor 17, Stamina 11, Bite 8, Guard 9, Spark 9, Ward 9, Wits 9). A new player's first look at their creature disagreed with every later screen.
+
+Decision:
+- **One pure view model (`shared/src/display-stats.ts`)**: `displayStatsFor(creature)` runs the same shared formula the Hub uses (`readProgress` + `computeStats`) and returns `{ level, xpInto, xpNeeded, rows, line }`, where each row is `{ key, name, value, grade, gradeName }` in the seven-stat bar order, and `line` is the plain-words "Vigor 17 · Stamina 11 · …" summary. `displayStatsLine(rows)` prints any row list the same way. It accepts creature progress fields (genes, temperament, xp, tp) and the genome size, and falls back to the average genes for a legacy creature so nothing goes blank.
+- **Tests (`shared/test/display-stats.test.ts`, 5)**: the seven rows in bar order with gene grades, values equal to the shared `computeStats` output the Hub uses, a legacy four-stat creature still reading seven positive rows, the plain-words line, and an unknown species returning null.
+- **No UI edit in this PR**: all UI is Hark's, so the hatch card is a `Needs UI:` item in the Code agent log.
+
+Consequences:
+- The hatch card and the Hub can no longer disagree: both read `displayStatsFor`.
+- **Needs UI (Hark)**: the side-panel hatch result card renders `displayStatsFor(creature).rows` (name, value, grade) like the Hub Creatures card instead of the legacy bullet list, with `line` for a text-only fallback; data is the hatch response's creature, no new endpoint.
