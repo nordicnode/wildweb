@@ -128,6 +128,8 @@ export interface SpawnInput {
    */
   pulseSeed?: string;
   modifiers?: SpawnModifiers;
+  /** Species a passing herd adds to this biome's pool, by rarity (L5b, ADR-0185). */
+  extraSpecies?: Partial<Record<RarityTier, readonly CreatureSpeciesId[]>>;
 }
 
 /** UTC slot index for a timestamp (hours since the epoch). */
@@ -191,7 +193,9 @@ export function rollSpawn(input: SpawnInput): Spawn | null {
     TIER_WEIGHTS[siteTierForDenKey(input.denKey)],
     mods.tiers,
   );
-  const pool = SPAWN_TABLES[input.biome][rarity];
+  const base = SPAWN_TABLES[input.biome][rarity];
+  const extra = (input.extraSpecies?.[rarity] ?? []).filter((id) => !base.includes(id));
+  const pool = extra.length > 0 ? [...base, ...extra] : base;
   return { speciesId: pickSpecies(rng.nextFloat(), pool, mods.species), rarity, slot: input.slot };
 }
 

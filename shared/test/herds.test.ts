@@ -8,7 +8,9 @@ import {
   type PulseMigration,
   parsePulse,
   parsePulseMigrations,
+  rollWorldSpawn,
   stepHerds,
+  type WorldPulse,
   weeklyRoute,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
@@ -33,7 +35,7 @@ describe("herd migrations (ADR-0185)", () => {
       until: NOW + HERDS.durationHours * 60 * 60 * 1000,
     });
     expect(herdWeights(out, "reef").bognewt).toBe(HERDS.destinationWeight);
-    expect(herdWeights(out, "swamp").bognewt).toBeUndefined();
+    expect(herdWeights(out, "swamp").bognewt).toBe(HERDS.originWeight);
   });
 
   it("keeps a herd home when it is plentiful or the neighbour is more Blighted", () => {
@@ -166,5 +168,51 @@ describe("herd migrations (ADR-0185)", () => {
       until: 1_800_000_000_000 + i,
     }));
     expect(new TextEncoder().encode(JSON.stringify(worst)).length).toBeLessThan(1600);
+  });
+
+  it("brings a herd into the destination spawn table and thins it at home", () => {
+    const pulseWith = (migrations: PulseMigration[]): WorldPulse => ({
+      hour: 500_000,
+      seed: "0123456789abcdef0123456789abcdef",
+      state: {
+        v: 1,
+        weather: {
+          block: 1,
+          seed: "0123456789abcdef0123456789abcdef",
+          prev: "0123456789abcdef0123456789abcdef",
+        },
+        day: { index: 1, seed: "0123456789abcdef0123456789abcdef" },
+        activity: { attempts: 0, catches: 0 },
+        migrations,
+      },
+    });
+    const herd: PulseMigration = {
+      species: "glowmoth",
+      from: "caverns",
+      to: "reef",
+      until: NOW + HERDS.durationHours * 60 * 60 * 1000,
+    };
+    let inReefWith = 0;
+    let inReefWithout = 0;
+    let atHomeWith = 0;
+    let atHomeWithout = 0;
+    for (let i = 0; i < 6000; i++) {
+      const reef = { playerId: `p${i}`, denKey: `wilds:reef:${i}`, biome: "reef" as const };
+      const home = { playerId: `p${i}`, denKey: `wilds:caverns:${i}`, biome: "caverns" as const };
+      const r1 = rollWorldSpawn({ ...reef, pulse: pulseWith([herd]) });
+      const r2 = rollWorldSpawn({ ...reef, pulse: pulseWith([]) });
+      const h1 = rollWorldSpawn({ ...home, pulse: pulseWith([herd]) });
+      const h2 = rollWorldSpawn({ ...home, pulse: pulseWith([]) });
+      if (r1?.speciesId === "glowmoth") inReefWith++;
+      if (r2?.speciesId === "glowmoth") inReefWithout++;
+      if (h1?.speciesId === "glowmoth") atHomeWith++;
+      if (h2?.speciesId === "glowmoth") atHomeWithout++;
+    }
+    // Glowmoth is not in the Reef table, so only a passing herd brings it there.
+    expect(inReefWithout).toBe(0);
+    expect(inReefWith).toBeGreaterThan(0);
+    // Leaving the Caverns makes the native Glowmoth clearly rarer at home.
+    expect(atHomeWith).toBeGreaterThan(0);
+    expect(atHomeWith).toBeLessThan(atHomeWithout * 0.6);
   });
 });

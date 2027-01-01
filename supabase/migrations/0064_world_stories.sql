@@ -56,6 +56,9 @@ begin
   if char_length(v_text) < 1 or char_length(v_text) > 240 then
     raise exception 'chronicle text must be 1-240 characters';
   end if;
+  if v_text ~* '(https?://|www\.|[a-z0-9-]+\.[a-z]{2,})' then
+    raise exception 'chronicle text must not name a link or a domain';
+  end if;
   insert into public.chronicle (kind, text, biome, tribe, created_at)
   values (p_kind, v_text, p_biome, p_tribe, coalesce(p_created_at, now()))
   returning id into v_id;

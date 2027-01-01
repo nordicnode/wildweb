@@ -140,6 +140,20 @@ describe("0064 herds and Chronicle (ADR-0185)", () => {
         iso(BASE),
       ]),
     ).rejects.toThrow(/chronicle text/i);
+    await expect(
+      rpc(
+        db,
+        "select public.chronicle_add('herd', 'Look at https://example.com and grab it.', null, null, $1::timestamptz) as result",
+        [iso(BASE)],
+      ),
+    ).rejects.toThrow(/link or a domain/i);
+    await expect(
+      rpc(
+        db,
+        "select public.chronicle_add('herd', 'A den at quiet-heron.birding-forum.org fell.', null, null, $1::timestamptz) as result",
+        [iso(BASE)],
+      ),
+    ).rejects.toThrow(/link or a domain/i);
 
     for (let i = 0; i < 24; i++) {
       await rpc(

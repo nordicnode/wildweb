@@ -24,7 +24,9 @@ export const HERDS = {
   /** Pressure move when the home abundance (thousandths) is below this (0.4). */
   pressureBelow: 400,
   /** Spawn weight multiplier in the destination biome while the herd is there. */
-  destinationWeight: 0.3,
+  destinationWeight: 1.5,
+  /** Spawn weight multiplier in the origin biome while the herd is away. */
+  originWeight: 0.3,
   /** How long a pressure herd stays after it crosses. */
   durationHours: 48,
   /** Cap so the pulse stays small. */
@@ -185,6 +187,8 @@ export function herdWeights(
   for (const m of migrations) {
     if (m.to === biome) {
       out[m.species] = HERDS.destinationWeight;
+    } else if (m.from === biome && out[m.species] === undefined) {
+      out[m.species] = HERDS.originWeight;
     }
   }
   return out;
