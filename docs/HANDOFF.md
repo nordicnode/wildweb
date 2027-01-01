@@ -236,7 +236,7 @@ Hark (lead) wound down at ~86% daily usage. A fresh Hark agent picks up from her
 
 **Bugs queued:** Chrome error pages (auth error, certificate "Privacy error") count as real visits: `visits.ts` title check only matches bare host/URL titles.
 
-**Next graphics ADR: 0081.** Code ADRs below 0130 for non-sorting work; 0130-0139 sorting; migrations 0041-0042 reserved for map scale.
+**Next graphics ADR: 0084** (0081 = logo; 0082, 0083 taken). Code ADRs below 0130 for non-sorting work; 0130-0139 sorting; migrations 0041-0042 reserved for map scale.
 
 **DeepSeek (Capy code agent):** merged today B3, B4, Clans v0, L1 bustle, #106 snapshot cap, #108 S3 site sorting stable dens. Next: MS1 map tiles + ranking (ADR-0132, migration 0041) → E1 real-world events → B5 → B6. Watchdog scheduled task nudges it every 10 min.
 
