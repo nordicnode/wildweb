@@ -33,11 +33,12 @@ export interface EnergyStatus {
 export function energyStatus(
   profile: Pick<Profile, "energy" | "energyUpdatedAt">,
   now: number,
+  capBonus = 0,
 ): EnergyStatus {
   const updatedAt = Date.parse(profile.energyUpdatedAt);
   const base = Number.isFinite(updatedAt) ? updatedAt : now;
-  const energy = energyAt(profile.energy, base, now);
-  const cap = ENERGY.cap;
+  const cap = ENERGY.cap + Math.max(0, capBonus);
+  const energy = Math.min(cap, energyAt(profile.energy, base, now, cap));
   if (energy >= cap) {
     return { energy, cap, nextInMs: null, fullInMs: null, text: `Energy ${energy}/${cap} · full` };
   }

@@ -2,10 +2,13 @@ import "./sidepanel.css";
 import {
   ACTION_COSTS,
   BIOMES,
+  type BiomeControlState,
   BLIGHT,
   battleFieldFromWorld,
   ENCOUNTER,
+  ENERGY,
   encounterSlot,
+  energyCapFor,
   formatKoRemaining,
   isBiomeId,
   phaseAt,
@@ -178,6 +181,7 @@ import {
 } from "./site-sorting";
 import { sparAgainstGuards } from "./spar";
 import { renderStatPanel, statPanelModel } from "./stat-panel";
+import { readStoredControl, siteControlLine, writeStoredControl } from "./tribe-control";
 import { obtainTurnstileToken } from "./turnstile";
 import { creatureTypeChips, renderTypeChips } from "./type-chips";
 import { VISITS_KEY, type VisitStatus, visitStatus } from "./visits";
@@ -307,6 +311,8 @@ interface UiState {
   spar: { siteKey: string | null; text: string } | null;
   /** Open clan text card panel (ADR-0119): found/browse/roster/summary. */
   clanPanel: ClanPanelState | null;
+  /** Weekly biome control and tribal standings (ADR-0160), or null until fetched. */
+  control: BiomeControlState | null;
 }
 
 const state: UiState = {
@@ -347,6 +353,7 @@ const state: UiState = {
   ordersEdit: null,
   spar: null,
   clanPanel: null,
+  control: null,
 };
 
 /** Privacy policy URL, set before the public listing (docs/privacy-policy-draft.md). */
@@ -868,6 +875,25 @@ async function refreshPulse(): Promise<void> {
     if (!state.busy) {
       render();
     }
+  }
+}
+
+// Weekly biome control (ADR-0160): public game state, cached on the device for
+// the site card and the toolbar badge tooltip.
+async function refreshControl(): Promise<void> {
+  if (!config.apiUrl) {
+    state.control = await readStoredControl(localStore);
+    return;
+  }
+  try {
+    const control = await api.getControl();
+    state.control = control;
+    await writeStoredControl(localStore, control);
+    if (!state.busy) {
+      render();
+    }
+  } catch {
+    state.control = state.control ?? (await readStoredControl(localStore));
   }
 }
 
@@ -1448,7 +1474,10 @@ function renderHome(section: HTMLElement): void {
     status.prepend(pixelArt(TRIBE_ART[profile.tribeId], "tribe"));
   }
   section.append(status);
-  const energy = energyStatus(profile, Date.now());
+  const energyCapBonus = state.control
+    ? energyCapFor(state.control, profile.tribeId) - ENERGY.cap
+    : 0;
+  const energy = energyStatus(profile, Date.now(), energyCapBonus);
   const gained = state.shownEnergy !== null && energy.energy > state.shownEnergy;
   state.shownEnergy = energy.energy;
   const energyLine = el("p", {
@@ -2399,6 +2428,20 @@ function renderSiteCard(energy: number): HTMLElement {
     card.append(el("h2", { text: `${site.domain} · ${biome.name}` }));
   }
   card.append(renderSky(site.biome));
+  const controlLine = siteControlLine(
+    state.control,
+    site.biome,
+    state.me?.profile?.tribeId ?? null,
+  );
+  if (controlLine) {
+    card.append(
+      el("p", {
+        text: controlLine,
+        className: "tend-note",
+        data: { tribeControl: site.biome },
+      }),
+    );
+  }
   const blight = renderBlight(energy);
   if (blight) {
     card.append(blight);
@@ -3141,6 +3184,7 @@ async function init(): Promise<void> {
   });
   void updateBadge().catch(() => undefined);
   void refreshPulse().catch(() => undefined);
+  void refreshControl().catch(() => undefined);
   // Spawns re-roll on the UTC hour; redraw when the slot turns over.
   let shownSlot = encounterSlot(Date.now());
   setInterval(() => {
@@ -3153,6 +3197,7 @@ async function init(): Promise<void> {
     // A new hour needs its pulse; the loader caches it and retries at most once a minute.
     if (state.pulse?.hour !== slot) {
       void refreshPulse().catch(() => undefined);
+      void refreshControl().catch(() => undefined);
     } else if (state.site) {
       // Keep "Night falls in N min" current without redrawing the panel.
       const next = document.querySelector<HTMLElement>("[data-sky] .sky-next");

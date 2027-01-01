@@ -24,6 +24,7 @@ describe("migrations", () => {
     expect(tables.rows.map((r) => r.tablename)).toEqual([
       "activity_events",
       "battles",
+      "biome_control",
       "blight_cell_points",
       "blight_cells",
       "blight_contributions",
@@ -99,7 +100,7 @@ describe("migrations", () => {
     expect(initial.rows[0]?.energy).toBe(12);
 
     await expect(
-      db.query("update public.profiles set energy = 13 where id = $1", [USER_A]),
+      db.query("update public.profiles set energy = 14 where id = $1", [USER_A]),
     ).rejects.toThrow(/check constraint|profiles_energy_check/i);
     await expect(
       db.query("update public.profiles set energy = -1 where id = $1", [USER_A]),

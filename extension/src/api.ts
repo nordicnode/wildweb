@@ -18,6 +18,7 @@ import type {
   TribeId,
   WorldPulse,
 } from "@wildweb/shared";
+import { type BiomeControlState, parseBiomeControlState } from "@wildweb/shared";
 import type { AuthManager } from "./auth";
 
 export interface Profile {
@@ -556,6 +557,8 @@ export interface ApiClient {
   getDex(): Promise<DexResponse>;
   /** Public; carries no URL, no token and nothing about the player. */
   getWorld(): Promise<WorldResponse>;
+  /** Public weekly biome control and tribal standings (ADR-0160). */
+  getControl(): Promise<BiomeControlState>;
   /**
    * Fixed public URL for the compact sites tier table (ADR-0120): no query, no
    * hash, no domain and no auth. The client looks its own site up on device.
@@ -799,6 +802,17 @@ export function createApiClient(options: {
         throw await errorFromResponse(response);
       }
       return (await response.json()) as WorldResponse;
+    },
+    getControl: async () => {
+      const response = await fetchImpl(`${baseUrl}/tribes/control`, { method: "GET" });
+      if (!response.ok) {
+        throw await errorFromResponse(response);
+      }
+      const parsed = parseBiomeControlState(await response.json());
+      if (!parsed) {
+        throw new ApiError(500, "bad_control_state", "Unexpected control answer");
+      }
+      return parsed;
     },
     getBustleSites: async () => {
       const response = await fetchImpl(`${baseUrl}/sites`, {

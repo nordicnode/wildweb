@@ -1,6 +1,7 @@
 import {
   BLIGHT,
   buildDex,
+  catchChanceFactor,
   catchSeed,
   claimableSlot,
   createRng,
@@ -31,6 +32,7 @@ import { errorResponse } from "./errors";
 import { grantXpSafely } from "./progress";
 import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
+import type { ControlSource } from "./tribes";
 import { attemptBucketKey, type DenTargets, denTargetError } from "./wild-sites";
 import type { PulseSource } from "./world";
 
@@ -49,6 +51,8 @@ export interface EncounterRouteContext {
   resolveGameSeed: (env: AppEnv["Bindings"]) => string;
   denTargets: DenTargets;
   pulses: PulseSource;
+  /** Weekly biome control (ADR-0160); absent means no control bonus. */
+  control?: ControlSource | undefined;
   now: () => number;
 }
 
@@ -133,7 +137,11 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     // Past the day's full-odds wild actions, catch odds taper (never zero).
     const factor = await ctx.denTargets.rewardFactor(repository, userId, den, nowMs);
     const blightFactor = spawn.blighted ? BLIGHT.catchChanceFactor : 1;
-    const caught = rollCatch(seed, spawn.rarity, blightFactor * factor);
+    // The tribe that controls this biome catches 10% better there (ADR-0160).
+    const control = ctx.control ? await ctx.control.current(repository, nowMs) : null;
+    const profile = control ? await repository.getProfile(userId) : null;
+    const controlFactor = catchChanceFactor(control, profile?.tribeId ?? null, den.biome);
+    const caught = rollCatch(seed, spawn.rarity, blightFactor * factor * controlFactor);
     // Eclipse weather (E1, ADR-0122): a caught wild creature can be Titanborn.
     // The roll uses the secret catch seed; the client never knows it.
     let genome = spawn.genome;
