@@ -19,6 +19,7 @@ import type {
   TrainingPoints,
   TrainRefusal,
   TribeId,
+  WorldEventRecord,
   WorldPulse,
 } from "@wildweb/shared";
 import type { BlightRepository } from "./blight";
@@ -285,11 +286,22 @@ export interface MapRepository {
   listGuardedDens(userId: string, now: number): Promise<GuardedDenRecord[]>;
 }
 
+/** Real-world event storage (E1, ADR-0122, migration 0043). */
+export interface WorldEventsRepository {
+  /** Replaces one source's event rows atomically; returns how many rows were written. */
+  worldEventsReplaceSource(
+    source: string,
+    events: readonly WorldEventRecord[],
+    now: number,
+  ): Promise<number>;
+}
+
 export interface GameRepository
   extends EncounterRepository,
     ChallengeRepository,
     ProgressRepository,
     WorldRepository,
+    WorldEventsRepository,
     TendRepository,
     BlightRepository,
     QuestRepository,

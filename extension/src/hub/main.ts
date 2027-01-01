@@ -41,6 +41,7 @@ import { cachedDenKey, listCachedDenKeys, WILD_KEYS_KEY } from "../wild-keys";
 import {
   continentSkies,
   currentPulse,
+  eventBannerFor,
   loadWorldPulse,
   readStoredPulse,
   skyLegendLine,
@@ -147,6 +148,24 @@ async function loadPulse(fetch: boolean): Promise<WorldPulse | null> {
   }
   const api = publicApi();
   return loadWorldPulse({ store, fetchWorld: () => api.getWorld(), now: () => Date.now() });
+}
+
+function renderEventBanner(pulse: WorldPulse | null): void {
+  const slot = query("[data-event-banner]");
+  const banner = eventBannerFor(Date.now(), pulse);
+  if (!banner) {
+    slot.hidden = true;
+    slot.textContent = "";
+    slot.dataset.eventId = "";
+    slot.dataset.eventState = "";
+    slot.dataset.eventAmbient = "";
+    return;
+  }
+  slot.hidden = false;
+  slot.textContent = banner.text;
+  slot.dataset.eventId = banner.id;
+  slot.dataset.eventState = banner.state;
+  slot.dataset.eventAmbient = banner.ambient ?? "";
 }
 
 function renderWorldClock(pulse: WorldPulse | null): ReturnType<typeof continentSkies> {
@@ -448,6 +467,10 @@ async function startMap(): Promise<void> {
       heartMarkers(pulse?.state.blight?.hearts ?? []),
     );
     lastPulse = pulse;
+    renderEventBanner(pulse);
+    const banner = eventBannerFor(Date.now(), pulse);
+    host.dataset.eventId = banner?.id ?? "";
+    host.dataset.eventAmbient = banner?.ambient ?? "";
     if (activeTab === "blight") void renderBlightPanel();
     host.dataset.skyPhases = Object.values(phasesAt(Date.now())).join(",");
   };
@@ -465,6 +488,8 @@ async function startMap(): Promise<void> {
     if (hour !== shownHour || skyHour !== hour) {
       shownHour = hour;
       void refreshSky(true);
+    } else {
+      renderEventBanner(lastPulse);
     }
   }, 60_000);
 

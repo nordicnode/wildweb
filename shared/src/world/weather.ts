@@ -5,6 +5,7 @@ import { createRng } from "../rng";
 import type { BiomeId, StatKey } from "../types";
 import type { PhaseId } from "./clock";
 import { phaseAtHour } from "./clock";
+import { eventSpawnModifiers, eventWeatherBoosts, eventWeatherId } from "./events";
 import type { WorldPulse } from "./pulse";
 
 // Weather (ADR-0034). Each biome has one weather per 3-hour block, chosen from
@@ -145,6 +146,33 @@ export const WEATHER_TABLES: Readonly<Record<BiomeId, readonly WeatherDef[]>> = 
   ]),
 ) as Record<BiomeId, WeatherDef[]>;
 
+/** Special event weather (E1, ADR-0122): a real solar eclipse dims every biome. */
+export const ECLIPSE_WEATHER: WeatherDef = {
+  id: "eclipse",
+  name: "Eclipse",
+  icon: "haze",
+  weight: 0,
+  signature: true,
+  chance: 0,
+  description: "A real solar eclipse dims the sky; rare creatures stir and Titanborn odds rise.",
+  spawn: { tiers: { rare: 1.5 } },
+  battle: null,
+};
+
+/** Looks up any weather a table or an event override may name. */
+export function weatherDefById(id: string): WeatherDef | null {
+  if (id === ECLIPSE_WEATHER.id) {
+    return ECLIPSE_WEATHER;
+  }
+  for (const table of Object.values(WEATHER_TABLES)) {
+    const found = table.find((entry) => entry.id === id);
+    if (found) {
+      return found;
+    }
+  }
+  return null;
+}
+
 export function weatherBlock(hour: number): number {
   return Math.floor(hour / WEATHER_BLOCK_HOURS);
 }
@@ -162,11 +190,19 @@ function triangularCdf(s: number): number {
  * The weather roll for one biome from a block seed and the previous block's.
  * Exported for tests; use `weatherAt` in game code.
  */
-export function rollWeather(biome: BiomeId, seed: string, prevSeed: string): WeatherDef {
+export function rollWeather(
+  biome: BiomeId,
+  seed: string,
+  prevSeed: string,
+  boosts: Readonly<Record<string, number>> = {},
+): WeatherDef {
   const table = WEATHER_TABLES[biome];
   const signature = table.find((entry) => entry.signature);
-  if (signature && unit(`wx:sig:v1:${seed}:${biome}`) < signature.chance) {
-    return signature;
+  if (signature) {
+    const chance = Math.min(1, signature.chance * (boosts[signature.id] ?? 1));
+    if (unit(`wx:sig:v1:${seed}:${biome}`) < chance) {
+      return signature;
+    }
   }
   const now = unit(`wx:v1:${seed}:${biome}`);
   const roll =
@@ -183,9 +219,22 @@ export function rollWeather(biome: BiomeId, seed: string, prevSeed: string): Wea
   return common[common.length - 1] as WeatherDef;
 }
 
-/** The biome's weather during the pulse's hour. */
+/** The biome's weather during the pulse's hour, with active event overrides. */
 export function weatherAt(pulse: WorldPulse, biome: BiomeId): WeatherDef {
-  return rollWeather(biome, pulse.state.weather.seed, pulse.state.weather.prev);
+  const events = pulse.state.events;
+  const forced = eventWeatherId(events, biome);
+  if (forced) {
+    const def = weatherDefById(forced);
+    if (def) {
+      return def;
+    }
+  }
+  return rollWeather(
+    biome,
+    pulse.state.weather.seed,
+    pulse.state.weather.prev,
+    eventWeatherBoosts(events, biome),
+  );
 }
 
 /** When the pulse's weather block ends, in UTC hours. */
@@ -220,7 +269,11 @@ export function spawnModifiersFor(phase: PhaseId, weather: WeatherDef | null): S
 
 /** The world's spawn multipliers for a biome during the pulse's hour. */
 export function worldSpawnModifiers(pulse: WorldPulse, biome: BiomeId): SpawnModifiers {
-  return spawnModifiersFor(phaseAtHour(biome, pulse.hour), weatherAt(pulse, biome));
+  const phase = phaseAtHour(biome, pulse.hour);
+  return mergeModifiers(
+    spawnModifiersFor(phase, weatherAt(pulse, biome)),
+    eventSpawnModifiers(pulse.state.events, biome, phase),
+  );
 }
 
 /**

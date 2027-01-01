@@ -2,6 +2,8 @@ import {
   BIOMES,
   type BiomeId,
   CONTINENTS,
+  type EventBanner,
+  eventBanner,
   PHASES,
   type PhaseId,
   parseBustleRegions,
@@ -11,6 +13,7 @@ import {
   type WeatherDef,
   type WeatherIcon,
   WORLD_BIOMES,
+  WORLD_EVENT_CREDITS,
   type WorldPulse,
   weatherAt,
   worldHour,
@@ -24,6 +27,8 @@ import type { KeyValueStore } from "./session";
 // server; weather needs the pulse. This module is DOM-free so it is testable.
 
 export const WORLD_PULSE_KEY = "wildweb.worldPulse";
+/** Curated credit line for the About panel (E1, ADR-0122). */
+export const EVENT_CREDITS = WORLD_EVENT_CREDITS;
 /** After a fetch that did not give this hour's pulse, wait this long before asking again. */
 export const WORLD_RETRY_MS = 60 * 1000;
 
@@ -185,6 +190,11 @@ export function continentSkies(nowMs: number, pulse: WorldPulse | null): Contine
       glyphY: continent.cy - Math.round(continent.ry * 0.7),
     };
   });
+}
+
+/** The real-world event banner for the side panel and Hub (active pulse event or announced calendar event). */
+export function eventBannerFor(nowMs: number, pulse: WorldPulse | null): EventBanner | null {
+  return eventBanner(nowMs, currentPulse(pulse, nowMs));
 }
 
 /** One line per continent for the Hub legend. */

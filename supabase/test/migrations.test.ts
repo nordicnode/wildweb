@@ -54,6 +54,7 @@ describe("migrations", () => {
       "rate_limit_windows",
       "tribes",
       "wild_action_days",
+      "world_events",
       "world_pulses",
     ]);
 
@@ -80,7 +81,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(33);
+    expect(rows.rows).toHaveLength(34);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }

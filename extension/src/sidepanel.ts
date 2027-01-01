@@ -180,7 +180,7 @@ import { obtainTurnstileToken } from "./turnstile";
 import { creatureTypeChips, renderTypeChips } from "./type-chips";
 import { VISITS_KEY, type VisitStatus, visitStatus } from "./visits";
 import { cachedDenKey, clearWildKeys, rememberDenKey } from "./wild-keys";
-import { loadWorldPulse, readStoredPulse, skyView } from "./world";
+import { EVENT_CREDITS, eventBannerFor, loadWorldPulse, readStoredPulse, skyView } from "./world";
 
 const config = readExtensionConfig();
 const signInConfigured = isSignInConfigured(config);
@@ -2884,6 +2884,12 @@ function renderSettings(root: HTMLElement): void {
   );
   section.append(
     el("p", {
+      text: EVENT_CREDITS,
+      data: { eventCredits: "" },
+    }),
+  );
+  section.append(
+    el("p", {
       text: "Site categories: Cloudflare Radar (CC BY-NC 4.0), UT1 blacklists by Université Toulouse Capitole (CC BY-SA 4.0), Wikidata (CC0), ranks from the Tranco list. The site table is shared under CC BY-SA 4.0.",
       data: { siteCredits: "" },
     }),
@@ -2910,12 +2916,31 @@ function renderSettings(root: HTMLElement): void {
   root.append(section);
 }
 
+function eventBannerElement(): HTMLElement | null {
+  const banner = eventBannerFor(Date.now(), state.pulse);
+  if (!banner) {
+    return null;
+  }
+  return el("p", {
+    text: banner.text,
+    className: "notice event-banner",
+    data: {
+      eventBanner: banner.id,
+      eventState: banner.state,
+      eventAmbient: banner.ambient ?? "",
+    },
+  });
+}
+
 function render(): void {
   const root = document.querySelector<HTMLElement>("#app");
   if (!root) {
     return;
   }
   root.replaceChildren();
+  const banner = eventBannerFor(Date.now(), state.pulse);
+  root.dataset.eventId = banner?.id ?? "";
+  root.dataset.eventAmbient = banner?.ambient ?? "";
   root.append(headerBar());
   if (state.onboarding.open) {
     renderOnboarding(root);
@@ -2930,6 +2955,10 @@ function render(): void {
       data: { site: "" },
     }),
   );
+  const eventBanner = eventBannerElement();
+  if (eventBanner) {
+    root.append(eventBanner);
+  }
   if (state.message) {
     const message = el("div", { className: "message", data: { message: "" } });
     message.setAttribute("role", "alert");
@@ -3099,6 +3128,17 @@ async function init(): Promise<void> {
       if (next) {
         next.textContent = skyView(state.site.biome, Date.now(), state.pulse).nextNote;
       }
+    }
+    const banner = eventBannerFor(Date.now(), state.pulse);
+    const existing = document.querySelector<HTMLElement>("[data-event-banner]");
+    if (banner && existing) {
+      existing.textContent = banner.text;
+      existing.dataset.eventState = banner.state;
+      existing.dataset.eventAmbient = banner.ambient ?? "";
+    } else if (banner && !existing && !state.busy) {
+      render();
+    } else if (!banner && existing) {
+      existing.remove();
     }
   }, 30_000);
   if (!signInConfigured) {

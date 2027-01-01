@@ -62,6 +62,8 @@ export interface QuestTemplate {
   reward: QuestReward;
   weight: number;
   param?: QuestParamKind;
+  /** Only offered while this real-world event condition is active (E1, ADR-0122). */
+  event?: string;
 }
 
 export interface Quest {
@@ -140,6 +142,7 @@ export function weeklyResetAt(nowMs: number): number {
 const FAMILY_SET = new Set<string>(QUEST_FAMILIES);
 const METRIC_RE = /^[a-z0-9._-]+(\{(biome|type|weather)\})?[a-z0-9._-]*$/;
 const PLACEHOLDER_RE = /\{(biome|type|weather)\}/;
+const EVENT_CONDITION_RE = /^[a-z0-9-]{2,24}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -233,6 +236,10 @@ function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestT
   if (typeof weight !== "number" || !(weight > 0) || weight > 10) {
     return fail(`${id}: weight must be in (0, 10]`);
   }
+  const event = raw.event;
+  if (event !== undefined && (typeof event !== "string" || !EVENT_CONDITION_RE.test(event))) {
+    return fail(`${id}: bad event condition`);
+  }
   const template: QuestTemplate = {
     id,
     period,
@@ -249,12 +256,17 @@ function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestT
   if (param !== undefined) {
     template.param = param;
   }
+  if (event !== undefined) {
+    template.event = event;
+  }
   return template;
 }
 
 export interface QuestPool {
   daily: readonly QuestTemplate[];
   weekly: readonly QuestTemplate[];
+  /** Event-conditioned templates (E1, ADR-0122); offered only while their event is active. */
+  event: readonly QuestTemplate[];
 }
 
 /** Validates the template file; throws naming the first problem. */
@@ -263,6 +275,7 @@ export function parseQuestPool(raw: unknown): QuestPool {
     throw new Error("data/quests.json: version must be 1");
   }
   const out: Record<QuestPeriod, QuestTemplate[]> = { daily: [], weekly: [] };
+  const eventTemplates: QuestTemplate[] = [];
   const ids = new Set<string>();
   for (const period of ["daily", "weekly"] as const) {
     const list = raw[period];
@@ -282,13 +295,37 @@ export function parseQuestPool(raw: unknown): QuestPool {
       throw new Error(`data/quests.json: ${period} needs quests in at least 4 families`);
     }
   }
-  return out;
+  const eventList = raw.event;
+  if (eventList !== undefined) {
+    if (!Array.isArray(eventList)) {
+      throw new Error("data/quests.json: event must be a list");
+    }
+    eventList.forEach((entry, i) => {
+      if (!isRecord(entry) || (entry.period !== "daily" && entry.period !== "weekly")) {
+        throw new Error(`data/quests.json event[${i}]: period must be daily or weekly`);
+      }
+      const template = parseTemplate(entry, entry.period, `event[${i}]`);
+      if (template.event === undefined) {
+        throw new Error(`data/quests.json event[${i}]: missing event condition`);
+      }
+      if (ids.has(template.id)) {
+        throw new Error(`data/quests.json: duplicate id ${template.id}`);
+      }
+      ids.add(template.id);
+      eventTemplates.push(template);
+    });
+  }
+  return { ...out, event: eventTemplates };
 }
 
 export const QUEST_POOL: QuestPool = parseQuestPool(questsJson);
 
 export function questTemplate(id: string): QuestTemplate | undefined {
-  return QUEST_POOL.daily.find((t) => t.id === id) ?? QUEST_POOL.weekly.find((t) => t.id === id);
+  return (
+    QUEST_POOL.daily.find((t) => t.id === id) ??
+    QUEST_POOL.weekly.find((t) => t.id === id) ??
+    QUEST_POOL.event.find((t) => t.id === id)
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -394,8 +431,14 @@ function chooseTemplate(
   pool: readonly QuestTemplate[],
   usedFamilies: ReadonlySet<QuestFamily>,
   excludeIds: ReadonlySet<string> = new Set(),
+  activeEvents: ReadonlySet<string> = new Set(),
 ): QuestTemplate {
-  const candidates = pool.filter((t) => !usedFamilies.has(t.family) && !excludeIds.has(t.id));
+  const candidates = pool.filter(
+    (t) =>
+      !usedFamilies.has(t.family) &&
+      !excludeIds.has(t.id) &&
+      (t.event === undefined || activeEvents.has(t.event)),
+  );
   const pick = pickWeighted(rng, candidates);
   if (!pick) {
     throw new Error("quest pool cannot fill a set");
@@ -421,6 +464,8 @@ export interface GenerateQuestsInput {
   periodIndex: number;
   /** The daily slot rerolled today, if any (weekly sets cannot be rerolled). */
   rerolledSlot?: number | null;
+  /** Event condition tags active today (E1, ADR-0122); event templates need theirs. */
+  activeEvents?: readonly string[];
   pool?: QuestPool;
 }
 
@@ -431,13 +476,18 @@ export interface GenerateQuestsInput {
  * the template it replaced.
  */
 export function generateQuests(input: GenerateQuestsInput): Quest[] {
-  const pool = (input.pool ?? QUEST_POOL)[input.period];
+  const fullPool = input.pool ?? QUEST_POOL;
+  const activeEvents = new Set(input.activeEvents ?? []);
+  const eventPool = fullPool.event.filter(
+    (t) => t.period === input.period && t.event !== undefined && activeEvents.has(t.event),
+  );
+  const pool = [...fullPool[input.period], ...eventPool];
   const slots = input.period === "daily" ? QUEST.dailySlots : QUEST.weeklySlots;
   const rng = createRng(questSeed(input.period, input.seed, input.playerId, null));
   const used = new Set<QuestFamily>();
   const quests: Quest[] = [];
   for (let slot = 0; slot < slots; slot++) {
-    const template = chooseTemplate(rng, pool, used);
+    const template = chooseTemplate(rng, pool, used, new Set(), activeEvents);
     used.add(template.family);
     quests.push(instantiate(template, rng, input.period, input.periodIndex, slot, false));
   }
@@ -451,6 +501,7 @@ export function generateQuests(input: GenerateQuestsInput): Quest[] {
       pool,
       new Set([...others.map((q) => q.family), old.family]),
       new Set([old.templateId]),
+      activeEvents,
     );
     quests[rerolled] = instantiate(
       template,
@@ -522,6 +573,8 @@ export type QuestEvent =
       rarity: RarityTier;
       shiny: boolean;
       blighted: boolean;
+      /** Real-world event condition tags active for this catch (E1, ADR-0122). */
+      events?: readonly string[];
     }
   | { kind: "scout" | "guard"; biome: BiomeId; wilds: boolean }
   | { kind: "cleanse"; biome: BiomeId | null; heart: boolean }
@@ -570,6 +623,11 @@ export function questTags(event: QuestEvent): string[] {
       }
       if (event.shiny) {
         tags.push("catch.shiny");
+      }
+      for (const tag of event.events ?? []) {
+        if (/^[a-z0-9-]{2,32}$/.test(tag)) {
+          tags.push(`catch.event.${tag}`);
+        }
       }
       break;
     }

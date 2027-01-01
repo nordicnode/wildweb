@@ -200,6 +200,7 @@ https://<ref>.supabase.co/auth/v1/callback
    | `GAME_SEED` | yes for real players | Seed for starter hatch rolls; without it a public dev seed is used |
    | `WILDS_SECRET_PEPPER` | yes for deep-wilds play | At least 32 characters. HMAC key for wild den keys (ADR-0043). Without it every action on a long-tail site answers `503 wilds_unavailable` (curated sites still work). Changing it re-keys every wild den |
    | `SUPABASE_JWT_SECRET` | only for legacy-secret projects | Verifies tokens with the shared secret instead of the public keys |
+   | `EVENT_SOURCES_OFF` | optional | Comma-separated real-world event sources to switch off (`sky`, `imo`, `noaa-swpc`, `festival`); unset means all are on (ADR-0122). Read by the hourly event sync before `world_tick` |
 
    `EXTENSION_ORIGIN` is set as a secret here only to keep `server/wrangler.toml` free of per-deployment values. It is not sensitive. Do not also add it under `[vars]` in `wrangler.toml`, or wrangler reports a clash.
 
