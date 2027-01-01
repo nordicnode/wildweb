@@ -368,9 +368,13 @@ export function createApp(deps: AppDeps = {}) {
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
     let profile = await repository.getProfile(userId);
-    const starterKit = profile ? await repository.grantStarterKit(userId, now()) : null;
-    if (starterKit?.outcome === "granted") {
-      profile = await repository.getProfile(userId);
+    // Only touch the grant when the profile has not had the starter kit yet:
+    // /me is the hottest read in the game and must not lock the profile row.
+    if (profile && !profile.starterKitAt) {
+      const granted = await repository.grantStarterKit(userId, now());
+      if (granted.outcome === "granted") {
+        profile = await repository.getProfile(userId);
+      }
     }
     const creatures = profile ? await repository.listCreatures(userId) : [];
     const eggs = profile ? await repository.listEggs(userId) : [];
@@ -426,11 +430,11 @@ export function createApp(deps: AppDeps = {}) {
       clan: clanView.clan ? presentClan(clanView.clan) : null,
       clanCooldownUntil: clanView.cooldownUntil,
       ...(titles.length > 0 ? { titles } : {}),
-      ...(starterKit
+      ...(profile
         ? {
             starterKit: {
               shells: STARTER_KIT_SHELLS,
-              grantedAt: starterKit.grantedAt ?? profile?.starterKitAt ?? null,
+              grantedAt: profile.starterKitAt ?? null,
             },
           }
         : {}),

@@ -1165,7 +1165,11 @@ export class MemoryGameRepository implements GameRepository {
   async grantStarterKit(
     userId: string,
     nowMs: number,
-  ): Promise<{ outcome: "granted" | "already_granted" | "profile_missing"; shells?: number; grantedAt?: string }> {
+  ): Promise<{
+    outcome: "granted" | "already_granted" | "profile_missing";
+    shells?: number;
+    grantedAt?: string;
+  }> {
     const profile = this.profiles.get(userId);
     if (!profile) {
       return { outcome: "profile_missing" };

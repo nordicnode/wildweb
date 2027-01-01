@@ -50,6 +50,19 @@ describe("starter kit grant (migration 0102)", () => {
     expect(new Date(row.rows[0]?.starter_kit_at ?? "").toISOString()).toBe(NOW);
   });
 
+  it("does not grant retroactively to a profile the migration marked at creation", async () => {
+    await createProfile(db, USER_A);
+    // What migration 0102 does for every profile that existed before it ran.
+    await db.query("update public.profiles set starter_kit_at = created_at where id = $1", [USER_A]);
+    const result = await call(db, USER_A);
+    expect(result.outcome).toBe("already_granted");
+    expect(result.shells).toBe(0);
+    const row = await db.query<{ shells: number }>("select shells from public.profiles where id = $1", [
+      USER_A,
+    ]);
+    expect(row.rows[0]?.shells).toBe(0);
+  });
+
   it("adds the kit on top of Shells the profile already has", async () => {
     await createProfile(db, USER_A);
     await db.query("update public.profiles set shells = 15 where id = $1", [USER_A]);

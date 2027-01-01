@@ -8,6 +8,10 @@
 
 alter table public.profiles add column if not exists starter_kit_at timestamptz;
 
+-- Profiles that already exist are not new players: mark the kit as already
+-- given at their creation time so nobody receives it retroactively.
+update public.profiles set starter_kit_at = created_at where starter_kit_at is null;
+
 create function public.grant_starter_kit(p_user_id uuid, p_now timestamptz default now())
 returns jsonb
 language plpgsql
