@@ -944,7 +944,7 @@ export function renderHereTab(section: HTMLElement, energy: number): void {
   const creatures = state.me?.creatures ?? [];
   if (state.firstCatch) {
     const celebration = el("p", {
-      className: "notice with-art",
+      className: "notice with-art first-catch",
       data: { firstCatch: "" },
     });
     celebration.append(
