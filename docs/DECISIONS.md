@@ -127,6 +127,9 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0161 — Seasons v1: four-week season clock, land-rush den reset, Renown track (capped daily), territory score, final-72h underdog boost, end rewards (titles, banner, prestige star) and season archive, `GET /season` (migration 0053)
 - ADR-0162 — Season track view model: `seasonTrack` turns the season state and the player’s Renown, tribe and underdog flag into the exact text and goals for the panel (day of 28, time left, what an action pays today, Explorer/Champion/Victor goals); pure shared helper, no migration
 - ADR-0230 — Seeded economy and battle band simulator: a deterministic day-loop ledger (`shared/src/sim/economy.ts`) over the real energy, quest, den yield, Trader and training point constants for casual/regular/grinder players, a quick seeded win-rate band check with home advantage and bought training (`shared/src/sim/battle-bands.ts`), tests that catch runaway sources and sinks, and `scripts/sim-report.ts` for the numbers (no migration)
+- ADR-0295 — Fresh-player pacing model: `shared/src/sim/pacing.ts` simulates the first days of a brand-new account with the real energy tank, per-site encounter roll, catch chances, scout eggs and generated daily quest set; flags where a new player stalls (44% claim a day-1 quest, 0% claim all three, 1.24 of 3 day-1 quests are out of reach) (no migration)
+- ADR-0296 — Repeatable Shells sink proposals: `shared/src/sim/sinks.ts` measures three candidate sinks beside the Trader (squad tonics, Bazaar material trades, rotating season titles) against the same three lifestyles; Bazaar trades close the day-84 hoard to ≤ 4 Shells, squad tonics cut it 38–72% (no migration)
+- ADR-0297 — Season Renown in the economy ledger: `simulateEconomy` now carries the ADR-0161 Renown awards behind `SEASON_RULES.dailyCap`; every lifestyle sits at the 60/day cap after a few actions and the underdog multiplier cannot lift it (no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0252 — The extension test suite tolerates a loaded CI runner: a 20 s vitest timeout and `--bypass-lock` on the temp-dir Firefox build so the two parallel vite builds stop clashing (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
@@ -2569,3 +2572,79 @@ Decision:
 Consequences:
 - A new player's screen never shows a raw timestamp, a timezone or a database id in copy.
 - Any future PR that prints a date or an id in a string literal goes red in `extension/test/plain-dates.test.ts`; the fix is a view-model helper returning relative words.
+## ADR-0295 — Fresh-player pacing model: where a brand-new account stalls in the first three days
+
+Status: Accepted (2027-01-01). No migration. Balance and simulation stream (WILA-20), cohesion audit §5.6 (pacing holes) and the onboarding-v2 work. Dev tooling only; no UI, no art, no route, no new dependency.
+
+Context: onboarding-v2 assumed where the first session goes, but nothing measured it with the real rules. Energy, the encounter spawn chance, catch chances, scout eggs and the daily quest set all live in shared constants, so the first days can be simulated exactly: how long until a first catch, how long until a first quest and a first Shell, and how many of a new player's three daily quests they can even finish.
+
+Decision:
+- **`shared/src/sim/pacing.ts`** — `simulateFreshPlayer({ seed, playerId, dayIndex, days, biome, firstSessionMinute, sessionMinutes, sessionsPerDay, firstCatchGuaranteed })`: minute-by-minute sessions (day one: the first session, then an evening one; later days: two sessions), starting with the 12-energy tank. Each minute in a session the player acts while energy ≥ 1: a spawn rolls `ENCOUNTER.spawnChance`, a catch attempt costs `ENCOUNTER.catchCost` and rolls `CATCH_CHANCE` by rarity (curated tier weights); otherwise the player scouts (`ACTION_COSTS.scout`) and may roll a `SCOUT_EGG` egg. Every action feeds the real quest counters through `questTags`; a completed quest is claimed at once (Shells, energy, XP) and the daily set is the one `generateQuests` draws for that player and day.
+- Records milestones (first action, first scout, first catch, first egg, first quest, first Shells), a per-day ledger, a list of unclaimed quests with a plain reason (`system-locked`, `other-biome`, `energy`, `luck` or `claimed`) and the stall minutes (time inside a session with under 1 energy).
+- **`sweepFreshPlayers({ players, seed, sessionMinutes, firstCatchGuaranteed })`** runs 50–60 synthetic accounts (each with its own quest draw) and reports: first-session catch rate, day-one catch rate, share claiming any/all day-one quests, the median milestones, and the average number of day-one quests that are out of reach. `pacingDayLine`, `pacingClock` and `reachableDailyQuests` give plain-words summaries for reports and onboarding data.
+
+Numbers (seed `pacing:test:v1`; sweep seed `sim:report:sweep`, 50 accounts):
+
+| | value |
+|---|---|
+| first action / first scout | day 1 00:00 |
+| median first catch (50 accounts) | day 1 00:02 |
+| first-session catch rate | 96% (100% of players who saw a spawn once the guaranteed first catch, ADR-0127, is on) |
+| day-one catch rate | 100% |
+| players claiming any day-one quest | 44% (10-min session) / 48% (20–30-min) |
+| players claiming all three day-one quests | 0% |
+| day-one quests out of reach (of 3) | 1.24 — `cleanse`, `battle`, `guard`, `care` families and other-biome goals |
+| first quest claimed / first Shells (single player run) | day 2 09:01 (33 h after the first action) |
+| energy stall inside sessions | 0 min at 10–30 min sessions; appears only once a session passes the 12-energy tank (45-min session: stall > 0, longest wait ≤ 20 min) |
+
+The stall the model flags: **a new player can only scout and catch, but two of their three day-one quests usually need a system they have not unlocked**, so most accounts earn their first Shells on day 2 rather than in the first session. The energy tank is not the limit in a normal 10–30-minute session; the quest mix is. That is onboarding and Next step data (a day-one quest drawn from the scout/catch families, or a guaranteed day-one quest, would close it).
+
+Tests (`shared/test/pacing-sim.test.ts`, 7): determinism; energy never overspends the tank and a 10-minute session never stalls; first scout and first catch inside day one; every quest has a claim or a reason and no quest is claimed below its goal; the sweep flags the mostly-locked day-one set (≥ 1 locked quest per account, < 100% claiming any, ≥ 70% first-session catches); the guaranteed first catch lifts the stragglers; a 45-minute session stalls while a 10-minute one does not.
+
+Consequences:
+- Onboarding copy and the Next step bar can quote real numbers instead of guesses; re-run `scripts/sim-report.ts` after any change to energy, spawn chance, catch chance or the quest pool.
+- **Needs UI / graphics**: none (no player-visible change). The pacing lines are written for reports and onboarding data; a UI would read `sweepFreshPlayers` / `pacingDayLine` if Hark wants them.
+
+## ADR-0296 — Repeatable Shells sink proposals: the ledger before and after, measured beside the Trader
+
+Status: Accepted (2027-01-01). No migration. Builds on ADR-0230. The Trader's own table (`shared/src/trader.ts`) is not touched — these are proposal runs in `shared/src/sim/sinks.ts` for WILA-6 to judge.
+
+Context: ADR-0230 measured that the Trader's one-off catalogue (2,110 Shells) is owned by a grinder by day 21 and a regular player by day 31; after that only tonics to the 120 TP cap and egg warmth remain, so Shells hoard (1,449 idle at day 28 and 9,521 at day 84 for a grinder). The fix has to be a sink that stays useful, and the owner of the Trader should see the numbers before any price changes.
+
+Decision:
+- **`SinkProposal`** (`shared/src/sim/economy.ts`): a candidate sink is `{ id, price, capacity? }`; the simulator buys it after the Trader policy whenever the purse allows, and a finite-capacity proposal counts toward `sinkSaturationDay` (an endless one means the sink never saturates).
+- **`shared/src/sim/sinks.ts`** holds three proposals, priced from the real catalogue where it can be: `PROPOSAL_SQUAD_TONICS` (a tonic usable on any creature: 90 purchases × the 40-Shell tonic price = 3,600 Shells), `PROPOSAL_BAZAAR_TRADES` (20 Shells → one biome material, endless), `PROPOSAL_ROTATING_TITLES` (six season titles at ~300 Shells each = 1,800 a season). `compareSinkProposals({ seed })` runs the real Trader alone and with each proposal at 28 and 84 days for the three lifestyles.
+
+Numbers (seed `sim:sinks:v1`, Shells left in the purse):
+
+| lifestyle | Trader alone @28 / @84 | + squad tonics | + Bazaar trades | + season titles |
+|---|---|---|---|---|
+| casual | 5 / 1,157 | 5 / 11 | 4 / 9 | 5 / 257 |
+| regular | 97 / 4,984 | 15 / 1,412 | 6 / 1 | 97 / 3,184 |
+| grinder | 1,493 / 9,455 | 37 / 5,879 | 2 / 4 | 293 / 7,655 |
+| sink saturates (grinder) | day 21 | day 44 | never | day 32 |
+
+Reading: the finite proposals buy time but do not close the loop — squad tonics cut the grinder's day-84 hoard 38% (regular 72%, casual 99%) and rotating titles only 19%. **An endless sink closes it completely**: a 20-Shell Bazaar trade for one material leaves every lifestyle under 10 Shells at day 84 and gives materials a second source beside forage and den yield. That is the recommendation sent to WILA-6 (with this table) as a PR comment; the Trader's price/catalogue change, the `trade_buy` branch and its migration stay with that crew.
+
+Tests (`shared/test/sink-proposals.test.ts`, 6): every proposal is priced and its capacity is sane; the comparison is deterministic and covers 3 archetypes × (none + each proposal); it documents the Trader-alone hoard; each finite proposal cuts the grinder's day-84 hoard with squad tonics adding > 3,000 Shells of shelf; the endless proposal leaves every lifestyle at ≤ 100 Shells after 84 days; a proposal is only bought when affordable and never over its capacity.
+
+Consequences:
+- WILA-6 gets a priced, measured proposal instead of a hunch, and the simulator can price any other candidate (another price, another capacity) in one call.
+- **Needs UI / graphics**: none.
+- Follow-up (owner's call): implement the chosen sink in `trader.ts` / `trade_buy` (and, for Bazaar trades, the material wallet from ADR-0145).
+
+## ADR-0297 — Season Renown in the economy ledger
+
+Status: Accepted (2027-01-01). No migration. Follows ADR-0161 (Seasons v1, merged) and ADR-0230.
+
+Context: Seasons v1 (ADR-0161) landed after the economy simulator was written: every action now pays Renown, capped at 60 a day (`SEASON_RULES.dailyCap`), ×1.25 for the underdog tribe and ×1.5 in the final 72 hours. The simulator should measure it so a seasons change cannot quietly remove the cap.
+
+Decision: `simulateEconomy` imports `RENOWN_AWARDS` and `SEASON_RULES` from `shared/src/seasons.ts` and credits the same actions it already models (catch, catch escaped, scout, guard, challenge win/loss, cleanse, quest claim); it applies `options.renownMultiplierBp` (default 10,000) and clamps the day to `SEASON_RULES.dailyCap`. The summary carries `renown: { total, perActiveDay, maxDay, cappedDays }` and each ledger day its `renownGained`. `scripts/sim-report.ts` prints it.
+
+Numbers (seed `sim:report:v1`, 28 days) — see the PR body for the exact run: a casual, regular and grinder player all reach the 60 Renown cap on most active days within the first actions; no day exceeds 60 and the underdog ×1.25 multiplier lifts the raw total without lifting the cap.
+
+Tests (`shared/test/economy-sim.test.ts`, new case): every day ≤ `SEASON_RULES.dailyCap` for all three lifestyles, the ledger sums to the summary, a regular player sits at the cap on ≥ 10 of 28 days, and a ×1.25 run never exceeds the cap and never earns less than the plain run.
+
+Consequences:
+- Renown cannot become an uncapped source without a test failing.
+- **Needs UI / graphics**: none.
