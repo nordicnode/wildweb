@@ -85,6 +85,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0120 — Bustle pipeline (L1): real public traffic for region bustle on GET /world, fixed-URL sites tier table and bundled snapshot, optional Radar helper (migration 0029)
 - ADR-0121 — Explicit den snapshot cap: top 1,000 by strength with total/limit/capped metadata, no silent PostgREST truncation (migration 0030)
 - ADR-0123 — Onboarding v2 direction: a playable First Trail taught by the starter, a guaranteed first catch, a Next step bar, progressive unlocks, four panel tabs and a cleaned-up Hub (design only; docs/design/onboarding-v2.md)
+- ADR-0125 — Whole-game cohesion audit and quality bar: systems map, scores, core/daily/weekly/seasonal loops, the 15 highest-impact improvements, and a PR standard in AGENTS.md (design only)
 - ADR-0130 — Site category table (site sorting v2, S1): weekly Tranco + UT1 + Wikidata (+ Cloudflare Radar) build, Rice-coded 32-bit hashes + 4 bits, `shared/src/site-table.ts` lookup, `site-table` branch, not yet wired into classifySite
 - ADR-0131 — Site sorting v2 S2, page signals on the device (behind a flag): pure deterministic scorer `shared/src/page-classify.ts` (schema.org/og:type rules + hashed-token Naive Bayes, abstains), `data/page-nb.bin` trained by `scripts/train-page-nb.ts`, self-contained extractor `extension/src/page-signals.ts`, per-domain vote lock `extension/src/biome-votes.ts`, optional `scripting` + `<all_urls>` in the manifest, eval set `data/eval-domains.csv` (no migration)
 - ADR-0132 — Map scale MS1: versioned Cache-API map files (`/map/v1/world`, `/map/v1/owners`, `/map/v1/close/<tx>/<ty>/<ver>`, `/map/v1/village/<cell>/<ward>/<ver>`), `dens.cell`/`map_bits`/`map_score` + `map_cells` with cron backfill/reconcile, ranked K=9 per cell, on-device promotion and local-only badge feeds, snapshot capped by map score (migration 0041)
@@ -1656,3 +1657,19 @@ Consequences:
 - `ONBOARDING_STEPS` and the intro overlay are retired (the e2e walk in `extension/e2e/extension.spec.ts` is rewritten in O8). `sidepanel.ts` is split mechanically first (O5) so the tab work stays reviewable.
 - One small new piece of account data (a trail step number), documented in the privacy policy draft when O4 lands. No new permissions.
 - Graphics work (guide bubble, tab icons, meter, egg frames, toolbar arrow) is code-drawn per docs/ART.md and reviewed on preview sheets.
+## ADR-0125 — Whole-game cohesion audit and quality bar (design only)
+
+Status: Accepted (design). Feature work it proposes gets its own ADRs.
+
+Context: Mikey (2026-12-31): "As extensive as our plan is, there are still a lot of areas lacking in depth, content, features or polish. Every system must be cohesive, everything must integrate nicely, and the player flow must be intuitive and fun." The world layer (browsing, World Pulse, Blight, map, creature art) is strong and well connected, but the progression and reward layer is hollow: Shells have no sink, held items are free to equip with no source, materials have no gameplay, traits and bond are never stored, Care is a stat nothing raises, scout/catch XP and all TP starve every creature but the partner while battle v2 fields squads of three, tribes are a colour with no stake, seasons do not exist beyond a constant, the map is read-only, and notifications cover two events. Battle v2 is live by default (`battleV2Enabled`) while the README lists it as coming.
+
+Decision:
+- Adopt `docs/design/cohesion-audit.md` as the lead's map of the game: a systems map (17 systems: code today, what the player sees, inputs/outputs, loop), 1–5 scores on depth, content, features, polish, integration and fun, the cohesion gaps (islands, dead ends, duplicates, a source/sink table, conflicts, pacing holes, missing social loops), and the core, daily, weekly and seasonal loops.
+- Adopt its ranked 15 improvements as the design direction: (1) Shells sinks via a Trader and owned items, (2) seasons v1, (3) whole-team XP and more TP, (4) den yield, "held" events and retake, (5) materials/forage/crafting v0, (6) weekly tribe biome control and a real underdog boost, (7) battle prep UI, readable replays and no full-team KO on a first loss, (8) dex tiers and release-to-the-wild, (9) the Log and actionable notifications, (10) bond and evolution, (11) rumours/Chronicle/migrations surfaced, (12) a map you can act from, (13) clans v1, (14) Hearts as fights, (15) real-world events as packages (E1 first).
+- Add "Quality bar: cohesion, depth, fun (Mikey, 2026-12-31)" to AGENTS.md: every PR integrates with other systems, closes its loop, has feedback and polish, is intuitive for a new player, is checked in the real built extension, and keeps docs honest.
+- Queue changes (whole-team progression and the KO rule first, then materials and the Trader before E1/B5) are a recommendation in the doc; the code agent brief is updated in a follow-up PR.
+
+Consequences:
+- Every later PR is reviewed against the quality bar; islands and sinkless rewards are treated as bugs.
+- The scores table is re-scored in the doc after each of improvements 1–6 lands.
+- No code, migration or player-visible change in this ADR. ADR-0124 is left for the onboarding O2 work (#122 plan); this ADR takes 0125.

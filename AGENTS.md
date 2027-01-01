@@ -32,6 +32,17 @@ Every change that touches anything a player sees (map at any zoom, Hub tabs, sid
 - Once `pnpm playtest` exists on main (ADR-0075), run `pnpm playtest --quick` before every visual merge and paste its numbers in the PR body. Full `pnpm playtest` before releases.
 - Post finished screenshots to Mikey as FYI.
 
+## Quality bar: cohesion, depth, fun (Mikey, 2026-12-31)
+
+Mikey: "Every system must be cohesive, everything must integrate nicely, and the player flow must be intuitive and fun." The full standard and the current scores are in `docs/design/cohesion-audit.md` (ADR-0125). Every PR must meet all of these, and its description says how:
+
+- **Integrates.** The change takes input from at least one other system and feeds at least one other (a reward that can be spent, an action that moves the map, quests or the Log). No islands: no new currency without a sink, no item without a source, no stat nothing raises, no Hub tab that only points elsewhere.
+- **Closes its loop.** A way in, a reward that matters, and a reason to come back today, this week and this season. If part of the loop is missing, the PR names the follow-up that closes it.
+- **Has feedback and polish.** Every action shows a visible result (burst, number, plain-words line); every empty state says what to do next; copy follows the onboarding-v2 glossary (no ids, JSON, UTC or internal names).
+- **Is intuitive for a new player.** A fresh profile can find it, understand it in two short sentences, and see why it matters. Power-user controls sit behind presets or "Advanced".
+- **Is checked in the real built extension** with a fresh and a veteran profile (the playtest standard above), with screenshots in the PR.
+- **Keeps the docs honest.** README and in-game copy match what is live (e.g. do not list live features as "coming").
+
 ## Working with Mikey: setup and dashboards (Mikey, 2026-12-31)
 
 Mikey finds dashboard and account setup overwhelming (technical terms, buried settings, too many options). Do this work for him:
