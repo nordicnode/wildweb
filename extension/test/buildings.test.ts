@@ -127,11 +127,15 @@ describe("building kit", () => {
   it("uses only opaque pixels, transparent pixels and the flat contact shadow", () => {
     for (const { kind, biome, seed, art } of every()) {
       let shadow = 0;
+      // One expect per sprite, not per pixel: a per-pixel expect made this
+      // test take ~22 s on CI runners and time out at the 20 s limit.
+      const stray = new Set<number>();
       for (let i = 0; i < art.data.length; i += 4) {
         const a = art.data[i + 3]!;
-        expect([0, 96, 255], `${kind}/${biome}/${seed}`).toContain(a);
         if (a === 96) shadow++;
+        else if (a !== 0 && a !== 255) stray.add(a);
       }
+      expect([...stray], `${kind}/${biome}/${seed} stray alpha values`).toEqual([]);
       expect(shadow, `${kind}/${biome}/${seed} shadow`).toBeGreaterThan(20);
     }
   });
