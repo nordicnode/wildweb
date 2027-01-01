@@ -60,7 +60,7 @@ export interface AtlasFeatures {
 }
 
 /** Bump when the feature generator changes so caches drop old copies. */
-export const FEATURES_VERSION = 1;
+export const FEATURES_VERSION = 2;
 
 /** Grid cells per tile for rivers. */
 const GS = 2;
@@ -418,6 +418,134 @@ class RoadPlanner {
   }
 }
 
+/**
+ * A grand landmark's footprint in world tiles around its door (the tile
+ * centre): its art is up to about 5 tiles wide and stands about 4.4 tiles
+ * above the door (ADR-0049). No road may cross it (ADR-0078).
+ */
+export const LANDMARK_FOOT = { rx: 2.5, up: 4.4, down: 0.3 } as const;
+/** Tiles a detour keeps outside the footprint: more than the Close meander (0.55). */
+const FOOT_GAP = 0.85;
+/** Tiles below the door where a road turns in to it. */
+export const LANDMARK_PORCH = LANDMARK_FOOT.down + FOOT_GAP;
+
+/** Whether a point is inside a landmark's footprint grown by `pad` tiles. */
+export function inLandmarkFoot(p: Pt, l: { x: number; y: number }, pad = 0): boolean {
+  const dx = p.x - (l.x + 0.5);
+  const dy = p.y - (l.y + 0.5);
+  return (
+    Math.abs(dx) <= LANDMARK_FOOT.rx + pad &&
+    dy >= -LANDMARK_FOOT.up - pad &&
+    dy <= LANDMARK_FOOT.down + pad
+  );
+}
+
+/**
+ * Roads never cross a landmark's footprint and reach it at its door
+ * (ADR-0066, ADR-0072, ADR-0078). A road that ends at (or inside) a landmark
+ * leaves its line where it first comes near the footprint, runs down the
+ * near side and along the front, and turns in to the door from the porch; a
+ * road passing by goes round the front. Detour corners in the water use the
+ * other side. The new stretch is rounded lightly; it keeps FOOT_GAP clear.
+ */
+function clearLandmarks(pts: readonly Pt[], planner: RoadPlanner): Pt[] {
+  let out = [...pts];
+  for (const l of LANDMARKS) {
+    const cx = l.x + 0.5;
+    const cy = l.y + 0.5;
+    const inE = (p: Pt) => inLandmarkFoot(p, l, FOOT_GAP * 0.9);
+    if (!out.some(inE)) continue;
+    const xs = cx + LANDMARK_FOOT.rx + FOOT_GAP;
+    const side = (s: number, y: number): Pt => ({ x: cx + s * (xs - cx), y });
+    const bottom = cy + LANDMARK_PORCH;
+    const dry = (q: Pt[]) => q.every((p) => planner.isLand(p));
+    /** From an outside point round to the front-bottom corner on side s. */
+    const toFront = (p: Pt, s: number): Pt[] =>
+      p.y >= bottom - 0.05
+        ? []
+        : [side(s, Math.max(p.y, cy - LANDMARK_FOOT.up - FOOT_GAP)), side(s, bottom)];
+    const pick = (p: Pt, build: (s: number) => Pt[]): Pt[] => {
+      const s0 = Math.sign(p.x - cx) || 1;
+      const a = build(s0);
+      if (dry(a)) return a;
+      const b = build(-s0);
+      return dry(b) ? b : a;
+    };
+    const door: Pt = { x: cx, y: cy };
+    const onDoor = (p: Pt) => Math.hypot(p.x - cx, p.y - cy) < 1e-6;
+    // A short track lying beside the footprint (both ends in its margin and
+    // neither at the door) is pushed out to the nearest side instead.
+    if (
+      inE(out[0]!) &&
+      inE(out[out.length - 1]!) &&
+      !onDoor(out[0]!) &&
+      !onDoor(out[out.length - 1]!)
+    ) {
+      out = out.map((p) => (inE(p) ? pushOut(p, cx, cy) : p));
+      continue;
+    }
+    // Make the landmark end (if any) the last point.
+    const endsHere = inE(out[out.length - 1]!);
+    const startsHere = inE(out[0]!);
+    if (startsHere && !endsHere) out.reverse();
+    if (startsHere || endsHere) {
+      const i = out.findIndex(inE);
+      if (i <= 0) continue; // the whole road is inside: leave it (no such road)
+      const from = out[i - 1]!;
+      const tail = pick(from, (s) => [...toFront(from, s), { x: cx, y: bottom }]);
+      const seg = densify([
+        from,
+        ...chaikin([from, ...tail], 2).slice(1, -1),
+        { x: cx, y: bottom },
+        door,
+      ]);
+      out = [...out.slice(0, i), ...seg.slice(1)];
+      if (startsHere && !endsHere) out.reverse();
+      continue;
+    }
+    // Passing by: replace the run inside with a detour round the front.
+    const i = out.findIndex(inE);
+    let j = out.length - 1;
+    while (j > i && !inE(out[j]!)) j--;
+    const a = out[i - 1]!;
+    const b = out[j + 1]!;
+    const sa = Math.sign(a.x - cx) || 1;
+    const sb = Math.sign(b.x - cx) || -sa;
+    const mid = [...toFront(a, sa), ...toFront(b, sb).reverse()];
+    const seg = densify(chaikin([a, ...mid, b], 2)).slice(1, -1);
+    out = [...out.slice(0, i), ...seg, ...out.slice(j + 1)];
+  }
+  return out;
+}
+
+/** Adds points so no step is longer than half a tile (keeps endpoints and corners). */
+function densify(pts: readonly Pt[]): Pt[] {
+  const out: Pt[] = [pts[0]!];
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1]!;
+    const b = pts[i]!;
+    const n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 0.5));
+    for (let k = 1; k <= n; k++)
+      out.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
+  }
+  return out;
+}
+
+/** Moves a point in a landmark's footprint margin to the nearest outside edge. */
+function pushOut(p: Pt, cx: number, cy: number): Pt {
+  const xs = LANDMARK_FOOT.rx + FOOT_GAP;
+  const top = cy - LANDMARK_FOOT.up - FOOT_GAP;
+  const bottom = cy + LANDMARK_PORCH;
+  const opts: [number, Pt][] = [
+    [cx + xs - p.x, { x: cx + xs, y: p.y }],
+    [p.x - (cx - xs), { x: cx - xs, y: p.y }],
+    [p.y - top, { x: p.x, y: top }],
+    [bottom - p.y, { x: p.x, y: bottom }],
+  ];
+  opts.sort((a, b) => a[0] - b[0]);
+  return opts[0]![1];
+}
+
 /** Minimum spanning tree (Prim) over points. */
 export function mst(pts: readonly Pt[]): [number, number][] {
   if (pts.length < 2) return [];
@@ -537,7 +665,9 @@ export function buildFeatures(seed: string = WORLD_SEED): AtlasFeatures {
     seed,
     version: FEATURES_VERSION,
     rivers,
-    roads,
+    roads: roads.map((r) =>
+      r.kind === "ferry" ? r : { ...r, pts: clearLandmarks(r.pts, planner) },
+    ),
     harbours: [...harboursBy.values()].flat(),
     seaLanes,
     places,

@@ -39,7 +39,7 @@ import {
   tideTrim,
   useCanvas,
 } from "./kit";
-import { ellipseFn } from "./sketch";
+import { ellipseFn, SKIRT, type Sketch } from "./sketch";
 
 const GLASS = ramp4(hex("#6fe6ee"));
 
@@ -174,11 +174,15 @@ const GRAND: Record<BiomeId, (c: Ctx, cx: number, g: number) => void> = {
       hex("#2aa6c6"),
     );
     c.sk.stamp("glowcaps", flora("caverns", "mushroom", 0.6), cx + o(92), g + o(2), hex("#2c2a42"));
-    // Glow spilling from the cave mouth.
-    for (let y = g - o(6); y < g + o(3); y++)
-      for (let x = Math.round(c.ex - o(12)); x <= c.ex + o(12); x++)
-        if (c.sk.filled(x, y) && (x + y) % 2 === 0 && Math.abs(x - c.ex) < o(12) - (g - y))
-          c.sk.dot(x, y, hex("#5fe6e8"));
+    // Glow spilling from the cave mouth: a solid two-tone pool on the
+    // ground, brightest at the threshold (a 1 px checker read as a stray line).
+    for (let y = g; y < g + o(4); y++)
+      for (let x = Math.round(c.ex - o(12)); x <= c.ex + o(12); x++) {
+        const d = Math.abs(x - c.ex);
+        const r = o(10) - (y - g) * 1.6;
+        if (c.sk.filled(x, y) && d < r)
+          c.sk.dot(x, y, d < r * 0.5 ? hex("#9af4ee") : hex("#4fc6d4"));
+      }
   },
   reef: (c, cx, g) => {
     skirt(c, o(96));
@@ -234,6 +238,74 @@ const GRAND: Record<BiomeId, (c: Ctx, cx: number, g: number) => void> = {
   },
 };
 
+/**
+ * Texture for big flat fills (ADR-0078): a pixel deep inside a one-colour
+ * area (its whole 5x5 neighbourhood the same colour) takes, in a sparse
+ * seeded pattern, the next darker tone of the same hue already used nearby,
+ * so shell, mesa and rock faces read as material, never as a flat slab. Only
+ * colours already in the art are used (the ramps stay four tones), and the
+ * ground skirt below `ground` is left alone.
+ */
+function breakFlats(sk: Sketch, ground: number): void {
+  const { w, col } = sk;
+  const h = Math.min(sk.h, ground - 4);
+  const at = (x: number, y: number) => (y * w + x) * 4;
+  const eq = (i: number, j: number) =>
+    col[i] === col[j] &&
+    col[i + 1] === col[j + 1] &&
+    col[i + 2] === col[j + 2] &&
+    col[j + 3]! > 200;
+  const lum = (i: number) => col[i]! * 0.3 + col[i + 1]! * 0.59 + col[i + 2]! * 0.11;
+  const hue = (i: number) =>
+    Math.atan2(Math.sqrt(3) * (col[i + 1]! - col[i + 2]!), 2 * col[i]! - col[i + 1]! - col[i + 2]!);
+  const changes: [number, number][] = [];
+  for (let y = 2; y < h - 2; y++)
+    for (let x = 2; x < w - 2; x++) {
+      // Sparse, irregular speckle: pairs of pixels on a skewed lattice.
+      const v = (x * 7 + y * 13 + ((x * y) % 5)) % 17;
+      if (v !== 0 && v !== 1) continue;
+      const i = at(x, y);
+      if (col[i + 3]! < 255 || sk.part[y * w + x]! < 0 || sk.part[y * w + x]! >= SKIRT) continue;
+      let flat = true;
+      for (let dy = -2; dy <= 2 && flat; dy++)
+        for (let dx = -2; dx <= 2; dx++)
+          if (!eq(i, at(x + dx, y + dy))) {
+            flat = false;
+            break;
+          }
+      if (!flat) continue;
+      // The nearest darker colour of a close hue within 10 px.
+      let best = -1;
+      let bd = 1e9;
+      const L = lum(i);
+      const H = hue(i);
+      for (let dy = -10; dy <= 10; dy++)
+        for (let dx = -10; dx <= 10; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+          const j = at(xx, yy);
+          if (col[j + 3]! < 255 || sk.part[yy * w + xx]! < 0 || sk.part[yy * w + xx]! >= SKIRT)
+            continue;
+          const dl = L - lum(j);
+          if (dl < 8 || dl > 70) continue;
+          const dh = Math.abs(H - hue(j));
+          if (Math.min(dh, Math.PI * 2 - dh) > 0.5) continue;
+          const d = dx * dx + dy * dy + dl;
+          if (d < bd) {
+            bd = d;
+            best = j;
+          }
+        }
+      if (best >= 0) changes.push([i, best]);
+    }
+  for (const [i, j] of changes) {
+    col[i] = col[j]!;
+    col[i + 1] = col[j + 1]!;
+    col[i + 2] = col[j + 2]!;
+  }
+}
+
 /** The first opaque row of a sprite (its top). */
 function topRow(a: { w: number; h: number; data: Uint8ClampedArray }): number {
   for (let y = 0; y < a.h; y++)
@@ -267,7 +339,7 @@ function door(
   entrance(c);
 }
 
-export const LANDMARK_KIT_VERSION = 4;
+export const LANDMARK_KIT_VERSION = 5;
 
 /** The grand lair for a landmark site. */
 export function composeLandmark(domain: string, biome: BiomeId, tribe: TribeId | null): LairArt {
@@ -275,15 +347,16 @@ export function composeLandmark(domain: string, biome: BiomeId, tribe: TribeId |
   const S = (biome === "jungle" ? 3.2 : 3.5) * Q * L;
   const c = newCtx(`landmark:v${LANDMARK_KIT_VERSION}:${domain}`, biome, S);
   GRAND[biome](c, cx, ground);
-  if (tribe === "mossborn") mossTrim(c);
-  else if (tribe === "emberclaw") emberTrim(c);
-  else if (tribe === "tidewalkers") tideTrim(c);
+  if (tribe === "mossborn") mossTrim(c, true);
+  else if (tribe === "emberclaw") emberTrim(c, true);
+  else if (tribe === "tidewalkers") tideTrim(c, true);
   if (tribe) {
     const keep = c.S;
     c.S = 2.6 * L;
     banner(c, tribe);
     c.S = keep;
   }
+  breakFlats(c.sk, ground);
   c.sk.outline();
   const art = finish(c.sk, [...c.sk.kept], c);
   resetCanvas();
