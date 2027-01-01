@@ -91,6 +91,35 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 
 `pnpm deploy:check` fails if a migration on `main` after 0030 is missing from this list or out of order. Each migration must be applied **before** the Worker that reads its tables and functions; when in doubt, apply the whole list in order, then deploy the Worker.
 
+## Migrations on parked branches (not yet on main)
+
+Numbers that unmerged branches already carry (audited 2027-01-01 against `main` at 0085). None of these files is on `main` or in the ordered list above: when a branch merges, add its line to that list in file-name order. Two numbers are claimed by two branches each and need the lead's renumbering before either side merges — **0088** and **0094**.
+
+- `0059_creature_evolution.sql` — `feat/evolution-branches` — evolution with branches: evolved creatures keep species and genome (ADR-0176)
+- `0063_clan_network.sql` — `feat/clans-v1-network`, `feat/clans-v1-hub`, `feat/clans-stronghold-accounting` — clan den network and preset pings (ADR-0181, ADR-0182)
+- `0067_event_rewards.sql` — `feat/event-rewards`, `feat/event-pins`, `feat/event-log`, `feat/event-quests` — event rewards: the Starshard sink and `trade_buy_cosmetic` (ADR-0191)
+- `0074_weather_forecast.sql` — `feat/forecast-api` — weather forecast seed in `world_tick` (ADR-0220)
+- `0086_rumours.sql` — `feat/rumours-0086` — living-world rumours from the sifters (ADR-0186)
+- `0087_squads_rally_sites.sql` — `feat/squads-rally-sites` — squads and Rally Sites (ADR-0481)
+- `0088_clan_ping_kind.sql` — `feat/clans-v1-network`, `feat/clans-v1-hub`, `feat/clans-stronghold-accounting` — clan coordination pings as a Log kind (ADR-0182) — **number shared with the Trader file below**
+- `0088_trader_unsold_items.sql` — `fix/trader-243-244` — the Trader stops selling the three unwired held items (issues #243, #244) — **number shared with the clan pings file above**
+- `0089_season_rollover.sql` — `feat/season-rollover` — season rollover resets the weekly track (ADR-0361)
+- `0090_world_diff_activity.sql` — `feat/world-diff2` — "what changed while you were away": `biome_control_tally` records `control_changed` (ADR-0275)
+- `0092_heart_ledger.sql` — `feat/blight-story-2` — Heart history ledger and the season story chapters (ADR-0280)
+- `0093_blight_surge.sql` — `feat/blight-story-2` — one 24-hour Blight surge each Blight week (ADR-0281)
+- `0094_material_gifts.sql` — `feat/forage-world` — material gifts between clanmates (ADR-0287) — **number shared with the world boss file below**
+- `0094_world_boss.sql` — `feat/world-boss` — the weekly Heart-aligned world boss (ADR-0283) — **number shared with the material gifts file above**
+- `0096_creature_trait.sql` — `feat/creature-traits`, `feat/trait-detail` — traits on the creature row (ADR-0290)
+- `0102_starter_kit.sql` — `feat/starter-kit` — a starter kit of 30 Shells once per profile (ADR-0305)
+- `0104_first_den_bonus.sql` — `feat/first-den-bonus` — the first den a player guards pays a one-time bonus (ADR-0315)
+- `0106_funnel_den_trade_return.sql` — `feat/funnel-counters` — three more count-only funnel steps (ADR-0320)
+- `0110_event_end_activity.sql` — `feat/event-countdown` — the `event_end` Log kind (ADR-0330)
+- `0112_event_archive.sql` — `feat/event-archive` — past events and what was earned, counts only (ADR-0335)
+- `0116_settlements.sql` — `feat/settlements-model` — named settlement clusters per map cell (ADR-0370)
+- `0122_streak_stamps.sql` — `feat/stamp-card` — the daily streak stamp card (ADR-0431)
+
+When one of these merges, any number below the highest on `main` that stays empty must be added to `KNOWN_MIGRATION_GAPS` in `scripts/check-deploy.ts`; `pnpm deploy:check` names the missing number. Old branches still carry superseded copies of merged work (for example `0044_learnsets_scrolls` for today's `0068`, `0054_fair_knockouts` for `0069`, `0056_world_stories` for `0064`); ignore those and take the list above.
+
 ---
 
 ## 0. Tools
