@@ -22,6 +22,8 @@ import {
   contributorLines,
   regionLines,
   rosterLines,
+  warbandGoalLine,
+  warbandRewardLine,
 } from "../clans";
 import { barSegments } from "../pixel-icons";
 import { seasonArchiveLine, seasonLine, titlesLine } from "../seasons";
@@ -229,6 +231,24 @@ export function renderClan(): HTMLElement | null {
       tiers.append(item);
     }
     card.append(tiers);
+    const warband = el("ul", { className: "rest-list", data: { warbandGoal: "" } });
+    const warbandRow = el("li", {
+      className: clan.warbandGoal.claimed
+        ? "is-claimed"
+        : clan.warbandGoal.claimable
+          ? "is-complete"
+          : "",
+      data: { warbandGoalRow: "" },
+    });
+    warbandRow.append(el("span", { text: warbandGoalLine(clan.warbandGoal) }));
+    if (clan.warbandGoal.claimed) {
+      warbandRow.append(el("span", { text: " · Claimed" }));
+    }
+    warband.append(warbandRow);
+    warband.append(
+      el("li", { text: warbandRewardLine(clan.warbandGoal), data: { warbandReward: "" } }),
+    );
+    card.append(warband);
     card.append(actionButton("Clan hall", { action: "clan-summary" }, openClanSummary));
     card.append(actionButton("Roster", { action: "clan-roster" }, () => openClanRoster(1, "")));
     card.append(actionButton("Leave clan", { action: "clan-leave" }, leaveClan));

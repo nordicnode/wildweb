@@ -4,6 +4,7 @@
 // real panel code renders a real signed-in player and nothing reaches the
 // network. Pure data: no DOM, no Playwright, unit-tested in
 // extension/test/shots-demo-api.test.ts.
+import { clanGoalView, clanWarbandGoalView } from "../../shared/src/clans.ts";
 import { randomGenome } from "../../shared/src/creature-genome.ts";
 import { biomeTitleProgress, whereToFindText } from "../../shared/src/dex-hints.ts";
 import { generateQuests, questDay, questWeek } from "../../shared/src/quests.ts";
@@ -102,6 +103,29 @@ export function demoMe(now: number): unknown {
       { id: "e-ready", speciesId: "canopy-howler", hatchAt: iso(now - hour), bred: false },
       { id: "e-bred", speciesId: "bognewt", hatchAt: iso(now + 14 * hour), bred: true },
     ],
+    clan: {
+      id: "demo-clan",
+      tribeId: "mossborn",
+      name: "Bog Lanterns",
+      bannerSeed: "demo-clan",
+      createdAt: iso(now - 9 * day),
+      memberCount: 12,
+      activeMembers: 9,
+      bracket: "small",
+      rank: "member",
+      warband: 2,
+      joinedAt: iso(now - 8 * day),
+      weekPoints: 34,
+      totalPoints: 210,
+      goal: clanGoalView({ week: 2975, progress: 86, activeMembers: 9, claimedTiers: [1] }),
+      warbandGoal: clanWarbandGoalView({
+        week: 2975,
+        warband: 2,
+        progress: 3,
+        activeMembers: 4,
+      }),
+    },
+    clanCooldownUntil: null,
   };
 }
 
@@ -294,6 +318,7 @@ function emptyResponse(pathname: string, now: number): DemoResponse | null {
         creatures: me.creatures.slice(0, 1),
         eggs: [],
         guardedDens: [],
+        clan: null,
       },
     };
   }
