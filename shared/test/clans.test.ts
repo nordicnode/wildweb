@@ -166,9 +166,7 @@ describe("clans shared rules (ADR-0119)", () => {
     const distinct = new Set([1, 2, 3, 4, 5].map((w) => clanWarbandGoal(0, w).kind));
     expect(distinct.size).toBeGreaterThan(1);
     expect(clanWarbandGoal(0, 1).kind).toBe(clanWarbandGoal(0, 1).kind);
-    expect(clanWarbandGoal(-1, 1).kind).toBe(
-      CLAN_WARBAND_GOALS[(((-3 + 1) % 7) + 7) % 7]?.kind,
-    );
+    expect(clanWarbandGoal(-1, 1).kind).toBe(CLAN_WARBAND_GOALS[(((-3 + 1) % 7) + 7) % 7]?.kind);
     const def = clanWarbandGoal(2, 1);
     const view = clanWarbandGoalView({ week: 2, warband: 1, progress: 0, activeMembers: 3 });
     expect(view.kind).toBe(def.kind);

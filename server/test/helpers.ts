@@ -3701,7 +3701,7 @@ export class MemoryGameRepository implements GameRepository {
     if (materialCount > 0) {
       profile.materials = {
         ...(profile.materials ?? {}),
-        [material]: Math.min(1000, ((profile.materials ?? {})[material] ?? 0) + materialCount),
+        [material]: Math.min(1000, (profile.materials?.[material] ?? 0) + materialCount),
       };
     }
     if (eggSpecies) {
@@ -3769,7 +3769,7 @@ export class MemoryGameRepository implements GameRepository {
     profile.shells = (profile.shells ?? 0) + reward.shells;
     profile.materials = {
       ...(profile.materials ?? {}),
-      [material]: Math.min(1000, ((profile.materials ?? {})[material] ?? 0) + reward.material),
+      [material]: Math.min(1000, (profile.materials?.[material] ?? 0) + reward.material),
     };
     return {
       outcome: "claimed",

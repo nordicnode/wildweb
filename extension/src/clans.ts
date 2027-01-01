@@ -4,20 +4,20 @@ import {
   type ClanRank,
   type ClanWarbandGoalView,
   clanNameChoices,
-  materialName,
   clanRankLabel,
   formatKoRemaining,
+  materialName,
   speciesName,
 } from "@wildweb/shared";
 import type {
   BlightClanCredit,
   ClanGoalClaimResponse,
-  ClanWarbandClaimResponse,
   ClanListEntry,
   ClanRosterMember,
   ClanSummaryForMe,
   ClanSummaryResponse,
   ClanTopContributor,
+  ClanWarbandClaimResponse,
 } from "./api";
 
 // Text-only clan helpers (ADR-0119), DOM-free for tests. No clan view ever

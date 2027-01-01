@@ -80,6 +80,7 @@ import {
   toggleBreedPick,
 } from "./breeding";
 import { bustleForSite, bustleText, loadBustleSites } from "./bustle";
+import { warbandGoalBlock } from "./clan-warband";
 import {
   bracketLabel,
   clanCooldownText,
@@ -96,7 +97,6 @@ import {
   rosterLines,
   warbandClaimNotice,
 } from "./clans";
-import { warbandGoalBlock } from "./clan-warband";
 import { isSignInConfigured, isTurnstileConfigured, readExtensionConfig } from "./config";
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "./creature-art";
 import { badgeFor, readStoredSnapshot } from "./dens";

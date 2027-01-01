@@ -175,7 +175,13 @@ describe("0062 warband goals that pay (ADR-0180)", () => {
     // /me (clan_for_player) shows the warband goal and the claimed flag.
     const forPlayer = await rpc<{
       clan: {
-        warband_goal: { week: number; warband: number; progress: number; target: number; claimed: boolean };
+        warband_goal: {
+          week: number;
+          warband: number;
+          progress: number;
+          target: number;
+          claimed: boolean;
+        };
       };
     }>(db, "select public.clan_for_player($1::uuid, $2::timestamptz) as r", [
       USER_A,
@@ -242,7 +248,7 @@ describe("0062 warband goals that pay (ADR-0180)", () => {
 
     const addGuard = async (owner: string, domain: string) => {
       await db.query(
-        "insert into public.dens (domain, biome, owner_tribe, strength, updated_at) values ($1, 'swamp', 'mossborn', 0, $2::timestamptz)",
+        "insert into public.dens (domain, biome, owner_tribe, strength, updated_at) values ($1, 'highlands', 'mossborn', 0, $2::timestamptz)",
         [domain, iso(YIELD_BASE - HOUR_MS)],
       );
       const stats = JSON.stringify({ vigor: 4, bite: 2, guard: 3, wits: 2 });
