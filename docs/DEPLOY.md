@@ -97,7 +97,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 
 State on 2027-01-01 (`origin/main` at `9a5b7f55`: `main` ends at `0085_clan_claim_uniqueness.sql`). Apply the crew-wave list above first (it covers 0040–0085, including the prerequisites named below), then apply the files in this block **in this order**, one at a time, before deploying the Worker that ships them.
 
-All in-flight migrations live on unmerged `origin/...` branches, not on `main`. No number in this block has two different files on `origin`, and no file in the block depends on another in-flight file: each dependency is on a lower-numbered migration that is already in the crew-wave order above, so this list is a valid apply order.
+All in-flight migrations live on unmerged `origin/...` branches, not on `main`. No number in this block has two different files on `origin`, and every dependency in the block is on a lower-numbered migration (the one in-block edge is `0128` → `0127`), so this list is a valid apply order.
 
 ### Ordered deploy list (every number 0088–0134)
 
@@ -122,9 +122,10 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 19. `0124_world_boss.sql` — weekly Heart-aligned world boss with a shared HP pool and damage ledger (ADR-0283) — `origin/feat/world-boss`; new tables `world_bosses` and `world_boss_strikes`, functions `world_boss_ensure` and `world_boss_strike_apply`; uses 0003/0052 `apply_energy_cost` and 0046 `profiles.materials`
 20. **0125** — gap
 21. `0126_trade_states.sql` — living-villages trade state S2: hourly `trade_states` and `trade_tallies` (ADR-0525) — `origin/feat/caravan-server-data`; self-contained (new tables plus `trade_tally_add`, `trade_prune`, `trade_tick_read`, `trade_state_write`, `trade_state_latest`)
-22. **0127–0128** — reserved for C7 prosperity (table + hourly tick update, growth stages published in `/world`; no file on `origin` yet)
-23. **0129–0131** — reserved for C8 trade state + market (regional prices, buy/sell under the fixed economy rules; no file on `origin` yet; the S2 tables are in `0126_trade_states.sql`)
-24. **0132–0134** — reserved for C9 village memory + requests (`village_claims` and `POST /village/claim`; no file on `origin` yet)
+22. `0127_villages_prosperity.sql` — living villages C7: `villages` prosperity row, growth stages and the hourly `village_tick` (ADR-0530, ADR-0531) — `origin/feat/villages-prosperity`; builds on 0011, 0046 and the 0001–0003 action tables
+23. `0128_world_tick_villages.sql` — C7: `world_tick` with the village prosperity step and `state.villages` stage changes (ADR-0530, ADR-0531) — `origin/feat/villages-prosperity`; builds on 0127 and recreates the tick from 0064
+24. **0129–0131** — reserved for C8 trade state + market (regional prices, buy/sell under the fixed economy rules; no file on `origin` yet; the S2 tables are in `0126_trade_states.sql`)
+25. **0132–0134** — reserved for C9 village memory + requests (`village_claims` and `POST /village/claim`; no file on `origin` yet)
 
 ### Number map (gaps included)
 
@@ -151,7 +152,8 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 | 0124 | `0124_world_boss.sql` | `feat/world-boss` | 0046, 0052, 0003 |
 | 0125 | gap | — | — |
 | 0126 | `0126_trade_states.sql` | `feat/caravan-server-data` | none |
-| 0127–0128 | reserved — C7 prosperity | — | pending |
+| 0127 | `0127_villages_prosperity.sql` | `feat/villages-prosperity` | 0011, 0046, 0001–0003 |
+| 0128 | `0128_world_tick_villages.sql` | `feat/villages-prosperity` | 0127, 0064 |
 | 0129–0131 | reserved — C8 trade state + market | — | pending (0126 first) |
 | 0132–0134 | reserved — C9 village memory + requests | — | pending |
 
