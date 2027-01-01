@@ -4,6 +4,7 @@ import {
   type ClanBracketId,
   type ClanGoalKind,
   clanGoalView,
+  clanWarbandGoalView,
   clanNameChoices,
   clanSizeBracket,
   isCuratedClanName,
@@ -46,6 +47,16 @@ export interface ClanForPlayerRecord {
   weekPoints: number;
   totalPoints: number;
   goal: ClanGoalRecord;
+  warbandGoal: ClanWarbandGoalRecord;
+}
+
+export interface ClanWarbandGoalRecord {
+  week: number;
+  warband: number;
+  kind: ClanGoalKind;
+  progress: number;
+  target: number;
+  claimed: boolean;
 }
 
 export interface ClanPlayerViewRecord {
@@ -159,12 +170,33 @@ export type ClanGoalClaimResult =
       outcome: "claimed" | "already_claimed";
       tier: number;
       shells: number;
+      material: string;
+      materialCount: number;
       eggSpecies: string | null;
       totalShells: number;
     }
   | { outcome: "incomplete"; tier: number; progress: number; threshold: number }
   | { outcome: "wrong_week"; week: number }
   | { outcome: "profile_missing" | "not_in_clan" | "invalid_tier" | "too_new" };
+
+export interface ClanWarbandClaimInput {
+  userId: string;
+  week: number;
+  now: number;
+}
+
+export type ClanWarbandClaimResult =
+  | {
+      outcome: "claimed" | "already_claimed";
+      warband: number;
+      shells: number;
+      material: string;
+      materialCount: number;
+      totalShells: number;
+    }
+  | { outcome: "incomplete"; warband: number; progress: number; target: number }
+  | { outcome: "wrong_week"; week: number }
+  | { outcome: "profile_missing" | "not_in_clan" | "too_new" };
 
 export interface ClanSummaryInput {
   userId: string;
@@ -294,6 +326,7 @@ export interface ClanRepository {
   manageClanMember(input: ManageClanInput): Promise<ManageClanResult>;
   noteClanActivity(input: NoteClanInput): Promise<NoteClanResult>;
   claimClanGoal(input: ClanGoalClaimInput): Promise<ClanGoalClaimResult>;
+  claimClanWarbandGoal(input: ClanWarbandClaimInput): Promise<ClanWarbandClaimResult>;
   clanSummary(input: ClanSummaryInput): Promise<ClanSummaryResult>;
   clanRoster(input: ClanRosterInput): Promise<ClanRosterResult>;
   clanList(input: ClanListInput): Promise<ClanListResult>;
@@ -380,6 +413,14 @@ export function presentClan(record: ClanForPlayerRecord) {
     weekPoints: record.weekPoints,
     totalPoints: record.totalPoints,
     goal: goalFor(record.goal, record.activeMembers),
+    warbandGoal: clanWarbandGoalView({
+      week: record.warbandGoal.week,
+      warband: record.warbandGoal.warband,
+      progress: record.warbandGoal.progress,
+      target: record.warbandGoal.target,
+      activeMembers: record.activeMembers,
+      claimed: record.warbandGoal.claimed,
+    }),
   };
 }
 
@@ -642,7 +683,12 @@ export function registerClanRoutes(app: Hono<AppEnv>, ctx: ClanRouteContext): vo
         return c.json({
           outcome: result.outcome,
           tier: result.tier,
-          reward: { shells: result.shells, eggSpecies: result.eggSpecies },
+          reward: {
+            shells: result.shells,
+            material: result.material,
+            materialCount: result.materialCount,
+            eggSpecies: result.eggSpecies,
+          },
           shells: result.totalShells,
           eggSpecies: result.eggSpecies,
         });
@@ -665,6 +711,58 @@ export function registerClanRoutes(app: Hono<AppEnv>, ctx: ClanRouteContext): vo
         return errorResponse(c, 409, "not_in_clan", "You are not in a clan");
       case "invalid_tier":
         return errorResponse(c, 400, "invalid_clan_tier", "tier must be 1, 2 or 3");
+      case "too_new":
+        return errorResponse(
+          c,
+          409,
+          "too_new",
+          "Contributions and rewards start 24 hours after joining",
+        );
+      case "wrong_week":
+        return errorResponse(c, 409, "conflict", "The clan week has changed; reopen the panel");
+    }
+  });
+
+  app.post("/clans/warband/claim", ctx.requireAuth, ctx.enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const repository = ctx.resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const nowMs = ctx.now();
+    const week = questWeek(questDay(nowMs));
+    const result = await repository.claimClanWarbandGoal({ userId, week, now: nowMs });
+    switch (result.outcome) {
+      case "claimed":
+      case "already_claimed":
+        c.header("Cache-Control", "no-store");
+        return c.json({
+          outcome: result.outcome,
+          warband: result.warband,
+          reward: {
+            shells: result.shells,
+            material: result.material,
+            materialCount: result.materialCount,
+          },
+          shells: result.totalShells,
+        });
+      case "incomplete":
+        return c.json(
+          {
+            error: {
+              code: "clan_warband_incomplete",
+              message: "Your warband has not reached its goal yet",
+            },
+            warband: result.warband,
+            progress: result.progress,
+            target: result.target,
+          },
+          409,
+        );
+      case "profile_missing":
+        return errorResponse(c, 409, "profile_required", "Complete signup first");
+      case "not_in_clan":
+        return errorResponse(c, 409, "not_in_clan", "You are not in a clan");
       case "too_new":
         return errorResponse(
           c,

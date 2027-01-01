@@ -2,7 +2,9 @@ import {
   CLAN_SIZE_BRACKETS,
   type ClanGoalView,
   type ClanRank,
+  type ClanWarbandGoalView,
   clanNameChoices,
+  materialName,
   clanRankLabel,
   formatKoRemaining,
   speciesName,
@@ -10,6 +12,7 @@ import {
 import type {
   BlightClanCredit,
   ClanGoalClaimResponse,
+  ClanWarbandClaimResponse,
   ClanListEntry,
   ClanRosterMember,
   ClanSummaryForMe,
@@ -48,18 +51,41 @@ export interface ClanTierRow {
   claimable: boolean;
 }
 
-function rewardText(shells: number, eggSpecies: string | null): string {
+function rewardText(shells: number, eggSpecies: string | null, material = ""): string {
   const egg = eggSpecies ? ` + ${speciesName(eggSpecies)} egg` : "";
-  return `${shells} Shells${egg}`;
+  return `${shells} Shells${material}${egg}`;
+}
+
+function materialText(count: number, materialId: string | null | undefined): string {
+  if (!materialId || count <= 0) {
+    return "";
+  }
+  return ` + ${count} ${materialName(materialId)}`;
 }
 
 export function clanTierRows(goal: ClanGoalView): ClanTierRow[] {
   return goal.tiers.map((tier) => ({
     tier: tier.tier,
-    text: `Tier ${tier.tier}: ${Math.min(goal.progress, tier.threshold)} / ${tier.threshold} · ${rewardText(tier.shells, tier.eggSpecies)}`,
+    text: `Tier ${tier.tier}: ${Math.min(goal.progress, tier.threshold)} / ${tier.threshold} · ${rewardText(tier.shells, tier.eggSpecies, materialText(tier.material, tier.materialId))}`,
     claimed: tier.claimed,
     claimable: tier.claimable,
   }));
+}
+
+/** The warband goal line (ADR-0180): a small weekly target for your squad. */
+export function warbandGoalLine(goal: ClanWarbandGoalView): string {
+  return `Warband ${goal.warband} goal: ${goal.title} · ${Math.min(goal.progress, goal.target)} / ${goal.target}`;
+}
+
+/** The reward line for the warband goal. */
+export function warbandRewardLine(goal: ClanWarbandGoalView): string {
+  return `Reward for each member: ${rewardText(goal.shells, null, materialText(goal.material, goal.materialId))}`;
+}
+
+export function warbandClaimNotice(result: ClanWarbandClaimResponse): string {
+  const prefix = result.outcome === "already_claimed" ? "Already claimed" : "Warband reward";
+  const material = materialText(result.reward.materialCount, result.reward.material);
+  return `${prefix}: +${result.reward.shells} Shells${material}. Shells: ${result.shells}.`;
 }
 
 export function clanSummaryLine(clan: ClanSummaryResponse): string {
@@ -120,8 +146,9 @@ export function clanCooldownText(until: string | null | undefined, nowMs: number
 
 export function clanGoalClaimNotice(result: ClanGoalClaimResponse): string {
   const egg = result.reward.eggSpecies ? ` and a ${speciesName(result.reward.eggSpecies)} egg` : "";
+  const material = materialText(result.reward.materialCount, result.reward.material);
   const prefix = result.outcome === "already_claimed" ? "Already claimed" : "Clan reward";
-  return `${prefix}: +${result.reward.shells} Shells${egg}. Shells: ${result.shells}.`;
+  return `${prefix}: +${result.reward.shells} Shells${material}${egg}. Shells: ${result.shells}.`;
 }
 
 export function clanLeaveNotice(disbanded: boolean): string {

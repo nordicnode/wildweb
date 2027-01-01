@@ -69,6 +69,9 @@ import type {
   ClanGoalClaimResult,
   ClanGoalRecord,
   ClanListEntryRecord,
+  ClanWarbandClaimInput,
+  ClanWarbandClaimResult,
+  ClanWarbandGoalRecord,
   ClanListInput,
   ClanListResult,
   ClanPlayerViewRecord,
@@ -391,6 +394,15 @@ interface DbClanGoal {
   tiers_claimed?: number[];
 }
 
+interface DbClanWarbandGoal {
+  week?: number;
+  warband?: number;
+  kind?: string;
+  progress?: number;
+  target?: number;
+  claimed?: boolean;
+}
+
 interface DbClanForPlayer {
   clan?: {
     id: string;
@@ -406,6 +418,7 @@ interface DbClanForPlayer {
     week_points?: number;
     total_points?: number;
     goal?: DbClanGoal;
+    warband_goal?: DbClanWarbandGoal;
   } | null;
   cooldown_until?: string | null;
 }
@@ -525,6 +538,17 @@ function mapClanGoal(raw: DbClanGoal | undefined): ClanGoalRecord {
   };
 }
 
+function mapClanWarbandGoal(raw: DbClanWarbandGoal | undefined, warband: number): ClanWarbandGoalRecord {
+  return {
+    week: Number(raw?.week ?? 0),
+    warband: Number(raw?.warband ?? warband),
+    kind: (raw?.kind ?? "catch") as ClanGoalKind,
+    progress: Number(raw?.progress ?? 0),
+    target: Number(raw?.target ?? 1),
+    claimed: raw?.claimed === true,
+  };
+}
+
 function mapClanForPlayer(row: DbClanForPlayer): ClanPlayerViewRecord {
   const c = row.clan;
   if (!c) {
@@ -544,6 +568,7 @@ function mapClanForPlayer(row: DbClanForPlayer): ClanPlayerViewRecord {
     weekPoints: Number(c.week_points ?? 0),
     totalPoints: Number(c.total_points ?? 0),
     goal: mapClanGoal(c.goal),
+    warbandGoal: mapClanWarbandGoal(c.warband_goal, Number(c.warband ?? 1)),
   };
   return { clan, cooldownUntil: row.cooldown_until ?? null };
 }
@@ -2033,6 +2058,8 @@ export function createSupabaseRepository(
         outcome: string;
         tier?: number;
         shells?: number;
+        material?: string;
+        material_count?: number;
         egg_species?: string | null;
         total_shells?: number;
         progress?: number;
@@ -2051,6 +2078,8 @@ export function createSupabaseRepository(
             outcome: result.outcome,
             tier: Number(result.tier ?? input.tier),
             shells: Number(result.shells ?? 0),
+            material: result.material ?? "",
+            materialCount: Number(result.material_count ?? 0),
             eggSpecies: result.egg_species ?? null,
             totalShells: Number(result.total_shells ?? 0),
           };
@@ -2070,6 +2099,51 @@ export function createSupabaseRepository(
           return { outcome: result.outcome };
         default:
           throw new Error(`clan_goal_claim returned ${result.outcome}`);
+      }
+    },
+
+    async claimClanWarbandGoal(input: ClanWarbandClaimInput): Promise<ClanWarbandClaimResult> {
+      const result = await rpc<{
+        outcome: string;
+        warband?: number;
+        shells?: number;
+        material?: string;
+        material_count?: number;
+        total_shells?: number;
+        progress?: number;
+        target?: number;
+        week?: number;
+      }>("clan_warband_claim", {
+        p_user_id: input.userId,
+        p_week: input.week,
+        p_now: iso(input.now),
+      });
+      switch (result.outcome) {
+        case "claimed":
+        case "already_claimed":
+          return {
+            outcome: result.outcome,
+            warband: Number(result.warband ?? 1),
+            shells: Number(result.shells ?? 0),
+            material: result.material ?? "",
+            materialCount: Number(result.material_count ?? 0),
+            totalShells: Number(result.total_shells ?? 0),
+          };
+        case "incomplete":
+          return {
+            outcome: "incomplete",
+            warband: Number(result.warband ?? 1),
+            progress: Number(result.progress ?? 0),
+            target: Number(result.target ?? 1),
+          };
+        case "wrong_week":
+          return { outcome: "wrong_week", week: Number(result.week ?? input.week) };
+        case "profile_missing":
+        case "not_in_clan":
+        case "too_new":
+          return { outcome: result.outcome };
+        default:
+          throw new Error(`clan_warband_claim returned ${result.outcome}`);
       }
     },
 
