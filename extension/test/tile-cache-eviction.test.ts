@@ -42,6 +42,7 @@ class FakeTransaction {
   constructor(
     private readonly db: FakeDatabase,
     private readonly name: string,
+    readonly mode: "readonly" | "readwrite",
   ) {}
 
   objectStore(storeName?: string): FakeObjectStore {
@@ -75,6 +76,9 @@ class FakeObjectStore {
   ) {}
 
   put(row: TileCacheRow): void {
+    if (this.tx.mode === "readonly") {
+      throw new Error("FakeIndexedDb: put in a readonly transaction");
+    }
     this.tx.work();
     later(() => {
       this.rows.set(row.url, row);
@@ -147,8 +151,8 @@ class FakeDatabase {
     return { createIndex: () => undefined };
   }
 
-  transaction(storeName: string): FakeTransaction {
-    const tx = new FakeTransaction(this, storeName);
+  transaction(storeName: string, mode: "readonly" | "readwrite" = "readwrite"): FakeTransaction {
+    const tx = new FakeTransaction(this, storeName, mode);
     later(() => tx.settled());
     return tx;
   }
