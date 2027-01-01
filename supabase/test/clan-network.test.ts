@@ -293,7 +293,8 @@ describe("0063 clan den network and pings (ADR-0181, ADR-0182)", () => {
       USER_F,
       iso(BASE - 2 * DAY_MS),
     ]);
-    await ping(USER_A, "hold", "den", "Swamp den", BASE + 30 * 60_000);
+    const trimmed = await ping(USER_F, "hold", "den", "Swamp den", BASE + 4 * HOUR_MS);
+    expect(trimmed.outcome).toBe("sent");
     const kept = await db.query<{ n: number }>(
       "select count(*)::int as n from public.clan_pings where clan_id = $1",
       [clanId],
