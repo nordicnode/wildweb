@@ -7,6 +7,7 @@ export * from "./loadout";
 export * from "./matchup";
 export * from "./orders";
 export * from "./passives";
+export * from "./prep";
 export * from "./rules";
 export * from "./statuses";
 export * from "./techniques";
