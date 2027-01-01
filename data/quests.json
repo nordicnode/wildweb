@@ -846,6 +846,25 @@
   ],
   "event": [
     {
+      "id": "event-rumour",
+      "period": "daily",
+      "family": "scout",
+      "event": "rumour",
+      "trust": "server",
+      "metric": "scout",
+      "mode": "count",
+      "goal": [1, 2],
+      "title": "Follow the rumour",
+      "hint": "Scout {n} den while a rumour is in the air.",
+      "reward": {
+        "shells": 15,
+        "energy": 1,
+        "xp": 30,
+        "egg": false
+      },
+      "weight": 3
+    },
+    {
       "id": "event-herd",
       "period": "daily",
       "family": "catch",
