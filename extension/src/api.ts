@@ -139,6 +139,45 @@ export interface TraderResponse {
   goods: TraderGoodView[];
 }
 
+/** One title in the trainer's milestones ledger (ADR-0260). */
+export interface TitleView {
+  id: string;
+  name: string;
+  category: "levels" | "den" | "tribe" | "bond" | "season";
+  hint: string;
+  progress: number;
+  goal: number;
+  earned: boolean;
+  earnedAt: string | null;
+}
+
+/** GET /me/titles (ADR-0260): the ledger, the plain-words line and what is equipped. */
+export interface TitlesResponse {
+  facts: {
+    topLevel: number;
+    densTaken: number;
+    tribePicked: number;
+    topBond: number;
+    seasonsFinished: number;
+  };
+  titles: TitleView[];
+  earned: number;
+  total: number;
+  next: TitleView | null;
+  line: string;
+  equipped: string | null;
+  equippedName: string | null;
+  /** Trader title slugs the trainer may equip (already bought). */
+  owned: string[];
+}
+
+/** POST /me/titles/equip (ADR-0260). */
+export interface EquipTitleResult {
+  equipped: string | null;
+  equippedName: string | null;
+  line: string;
+}
+
 /** The Trader's answer to POST /trade. */
 export interface TradeResult {
   outcome: "purchased" | "replayed";
@@ -689,6 +728,10 @@ export interface ApiClient {
   getTrader(at?: string | null): Promise<TraderResponse>;
   /** One Trader purchase; `requestId` makes a resubmit safe. */
   trade(input: TradeRequest): Promise<TradeResult>;
+  /** The trainer's titles and milestones ledger (ADR-0260). */
+  getTitles(): Promise<TitlesResponse>;
+  /** Equip an earned title (or a bought Trader one), or clear it with null. */
+  equipTitle(titleId: string | null): Promise<EquipTitleResult>;
   /** Save or clear a creature's orders (ADR-0117). */
   setOrders(creatureId: string, orders: Orders): Promise<{ creature: Creature }>;
   /** Daily and weekly quests with progress, Shells and streak (ADR-0100). */
@@ -857,6 +900,9 @@ export function createApiClient(options: {
     getTrader: (at) =>
       request<TraderResponse>(at ? `/trader?at=${encodeURIComponent(at)}` : "/trader"),
     trade: (input) => request<TradeResult>("/trade", { method: "POST", body: input }),
+    getTitles: () => request<TitlesResponse>("/me/titles"),
+    equipTitle: (titleId) =>
+      request<EquipTitleResult>("/me/titles/equip", { method: "POST", body: { titleId } }),
     setOrders: (creatureId, orders) =>
       request<{ creature: Creature }>("/creatures/orders", {
         method: "POST",

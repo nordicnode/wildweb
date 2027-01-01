@@ -1,5 +1,4 @@
 import {
-  type BattleEventV2,
   type BattleLog,
   type BattleLogFighter,
   type BattleLogV2,

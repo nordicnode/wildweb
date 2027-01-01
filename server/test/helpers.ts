@@ -187,6 +187,7 @@ import type {
   SetLoadoutResult,
   SetOrdersInput,
   SetOrdersResult,
+  TitleRecord,
   TradeBuyInput,
   TradeBuyResult,
   TrainCreatureInput,
@@ -383,6 +384,8 @@ export class MemoryGameRepository implements GameRepository {
   readonly inventory = new Map<string, Map<string, number>>();
   /** Stored Trader purchases by "user:requestId" (ADR-0151). */
   readonly trades = new Map<string, TradeBuyResult>();
+  /** Titles and milestones (ADR-0260): earned title id -> earned_at, per player. */
+  readonly titles = new Map<string, Map<string, string>>();
   readonly eggs: Array<{
     id: string;
     ownerId: string;
@@ -1796,6 +1799,61 @@ export class MemoryGameRepository implements GameRepository {
     }
     creature.heldItem = input.item;
     return { outcome: "updated", creature: { ...creature, heldItem: input.item } };
+  }
+
+  async notePlayerTitles(
+    userId: string,
+    titleIds: readonly string[],
+    now: number,
+  ): Promise<string[]> {
+    if (!this.profiles.has(userId)) {
+      return [];
+    }
+    const owned = this.titles.get(userId) ?? new Map<string, string>();
+    const added: string[] = [];
+    for (const id of titleIds) {
+      if (!/^[a-z0-9-]{2,40}$/.test(id) || owned.has(id)) {
+        continue;
+      }
+      owned.set(id, new Date(now).toISOString());
+      added.push(id);
+    }
+    this.titles.set(userId, owned);
+    return added;
+  }
+
+  async listPlayerTitles(userId: string): Promise<TitleRecord[]> {
+    const owned = this.titles.get(userId) ?? new Map<string, string>();
+    return [...owned.entries()]
+      .map(([titleId, earnedAt]) => ({ titleId, earnedAt }))
+      .sort((a, b) => a.earnedAt.localeCompare(b.earnedAt) || a.titleId.localeCompare(b.titleId));
+  }
+
+  async countDenWins(userId: string): Promise<number> {
+    return this.battles.filter((b) => b.attackerId === userId && b.winner === "attacker").length;
+  }
+
+  async listOwnedTitles(userId: string): Promise<string[]> {
+    const slugs = new Set<string>();
+    for (const [key, result] of this.trades) {
+      if (!key.startsWith(`${userId}:`)) {
+        continue;
+      }
+      const title = (result as { title?: string }).title;
+      if (title) {
+        slugs.add(title);
+      }
+    }
+    return [...slugs].sort();
+  }
+
+  async setProfileTitle(userId: string, slug: string | null): Promise<ProfileRecord | null> {
+    const profile = this.profiles.get(userId);
+    if (!profile) {
+      return null;
+    }
+    profile.title = slug;
+    return profile;
   }
 
   async tradeBuy(input: TradeBuyInput): Promise<TradeBuyResult> {
