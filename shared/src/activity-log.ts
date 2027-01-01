@@ -18,6 +18,7 @@ export const ACTIVITY_KINDS = [
   "heart_ceremony",
   "control_changed",
   "event_start",
+  "rumour",
 ] as const;
 
 export type ActivityEventKind = (typeof ACTIVITY_KINDS)[number];
@@ -84,6 +85,9 @@ export interface ActivityFeedInput {
   limit?: number;
 }
 
+/** Never speak a link or a domain from a rumour (ADR-0043). */
+const URL_SHAPED = /https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|io|dev|app|gg)\b/i;
+
 const PRIORITY: Record<ActivityEntryKind, number> = {
   den_taken: 1,
   den_held: 2,
@@ -95,6 +99,7 @@ const PRIORITY: Record<ActivityEntryKind, number> = {
   control_changed: 8,
   event_start: 9,
   den_yield: 10,
+  rumour: 11,
 };
 
 const ACTIONS: Record<ActivityEntryKind, ActivityAction> = {
@@ -105,6 +110,7 @@ const ACTIONS: Record<ActivityEntryKind, ActivityAction> = {
   heart_ceremony: { label: "See the Blight", kind: "map" },
   control_changed: { label: "Open the map", kind: "map" },
   event_start: { label: "See the event", kind: "events" },
+  rumour: { label: "Open the map", kind: "map" },
   egg_ready: { label: "Hatch", kind: "hatch" },
   quest_claimable: { label: "Claim", kind: "quests" },
   streak_at_risk: { label: "See quests", kind: "quests" },
@@ -161,9 +167,21 @@ export function activityText(event: ActivityEventRecord): string | null {
       const title = typeof data.title === "string" && data.title.trim() ? data.title.trim() : null;
       return title ? `An event is starting: ${title}.` : "A real-world event is starting.";
     }
+    case "rumour": {
+      const text = typeof data.text === "string" ? data.text.trim() : "";
+      if (!text || text.length > 200 || URL_SHAPED.test(text)) {
+        return null;
+      }
+      return text.endsWith(".") ? text : `${text}.`;
+    }
     default:
       return null;
   }
+}
+
+function rumourExpired(event: ActivityEventRecord, now: number): boolean {
+  const until = Number(event.data?.until);
+  return Number.isFinite(until) && until > 0 && until <= now;
 }
 
 /**
@@ -214,6 +232,9 @@ export function buildActivityFeed(input: ActivityFeedInput): ActivityEntry[] {
 
   for (const event of input.events) {
     if (!(ACTIVITY_KINDS as readonly string[]).includes(event.kind)) {
+      continue;
+    }
+    if (event.kind === "rumour" && rumourExpired(event, input.now)) {
       continue;
     }
     const text = activityText(event);
