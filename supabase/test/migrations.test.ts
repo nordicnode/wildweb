@@ -73,6 +73,8 @@ describe("migrations", () => {
       "trades",
       "trainer_titles",
       "tribes",
+      "village_claims",
+      "village_donations",
       "wild_action_days",
       "world_events",
       "world_pulses",
@@ -101,7 +103,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(54);
+    expect(rows.rows).toHaveLength(56);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }

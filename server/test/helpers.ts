@@ -220,6 +220,12 @@ import type {
   TribeCounts,
 } from "../src/repository";
 import type { SaveTrailInput, SaveTrailResult } from "../src/trail";
+import type {
+  VillageClaimInput,
+  VillageClaimResult,
+  VillageDonateInput,
+  VillageDonateResult,
+} from "../src/villages";
 
 /** The D2 fields of a creature record, as challenge_prepare's extra read returns them. */
 export function progressOf(c: CreatureRecord): CreatureProgressFields | undefined {
@@ -366,6 +372,21 @@ export class MemoryGameRepository implements GameRepository {
   /** Materials (ADR-0145): held counts and the once-a-day-per-site forages. */
   readonly materialInventory = new Map<string, Map<string, number>>();
   readonly materialForages = new Map<string, Set<string>>();
+  /** Village claims and donations (ADR-0537/0538): bucket16 rows, no den key. */
+  readonly villageClaims: Array<{
+    playerId: string;
+    day: string;
+    bucket16: string;
+    claimedAt: number;
+  }> = [];
+  readonly villageDonations: Array<{
+    playerId: string;
+    day: string;
+    bucket16: string;
+    shells: number;
+    donatedAt: number;
+  }> = [];
+  readonly villageHelps = new Map<string, number>();
   /** Crafting (ADR-0146): site lures and den fixtures. */
   readonly lures = new Map<
     string,
@@ -1894,6 +1915,147 @@ export class MemoryGameRepository implements GameRepository {
       .filter(([, count]) => count > 0)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([material, count]) => ({ material, count }));
+  }
+
+  /** Mirrors 0132 village_claim: caps, material spend and payout in one call. */
+  async villageClaim(input: VillageClaimInput): Promise<VillageClaimResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    if (
+      !/^wilds:(swamp|bazaar|caverns|reef|jungle|highlands):[0-9a-f]{4}$/.test(input.bucket16) ||
+      !["delivery", "show", "catch"].includes(input.kind)
+    ) {
+      return { outcome: "invalid" };
+    }
+    if (
+      this.villageClaims.some(
+        (row) =>
+          row.playerId === input.userId && row.day === input.day && row.bucket16 === input.bucket16,
+      )
+    ) {
+      return { outcome: "already_helped" };
+    }
+    const today = this.villageClaims.filter(
+      (row) => row.playerId === input.userId && row.day === input.day,
+    ).length;
+    if (today >= 5) {
+      return { outcome: "daily_limit" };
+    }
+    const held = this.materialInventory.get(input.userId);
+    if (input.kind === "delivery") {
+      if (!input.material || input.materialCount < 1 || input.materialCount > 10) {
+        return { outcome: "invalid" };
+      }
+      const have = held?.get(input.material) ?? 0;
+      if (have < input.materialCount) {
+        return {
+          outcome: "materials_missing",
+          material: input.material,
+          have,
+          need: input.materialCount,
+        };
+      }
+    } else if (input.kind === "show") {
+      if (!input.speciesId || !input.creatureId) {
+        return { outcome: "invalid" };
+      }
+      const creature = this.creatures.find(
+        (c) =>
+          c.id === input.creatureId &&
+          c.ownerId === input.userId &&
+          c.speciesId === input.speciesId,
+      );
+      if (!creature) {
+        return { outcome: "condition_not_met" };
+      }
+    } else {
+      if (!input.speciesId) {
+        return { outcome: "invalid" };
+      }
+      const dayStart = Date.parse(`${input.day}T00:00:00Z`);
+      const dayEnd = dayStart + 86_400_000;
+      const caught = this.encounterAttempts.some(
+        (a) =>
+          a.playerId === input.userId &&
+          a.denKey === input.bucket16 &&
+          a.speciesId === input.speciesId &&
+          a.caught &&
+          a.attemptedAt >= dayStart &&
+          a.attemptedAt < dayEnd,
+      );
+      if (!caught) {
+        return { outcome: "condition_not_met" };
+      }
+    }
+    if (input.kind === "delivery" && input.material) {
+      const have = held?.get(input.material) ?? 0;
+      held?.set(input.material, have - input.materialCount);
+      if (input.bonusMaterial) {
+        const pot = this.materialInventory.get(input.userId) ?? new Map<string, number>();
+        this.materialInventory.set(input.userId, pot);
+        pot.set(input.bonusMaterial, Math.min(1000, (pot.get(input.bonusMaterial) ?? 0) + 1));
+      }
+    }
+    this.villageClaims.push({
+      playerId: input.userId,
+      day: input.day,
+      bucket16: input.bucket16,
+      claimedAt: input.now,
+    });
+    const rewardShells = Math.min(18, Math.max(10, input.shells));
+    profile.shells = (profile.shells ?? 0) + rewardShells;
+    const helps = (this.villageHelps.get(input.userId) ?? 0) + 1;
+    this.villageHelps.set(input.userId, helps);
+    return {
+      outcome: "claimed",
+      shells: profile.shells,
+      rewardShells,
+      villageHelps: helps,
+      claimsToday: today + 1,
+    };
+  }
+
+  /** Mirrors 0133 village_donate: 50 Shells per player per UTC day. */
+  async villageDonate(input: VillageDonateInput): Promise<VillageDonateResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    if (
+      !/^wilds:(swamp|bazaar|caverns|reef|jungle|highlands):[0-9a-f]{4}$/.test(input.bucket16) ||
+      !Number.isInteger(input.shells) ||
+      input.shells < 1 ||
+      input.shells > 50
+    ) {
+      return { outcome: "invalid" };
+    }
+    const used = this.villageDonations
+      .filter((row) => row.playerId === input.userId && row.day === input.day)
+      .reduce((sum, row) => sum + row.shells, 0);
+    if (used >= 50) {
+      return { outcome: "daily_cap", donatedToday: used, remaining: 0 };
+    }
+    const take = Math.min(input.shells, 50 - used);
+    if ((profile.shells ?? 0) < take) {
+      return { outcome: "insufficient_shells", shells: profile.shells ?? 0, remaining: 50 - used };
+    }
+    this.villageDonations.push({
+      playerId: input.userId,
+      day: input.day,
+      bucket16: input.bucket16,
+      shells: take,
+      donatedAt: input.now,
+    });
+    profile.shells = (profile.shells ?? 0) - take;
+    return {
+      outcome: "donated",
+      spentShells: take,
+      donatedToday: used + take,
+      remaining: 50 - (used + take),
+      shells: profile.shells,
+    };
   }
 
   /** Mirrors 0021 tend_creature: KO tending plus Blight care, same order, same outcomes. */

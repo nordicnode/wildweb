@@ -154,6 +154,7 @@ import type {
 import { supabaseServiceHeaders } from "./supabase-rpc";
 import type { TendCreatureResult } from "./tend";
 import type { SaveTrailResult } from "./trail";
+import type { VillageClaimResult, VillageDonateResult } from "./villages";
 
 interface DbProfile {
   id: string;
@@ -3316,6 +3317,99 @@ export function createSupabaseRepository(
         return { outcome: "granted", material, count: Number(result.count ?? 0) };
       }
       return { outcome: result.outcome === "profile_missing" ? "profile_missing" : "invalid" };
+    },
+
+    async villageClaim(input): Promise<VillageClaimResult> {
+      const result = await rpc<{
+        outcome: string;
+        shells?: number;
+        reward_shells?: number;
+        village_helps?: number;
+        claims_today?: number;
+        material?: string;
+        have?: number;
+        need?: number;
+      }>("village_claim", {
+        p_user_id: input.userId,
+        p_utc_day: input.day,
+        p_bucket16: input.bucket16,
+        p_kind: input.kind,
+        p_shells: input.shells,
+        p_material: input.material,
+        p_material_count: input.materialCount,
+        p_bonus_material: input.bonusMaterial,
+        p_species_id: input.speciesId,
+        p_creature_id: input.creatureId,
+        p_now: iso(input.now),
+      });
+      switch (result.outcome) {
+        case "claimed":
+          return {
+            outcome: "claimed",
+            shells: Number(result.shells ?? 0),
+            rewardShells: Number(result.reward_shells ?? 0),
+            villageHelps: Number(result.village_helps ?? 0),
+            claimsToday: Number(result.claims_today ?? 0),
+          };
+        case "materials_missing":
+          return {
+            outcome: "materials_missing",
+            material: result.material ?? "",
+            have: Number(result.have ?? 0),
+            need: Number(result.need ?? 0),
+          };
+        case "already_helped":
+        case "daily_limit":
+        case "invalid":
+        case "profile_missing":
+        case "condition_not_met":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "invalid" };
+      }
+    },
+
+    async villageDonate(input): Promise<VillageDonateResult> {
+      const result = await rpc<{
+        outcome: string;
+        spent_shells?: number;
+        donated_today?: number;
+        remaining?: number;
+        shells?: number;
+      }>("village_donate", {
+        p_user_id: input.userId,
+        p_utc_day: input.day,
+        p_bucket16: input.bucket16,
+        p_shells: input.shells,
+        p_now: iso(input.now),
+      });
+      switch (result.outcome) {
+        case "donated":
+          return {
+            outcome: "donated",
+            spentShells: Number(result.spent_shells ?? 0),
+            donatedToday: Number(result.donated_today ?? 0),
+            remaining: Number(result.remaining ?? 0),
+            shells: Number(result.shells ?? 0),
+          };
+        case "daily_cap":
+          return {
+            outcome: "daily_cap",
+            donatedToday: Number(result.donated_today ?? 0),
+            remaining: Number(result.remaining ?? 0),
+          };
+        case "insufficient_shells":
+          return {
+            outcome: "insufficient_shells",
+            shells: Number(result.shells ?? 0),
+            remaining: Number(result.remaining ?? 0),
+          };
+        case "profile_missing":
+        case "invalid":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "invalid" };
+      }
     },
 
     async notePlayerTitles(userId, titleIds, now): Promise<string[]> {

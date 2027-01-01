@@ -10,6 +10,7 @@ import {
   simulateEconomy,
 } from "../src/sim/economy";
 import { TRADER, traderGoods } from "../src/trader";
+import * as villageRequests from "../src/village-requests";
 
 // Seeded economy bands (ADR-0230). The simulator drives the real constants;
 // these tests fail when a new source outruns every sink, when a sink price
@@ -61,8 +62,9 @@ describe("economy simulator (ADR-0230)", () => {
       const [min, max] = bands[archetype];
       expect(sim.shells.earnedPerActiveDay, `${archetype} earned/day`).toBeGreaterThanOrEqual(min);
       expect(sim.shells.earnedPerActiveDay, `${archetype} earned/day`).toBeLessThanOrEqual(max);
-      // A single spike day (streak + three weeklies + clan goal + dens) stays bounded.
-      expect(sim.shells.maxDayEarned, `${archetype} max day`).toBeLessThanOrEqual(600);
+      // A single spike day (streak + three weeklies + clan goal + dens + five
+      // village requests) stays bounded.
+      expect(sim.shells.maxDayEarned, `${archetype} max day`).toBeLessThanOrEqual(650);
       // The ledger adds up and only uses known sources.
       const sum = SHELL_SOURCES.reduce((total, key) => total + sim.shells.bySource[key], 0);
       expect(sum).toBe(sim.shells.earned);
@@ -101,6 +103,27 @@ describe("economy simulator (ADR-0230)", () => {
     // ...and the hoard after that is still bounded: the Trader is the only sink.
     const season = simulateEconomy({ seed: SEED, days: 84, archetype: "grinder" });
     expect(season.shells.end).toBeLessThanOrEqual(80 * season.shells.earnedPerActiveDay);
+  });
+
+  it("keeps village request income below the cap and donations at 50 a day", () => {
+    const { VILLAGE_REQUEST_CAPS } = villageRequests;
+    for (const archetype of ["casual", "regular", "grinder"] as const) {
+      const sim = run(archetype);
+      for (const day of sim.ledger) {
+        expect(
+          day.shellsBySource.villageRequest,
+          `${archetype} day ${day.day}`,
+        ).toBeLessThanOrEqual(VILLAGE_REQUEST_CAPS.perDay * 18);
+      }
+      // At most 60 net Shells a day at five claims after material cost is the
+      // design target; the simulator never reaches it after the 2-material
+      // delivery sink (2 materials are 6-10 Shells of Trader value).
+      expect(sim.village.requestShells / Math.max(1, sim.activeDays)).toBeLessThanOrEqual(75);
+      expect(sim.village.donations).toBeLessThanOrEqual(
+        VILLAGE_REQUEST_CAPS.donationShellsPerDay * sim.days,
+      );
+      expect(sim.village.materialSpent).toBeLessThanOrEqual(sim.materials.gained);
+    }
   });
 
   it("supplies training points from play, not only from fights", () => {
