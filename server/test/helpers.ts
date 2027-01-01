@@ -22,6 +22,7 @@ import {
   clanSizeBracket,
   clanWeeklyGoal,
   controlWeekStart as controlWeek,
+  DEN_BIOME_MATERIAL,
   DEN_SNAPSHOT_LIMIT,
   decodeBlightGrid,
   denCell,
@@ -1304,6 +1305,38 @@ export class MemoryGameRepository implements GameRepository {
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,
     };
+  }
+
+  readonly firstDenBonusPaid = new Set<string>();
+
+  async firstDenBonus(
+    userId: string,
+    biome: BiomeId,
+    now: number,
+  ): Promise<
+    | { outcome: "granted"; shells: number; material: string | null; materialCount: number }
+    | { outcome: "already" | "profile_missing" }
+  > {
+    const profile = this.profiles.get(userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    if (this.firstDenBonusPaid.has(userId)) {
+      return { outcome: "already" };
+    }
+    this.firstDenBonusPaid.add(userId);
+    const material = DEN_BIOME_MATERIAL[biome] ?? null;
+    const shells = 40;
+    const materialCount = material ? 3 : 0;
+    profile.shells = (profile.shells ?? 0) + shells;
+    if (material) {
+      profile.materials = {
+        ...(profile.materials ?? {}),
+        [material]: Math.min(1000, (profile.materials?.[material] ?? 0) + materialCount),
+      };
+    }
+    void now;
+    return { outcome: "granted", shells, material, materialCount };
   }
 
   async guardDen(input: GuardDenInput): Promise<GuardDenResult> {

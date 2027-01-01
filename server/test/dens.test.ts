@@ -250,6 +250,30 @@ describe("POST /guard", () => {
     expect(scoutBody.guards.map((guard) => guard.creatureId)).toEqual([mine.id]);
   });
 
+  it("pays a one-time first-den bonus of Shells and the biome material", async () => {
+    const ctx = setup();
+    const mine = await ctx.seedPlayer("user-1", "mossborn");
+    const shellsBefore = ctx.repository.profiles.get("user-1")?.shells ?? 0;
+
+    const first = await ctx.postJson("/guard", { domain: "youtube.com", creatureId: mine.id });
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as {
+      firstDenBonus: { shells: number; material: string | null; materialCount: number } | null;
+    };
+    expect(firstBody.firstDenBonus).toEqual({ shells: 40, material: "vine", materialCount: 3 });
+    const profile = ctx.repository.profiles.get("user-1");
+    expect(profile?.shells).toBe(shellsBefore + 40);
+    expect(profile?.materials?.vine).toBe(3);
+
+    // A second den for the same player pays nothing.
+    const second = creature(ctx.repository, "user-1");
+    const next = await ctx.postJson("/guard", { domain: "github.com", creatureId: second.id });
+    expect(next.status).toBe(200);
+    const nextBody = (await next.json()) as { firstDenBonus: unknown };
+    expect(nextBody.firstDenBonus).toBeNull();
+    expect(ctx.repository.profiles.get("user-1")?.shells).toBe(shellsBefore + 40);
+  });
+
   it("refuses to post on a den another tribe holds (enemy_den, ADR-0036) and spends nothing", async () => {
     const ctx = setup();
     const mine = await ctx.seedPlayer("user-1", "mossborn");

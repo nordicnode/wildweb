@@ -27,6 +27,7 @@ export * from "./dex-tiers";
 export * from "./domains";
 export * from "./encounter";
 export * from "./energy";
+export * from "./first-den";
 export * from "./inventory";
 export * from "./map-scale";
 export * from "./materials";

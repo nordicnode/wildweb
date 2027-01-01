@@ -593,6 +593,22 @@ export function createApp(deps: AppDeps = {}) {
     if (result.outcome !== "guarded" && result.outcome !== "refreshed") {
       return errorResponse(c, 500, "internal_error", "Internal server error");
     }
+    let firstDenBonus: { shells: number; material: string | null; materialCount: number } | null =
+      null;
+    if (result.outcome === "guarded") {
+      try {
+        const bonus = await repository.firstDenBonus(userId, biome, guardNow);
+        if (bonus.outcome === "granted") {
+          firstDenBonus = {
+            shells: bonus.shells,
+            material: bonus.material,
+            materialCount: bonus.materialCount,
+          };
+        }
+      } catch {
+        // Best effort: a missed first-den gift never fails the guard.
+      }
+    }
     await noteQuest(repository, userId, guardNow, {
       kind: "guard",
       biome,
@@ -623,6 +639,7 @@ export function createApp(deps: AppDeps = {}) {
       refreshed: result.outcome === "refreshed",
       energy: result.energy,
       energyUpdatedAt: result.energyUpdatedAt,
+      firstDenBonus,
     });
   });
 
