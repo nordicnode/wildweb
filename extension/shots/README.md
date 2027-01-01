@@ -20,7 +20,9 @@ Needs Playwright's Chromium once: `pnpm --filter @wildweb/extension exec playwri
 | `region` | `hub-2-region.png` | Region view over the jungle (`flyTo(129, 117, 16)`) |
 | `den` | `hub-3-den.png` | Close/Den view (`flyTo(131, 115.4, 80)`) with the nearest den card opened |
 | `close` | `hub-close-<biome>.png` | Close/Den view (zoom 80) centred on one spot in each of the six biomes, no card open; use for lair/scenery review |
-| `creatures` | `hub-creatures.png` | Hub Creatures tab, roster of `randomGenome("shots:0..11")` |
+| `team` | `hub-team.png` | Map page Team tab, roster of `randomGenome("shots:0..11")` |
+| `dex-empty` | `hub-dex-signed-out.png` | Map page Dex tab, signed out (local build) |
+| `dex` | `hub-dex.png`, `hub-dex-detail.png`, `hub-dex-filtered.png` | Dex tab against the demo `/me/dex` (demo build, like `home`): grid, a caught kind's detail view, the "Caught" filter |
 | `intro` | `panel-intro-<n>-<step>.png` (800x1440, 2x) | Side-panel first-run intro, one image per step |
 | `panel` | `panel-after-intro.png` | Side panel after the intro (signed out in a local build) |
 | `home` | `panel-home.png` (800 wide, full page, 2x) | Signed-in side panel (a second build in `dist-demo/` against the local demo API in `demo-api.ts`; ADR-0053) |

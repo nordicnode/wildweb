@@ -5,9 +5,9 @@
 // network. Pure data: no DOM, no Playwright, unit-tested in
 // extension/test/shots-demo-api.test.ts.
 import { randomGenome } from "../../shared/src/creature-genome.ts";
+import { DEX_SPECIES_IDS } from "../../shared/src/creature-species.ts";
 import { biomeTitleProgress, whereToFindText } from "../../shared/src/dex-hints.ts";
 import { generateQuests, questDay, questWeek } from "../../shared/src/quests.ts";
-import { SPECIES_IDS } from "../../shared/src/species.ts";
 import { traderGoods, traderPrice } from "../../shared/src/trader.ts";
 
 export const DEMO_API_URL = "https://api.wildweb-demo.invalid";
@@ -192,15 +192,19 @@ export function demoDex(now = Date.UTC(2027, 0, 1, 12)): unknown {
       activity: { attempts: 0, catches: 0 },
     },
   } as Parameters<typeof whereToFindText>[1];
-  const species = SPECIES_IDS.map((speciesId, i) => ({
+  // All 50 kinds, as the server lists them: the four founders the demo team
+  // came from, a mid-game spread of other catches, and a few only seen.
+  const caughtAt = (i: number) => i < 4 || (i >= 6 && i % 4 === 2 && i < 40);
+  const seenAt = (i: number) => caughtAt(i) || i === 4 || (i >= 6 && i % 7 === 3);
+  const species = DEX_SPECIES_IDS.map((speciesId, i) => ({
     speciesId,
-    seen: i < 5,
-    caught: i < 4,
-    timesSeen: 6 - i,
-    timesCaught: i < 4 ? 3 - (i % 3) : 0,
+    seen: seenAt(i),
+    caught: caughtAt(i),
+    timesSeen: seenAt(i) ? 6 - (i % 5) : 0,
+    timesCaught: caughtAt(i) ? 3 - (i % 3) : 0,
     owned: i < 4 ? 1 : 0,
-    variant: i === 0,
-    night: i < 2,
+    variant: i === 0 || i === 10,
+    night: i < 2 || i === 14,
     weathers: i === 0 ? ["mist", "drizzle"] : [],
     bred: i === 1,
     where: whereToFindText(speciesId, pulse),
@@ -208,8 +212,8 @@ export function demoDex(now = Date.UTC(2027, 0, 1, 12)): unknown {
   const caught = species.filter((entry) => entry.caught).map((entry) => entry.speciesId);
   return {
     species,
-    seen: 5,
-    caught: 4,
+    seen: species.filter((entry) => entry.seen).length,
+    caught: caught.length,
     total: species.length,
     titles: biomeTitleProgress(caught),
   };

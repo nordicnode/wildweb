@@ -3,6 +3,7 @@ import {
   BIOMES,
   type BiomeId,
   BLIGHT,
+  type CreatureSpeciesId,
   cellBiome,
   denPosition,
   LANDMARKS,
@@ -28,15 +29,12 @@ import {
 } from "../blight";
 import { bustleBiomeValues } from "../bustle";
 import { readExtensionConfig } from "../config";
-import { creatureArt, creatureDisplayName, variantBadgeElement } from "../creature-art";
 import { friendlyError } from "../error-copy";
 import { FOG_CELL_TILES, FOG_KEY, type FogState, isRevealed, readFog } from "../fog";
 import { IndexedDbTileCache } from "../map-tile-cache";
 import { ROSTER_KEY, readRoster } from "../roster";
 import { createAuthStore, createChromeKeyValueStore } from "../session";
 import { classifySiteOnDevice } from "../site-sorting";
-import { renderStatPanel, statPanelModel } from "../stat-panel";
-import { creatureTypeChips, renderTypeChips } from "../type-chips";
 import { cachedDenKey, listCachedDenKeys, WILD_KEYS_KEY } from "../wild-keys";
 import {
   continentSkies,
@@ -53,7 +51,9 @@ import { LEVEL_ZOOM, type LodName } from "./atlas/lod";
 import { resolveTypedSite, type SearchResult, searchNames } from "./atlas/search";
 import type { AtlasSelection, AtlasView, HerePin, LayerToggles, MapHover } from "./atlas-view";
 import { createDenCard } from "./den-card";
+import { createDexTab, type DexTab, dexTabBadge } from "./dex";
 import { exploredPercent } from "./model";
+import { renderTeam } from "./team";
 import { TileDataSource } from "./tile-source";
 
 // The full-page Hub (ADR-0028, ADR-0044). The Map tab is the painted atlas:
@@ -63,7 +63,7 @@ import { TileDataSource } from "./tile-source";
 // hashed here, never sent). When the API is configured it may refresh the
 // public den snapshot, which carries no browsing data (ADR-0021).
 
-const TABS = ["map", "creatures", "dex", "clan", "blight"] as const;
+const TABS = ["map", "team", "dex", "blight"] as const;
 type Tab = (typeof TABS)[number];
 
 const store = createChromeKeyValueStore(chrome.storage.local);
@@ -80,15 +80,98 @@ function query<T extends HTMLElement>(selector: string): T {
 let activeTab: Tab = "map";
 let lastPulse: WorldPulse | null = null;
 
+function isTab(value: string): value is Tab {
+  return (TABS as readonly string[]).includes(value);
+}
+
 function selectTab(tab: Tab): void {
   activeTab = tab;
   if (tab === "blight") {
     void renderBlightPanel();
   }
+  if (tab === "dex") {
+    void loadDex();
+  }
+  if (tab === "team") {
+    void renderRoster();
+  }
   for (const name of TABS) {
-    query(`[data-tab='${name}']`).setAttribute("aria-selected", String(name === tab));
+    const button = query(`[data-tab='${name}']`);
+    button.setAttribute("aria-selected", String(name === tab));
+    button.tabIndex = name === tab ? 0 : -1;
     query(`[data-panel='${name}']`).hidden = name !== tab;
   }
+  // Tabs are linkable (hub.html#dex); other hashes (#here, #welcome) are left alone.
+  const hash = location.hash.slice(1);
+  if (hash === "" || isTab(hash)) {
+    history.replaceState(null, "", tab === "map" ? location.pathname : `#${tab}`);
+  }
+}
+
+function setTabCount(tab: Tab, text: string): void {
+  const slot = document.querySelector<HTMLElement>(`[data-tab-count='${tab}']`);
+  if (slot) slot.textContent = text;
+}
+
+// The side panel (Chrome) or sidebar (Firefox) opens from a click here; the
+// call runs before any await so the click still counts as the user's gesture.
+let hubWindowId: number | undefined;
+function openSidePanel(): Promise<string> {
+  const fallback = "Click the Wildweb button in your browser toolbar to open the side panel.";
+  const side = (
+    chrome as unknown as { sidePanel?: { open?: (o: { windowId: number }) => Promise<void> } }
+  ).sidePanel;
+  const sidebar = (
+    globalThis as unknown as { browser?: { sidebarAction?: { open?: () => Promise<void> } } }
+  ).browser?.sidebarAction;
+  try {
+    if (side?.open && hubWindowId !== undefined) {
+      return side
+        .open({ windowId: hubWindowId })
+        .then(() => "The side panel is open on the right.")
+        .catch(() => fallback);
+    }
+    if (sidebar?.open) {
+      return sidebar
+        .open()
+        .then(() => "The sidebar is open.")
+        .catch(() => fallback);
+    }
+  } catch {
+    // Fall through to the plain hint.
+  }
+  return Promise.resolve(fallback);
+}
+
+// Dex tab (O11, ADR-0083): GET /me/dex when signed in, at most once a minute.
+let dexTab: DexTab | null = null;
+let dexLoadedAt = 0;
+let dexLoading: Promise<void> | null = null;
+
+function loadDex(force = false): Promise<void> {
+  if (!dexTab) return Promise.resolve();
+  if (!force && dexTab.model?.loaded && Date.now() - dexLoadedAt < 60_000) return Promise.resolve();
+  dexLoading ??= (async () => {
+    const tab = dexTab;
+    if (!tab) return;
+    const signedIn = config.apiUrl ? await auth.hasSession().catch(() => false) : false;
+    if (!signedIn) {
+      tab.show(null);
+      setTabCount("dex", "");
+      return;
+    }
+    if (!tab.model?.loaded) tab.loading();
+    try {
+      tab.show(await signedInApi.getDex());
+      dexLoadedAt = Date.now();
+      setTabCount("dex", dexTabBadge(tab.model));
+    } catch (error) {
+      tab.error(friendlyError(error).text);
+    }
+  })().finally(() => {
+    dexLoading = null;
+  });
+  return dexLoading;
 }
 
 function renderLegend(shares: readonly number[] = [0, 0, 0]): void {
@@ -776,54 +859,54 @@ async function strikeHeart(id: number): Promise<void> {
   await renderBlightPanel(message);
 }
 
-// Creatures tab: the roster the side panel cached on this device (ADR-0033).
-// A creature with a genome is drawn procedurally; others keep founder art.
+// Team tab: the roster the side panel cached on this device (ADR-0033).
+let teamHighlight: CreatureSpeciesId | null = null;
 async function renderRoster(): Promise<void> {
-  const list = query("[data-roster]");
-  const status = query("[data-roster-status]");
   const roster = await readRoster(store);
-  status.textContent =
-    roster.length === 0
-      ? "Open the side panel and sign in to see your creatures here."
-      : `${roster.length} creature${roster.length === 1 ? "" : "s"}.`;
-  list.replaceChildren(
-    ...roster.map((creature) => {
-      const item = document.createElement("li");
-      item.className = "roster-card";
-      item.dataset.creature = creature.id;
-      const name = document.createElement("h3");
-      name.textContent = creatureDisplayName(creature);
-      const badges = variantBadgeElement(creature);
-      if (badges) name.append(" ", badges);
-      const line = document.createElement("p");
-      line.textContent = `Care ${creature.care} · ${creature.status}`;
-      item.append(
-        creatureArt(creature, 2),
-        name,
-        renderTypeChips(creatureTypeChips(creature)),
-        line,
-      );
-      // Read-only stat panel (ADR-0040); training happens in the side panel.
-      const model = statPanelModel(creature);
-      if (model) {
-        item.append(renderStatPanel(model));
-      }
-      return item;
-    }),
-  );
+  setTabCount("team", roster.length > 0 ? String(roster.length) : "");
+  renderTeam(query("[data-team-host]"), roster, { openPanel: openSidePanel }, teamHighlight);
+  teamHighlight = null;
 }
 
 function init(): void {
-  for (const tab of TABS) {
-    query(`[data-tab='${tab}']`).addEventListener("click", () => selectTab(tab));
+  const tabButtons = TABS.map((tab) => query(`[data-tab='${tab}']`));
+  for (const [i, tab] of TABS.entries()) {
+    const button = tabButtons[i] as HTMLElement;
+    button.addEventListener("click", () => selectTab(tab));
+    button.addEventListener("keydown", (event) => {
+      const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+      if (!step) return;
+      event.preventDefault();
+      const next = TABS[(i + step + TABS.length) % TABS.length] as Tab;
+      selectTab(next);
+      query(`[data-tab='${next}']`).focus();
+    });
   }
+  chrome.windows
+    ?.getCurrent?.()
+    .then((win) => {
+      hubWindowId = win.id;
+    })
+    .catch(() => undefined);
+  dexTab = createDexTab(query("[data-dex-host]"), {
+    openPanel: openSidePanel,
+    retry: () => void loadDex(true),
+    showOnTeam: (speciesId) => {
+      teamHighlight = speciesId;
+      selectTab("team");
+    },
+  });
+  dexTab.loading();
   renderLegend();
-  selectTab("map");
+  const start = location.hash.slice(1);
+  selectTab(isTab(start) ? start : "map");
   void startMap();
   void renderRoster();
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && ROSTER_KEY in changes) {
       void renderRoster();
+      // A catch changes the dex too; refresh it if the player is looking.
+      if (activeTab === "dex") void loadDex(true);
     }
   });
 }
