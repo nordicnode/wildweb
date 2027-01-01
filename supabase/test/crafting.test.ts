@@ -5,7 +5,7 @@ import { createProfile, createTestDb, STATS } from "./helpers";
 // Migration 0047 (ADR-0146): crafting v0. craft_recipe consumes a recipe's
 // inputs from the inventory under the profile lock and applies one effect:
 // a site lure, a den fixture (+guard strength that fades and is ignored once
-// the den changes hands), a purifier (fewer Blight care days) or an incubator
+// the den changes hands), a purifier (more Blight care days toward a cleanse) or an incubator
 // (earlier egg hatch).
 
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -84,8 +84,8 @@ describe("crafting v0 (migration 0047)", () => {
     userId = USER,
   ): Promise<CraftAnswer> => {
     const result = await db.query<{ r: CraftAnswer }>(
-      "select public.craft_recipe($1::uuid, $2, $3, $4::jsonb, $5::jsonb, $6::timestamptz) as r",
-      [userId, recipe, kind, JSON.stringify(inputs), JSON.stringify(target), at(now)],
+      "select public.craft_recipe($1::uuid, $2, $3, $4::jsonb, $5::jsonb, $6::timestamptz, $7::int) as r",
+      [userId, recipe, kind, JSON.stringify(inputs), JSON.stringify(target), at(now), 7],
     );
     return result.rows[0]?.r as CraftAnswer;
   };
@@ -136,6 +136,28 @@ describe("crafting v0 (migration 0047)", () => {
     expect(Date.parse(second.expires_at ?? "")).toBe(NOW + 60 * 60_000);
     const rows = await db.query<{ n: number }>("select count(*)::int as n from public.site_lures");
     expect(rows.rows[0]?.n).toBe(1);
+  });
+
+  it("keeps a stronger lure running when a weaker one is crafted on the same site", async () => {
+    await craft("lure", LURE_INPUTS, {
+      den_key: "wilds:abc",
+      biome: "swamp",
+      minutes: 30,
+      tiers: { common: 2, uncommon: 2, rare: 2 },
+    });
+    const weaker = await craft("lure", LURE_INPUTS, {
+      den_key: "wilds:abc",
+      biome: "swamp",
+      minutes: 30,
+      tiers: { uncommon: 2 },
+    });
+    expect(weaker.outcome).toBe("lure_active");
+    expect(await held("reed")).toBe(8);
+    const rows = await db.query<{ tiers: unknown; expires_at: string }>(
+      "select tiers, expires_at from public.site_lures where den_key = 'wilds:abc'",
+    );
+    expect(rows.rows[0]?.tiers).toEqual({ common: 2, uncommon: 2, rare: 2 });
+    expect(Date.parse(rows.rows[0]?.expires_at ?? "")).toBe(NOW + 30 * 60_000);
   });
 
   it("refuses when the materials are short and consumes nothing", async () => {
@@ -241,10 +263,10 @@ describe("crafting v0 (migration 0047)", () => {
     expect(forged.outcome).toBe("invalid");
   });
 
-  it("takes Blight care days off a Blighted creature only", async () => {
+  it("adds two care days toward a cleanse on a Blighted creature only", async () => {
     const creature = await db.query<{ id: string }>(
       `insert into public.creatures (owner_id, species_id, stats, blighted_at, blight_care_days)
-       values ($1, 'bognewt', $2::jsonb, $3::timestamptz, 5) returning id`,
+       values ($1, 'bognewt', $2::jsonb, $3::timestamptz, 1) returning id`,
       [USER, STATS, at(NOW)],
     );
     const creatureId = creature.rows[0]?.id as string;
@@ -257,6 +279,25 @@ describe("crafting v0 (migration 0047)", () => {
     expect(answer.blight_care_days).toBe(3);
     expect(await held("blightshard")).toBe(9);
 
+    // Two more purifiers reach the 7-care-day cap and cleanse the creature.
+    await craft("purifier", PURIFIER_INPUTS, { creature_id: creatureId, care_days: 2 });
+    const curing = await craft("purifier", PURIFIER_INPUTS, {
+      creature_id: creatureId,
+      care_days: 2,
+    });
+    expect(curing.blight_care_days).toBe(7);
+    const row = await db.query<{ cleansed_at: string | null }>(
+      "select cleansed_at from public.creatures where id = $1",
+      [creatureId],
+    );
+    expect(row.rows[0]?.cleansed_at).not.toBeNull();
+    // Cleansed is no longer Blighted: a further purifier is refused.
+    const after = await craft("purifier", PURIFIER_INPUTS, {
+      creature_id: creatureId,
+      care_days: 2,
+    });
+    expect(after.outcome).toBe("not_blighted");
+
     // A creature that is not Blighted is refused and nothing is consumed.
     const clean = await db.query<{ id: string }>(
       "insert into public.creatures (owner_id, species_id, stats) values ($1, 'bognewt', $2::jsonb) returning id",
@@ -267,15 +308,7 @@ describe("crafting v0 (migration 0047)", () => {
       care_days: 2,
     });
     expect(refused.outcome).toBe("not_blighted");
-    expect(await held("blightshard")).toBe(9);
-
-    // Never below zero.
-    await db.query("update public.creatures set blight_care_days = 1 where id = $1", [creatureId]);
-    const floor = await craft("purifier", PURIFIER_INPUTS, {
-      creature_id: creatureId,
-      care_days: 2,
-    });
-    expect(floor.blight_care_days).toBe(0);
+    expect(await held("blightshard")).toBe(7);
   });
 
   it("warms one egg six hours earlier and never before now", async () => {
@@ -289,6 +322,11 @@ describe("crafting v0 (migration 0047)", () => {
     expect(answer.outcome).toBe("crafted");
     expect(answer.kind).toBe("incubator");
     expect(Date.parse(answer.hatch_at ?? "")).toBe(NOW + 18 * 3_600_000);
+    expect(await held("wool")).toBe(8);
+
+    // One Warm Nest per egg: a second nest on the same egg is refused.
+    const again = await craft("incubator", INCUBATOR_INPUTS, { egg_id: eggId, hours: 6 });
+    expect(again.outcome).toBe("egg_already_warmed");
     expect(await held("wool")).toBe(8);
 
     // Another player's egg is not found; a hatched one is not either.
@@ -347,7 +385,7 @@ describe("crafting v0 (migration 0047)", () => {
 
   it("lets only the service role call craft_recipe and reads the new tables only through it", async () => {
     const rows = await db.query<{ anon: boolean }>(
-      `select has_function_privilege('anon', 'public.craft_recipe(uuid, text, text, jsonb, jsonb, timestamptz)', 'EXECUTE') as anon`,
+      `select has_function_privilege('anon', 'public.craft_recipe(uuid, text, text, jsonb, jsonb, timestamptz, int)', 'EXECUTE') as anon`,
     );
     expect(rows.rows[0]?.anon).toBe(false);
     const tables = await db.query<{ relname: string; relrowsecurity: boolean }>(

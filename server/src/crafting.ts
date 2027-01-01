@@ -47,6 +47,8 @@ export type CraftResult =
       outcome:
         | "den_not_owned"
         | "not_blighted"
+        | "lure_active"
+        | "egg_already_warmed"
         | "invalid"
         | "profile_missing"
         | "creature_not_found"
@@ -187,6 +189,15 @@ export function registerCraftRoutes(app: Hono<AppEnv>, ctx: CraftRouteContext): 
           "creature_not_blighted",
           "That creature is not Blighted, so it needs no purifier",
         );
+      case "lure_active":
+        return errorResponse(
+          c,
+          409,
+          "lure_active",
+          "A stronger lure is already drawing creatures to this site",
+        );
+      case "egg_already_warmed":
+        return errorResponse(c, 409, "egg_already_warmed", "That egg has already had a warm nest");
       case "creature_not_found":
         return errorResponse(c, 404, "creature_not_found", "Creature not found");
       case "egg_not_found":

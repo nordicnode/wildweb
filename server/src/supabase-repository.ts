@@ -3,6 +3,7 @@ import {
   type ActivityEventRecord,
   type BattleSide,
   type BiomeId,
+  BLIGHT,
   BLIGHT_WEEK_HOURS,
   type BustleHistoryEntry,
   type BustleTrendSource,
@@ -3068,6 +3069,7 @@ export function createSupabaseRepository(
         p_inputs: input.inputs.map((entry) => ({ material: entry.material, count: entry.count })),
         p_target: input.target,
         p_now: iso(input.now),
+        p_care_days: BLIGHT.careDays,
       });
       switch (result.outcome) {
         case "crafted": {
@@ -3094,6 +3096,8 @@ export function createSupabaseRepository(
           };
         case "den_not_owned":
         case "not_blighted":
+        case "lure_active":
+        case "egg_already_warmed":
         case "invalid":
         case "profile_missing":
         case "creature_not_found":

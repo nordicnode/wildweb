@@ -3,6 +3,7 @@ import {
   advanceStreak,
   type BiomeControlState,
   type BiomeId,
+  BLIGHT,
   BLIGHT_WEEK_HOURS,
   BUSTLE,
   blightedCount,
@@ -416,6 +417,8 @@ export class MemoryGameRepository implements GameRepository {
     genome?: unknown;
     training?: { genes?: string; temperament?: string; xp?: number } | null;
     hatchedAt: string | null;
+    /** Set once a Warm Nest has warmed the egg (ADR-0146 review). */
+    warmNestAt?: string | null;
     requestId?: string | null;
   }> = [];
   readonly battles: BattleRecord[] = [];
@@ -1636,6 +1639,14 @@ export class MemoryGameRepository implements GameRepository {
       if (!denKey || minutes < 1 || minutes > 240 || !target.tiers) {
         return { outcome: "invalid" };
       }
+      const running = this.lures.get(denKey);
+      if (running && running.expiresAt > now) {
+        const sum = (tiers: Record<string, number>) =>
+          Object.values(tiers).reduce((total, value) => total + value, 0);
+        if (sum(running.tiers) > sum(target.tiers)) {
+          return { outcome: "lure_active" };
+        }
+      }
     } else if (input.kind === "fixture") {
       const denKey = target.denKey;
       const profile = this.profiles.get(input.userId);
@@ -1670,6 +1681,9 @@ export class MemoryGameRepository implements GameRepository {
       );
       if (!egg) {
         return { outcome: "egg_not_found" };
+      }
+      if (egg.warmNestAt) {
+        return { outcome: "egg_already_warmed" };
       }
     }
     if (missing.length > 0) {
@@ -1721,7 +1735,13 @@ export class MemoryGameRepository implements GameRepository {
       const creature = this.creatures.find((entry) => entry.id === target.creatureId);
       const careDays = target.careDays ?? 0;
       if (creature) {
-        creature.blightCareDays = Math.max(0, (creature.blightCareDays ?? 0) - careDays);
+        creature.blightCareDays = Math.min(
+          BLIGHT.careDays,
+          (creature.blightCareDays ?? 0) + careDays,
+        );
+        if (creature.blightCareDays >= BLIGHT.careDays) {
+          creature.cleansed = true;
+        }
       }
       effect = {
         kind: "purifier",
@@ -1734,6 +1754,7 @@ export class MemoryGameRepository implements GameRepository {
       const next = egg ? Math.max(now, Date.parse(egg.hatchAt) - hours * 3_600_000) : now;
       if (egg) {
         egg.hatchAt = new Date(next).toISOString();
+        egg.warmNestAt = new Date(now).toISOString();
       }
       effect = {
         kind: "incubator",

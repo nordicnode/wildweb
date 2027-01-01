@@ -161,6 +161,19 @@ describe("POST /craft (ADR-0146)", () => {
     expect(after.lures).toBeUndefined();
   });
 
+  it("refuses a weaker lure while a stronger one is running", async () => {
+    const ctx = setup();
+    await ctx.repository.createProfileIfMissing(USER, "Ada");
+    await giveMaterials(ctx.repository, ["reed", "amber", "pearl", "crystal"]);
+    const grand = await ctx.craft({ recipe: "grand-lure", denKey: DEN_OF.jungle });
+    expect(grand.status).toBe(200);
+    const weaker = await ctx.craft({ recipe: "scent-lure", denKey: DEN_OF.jungle });
+    expect(weaker.status).toBe(409);
+    expect(((await weaker.json()) as CraftBody).error?.code).toBe("lure_active");
+    const lure = await ctx.repository.getLure(DEN_OF.jungle, START);
+    expect(lure?.tiers).toEqual({ uncommon: 2, rare: 4 });
+  });
+
   it("needs a site for a lure", async () => {
     const ctx = setup();
     await ctx.repository.createProfileIfMissing(USER, "Ada");
@@ -239,15 +252,23 @@ describe("POST /craft (ADR-0146)", () => {
     };
     ctx.repository.creatures.push(creature);
 
+    // Care days count progress, so two more reach the cap of seven and cleanse.
     const res = await ctx.craft({ recipe: "purifier", creatureId: creature.id });
     expect(res.status).toBe(200);
     const body = (await res.json()) as CraftBody;
     expect(body.effect).toEqual({
       kind: "purifier",
       creatureId: creature.id,
-      blightCareDays: 3,
+      blightCareDays: 7,
     });
-    expect(creature.blightCareDays).toBe(3);
+    expect(creature.blightCareDays).toBe(7);
+    expect(creature.cleansed).toBe(true);
+
+    // A cleansed creature is no longer Blighted: a further purifier is refused.
+    await giveMaterials(ctx.repository, ["blightshard", "crystal", "vine"]);
+    const again = await ctx.craft({ recipe: "purifier", creatureId: creature.id });
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as CraftBody).error?.code).toBe("creature_not_blighted");
 
     // A creature that is not Blighted is refused.
     const clean: CreatureRecord = { ...creature, id: crypto.randomUUID(), blighted: false };
@@ -288,6 +309,12 @@ describe("POST /craft (ADR-0146)", () => {
       eggId,
       hatchAt: new Date(START + 18 * 3_600_000).toISOString(),
     });
+    // One Warm Nest per egg.
+    await giveMaterials(ctx.repository, ["wool", "silk", "coral"]);
+    const twice = await ctx.craft({ recipe: "warm-nest", eggId });
+    expect(twice.status).toBe(409);
+    expect(((await twice.json()) as CraftBody).error?.code).toBe("egg_already_warmed");
+
     const unknown = await ctx.craft({ recipe: "warm-nest", eggId: crypto.randomUUID() });
     expect(unknown.status).toBe(404);
     expect(((await unknown.json()) as CraftBody).error?.code).toBe("egg_not_found");

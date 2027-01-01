@@ -9,7 +9,7 @@
 --
 -- craft_recipe consumes the recipe's inputs from profiles.materials (under the profile
 -- row lock) and applies the effect for its kind: lure, fixture, purifier
--- (fewer Blight care days on one Blighted creature) or incubator (earlier egg
+-- (two more Blight care days toward a cleanse on one Blighted creature) or incubator (earlier egg
 -- hatch). The Worker decides the recipe, the inputs and the numbers from
 -- shared/src/recipes.ts and passes them here; Postgres re-checks ownership,
 -- balances and targets, and nothing is consumed when the effect is refused.
@@ -34,6 +34,10 @@ create table public.den_fixtures (
   placed_at timestamptz not null,
   expires_at timestamptz not null
 );
+
+-- One Warm Nest per egg (ADR-0146 review): the flag records that an egg already
+-- had its six hours, so nests cannot stack into an instant hatch.
+alter table public.eggs add column if not exists warm_nest_at timestamptz;
 
 alter table public.site_lures enable row level security;
 alter table public.den_fixtures enable row level security;
@@ -89,7 +93,8 @@ create function public.craft_recipe(
   p_kind text,
   p_inputs jsonb,
   p_target jsonb,
-  p_now timestamptz
+  p_now timestamptz,
+  p_care_days int
 )
 returns jsonb
 language plpgsql
@@ -107,6 +112,7 @@ declare
   v_creature public.creatures;
   v_egg public.eggs;
   v_den public.dens;
+  v_lure public.site_lures;
   v_expires timestamptz;
   v_care_days int;
   v_hatch_at timestamptz;
@@ -117,6 +123,9 @@ declare
   v_creature_id uuid;
   v_egg_id uuid;
 begin
+  if p_care_days is null or p_care_days < 1 or p_care_days > 7 then
+    return jsonb_build_object('outcome', 'invalid');
+  end if;
   if p_recipe is null or char_length(p_recipe) > 64
      or p_kind is null or p_kind not in ('lure', 'fixture', 'purifier', 'incubator')
      or p_inputs is null or jsonb_typeof(p_inputs) <> 'array'
@@ -163,6 +172,13 @@ begin
        or v_ints is null or v_ints < 1 or v_ints > 240
        or jsonb_typeof(p_target -> 'tiers') <> 'object' then
       return jsonb_build_object('outcome', 'invalid');
+    end if;
+    -- A weaker lure never replaces a stronger one that is still running.
+    select * into v_lure from public.site_lures where den_key = v_den_key for update;
+    if found and v_lure.expires_at > p_now
+       and (select coalesce(sum(value::numeric), 0) from jsonb_each_text(v_lure.tiers))
+         > (select coalesce(sum(value::numeric), 0) from jsonb_each_text(p_target -> 'tiers')) then
+      return jsonb_build_object('outcome', 'lure_active', 'expires_at', v_lure.expires_at);
     end if;
   elsif p_kind = 'fixture' then
     begin
@@ -218,6 +234,9 @@ begin
      for update;
     if not found then
       return jsonb_build_object('outcome', 'egg_not_found');
+    end if;
+    if v_egg.warm_nest_at is not null then
+      return jsonb_build_object('outcome', 'egg_already_warmed');
     end if;
   end if;
 
@@ -291,19 +310,28 @@ begin
       'expires_at', v_expires
     );
   elsif p_kind = 'purifier' then
+    -- Blight care days count progress toward p_care_days (the same cap and the
+    -- same cleanse at the cap that tend_creature applies), so the purifier adds
+    -- only one day's worth of care, never a day more than the cap needs.
     update public.creatures
-       set blight_care_days = greatest(0, public.creatures.blight_care_days - v_ints)
+       set blight_care_days = least(p_care_days, public.creatures.blight_care_days + v_ints),
+           cleansed_at = case
+             when public.creatures.blight_care_days + v_ints >= p_care_days then p_now
+             else public.creatures.cleansed_at
+           end
      where id = v_creature_id
      returning blight_care_days into v_care_days;
     return jsonb_build_object(
       'outcome', 'crafted',
       'kind', 'purifier',
       'creature_id', v_creature_id,
-      'blight_care_days', v_care_days
+      'blight_care_days', v_care_days,
+      'cleansed', v_care_days >= p_care_days
     );
   else
     update public.eggs
-       set hatch_at = greatest(p_now, public.eggs.hatch_at - make_interval(hours => v_hours))
+       set hatch_at = greatest(p_now, public.eggs.hatch_at - make_interval(hours => v_hours)),
+           warm_nest_at = p_now
      where id = v_egg_id
      returning hatch_at into v_hatch_at;
     return jsonb_build_object(
@@ -316,7 +344,7 @@ begin
 end;
 $$;
 
-revoke execute on function public.craft_recipe(uuid, text, text, jsonb, jsonb, timestamptz)
+revoke execute on function public.craft_recipe(uuid, text, text, jsonb, jsonb, timestamptz, int)
   from public, anon, authenticated;
-grant execute on function public.craft_recipe(uuid, text, text, jsonb, jsonb, timestamptz)
+grant execute on function public.craft_recipe(uuid, text, text, jsonb, jsonb, timestamptz, int)
   to service_role;

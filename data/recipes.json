@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "$comment": "Crafting recipes (ADR-0146). Each recipe turns material ids from data/materials.json into one effect of its kind: lure (a rarity-band boost at the site the player is on), fixture (den guard strength that fades over three days and stops counting once the den changes hands), purifier (fewer Blight care days on a Blighted creature), incubator (shorter egg hatch time). Validated and read by shared/src/recipes.ts.",
+  "$comment": "Crafting recipes (ADR-0146). Each recipe turns material ids from data/materials.json into one effect of its kind: lure (a rarity-band boost at the site the player is on), fixture (den guard strength that fades over three days and stops counting once the den changes hands), purifier (two more Blight care days toward a cleanse), incubator (shorter egg hatch time). Validated and read by shared/src/recipes.ts.",
   "recipes": [
     {
       "id": "scent-lure",
@@ -34,7 +34,7 @@
       "id": "purifier",
       "kind": "purifier",
       "name": "Purifier",
-      "description": "Eases the Blight in one Blighted creature: two fewer care days to cure it.",
+      "description": "Counts as two days of care toward curing one Blighted creature.",
       "inputs": [
         { "material": "blightshard", "count": 1 },
         { "material": "crystal", "count": 2 },
@@ -46,7 +46,7 @@
       "id": "warm-nest",
       "kind": "incubator",
       "name": "Warm Nest",
-      "description": "Warms one egg so it hatches six hours sooner.",
+      "description": "Warms one egg so it hatches six hours sooner. One nest per egg.",
       "inputs": [
         { "material": "wool", "count": 2 },
         { "material": "silk", "count": 1 },
