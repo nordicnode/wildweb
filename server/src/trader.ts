@@ -177,6 +177,27 @@ export function registerTraderRoutes(app: Hono<AppEnv>, ctx: TraderRouteContext)
         return errorResponse(c, 409, "egg_ready", "That egg is ready to hatch already");
       case "tp_full":
         return errorResponse(c, 409, "tp_full", "That creature is fully trained");
+      case "tp_overflow":
+        return errorResponse(
+          c,
+          409,
+          "tp_overflow",
+          "That creature is too close to fully trained for a tonic",
+        );
+      case "inventory_full":
+        return errorResponse(
+          c,
+          409,
+          "inventory_full",
+          "You already carry the most of that item you can hold",
+        );
+      case "trainer_name_taken":
+        return errorResponse(
+          c,
+          409,
+          "trainer_name_taken",
+          "Another trainer already uses that name",
+        );
       case "invalid_trainer_name":
         return errorResponse(c, 400, "invalid_trainer_name", "Pick a name of 1 to 20 characters");
       default:
