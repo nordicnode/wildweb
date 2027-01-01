@@ -36,7 +36,10 @@ import { IndexedDbTileCache } from "../map-tile-cache";
 import { ROSTER_KEY, readRoster } from "../roster";
 import { createAuthStore, createChromeKeyValueStore } from "../session";
 import { classifySiteOnDevice } from "../site-sorting";
-import { cachedDenKey, listCachedDenKeys, WILD_KEYS_KEY } from "../wild-keys";
+import { renderStatPanel, statPanelModel } from "../stat-panel";
+import { creatureTypeChips, renderTypeChips } from "../type-chips";
+import { readVisitedPlaces, VISITED_PLACES_KEY } from "../visited-places";
+import { cachedDenInfos, cachedDenKey, listCachedDenKeys, WILD_KEYS_KEY } from "../wild-keys";
 import {
   continentSkies,
   currentPulse,
@@ -46,7 +49,7 @@ import {
   skyLegendLine,
   WORLD_PULSE_KEY,
 } from "../world";
-import type { MapDataSource } from "./atlas/datasource";
+import { type MapDataSource, SnapshotDataSource, type VisitedPlace } from "./atlas/datasource";
 import type { Box } from "./atlas/labels";
 import { LEVEL_ZOOM, type LodName } from "./atlas/lod";
 import { resolveTypedSite, type SearchResult, searchNames } from "./atlas/search";
@@ -541,10 +544,34 @@ async function startMap(): Promise<void> {
     source.setPromotion({ guarded, acted, myClanId });
     map.setData(source);
   }
+  // The player's visited places (ADR-0077): on-device only, re-keyed here so a den
+  // key learned since the visit moves the place to its real den spot. The current
+  // site always counts, even before its visit is credited.
+  let visitedSig = "";
+  async function refreshVisited(): Promise<void> {
+    const entries = await readVisitedPlaces(store).catch(() => []);
+    const places: VisitedPlace[] = here
+      ? [{ key: here.key, name: here.domain, biome: here.biome }]
+      : [];
+    const cachedKeys = entries.some((e) => e.key.includes(":"))
+      ? await cachedDenInfos(store).catch(() => new Map())
+      : new Map();
+    for (const e of entries) {
+      const cached = e.key.includes(":") ? (cachedKeys.get(e.name) ?? null) : null;
+      places.push({ key: cached?.key ?? e.key, name: e.name, biome: cached?.biome ?? e.biome });
+    }
+    const sig = places.map((p) => `${p.key}|${p.name}|${p.biome}`).join(",");
+    if (sig === visitedSig) return;
+    visitedSig = sig;
+    source.setVisited(places);
+    map.setData(source);
+    host.dataset.visitedPlaces = String(source.visitedPlaces().length);
+  }
   const refreshHere = async () => {
     here = await currentSite().catch(() => null);
     map.setHere(here);
     host.dataset.here = here ? "1" : "0";
+    await refreshVisited();
   };
 
   // Day/night tint and weather glyphs per continent; the clock needs no server.
@@ -608,6 +635,7 @@ async function startMap(): Promise<void> {
     if (FOG_KEY in changes) void refreshFog();
     if (WILD_KEYS_KEY in changes) void refreshPromotion().catch(() => undefined);
     if (WORLD_PULSE_KEY in changes) void refreshSky(false);
+    if (VISITED_PLACES_KEY in changes || WILD_KEYS_KEY in changes) void refreshVisited();
   });
   chrome.tabs.onActivated?.addListener(() => void refreshHere());
   chrome.tabs.onUpdated?.addListener((_id, info) => {
@@ -621,7 +649,10 @@ async function startMap(): Promise<void> {
     map.reset();
   });
   query("[data-zoom='here']").addEventListener("click", () => {
-    if (here) map.flyTo(here.x, here.y, LEVEL_ZOOM.region);
+    if (!here) return;
+    // The same spot the pin marks: the anchor of the current site's own lair.
+    const at = map.placeOf(here.key, here.biome);
+    map.flyTo(at.x, at.y, LEVEL_ZOOM.region);
   });
   for (const b of panel.querySelectorAll<HTMLElement>("[data-zoom-level]"))
     b.addEventListener("click", () => map.zoomToLevel(b.dataset.zoomLevel as LodName));
@@ -686,11 +717,9 @@ function setupSearch(
     if (Number.isNaN(r.x)) return;
     list.hidden = true;
     input.blur();
-    map.flyTo(
-      r.x,
-      r.y,
-      r.kind === "landmark" || r.kind === "place" ? LEVEL_ZOOM.close : LEVEL_ZOOM.close,
-    );
+    // A site jumps to where its lair (and the pin, for the current site) really stands.
+    const at = r.denKey && r.biome ? map.placeOf(r.denKey, r.biome) : { x: r.x, y: r.y };
+    map.flyTo(at.x, at.y, LEVEL_ZOOM.close);
     if (r.denKey && r.biome) {
       const landmark = LANDMARKS.find((l) => l.domain === r.denKey) ?? null;
       window.setTimeout(
@@ -701,8 +730,8 @@ function setupSearch(
             biome: r.biome as BiomeId,
             tribe: source.ownerOf(r.denKey as string),
             name: landmark?.name ?? r.title,
-            x: r.x,
-            y: r.y,
+            x: at.x,
+            y: at.y,
             landmark,
             weight: 0.5,
             ...(r.kind === "visited" ? { domain: r.title } : {}),
@@ -714,7 +743,10 @@ function setupSearch(
   input.addEventListener("input", () => {
     const q = input.value;
     const mine = ++seq;
-    results = searchNames({ places: map.features.places }, q);
+    results = searchNames(
+      { places: map.features.places, visited: source.visitedPlaces?.() ?? [] },
+      q,
+    );
     active = 0;
     show();
     void resolveTypedSite(q, explored, mapKeyFor, (typed) =>
