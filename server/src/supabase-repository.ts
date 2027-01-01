@@ -139,6 +139,7 @@ interface DbProfile {
   shells?: number;
   materials?: unknown;
   title?: string | null;
+  scrolls?: unknown;
 }
 
 interface DbCreature {
@@ -166,6 +167,7 @@ interface DbCreature {
   loadout?: unknown;
   held_item?: string | null;
   orders?: unknown;
+  known_techniques?: unknown;
 }
 
 interface DbEgg {
@@ -628,6 +630,9 @@ function mapProfile(row: DbProfile): ProfileRecord {
     ...(row.shells !== undefined ? { shells: Number(row.shells) } : {}),
     ...(row.materials !== undefined ? { materials: mapMaterials(row.materials) } : {}),
     ...(row.title !== undefined ? { title: row.title } : {}),
+    ...(Array.isArray(row.scrolls)
+      ? { scrolls: row.scrolls.filter((entry): entry is string => typeof entry === "string") }
+      : {}),
   };
 }
 
@@ -782,6 +787,13 @@ function mapCreature(row: DbCreature): CreatureRecord {
       : {}),
     ...(row.held_item !== undefined ? { heldItem: row.held_item } : {}),
     ...(parsedOrders?.ok ? { orders: parsedOrders.orders } : {}),
+    ...(Array.isArray(row.known_techniques)
+      ? {
+          knownTechniques: row.known_techniques.filter(
+            (entry): entry is string => typeof entry === "string",
+          ),
+        }
+      : {}),
   };
 }
 
@@ -1657,6 +1669,26 @@ export function createSupabaseRepository(
         return { outcome };
       }
       return { outcome: "invalid_trade" };
+    async teachCreatureScroll(input) {
+      const result = await rpc<{ outcome: string; creature?: DbCreature }>(
+        "teach_creature_scroll",
+        {
+          p_user_id: input.userId,
+          p_creature_id: input.creatureId,
+          p_scroll_id: input.scrollId,
+          p_technique: input.technique,
+        },
+      );
+      if ((result.outcome === "taught" || result.outcome === "already_known") && result.creature) {
+        return { outcome: result.outcome, creature: mapCreature(result.creature) };
+      }
+      switch (result.outcome) {
+        case "missing_scroll":
+        case "invalid_technique":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "creature_not_found" };
+      }
     },
 
     async setCreatureOrders(input) {

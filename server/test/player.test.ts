@@ -195,6 +195,7 @@ describe("GET /me", () => {
       profile: null,
       creatures: [],
       eggs: [],
+      scrolls: [],
       clan: null,
       clanCooldownUntil: null,
       guardedDens: [],

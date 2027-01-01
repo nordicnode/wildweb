@@ -31,6 +31,9 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   // Wave-1 crew numbers 0044-0051 are in flight and land one at a time; the
   // tribe-stakes stream uses 0052 (ADR-0160) and 0053 (ADR-0161).
   44, 45, 46, 47, 48, 49, 50, 51,
+  // Wave-2 crew blocks are still landing one crew at a time; adopted B5 uses 0068
+  // (ADR-0195) and the numbers below stay gaps until their own PRs land.
+  53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";
