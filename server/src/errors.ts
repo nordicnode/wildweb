@@ -36,6 +36,8 @@ export type ErrorCode =
   | "egg_ready"
   | "enemy_den"
   | "first_wild_claimed"
+  | "boss_closed"
+  | "boss_gone"
   | "heart_cell"
   | "heart_gone"
   | "insufficient_energy"

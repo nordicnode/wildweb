@@ -218,6 +218,14 @@ import type {
   TribeCounts,
 } from "../src/repository";
 import type { SaveTrailInput, SaveTrailResult } from "../src/trail";
+import type {
+  ApplyWorldBossStrikeInput,
+  ApplyWorldBossStrikeResult,
+  WorldBossEnsureInput,
+  WorldBossRecordState,
+  WorldBossStrikeOutcome,
+  WorldBossStrikeStoredRecord,
+} from "../src/world-boss";
 
 /** The D2 fields of a creature record, as challenge_prepare's extra read returns them. */
 export function progressOf(c: CreatureRecord): CreatureProgressFields | undefined {
@@ -574,6 +582,16 @@ export class MemoryGameRepository implements GameRepository {
   /** Stored Heart strikes by "user:requestId" (ADR-0215, idempotent requests). */
   readonly heartStrikes = new Map<string, HeartStrikeStoredRecord>();
 
+  // World bosses (ADR-0283): the week's boss, the damage ledger and stored strikes.
+  readonly worldBosses = new Map<number, WorldBossRecordState>();
+  readonly worldBossLedger: Array<{
+    userId: string;
+    week: number;
+    damage: number;
+    at: number;
+  }> = [];
+  readonly worldBossStrikes = new Map<string, WorldBossStrikeStoredRecord>();
+
   private blightTick(hour: number, seed: string, prev: WorldPulse | null) {
     const week = Math.floor(hour / BLIGHT_WEEK_HOURS);
     const live = this.hearts.filter((h) => h.week === week && h.defeatedAt === null);
@@ -903,6 +921,128 @@ export class MemoryGameRepository implements GameRepository {
     };
     this.heartStrikes.set(key, {
       heartId: input.heartId,
+      seed: input.seed,
+      input: input.input,
+      result,
+    });
+    return result;
+  }
+
+  async worldBossForWeek(week: number): Promise<WorldBossRecordState | null> {
+    const boss = this.worldBosses.get(week);
+    return boss ? { ...boss } : null;
+  }
+
+  async worldBossEnsure(input: WorldBossEnsureInput): Promise<WorldBossRecordState> {
+    const existing = this.worldBosses.get(input.week);
+    if (existing) return { ...existing };
+    const boss: WorldBossRecordState = {
+      week: input.week,
+      biome: input.biome as BiomeId,
+      speciesId: input.speciesId,
+      name: input.name,
+      hp: input.maxHp,
+      maxHp: input.maxHp,
+      opensAt: input.opensAt,
+      closesAt: input.closesAt,
+      defeatedAt: null,
+    };
+    this.worldBosses.set(input.week, boss);
+    return { ...boss };
+  }
+
+  async applyWorldBossStrike(
+    input: ApplyWorldBossStrikeInput,
+  ): Promise<ApplyWorldBossStrikeResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    const key = `${input.userId}:${input.requestId}`;
+    const existing = this.worldBossStrikes.get(key);
+    if (existing) return { outcome: "duplicate", stored: existing };
+    const boss = this.worldBosses.get(input.week);
+    if (!boss) return { outcome: "boss_missing" };
+    if (input.now < Date.parse(boss.opensAt)) return { outcome: "boss_closed" };
+    if (input.now >= Date.parse(boss.closesAt) || boss.defeatedAt !== null) {
+      return { outcome: "boss_gone" };
+    }
+    const mine = this.worldBossLedger.filter(
+      (e) => e.userId === input.userId && e.week === input.week,
+    );
+    const last = mine.reduce((max, e) => Math.max(max, e.at), 0);
+    if (mine.length > 0 && last > input.now - input.intervalMs) {
+      return {
+        outcome: "throttled",
+        retryAt: new Date(last + input.intervalMs).toISOString(),
+      };
+    }
+    const dayStart = Math.floor(input.now / 86_400_000) * 86_400_000;
+    const today = mine.filter((e) => e.at >= dayStart).length;
+    if (today >= input.dailyCap) return { outcome: "daily_cap" };
+    const spend = this.applySpend(profile, input.cost, input.now);
+    if (!spend.ok) {
+      return {
+        outcome: "insufficient_energy",
+        energy: spend.energy,
+        energyUpdatedAt: spend.energyUpdatedAt,
+      };
+    }
+    const hpBefore = boss.hp;
+    const damage = Math.min(Math.max(0, Math.floor(input.damage)), boss.hp);
+    boss.hp -= damage;
+    if (boss.hp === 0) boss.defeatedAt = new Date(input.now).toISOString();
+    this.worldBossLedger.push({
+      userId: input.userId,
+      week: input.week,
+      damage,
+      at: input.now,
+    });
+    const totals = new Map<string, number>();
+    for (const entry of this.worldBossLedger) {
+      if (entry.week !== input.week) continue;
+      totals.set(entry.userId, (totals.get(entry.userId) ?? 0) + entry.damage);
+    }
+    const ranked = [...totals.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const topPlayer = ranked[0]?.[0] ?? null;
+    let rewarded = 0;
+    if (boss.defeatedAt !== null) {
+      for (const playerId of [...totals.keys()].sort()) {
+        const p = this.profiles.get(playerId);
+        if (!p) continue;
+        rewarded++;
+        p.shells = (p.shells ?? 0) + input.rewards.shells;
+        p.energy = 12;
+        p.energyUpdatedAt = new Date(input.now).toISOString();
+        const shards =
+          input.rewards.blightshards + (playerId === topPlayer ? input.rewards.topShards : 0);
+        if (shards > 0) {
+          const materials = { ...(p.materials ?? {}) };
+          materials.blightshard = Math.min(1000, (materials.blightshard ?? 0) + shards);
+          p.materials = materials;
+        }
+      }
+    }
+    const latest = this.profiles.get(input.userId) as ProfileRecord;
+    const result: WorldBossStrikeOutcome = {
+      outcome: "struck",
+      week: boss.week,
+      biome: boss.biome,
+      speciesId: boss.speciesId,
+      name: boss.name,
+      damage,
+      hpBefore,
+      hp: boss.hp,
+      maxHp: boss.maxHp,
+      defeated: boss.defeatedAt !== null,
+      defeatedAt: boss.defeatedAt,
+      rewarded,
+      yourDamage: totals.get(input.userId) ?? 0,
+      topDamage: ranked[0]?.[1] ?? 0,
+      top: topPlayer === input.userId,
+      energy: latest.energy,
+      energyUpdatedAt: latest.energyUpdatedAt,
+    };
+    this.worldBossStrikes.set(key, {
+      week: input.week,
       seed: input.seed,
       input: input.input,
       result,

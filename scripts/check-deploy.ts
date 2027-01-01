@@ -34,6 +34,9 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
   // The titles ledger (ADR-0260) uses 0084, so 83 stays a gap.
   83,
+  // The Blight story wave and world bosses: 0085-0093 are other crews' numbers
+  // until their PRs land; world bosses use 0094 (ADR-0283).
+  85, 86, 87, 88, 89, 90, 91, 92, 93,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";

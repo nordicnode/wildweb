@@ -153,6 +153,14 @@ import type {
 import { supabaseServiceHeaders } from "./supabase-rpc";
 import type { TendCreatureResult } from "./tend";
 import type { SaveTrailResult } from "./trail";
+import type {
+  ApplyWorldBossStrikeInput,
+  ApplyWorldBossStrikeResult,
+  WorldBossEnsureInput,
+  WorldBossRecordState,
+  WorldBossStrikeOutcome,
+  WorldBossStrikeStoredRecord,
+} from "./world-boss";
 
 interface DbProfile {
   id: string;
@@ -615,6 +623,71 @@ function mapClanCredit(row: DbClanCredit): BlightClanCredit {
     bracketRank: Number(row.bracket_rank),
     rank: Number(row.rank),
     rateBp: Number(row.rate_bp),
+  };
+}
+
+interface DbWorldBoss {
+  week: number;
+  biome: string;
+  species_id: string;
+  name: string;
+  hp: number;
+  max_hp: number;
+  opens_at: string;
+  closes_at: string;
+  defeated_at: string | null;
+}
+
+function mapWorldBoss(row: DbWorldBoss): WorldBossRecordState {
+  return {
+    week: Number(row.week),
+    biome: row.biome as BiomeId,
+    speciesId: row.species_id,
+    name: row.name,
+    hp: Number(row.hp),
+    maxHp: Number(row.max_hp),
+    opensAt: row.opens_at,
+    closesAt: row.closes_at,
+    defeatedAt: row.defeated_at ?? null,
+  };
+}
+
+function mapWorldBossStrikeOutcome(raw: {
+  week: number;
+  biome: string;
+  species_id: string;
+  name: string;
+  hp: number;
+  max_hp: number;
+  damage: number;
+  hp_before: number;
+  defeated: boolean;
+  defeated_at?: string | null;
+  rewarded?: number;
+  your_damage?: number;
+  top_damage?: number;
+  top?: boolean;
+  energy: number;
+  energy_updated_at: string;
+}): WorldBossStrikeOutcome {
+  return {
+    outcome: "struck",
+    week: Number(raw.week),
+    biome: raw.biome as BiomeId,
+    speciesId: raw.species_id,
+    name: raw.name,
+    damage: Number(raw.damage),
+    hpBefore: Number(raw.hp_before),
+    hp: Number(raw.hp),
+    maxHp: Number(raw.max_hp),
+    defeated: raw.defeated === true,
+    defeatedAt: raw.defeated_at ?? null,
+    rewarded: Number(raw.rewarded ?? 0),
+    yourDamage: Number(raw.your_damage ?? 0),
+    topDamage: Number(raw.top_damage ?? 0),
+    top: raw.top === true,
+    energy: Number(raw.energy),
+    energyUpdatedAt: String(raw.energy_updated_at),
   };
 }
 
@@ -2290,6 +2363,94 @@ export function createSupabaseRepository(
           return { outcome: result.outcome };
       }
       throw new Error(`heart_strike_apply returned ${result.outcome}`);
+    },
+
+    async worldBossForWeek(week: number): Promise<WorldBossRecordState | null> {
+      const rows = await selectRows<DbWorldBoss>(
+        `world_bosses?week=eq.${encodeURIComponent(String(week))}&select=week,biome,species_id,name,hp,max_hp,opens_at,closes_at,defeated_at&limit=1`,
+      );
+      const row = rows[0];
+      return row ? mapWorldBoss(row) : null;
+    },
+
+    async worldBossEnsure(input: WorldBossEnsureInput): Promise<WorldBossRecordState> {
+      const result = await rpc<DbWorldBoss>("world_boss_ensure", {
+        p_week: input.week,
+        p_biome: input.biome,
+        p_species_id: input.speciesId,
+        p_name: input.name,
+        p_max_hp: input.maxHp,
+        p_opens_at: iso(Date.parse(input.opensAt)),
+        p_closes_at: iso(Date.parse(input.closesAt)),
+        p_now: iso(input.now),
+      });
+      return mapWorldBoss(result);
+    },
+
+    async applyWorldBossStrike(
+      input: ApplyWorldBossStrikeInput,
+    ): Promise<ApplyWorldBossStrikeResult> {
+      type StrikeRaw = Parameters<typeof mapWorldBossStrikeOutcome>[0];
+      const result = await rpc<
+        {
+          outcome: string;
+          stored?: {
+            week: number;
+            seed: string;
+            input: StoredBattleInputV2;
+            result: StrikeRaw;
+          };
+          retry_at?: string;
+          energy?: number;
+          energy_updated_at?: string;
+        } & Partial<StrikeRaw>
+      >("world_boss_strike_apply", {
+        p_user_id: input.userId,
+        p_week: input.week,
+        p_request_id: input.requestId,
+        p_damage: input.damage,
+        p_seed: input.seed,
+        p_input: input.input,
+        p_cost: input.cost,
+        p_now: iso(input.now),
+        p_interval_ms: input.intervalMs,
+        p_daily_cap: input.dailyCap,
+        p_rewards: input.rewards,
+      });
+      switch (result.outcome) {
+        case "struck":
+          return mapWorldBossStrikeOutcome(result as StrikeRaw);
+        case "duplicate": {
+          const stored = result.stored as {
+            week: number;
+            seed: string;
+            input: StoredBattleInputV2;
+            result: StrikeRaw;
+          };
+          const record: WorldBossStrikeStoredRecord = {
+            week: Number(stored.week),
+            seed: stored.seed,
+            input: stored.input,
+            result: mapWorldBossStrikeOutcome(stored.result),
+          };
+          return { outcome: "duplicate", stored: record };
+        }
+        case "insufficient_energy":
+          return {
+            outcome: "insufficient_energy",
+            energy: Number(result.energy),
+            energyUpdatedAt: String(result.energy_updated_at),
+          };
+        case "throttled":
+          return { outcome: "throttled", retryAt: result.retry_at ?? iso(input.now) };
+        case "profile_missing":
+        case "daily_cap":
+        case "boss_missing":
+        case "boss_closed":
+        case "boss_gone":
+          return { outcome: result.outcome };
+      }
+      throw new Error(`world_boss_strike_apply returned ${result.outcome}`);
     },
 
     async blightStatus(userId, now): Promise<BlightStatusRecord> {
