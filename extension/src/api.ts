@@ -96,6 +96,18 @@ export interface InventoryItem {
   quantity: number;
 }
 
+/** One forage on a site from POST /forage (ADR-0145): free, once per site a day. */
+export interface ForageResult {
+  outcome: "foraged";
+  material: string;
+  name: string;
+  biome: BiomeId;
+  denKey: string;
+  count: number;
+  foragesToday: number;
+  dailyCap: number;
+}
+
 export interface InventoryResponse {
   items: InventoryItem[];
   /** Every player owns this item from signup and keeps it. */
@@ -671,6 +683,8 @@ export interface ApiClient {
   setItem(creatureId: string, item: string | null): Promise<{ creature: Creature }>;
   /** Owned held items (ADR-0150). */
   getInventory(): Promise<InventoryResponse>;
+  /** Forage one material on a site (ADR-0145): free, once per site a day. */
+  forage(site: string, biome?: BiomeId): Promise<ForageResult>;
   /** The Trader's goods and prices (ADR-0151); `at` is a curated Bazaar den key. */
   getTrader(at?: string | null): Promise<TraderResponse>;
   /** One Trader purchase; `requestId` makes a resubmit safe. */
@@ -835,6 +849,11 @@ export function createApiClient(options: {
         body: { creatureId, item },
       }),
     getInventory: () => request<InventoryResponse>("/inventory"),
+    forage: (site, biome) =>
+      request<ForageResult>("/forage", {
+        method: "POST",
+        body: biome ? { site, biome } : { site },
+      }),
     getTrader: (at) =>
       request<TraderResponse>(at ? `/trader?at=${encodeURIComponent(at)}` : "/trader"),
     trade: (input) => request<TradeResult>("/trade", { method: "POST", body: input }),

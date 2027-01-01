@@ -132,6 +132,13 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
     await expect(page.locator("[data-signin='github']")).toBeVisible();
     await expect(page.locator("[data-signin='github']")).toBeDisabled();
     await expect(page.locator("[data-note='unconfigured']")).toBeVisible();
+    // Header (onboarding-v2 O6): Map, Guide and the gear; no duplicate site line,
+    // and the tab bar only appears once the player is in the game.
+    await expect(page.locator("[data-open-hub]")).toHaveText("Map");
+    await expect(page.locator("[data-action='help']")).toHaveText("Guide");
+    await expect(page.locator("[data-action='settings'] canvas.art-gear")).toBeVisible();
+    await expect(page.locator("[data-site]")).toHaveCount(0);
+    await expect(page.locator("[data-tab-bar]")).toHaveCount(0);
 
     await page.reload();
     await expect(page.locator("[data-state='signed-out']")).toBeVisible();
