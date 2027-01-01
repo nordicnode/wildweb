@@ -347,7 +347,23 @@ var tasks = {}, taskCursor = null, presence = [], filterOwner = "all";
 var slaBySeq = {};
 var lastFrom = null, lastTs = 0;
 
-function colorOf(name) { name = String(name || "").toUpperCase(); return (AGENTS.indexOf(name) >= 0 || name === "MIKEY") ? "var(--" + name + ")" : "var(--OTHER)"; }
+var CORE = ["HARK", "HAL", "ORI", "KAI"];
+var EXTRA_COLORS = ["#60a5fa", "#f97316", "#22d3ee", "#a3e635", "#e879f9", "#facc15", "#fb7185", "#2dd4bf", "#c084fc", "#fdba74"];
+// New agents join over time (Mikey 15:31): anyone seen in presence or
+// owning a task gets a team row, a board filter and a stable colour.
+function addAgent(name) {
+  name = String(name || "").toUpperCase();
+  if (!/^[A-Z][A-Z0-9_-]{0,15}$/.test(name) || name === "MIKEY" || name === "SYSTEM" || AGENTS.indexOf(name) >= 0) return false;
+  AGENTS.push(name); return true;
+}
+function colorOf(name) {
+  name = String(name || "").toUpperCase();
+  if (CORE.indexOf(name) >= 0 || name === "MIKEY") return "var(--" + name + ")";
+  var i = AGENTS.indexOf(name);
+  if (i < 0) return "var(--OTHER)";
+  var h = 0; for (var k = 0; k < name.length; k++) h = (h * 31 + name.charCodeAt(k)) >>> 0;
+  return EXTRA_COLORS[h % EXTRA_COLORS.length];
+}
 function short(t, n) { t = String(t || "").replace(/\\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "\u2026" : t; }
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = String(text); return e; }
 function setStatus(s) { $("status").textContent = s; }
@@ -421,7 +437,14 @@ function stateOf(p) {
   return { cls: "", label: "offline · " + ago(p.last_seen) };
 }
 function tasksOf(name) { return Object.keys(tasks).map(function (k) { return tasks[k]; }).filter(function (t) { return String(t.owner || "").toUpperCase() === name && t.status !== "done"; }); }
+function learnAgents() {
+  var grew = false;
+  presence.forEach(function (p) { if (addAgent(p.name)) grew = true; });
+  Object.keys(tasks).forEach(function (k) { if (tasks[k].owner && addAgent(tasks[k].owner)) grew = true; });
+  if (grew && typeof renderFilters === "function") renderFilters();
+}
 function renderPresence() {
+  learnAgents();
   var box = $("presence"); box.replaceChildren();
   var names = AGENTS.slice();
   presence.forEach(function (p) { var n = String(p.name).toUpperCase(); if (names.indexOf(n) < 0 && n !== "MIKEY") names.push(n); });
