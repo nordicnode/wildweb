@@ -3,7 +3,9 @@ import {
   CLAN,
   cellBiome,
   clanGoalEggSpecies,
+  clanGoalMaterial,
   clanSizeBracket,
+  clanWarbandGoal,
   clanWeeklyGoal,
   decodeBlightGrid,
   questDay,
@@ -156,6 +158,7 @@ describe("clans routes (ADR-0119)", () => {
       [`/clans/${USER_A}`, "GET", undefined],
       [`/clans/${USER_A}/roster`, "GET", undefined],
       ["/clans/goal/claim", "POST", { tier: 1 }],
+      ["/clans/warband/claim", "POST", undefined],
       ["/clans/members", "POST", { playerId: USER_B, rank: "officer" }],
       ["/landmarks", "GET", undefined],
     ] as const) {
@@ -468,21 +471,24 @@ describe("clans routes (ADR-0119)", () => {
     const ctx = setup();
     await prepare(ctx, "token-a");
     await prepare(ctx, "token-b");
-    const created = await createClan(ctx, "token-a", "Amber Wardens");
+    // Week 2980 is a "tend" week (moved 35 days past START so a real tend action
+    // counts toward the clan goal).
+    const goalNow = START + 35 * DAY_MS;
+    const created = await createClan(ctx, "token-a", "Amber Wardens", goalNow);
     const clanId = (created.body.clan as ClanBody).id;
     const kind = (created.body.clan as ClanBody).goal.kind;
 
     // The founder joined just now: actions do not count yet.
     const early = await ctx.repository.noteClanActivity({
       userId: USER_A,
-      kind: "guard",
+      kind: "tend",
       amount: 1,
-      now: START + 1000,
+      now: goalNow + 1000,
     });
     expect(early.outcome).toBe("too_new");
 
     // Backdate the founder's join and use a real action for the current goal (tend week).
-    required(ctx.repository.clanMembers.get(USER_A)).joinedAt = START - 2 * DAY_MS;
+    required(ctx.repository.clanMembers.get(USER_A)).joinedAt = goalNow - 2 * DAY_MS;
     await ctx.repository.hatchStarter(
       USER_A,
       "bognewt",
@@ -491,7 +497,7 @@ describe("clans routes (ADR-0119)", () => {
     );
     const creature = required(ctx.repository.creatures.find((c) => c.ownerId === USER_A));
     creature.status = "ko";
-    creature.koUntil = new Date(START + 8 * HOUR_MS).toISOString();
+    creature.koUntil = new Date(goalNow + 8 * HOUR_MS).toISOString();
     const tendRes = await ctx.request("/tend", {
       method: "POST",
       body: { creatureId: creature.id },
@@ -508,7 +514,7 @@ describe("clans routes (ADR-0119)", () => {
         userId: USER_A,
         kind: kind as "tend",
         amount: 1,
-        now: START + 10_000 + i * 1000,
+        now: goalNow + 10_000 + i * 1000,
       });
       expect(res.outcome).toBe("counted");
     }
@@ -516,11 +522,12 @@ describe("clans routes (ADR-0119)", () => {
       userId: USER_A,
       kind: kind as "tend",
       amount: 1,
-      now: START + 50_000,
+      now: goalNow + 50_000,
     });
     expect(capped.outcome).toBe("daily_cap");
 
     // Tier 1 is claimable; duplicate claims are idempotent; tier 3 grants an egg.
+    const week = questWeek(questDay(ctx.now()));
     const claim1 = await ctx.request("/clans/goal/claim", {
       method: "POST",
       body: { tier: 1 },
@@ -529,12 +536,20 @@ describe("clans routes (ADR-0119)", () => {
     expect(claim1.status).toBe(200);
     const claimBody = (await claim1.json()) as {
       outcome: string;
-      reward: { shells: number; eggSpecies: string | null };
+      reward: {
+        shells: number;
+        material: string;
+        materialCount: number;
+        eggSpecies: string | null;
+      };
       shells: number;
     };
     expect(claimBody.outcome).toBe("claimed");
     expect(claimBody.reward.shells).toBe(30);
+    expect(claimBody.reward.material).toBe(clanGoalMaterial(week));
+    expect(claimBody.reward.materialCount).toBe(2);
     expect(claimBody.shells).toBe(30);
+    expect(ctx.repository.profiles.get(USER_A)?.materials?.[claimBody.reward.material]).toBe(2);
     const repeat = (await (
       await ctx.request("/clans/goal/claim", {
         method: "POST",
@@ -546,7 +561,6 @@ describe("clans routes (ADR-0119)", () => {
     expect(repeat.shells).toBe(30);
 
     // Tier 3 is out of reach until the full target is reached.
-    const week = questWeek(questDay(ctx.now()));
     const row = required(ctx.repository.clanWeeks.get(`${clanId}:${week}`));
     const savedProgress = row.progress;
     row.progress = 0;
@@ -614,6 +628,105 @@ describe("clans routes (ADR-0119)", () => {
     });
     expect(tooNew.status).toBe(409);
     expect(((await tooNew.json()) as ErrorBody).error.code).toBe("too_new");
+  });
+
+  it("gives each warband its own weekly goal that pays Shells and the week's material", async () => {
+    const ctx = setup();
+    await prepare(ctx, "token-a");
+    await prepare(ctx, "token-b");
+    await prepare(ctx, "token-c");
+    const created = await createClan(ctx, "token-a", "Amber Wardens");
+    const clan = created.body.clan as ClanBody & {
+      warbandGoal: {
+        week: number;
+        warband: number;
+        kind: string;
+        progress: number;
+        target: number;
+        shells: number;
+        material: number;
+        claimed: boolean;
+        claimable: boolean;
+      };
+    };
+    const clanId = clan.id;
+    // Both founder and second member sit in warband 1 (auto-join).
+    await ctx.request("/clans/join", { method: "POST", body: { clanId }, token: "token-b" });
+    required(ctx.repository.clanMembers.get(USER_A)).joinedAt = START - 2 * DAY_MS;
+    required(ctx.repository.clanMembers.get(USER_B)).joinedAt = START - 2 * DAY_MS;
+    await ctx.repository.worldTick(START);
+
+    const goal = clan.warbandGoal;
+    expect(goal.warband).toBe(1);
+    expect(goal.kind).toBe(clanWarbandGoal(questWeek(questDay(START)), 1).kind);
+    expect(goal.shells).toBe(CLAN.warbandReward.shells);
+
+    // Incomplete until the warband reaches its target.
+    const early = await ctx.request("/clans/warband/claim", { method: "POST", token: "token-a" });
+    expect(early.status).toBe(409);
+    expect(((await early.json()) as ErrorBody).error.code).toBe("clan_warband_incomplete");
+
+    const row = required(
+      ctx.repository.clanWarbandWeeks.get(`${clanId}:1:${questWeek(questDay(START))}`) ??
+        ctx.repository.clanWarbandWeeks.get(""),
+    );
+    row.progress = row.target;
+
+    const claim = await ctx.request("/clans/warband/claim", { method: "POST", token: "token-a" });
+    expect(claim.status).toBe(200);
+    const claimBody = (await claim.json()) as {
+      outcome: string;
+      warband: number;
+      reward: { shells: number; material: string; materialCount: number };
+      shells: number;
+    };
+    expect(claimBody.outcome).toBe("claimed");
+    expect(claimBody.warband).toBe(1);
+    expect(claimBody.reward.shells).toBe(CLAN.warbandReward.shells);
+    expect(claimBody.reward.material).toBe(clanGoalMaterial(questWeek(questDay(START))));
+    expect(claimBody.reward.materialCount).toBe(CLAN.warbandReward.material);
+    expect(claimBody.shells).toBe(CLAN.warbandReward.shells);
+    expect(ctx.repository.profiles.get(USER_A)?.materials?.[claimBody.reward.material]).toBe(
+      CLAN.warbandReward.material,
+    );
+
+    const again = (await (
+      await ctx.request("/clans/warband/claim", { method: "POST", token: "token-a" })
+    ).json()) as { outcome: string };
+    expect(again.outcome).toBe("already_claimed");
+
+    // A clanmate in the same warband can claim their own reward once.
+    const mate = (await (
+      await ctx.request("/clans/warband/claim", { method: "POST", token: "token-b" })
+    ).json()) as { outcome: string };
+    expect(mate.outcome).toBe("claimed");
+
+    // Not in a clan, and too-new members are refused.
+    await prepare(ctx, "token-c");
+    const outsider = await ctx.request("/clans/warband/claim", {
+      method: "POST",
+      token: "token-c",
+    });
+    expect(outsider.status).toBe(409);
+    expect(((await outsider.json()) as ErrorBody).error.code).toBe("not_in_clan");
+
+    // Contributions toward the warband goal advance the warband row.
+    await prepare(ctx, "token-d");
+    await ctx.request("/clans/join", { method: "POST", body: { clanId }, token: "token-d" });
+    required(ctx.repository.clanMembers.get(USER_D)).joinedAt = START - 2 * DAY_MS;
+    const week = questWeek(questDay(START));
+    const warbandKind = clanWarbandGoal(week, 1).kind;
+    const before = required(ctx.repository.clanWarbandWeeks.get(`${clanId}:1:${week}`)).progress;
+    const note = await ctx.repository.noteClanActivity({
+      userId: USER_D,
+      kind: warbandKind,
+      amount: 1,
+      now: START + 1000,
+    });
+    expect(note.outcome).toBe("counted");
+    expect(required(ctx.repository.clanWarbandWeeks.get(`${clanId}:1:${week}`)).progress).toBe(
+      before + 1,
+    );
   });
 
   it("credits clans on Blight Hearts, names the region from curated words and exposes permanent landmarks", async () => {

@@ -139,6 +139,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0255 — Quests 2.0: quest rewards in the new economy — a quest may pay a material with its claim (`grant_material` in the same transaction), biome forage quests pay that biome's material, and the reward line shows it (migration 0082)
 - ADR-0256 — Quests 2.0: forage, trade and breed families with server-truthful counters recorded only after the action succeeded
 - ADR-0257 — Quests 2.0: more real-world event quests (Aurora, Eclipse) offered only while their event condition is active
+- ADR-0180 — Warband goals that pay: a seeded small weekly goal per warband (12-member crew) paid in Shells and the week's material to every member who claims, a `yield` goal kind counted by the daily den yield, and materials on the clan goal tiers (migration 0062)
 
 
 New ADRs take the next free number and are added by the PRs that own them.
@@ -2492,3 +2493,34 @@ Decision:
 Consequences:
 - The panel can render the season track from one tested helper with no game rules in markup.
 - **Needs UI (Hark)**: season track block in the profile section — headline, clock line, a progress bar driven by `progressBp`, the rate line, and the three goals (check mark plus hint); call `seasonTrack({state, nowMs: Date.now(), renown: profile.renown ?? 0, tribe: profile.tribeId, underdog: isUnderdog(control, profile.tribeId)})` with `state` from `api.getSeason()`. Suggested hooks: `data-season-track`, `data-season-goal="explorer|champion|victor"`.
+## ADR-0180 — Warband goals that pay: a small weekly goal per warband, a `yield` goal counted by the daily den yield, and materials on the clan goal tiers
+
+Status: Accepted (2027-01-01). Cohesion audit #13 (`docs/design/cohesion-audit.md` §7 row 13 "Clans v1 that play"), `docs/design/clans.md` phase 2 ("Warbands ... small goals"). Migration 0062. No graphics, CSS, new dependencies, permissions, `.github/workflows` or wrangler environment changes. Clans v0 (ADR-0119) unchanged in shape: same tables, caps, anti-abuse delays (3-day account, 24 h join delay, 24 h contribution delay, 20/day member cap) and privacy rule.
+
+Context: Clans v0 gave a clan one weekly goal; the warband (up to 12 members, auto-joined on clan join) was a label on a roster. The new systems pay daily (den yields, ADR-0155: Shells + the biome's material) but the clan goal never asked for them, and its tiers paid only Shells and an egg, so a small crew inside a big clan had nothing of its own to chase.
+
+Decision:
+- **Shared rules (`shared/src/clans.ts`)** — pure, mirrored in SQL and parity tested.
+  - `ClanGoalKind` gains `"yield"` ("Bring in den yields", base 12); it joins the end of the weekly rotation, now 7 kinds (`clanWeeklyGoal(week)`).
+  - Clan goal tiers now pay the week's material as well as Shells: tier 1 = 30 Shells + 2, tier 2 = 60 + 4, tier 3 = 100 + 6 + the week's egg. `clanGoalBiome(week)` / `clanGoalMaterial(week)` = the rotating biome's primary material (`DEN_BIOME_MATERIAL`); `ClanGoalTierView` carries `material` and `materialId`.
+  - **Warband goal**: `CLAN_WARBAND_GOALS` (same verified action kinds, smaller bases 12/12/10/8/12/8/6, including `yield`), `clanWarbandGoal(week, warband)` seeded from `(week × 3 + warband) mod 7` so squads chase different targets, `clanWarbandGoalView` with target `clanGoalTarget(base, activeInWarband)`, a single reward `CLAN.warbandReward = { shells: 25, material: 3 }` per member per week, and `claimable` when the warband reached its target.
+- **Migration 0062 (`supabase/migrations/0062_clan_goals.sql`)**:
+  - Helpers recreated/extended: `clan_week_goal_kind`/`clan_week_goal_base` (7 kinds), `clan_goal_material`, `clan_goal_material_count`, `clan_warband_goal_kind`, `clan_warband_goal_base`.
+  - New tables `clan_warband_weeks (clan_id, warband, week, progress, target, created_at)` and `clan_warband_claims (clan_id, warband, player_id, week, claimed_at)`; RLS enabled, service_role only.
+  - `note_clan_activity` recreated: accepts `yield`, and a verified contribution now counts toward the clan goal and/or the contributor's warband goal when the kind matches either (same 24 h delay, same 20/day per-member cap and daily resets; a contribution can count for both when both weeks ask for the same kind). Warband row created/retargeted on demand with the current active warband count.
+  - `clan_goal_claim` recreated: grants the week's material with the Shells and the egg, returns `material`/`material_count`.
+  - `clan_warband_claim(user, week, now)`: one claim per member per current week when the warband row's progress reached its target; pays `CLAN.warbandReward`; refuses `incomplete`, `too_new` (< 24 h), `wrong_week`, `not_in_clan`.
+  - `clan_for_player` recreated: adds `warband_goal { week, warband, kind, progress, target, claimed }`.
+  - `den_yield_tick` recreated from the latest definition on main (0050) with one added line: each paid guard owner counts one `yield` toward a matching goal (`note_clan_activity(v_owner, 'yield', 1, p_now)`), best effort under the same caps.
+- **Server (`server/src/clans.ts`, `supabase-repository.ts`, test helpers)**: `ClanForPlayerRecord.warbandGoal`, `presentClan` adds `warbandGoal` (view built from the shared helper), `POST /clans/warband/claim` (`requireAuth` + `enforceRateLimit`), `ClanRepository.claimClanWarbandGoal` with Supabase RPC mapping and memory mirror; the clan goal claim response carries the material reward; `noteClan` accepts `yield`.
+- **Extension data layer (`extension/src/api.ts`, `clans.ts`)**: API types (`ClanSummaryForMe.warbandGoal`, material in `ClanGoalClaimResponse`) and the `claimClanWarbandGoal()` client call; pure view-model helpers returning exact text: `warbandGoalLine`, `warbandRewardLine`, `warbandClaimNotice` and material in `clanTierRows`/`clanGoalClaimNotice`. No UI, CSS or art (see Needs UI below).
+- **Integrates**: den yields (ADR-0155) feed the new goal kind and the material rewards; materials (crew 3) are the reward; the clan hall and weekly goal (ADR-0119) stay the way in; claiming pays Shells (Trader sink, ADR-0150/0151) and materials (forage/crafting sink).
+- **Tests**: shared `clans.test.ts` (rotation of 7, material per tier, warband seeding/target/claim); PGlite `clan-goals.test.ts` (parity of all helpers, warband contribution + claim + once per member + claimed flag in `clan_for_player` + warbands kept apart, `den_yield_tick` counting `yield` for the clan and a warband goal and the material on the tier-3 claim); server `clans.test.ts` (the goal test moved to a "tend" week; a new warband-goal route test incl. incomplete/claimed/already claimed/not in clan and contribution), `clans-adapter.test.ts` (new RPC + material mapping).
+- **Deploy order**: apply migration 0062 before the Worker that ships this ADR; release the extension with the Worker. The weekly kind for the current week changes with the 7-kind rotation (progress is kept).
+
+Consequences:
+- A warband now has a small goal of its own that pays every member who claims it, and the weekly clan goal asks for den yields and pays materials, so the dens, materials and economy loops connect to clans.
+- Warband goals are derived from the same action hooks as the clan goal (no new routes for counting, no per-member fan-out: one row per warband per week, one claim row per member per week).
+- The tier-1/2/3 clan rewards are larger now (materials added); `CLAN.warbandReward` is the only new reward constant to balance later.
+- **Needs UI (Hark)**: on the clan card, under the weekly goal tiers, show the warband goal block: `warbandGoalLine(clan.warbandGoal)` and `warbandRewardLine(clan.warbandGoal)` as plain lines, a "Claim warband reward" button when `clan.warbandGoal.claimable` and not `claimed` calling `api.claimClanWarbandGoal()`, a "Warband goal reward claimed this week." line when claimed, and the notice `warbandClaimNotice(result)` after claiming (data: `GET /me` and `GET /clans/:id` carry `warbandGoal`; `POST /clans/warband/claim`). Material icons (crew 3 art) can sit next to the reward line.
+- Follow-up: clan contributions can count toward both goals when their kinds match (intended: a catch helps your clan and your squad); revisit the warband bases once a few hundred players are active.
