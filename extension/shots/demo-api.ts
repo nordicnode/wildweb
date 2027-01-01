@@ -117,9 +117,14 @@ export function demoMe(now: number): unknown {
       joinedAt: iso(now - 8 * day),
       weekPoints: 34,
       totalPoints: 210,
-      goal: clanGoalView({ week: 2975, progress: 86, activeMembers: 9, claimedTiers: [1] }),
+      goal: clanGoalView({
+        week: questWeek(questDay(now)),
+        progress: 86,
+        activeMembers: 9,
+        claimedTiers: [1],
+      }),
       warbandGoal: clanWarbandGoalView({
-        week: 2975,
+        week: questWeek(questDay(now)),
         warband: 2,
         progress: 3,
         activeMembers: 4,

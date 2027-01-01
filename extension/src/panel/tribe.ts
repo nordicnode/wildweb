@@ -22,6 +22,7 @@ import {
   contributorLines,
   regionLines,
   rosterLines,
+  warbandClaimNotice,
   warbandGoalLine,
   warbandRewardLine,
 } from "../clans";
@@ -163,6 +164,14 @@ export function claimClanTier(tier: number): void {
   });
 }
 
+export function claimWarbandGoal(): void {
+  void withBusy(async () => {
+    const result = await api.claimClanWarbandGoal();
+    state.notice = warbandClaimNotice(result);
+    await refreshMe();
+  });
+}
+
 export function moveClanMemberWarband(playerId: string, warband: number): void {
   void withBusy(async () => {
     const result = await api.manageClanMember(playerId, { warband });
@@ -231,6 +240,7 @@ export function renderClan(): HTMLElement | null {
       tiers.append(item);
     }
     card.append(tiers);
+    card.append(el("h3", { text: "Your warband" }));
     const warband = el("ul", { className: "rest-list", data: { warbandGoal: "" } });
     const warbandRow = el("li", {
       className: clan.warbandGoal.claimed
@@ -243,6 +253,8 @@ export function renderClan(): HTMLElement | null {
     warbandRow.append(el("span", { text: warbandGoalLine(clan.warbandGoal) }));
     if (clan.warbandGoal.claimed) {
       warbandRow.append(el("span", { text: " · Claimed" }));
+    } else if (clan.warbandGoal.claimable) {
+      warbandRow.append(actionButton("Claim", { action: "warband-claim" }, claimWarbandGoal));
     }
     warband.append(warbandRow);
     warband.append(
