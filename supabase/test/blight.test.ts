@@ -234,15 +234,13 @@ describe("blight (0011)", () => {
     const seed = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
     // Week hours 120..143 are the surge; ask for those hours of this week.
     const weekStartHour = WEEK_START / HOUR_MS - ((WEEK_START / HOUR_MS) % WEEK_HOURS);
-    const pct = await db.query<{ p: number }>(
-      "select public.blight_surge_pct($1::bigint) as p",
-      [weekStartHour + 130],
-    );
+    const pct = await db.query<{ p: number }>("select public.blight_surge_pct($1::bigint) as p", [
+      weekStartHour + 130,
+    ]);
     expect(pct.rows[0]?.p).toBe(160);
-    const quiet = await db.query<{ p: number }>(
-      "select public.blight_surge_pct($1::bigint) as p",
-      [weekStartHour + 119],
-    );
+    const quiet = await db.query<{ p: number }>("select public.blight_surge_pct($1::bigint) as p", [
+      weekStartHour + 119,
+    ]);
     expect(quiet.rows[0]?.p).toBe(100);
 
     const land = blightCells().land;

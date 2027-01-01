@@ -99,7 +99,7 @@ export interface BlightSurge {
 /** The surge state at a world hour (negative or large hours wrap into the week). */
 export function blightSurgeAt(hour: number): BlightSurge {
   const week = BLIGHT_WEEK_HOURS;
-  const weekHour = (Math.trunc(hour) % week + week) % week;
+  const weekHour = ((Math.trunc(hour) % week) + week) % week;
   const end = BLIGHT_SURGE.startHour + BLIGHT_SURGE.hours;
   const active = weekHour >= BLIGHT_SURGE.startHour && weekHour < end;
   return {

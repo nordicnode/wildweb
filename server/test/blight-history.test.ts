@@ -1,4 +1,4 @@
-import { type HeartLedger, type WorldPulse } from "@wildweb/shared";
+import type { HeartLedger, WorldPulse } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import type { CreatureRecord } from "../src/repository";

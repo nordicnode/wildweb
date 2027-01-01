@@ -146,9 +146,7 @@ export function heartLedgerRow(heart: HeartLedgerHeart): HeartLedgerRow {
   }
   const regionLine = heart.region ? `The land was named ${heart.region}.` : null;
   const chapterLine =
-    heart.chapter !== null && heart.chapter > 0
-      ? `Season story, chapter ${heart.chapter}.`
-      : null;
+    heart.chapter !== null && heart.chapter > 0 ? `Season story, chapter ${heart.chapter}.` : null;
   return {
     id: heart.id,
     title,
