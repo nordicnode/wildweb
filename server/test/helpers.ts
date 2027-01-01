@@ -1531,10 +1531,13 @@ export class MemoryGameRepository implements GameRepository {
           : (this.creatureById(award.target.creatureId) ?? null);
       if (!target) continue;
       const tp = normaliseTraining(target.tp);
+      const beforeLevel = levelForXp(target.xp ?? 0);
       target.xp = Math.min(59206, (target.xp ?? 0) + Math.min(200, Math.max(0, award.xp)));
+      // Every level-up pays training points (ADR-0141), mirroring award_progress.
+      const levelTp = CREATURE_STATS.tpPerLevel * Math.max(0, levelForXp(target.xp) - beforeLevel);
       target.tpUnspent = Math.min(
         CREATURE_STATS.tpTotal - trainingTotal(tp),
-        (target.tpUnspent ?? 0) + Math.min(3, Math.max(0, award.tp)),
+        (target.tpUnspent ?? 0) + Math.min(3, Math.max(0, award.tp)) + levelTp,
       );
       updates.push({
         creatureId: target.id,
@@ -1974,6 +1977,7 @@ export class MemoryGameRepository implements GameRepository {
       shells: input.shells,
       energy: input.energy,
       xp: input.xp,
+      tp: input.tp,
       eggSpecies: input.eggSpecies,
     };
     this.questClaims.push({

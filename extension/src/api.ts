@@ -546,7 +546,13 @@ export interface QuestClaimResult {
   outcome: "claimed" | "already_claimed";
   alreadyClaimed: boolean;
   quest: QuestView;
-  reward: { shells: number; energy: number; xp: number; eggSpecies: CreatureSpeciesId | null };
+  reward: {
+    shells: number;
+    energy: number;
+    xp: number;
+    tp: number;
+    eggSpecies: CreatureSpeciesId | null;
+  };
   bonus: { days: number; shells: number; eggSpecies: CreatureSpeciesId | null } | null;
   progress: { creatureId: string; xp: number; tpUnspent: number; level: number } | null;
   shells: number;

@@ -701,6 +701,7 @@ interface DbQuestReward {
   shells?: number;
   energy?: number;
   xp?: number;
+  tp?: number;
   egg_species?: string | null;
 }
 
@@ -715,6 +716,7 @@ function mapQuestReward(row: DbQuestReward | null | undefined) {
     shells: Number(row?.shells ?? 0),
     energy: Number(row?.energy ?? 0),
     xp: Number(row?.xp ?? 0),
+    tp: Number(row?.tp ?? 0),
     eggSpecies: row?.egg_species ?? null,
   };
 }
@@ -2254,6 +2256,7 @@ export function createSupabaseRepository(
         p_shells: input.shells,
         p_energy: input.energy,
         p_xp: input.xp,
+        p_tp: input.tp,
         p_egg_species: input.eggSpecies,
         p_day: input.day,
         p_now: iso(input.now),

@@ -48,7 +48,7 @@ export interface QuestClaimRecord {
   period: number;
   slot: number;
   templateId: string;
-  reward: { shells: number; energy: number; xp: number; eggSpecies: string | null };
+  reward: { shells: number; energy: number; xp: number; tp: number; eggSpecies: string | null };
   claimedAt: string;
 }
 
@@ -81,6 +81,8 @@ export interface ClaimQuestInput {
   shells: number;
   energy: number;
   xp: number;
+  /** Training points the quest pays the partner on claim (ADR-0141). */
+  tp: number;
   eggSpecies: CreatureSpeciesId | null;
   day: number;
   now: number;
@@ -91,7 +93,7 @@ export interface ClaimQuestInput {
 export type ClaimQuestResult =
   | {
       outcome: "claimed" | "already_claimed";
-      reward: { shells: number; energy: number; xp: number; eggSpecies: string | null };
+      reward: { shells: number; energy: number; xp: number; tp: number; eggSpecies: string | null };
       bonus: { days: number; shells: number; eggSpecies: string | null } | null;
       shells: number;
       energy: number;
@@ -263,7 +265,7 @@ async function grantClaimXp(
     repository,
     userId,
     "quest",
-    { amount: { xp: quest.reward.xp }, nowMs },
+    { amount: { xp: quest.reward.xp, tp: quest.reward.tp }, nowMs },
     logAwardFailure,
   );
   if (bonus) {
@@ -271,7 +273,7 @@ async function grantClaimXp(
       repository,
       userId,
       "quest",
-      { amount: { xp: QUEST.streakBonus.xp }, nowMs },
+      { amount: { xp: QUEST.streakBonus.xp, tp: QUEST.streakBonus.tp }, nowMs },
       logAwardFailure,
     );
     if (bonusProgress !== null) {
@@ -404,6 +406,7 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
       shells: quest.reward.shells,
       energy: Math.min(quest.reward.energy, ENERGY.cap),
       xp: quest.reward.xp,
+      tp: quest.reward.tp,
       eggSpecies: quest.reward.eggSpecies,
       day: periods.day,
       now: nowMs,
