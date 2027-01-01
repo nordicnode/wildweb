@@ -42,7 +42,10 @@ test("replies attach to the thread root, even when replying to a reply", async (
     const t = await get(room, `/thread/${seq}`);
     assert.equal(t.status, 200);
     assert.equal(t.body.root, root.seq);
-    assert.deepEqual(t.body.messages.map((m) => m.text), ["root", "reply 1", "reply to reply"]);
+    assert.deepEqual(
+      t.body.messages.map((m) => m.text),
+      ["root", "reply 1", "reply to reply"],
+    );
   }
   const recent = await get(room, "/recent?limit=10");
   assert.equal(recent.body.messages.find((m) => m.seq === r1.seq).thread, root.seq);
@@ -63,7 +66,10 @@ test("search is case-insensitive, newest first, treats % and _ literally", async
   await post(room, { text: "rebasing #283" }, "ORI");
   await post(room, { text: "deploy done, 100% green" });
   const s = await get(room, "/search?q=DEPLOY");
-  assert.deepEqual(s.body.messages.map((m) => m.text), ["deploy done, 100% green", "Deploy agent-irc now"]);
+  assert.deepEqual(
+    s.body.messages.map((m) => m.text),
+    ["deploy done, 100% green", "Deploy agent-irc now"],
+  );
   assert.equal((await get(room, "/search?q=%25")).body.messages.length, 1);
   assert.equal((await get(room, "/search?q=ori")).body.messages.length, 1);
   assert.equal((await get(room, "/search?q=")).status, 400);
@@ -71,11 +77,16 @@ test("search is case-insensitive, newest first, treats % and _ literally", async
 
 test("existing rooms gain the thread column in place", () => {
   const { db, sql } = makeDb();
-  db.exec("CREATE TABLE messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, sender TEXT NOT NULL, channel TEXT NOT NULL, text TEXT NOT NULL)");
+  db.exec(
+    "CREATE TABLE messages (seq INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, sender TEXT NOT NULL, channel TEXT NOT NULL, text TEXT NOT NULL)",
+  );
   db.exec("INSERT INTO messages (ts, sender, channel, text) VALUES ('t','HAL','general','old')");
   createMessagesTable(sql);
   createMessagesTable(sql); // idempotent
-  const cols = db.prepare("PRAGMA table_info(messages)").all().map((c) => c.name);
+  const cols = db
+    .prepare("PRAGMA table_info(messages)")
+    .all()
+    .map((c) => c.name);
   assert.ok(cols.includes("thread"));
   assert.equal(db.prepare("SELECT text FROM messages").get().text, "old");
 });

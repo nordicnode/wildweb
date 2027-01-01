@@ -87,7 +87,11 @@ async function postMessage(sql, from, request) {
       thread,
     )
     .one();
-  return json(thread === null ? { seq: row.seq, ts, from, channel } : { seq: row.seq, ts, from, channel, thread });
+  return json(
+    thread === null
+      ? { seq: row.seq, ts, from, channel }
+      : { seq: row.seq, ts, from, channel, thread },
+  );
 }
 
 function listMessages(sql, url) {
@@ -146,7 +150,8 @@ function listMessages(sql, url) {
 // in the thread works (a reply resolves to its root).
 function getThread(sql, url) {
   const seq = Number.parseInt(url.pathname.slice("/thread/".length), 10);
-  if (!Number.isInteger(seq) || seq < 1) return json({ error: "seq must be a positive integer" }, 400);
+  if (!Number.isInteger(seq) || seq < 1)
+    return json({ error: "seq must be a positive integer" }, 400);
   const hit = sql.exec("SELECT seq, thread FROM messages WHERE seq = ?", seq).toArray()[0];
   if (!hit) return json({ error: "message not found" }, 404);
   const root = Number.isInteger(hit.thread) ? hit.thread : hit.seq;
