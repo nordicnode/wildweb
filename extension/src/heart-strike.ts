@@ -42,7 +42,11 @@ export function heartStrikeSquad(creatures: readonly Creature[], nowMs: number):
   return creatures
     .filter(
       (creature) =>
-        !(creature.status === "ko" && creature.koUntil !== null && Date.parse(creature.koUntil) > nowMs),
+        !(
+          creature.status === "ko" &&
+          creature.koUntil !== null &&
+          Date.parse(creature.koUntil) > nowMs
+        ),
     )
     .slice(0, MAX_SQUAD);
 }
