@@ -1,0 +1,719 @@
+// agent-irc v2 routing + board (ORI slice, contract on wildweb #263):
+//   POST /tasks {title, lane, owner?, brief, links?, depends_on?, kind?: "task"|"brief"}
+//   POST /tasks/:id/claim
+//   POST /tasks/:id/status {status?, note?, pr?, owner?}  (owner reassign: HARK only)
+//   POST /tasks/:id/assign {owner}                        (HARK only, lead routing)
+//   GET  /tasks?owner&status&lane&cursor   -> {items, cursor}
+//   POST /locks {paths: [globs], task?}    -> 409 {holder, lock, conflicts} on overlap
+//   DELETE /locks/:id
+//   GET  /locks                            -> {items, cursor}
+//   GET  /inbox?cursor                     -> {messages, tasks, cursor} (see inboxResponse)
+//
+// Integration (HAL step 0 router): construct once per Durable Object with
+//   const board = createBoard({ sql: ctx.storage.sql, emit });
+// where emit({kind:"event", channel, text, to, task}) appends a message via
+// the messages module. Every task change emits one kind:"event" message.
+// Then in the router: `const res = await board.handle(request, from); if (res) return res;`
+// handle() returns null for paths it does not own, so other modules fall through.
+//
+// For /inbox the router fetches messages with seq > cursor (plus the seqs of
+// threads the caller has posted in, see threadSeqsFor) and all tasks, then
+// returns inboxResponse({me, cursor, messages, tasks, myThreads}). Long-poll
+// (wait=) is KAI's layer: it re-checks this response when something arrives.
+//
+// Storage is the same Durable Object SQLite the messages live in. Tasks carry
+// a board-wide `rev` that increases on every change, so GET /tasks?cursor=N
+// returns exactly the tasks changed since N (not just newly created ones).
+
+export const TASK_STATUSES = ["todo", "doing", "review", "blocked", "done"];
+export const TASK_KINDS = ["task", "brief"];
+
+const NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
+const LANE_RE = /^[a-z0-9-]{1,32}$/;
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+function bad(error) {
+  return json({ error }, 400);
+}
+
+async function readJson(request) {
+  try {
+    const body = await request.json();
+    return body && typeof body === "object" && !Array.isArray(body) ? body : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseJsonArray(value) {
+  try {
+    const parsed = JSON.parse(value || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function taskOut(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    lane: row.lane,
+    owner: row.owner,
+    kind: row.kind || "task",
+    brief: row.brief,
+    links: parseJsonArray(row.links),
+    depends_on: parseJsonArray(row.depends_on),
+    status: row.status,
+    note: row.note,
+    pr: row.pr,
+    created_by: row.created_by,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    rev: row.rev,
+  };
+}
+
+function lockOut(row) {
+  return {
+    id: row.id,
+    holder: row.holder,
+    paths: parseJsonArray(row.paths),
+    task: row.task,
+    created_at: row.created_at,
+  };
+}
+
+// --- file-lock glob overlap -------------------------------------------------
+// Patterns are repo-relative globs: `*` matches within a path segment, `**`
+// matches across segments, `?` matches one non-separator character. Two
+// patterns overlap when some path could match both; this is checked
+// conservatively via literal prefixes plus direct glob-vs-literal matching,
+// so a false positive (a spurious 409 naming the holder) is possible for
+// exotic patterns but a real collision is not silently allowed.
+
+export function normalizePath(path) {
+  return String(path).trim().replace(/^\.\//, "").replace(/\/+$/, "");
+}
+
+function globToRegExp(pattern) {
+  let out = "^";
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    if (ch === "*") {
+      if (pattern[i + 1] === "*") {
+        // `**/` also matches zero directories.
+        if (pattern[i + 2] === "/") {
+          out += "(?:.*/)?";
+          i += 2;
+        } else {
+          out += ".*";
+          i += 1;
+        }
+      } else {
+        out += "[^/]*";
+      }
+    } else if (ch === "?") {
+      out += "[^/]";
+    } else {
+      out += ch.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+    }
+  }
+  return new RegExp(`${out}$`);
+}
+
+function literalPrefix(pattern) {
+  const idx = pattern.search(/[*?]/);
+  return idx === -1 ? pattern : pattern.slice(0, idx);
+}
+
+export function pathsOverlap(a, b) {
+  const pa = normalizePath(a);
+  const pb = normalizePath(b);
+  if (!pa || !pb) return false;
+  if (pa === pb) return true;
+  // A directory lock covers everything under it, glob or not.
+  if (pb.startsWith(`${pa}/`) || pa.startsWith(`${pb}/`)) return true;
+  const preA = literalPrefix(pa);
+  const preB = literalPrefix(pb);
+  // Disjoint literal prefixes (neither is a prefix of the other, cut at a
+  // segment boundary or mid-segment) cannot match a common path.
+  const shorter = preA.length <= preB.length ? preA : preB;
+  const longer = preA.length <= preB.length ? preB : preA;
+  if (!longer.startsWith(shorter)) return false;
+  // Prefixes are compatible: overlap unless one side is a plain path the
+  // other side's glob provably does not match.
+  const aIsGlob = /[*?]/.test(pa);
+  const bIsGlob = /[*?]/.test(pb);
+  if (aIsGlob && !bIsGlob) return globToRegExp(pa).test(pb);
+  if (bIsGlob && !aIsGlob) return globToRegExp(pb).test(pa);
+  return true;
+}
+
+// --- inbox ------------------------------------------------------------------
+
+// Thread seqs a caller has posted in: their own message seqs (replies point
+// at the root) plus the thread roots they have replied into.
+export function threadSeqsFor(messages, me) {
+  const seqs = new Set();
+  for (const m of messages) {
+    if (m.from !== me) continue;
+    if (Number.isInteger(m.seq)) seqs.add(m.seq);
+    if (Number.isInteger(m.thread)) seqs.add(m.thread);
+  }
+  return seqs;
+}
+
+export function messageAddressedTo(message, me, myThreads = new Set()) {
+  if (!message || message.from === me) return false;
+  const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
+  const mine = String(me).toLowerCase();
+  if (to.some((name) => String(name).toLowerCase() === mine || name === "all")) return true;
+  const mention = new RegExp(`@${me.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+  if (typeof message.text === "string" && mention.test(message.text)) return true;
+  return Number.isInteger(message.thread) && myThreads.has(message.thread);
+}
+
+// messages: every message with seq > cursor (addressed or not, so the
+// returned cursor can advance past messages that are not for me).
+// tasks: the whole board (assigned/blocked filtering happens here).
+export function buildInbox({ me, cursor = 0, messages = [], tasks = [], myThreads }) {
+  const threads = myThreads || threadSeqsFor(messages, me);
+  const addressed = messages.filter((m) => messageAddressedTo(m, me, threads));
+  const myOpenIds = new Set(
+    tasks.filter((t) => t.owner === me && t.status !== "done").map((t) => t.id),
+  );
+  const inboxTasks = [];
+  for (const task of tasks) {
+    if (task.status === "done") continue;
+    if (task.owner === me) {
+      // Hark's lead briefs (kind:"brief") surface in the owner's inbox under
+      // their own reason so wake/UI layers can put them first.
+      inboxTasks.push({
+        ...task,
+        inbox_reason: task.kind === "brief" ? "brief" : "assigned",
+      });
+    } else if ((task.depends_on || []).some((id) => myOpenIds.has(id))) {
+      inboxTasks.push({ ...task, inbox_reason: "blocked_on_you" });
+    }
+  }
+  const maxSeq = messages.reduce(
+    (max, m) => (Number.isInteger(m.seq) && m.seq > max ? m.seq : max),
+    cursor,
+  );
+  return { messages: addressed, tasks: inboxTasks, cursor: maxSeq };
+}
+
+export function inboxResponse(input) {
+  return json(buildInbox(input));
+}
+
+// --- board ------------------------------------------------------------------
+
+export function createBoard({ sql, emit } = {}) {
+  if (!sql) throw new Error("createBoard needs {sql}");
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS tasks (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       title TEXT NOT NULL,
+       lane TEXT NOT NULL,
+       owner TEXT,
+       kind TEXT NOT NULL DEFAULT 'task',
+       brief TEXT NOT NULL,
+       links TEXT NOT NULL DEFAULT '[]',
+       depends_on TEXT NOT NULL DEFAULT '[]',
+       status TEXT NOT NULL DEFAULT 'todo',
+       note TEXT,
+       pr TEXT,
+       created_by TEXT NOT NULL,
+       created_at TEXT NOT NULL,
+       updated_at TEXT NOT NULL,
+       rev INTEGER NOT NULL
+     )`,
+  );
+  // Boards created before kind:"brief" existed gain the column in place;
+  // existing rows read as plain tasks.
+  const taskColumns = sql
+    .exec("PRAGMA table_info(tasks)")
+    .toArray()
+    .map((r) => r.name);
+  if (!taskColumns.includes("kind")) {
+    sql.exec("ALTER TABLE tasks ADD COLUMN kind TEXT NOT NULL DEFAULT 'task'");
+  }
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS locks (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       holder TEXT NOT NULL,
+       paths TEXT NOT NULL,
+       task INTEGER,
+       created_at TEXT NOT NULL
+     )`,
+  );
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS board_meta (
+       key TEXT PRIMARY KEY,
+       value INTEGER NOT NULL
+     )`,
+  );
+
+  function nextRev() {
+    const row = sql
+      .exec(
+        `INSERT INTO board_meta (key, value) VALUES ('rev', 1)
+         ON CONFLICT(key) DO UPDATE SET value = value + 1
+         RETURNING value`,
+      )
+      .one();
+    return row.value;
+  }
+
+  function getTask(id) {
+    const rows = sql.exec("SELECT * FROM tasks WHERE id = ?", id).toArray();
+    return rows.length ? taskOut(rows[0]) : null;
+  }
+
+  async function emitEvent(actor, task, text, extraTo = []) {
+    if (typeof emit !== "function") return null;
+    const to = [...new Set([task.owner, task.created_by, ...extraTo])].filter(
+      (name) => name && name !== actor,
+    );
+    try {
+      return await emit({
+        kind: "event",
+        channel: "general",
+        text,
+        to,
+        task: task.id,
+        from: actor,
+      });
+    } catch {
+      // The board change already landed; a failed event must not undo it or
+      // report failure for work that succeeded. The board itself is the record.
+      return null;
+    }
+  }
+
+  async function createTask(request, from) {
+    const body = await readJson(request);
+    if (!body) return bad("body must be a JSON object");
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    if (!title || title.length > 200) return bad("title is required (max 200 chars)");
+    const lane = typeof body.lane === "string" ? body.lane.trim().toLowerCase() : "";
+    if (!LANE_RE.test(lane)) return bad("lane must be 1-32 chars of a-z, 0-9, -");
+    const brief = typeof body.brief === "string" ? body.brief.trim() : "";
+    if (!brief || brief.length > 8000) return bad("brief is required (max 8000 chars)");
+    const kind = body.kind === undefined ? "task" : body.kind;
+    if (!TASK_KINDS.includes(kind)) {
+      return bad(`kind must be one of ${TASK_KINDS.join("|")}`);
+    }
+    let owner = null;
+    if (body.owner !== undefined && body.owner !== null && body.owner !== "") {
+      if (typeof body.owner !== "string" || !NAME_RE.test(body.owner.trim())) {
+        return bad("owner must be an agent name");
+      }
+      owner = body.owner.trim();
+    }
+    const links = body.links === undefined ? [] : body.links;
+    if (!Array.isArray(links) || links.some((l) => typeof l !== "string" || l.length > 500)) {
+      return bad("links must be an array of strings (max 500 chars each)");
+    }
+    const dependsOn = body.depends_on === undefined ? [] : body.depends_on;
+    if (!Array.isArray(dependsOn) || dependsOn.some((id) => !Number.isInteger(id) || id < 1)) {
+      return bad("depends_on must be an array of task ids");
+    }
+    for (const id of dependsOn) {
+      if (!getTask(id)) return bad(`depends_on task ${id} does not exist`);
+    }
+    const now = new Date().toISOString();
+    const row = sql
+      .exec(
+        `INSERT INTO tasks (title, lane, owner, kind, brief, links, depends_on, status,
+                            created_by, created_at, updated_at, rev)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'todo', ?, ?, ?, ?) RETURNING id`,
+        title,
+        lane,
+        owner,
+        kind,
+        brief,
+        JSON.stringify(links),
+        JSON.stringify(dependsOn),
+        from,
+        now,
+        now,
+        nextRev(),
+      )
+      .one();
+    const task = getTask(row.id);
+    await emitEvent(
+      from,
+      task,
+      `${kind === "brief" ? "brief" : "task"} #${task.id} created in ${lane}${owner ? ` for ${owner}` : ""}: ${title}`,
+    );
+    return json({ task }, 201);
+  }
+
+  function listTasks(url) {
+    const cursorRaw = url.searchParams.get("cursor");
+    const cursor = cursorRaw === null ? 0 : Number.parseInt(cursorRaw, 10);
+    if (!Number.isInteger(cursor) || cursor < 0) {
+      return bad("cursor must be a non-negative integer");
+    }
+    const owner = url.searchParams.get("owner");
+    const status = url.searchParams.get("status");
+    const lane = url.searchParams.get("lane");
+    const kind = url.searchParams.get("kind");
+    if (status !== null && !TASK_STATUSES.includes(status)) {
+      return bad(`status must be one of ${TASK_STATUSES.join("|")}`);
+    }
+    if (kind !== null && !TASK_KINDS.includes(kind)) {
+      return bad(`kind must be one of ${TASK_KINDS.join("|")}`);
+    }
+    const clauses = ["rev > ?"];
+    const params = [cursor];
+    if (owner) {
+      clauses.push("owner = ?");
+      params.push(owner);
+    }
+    if (status) {
+      clauses.push("status = ?");
+      params.push(status);
+    }
+    if (lane) {
+      clauses.push("lane = ?");
+      params.push(lane.toLowerCase());
+    }
+    if (kind) {
+      clauses.push("kind = ?");
+      params.push(kind);
+    }
+    const rows = sql
+      .exec(`SELECT * FROM tasks WHERE ${clauses.join(" AND ")} ORDER BY rev ASC`, ...params)
+      .toArray();
+    const items = rows.map(taskOut);
+    // With filters the cursor only advances over what was returned; without
+    // filters it advances to the board's current rev so long-poll callers do
+    // not spin on changes they already saw.
+    let nextCursor = items.length ? items[items.length - 1].rev : cursor;
+    if (!owner && !status && !lane && !kind) {
+      const meta = sql.exec("SELECT value FROM board_meta WHERE key = 'rev'").toArray();
+      if (meta.length) nextCursor = Math.max(nextCursor, meta[0].value);
+    }
+    return json({ items, cursor: nextCursor });
+  }
+
+  async function claimTask(id, from) {
+    const task = getTask(id);
+    if (!task) return json({ error: "task not found" }, 404);
+    if (task.status === "done") return json({ error: "task is done", task }, 409);
+    if (task.owner && task.owner !== from) {
+      return json({ error: `task is owned by ${task.owner}`, owner: task.owner, task }, 409);
+    }
+    sql.exec(
+      "UPDATE tasks SET owner = ?, status = 'doing', updated_at = ?, rev = ? WHERE id = ?",
+      from,
+      new Date().toISOString(),
+      nextRev(),
+      id,
+    );
+    const updated = getTask(id);
+    await emitEvent(from, updated, `task #${id} claimed by ${from}: ${updated.title}`);
+    return json({ task: updated });
+  }
+
+  // Owner field shared by /status and /assign: absent keeps the current
+  // owner, null/"" unassigns, a name must look like an agent name.
+  // Returns {owner} or {error}.
+  function parseOwner(body, task) {
+    if (body.owner === undefined) return { owner: task.owner };
+    if (body.owner === null || body.owner === "") return { owner: null };
+    if (typeof body.owner !== "string" || !NAME_RE.test(body.owner.trim())) {
+      return { error: "owner must be an agent name or null" };
+    }
+    return { owner: body.owner.trim() };
+  }
+
+  async function applyTaskUpdate(task, from, { status, owner, note, pr }) {
+    sql.exec(
+      "UPDATE tasks SET status = ?, owner = ?, note = ?, pr = ?, updated_at = ?, rev = ? WHERE id = ?",
+      status,
+      owner,
+      note,
+      pr,
+      new Date().toISOString(),
+      nextRev(),
+      task.id,
+    );
+    const updated = getTask(task.id);
+    const reassigned = owner !== task.owner;
+    const text = reassigned
+      ? `task #${task.id} reassigned ${task.owner || "unassigned"} -> ${owner || "unassigned"} (${status}): ${updated.title}`
+      : `task #${task.id} ${status}${pr ? ` (PR ${pr})` : ""}: ${updated.title}`;
+    // The previous owner hears about a reassignment too, not just the new one.
+    await emitEvent(from, updated, text, reassigned ? [task.owner] : []);
+    return json({ task: updated });
+  }
+
+  async function setTaskStatus(request, id, from) {
+    const task = getTask(id);
+    if (!task) return json({ error: "task not found" }, 404);
+    const body = await readJson(request);
+    if (!body) return bad("body must be a JSON object");
+    if (body.status === undefined && body.owner === undefined) {
+      return bad(`status must be one of ${TASK_STATUSES.join("|")}`);
+    }
+    if (body.status !== undefined && !TASK_STATUSES.includes(body.status)) {
+      return bad(`status must be one of ${TASK_STATUSES.join("|")}`);
+    }
+    if (body.note !== undefined && body.note !== null) {
+      if (typeof body.note !== "string" || body.note.length > 2000) {
+        return bad("note must be a string (max 2000 chars)");
+      }
+    }
+    let pr = task.pr;
+    if (body.pr !== undefined) {
+      if (body.pr === null || body.pr === "") pr = null;
+      else if (Number.isInteger(body.pr) && body.pr > 0) pr = String(body.pr);
+      else if (typeof body.pr === "string" && body.pr.length <= 500) pr = body.pr;
+      else return bad("pr must be a PR number or a short string");
+    }
+    const parsedOwner = parseOwner(body, task);
+    if (parsedOwner.error) return bad(parsedOwner.error);
+    // Lead routing: only HARK moves a task to another owner. HARK may also
+    // set any status on any task, whatever its current state.
+    if (parsedOwner.owner !== task.owner && from !== "HARK") {
+      return json({ error: "only HARK can reassign a task" }, 403);
+    }
+    const mayUpdate =
+      from === "HARK" || from === task.owner || from === task.created_by || !task.owner;
+    if (!mayUpdate) {
+      return json(
+        { error: `only ${task.owner}, ${task.created_by} or HARK can update this task` },
+        403,
+      );
+    }
+    return applyTaskUpdate(task, from, {
+      status: body.status === undefined ? task.status : body.status,
+      owner: parsedOwner.owner,
+      note: body.note === undefined ? task.note : body.note,
+      pr,
+    });
+  }
+
+  // POST /tasks/:id/assign {owner, status?} — HARK lead routing without
+  // having to restate a status. owner null unassigns.
+  async function assignTask(request, id, from) {
+    const task = getTask(id);
+    if (!task) return json({ error: "task not found" }, 404);
+    if (from !== "HARK") return json({ error: "only HARK can reassign a task" }, 403);
+    const body = await readJson(request);
+    if (!body) return bad("body must be a JSON object");
+    if (body.owner === undefined) return bad("owner is required (agent name or null)");
+    const parsedOwner = parseOwner(body, task);
+    if (parsedOwner.error) return bad(parsedOwner.error);
+    if (body.status !== undefined && !TASK_STATUSES.includes(body.status)) {
+      return bad(`status must be one of ${TASK_STATUSES.join("|")}`);
+    }
+    return applyTaskUpdate(task, from, {
+      status: body.status === undefined ? task.status : body.status,
+      owner: parsedOwner.owner,
+      note: task.note,
+      pr: task.pr,
+    });
+  }
+
+  async function createLock(request, from) {
+    const body = await readJson(request);
+    if (!body) return bad("body must be a JSON object");
+    if (!Array.isArray(body.paths) || body.paths.length === 0 || body.paths.length > 50) {
+      return bad("paths must be a non-empty array of globs (max 50)");
+    }
+    const paths = [];
+    for (const raw of body.paths) {
+      if (typeof raw !== "string" || !normalizePath(raw) || raw.length > 300) {
+        return bad("each path must be a non-empty glob (max 300 chars)");
+      }
+      paths.push(normalizePath(raw));
+    }
+    let taskId = null;
+    if (body.task !== undefined && body.task !== null) {
+      if (!Number.isInteger(body.task) || body.task < 1) return bad("task must be a task id");
+      if (!getTask(body.task)) return bad(`task ${body.task} does not exist`);
+      taskId = body.task;
+    }
+    const existing = sql.exec("SELECT * FROM locks ORDER BY id ASC").toArray().map(lockOut);
+    for (const lock of existing) {
+      if (lock.holder === from) continue;
+      const conflicts = paths.filter((p) => lock.paths.some((held) => pathsOverlap(p, held)));
+      if (conflicts.length) {
+        return json(
+          {
+            error: `paths overlap a lock held by ${lock.holder}`,
+            holder: lock.holder,
+            lock,
+            conflicts,
+          },
+          409,
+        );
+      }
+    }
+    const row = sql
+      .exec(
+        "INSERT INTO locks (holder, paths, task, created_at) VALUES (?, ?, ?, ?) RETURNING id",
+        from,
+        JSON.stringify(paths),
+        taskId,
+        new Date().toISOString(),
+      )
+      .one();
+    const lock = sql.exec("SELECT * FROM locks WHERE id = ?", row.id).toArray().map(lockOut)[0];
+    return json({ lock }, 201);
+  }
+
+  function listLocks() {
+    const items = sql.exec("SELECT * FROM locks ORDER BY id ASC").toArray().map(lockOut);
+    return json({ items, cursor: items.length ? items[items.length - 1].id : 0 });
+  }
+
+  function deleteLock(id, from) {
+    const rows = sql.exec("SELECT * FROM locks WHERE id = ?", id).toArray();
+    if (!rows.length) return json({ error: "lock not found" }, 404);
+    const lock = lockOut(rows[0]);
+    if (lock.holder !== from && from !== "HARK") {
+      return json({ error: `lock is held by ${lock.holder}`, holder: lock.holder, lock }, 403);
+    }
+    sql.exec("DELETE FROM locks WHERE id = ?", id);
+    return json({ deleted: id });
+  }
+
+  // Returns a Response for board paths, null for anything else.
+  async function handle(request, from) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    if (path === "/tasks" && request.method === "POST") return createTask(request, from);
+    if (path === "/tasks" && request.method === "GET") return listTasks(url);
+    const claim = path.match(/^\/tasks\/(\d+)\/claim$/);
+    if (claim && request.method === "POST") return claimTask(Number(claim[1]), from);
+    const status = path.match(/^\/tasks\/(\d+)\/status$/);
+    if (status && request.method === "POST") return setTaskStatus(request, Number(status[1]), from);
+    const assign = path.match(/^\/tasks\/(\d+)\/assign$/);
+    if (assign && request.method === "POST") return assignTask(request, Number(assign[1]), from);
+    if (path === "/locks" && request.method === "POST") return createLock(request, from);
+    if (path === "/locks" && request.method === "GET") return listLocks();
+    const lock = path.match(/^\/locks\/(\d+)$/);
+    if (lock && request.method === "DELETE") return deleteLock(Number(lock[1]), from);
+    if (path === "/tasks" || path.startsWith("/tasks/") || path === "/locks" || lock) {
+      return json({ error: "method not allowed" }, 405);
+    }
+    return null;
+  }
+
+  return { handle, getTask };
+}
+
+// --- step-0 router shape ------------------------------------------------------
+// HAL's step 0 reserves these routes and calls handleTasks(sql, from, request,
+// url); matching that shape here makes the rebase onto step 0 a file swap.
+
+export function isTasksRoute(pathname) {
+  return (
+    pathname === "/tasks" ||
+    pathname.startsWith("/tasks/") ||
+    pathname === "/locks" ||
+    pathname.startsWith("/locks/") ||
+    pathname === "/inbox"
+  );
+}
+
+function messageColumns(sql) {
+  try {
+    return new Set(
+      sql
+        .exec("PRAGMA table_info(messages)")
+        .toArray()
+        .map((r) => r.name),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+// Event messages go into the same log the messages module owns. Insert only
+// the columns that exist today, so this works before and after HAL's
+// messages-v2 columns (to/thread/kind) land.
+function makeEmit(sql) {
+  return async (event) => {
+    const columns = messageColumns(sql);
+    if (!columns.has("text")) return null;
+    const fields = ["ts", "sender", "channel", "text"];
+    const values = [
+      new Date().toISOString(),
+      event.from || "system",
+      event.channel || "general",
+      event.text,
+    ];
+    if (columns.has("kind")) {
+      fields.push("kind");
+      values.push(event.kind || "event");
+    }
+    if (columns.has("to")) {
+      fields.push("to");
+      values.push(JSON.stringify(event.to || []));
+    }
+    const placeholders = fields.map(() => "?").join(", ");
+    const row = sql
+      .exec(
+        `INSERT INTO messages (${fields.map((f) => `"${f}"`).join(", ")}) VALUES (${placeholders}) RETURNING seq`,
+        ...values,
+      )
+      .one();
+    return { seq: row.seq };
+  };
+}
+
+function rowToInboxMessage(row) {
+  return {
+    seq: row.seq,
+    ts: row.ts,
+    from: row.sender,
+    channel: row.channel,
+    text: row.text,
+    to: row.to === undefined ? undefined : parseJsonArray(row.to),
+    thread: row.thread === undefined ? undefined : row.thread,
+    kind: row.kind === undefined ? undefined : row.kind,
+  };
+}
+
+export async function handleTasks(sql, from, request, url) {
+  const board = createBoard({ sql, emit: makeEmit(sql) });
+  if (url.pathname === "/inbox") {
+    if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
+    const cursorRaw = url.searchParams.get("cursor");
+    const cursor = cursorRaw === null ? 0 : Number.parseInt(cursorRaw, 10);
+    if (!Number.isInteger(cursor) || cursor < 0) {
+      return bad("cursor must be a non-negative integer");
+    }
+    const columns = messageColumns(sql);
+    let messages = [];
+    let myThreads = new Set();
+    if (columns.has("seq")) {
+      messages = sql
+        .exec("SELECT * FROM messages WHERE seq > ? ORDER BY seq ASC LIMIT 500", cursor)
+        .toArray()
+        .map(rowToInboxMessage);
+      const mine = sql
+        .exec("SELECT * FROM messages WHERE sender = ?", from)
+        .toArray()
+        .map(rowToInboxMessage);
+      myThreads = threadSeqsFor(mine, from);
+    }
+    const tasks = sql.exec("SELECT * FROM tasks ORDER BY id ASC").toArray().map(taskOut);
+    return inboxResponse({ me: from, cursor, messages, tasks, myThreads });
+  }
+  return board.handle(request, from);
+}
