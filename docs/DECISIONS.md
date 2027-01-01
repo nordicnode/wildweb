@@ -160,6 +160,8 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 
+- ADR-0445 — `pnpm bundle:report` prints every built JS chunk with its size and share and exits 1 when the total JS passes the 1.7 MB budget (backlog B-30; no migration)
+
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
 Decision: one repository, pnpm workspaces `extension/`, `server/`, `shared/`, `data/`, `docs/`; one strict `tsconfig.base.json` (strict, noUncheckedIndexedAccess, exactOptionalPropertyTypes).
@@ -2842,3 +2844,18 @@ Decision:
 Consequences:
 - The whole `public` schema is reachable only through the Worker's service role, and that invariant is now tested on every future migration instead of being checked by eye.
 - An unknown client role calling a legacy helper through PostgREST now gets `permission denied` instead of a deterministic value.
+## ADR-0445 — Bundle report script: every built JS chunk and the budget check in one command (backlog B-30)
+
+Status: Accepted (2027-01-01). Backlog B-30 (bundle size report script, ADR block 0445-0449). No migration, no route, no dependency, no UI/CSS change.
+
+Context: `extension/test/build-safety.test.ts` fails CI when the total built JS passes its budget, but when it fails it says only that the sum is too large, not which chunks got there. Finding the culprit meant a throwaway script over `extension/dist`. B-30 asks for a repeatable tool that prints per-chunk sizes and fails past the agreed cap.
+
+Decision:
+- **`scripts/bundle-report.ts` (`pnpm bundle:report`)** reads the built `extension/dist` (run `pnpm build` first; a missing or empty dist says so) and lists every `.js`/`.mjs` file, biggest first, with bytes, kB, share of the total and its path relative to `dist`. Source maps, HTML and assets are ignored. `--json` prints the same as data; `--dist <dir>` and `--cap <bytes>` override the defaults.
+- **The cap is `JS_BUDGET_BYTES = 1_700_000`**, the line the build-safety budget test enforces on main (ADR-0120's 1.6 MB rose to 1.7 MB with ADR-0082's panel tabs; ADR-0270 keeps the built total around 1.58 MB under it). The script prints `Budget: PASS (<n> bytes spare)` or `Budget: FAIL (over by <n> bytes)` and exits 1 on FAIL, so it can gate a CI step or a release check.
+- **Tests** in `extension/test/bundle-report.test.ts` (6): sorting and JS-only counting on a fixture dist, option parsing and refusals, report text and JSON, exit codes 0/1 and the missing-dist message, and the cap constant. The existing budget test in `build-safety.test.ts` stays the CI gate for the same total.
+
+Consequences:
+- Anyone can see where the JS goes with one command after a build; the report is the diagnostic, the budget test is the gate.
+- The script is read-only over `dist` and costs nothing beyond the build already run; no network access, no new dependency.
+- Integration: takes the built output of `pnpm build` and the agreed cap from the bundle budget stream (ADR-0120, ADR-0270) and feeds the next trim decision and the playtest/release checklist.

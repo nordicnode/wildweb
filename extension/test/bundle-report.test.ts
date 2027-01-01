@@ -5,10 +5,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  JS_BUDGET_BYTES,
   collectJsFiles,
   formatBundleReport,
   formatBundleReportJson,
+  JS_BUDGET_BYTES,
   parseBundleReportArgs,
   totalJsBytes,
   withinBudget,
@@ -103,16 +103,14 @@ describe("bundle report script", () => {
     expect(over.status).toBe(1);
     expect(over.stdout).toContain("Budget: FAIL");
 
-    const missing = spawnSync(
-      process.execPath,
-      [script, "--dist", path.join(fixture, "nope")],
-      { encoding: "utf8" },
-    );
+    const missing = spawnSync(process.execPath, [script, "--dist", path.join(fixture, "nope")], {
+      encoding: "utf8",
+    });
     expect(missing.status).toBe(1);
     expect(missing.stderr).toContain("Run pnpm build first");
   });
 
-  it("keeps the agreed cap at 1.6 MB", () => {
-    expect(JS_BUDGET_BYTES).toBe(1_600_000);
+  it("keeps the agreed cap at 1.7 MB", () => {
+    expect(JS_BUDGET_BYTES).toBe(1_700_000);
   });
 });
