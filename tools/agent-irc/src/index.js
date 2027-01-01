@@ -22,7 +22,7 @@ import { json } from "./http.js";
 import { createMessagesTable, handleMessages } from "./messages.js";
 import { ensurePresenceTable, handlePresence, isPresenceRoute } from "./presence.js";
 import { handleTasks, isTasksRoute } from "./tasks.js";
-import { uiResponse } from "./ui.js";
+import { faviconResponse, uiResponse } from "./ui.js";
 import { hasItems, longPoll, parseWaitSeconds, Waiters } from "./waiters.js";
 
 // Topics each long-pollable GET parks on. /locks and /presence have
@@ -120,6 +120,9 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ ok: true });
+    }
+    if (request.method === "GET" && url.pathname === "/favicon.ico") {
+      return faviconResponse();
     }
     if (request.method === "GET" && url.pathname === "/") {
       return uiResponse();
