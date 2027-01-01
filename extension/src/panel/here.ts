@@ -50,6 +50,7 @@ import {
   catchMessage,
   encounterState,
   encounterView,
+  firstCatchLine,
 } from "../encounter";
 import { guardChoices } from "../flow";
 import { recordDenVisit } from "../fog";
@@ -104,6 +105,12 @@ export function catchSpawn(slot: number): void {
       state.notice = catchMessage(result);
       state.catchAnim = result.outcome;
       if (result.firstWild === true) {
+        if (result.outcome === "caught" && result.creature) {
+          state.firstCatch = result.creature;
+          // The celebration replaces the routine "Caught! ..." notice;
+          // showing both would say the same thing twice. catchAnim stays.
+          state.notice = null;
+        }
         void refreshMe().catch(() => undefined);
       }
       void loadQuests();
@@ -935,6 +942,19 @@ function renderForage(): HTMLElement | null {
 /** The Here tab: this site's card, its wild creature and its forage. */
 export function renderHereTab(section: HTMLElement, energy: number): void {
   const creatures = state.me?.creatures ?? [];
+  if (state.firstCatch) {
+    const celebration = el("p", {
+      className: "notice with-art",
+      data: { firstCatch: "" },
+    });
+    celebration.append(
+      creatureArt(state.firstCatch, 2),
+      el("span", {
+        text: firstCatchLine(creatureDisplayName(state.firstCatch)),
+      }),
+    );
+    section.append(celebration);
+  }
   const now = Date.now();
   if (allKnockedOut(creatures, now)) {
     section.append(renderResting(creatures, now));
