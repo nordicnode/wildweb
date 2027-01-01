@@ -127,6 +127,8 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 - ADR-0180 — Warband goals that pay: a seeded small weekly goal per warband (12-member crew) paid in Shells and the week's material to every member who claims, a `yield` goal kind counted by the daily den yield, and materials on the clan goal tiers (migration 0062)
+- ADR-0181 — Clan den network: a clan banner on dens where one clan holds most of the active guards, strongholds (+10% guard stats for 3+ banner dens in the 3x3 map cells around a den), server-computed and returned by `GET /dens/clan` and the scout response (migration 0063)
+- ADR-0182 — Clan coordination signals: preset pings (Hold, Help, Strike) at a curated landmark or the clan's own den, one per member per 10 min and 6 per clan per hour, kept in a 50-ping ring and surfaced through the activity Log as a `clan_ping` row (migration 0063)
 
 New ADRs take the next free number and are added by the PRs that own them.
 
@@ -2279,3 +2281,46 @@ Consequences:
 - The tier-1/2/3 clan rewards are larger now (materials added); `CLAN.warbandReward` is the only new reward constant to balance later.
 - **Needs UI (Hark)**: on the clan card, under the weekly goal tiers, show the warband goal block: `warbandGoalLine(clan.warbandGoal)` and `warbandRewardLine(clan.warbandGoal)` as plain lines, a "Claim warband reward" button when `clan.warbandGoal.claimable` and not `claimed` calling `api.claimClanWarbandGoal()`, a "Warband goal reward claimed this week." line when claimed, and the notice `warbandClaimNotice(result)` after claiming (data: `GET /me` and `GET /clans/:id` carry `warbandGoal`; `POST /clans/warband/claim`). Material icons (crew 3 art) can sit next to the reward line.
 - Follow-up: clan contributions can count toward both goals when their kinds match (intended: a catch helps your clan and your squad); revisit the warband bases once a few hundred players are active.
+## ADR-0181 — Clan den network: banners on dens mostly guarded by clanmates and strongholds (+10% for 3+ nearby)
+
+Status: Accepted (2027-01-01). Cohesion audit #13 (`docs/design/cohesion-audit.md` §7 row 13), `docs/design/clans.md` phase 2 ("banner on dens mostly guarded by clanmates; 3+ nearby = stronghold +10%"). Migration 0063. No new dependencies, permissions, KV/R2/DO bindings, workflows or art; no UI (Needs UI below).
+
+Context: Clans v0 (ADR-0119) and warband goals (ADR-0180) give clans goals and a name, but the dens themselves — the places a clan actually holds — never showed which clan stood behind them. clans.md phase 2 asks for a clan den network: a banner on dens mostly guarded by clanmates, and a stronghold bonus when 3+ of a clan's dens sit near each other.
+
+Decision:
+- **Shared rules (`shared/src/clan-network.ts`)** — pure, exported from `shared`, mirrored in SQL: `CLAN_NETWORK` (guard window 72 h, strict majority `bannerShareBp = 5001`, `strongholdMinDens = 3`, `strongholdRadiusCells = 1` (3×3 map cells), `strongholdStatBp = 11_000`), `ClanDenNetwork { clanId, clanName, bannerSeed, guards, totalGuards, banner, nearbyDens, stronghold }`, `parseClanDenNetwork`, and `strongholdStats(stats)` (each stat ×1.10, floored, at least 1).
+- **Migration 0063 (`supabase/migrations/0063_clan_network.sql`)**:
+  - `clan_den_banner(domain, now)`: the clan of more than half of a den's active guards (posts within 72 h, joined through `clan_members`), or null.
+  - `clan_den_network(domain, now)`: jsonb with the banner clan's name and seed, the clan's guards and the total guards, `banner`, `nearby_dens` (banner dens of the same clan in the 3×3 cells around it, itself included; 1 when the den has no cell) and `stronghold = nearby_dens >= 3`. Never a domain, den key or player id.
+- **Server (`server/src/clans.ts`, `app.ts`, `challenge.ts`, repository + Supabase/memory)**: `GET /dens/clan?denKey=` (`requireAuth` + `enforceRateLimit`, den keys only via `resolveDenKey`, no site lookup) returns `{ denKey, ...network }`; the scout response also carries `clanNetwork` so the site card can show the banner; `clanDenNetwork(domain, now)` on `GameRepository`. A stronghold den's guards fight in a den challenge with 10% stronger stats: `challenge.ts` reads the network before the fight and passes `stronghold` into `buildChallengeV2Input` (defender stats through `strongholdStats`) and into the legacy v1 defender stats. Server-authoritative; a failed network read never blocks a challenge (defaults to no bonus).
+- **Extension data layer (`extension/src/api.ts`, `clan-network.ts`)**: `ClanDenNetwork` client types + `getDenClan(denKey)`; pure text helpers `clanBannerLine`, `clanStrongholdLine`, `clanNetworkLines` returning the exact plain-words lines.
+- **Integrates**: dens and their guards (ADR-0019), clans (ADR-0119), the map's existing `map_den_clan`/`map_score` clan-count bonus (ADR-0132) now share the same majority idea, and the den challenge (ADR-0118) pays the bonus in the fight itself.
+- **Tests**: shared `clan-network.test.ts`; PGlite `clan-network.test.ts` (banner on majority only, guards from another clan break it, stronghold at 3+ banner dens in the 3×3 cells and not at 2 or from a different clan, network jsonb has no domain/player id); server `clans.test.ts` (route auth + rate limit, banner and stronghold through the memory repo, stronghold stats applied in the v2 challenge input, scout response carries `clanNetwork`).
+- **Deploy order**: apply migration 0063 before the Worker that ships this ADR.
+
+Consequences:
+- A den now shows which clan stands behind it and strongholds make a clan's dens harder to flip.
+- The map already scored 3+ clan dens in a cell; the stronghold rule makes that visible and playable in the den fight.
+- **Needs UI (Hark)**: on the den card and the site card show `clanNetworkLines(network)` (pure helper in `extension/src/clan-network.ts`): "The Amber Wardens fly their banner here (2 of 3 guards)." and "Stronghold: the Amber Wardens hold 3 dens nearby, so their guards defend 10% harder here.". Data: `GET /dens/clan?denKey=` (client `api.getDenClan(denKey)`, auth) for the den card and `scout.clanNetwork` on the scout response for the site card.
+- **Needs graphics (Hark)**: the clan banner pole/flag on the den lair and map, using `bannerSeed` from the network payload.
+
+## ADR-0182 — Clan coordination signals: preset pings ("Hold", "Help", "Strike") at a curated landmark or the clan's own den, surfaced through the activity Log
+
+Status: Accepted (2027-01-01). Cohesion audit #13, `docs/design/clans.md` phase 2 ("preset pings/emotes, `clan_pings` ring buffer of 50, ~12 icons"; "pings point only at curated landmarks or the clan's own dens"). Migration 0063. No free-text chat, no art (Needs UI + Needs graphics below).
+
+Context: Clans had no way to coordinate in the moment: the Log told players what happened, not what a clanmate wanted. clans.md allows preset pings only (no chat) to keep moderation near zero and browsing private.
+
+Decision:
+- **Shared rules (`shared/src/clan-network.ts`)**: `CLAN_PINGS` = Hold, Help, Strike (preset labels only); `CLAN_PING = { cooldownMs: 10 min, hourlyPerClan: 6, ringSize: 50, minMembershipHours: 24 }`; the six preset den labels (`Swamp den`, … one per biome) and `isClanPingTarget(kind, label)` (a curated landmark name or a preset den label — free text never passes); `clanPingText`.
+- **Migration 0063**: `clan_pings` (clan, player, kind in hold/help/strike, target kind landmark/den, preset target label, created_at; RLS, service_role only) and `clan_ping_add(user, kind, targetKind, label, now)` (validates kind and target against the curated landmark names / preset den labels, 24 h clan membership, 1 ping per member per 10 min, 6 per clan per hour, keeps the newest 50, and records one world `clan_ping` activity event through the shared `activity_event_add` writer). `activity_event_add` and the `activity_events` kind check are recreated with the additive `clan_ping` kind (same rows, same caps; crew 5's reader and feed are untouched).
+- **Activity Log (`shared/src/activity-log.ts`)**: `clan_ping` kind with plain words "The Amber Wardens call Hold at Ashen Spire." and the map action (existing caps and top-three notification list unchanged).
+- **Server (`server/src/clans.ts`, repository)**: `POST /clans/ping` (`requireAuth` + `enforceRateLimit`; body `{ kind, targetKind, label }`, validated with the shared helpers before the RPC; `ping_cooldown` 429 with `Retry-After`, `ping_rate_limited` 429, `invalid_ping`/`invalid_ping_target` 400, `not_in_clan`/`too_new` 409); `pingClan` (Supabase RPC + memory mirror that also writes the activity event).
+- **Extension data layer (`extension/src/api.ts`, `clan-network.ts`)**: `sendClanPing(kind, targetKind, label)`, `pingTargetOptions` (own guarded dens first, then named landmarks), `pingSentNotice`.
+- **Privacy**: a ping carries a clan name, the preset kind and a curated landmark name or a biome den label — never a domain, a den key, a player name or free text (ADR-0043).
+- **Tests**: PGlite `clan-network.test.ts` (preset kinds and targets only, landmark must exist, free text refused, 10 min member cooldown, 6/clan/hour, ring of 50, a world `clan_ping` activity row and its Log text); shared `activity-log.test.ts` gains the ping row; server `clans.test.ts` (route auth + rate limit, validation, cooldown, delivered through the feed); extension `clan-network.test.ts` (ping target options and notices).
+- **Deploy order**: apply migration 0063 before the Worker.
+
+Consequences:
+- A clan can call "Hold", "Help" or "Strike" at a place its members know, and the call shows up in the Log with the existing caps; no chat, no moderation burden.
+- **Needs UI (Hark)**: on the clan card a "Call out" block: a target picker from `pingTargetOptions(state.me.guardedDens, landmarks)` (own guarded dens first, then named landmarks from `GET /landmarks`), three preset buttons Hold / Help / Strike calling `api.sendClanPing(kind, target.kind, target.label)`, and the plain notice `pingSentNotice(kind, target.label)`; the Log row already renders from the shared feed (`The Amber Wardens call Help at Swamp den.` with "Open the map").
+- **Needs graphics (Hark)**: three 16 px preset ping icons (Hold, Help, Strike) and the ping pin on the map, plus a small clan card header for the call-out block.
