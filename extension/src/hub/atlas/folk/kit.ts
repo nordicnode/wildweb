@@ -1,13 +1,15 @@
-// Villagers of the living world (docs/design/living-villages/people.md §7, art
-// kit trial A). A villager is drawn as a 5×8 art px body inside a 7×10 cell
-// with one pixel of padding, in three directions (front, side, back), four
-// walk frames, eight roles and three tunic variants per biome. Everything is a
-// pure function of its spec: the same role, biome, variant, direction, frame
-// and seed always paint the same pixels.
+// Villagers of the living world (docs/design/living-villages/people.md §7).
+// A villager is drawn as a 5×8 art px body inside a 7×10 cell with one pixel
+// of padding, in three directions (front, side, back), a four-frame walk, five
+// roles and three tunic variants per biome. Everything is a pure function of
+// its spec: the same role, biome, variant, direction, frame and seed always
+// paint the same pixels.
 //
 // Style (docs/ART.md): one dark outline 1 px thick all round, a single
 // connected silhouette, light from the top left, no anti-aliasing, and at most
-// six colours per figure including the outline.
+// six colours per figure including the outline. Rows are five characters wide
+// and read top to bottom; the first and last character of every row is the
+// outline.
 import type { BiomeId } from "@wildweb/shared";
 import { hashString } from "../noise";
 
@@ -22,20 +24,11 @@ export const FOLK_CELL_W = 7;
 export const FOLK_CELL_H = 10;
 export const FOLK_BODY_W = 5;
 export const FOLK_BODY_H = 8;
-/** Where a villager's feet sit inside its cell (bottom centre). */
+/** The ground point under a villager: the foot outline sits on row y − 1. */
 export const FOLK_ANCHOR = { x: 3, y: 9 } as const;
 export const FOLK_FRAMES = 4;
 
-export const FOLK_ROLES = [
-  "farm",
-  "trade",
-  "guard",
-  "lore",
-  "fish",
-  "craft",
-  "tend",
-  "young",
-] as const;
+export const FOLK_ROLES = ["farmer", "trader", "guard", "child", "elder"] as const;
 export type FolkRole = (typeof FOLK_ROLES)[number];
 
 export const FOLK_DIRECTIONS = ["front", "side", "back"] as const;
@@ -58,6 +51,8 @@ export const FOLK_OUTLINE = "#2b1d16";
 /** Hair and skin tones; the seed picks one of each. */
 export const FOLK_HAIR = ["#5b3a1e", "#7a4a22", "#a06a2c", "#c9944a", "#e6d3a3"] as const;
 export const FOLK_SKIN = ["#f0c9a0", "#d8a172", "#b0764a", "#7f5230"] as const;
+/** Elders always wear this neutral grey, whatever the seed (not a new hue). */
+export const FOLK_ELDER_HAIR = "#b9b6ad";
 
 /** Each biome's four-colour tunic ramp: [dark, base, light, accent]. */
 export const FOLK_TUNIC_RAMPS: Readonly<
@@ -93,46 +88,83 @@ export interface FolkSprite {
 type Ink = "O" | "E" | "H" | "S" | "T" | "D" | "R";
 
 /**
- * Body rows of a villager, keyed: O outline, H hair, S skin, T tunic base,
- * D tunic shade, R tunic trim. Rows run top to bottom inside the cell's
- * padding row (rows 1..8 of the 7×10 cell).
+ * Head and body rows, top to bottom (body rows 0..5 of the 8-row box), keyed:
+ * O outline, E eye, H hair, S skin, T tunic base, D tunic shade, R tunic trim.
+ * A short figure leaves its leading rows blank so it stands on the same
+ * ground line: the child is two rows shorter, the elder one.
  */
-const BODY: Readonly<Record<FolkDirection, readonly string[]>> = {
-  front: [".OOO.", "OHHHO", "OSSSO", "OESEO", "ORTDO", "OTTDO", ".ODO."],
-  side: [".OOO.", "OHHHO", "OHSEO", "OSSSO", "ORTDO", "OTTDO", ".ODO."],
-  back: [".OOO.", "OHHHO", "OHHHO", "OHHHO", "ORTDO", "OTTDO", ".ODO."],
+const ROLE_ROWS: Readonly<Record<FolkRole, Readonly<Record<FolkDirection, readonly string[]>>>> = {
+  // Straw hat, plain tunic.
+  farmer: {
+    front: [".OOO.", "ORRRO", "OSSSO", "OESEO", "OTTDO", "OTDDO"],
+    side: [".OOO.", "ORRRO", "ORSSO", "ORSEO", "OTTDO", "OTDDO"],
+    back: [".OOO.", "ORRRO", "OHHHO", "OHHHO", "OTTDO", "OTDDO"],
+  },
+  // Cap and a purse belt; a pack on the back.
+  trader: {
+    front: [".OOO.", "ODDDO", "OSSSO", "OESEO", "OTTDO", "ORRRO"],
+    side: [".OOO.", "ODDDO", "ODSSO", "ODSEO", "OTTDO", "ORRRO"],
+    back: [".OOO.", "ODDDO", "OHHHO", "OHHHO", "ORRRO", "ORRRO"],
+  },
+  // Helmet and breastplate.
+  guard: {
+    front: [".OOO.", "ORRRO", "ORRRO", "OESEO", "ORRRO", "OTDDO"],
+    side: [".OOO.", "ORRRO", "ORRRO", "ORSEO", "ORRRO", "OTDDO"],
+    back: [".OOO.", "ORRRO", "ORRRO", "ORRRO", "ORRRO", "OTDDO"],
+  },
+  // Two rows shorter: a big head over a short body.
+  child: {
+    front: [".....", ".....", ".OOO.", "OHHHO", "OESEO", "OTTDO"],
+    side: [".....", ".....", ".OOO.", "OHHHO", "OHSEO", "OTTDO"],
+    back: [".....", ".....", ".OOO.", "OHHHO", "OHHHO", "OTTDO"],
+  },
+  // One row shorter, sunk into a beard and a pale crown of hair.
+  elder: {
+    front: [".....", ".OOO.", "OHHHO", "OSSSO", "OESEO", "OHHHO"],
+    side: [".....", ".OOO.", "OHHHO", "OHSSO", "OHSEO", "OHSHO"],
+    back: [".....", ".OOO.", "OHHHO", "OHHHO", "OHHHO", "OHHHO"],
+  },
 };
-
-/** The walk cycle: four leg rows (bottom body row) and the body bob. */
-const WALK: readonly { legs: string; dy: number }[] = [
-  { legs: ".OOO.", dy: 0 },
-  { legs: "OOOOO", dy: -1 },
-  { legs: ".OOOO", dy: 0 },
-  { legs: "OOOO.", dy: -1 },
-];
 
 /**
- * Role marks: a wide brim or band on the head (rows 0 and 1) and a chest
- * pattern (row 5). Everything stays inside the body outline, so a role never
- * breaks the closed 1 px outline or the single connected silhouette.
+ * The four-frame walk: the leg row and the foot row, plus a one pixel lift of
+ * the whole figure on the passing frames. Every leg row fills the three inner
+ * columns, so the tunic above keeps its outline and the sprite stays one
+ * connected piece. The middle column of a stride is outline-coloured: that is
+ * the gap between the legs.
  */
-interface RoleStyle {
-  row0?: string;
-  row1?: string;
-  row5?: string;
+interface LegFrame {
+  legs: string;
+  feet: string;
+  lift: 0 | 1;
 }
 
-const ROLE_STYLE: Partial<Record<FolkRole, RoleStyle>> = {
-  farm: { row1: "ORRRO" },
-  trade: { row0: "OOOOO", row5: "ORTTO" },
-  guard: { row1: "ODDDO", row5: "OTRTO" },
-  lore: { row1: "OTRTO", row5: "ODDTO" },
-  fish: { row0: "OOOOO", row1: "ODDDO" },
-  craft: { row5: "ODTDO" },
-  tend: { row1: "ORRRO", row5: "ODDDO" },
+const WALK: Readonly<Record<FolkDirection, readonly LegFrame[]>> = {
+  front: [
+    { legs: "OTODO", feet: ".O.O.", lift: 0 },
+    { legs: "OTODO", feet: ".O.O.", lift: 1 },
+    { legs: "ODOTO", feet: ".O.O.", lift: 0 },
+    { legs: "ODOTO", feet: ".O.O.", lift: 1 },
+  ],
+  side: [
+    { legs: "ODOTO", feet: ".O.O.", lift: 0 },
+    { legs: "ODOTO", feet: ".O.O.", lift: 1 },
+    { legs: "OTODO", feet: ".O.O.", lift: 0 },
+    { legs: "OTODO", feet: ".O.O.", lift: 1 },
+  ],
+  back: [
+    { legs: "OTODO", feet: ".O.O.", lift: 0 },
+    { legs: "OTODO", feet: ".O.O.", lift: 1 },
+    { legs: "ODOTO", feet: ".O.O.", lift: 0 },
+    { legs: "ODOTO", feet: ".O.O.", lift: 1 },
+  ],
 };
 
-/** The tunic colours a biome variant wears: base, shade and trim. */
+/**
+ * The tunic colours a biome variant wears: base, shade and trim. The shade is
+ * always darker than the base, so every variant is lit from the top left: a
+ * plain tunic, a bright one, and a dark one worn flat.
+ */
 export function folkTunic(
   biome: BiomeId,
   variant: FolkVariant,
@@ -144,17 +176,19 @@ export function folkTunic(
   const [dark, base, light, accent] = FOLK_TUNIC_RAMPS[biome];
   if (variant === 0) return { base, shade: dark, trim: light };
   if (variant === 1) return { base: light, shade: base, trim: accent };
-  return { base: dark, shade: base, trim: light };
+  return { base: dark, shade: dark, trim: light };
 }
 
 /** The six colours of one figure, keyed by the body ink. */
 export function folkPalette(spec: {
+  role?: FolkRole | undefined;
   biome: BiomeId;
   variant: FolkVariant;
   seed?: string | undefined;
 }): Record<Ink, string> {
   const n = hashString(`folk:${spec.seed ?? ""}`);
-  const hair = FOLK_HAIR[n % FOLK_HAIR.length] as string;
+  const hair =
+    spec.role === "elder" ? FOLK_ELDER_HAIR : (FOLK_HAIR[n % FOLK_HAIR.length] as string);
   const skin = FOLK_SKIN[(n >>> 3) % FOLK_SKIN.length] as string;
   const tunic = folkTunic(spec.biome, spec.variant);
   return {
@@ -177,7 +211,7 @@ function put(data: Uint8ClampedArray, x: number, y: number, colour: RGB): void {
   data[i + 3] = 255;
 }
 
-/** Paints one villager: the body, its role headwear and prop, on one frame. */
+/** Paints one villager: head, body and swing on one walk frame. */
 export function folkSprite(spec: FolkSpec): FolkSprite {
   const palette = folkPalette(spec);
   const rgb: Record<Ink, RGB> = {
@@ -195,14 +229,13 @@ export function folkSprite(spec: FolkSpec): FolkSprite {
   };
 
   const frame = ((Math.trunc(spec.frame) % FOLK_FRAMES) + FOLK_FRAMES) % FOLK_FRAMES;
-  const step = WALK[frame] as { legs: string; dy: number };
-  const rows = [...(BODY[spec.direction] as readonly string[])];
-  const style = ROLE_STYLE[spec.role];
-  if (style?.row0) rows[0] = style.row0;
-  if (style?.row1) rows[1] = style.row1;
-  if (style?.row5) rows[5] = style.row5;
-  rows[7] = step.legs;
-  const top = 1 + step.dy;
+  const step = WALK[spec.direction][frame] as LegFrame;
+  const rows = [
+    ...(ROLE_ROWS[spec.role][spec.direction] as readonly string[]),
+    step.legs,
+    step.feet,
+  ];
+  const top = 1 - step.lift;
   rows.forEach((row, ry) => {
     for (let rx = 0; rx < FOLK_BODY_W; rx++) {
       const ink = row[rx];

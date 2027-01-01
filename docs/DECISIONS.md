@@ -170,7 +170,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
-- ADR-0511 — Villager art kit: 5×8 px folk, three directions, four walk frames, eight roles and three tunic variants per biome from one 512×512 sheet and manifest, pure functions of a seed (art kit trial A, no migration)
+- ADR-0511 — Villager art kit: 5×8 px folk, three directions, four walk frames, five roles (farmer, trader, guard, child, elder) and three tunic variants per biome from one 512×512 sheet and manifest, pure functions of a seed (art kit trial A, no migration)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
@@ -2951,18 +2951,22 @@ Consequences:
 
 ## ADR-0511 — Villager art kit (art kit trial A)
 
-Status: Proposed (2027-01-01). Art only: no route, migration, dependency or UI change.
+Status: Proposed (2027-01-01), revised on `art/walkers-folk` (2027-01-01). Art only: no route, migration, dependency or UI change. No migration.
 
-Context: `docs/design/living-villages/people.md` §7 asks for procedural close-up villagers that look like the creature sprites (`docs/art-reference/good-*`). The simulation that walks them is not written yet, so the kit has to be usable on its own: pixels in, manifest out, no renderer coupling.
+Context: `docs/design/living-villages/people.md` §7 asks for procedural close-up villagers that look like the creature sprites (`docs/art-reference/good-*`). The simulation that walks them is not written yet, so the kit has to be usable on its own: pixels in, manifest out, no renderer coupling. The first pass (trial A, eight logic roles) was redrawn for the slice that ships next: the five roles the Close view dresses first, both legs always visible in a walk frame, and a tunic ramp that is lit from the top left in every variant.
 
 Decision:
-- `extension/src/hub/atlas/folk/kit.ts` paints one villager from `{ role, biome, variant, direction, frame, seed }`: a 5×8 art px body in a 7×10 cell with 1 px padding, three directions (front, side, back), a four-frame walk (leg pattern plus a 1 px body bob), eight roles (`farm`, `trade`, `guard`, `lore`, `fish`, `craft`, `tend`, `young`) and three tunic variants per biome taken from that biome's four-colour ramp.
-- At most six colours per figure including the `#2b1d16` outline; the seed chooses only the hair and skin tone, so roles and biomes stay in palette. No alpha, no anti-aliasing, light from the top left (tunic light on the left shoulder, shade on the right and the hem).
-- Every role mark (hat brim, head band, chest pattern) stays inside the body outline, so a sprite is always one 4-connected piece with a closed 1 px outline.
-- `extension/src/hub/atlas/folk/atlas.ts` packs every villager into one 512×512 sheet (four-frame strips, 46% of the sheet used) and describes it with a typed manifest `{ id, x, y, w, h, frames, anchor }` keyed by `role:biome:variant:direction`, so the renderer looks up by id.
-- `scripts/art/preview-folk.ts` writes the review sheet (every role × biome × direction at 1× and 4×) to a path outside the repo.
+- `extension/src/hub/atlas/folk/kit.ts` paints one villager from `{ role, biome, variant, direction, frame, seed }`: a 5×8 art px body in a 7×10 cell with 1 px padding, three directions (front, side, back), a four-frame walk and five roles — `farmer` (straw hat), `trader` (cap, purse belt, pack on the back), `guard` (helmet and breastplate), `child` (two rows shorter), `elder` (one row shorter, grey hair and a beard) — with three tunic variants per biome taken from that biome's four-colour ramp.
+- Layout of the 5×8 box, top to bottom: three or four head rows (hair or hat, brow, eyes), two body rows, then legs and feet. The eyes are the outline colour on the skin row, the left column of the tunic is the lit tone and the right column its shade, and every figure stands on the cell's ground row (`FOLK_ANCHOR`), so a child and an elder share the adults' foot line.
+- At most six colours per figure including the `#2b1d16` outline; the seed chooses only the hair and skin tone, so roles and biomes stay in palette; an elder always wears the neutral grey `FOLK_ELDER_HAIR` (`#b9b6ad`, not a new hue) so the role reads at a glance. No alpha, no anti-aliasing, light from the top left.
+- Every role mark and every leg shape stays inside the body outline, so a sprite is always one 4-connected piece with a closed 1 px outline. That rule is why the gap between two legs is the outline colour: a leg pixel next to transparent pixels would have to be outline itself.
+- The walk is four frames of leg row plus foot row with a one pixel lift on the second and fourth: the legs stay apart at every frame and the lit leg swaps place, which is what makes a stride read at this size (a legs-together "passing" frame collapses to a flat block in a 3 px wide body).
+- Tunic variants keep the shade darker than the base in all three cases: plain (base cloth, dark shade, light trim), bright (light cloth, base shade, accent trim) and dark (dark cloth worn flat, light trim). The first pass inverted the ramp on its third variant, which lit the figure from the right.
+- `extension/src/hub/atlas/folk/atlas.ts` packs every villager into one 512×512 sheet (four-frame strips, 13.4% of the sheet used) and describes it with a typed manifest `{ id, x, y, w, h, frames, anchor }` keyed by `role:biome:variant:direction`, so the renderer looks up by id. Baking all 270 strips takes 8.5 ms in Node; the sheet is 1 MB of RGBA.
+- `scripts/art/preview-folk.ts` writes the review sheet — every role × biome × variant × direction at 1× and 4×, plus the four walk frames of every role and direction — to a path outside the repo. The sheet is committed at `docs/previews/folk-walkers/preview-folk.png` (29 KB).
+- `extension/test/folk.test.ts` (11) covers determinism (pinned hash), the five-role list, the six-colour budget, 4-connectivity, the closed outline, the 5×8 body box and the shared ground line, the per-role heights (8/8/8/6/7), four distinct walk frames in every direction, role/variant/direction distinctness, colours staying inside the biome ramp and the elder's fixed grey, and the atlas manifest.
 
 Consequences:
-- The renderer slice can draw folk as soon as its workers land; the kit has no UI of its own yet.
+- The renderer slice can draw folk as soon as its workers land; the kit has no UI of its own yet. The three remaining logic roles (`fish`, `craft`, `tend`) are a follow-up on the same kit.
 - Changing a template changes the atlas: the pinned determinism hash in `extension/test/folk.test.ts` has to be updated in the same PR.
 - Cost: no runtime cost until the atlas is drawn; the atlas buffer is 1 MB of RGBA at load.
