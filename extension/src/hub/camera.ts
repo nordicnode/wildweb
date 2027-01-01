@@ -1,6 +1,14 @@
 // Pan and zoom maths for the Hub map (ADR-0028, ADR-0044). Pure, so it is unit
 // tested without a renderer. The camera maps world units to screen pixels:
 // screen = world * scale + offset. The atlas uses tiles as world units.
+//
+// The whole-world fit is inset-aware (ADR-0557, issue #246): given the screen
+// boxes the Hub's overlays cover (`avoid`, from their real rects) and the
+// world boxes that must stay visible (the six islands, `content`), fitCamera
+// finds the largest scale at or below the plain fit whose placement keeps
+// every island inside the viewport and clear of every overlay. When the
+// plain fit already clears the overlays (a big window, where they sit over
+// open sea) it is returned unchanged.
 
 export interface Camera {
   scale: number;
@@ -20,32 +28,181 @@ export interface WorldSize {
   maxScale?: number;
 }
 
+/** A box as [x, y, width, height] in screen px. */
+export type ScreenBox = readonly [number, number, number, number];
+
+/** An island as an ellipse in world units (centre and radii, tiles). */
+export interface ContentEllipse {
+  cx: number;
+  cy: number;
+  rx: number;
+  ry: number;
+}
+
+export interface FitOptions {
+  /** Screen areas covered by UI overlays; content must not sit under them. */
+  avoid?: readonly ScreenBox[];
+  /** Islands that must stay visible and uncovered. Ellipses, not boxes, so
+   * the sea at an island's corners may still sit under a corner panel. */
+  content?: readonly ContentEllipse[];
+}
+
 export const MAX_SCALE = 8;
 /** Smallest scale: the whole world fits in the viewport. */
 export function minScale(view: Viewport, world: WorldSize): number {
   return Math.min(view.width / world.width, view.height / world.height);
 }
 
-export function clampScale(scale: number, view: Viewport, world: WorldSize): number {
-  return Math.min(world.maxScale ?? MAX_SCALE, Math.max(minScale(view, world), scale));
+export function clampScale(scale: number, view: Viewport, world: WorldSize, fit?: Camera): number {
+  return Math.min(
+    world.maxScale ?? MAX_SCALE,
+    Math.max(fit?.scale ?? minScale(view, world), scale),
+  );
 }
 
-/** Keeps the world on screen: centred when smaller than the view, edges pinned when larger. */
-export function clampCamera(camera: Camera, view: Viewport, world: WorldSize): Camera {
-  const scale = clampScale(camera.scale, view, world);
+/**
+ * Keeps the world on screen: centred when smaller than the view, edges pinned
+ * when larger. With an inset-aware `fit`, the floor scale is the fit's (which
+ * can be below the plain whole-world scale) and, while the world is smaller
+ * than the view, the offset may sit anywhere between centred and the fit's
+ * offset — so clamping never recentres the fitted world back under an overlay.
+ */
+export function clampCamera(
+  camera: Camera,
+  view: Viewport,
+  world: WorldSize,
+  fit?: Camera,
+): Camera {
+  const scale = clampScale(camera.scale, view, world, fit);
   const w = world.width * scale;
   const h = world.height * scale;
-  const offsetX =
-    w <= view.width ? (view.width - w) / 2 : Math.min(0, Math.max(view.width - w, camera.offsetX));
-  const offsetY =
-    h <= view.height
-      ? (view.height - h) / 2
-      : Math.min(0, Math.max(view.height - h, camera.offsetY));
-  return { scale, offsetX, offsetY };
+  const axis = (offset: number, size: number, span: number, fitOffset?: number): number => {
+    if (size > span) return Math.min(0, Math.max(span - size, offset));
+    const centred = (span - size) / 2;
+    if (fitOffset === undefined) return centred;
+    return Math.min(Math.max(offset, Math.min(centred, fitOffset)), Math.max(centred, fitOffset));
+  };
+  return {
+    scale,
+    offsetX: axis(camera.offsetX, w, view.width, fit?.offsetX),
+    offsetY: axis(camera.offsetY, h, view.height, fit?.offsetY),
+  };
 }
 
-export function fitCamera(view: Viewport, world: WorldSize): Camera {
-  return clampCamera({ scale: minScale(view, world), offsetX: 0, offsetY: 0 }, view, world);
+/** Does a screen box cover any of an island ellipse placed by `camera`? */
+function covers(camera: Camera, island: ContentEllipse, box: ScreenBox): boolean {
+  const cx = camera.offsetX + island.cx * camera.scale;
+  const cy = camera.offsetY + island.cy * camera.scale;
+  const rx = island.rx * camera.scale;
+  const ry = island.ry * camera.scale;
+  // Closest point of the box to the ellipse centre, in ellipse radii.
+  const px = Math.min(box[0] + box[2], Math.max(box[0], cx));
+  const py = Math.min(box[1] + box[3], Math.max(box[1], cy));
+  return ((px - cx) / rx) ** 2 + ((py - cy) / ry) ** 2 < 1;
+}
+
+/** Is the whole island ellipse inside the viewport under `camera`? */
+function inView(camera: Camera, island: ContentEllipse, view: Viewport): boolean {
+  return (
+    camera.offsetX + (island.cx - island.rx) * camera.scale >= 0 &&
+    camera.offsetY + (island.cy - island.ry) * camera.scale >= 0 &&
+    camera.offsetX + (island.cx + island.rx) * camera.scale <= view.width &&
+    camera.offsetY + (island.cy + island.ry) * camera.scale <= view.height
+  );
+}
+
+/** The plain whole-world fit: largest scale that fits, centred. */
+function plainFit(view: Viewport, world: WorldSize): Camera {
+  const scale = minScale(view, world);
+  return {
+    scale,
+    offsetX: (view.width - world.width * scale) / 2,
+    offsetY: (view.height - world.height * scale) / 2,
+  };
+}
+
+/**
+ * At `scale`, the offset nearest `near` that keeps the world inside the view
+ * and every island on screen and clear of every avoid box, or null when
+ * no such offset exists. Candidate offsets come from the constraint edges
+ * (world-in-view bounds, content-in-view bounds, content flush against an
+ * overlay), which is where a feasible placement can always be slid to.
+ */
+function placementAt(
+  scale: number,
+  view: Viewport,
+  world: WorldSize,
+  avoid: readonly ScreenBox[],
+  content: readonly ContentEllipse[],
+  near: Camera,
+): Camera | null {
+  const maxOx = view.width - world.width * scale;
+  const maxOy = view.height - world.height * scale;
+  if (maxOx < 0 || maxOy < 0) return null;
+  const xs = new Set<number>([0, maxOx, near.offsetX]);
+  const ys = new Set<number>([0, maxOy, near.offsetY]);
+  for (const c of content) {
+    xs.add(-(c.cx - c.rx) * scale);
+    xs.add(view.width - (c.cx + c.rx) * scale);
+    ys.add(-(c.cy - c.ry) * scale);
+    ys.add(view.height - (c.cy + c.ry) * scale);
+    for (const a of avoid) {
+      xs.add(a[0] - (c.cx + c.rx) * scale); // island right flush with overlay left
+      xs.add(a[0] + a[2] - (c.cx - c.rx) * scale); // island left flush with overlay right
+      ys.add(a[1] - (c.cy + c.ry) * scale);
+      ys.add(a[1] + a[3] - (c.cy - c.ry) * scale);
+    }
+  }
+  const clampTo = (v: number, hi: number) => Math.min(hi, Math.max(0, v));
+  const candX = [...xs].map((v) => clampTo(v, maxOx));
+  const candY = [...ys].map((v) => clampTo(v, maxOy));
+  let best: Camera | null = null;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const offsetX of candX) {
+    for (const offsetY of candY) {
+      const dist = (offsetX - near.offsetX) ** 2 + (offsetY - near.offsetY) ** 2;
+      if (dist >= bestDist) continue;
+      const placed: Camera = { scale, offsetX, offsetY };
+      const ok = content.every(
+        (c) => inView(placed, c, view) && !avoid.some((a) => covers(placed, c, a)),
+      );
+      if (ok) {
+        best = { scale, offsetX, offsetY };
+        bestDist = dist;
+      }
+    }
+  }
+  return best;
+}
+
+export function fitCamera(view: Viewport, world: WorldSize, options: FitOptions = {}): Camera {
+  const plain = plainFit(view, world);
+  const avoid = (options.avoid ?? []).filter((b) => b[2] > 0 && b[3] > 0);
+  const content = options.content ?? [];
+  if (avoid.length === 0 || content.length === 0) return plain;
+  // The plain fit already clears every overlay: keep it exactly (big windows
+  // must not shrink just because overlays exist over open sea).
+  const plainOk = content.every(
+    (c) => inView(plain, c, view) && !avoid.some((a) => covers(plain, c, a)),
+  );
+  if (plainOk) return plain;
+  // Shrink until a placement exists, then binary-search the largest scale
+  // that still has one. `lo` always holds a feasible camera.
+  let lo: Camera | null = null;
+  let scale = plain.scale;
+  for (let i = 0; i < 40 && !lo; i++) {
+    scale *= 0.92;
+    lo = placementAt(scale, view, world, avoid, content, plain);
+  }
+  if (!lo) return plain; // overlays cover everything; best effort is the plain fit
+  let hi = plain.scale;
+  for (let i = 0; i < 24; i++) {
+    const mid = (lo.scale + hi) / 2;
+    const placed = placementAt(mid, view, world, avoid, content, plain);
+    if (placed) lo = placed;
+    else hi = mid;
+  }
+  return lo;
 }
 
 /** Zooms by a factor keeping the world point under (screenX, screenY) fixed. */
@@ -56,14 +213,16 @@ export function zoomAt(
   screenY: number,
   view: Viewport,
   world: WorldSize,
+  fit?: Camera,
 ): Camera {
-  const scale = clampScale(camera.scale * factor, view, world);
+  const scale = clampScale(camera.scale * factor, view, world, fit);
   const worldX = (screenX - camera.offsetX) / camera.scale;
   const worldY = (screenY - camera.offsetY) / camera.scale;
   return clampCamera(
     { scale, offsetX: screenX - worldX * scale, offsetY: screenY - worldY * scale },
     view,
     world,
+    fit,
   );
 }
 
@@ -73,11 +232,13 @@ export function panBy(
   dy: number,
   view: Viewport,
   world: WorldSize,
+  fit?: Camera,
 ): Camera {
   return clampCamera(
     { scale: camera.scale, offsetX: camera.offsetX + dx, offsetY: camera.offsetY + dy },
     view,
     world,
+    fit,
   );
 }
 
@@ -88,8 +249,9 @@ export function centreOn(
   scale: number,
   view: Viewport,
   world: WorldSize,
+  fit?: Camera,
 ): Camera {
-  const clamped = clampScale(scale, view, world);
+  const clamped = clampScale(scale, view, world, fit);
   return clampCamera(
     {
       scale: clamped,
@@ -98,6 +260,7 @@ export function centreOn(
     },
     view,
     world,
+    fit,
   );
 }
 

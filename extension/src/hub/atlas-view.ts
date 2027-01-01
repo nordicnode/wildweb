@@ -10,6 +10,7 @@ import "pixi.js/unsafe-eval";
 import {
   BIOMES,
   type BiomeId,
+  CONTINENTS,
   generateWorld,
   hashString,
   LANDMARKS,
@@ -87,6 +88,7 @@ import {
 import { AtlasPool, type ImageResult } from "./atlas/pool";
 import {
   type Camera,
+  type ContentEllipse,
   clampCamera,
   fitCamera,
   screenToWorld,
@@ -170,6 +172,8 @@ export interface AtlasView {
   zoomToLevel(level: LodName): void;
   flyTo(x: number, y: number, zoom?: number): void;
   reset(): void;
+  /** Re-fit the whole world if the camera is still at the fitted view (overlay rects changed). */
+  refitIfFitted(): void;
   detail(): LodName;
   /** Current camera: zoom (screen px per tile) and the tile at the top-left. */
   camera(): { zoom: number; x0: number; y0: number; width: number; height: number };
@@ -198,10 +202,22 @@ export interface AtlasOptions {
   onCamera?: () => void;
   /** Screen areas covered by UI panels, kept free of labels. */
   blocked?: () => Box[];
+  /** Screen areas the whole-world fit must keep the islands clear of (defaults to `blocked`). */
+  fitBlocked?: () => Box[];
 }
 
 const WORLD: WorldSize = { width: WORLD_WIDTH, height: WORLD_HEIGHT, maxScale: MAX_ZOOM };
 const LABEL_SCALE = 2;
+/**
+ * The six islands as ellipses for the inset-aware fit (ADR-0557): continent
+ * centres and radii shrunk a little, so the fit protects land and beach
+ * (measured extents sit inside 0.92 of the radii) without treating the sea
+ * at an island's corners as land.
+ */
+const ISLANDS: readonly ContentEllipse[] = WORLD_BIOMES.map((b) => {
+  const c = CONTINENTS[b];
+  return { cx: c.cx, cy: c.cy, rx: c.rx * 0.92, ry: c.ry * 0.92 };
+});
 /** Most den names shown at once in the Close view (the nearest the middle win). */
 const CLOSE_DEN_LABELS = 8;
 /** Most chunk textures kept on the GPU before the least recently used go. */
@@ -592,7 +608,23 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
 
   // ---- state ----
   const view = (): Viewport => ({ width: app.screen.width, height: app.screen.height });
-  let cam: Camera = fitCamera(view(), WORLD);
+  // The inset-aware whole-world fit (ADR-0557): the largest scale whose
+  // placement keeps every island clear of the Hub's overlays, from their real
+  // rects. Cached on the viewport size and the rects, so panning does not
+  // re-run the search; a resize or a legend toggle changes the key.
+  let fitCache: { key: string; fit: Camera } | null = null;
+  function fit(): Camera {
+    const v = view();
+    const avoid = (options.fitBlocked ?? options.blocked)?.() ?? [];
+    const key = `${v.width}x${v.height}|${avoid.map((b) => b.map((n) => Math.round(n)).join(",")).join(";")}`;
+    if (fitCache?.key !== key) {
+      fitCache = { key, fit: fitCamera(v, WORLD, { avoid, content: ISLANDS }) };
+    }
+    return fitCache.fit;
+  }
+  let cam: Camera = fit();
+  /** The camera is sitting at the fitted whole-world view (so a resize re-fits). */
+  let fitted = true;
   let shownLod: Lod = lodForZoom(cam.scale);
   let fadeFrom: Lod | null = null;
   let fadeStart = 0;
@@ -693,7 +725,14 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   }
 
   function setCamera(next: Camera): void {
-    cam = clampCamera(next, view(), WORLD);
+    const f = fit();
+    cam = clampCamera(next, view(), WORLD, f);
+    fitted =
+      Math.abs(cam.scale - f.scale) < 0.001 &&
+      Math.abs(cam.offsetX - f.offsetX) < 0.6 &&
+      Math.abs(cam.offsetY - f.offsetY) < 0.6;
+    host.dataset.mapFit = f.scale.toFixed(3);
+    host.dataset.mapFitted = fitted ? "1" : "0";
     const lod = lodWithHysteresis(cam.scale, shownLod);
     if (lod !== shownLod && lod === fadeFrom) {
       // Straight back to the level still held underneath: show it as it is, no fade from nothing.
@@ -780,7 +819,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     requestRender();
   }
   function wheelZoom(factor: number, sx: number, sy: number): void {
-    const min = fitCamera(view(), WORLD).scale;
+    const min = fit().scale;
     const w = screenToWorld(cam, sx, sy);
     const going = wheel && !wheel.ended ? wheel : null;
     const base = going ? going.goal : cam.scale;
@@ -792,7 +831,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       const g = wheel;
       if (!g || g.ended) return;
       const lod = lodWithHysteresis(g.goal, shownLod);
-      g.goal = restZoom(g.goal, g.start, lod, fitCamera(view(), WORLD).scale);
+      g.goal = restZoom(g.goal, g.start, lod, fit().scale);
       g.ended = true;
       armWheel();
     }, 180);
@@ -1809,7 +1848,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
           text: sub,
           kind: "biomeSub",
           x: p.x,
-          y: p.y + 30,
+          y: p.y + (cam.scale < 4 ? 16 : cam.scale < 5.5 ? 23 : 30),
           prio: 99,
           fixed: true,
         });
@@ -1864,9 +1903,20 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       for (let i = reqs.length - 1; i >= 0; i--)
         if (reqs[i]!.kind === "den" && !keep.has(reqs[i]!.id)) reqs.splice(i, 1);
     }
+    // Biome titles scale with the fit (issue #246): at a small window the
+    // whole-world zoom is ~3 and a fixed 2x title is as wide as its island.
+    const labelScale = (kind: LabelKind): number =>
+      kind === "biome" || kind === "biomeSub" || kind === "sea"
+        ? cam.scale < 4
+          ? 1
+          : cam.scale < 5.5
+            ? 1.5
+            : LABEL_SCALE
+        : LABEL_SCALE;
     const measure = (r: LabelReq) => {
       const t = labelTex(r.text, r.kind, r.sub);
-      return { w: t.w * LABEL_SCALE, h: t.h * LABEL_SCALE };
+      const s = labelScale(r.kind);
+      return { w: t.w * s, h: t.h * s };
     };
     const placed = placeLabels(reqs, measure, { w: v.width, h: v.height }, obstacles);
     labelC.removeChildren();
@@ -1875,7 +1925,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       const r = byId.get(p.id);
       if (!r) continue;
       const s = new Sprite(labelTex(r.text, r.kind, r.sub).tex);
-      s.scale.set(LABEL_SCALE);
+      s.scale.set(labelScale(r.kind));
       s.position.set(p.x, p.y);
       labelC.addChild(s);
     }
@@ -2035,7 +2085,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   );
   canvas.addEventListener("dblclick", (e) => {
     const p = local(e);
-    const min = fitCamera(view(), WORLD).scale;
+    const min = fit().scale;
     const target = nextZoomStop(cam.scale, 1, min);
     const w = screenToWorld(cam, p.x, p.y);
     animateTo(w.x, w.y, target, 300);
@@ -2055,7 +2105,12 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     else return;
     e.preventDefault();
   });
-  app.renderer.on("resize", () => setCamera(cam));
+  app.renderer.on("resize", () => {
+    // A fitted whole-world view stays fitted at the new size (issue #246:
+    // shrinking the window must not slide the islands back under the panels).
+    if (fitted) cam = fit();
+    setCamera(cam);
+  });
 
   // ---- living-world layer (ADR-0073) ----
   // One ~8 fps timer drives everything that moves on its own: the Blight's
@@ -2241,7 +2296,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   }
 
   function centreOnWorld(): void {
-    cam = fitCamera(view(), WORLD);
+    cam = fit();
     setCamera(cam);
   }
 
@@ -2249,6 +2304,15 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   host.dataset.mapDetail = LOD_NAMES[shownLod];
   host.dataset.mapLod = String(shownLod);
   centreOnWorld();
+
+  function resetWorld(): void {
+    // Land exactly on the inset-aware fit, not just its scale: the offset
+    // is what keeps the islands clear of the overlays.
+    const v = view();
+    const f = fit();
+    const c = screenToWorld(f, v.width / 2, v.height / 2);
+    animateTo(c.x, c.y, f.scale, 380);
+  }
 
   const api: AtlasView = {
     features,
@@ -2332,23 +2396,34 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     },
     zoomStep(dir) {
       const v = view();
-      const min = fitCamera(v, WORLD).scale;
+      const min = fit().scale;
       const c = screenToWorld(cam, v.width / 2, v.height / 2);
       animateTo(c.x, c.y, nextZoomStop(cam.scale, dir, min), 260);
     },
     zoomToLevel(level) {
       const v = view();
+      if (level === "world") {
+        resetWorld();
+        return;
+      }
       const c = screenToWorld(cam, v.width / 2, v.height / 2);
-      const min = fitCamera(v, WORLD).scale;
-      animateTo(c.x, c.y, level === "world" ? min : Math.max(min, LEVEL_ZOOM[level]), 380);
+      animateTo(c.x, c.y, Math.max(fit().scale, LEVEL_ZOOM[level]), 380);
     },
     flyTo(x, y, zoom) {
       animateTo(x, y, zoom ?? LEVEL_ZOOM.close, 520);
     },
-    reset() {
-      const v = view();
-      const min = fitCamera(v, WORLD).scale;
-      animateTo(WORLD_WIDTH / 2, WORLD_HEIGHT / 2, min, 380);
+    reset: resetWorld,
+    refitIfFitted() {
+      if (!fitted) return;
+      const f = fit();
+      if (
+        Math.abs(cam.scale - f.scale) < 0.001 &&
+        Math.abs(cam.offsetX - f.offsetX) < 0.6 &&
+        Math.abs(cam.offsetY - f.offsetY) < 0.6
+      )
+        return;
+      cam = f;
+      setCamera(cam);
     },
     detail: () => LOD_NAMES[shownLod],
     camera() {

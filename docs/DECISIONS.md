@@ -3209,3 +3209,19 @@ Tests: `supabase/test/villages.test.ts` — four Blighted cells in the biome cos
 Consequences:
 - Once a village fades it disappears; a returning player's actions recreate it at 0 and it grows again.
 - `fort` is preserved by the tick and published with the stage; raising and decaying fort belongs to V6 (`/village/donate`), which writes `fort` and can bump `changed_hour` to publish it.
+
+## ADR-0557 — Hub overlays never cover the islands: inset-aware fit, collapsed legend, shrunk minimap
+
+Status: Accepted 2027-01-01 (Muse, issue #246). No migration, no server change.
+
+Context: at an 800x600 window the World view fitted the whole 256x160 world into the panel and the fixed overlays covered roughly half of it — the legend hid The Reef entirely, the minimap covered most of The Jungle's and The Highlands' lower halves, The Caverns ran off the right edge, and the layer chips sat on den pins. `fitCamera` knew nothing about the overlays, fixed biome titles ignored the `blocked()` panel boxes, and title size never scaled with the window.
+
+Decision:
+- **Inset-aware fit** (`extension/src/hub/camera.ts`): `fitCamera(view, world, { avoid, content })` takes the overlays' real screen rects (`avoid`, from `blocked()` in `hub/main.ts`, minus the transient den card) and the six islands as ellipses (`content`, continent centres/radii at 0.92, so sea at an island's corners may still sit under a corner panel). It returns the largest scale at or below the plain fit whose placement keeps every island inside the viewport and clear of every overlay, preferring the offset nearest the plain centred fit. When the plain fit already clears the overlays it is returned unchanged. `clampCamera`/`zoomAt`/`panBy`/`centreOn` take the fit so the zoom floor is the fit scale and clamping never recentres the fitted world back under a panel.
+- **The atlas uses it everywhere the plain fit was used** (`hub/atlas-view.ts`): initial camera, ⤢ reset and the World rail button land exactly on the fit (scale and offset), wheel/dblclick/zoom-step floors are the fit scale, a window resize re-fits while the camera is still at the fitted view, and `refitIfFitted()` re-fits when overlay rects change (legend toggle, breakpoint change, legend height settling). The fit is cached on viewport size + overlay rects.
+- **Legend collapses below 900x700** (`hub.html`, `hub/hub.css`, `hub/main.ts`): a real `Legend` button with `aria-expanded`/`aria-controls` and a visible focus ring; collapsed by default at small sizes, always shown (toggle hidden) at full size. The minimap shrinks to 120x75 and loses its "World" title (the breadcrumbs already say it) below 900x700, and is hidden at 560px wide and below. The minimap viewport rect now follows the frame's real size.
+- **Titles scale and nudge**: biome title/subtitle/sea labels step 1x / 1.5x / 2x with the camera scale instead of a fixed 2x, and fixed labels in `placeLabels` nudge by the smallest step that clears UI panels and the viewport edge (still never dropped; the anchor is the fallback).
+
+Consequences:
+- At 800x600, 1366x768 and 1920x1080 every island and title is visible and clear of the overlays at World view (before/after screenshots in the PR). The fitted world is a little smaller than the plain fit where overlays would otherwise cover land; panning and zooming in are unchanged, and zooming back out lands on the clear fit.
+- Tests: `extension/test/hub-model.test.ts` (inset fit clears the overlays at the three sizes, plain fit unchanged over open sea, clamp/zoom-out respect the fit) and `extension/test/atlas.test.ts` (fixed title nudged off a panel and back into view, clear title unmoved).

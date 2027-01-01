@@ -47,21 +47,24 @@
             <button type="button" data-zoom="here" aria-label="Go to where you are" class="locate">◎</button>
           </div>
           <aside class="map-legend" data-legend>
-            <ul class="legend-tribes" data-legend-tribes></ul>
-            <p class="explored" data-explored></p>
-            <div class="scalebar" data-scale><span class="bar"><i></i><i></i></span><span data-scale-text></span></div>
-            <details class="clock">
-              <summary data-featured-title>Site of the day</summary>
-              <ul class="featured-sites" data-featured-sites></ul>
-            </details>
-            <details class="clock">
-              <summary>World clock</summary>
-              <ul class="world-clock" data-world-clock></ul>
-            </details>
-            <p class="map-status event-banner" data-event-banner hidden></p>
-            <p class="map-status" data-map-status>Drawing the world…</p>
-            <p class="map-hover" data-map-hover></p>
-            <div class="biome-banner" data-biome-banner hidden></div>
+            <button type="button" class="legend-toggle" data-legend-toggle aria-expanded="false" aria-controls="legend-body">Legend</button>
+            <div class="legend-body" id="legend-body" data-legend-body>
+              <ul class="legend-tribes" data-legend-tribes></ul>
+              <p class="explored" data-explored></p>
+              <div class="scalebar" data-scale><span class="bar"><i></i><i></i></span><span data-scale-text></span></div>
+              <details class="clock">
+                <summary data-featured-title>Site of the day</summary>
+                <ul class="featured-sites" data-featured-sites></ul>
+              </details>
+              <details class="clock">
+                <summary>World clock</summary>
+                <ul class="world-clock" data-world-clock></ul>
+              </details>
+              <p class="map-status event-banner" data-event-banner hidden></p>
+              <p class="map-status" data-map-status>Drawing the world…</p>
+              <p class="map-hover" data-map-hover></p>
+              <div class="biome-banner" data-biome-banner hidden></div>
+            </div>
           </aside>
           <div class="map-minimap" data-minimap-slot>
             <div class="mm-title">World</div>
