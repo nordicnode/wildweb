@@ -193,6 +193,12 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
 }
 
 import type {
+  ActiveLureRecord,
+  CraftEffect,
+  CraftInput,
+  CraftResult,
+} from "../src/crafting";
+import type {
   ForageInput,
   ForageResult,
   GrantMaterialResult,
@@ -319,6 +325,15 @@ export class MemoryGameRepository implements GameRepository {
   /** Materials (ADR-0145): held counts and the once-a-day-per-site forages. */
   readonly materialInventory = new Map<string, Map<string, number>>();
   readonly materialForages = new Map<string, Set<string>>();
+  /** Crafting (ADR-0146): site lures and den fixtures. */
+  readonly lures = new Map<
+    string,
+    { ownerId: string; biome: string; tiers: Record<string, number>; expiresAt: number }
+  >();
+  readonly fixtures = new Map<
+    string,
+    { ownerId: string; tribeId: string; kind: string; strength: number; placedAt: number; expiresAt: number }
+  >();
   readonly creatures: CreatureRecord[] = [];
   readonly clans = new Map<string, MemoryClan>();
   readonly clanMembers = new Map<string, MemoryClanMember>();
@@ -1374,6 +1389,165 @@ export class MemoryGameRepository implements GameRepository {
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,
     };
+  }
+
+  /** Mirrors 0047 craft_recipe: consume the inputs, then apply the effect. */
+  async craftRecipe(input: CraftInput): Promise<CraftResult> {
+    if (!this.profiles.has(input.userId)) {
+      return { outcome: "profile_missing" };
+    }
+    const held = this.inventory.get(input.userId) ?? new Map<string, number>();
+    const missing = input.inputs
+      .filter((entry) => (held.get(entry.material) ?? 0) < entry.count)
+      .map((entry) => ({ material: entry.material, count: entry.count - (held.get(entry.material) ?? 0) }));
+    const now = input.now;
+    const target = input.target;
+    let effect: CraftEffect | null = null;
+
+    if (input.kind === "lure") {
+      const denKey = target.denKey;
+      const minutes = target.minutes ?? 0;
+      if (!denKey || minutes < 1 || minutes > 240 || !target.tiers) {
+        return { outcome: "invalid" };
+      }
+    } else if (input.kind === "fixture") {
+      const denKey = target.denKey;
+      const profile = this.profiles.get(input.userId);
+      const den = denKey ? this.dens.get(denKey) : undefined;
+      if (
+        !denKey ||
+        !profile?.tribeId ||
+        !target.tribe ||
+        target.tribe !== profile.tribeId ||
+        !target.strength ||
+        !target.hours
+      ) {
+        return { outcome: "invalid" };
+      }
+      if (!den || den.ownerTribe !== target.tribe) {
+        return { outcome: "den_not_owned" };
+      }
+    } else if (input.kind === "purifier") {
+      const creature = this.creatures.find(
+        (entry) => entry.id === target.creatureId && entry.ownerId === input.userId,
+      );
+      if (!creature) {
+        return { outcome: "creature_not_found" };
+      }
+      if (creature.blighted !== true || creature.cleansed === true) {
+        return { outcome: "not_blighted" };
+      }
+    } else {
+      const egg = this.eggs.find(
+        (entry) => entry.id === target.eggId && entry.ownerId === input.userId && entry.hatchedAt === null,
+      );
+      if (!egg) {
+        return { outcome: "egg_not_found" };
+      }
+    }
+    if (missing.length > 0) {
+      return { outcome: "insufficient_materials", missing };
+    }
+    for (const entry of input.inputs) {
+      held.set(entry.material, (held.get(entry.material) ?? 0) - entry.count);
+    }
+    this.inventory.set(input.userId, held);
+
+    if (input.kind === "lure") {
+      const denKey = target.denKey as string;
+      const minutes = target.minutes as number;
+      const existing = this.lures.get(denKey);
+      const from = existing && existing.expiresAt > now ? existing.expiresAt : now;
+      const expiresAt = from + minutes * 60_000;
+      const tiers = target.tiers as Record<string, number>;
+      this.lures.set(denKey, {
+        ownerId: input.userId,
+        biome: target.biome ?? "unknown",
+        tiers,
+        expiresAt,
+      });
+      effect = {
+        kind: "lure",
+        denKey,
+        tiers,
+        expiresAt: new Date(expiresAt).toISOString(),
+      };
+    } else if (input.kind === "fixture") {
+      const denKey = target.denKey as string;
+      const hours = target.hours as number;
+      const expiresAt = now + hours * 3_600_000;
+      this.fixtures.set(denKey, {
+        ownerId: input.userId,
+        tribeId: target.tribe as string,
+        kind: input.recipe,
+        strength: target.strength as number,
+        placedAt: now,
+        expiresAt,
+      });
+      effect = {
+        kind: "fixture",
+        denKey,
+        strength: target.strength as number,
+        expiresAt: new Date(expiresAt).toISOString(),
+      };
+    } else if (input.kind === "purifier") {
+      const creature = this.creatures.find((entry) => entry.id === target.creatureId);
+      const careDays = target.careDays ?? 0;
+      if (creature) {
+        creature.blightCareDays = Math.max(0, (creature.blightCareDays ?? 0) - careDays);
+      }
+      effect = {
+        kind: "purifier",
+        creatureId: target.creatureId as string,
+        blightCareDays: creature?.blightCareDays ?? 0,
+      };
+    } else {
+      const egg = this.eggs.find((entry) => entry.id === target.eggId);
+      const hours = target.hours ?? 0;
+      const next = egg ? Math.max(now, Date.parse(egg.hatchAt) - hours * 3_600_000) : now;
+      if (egg) {
+        egg.hatchAt = new Date(next).toISOString();
+      }
+      effect = {
+        kind: "incubator",
+        eggId: target.eggId as string,
+        hatchAt: new Date(next).toISOString(),
+      };
+    }
+    return {
+      outcome: "crafted",
+      effect,
+      inventory: [...held.entries()]
+        .filter(([, count]) => count > 0)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([material, count]) => ({ material, count })),
+    };
+  }
+
+  async getLure(denKey: string, now: number): Promise<ActiveLureRecord | null> {
+    const lure = this.lures.get(denKey);
+    if (!lure || lure.expiresAt <= now) {
+      return null;
+    }
+    return {
+      denKey,
+      biome: lure.biome,
+      tiers: lure.tiers,
+      expiresAt: new Date(lure.expiresAt).toISOString(),
+    };
+  }
+
+  async listLures(now: number): Promise<ActiveLureRecord[]> {
+    return [...this.lures.entries()]
+      .filter(([, lure]) => lure.expiresAt > now)
+      .sort(([, a], [, b]) => b.expiresAt - a.expiresAt)
+      .slice(0, 50)
+      .map(([denKey, lure]) => ({
+        denKey,
+        biome: lure.biome,
+        tiers: lure.tiers,
+        expiresAt: new Date(lure.expiresAt).toISOString(),
+      }));
   }
 
   /** Mirrors 0046 forage_material: one per den key per UTC day, capped per day. */

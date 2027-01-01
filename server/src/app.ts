@@ -45,6 +45,7 @@ import { errorResponse } from "./errors";
 import { createJsonLogger, type Logger } from "./logging";
 import { defaultMapCache, type MapCache, registerMapRoutes } from "./map";
 import { registerMaterialRoutes } from "./materials";
+import { registerCraftRoutes } from "./crafting";
 import { grantXpSafely } from "./progress";
 import { noteQuest, registerQuestRoutes } from "./quests";
 import { createSupabaseRateLimiter, DEFAULT_RATE_LIMIT, type RateLimiter } from "./rate-limit";
@@ -338,6 +339,9 @@ export function createApp(deps: AppDeps = {}) {
       : { clan: null, cooldownUntil: null };
     const guardedDens = profile ? await repository.listGuardedDens(userId, nowMs) : [];
     const inventory = profile ? await repository.listMaterials(userId) : [];
+    // Active site lures (ADR-0146): only sent when one stands, so the plain /me
+    // shape of a player with no lure is unchanged.
+    const lures = profile ? await repository.listLures(nowMs) : [];
     return c.json({
       userId,
       profile,
@@ -354,6 +358,7 @@ export function createApp(deps: AppDeps = {}) {
       }),
       eggs,
       inventory,
+      ...(lures.length > 0 ? { lures } : {}),
       clan: clanView.clan ? presentClan(clanView.clan) : null,
       clanCooldownUntil: clanView.cooldownUntil,
       guardedDens: guardedDens.map((den) => ({
@@ -873,6 +878,8 @@ export function createApp(deps: AppDeps = {}) {
     denTargets,
     now,
   });
+
+  registerCraftRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, denTargets, now });
   registerEggRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerBlightRoutes(app, {

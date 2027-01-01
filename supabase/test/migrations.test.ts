@@ -37,6 +37,7 @@ describe("migrations", () => {
       "clan_weeks",
       "clans",
       "creatures",
+      "den_fixtures",
       "den_guards",
       "dens",
       "eggs",
@@ -55,6 +56,7 @@ describe("migrations", () => {
       "quest_streaks",
       "quest_weeks",
       "rate_limit_windows",
+      "site_lures",
       "tribes",
       "wild_action_days",
       "world_events",
@@ -84,7 +86,11 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
+<<<<<<< HEAD
     expect(rows.rows).toHaveLength(37);
+=======
+    expect(rows.rows).toHaveLength(38);
+>>>>>>> 592738b (wip(crafting): recipes data, craft route, migration 0047)
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }

@@ -85,6 +85,7 @@ import type {
   NoteClanResult,
 } from "./clans";
 import type { ServerEnv } from "./config";
+import type { ActiveLureRecord, CraftEffect, CraftResult } from "./crafting";
 import type { ForageResult, GrantMaterialResult, InventoryRecord } from "./materials";
 import type { ClaimQuestResult, QuestStateRecord, RerollQuestResult } from "./quests";
 import type {
@@ -602,6 +603,77 @@ function mapBustleHistory(value: unknown): BustleHistoryEntry[] {
 
 function iso(now: number): string {
   return new Date(now).toISOString();
+}
+
+interface DbLure {
+  den_key: string;
+  biome: string;
+  tiers: unknown;
+  expires_at: string;
+}
+
+function mapLure(row: DbLure): ActiveLureRecord {
+  const tiers: Record<string, number> = {};
+  if (typeof row.tiers === "object" && row.tiers !== null && !Array.isArray(row.tiers)) {
+    for (const [tier, weight] of Object.entries(row.tiers as Record<string, unknown>)) {
+      if (typeof weight === "number" && Number.isFinite(weight)) {
+        tiers[tier] = weight;
+      }
+    }
+  }
+  return { denKey: row.den_key, biome: row.biome, tiers, expiresAt: row.expires_at };
+}
+
+/** Builds the crafted effect from the RPC's flat jsonb answer (ADR-0146). */
+function mapCraftEffect(result: {
+  kind?: string;
+  den_key?: string;
+  tiers?: unknown;
+  expires_at?: string;
+  strength?: number;
+  creature_id?: string;
+  blight_care_days?: number;
+  egg_id?: string;
+  hatch_at?: string;
+}): CraftEffect | null {
+  switch (result.kind) {
+    case "lure": {
+      const tiers: Record<string, number> = {};
+      if (typeof result.tiers === "object" && result.tiers !== null && !Array.isArray(result.tiers)) {
+        for (const [tier, weight] of Object.entries(result.tiers as Record<string, unknown>)) {
+          if (typeof weight === "number" && Number.isFinite(weight)) {
+            tiers[tier] = weight;
+          }
+        }
+      }
+      return result.den_key && result.expires_at
+        ? { kind: "lure", denKey: result.den_key, tiers, expiresAt: result.expires_at }
+        : null;
+    }
+    case "fixture":
+      return result.den_key && result.expires_at
+        ? {
+            kind: "fixture",
+            denKey: result.den_key,
+            strength: Number(result.strength ?? 0),
+            expiresAt: result.expires_at,
+          }
+        : null;
+    case "purifier":
+      return result.creature_id
+        ? {
+            kind: "purifier",
+            creatureId: result.creature_id,
+            blightCareDays: Number(result.blight_care_days ?? 0),
+          }
+        : null;
+    case "incubator":
+      return result.egg_id && result.hatch_at
+        ? { kind: "incubator", eggId: result.egg_id, hatchAt: result.hatch_at }
+        : null;
+    default:
+      return null;
+  }
 }
 
 function mapProfile(row: DbProfile): ProfileRecord {
@@ -2374,6 +2446,79 @@ export function createSupabaseRepository(
         `inventory?owner_id=eq.${encodeURIComponent(userId)}&count=gt.0&order=material.asc`,
       );
       return rows.map((row) => ({ material: row.material, count: Number(row.count) }));
+    },
+
+    async craftRecipe(input): Promise<CraftResult> {
+      const result = await rpc<{
+        outcome: string;
+        kind?: string;
+        den_key?: string;
+        tiers?: unknown;
+        expires_at?: string;
+        strength?: number;
+        creature_id?: string;
+        blight_care_days?: number;
+        egg_id?: string;
+        hatch_at?: string;
+        missing?: Array<{ material: string; short: number }>;
+      }>("craft_recipe", {
+        p_user_id: input.userId,
+        p_recipe: input.recipe,
+        p_kind: input.kind,
+        p_inputs: input.inputs.map((entry) => ({ material: entry.material, count: entry.count })),
+        p_target: input.target,
+        p_now: iso(input.now),
+      });
+      switch (result.outcome) {
+        case "crafted": {
+          const effect = mapCraftEffect(result);
+          if (!effect) {
+            throw new Error(`craft_recipe returned an unreadable ${result.kind} effect`);
+          }
+          const inventory = await selectRows<{ material: string; count: number }>(
+            `inventory?owner_id=eq.${encodeURIComponent(input.userId)}&count=gt.0&order=material.asc`,
+          );
+          return {
+            outcome: "crafted",
+            effect,
+            inventory: inventory.map((row) => ({
+              material: row.material,
+              count: Number(row.count),
+            })),
+          };
+        }
+        case "insufficient_materials":
+          return {
+            outcome: "insufficient_materials",
+            missing: (result.missing ?? []).map((entry) => ({
+              material: entry.material,
+              count: Number(entry.short),
+            })),
+          };
+        case "den_not_owned":
+        case "not_blighted":
+        case "invalid":
+        case "profile_missing":
+        case "creature_not_found":
+        case "egg_not_found":
+          return { outcome: result.outcome };
+        default:
+          throw new Error(`craft_recipe returned ${result.outcome}`);
+      }
+    },
+
+    async getLure(denKey, now): Promise<ActiveLureRecord | null> {
+      const rows = await selectRows<DbLure>(
+        `site_lures?den_key=eq.${encodeURIComponent(denKey)}&expires_at=gt.${iso(now)}&limit=1`,
+      );
+      return rows[0] ? mapLure(rows[0]) : null;
+    },
+
+    async listLures(now): Promise<ActiveLureRecord[]> {
+      const rows = await selectRows<DbLure>(
+        `site_lures?expires_at=gt.${iso(now)}&order=expires_at.desc&limit=50`,
+      );
+      return rows.map(mapLure);
     },
   };
 }

@@ -1,0 +1,319 @@
+import type { PGlite } from "@electric-sql/pglite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createProfile, createTestDb, STATS } from "./helpers";
+
+// Migration 0047 (ADR-0146): crafting v0. craft_recipe consumes a recipe's
+// inputs from the inventory under the profile lock and applies one effect:
+// a site lure, a den fixture (+guard strength that fades and is ignored once
+// the den changes hands), a purifier (fewer Blight care days) or an incubator
+// (earlier egg hatch).
+
+const USER = "11111111-1111-4111-8111-111111111111";
+const OTHER = "22222222-2222-4222-8222-222222222222";
+const NOW = Date.UTC(2027, 0, 1, 12);
+const at = (ms: number) => new Date(ms).toISOString();
+
+type CraftAnswer = {
+  outcome: string;
+  kind?: string;
+  den_key?: string;
+  tiers?: Record<string, number>;
+  expires_at?: string;
+  strength?: number;
+  creature_id?: string;
+  blight_care_days?: number;
+  egg_id?: string;
+  hatch_at?: string;
+  missing?: Array<{ material: string; short: number }>;
+};
+
+const LURE_INPUTS = [
+  { material: "reed", count: 2 },
+  { material: "amber", count: 1 },
+];
+const FIXTURE_INPUTS = [
+  { material: "slate", count: 3 },
+  { material: "brass", count: 1 },
+];
+const PURIFIER_INPUTS = [
+  { material: "blightshard", count: 1 },
+  { material: "crystal", count: 2 },
+  { material: "vine", count: 1 },
+];
+const INCUBATOR_INPUTS = [
+  { material: "wool", count: 2 },
+  { material: "silk", count: 1 },
+  { material: "coral", count: 1 },
+];
+
+describe("crafting v0 (migration 0047)", () => {
+  let db: PGlite;
+
+  beforeEach(async () => {
+    db = await createTestDb();
+    await createProfile(db, USER);
+    // 10 of every material for the player under test.
+    await db.query(
+      `insert into public.inventory (owner_id, material, count, updated_at)
+       select $1, m, 10, $2::timestamptz
+         from unnest(array['reed','amber','slate','brass','blightshard','crystal','vine','wool','silk','coral']) as m`,
+      [USER, at(NOW)],
+    );
+  });
+
+  afterEach(async () => {
+    await db.close();
+  });
+
+  const craft = async (
+    kind: string,
+    inputs: unknown,
+    target: Record<string, unknown>,
+    recipe = "recipe",
+    now = NOW,
+    userId = USER,
+  ): Promise<CraftAnswer> => {
+    const result = await db.query<{ r: CraftAnswer }>(
+      "select public.craft_recipe($1::uuid, $2, $3, $4::jsonb, $5::jsonb, $6::timestamptz) as r",
+      [userId, recipe, kind, JSON.stringify(inputs), JSON.stringify(target), at(now)],
+    );
+    return result.rows[0]?.r as CraftAnswer;
+  };
+
+  const held = async (material: string, userId = USER): Promise<number> => {
+    const result = await db.query<{ count: number }>(
+      "select count from public.inventory where owner_id = $1 and material = $2",
+      [userId, material],
+    );
+    return result.rows[0]?.count ?? 0;
+  };
+
+  it("consumes the inputs and places a lure for its minutes", async () => {
+    const answer = await craft("lure", LURE_INPUTS, {
+      den_key: "wilds:abc",
+      biome: "swamp",
+      minutes: 30,
+      tiers: { uncommon: 2, rare: 2 },
+    });
+    expect(answer.outcome).toBe("crafted");
+    expect(answer.kind).toBe("lure");
+    expect(answer.den_key).toBe("wilds:abc");
+    expect(Date.parse(answer.expires_at ?? "")).toBe(NOW + 30 * 60_000);
+    expect(await held("reed")).toBe(8);
+    expect(await held("amber")).toBe(9);
+
+    const lure = await db.query<{ den_key: string; biome: string; tiers: unknown }>(
+      "select den_key, biome, tiers from public.site_lures",
+    );
+    expect(lure.rows).toEqual([{ den_key: "wilds:abc", biome: "swamp", tiers: { uncommon: 2, rare: 2 } }]);
+  });
+
+  it("extends a lure that is already running on the same site", async () => {
+    await craft("lure", LURE_INPUTS, { den_key: "wilds:abc", biome: "swamp", minutes: 30, tiers: { rare: 2 } });
+    const second = await craft("lure", LURE_INPUTS, {
+      den_key: "wilds:abc",
+      biome: "swamp",
+      minutes: 30,
+      tiers: { rare: 4 },
+    });
+    expect(Date.parse(second.expires_at ?? "")).toBe(NOW + 60 * 60_000);
+    const rows = await db.query<{ n: number }>("select count(*)::int as n from public.site_lures");
+    expect(rows.rows[0]?.n).toBe(1);
+  });
+
+  it("refuses when the materials are short and consumes nothing", async () => {
+    await db.query("update public.inventory set count = 1 where owner_id = $1 and material = 'reed'", [USER]);
+    const answer = await craft("lure", LURE_INPUTS, {
+      den_key: "wilds:abc",
+      biome: "swamp",
+      minutes: 30,
+      tiers: { rare: 2 },
+    });
+    expect(answer.outcome).toBe("insufficient_materials");
+    expect(answer.missing).toEqual([{ material: "reed", short: 1 }]);
+    expect(await held("reed")).toBe(1);
+    expect(await held("amber")).toBe(10);
+    const rows = await db.query<{ n: number }>("select count(*)::int as n from public.site_lures");
+    expect(rows.rows[0]?.n).toBe(0);
+  });
+
+  it("places a den fixture that adds strength which fades over three days", async () => {
+    await db.query(
+      "insert into public.dens (domain, biome, owner_tribe, strength) values ('github.com', 'caverns', 'mossborn', 0)",
+    );
+    await db.query("update public.profiles set tribe_id = 'mossborn' where id = $1", [USER]);
+    const answer = await craft(
+      "fixture",
+      FIXTURE_INPUTS,
+      { den_key: "github.com", tribe: "mossborn", strength: 4, hours: 72 },
+      "ward-stone",
+    );
+    expect(answer.outcome).toBe("crafted");
+    expect(answer.kind).toBe("fixture");
+    expect(answer.strength).toBe(4);
+    expect(Date.parse(answer.expires_at ?? "")).toBe(NOW + 72 * 3_600_000);
+    expect(await held("slate")).toBe(7);
+    expect(await held("brass")).toBe(9);
+
+    const strength = async (when: number, dest: string) => {
+      const result = await db.query<{ s: string }>(
+        "select public.current_den_strength($1, $2::timestamptz)::text as s",
+        [dest, at(when)],
+      );
+      return Number(result.rows[0]?.s ?? 0);
+    };
+    expect(await strength(NOW, "github.com")).toBe(4);
+    expect(await strength(NOW + 36 * 3_600_000, "github.com")).toBeCloseTo(2);
+    expect(await strength(NOW + 72 * 3_600_000, "github.com")).toBe(0);
+    // The den row shows the fixture strength now.
+    const den = await db.query<{ strength: string }>(
+      "select strength::text as strength from public.dens where domain = 'github.com'",
+    );
+    expect(Number(den.rows[0]?.strength)).toBe(4);
+  });
+
+  it("stops counting a fixture once the den changes hands", async () => {
+    await db.query(
+      "insert into public.dens (domain, biome, owner_tribe, strength) values ('github.com', 'caverns', 'mossborn', 0)",
+    );
+    await db.query("update public.profiles set tribe_id = 'mossborn' where id = $1", [USER]);
+    await craft(
+      "fixture",
+      FIXTURE_INPUTS,
+      { den_key: "github.com", tribe: "mossborn", strength: 4, hours: 72 },
+      "ward-stone",
+    );
+    await db.query("update public.dens set owner_tribe = 'emberclaw' where domain = 'github.com'");
+    const result = await db.query<{ s: string }>(
+      "select public.current_den_strength('github.com', $1::timestamptz)::text as s",
+      [at(NOW)],
+    );
+    expect(Number(result.rows[0]?.s ?? 0)).toBe(0);
+    // An unowned den counts no fixture either.
+    await db.query("update public.dens set owner_tribe = null where domain = 'github.com'");
+    const unowned = await db.query<{ s: string }>(
+      "select public.current_den_strength('github.com', $1::timestamptz)::text as s",
+      [at(NOW)],
+    );
+    expect(Number(unowned.rows[0]?.s ?? 0)).toBe(0);
+  });
+
+  it("refuses a fixture on a den the player's tribe does not hold, consuming nothing", async () => {
+    await db.query(
+      "insert into public.dens (domain, biome, owner_tribe, strength) values ('github.com', 'caverns', 'emberclaw', 0)",
+    );
+    await db.query("update public.profiles set tribe_id = 'mossborn' where id = $1", [USER]);
+    const answer = await craft(
+      "fixture",
+      FIXTURE_INPUTS,
+      { den_key: "github.com", tribe: "mossborn", strength: 4, hours: 72 },
+      "ward-stone",
+    );
+    expect(answer.outcome).toBe("den_not_owned");
+    expect(await held("slate")).toBe(10);
+    // A claim to another tribe than the player's is invalid outright.
+    const forged = await craft(
+      "fixture",
+      FIXTURE_INPUTS,
+      { den_key: "github.com", tribe: "emberclaw", strength: 4, hours: 72 },
+      "ward-stone",
+    );
+    expect(forged.outcome).toBe("invalid");
+  });
+
+  it("takes Blight care days off a Blighted creature only", async () => {
+    const creature = await db.query<{ id: string }>(
+      `insert into public.creatures (owner_id, species_id, stats, blighted_at, blight_care_days)
+       values ($1, 'bognewt', $2::jsonb, $3::timestamptz, 5) returning id`,
+      [USER, STATS, at(NOW)],
+    );
+    const creatureId = creature.rows[0]?.id as string;
+    const answer = await craft("purifier", PURIFIER_INPUTS, { creature_id: creatureId, care_days: 2 });
+    expect(answer.outcome).toBe("crafted");
+    expect(answer.kind).toBe("purifier");
+    expect(answer.blight_care_days).toBe(3);
+    expect(await held("blightshard")).toBe(9);
+
+    // A creature that is not Blighted is refused and nothing is consumed.
+    const clean = await db.query<{ id: string }>(
+      "insert into public.creatures (owner_id, species_id, stats) values ($1, 'bognewt', $2::jsonb) returning id",
+      [USER, STATS],
+    );
+    const refused = await craft("purifier", PURIFIER_INPUTS, {
+      creature_id: clean.rows[0]?.id,
+      care_days: 2,
+    });
+    expect(refused.outcome).toBe("not_blighted");
+    expect(await held("blightshard")).toBe(9);
+
+    // Never below zero.
+    await db.query("update public.creatures set blight_care_days = 1 where id = $1", [creatureId]);
+    const floor = await craft("purifier", PURIFIER_INPUTS, { creature_id: creatureId, care_days: 2 });
+    expect(floor.blight_care_days).toBe(0);
+  });
+
+  it("warms one egg six hours earlier and never before now", async () => {
+    const egg = await db.query<{ id: string }>(
+      `insert into public.eggs (owner_id, species_id, domain, found_at, hatch_at)
+       values ($1, 'bognewt', 'quest:d1', $2::timestamptz, $3::timestamptz) returning id`,
+      [USER, at(NOW - 3_600_000), at(NOW + 24 * 3_600_000)],
+    );
+    const eggId = egg.rows[0]?.id as string;
+    const answer = await craft("incubator", INCUBATOR_INPUTS, { egg_id: eggId, hours: 6 });
+    expect(answer.outcome).toBe("crafted");
+    expect(answer.kind).toBe("incubator");
+    expect(Date.parse(answer.hatch_at ?? "")).toBe(NOW + 18 * 3_600_000);
+    expect(await held("wool")).toBe(8);
+
+    // Another player's egg is not found; a hatched one is not either.
+    const other = await craft("incubator", INCUBATOR_INPUTS, { egg_id: eggId, hours: 6 }, "warm-nest", NOW, OTHER);
+    expect(other.outcome).toBe("profile_missing");
+    await db.query("update public.eggs set hatched_at = $1::timestamptz where id = $2", [at(NOW), eggId]);
+    const hatched = await craft("incubator", INCUBATOR_INPUTS, { egg_id: eggId, hours: 6 });
+    expect(hatched.outcome).toBe("egg_not_found");
+    expect(await held("wool")).toBe(8);
+  });
+
+  it("clamps an incubator so an egg ready soon hatches right away, not in the past", async () => {
+    const egg = await db.query<{ id: string }>(
+      `insert into public.eggs (owner_id, species_id, domain, found_at, hatch_at)
+       values ($1, 'bognewt', 'quest:d1', $2::timestamptz, $3::timestamptz) returning id`,
+      [USER, at(NOW - 23 * 3_600_000), at(NOW + 2 * 3_600_000)],
+    );
+    const answer = await craft("incubator", INCUBATOR_INPUTS, {
+      egg_id: egg.rows[0]?.id,
+      hours: 6,
+    });
+    expect(Date.parse(answer.hatch_at ?? "")).toBe(NOW);
+  });
+
+  it("rejects unknown kinds, empty inputs and out-of-range numbers", async () => {
+    expect((await craft("potions", LURE_INPUTS, {})).outcome).toBe("invalid");
+    expect((await craft("lure", [], { den_key: "x", minutes: 30, tiers: { rare: 2 } })).outcome).toBe(
+      "invalid",
+    );
+    expect(
+      (await craft("lure", LURE_INPUTS, { den_key: "x", minutes: 999, tiers: { rare: 2 } })).outcome,
+    ).toBe("invalid");
+    expect(
+      (await craft("fixture", FIXTURE_INPUTS, { den_key: "x", tribe: "mossborn", strength: 99, hours: 72 }))
+        .outcome,
+    ).toBe("invalid");
+    expect(await held("reed")).toBe(10);
+  });
+
+  it("lets only the service role call craft_recipe and reads the new tables only through it", async () => {
+    const rows = await db.query<{ anon: boolean }>(
+      `select has_function_privilege('anon', 'public.craft_recipe(uuid, text, text, jsonb, jsonb, timestamptz)', 'EXECUTE') as anon`,
+    );
+    expect(rows.rows[0]?.anon).toBe(false);
+    const tables = await db.query<{ relname: string; relrowsecurity: boolean }>(
+      `select relname, relrowsecurity from pg_class
+        where relkind = 'r' and relname in ('site_lures', 'den_fixtures') order by relname`,
+    );
+    expect(tables.rows).toEqual([
+      { relname: "den_fixtures", relrowsecurity: true },
+      { relname: "site_lures", relrowsecurity: true },
+    ]);
+  });
+});
