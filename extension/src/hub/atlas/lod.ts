@@ -40,6 +40,47 @@ export function snapZoom(zoom: number, minZoom: number): number {
   return lodForZoom(snapped) === lodForZoom(zoom) ? Math.max(minZoom, snapped) : zoom;
 }
 
+/**
+ * Level hysteresis: a level takes over at its threshold on the way in, but is
+ * only given up below LOD_HYSTERESIS x that threshold on the way out, so a zoom
+ * resting near a threshold never bounces between two levels (and re-fades).
+ */
+export const LOD_HYSTERESIS = 0.92;
+export function lodWithHysteresis(zoom: number, current: Lod): Lod {
+  const raw = lodForZoom(zoom);
+  if (raw >= current) return raw;
+  const from = current === 2 ? CLOSE_FROM : REGION_FROM;
+  if (zoom >= from * LOD_HYSTERESIS) return current;
+  return lodWithHysteresis(zoom, (current - 1) as Lod);
+}
+
+/** How far a resting zoom may be nudged to land on whole art pixels (fraction of the zoom). */
+export const REST_NUDGE = 0.06;
+/**
+ * Where a wheel gesture comes to rest. It lands on whole art pixels only when
+ * that is a small nudge in the gesture's own direction; it never moves back
+ * toward where the gesture started, so a single wheel notch always sticks
+ * (Mikey 2026-12-31: one notch zoomed, then sprang back).
+ */
+export function restZoom(zoom: number, startZoom: number, lod: Lod, minZoom: number): number {
+  const art = ART_PX[lod];
+  const scale = zoom / art;
+  const dir = Math.sign(zoom - startZoom);
+  if (dir === 0 || scale < 1.5 || zoom <= minZoom * 1.02) return zoom;
+  const snapped = (dir > 0 ? Math.ceil(scale) : Math.floor(scale)) * art;
+  if (Math.abs(snapped - zoom) / zoom > REST_NUDGE) return zoom;
+  if (snapped > MAX_ZOOM || snapped < minZoom) return zoom;
+  if (lodWithHysteresis(snapped, lod) !== lod) return zoom;
+  return snapped;
+}
+
+/** Zoom factor for one wheel event: lines and pages normalised to pixels, a notch (100 px) = ~16%. */
+export const WHEEL_RATE = 0.0015;
+export function wheelFactor(deltaY: number, deltaMode = 0): number {
+  const px = deltaMode === 1 ? deltaY * 33 : deltaMode === 2 ? deltaY * 800 : deltaY;
+  return Math.exp(-Math.max(-300, Math.min(300, px)) * WHEEL_RATE);
+}
+
 /** Next zoom stop in a direction (+1 in, -1 out), clamped to [minZoom, MAX_ZOOM]. */
 export function nextZoomStop(zoom: number, dir: 1 | -1, minZoom: number): number {
   const stops = [minZoom, ...ZOOM_STOPS.filter((s) => s > minZoom * 1.05)];

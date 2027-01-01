@@ -5,7 +5,7 @@ import type { KeyValueStore } from "./session";
 //
 // A site only counts (a spawn can show there, the fog lifts around it) after a
 // REAL visit: the page finished loading over http(s), it is not a browser error
-// page, and it stayed the active tab of a focused window for WILD_DAILY.dwellSeconds
+// or interstitial page (ADR-0126), and it stayed the active tab of a focused window for WILD_DAILY.dwellSeconds
 // (about 20 s). Typing a made-up address therefore lands on an error page and
 // earns nothing, and flicking through tabs earns nothing either.
 //
@@ -166,52 +166,169 @@ export interface TabSnapshot {
   tabId: number;
   windowId: number;
   url: string | undefined;
+  /** The URL the tab is navigating to, before it commits (Chrome `tab.pendingUrl`). */
+  pendingUrl?: string | undefined;
   status: string | undefined;
   title: string | undefined;
   active: boolean;
   incognito: boolean;
 }
 
-/** Titles browsers give their own network-error pages (the URL stays the site's). */
+// Error and interstitial pages (ADR-0126). Browsers show their own page for a
+// failed load (DNS, connection, certificate, proxy/HTTP auth) and usually keep
+// the site's URL in the tab, so the strongest signals come first: the scheme of
+// the committed and pending URL (chrome-error://, about:, ...), then a title the
+// browser writes from the host, then known error titles. Titles are the last
+// resort because they are localised; the list covers English plus the
+// certificate interstitial in the biggest Chrome locales. Everything here runs on
+// the device on the tab the browser already gave us: nothing is sent or stored.
+
+/** Only pages on the open web can be real visits. */
+const WEB_PROTOCOLS = new Set(["http:", "https:"]);
+
+/** Titles browsers give their own error and interstitial pages, normalised. */
 const ERROR_PAGE_TITLES = new Set([
+  // Chrome / Chromium (certificate interstitial, network errors, HTTP errors)
+  "privacy error",
+  "your connection is not private",
+  "this site can't be reached",
+  "this page isn't working",
+  "this site can't provide a secure connection",
+  "your connection was interrupted",
+  "no internet",
+  "you are offline",
+  "access to this site is blocked",
+  "this page has been blocked",
+  "proxy authentication required",
+  "sign in to proxy",
+  // Chrome's certificate interstitial title in other big locales
+  "datenschutzfehler",
+  "erreur de confidentialité",
+  "error de privacidad",
+  "errore di privacy",
+  "erro de privacidade",
+  "privacyfout",
+  "błąd prywatności",
+  "ошибка конфиденциальности",
+  "プライバシー エラー",
+  "隐私设置错误",
+  // Edge
+  "can't reach this page",
+  "hmm... can't reach this page",
+  "your connection isn't private",
+  "this page isn't working right now",
+  // Firefox
   "problem loading page",
   "server not found",
-  "hmm. we’re having trouble finding that site.",
   "hmm. we're having trouble finding that site.",
-  "this site can’t be reached",
-  "this site can't be reached",
-  "this page isn’t working",
-  "this page isn't working",
+  "unable to connect",
+  "secure connection failed",
+  "warning: potential security risk ahead",
+  "did not connect: potential security issue",
+  "the connection has timed out",
+  // Challenge and block pages that stand in front of the real page
+  "just a moment...",
+  "attention required! | cloudflare",
 ]);
+
+/** Reason phrases of HTTP 4xx/5xx responses that servers put in bare error pages. */
+const HTTP_REASONS = [
+  "bad request",
+  "unauthorized",
+  "authorization required",
+  "authentication required",
+  "proxy authentication required",
+  "forbidden",
+  "access denied",
+  "not found",
+  "method not allowed",
+  "request timeout",
+  "gone",
+  "too many requests",
+  "internal server error",
+  "bad gateway",
+  "service unavailable",
+  "service temporarily unavailable",
+  "gateway timeout",
+  "gateway time-out",
+];
+
+/** Title shapes of browser auth prompts and bare HTTP error pages. */
+const ERROR_TITLE_PATTERNS: RegExp[] = [
+  // "Sign in to proxy.corp:8080" / "Sign in to <host> proxy" (proxy auth prompt).
+  /^sign in to\b.*\bproxy\b/,
+  /^(?:http )?error:? [45]\d\d$/, // "HTTP ERROR 401", "Error 403"
+  // "401", "401 Unauthorized", "502 - Bad Gateway", "403 Forbidden: Access is denied."
+  new RegExp(`^(?:error )?[45]\\d\\d(?:[ :|-]+(?:${HTTP_REASONS.join("|")})\\b.*)?$`),
+];
+
+/** Lower-case, one kind of apostrophe and ellipsis, single spaces. */
+export function normalizeTitle(title: string | undefined): string {
+  return (title ?? "")
+    .normalize("NFKC")
+    .replace(/[\u2018\u2019\u02bc]/g, "'")
+    .replace(/\u2026/g, "...")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/** True when a title is one a browser gives its own error or interstitial page. */
+export function isErrorPageTitle(title: string | undefined): boolean {
+  const t = normalizeTitle(title);
+  return ERROR_PAGE_TITLES.has(t) || ERROR_TITLE_PATTERNS.some((re) => re.test(t));
+}
+
+function webUrl(raw: string | undefined): URL | null {
+  if (!raw) {
+    return null;
+  }
+  try {
+    const url = new URL(raw);
+    return WEB_PROTOCOLS.has(url.protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Chrome and Edge title a network-error page with the bare host or the URL. */
+function isHostTitle(title: string, url: URL): boolean {
+  const host = url.hostname.toLowerCase();
+  const hosts = host.startsWith("www.") ? [host, host.slice(4)] : [host];
+  const path = url.pathname === "/" ? "" : url.pathname.toLowerCase();
+  const href = url.href.toLowerCase();
+  const candidates = new Set([href, href.replace(/^https?:\/\//, "")]);
+  for (const h of hosts) {
+    candidates.add(h);
+    candidates.add(`${h}/`);
+    candidates.add(`${h}${path}`);
+  }
+  return candidates.has(title);
+}
 
 /**
  * True when the tab shows a page that really loaded: http(s), loading complete,
- * and not a browser error page. Chrome and Edge keep the typed URL on an error
- * page and title it with the bare host (or the URL); Firefox uses its own error
- * titles. A real page without a <title> looks the same and is not counted, which
- * only costs that page its spawn.
+ * nothing pending, and not a browser error or interstitial page (ADR-0043,
+ * ADR-0126). A real page without a <title> looks like an error page and is not
+ * counted, which only costs that page its spawn.
  */
 export function isLoadedPage(tab: TabSnapshot): boolean {
-  if (tab.incognito || !tab.active || tab.status !== "complete" || !tab.url) {
+  if (tab.incognito || !tab.active || tab.status !== "complete") {
     return false;
   }
-  let url: URL;
-  try {
-    url = new URL(tab.url);
-  } catch {
+  const url = webUrl(tab.url);
+  if (!url) {
+    return false; // chrome-error://, chrome://, about:, data:, file:, ... or no URL
+  }
+  // A pending navigation has not committed yet; a pending error page never will.
+  if (tab.pendingUrl !== undefined && tab.pendingUrl !== "" && tab.pendingUrl !== tab.url) {
     return false;
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
+  const title = normalizeTitle(tab.title);
+  if (title.length === 0 || isErrorPageTitle(title)) {
     return false;
   }
-  const title = (tab.title ?? "").trim().toLowerCase();
-  if (title.length === 0 || ERROR_PAGE_TITLES.has(title)) {
-    return false;
-  }
-  const host = url.hostname.toLowerCase();
-  const bare = `${host}${url.pathname === "/" ? "" : url.pathname}`;
-  const href = url.href.toLowerCase();
-  return ![host, `${host}/`, bare, href, href.replace(/^https?:\/\//, "")].includes(title);
+  return !isHostTitle(title, url);
 }
 
 export interface DwellTrackerOptions {
