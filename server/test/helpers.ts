@@ -177,6 +177,9 @@ import type {
   DenSnapshotResult,
   DexRecord,
   EggRecord,
+  EventMaterialRecord,
+  EventRewardGrantInput,
+  EventRewardGrantResult,
   GameRepository,
   GuardDenInput,
   GuardDenResult,
@@ -395,6 +398,8 @@ export class MemoryGameRepository implements GameRepository {
   readonly trades = new Map<string, TradeBuyResult>();
   /** Titles and milestones (ADR-0260): earned title id -> earned_at, per player. */
   readonly titles = new Map<string, Map<string, string>>();
+  /** Event grant keys already paid, per player (ADR-0190). */
+  readonly eventGrants = new Map<string, Set<string>>();
   readonly eggs: Array<{
     id: string;
     ownerId: string;
@@ -1923,6 +1928,45 @@ export class MemoryGameRepository implements GameRepository {
     }
     profile.title = slug;
     return profile;
+  }
+
+  async grantEventReward(input: EventRewardGrantInput): Promise<EventRewardGrantResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    const grants = this.eventGrants.get(input.userId) ?? new Set<string>();
+    const owned = profile.materials ?? {};
+    if (grants.has(input.grantKey)) {
+      return {
+        outcome: "already_granted",
+        itemId: input.itemId,
+        quantity: input.quantity,
+        balance: owned[input.itemId] ?? 0,
+        capped: false,
+      };
+    }
+    grants.add(input.grantKey);
+    this.eventGrants.set(input.userId, grants);
+    // Event materials live in the one materials purse (profiles.materials, ADR-0155).
+    const before = owned[input.itemId] ?? 0;
+    const next = Math.min(1000, before + input.quantity);
+    profile.materials = { ...owned, [input.itemId]: next };
+    return {
+      outcome: "granted",
+      itemId: input.itemId,
+      quantity: input.quantity,
+      balance: next,
+      capped: before + input.quantity > 1000,
+    };
+  }
+
+  async listEventMaterials(userId: string): Promise<EventMaterialRecord[]> {
+    const materials = this.profiles.get(userId)?.materials ?? {};
+    return Object.entries(materials)
+      .filter(([, quantity]) => quantity > 0)
+      .map(([materialId, quantity]) => ({ materialId, quantity }))
+      .sort((a, b) => a.materialId.localeCompare(b.materialId));
   }
 
   async tradeBuy(input: TradeBuyInput): Promise<TradeBuyResult> {
