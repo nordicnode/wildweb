@@ -4,6 +4,7 @@ import type {
   BattleLogV2,
   BattleSide,
   BiomeId,
+  ChronicleEntry,
   ClanBracketId,
   ClanGoalView,
   ClanRank,
@@ -482,6 +483,8 @@ export interface ChallengeResult {
   koUntil: string | null;
   cooldownUntil: string | null;
   log: BattleLog | BattleLogV2;
+  /** Three plain-words lines from the v2 log (ADR-0172); null for v1 or older servers. */
+  summary?: string[] | null;
   /** Null when this is a replay of an attempt already applied. */
   energy: number | null;
   energyUpdatedAt: string | null;
@@ -507,6 +510,8 @@ export interface DenBattleResult {
   defenderTribe: TribeId;
   createdAt: string;
   log: BattleLog | BattleLogV2;
+  /** Three plain-words lines from the v2 log (ADR-0172); null for v1 or older servers. */
+  summary?: string[] | null;
 }
 
 /** `GET /world` (ADR-0034): the current World Pulse, public and cached until the hour ends. */
@@ -816,6 +821,11 @@ export interface ApiClient {
     limit?: number;
     since?: number;
   }): Promise<{ events: ActivityEventRecord[] }>;
+  /** One page of the Chronicle, newest first (ADR-0185). */
+  getChronicle(options?: {
+    before?: number;
+    limit?: number;
+  }): Promise<{ entries: ChronicleEntry[]; nextBefore: number | null }>;
   claimQuest(period: QuestPeriod, slot: number): Promise<QuestClaimResult>;
   rerollQuest(slot: number): Promise<QuestsResponse>;
   /** Clans v0 (ADR-0119). */
@@ -1033,6 +1043,15 @@ export function createApiClient(options: {
       }),
     getLandmarks: () => request<LandmarkResponse>("/landmarks"),
     getQuests: () => request<QuestsResponse>("/quests"),
+    getChronicle: (options) => {
+      const query = new URLSearchParams();
+      if (options?.before !== undefined) query.set("before", String(options.before));
+      if (options?.limit !== undefined) query.set("limit", String(options.limit));
+      const suffix = query.toString();
+      return request<{ entries: ChronicleEntry[]; nextBefore: number | null }>(
+        `/chronicle${suffix ? `?${suffix}` : ""}`,
+      );
+    },
     getActivity: (options) => {
       const query = new URLSearchParams();
       if (options?.limit !== undefined) query.set("limit", String(options.limit));
