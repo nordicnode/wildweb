@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "$comment": "Forage materials (living-world 3.4/3.5, Task 15 L7a). Two per biome; ids are kebab-case and match extension/src/art.ts MATERIAL_ART (ADR-0068 icons). Art only so far: no drops, inventory or crafting are wired. Blightshards (from cleansing) come later.",
+  "$comment": "Forage materials (living-world 3.4/3.5, ADR-0145). Two per biome; ids are kebab-case and match extension/src/art.ts MATERIAL_ART (ADR-0068 icons). `materials` is the forage list (pinned by the material-art test); `special` holds materials that are granted by an action instead of foraged and have no biome.",
   "materials": [
     { "id": "peat", "name": "Bog Peat", "biome": "swamp" },
     { "id": "reed", "name": "Marsh Reed", "biome": "swamp" },
@@ -14,5 +14,6 @@
     { "id": "amber", "name": "Amber", "biome": "jungle" },
     { "id": "slate", "name": "Slate", "biome": "highlands" },
     { "id": "wool", "name": "Wool", "biome": "highlands" }
-  ]
+  ],
+  "special": [{ "id": "blightshard", "name": "Blightshard", "source": "cleanse" }]
 }

@@ -198,6 +198,12 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
       };
 }
 
+import type {
+  ForageInput,
+  ForageResult,
+  GrantMaterialResult,
+  InventoryRecord,
+} from "../src/materials";
 import type { TendCreatureInput, TendCreatureResult } from "../src/tend";
 
 export const TEST_EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
@@ -316,6 +322,9 @@ interface MemoryMapEntry {
 
 export class MemoryGameRepository implements GameRepository {
   readonly profiles = new Map<string, ProfileRecord>();
+  /** Materials (ADR-0145): held counts and the once-a-day-per-site forages. */
+  readonly materialInventory = new Map<string, Map<string, number>>();
+  readonly materialForages = new Map<string, Set<string>>();
   readonly activityEvents: ActivityEventRecord[] = [];
   private activityId = 0;
   readonly creatures: CreatureRecord[] = [];
@@ -1388,6 +1397,66 @@ export class MemoryGameRepository implements GameRepository {
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,
     };
+  }
+
+  /** Mirrors 0046 forage_material: one per den key per UTC day, capped per day. */
+  async forageMaterial(input: ForageInput): Promise<ForageResult> {
+    if (!this.profiles.has(input.userId)) {
+      return { outcome: "profile_missing" };
+    }
+    if (
+      input.dailyCap < 1 ||
+      input.denKey.length === 0 ||
+      !/^[a-z][a-z0-9-]*$/.test(input.material)
+    ) {
+      return { outcome: "invalid" };
+    }
+    const dayKey = `${input.day}:${input.denKey}`;
+    const seen = this.materialForages.get(input.userId) ?? new Set<string>();
+    this.materialForages.set(input.userId, seen);
+    if (seen.has(dayKey)) {
+      return { outcome: "already_foraged" };
+    }
+    const today = [...seen].filter((key) => key.startsWith(`${input.day}:`)).length;
+    if (today >= input.dailyCap) {
+      return { outcome: "daily_cap" };
+    }
+    seen.add(dayKey);
+    const held = this.materialInventory.get(input.userId) ?? new Map<string, number>();
+    this.materialInventory.set(input.userId, held);
+    const count = (held.get(input.material) ?? 0) + 1;
+    held.set(input.material, count);
+    return { outcome: "foraged", material: input.material, count, foragesToday: today + 1 };
+  }
+
+  async grantMaterial(
+    userId: string,
+    material: string,
+    count: number,
+    _now: number,
+  ): Promise<GrantMaterialResult> {
+    if (count < 1 || count > 100 || !/^[a-z][a-z0-9-]*$/.test(material)) {
+      return { outcome: "invalid" };
+    }
+    if (!this.profiles.has(userId)) {
+      return { outcome: "profile_missing" };
+    }
+    const held = this.materialInventory.get(userId) ?? new Map<string, number>();
+    this.materialInventory.set(userId, held);
+    const next = (held.get(material) ?? 0) + count;
+    held.set(material, next);
+    return { outcome: "granted", material, count: next };
+  }
+
+  async listMaterials(userId: string): Promise<InventoryRecord[]> {
+    const held = this.materialInventory.get(userId);
+    if (!held) {
+      return [];
+    }
+    return [...held.entries()]
+      .filter(([, count]) => count > 0)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([material, count]) => ({ material, count }));
   }
 
   /** Mirrors 0021 tend_creature: KO tending plus Blight care, same order, same outcomes. */

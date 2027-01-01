@@ -61,6 +61,7 @@ describe("auth middleware", () => {
       clan: null,
       clanCooldownUntil: null,
       guardedDens: [],
+      inventory: [],
     });
   });
 
@@ -160,6 +161,7 @@ describe("HS256 verifier", () => {
       clan: null,
       clanCooldownUntil: null,
       guardedDens: [],
+      inventory: [],
     });
   });
 });

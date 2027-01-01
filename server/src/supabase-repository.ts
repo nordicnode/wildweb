@@ -88,6 +88,7 @@ import type {
   NoteClanResult,
 } from "./clans";
 import type { ServerEnv } from "./config";
+import type { ForageResult, GrantMaterialResult, InventoryRecord } from "./materials";
 import type { ClaimQuestResult, QuestStateRecord, RerollQuestResult } from "./quests";
 import type {
   ActivityEventInput,
@@ -2518,6 +2519,52 @@ export function createSupabaseRepository(
       }));
     },
 
+    async forageMaterial(input): Promise<ForageResult> {
+      const result = await rpc<{
+        outcome: string;
+        material?: string;
+        count?: number;
+        forages_today?: number;
+      }>("forage_material", {
+        p_user_id: input.userId,
+        p_den_key: input.denKey,
+        p_material: input.material,
+        p_day: input.day,
+        p_daily_cap: input.dailyCap,
+        p_now: iso(input.now),
+      });
+      if (result.outcome === "foraged") {
+        return {
+          outcome: "foraged",
+          material: result.material ?? input.material,
+          count: Number(result.count ?? 0),
+          foragesToday: Number(result.forages_today ?? 0),
+        };
+      }
+      return {
+        outcome: result.outcome as "already_foraged" | "daily_cap" | "invalid" | "profile_missing",
+      };
+    },
+
+    async grantMaterial(userId, material, count, now): Promise<GrantMaterialResult> {
+      const result = await rpc<{ outcome: string; count?: number }>("grant_material", {
+        p_user_id: userId,
+        p_material: material,
+        p_count: count,
+        p_now: iso(now),
+      });
+      if (result.outcome === "granted") {
+        return { outcome: "granted", material, count: Number(result.count ?? 0) };
+      }
+      return { outcome: result.outcome === "profile_missing" ? "profile_missing" : "invalid" };
+    },
+
+    async listMaterials(userId): Promise<InventoryRecord[]> {
+      const rows = await selectRows<{ materials: Record<string, number> | null }>(
+        `profiles?id=eq.${encodeURIComponent(userId)}&select=materials&limit=1`,
+      );
+      return materialRows(rows[0]?.materials ?? null);
+    },
     async noteDexTier(input): Promise<void> {
       await rpc<unknown>("note_dex_tier", {
         p_user_id: input.userId,
@@ -2530,6 +2577,17 @@ export function createSupabaseRepository(
       });
     },
   };
+}
+
+/** The materials wallet (profiles.materials, shared with the den yield) as a sorted list. */
+function materialRows(materials: Record<string, number> | null): InventoryRecord[] {
+  if (!materials) {
+    return [];
+  }
+  return Object.entries(materials)
+    .filter(([, count]) => Number(count) > 0)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([material, count]) => ({ material, count: Number(count) }));
 }
 
 export type { PickTribeResult };

@@ -28,6 +28,7 @@ import type {
 import type { BlightRepository } from "./blight";
 import type { BustleRepository } from "./bustle";
 import type { ClanRepository } from "./clans";
+import type { MaterialsRepository } from "./materials";
 import type { QuestRepository } from "./quests";
 import type { TendRepository } from "./tend";
 
@@ -318,6 +319,7 @@ export interface GameRepository
     WorldRepository,
     WorldEventsRepository,
     TendRepository,
+    MaterialsRepository,
     BlightRepository,
     QuestRepository,
     ClanRepository,
