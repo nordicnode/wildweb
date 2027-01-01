@@ -811,9 +811,19 @@ export interface QuestStreak {
   best: number;
   /** UTC day of the last completed streak day, or null. */
   lastDay: number | null;
+  /**
+   * Completed streak days since the last bonus (ADR-0431 stamp card): a missed
+   * day never resets it, so every seven completed days still pays.
+   */
+  stamps?: number;
 }
 
-/** The streak after `day` is completed (mirrors quest_claim in migration 0017). */
+/**
+ * The streak after `day` is completed (mirrors quest_claim in migration 0122).
+ * `current` is the live run of consecutive days; `stamps` counts completed
+ * streak days and is never reset by a missed day, so the bonus is paid every
+ * `QUEST.streakDays` completed days however they fall.
+ */
 export function advanceStreak(
   prev: QuestStreak | null,
   day: number,
@@ -822,11 +832,13 @@ export function advanceStreak(
     return { ...prev, bonus: false };
   }
   const current = prev && prev.lastDay === day - 1 ? prev.current + 1 : 1;
+  const stamps = (prev?.stamps ?? 0) + 1;
   return {
     current,
     best: Math.max(prev?.best ?? 0, current),
     lastDay: day,
-    bonus: current % QUEST.streakDays === 0,
+    stamps,
+    bonus: stamps % QUEST.streakDays === 0,
   };
 }
 
@@ -843,7 +855,9 @@ export function streakView(streak: QuestStreak | null, today: number): StreakVie
   const live =
     streak && streak.lastDay !== null && streak.lastDay >= today - 1 ? streak.current : 0;
   const doneToday = streak?.lastDay === today;
-  const next = live % QUEST.streakDays;
+  // Stamp card (ADR-0431): the bonus counts completed days, not the live run.
+  const stamps = streak?.stamps ?? live;
+  const next = stamps % QUEST.streakDays;
   return {
     current: live,
     best: streak?.best ?? 0,

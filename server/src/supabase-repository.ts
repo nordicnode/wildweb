@@ -967,6 +967,7 @@ interface DbStreak {
   current: number;
   best: number;
   last_day: number | null;
+  stamps?: number | null;
 }
 
 function mapQuestReward(row: DbQuestReward | null | undefined) {
@@ -991,6 +992,7 @@ function mapStreak(row: DbStreak | null | undefined): QuestStreak | null {
         current: Number(row.current),
         best: Number(row.best),
         lastDay: row.last_day === null ? null : Number(row.last_day),
+        ...(row.stamps === undefined || row.stamps === null ? {} : { stamps: Number(row.stamps) }),
       }
     : null;
 }

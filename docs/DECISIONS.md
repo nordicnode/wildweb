@@ -136,6 +136,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0295 — Fresh-player pacing model: `shared/src/sim/pacing.ts` simulates the first days of a brand-new account with the real energy tank, per-site encounter roll, catch chances, scout eggs and generated daily quest set; flags where a new player stalls (50% claim a day-1 quest, 0% claim all three, 1.06 of 3 day-1 quests are out of reach) (no migration)
 - ADR-0296 — Repeatable Shells sink proposals: `shared/src/sim/sinks.ts` measures three candidate sinks beside the Trader (squad tonics, Bazaar material trades, rotating season titles) against the same three lifestyles; Bazaar trades close the day-84 hoard to ≤ 4 Shells, squad tonics cut it 38–72% (no migration)
 - ADR-0297 — Season Renown in the economy ledger: `simulateEconomy` now carries the ADR-0161 Renown awards behind `SEASON_RULES.dailyCap`; every lifestyle sits at the 60/day cap after a few actions and the underdog multiplier cannot lift it (no migration)
+- ADR-0431 — Streak stamp card: the 7-day streak bonus counts completed streak days on a counter a missed day never resets (Backlog B-27, migration 0122)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0252 — The extension test suite tolerates a loaded CI runner: a 20 s vitest timeout and `--bypass-lock` on the temp-dir Firefox build so the two parallel vite builds stop clashing (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
@@ -2967,3 +2968,26 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0431 — Streak stamp card: the 7-day bonus counts completed streak days, not the live run (Backlog B-27)
+
+Status: Accepted (2027-01-01, Hark's ruling on the B-27 simulator numbers). Migration 0122 (`supabase/migrations/0122_streak_stamps.sql`), `shared/src/quests.ts`, `server/src/supabase-repository.ts`, server memory repository.
+
+Context: the B-27 simulator (ADR-0430, `shared/src/sim/streak.ts`) showed the live rule is all or nothing: a perfect player earned 8 bonuses in 56 days (800 Shells), while a player who missed one day a week earned **0** — a missed day reset `current` to 1 and cost up to six streak days. The simulator also showed a one-day-per-cycle grace restored the weekly misser to the perfect ceiling. Hark ruled for the simpler, fairer shape: a **stamp card**.
+
+Decision:
+- **Model.** `quest_streaks.stamps` counts every completed streak day; a missed day never reduces it. `current` (live consecutive run) and `best` (longest run) keep their meaning for display. `advanceStreak` increments `stamps` once per completed day and pays the bonus when `stamps % QUEST.streakDays === 0`; `streakView.toBonus` counts down from `stamps`. The same day claimed twice never double-counts.
+- **Rewards unchanged.** `QUEST.streakDays = 7`, `QUEST.streakBonus` stays 100 Shells, 150 XP and one egg; `bonus.days` reports the stamp count.
+- **SQL (migration 0122).** `quest_streaks.stamps int not null default 0 check (stamps >= 0)`, backfilled `stamps = current % 7` for existing rows so a player mid-run keeps their progress toward the next bonus; `quest_claim` recreated from its latest definition on main (0044, ADR-0141) with `stamps = stamps + 1` and the bonus on `stamps % p_streak_days = 0`. Same 17-argument signature and grants.
+- **Server.** `mapStreak` reads `stamps` (absent on an older database, where `streakView` falls back to the live run); the memory repository mirrors the SQL; the bonus `days` reads `stamps`.
+
+Numbers the ruling was made on (28 days, `advanceStreak` over real `QUEST` constants):
+- Every-day player: 4 of 4 bonuses (unchanged).
+- One missed day: **3** (was 0).
+- Six days a week, every week: **3** (was 0), 24 stamps.
+- Two misses: 2.
+
+Consequences:
+- The bonus is reachable at any attendance rate: every seven completed days pays, however they fall. No grace logic, no reset, no streak loss to a missed day.
+- A returning player keeps their card; `current` resets to 1 as before and `best` still shows the longest run.
+- Deploy order: apply 0122 before the Worker that reads `stamps`. An older Worker on the new database works unchanged (`stamps` defaults to 0 and `quest_claim` still takes the same arguments). Not applied to any live database in this PR.
+- Tests: `shared/test/streak-stamps.test.ts` (6) and `supabase/test/streak-stamps.test.ts` (PGlite: 24 of 28 days pays 3, a miss never reduces the counter, every-day 4, one-miss 3). **Needs UI / graphics:** none (the panel already shows the countdown from `toBonus`).
