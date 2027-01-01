@@ -44,9 +44,6 @@ import {
   type QuestsResponse,
   type QuestView,
   type ScoutResult,
-  type TradeRequest,
-  type TraderGoodView,
-  type TraderResponse,
 } from "./api";
 import { BIOME_ART, LOGO_ART, pixelArt, TRIBE_ART } from "./art";
 import { AuthError, chromeLaunchWebAuthFlow, createAuthManager, type OAuthProvider } from "./auth";
@@ -189,16 +186,6 @@ import {
 } from "./site-sorting";
 import { sparAgainstGuards } from "./spar";
 import { renderStatPanel, statPanelModel } from "./stat-panel";
-import {
-  canAfford,
-  titleLabel,
-  tradeNotice,
-  traderIntro,
-  traderPriceText,
-  traderPurseLine,
-  traderSections,
-} from "./trader";
-import { renderTrainSpot } from "./train-spot";
 import { readStoredControl, siteControlLine, writeStoredControl } from "./tribe-control";
 import { obtainTurnstileToken } from "./turnstile";
 import { creatureTypeChips, renderTypeChips } from "./type-chips";
@@ -325,8 +312,6 @@ interface UiState {
   itemEdit: string | null;
   /** Owned held items from GET /inventory (ADR-0150); null until loaded or on an older server. */
   inventory: InventoryItem[] | null;
-  /** The Trader's goods and prices from GET /trader (ADR-0151); null until loaded. */
-  trader: TraderResponse | null;
   /** Creature whose text orders editor is open (ADR-0117). */
   ordersEdit: string | null;
   /** Local sparring result for the current site (ADR-0117); never sent to the server. */
@@ -373,7 +358,6 @@ const state: UiState = {
   loadoutEdit: null,
   itemEdit: null,
   inventory: null,
-  trader: null,
   ordersEdit: null,
   spar: null,
   clanPanel: null,
@@ -444,7 +428,6 @@ async function refreshMe(): Promise<void> {
     void loadQuests();
     void loadInventory();
     void loadActivity();
-    void loadTrader();
     void trackCreatures(me.creatures);
   }
 }
@@ -505,16 +488,6 @@ async function loadInventory(): Promise<void> {
     render();
   } catch {
     // Older server or a blip: the item picker falls back to the full catalogue.
-  }
-}
-
-/** Fetches the Trader's goods and prices and redraws; hidden on an older server. */
-async function loadTrader(): Promise<void> {
-  try {
-    state.trader = await api.getTrader(state.denKey);
-    render();
-  } catch {
-    // The Trader is a bonus card; the next action or reopen refreshes it.
   }
 }
 
@@ -1566,10 +1539,8 @@ function renderHome(section: HTMLElement): void {
     return;
   }
   const tribeName = profile.tribeId ? TRIBES[profile.tribeId].name : "No tribe";
-  const title = titleLabel(profile.title);
-  const trainer = title ? `${profile.displayName} · ${title}` : profile.displayName;
   const status = el("p", {
-    text: `${trainer} · ${tribeName}`,
+    text: `${profile.displayName} · ${tribeName}`,
     className: "with-art",
     data: { status: "" },
   });
@@ -1617,10 +1588,6 @@ function renderHome(section: HTMLElement): void {
   const quests = renderQuests();
   if (quests) {
     section.append(quests);
-  }
-  const trader = renderTrader();
-  if (trader) {
-    section.append(trader);
   }
   const eggs = renderEggs();
   if (eggs) {
@@ -1698,7 +1665,6 @@ function renderHome(section: HTMLElement): void {
           busy: state.busy,
         }),
       );
-      card.append(renderTrainSpot(creature));
     }
     // Plain-text loadout editor (ADR-0113): 1-4 techniques from the launch set.
     const loadoutIds = creatureLoadout(creature);
@@ -2103,144 +2069,6 @@ function renderQuests(): HTMLElement | null {
     card.append(list);
   }
   return card;
-}
-
-/** The Trader's plain-text card (ADR-0151): the Shells sink for items, training, eggs, rename and titles. */
-function renderTrader(): HTMLElement | null {
-  const trader = state.trader;
-  if (!trader) {
-    return null;
-  }
-  const card = el("div", { className: "site-card", data: { trader: "" } });
-  card.append(el("h2", { text: "Trader" }));
-  card.append(el("p", { text: traderPurseLine(trader.shells), data: { traderPurse: "" } }));
-  card.append(
-    el("p", { text: traderIntro(trader), className: "tend-note", data: { traderIntro: "" } }),
-  );
-  const creatures = state.me?.creatures ?? [];
-  const eggs = state.me?.eggs ?? [];
-  for (const section of traderSections(trader)) {
-    card.append(el("h3", { text: section.label, data: { traderGroup: section.group } }));
-    const list = el("ul", { className: "rest-list" });
-    for (const good of section.rows) {
-      const row = el("li", { data: { tradeGood: good.sku } });
-      row.append(el("span", { text: `${good.name} — ${traderPriceText(good, trader.atBazaar)}` }));
-      row.append(el("p", { text: good.description, className: "tend-note" }));
-      let hasTarget = true;
-      if (good.kind === "tonic") {
-        if (creatures.length === 0) {
-          hasTarget = false;
-          row.append(
-            el("p", {
-              text: "No creatures yet. Hatch your starter first.",
-              className: "tend-note",
-            }),
-          );
-        } else {
-          const select = document.createElement("select");
-          select.setAttribute("aria-label", `Creature for ${good.name}`);
-          for (const creature of creatures) {
-            const option = document.createElement("option");
-            option.value = creature.id;
-            option.textContent = `${creatureDisplayName(creature)} (${creature.tpUnspent ?? 0} points waiting)`;
-            select.append(option);
-          }
-          row.append(select);
-        }
-      } else if (good.kind === "warmth") {
-        if (eggs.length === 0) {
-          hasTarget = false;
-          row.append(
-            el("p", {
-              text: "No eggs waiting. Find eggs by scouting dens, quests, Blight Hearts, clan goals or breeding.",
-              className: "tend-note",
-            }),
-          );
-        } else {
-          const select = document.createElement("select");
-          select.setAttribute("aria-label", `Egg for ${good.name}`);
-          for (const egg of eggs) {
-            const option = document.createElement("option");
-            option.value = egg.id;
-            option.textContent = `${speciesName(egg.speciesId)} egg (hatches ${new Date(egg.hatchAt).toLocaleString()})`;
-            select.append(option);
-          }
-          row.append(select);
-        }
-      } else if (good.kind === "rename") {
-        const input = document.createElement("input");
-        input.type = "text";
-        input.value = state.me?.profile?.displayName ?? "";
-        input.maxLength = trader.renameMaxLength;
-        input.setAttribute("aria-label", "New trainer name");
-        input.dataset.traderName = "";
-        input.disabled = state.busy;
-        row.append(input);
-      }
-      if (good.kind === "title" && state.me?.profile?.title === good.title) {
-        row.append(el("span", { text: "Current title", className: "tend-note" }));
-      } else if (hasTarget) {
-        row.append(
-          actionButton("Buy", { action: "trade-buy", sku: good.sku }, () =>
-            buyFromTrader(good, row),
-          ),
-        );
-      }
-      if (!canAfford(trader.shells, good.price)) {
-        row.append(
-          el("p", {
-            text: "Earn Shells by completing quests.",
-            className: "tend-note",
-            data: { traderShort: "" },
-          }),
-        );
-      }
-      list.append(row);
-    }
-    card.append(list);
-  }
-  return card;
-}
-
-function buyFromTrader(good: TraderGoodView, row: HTMLElement): void {
-  const trader = state.trader;
-  const request: TradeRequest = { sku: good.sku, requestId: newRequestId() };
-  if (state.denKey) {
-    request.at = state.denKey;
-  }
-  if (good.kind === "tonic") {
-    const select = row.querySelector("select");
-    if (!select?.value) {
-      return;
-    }
-    request.creatureId = select.value;
-  } else if (good.kind === "warmth") {
-    const select = row.querySelector("select");
-    if (!select?.value) {
-      return;
-    }
-    request.eggId = select.value;
-  } else if (good.kind === "rename") {
-    request.name = row.querySelector("input")?.value ?? "";
-  }
-  void withBusy(async () => {
-    const result = await api.trade(request);
-    state.notice = tradeNotice(result, good, trader?.warmthHours ?? 6);
-    if (state.me?.profile) {
-      state.me.profile.shells = result.shells;
-      if (result.displayName) {
-        state.me.profile.displayName = result.displayName;
-      }
-      if (result.title) {
-        state.me.profile.title = result.title;
-      }
-    }
-    await refreshMe();
-    await loadTrader();
-    if (good.kind === "item") {
-      await loadInventory();
-    }
-  });
 }
 
 /** Unhatched eggs as pixel-egg tiles with a Hatch button once ready (ADR-0102, ADR-0055). */
@@ -3366,7 +3194,6 @@ async function refreshSite(tab: ActiveTab): Promise<void> {
   state.site = await classifySiteOnDevice(tab.url, { store: localStore, signals });
   state.siteKey = state.site ? await siteKeyFor(state.site) : null;
   state.denKey = await cachedDenKey(localStore, state.site);
-  void loadTrader();
 }
 
 // The panel stays open while the player switches tabs or navigates, so it follows
