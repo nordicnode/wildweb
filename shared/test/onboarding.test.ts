@@ -45,29 +45,32 @@ const record = (patch: Partial<TrailRecord> = {}): TrailRecord => ({
   ...patch,
 });
 
-/** Quest sets generated on main before O4 (same seeds, players and options), as templateId|goal|param. */
+/**
+ * Quest sets for fixed seeds, players and options (as templateId|goal|param), so
+ * the day-one unlock gating can prove it never changes what a set contains.
+ * Regenerated with the Quests 2.0 templates (ADR-0256); main's pre-2.0 golden is
+ * in the PR history.
+ */
 const MAIN_SETS: Record<string, string[]> = {
-  "1:daily:null": ["dex-new|1|null", "catch-twilight|1|null", "cleanse-any|3|null"],
-  "1:daily:1": ["dex-new|1|null", "tend|2|null", "cleanse-any|3|null"],
-  "1:weekly:null": ["w-win|4|null", "w-catch-biomes|4|null", "w-hold|24|null"],
-  "2:daily:null": ["scout-wilds|1|null", "guard-any|1|null", "catch-weather|1|bazaar.haze"],
-  "2:daily:1": ["scout-wilds|1|null", "cleanse-any|4|null", "catch-weather|1|bazaar.haze"],
-  "2:weekly:null": ["w-scout|16|null", "w-guard|7|null", "w-rare|3|null"],
-  "3:daily:null": ["tend|2|null", "scout-wilds|1|null", "cleanse-any|3|null"],
-  "3:daily:1": ["tend|2|null", "guard-biome|1|reef", "cleanse-any|3|null"],
-  "3:weekly:null": ["w-dex|4|null", "w-heart|12|null", "w-scout|20|null"],
-  "4:daily:null": ["scout-wilds|2|null", "catch-uncommon|1|null", "cleanse-heart|1|null"],
-  "4:daily:1": ["scout-wilds|2|null", "guard-any|2|null", "cleanse-heart|1|null"],
-  "4:weekly:null": ["w-catch-biomes|4|null", "w-dex|4|null", "w-win|3|null"],
-  "5:daily:null": ["cleanse-biome|2|bazaar", "scout-biome|3|swamp", "spot-rare|1|null"],
-  "5:daily:1": ["cleanse-biome|2|bazaar", "catch-biome|1|highlands", "spot-rare|1|null"],
-  "5:weekly:null": ["w-catch-biomes|5|null", "w-heart|12|null", "w-hold|24|null"],
-  "6:daily:null": ["catch-twilight|1|null", "dex-new|1|null", "scout-dens|3|null"],
-  "6:daily:1": ["catch-twilight|1|null", "cleanse-any|3|null", "scout-dens|3|null"],
-  "6:weekly:null": ["w-catch-types|5|null", "w-scout|16|null", "w-dex|5|null"],
-};
-
-const summary = (quests: readonly Quest[]) =>
+  "1:daily:null": ["cleanse-any|2|null", "catch-blighted|1|null", "dex-new|1|null"],
+  "1:daily:1": ["cleanse-any|2|null", "forage-any|2|null", "dex-new|1|null"],
+  "1:weekly:null": ["w-breed|1|null", "w-catch-types|5|null", "w-trade|2|null"],
+  "2:daily:null": ["catch-any|2|null", "battle-win|1|null", "catch-landmark|2|null"],
+  "2:daily:1": ["catch-any|2|null", "cleanse-heart|3|null", "catch-landmark|2|null"],
+  "2:weekly:null": ["w-guard|7|null", "w-win|3|null", "w-cleanse|20|null"],
+  "3:daily:null": ["forage-any|2|null", "scout-wilds|1|null", "cleanse-heart|2|null"],
+  "3:daily:1": ["forage-any|2|null", "tend|2|null", "cleanse-heart|2|null"],
+  "3:weekly:null": ["w-cleanse|19|null", "w-scout|19|null", "w-dex|5|null"],
+  "4:daily:null": ["scout-wilds|2|null", "spot-rare|1|null", "cleanse-any|2|null"],
+  "4:daily:1": ["scout-wilds|2|null", "catch-wilds|2|null", "cleanse-any|2|null"],
+  "4:weekly:null": ["w-catch-biomes|4|null", "w-cleanse|19|null", "w-trade|2|null"],
+  "5:daily:null": ["guard-any|2|null", "catch-type|1|mind", "scout-biomes|3|null"],
+  "5:daily:1": ["guard-any|2|null", "dex-new|1|null", "scout-biomes|3|null"],
+  "5:weekly:null": ["w-catch-biomes|5|null", "w-scout|19|null", "w-tend|5|null"],
+  "6:daily:null": ["catch-weather|1|caverns.still", "battle-win|1|null", "scout-biomes|3|null"],
+  "6:daily:1": ["catch-weather|1|caverns.still", "dex-new|1|null", "scout-biomes|3|null"],
+  "6:weekly:null": ["w-catch-night|5|null", "w-guard|7|null", "w-dex|5|null"],
+};\n\nconst summary = (quests: readonly Quest[]) =>
   quests.map((q) => `${q.templateId}|${q.goal}|${q.param}`);
 
 describe("trail record", () => {
@@ -254,7 +257,7 @@ describe("questUnlocks", () => {
 });
 
 describe("generateQuests with unlocks", () => {
-  it("leaves every set exactly as main generated it when nothing is limited", () => {
+  it("generates the same sets whether the pool is limited or fully unlocked", () => {
     for (const [key, expected] of Object.entries(MAIN_SETS)) {
       const [i, period, reroll] = key.split(":") as [string, "daily" | "weekly", string];
       const input = {
@@ -342,16 +345,16 @@ describe("formatFunnelReport", () => {
     ];
     const text = formatFunnelReport(rows, { from: "2027-01-01", to: "2027-01-08" });
     expect(text).toContain("signed up from 2027-01-01 to 2027-01-08");
-    expect(text).toMatch(/1\. Signed up\s+40\s+100%/);
-    expect(text).toMatch(/4\. Caught a first wild creature\s+30\s+75%\s+83\.3%/);
-    expect(text).toMatch(/9\. Finished the First Trail\s+15\s+37\.5%\s+83\.3%/);
+    expect(text).toMatch(/1. Signed ups+40s+100%/);
+    expect(text).toMatch(/4. Caught a first wild creatures+30s+75%s+83.3%/);
+    expect(text).toMatch(/9. Finished the First Trails+15s+37.5%s+83.3%/);
     expect(text).toContain("Skipped the tutorial: 4 (10% of sign-ups)");
-    expect(text.split("\n").filter((l) => /^\d\. /.test(l))).toHaveLength(FUNNEL_STEPS.length);
+    expect(text.split("\n").filter((l) => /^d. /.test(l))).toHaveLength(FUNNEL_STEPS.length);
   });
 
   it("shows zeros and dashes for an empty window instead of dividing by zero", () => {
     const text = formatFunnelReport([], { from: "2027-01-01", to: "2027-01-02" });
-    expect(text).toMatch(/1\. Signed up\s+0\s+-/);
+    expect(text).toMatch(/1. Signed ups+0s+-/);
     expect(text).not.toContain("NaN");
     expect(text).not.toContain("Infinity");
   });
