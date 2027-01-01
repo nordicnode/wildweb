@@ -147,7 +147,6 @@ describe("0086 rumour sifters (ADR-0186)", () => {
     }
   });
 
-
   it("whispers about dens that paid, a control change and a world event", async () => {
     await createProfile(db, "11111111-1111-4111-8111-111111111111", "Ada");
     for (let i = 0; i < 3; i++) {
