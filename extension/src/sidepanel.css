@@ -260,6 +260,17 @@ li::marker {
   color: var(--good);
 }
 
+/* First wild catch: an accent-framed card so the celebration stands out
+   from the green event banner and routine notices above it. */
+.first-catch {
+  color: var(--accent-hi);
+  background: var(--panel-hi);
+  border: 2px solid var(--accent);
+  box-shadow: var(--frame);
+  padding: 10px 12px;
+  margin: 14px 0;
+}
+
 .creature-card {
   padding: 10px 12px;
   margin: 14px 0;
