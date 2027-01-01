@@ -20,6 +20,7 @@ import type {
   StatBlock,
   StoredBattleInput,
   StoredBattleInputV2,
+  TrailRecord,
   TrainingPoints,
   TrainRefusal,
   TribeId,
@@ -32,6 +33,7 @@ import type { ClanRepository } from "./clans";
 import type { MaterialsRepository } from "./materials";
 import type { QuestRepository } from "./quests";
 import type { TendRepository } from "./tend";
+import type { TrailRepository } from "./trail";
 
 export interface ProfileRecord {
   id: string;
@@ -53,6 +55,8 @@ export interface ProfileRecord {
   materials?: Record<string, number>;
   /** Cosmetic title slug bought at the Trader (ADR-0151); null or absent means none. */
   title?: string | null;
+  /** Tutorial progress (onboarding O4, ADR-0128); absent before migration 0061. */
+  trail?: TrailRecord;
 }
 
 export interface CreatureRecord {
@@ -339,6 +343,7 @@ export interface GameRepository
     MaterialsRepository,
     BlightRepository,
     QuestRepository,
+    TrailRepository,
     ClanRepository,
     BustleRepository,
     MapRepository,

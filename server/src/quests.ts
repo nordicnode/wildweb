@@ -1,4 +1,5 @@
 import {
+  ALL_QUEST_SYSTEMS,
   BIOMES,
   type CreatureSpeciesId,
   DAY_MS,
@@ -15,9 +16,12 @@ import {
   type QuestStreak,
   questDay,
   questProgress,
+  questSystemNames,
   questTags,
+  questUnlocks,
   questWeek,
   streakView,
+  type TrailRecord,
   WORLD_BIOMES,
   type WorldPulse,
   weeklyResetAt,
@@ -53,7 +57,21 @@ export interface QuestClaimRecord {
   claimedAt: string;
 }
 
+/**
+ * What migration 0061 adds to quest_state (onboarding O4, ADR-0128): the
+ * player's hatch time and trail record, and the quest systems pinned for this
+ * day and week while they were new. Absent on a database before 0061, which
+ * means no limit.
+ */
+export interface QuestOnboardingState {
+  hatchedAt: string | null;
+  trail: TrailRecord;
+  dailySystems: number | null;
+  weeklySystems: number | null;
+}
+
 export interface QuestStateRecord {
+  onboarding?: QuestOnboardingState;
   weekSeed: string | null;
   shells: number;
   rerollSlot: number | null;
@@ -105,6 +123,16 @@ export type ClaimQuestResult =
 
 export type RerollQuestResult = "rerolled" | "already_rerolled" | "claimed" | "profile_missing";
 
+export interface PinQuestSystemsInput {
+  userId: string;
+  day: number;
+  week: number;
+  /** Systems to pin for the day, or null to leave the day unpinned. */
+  daily: number | null;
+  weekly: number | null;
+  now: number;
+}
+
 export interface QuestRepository {
   /** +1 on each tag for the player's UTC day (quest_note, migration 0017). */
   noteQuestActivity(
@@ -117,6 +145,13 @@ export interface QuestRepository {
   questState(input: QuestStateInput): Promise<QuestStateRecord | null>;
   rerollQuest(userId: string, day: number, slot: number, now: number): Promise<RerollQuestResult>;
   claimQuest(input: ClaimQuestInput): Promise<ClaimQuestResult>;
+  /**
+   * Pins a new player's quest systems for the day and the week, first writer
+   * wins (quest_pin_systems, migration 0061), and answers what is pinned now.
+   */
+  pinQuestSystems(
+    input: PinQuestSystemsInput,
+  ): Promise<{ daily: number | null; weekly: number | null } | null>;
 }
 
 /**
@@ -192,10 +227,75 @@ function periodsFor(pulse: WorldPulse | null, nowMs: number): Periods | null {
   };
 }
 
+/** Quest systems the player's daily and weekly sets may use (ALL_QUEST_SYSTEMS: no limit). */
+export interface QuestSystems {
+  daily: number;
+  weekly: number;
+}
+
+const NO_LIMIT: QuestSystems = { daily: ALL_QUEST_SYSTEMS, weekly: ALL_QUEST_SYSTEMS };
+
+/**
+ * A new player's quests come only from systems they have unlocked (onboarding
+ * O4, ADR-0128). Inside the starter window the value is pinned in Postgres the
+ * first time a day's or week's set is drawn, so finishing a trail or pressing
+ * Skip mid-day changes nothing until the next set: a quest never swaps under
+ * the player, and claims stay on the quest they were made for. A pin made
+ * earlier always wins, including a week pinned while the player was new.
+ * Before migration 0061 (no onboarding state) nothing is limited. A failed
+ * pin falls back to the unpinned value for this request (logged).
+ */
+async function resolveQuestSystems(
+  repository: GameRepository,
+  userId: string,
+  periods: Pick<Periods, "day" | "week">,
+  state: QuestStateRecord,
+  nowMs: number,
+): Promise<QuestSystems> {
+  const onboarding = state.onboarding;
+  if (!onboarding) {
+    return NO_LIMIT;
+  }
+  const wanted = questUnlocks({
+    hatchedAt: onboarding.hatchedAt,
+    trail: onboarding.trail,
+    day: periods.day,
+  });
+  let daily = onboarding.dailySystems;
+  let weekly = onboarding.weeklySystems;
+  if (wanted.pin && (daily === null || weekly === null)) {
+    try {
+      const pinned = await repository.pinQuestSystems({
+        userId,
+        day: periods.day,
+        week: periods.week,
+        daily: daily === null ? wanted.systems : null,
+        weekly: weekly === null ? wanted.systems : null,
+        now: nowMs,
+      });
+      daily = pinned?.daily ?? daily;
+      weekly = pinned?.weekly ?? weekly;
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          level: "error",
+          event: "quest_pin_failed",
+          name: error instanceof Error ? error.name : "UnknownError",
+        }),
+      );
+    }
+  }
+  return {
+    daily: daily ?? wanted.systems,
+    weekly: weekly ?? wanted.systems,
+  };
+}
+
 function buildSets(
   userId: string,
   periods: Periods,
   state: QuestStateRecord,
+  systems: QuestSystems,
 ): { daily: Quest[]; weekly: Quest[] } {
   const daily = generateQuests({
     period: "daily",
@@ -204,6 +304,7 @@ function buildSets(
     periodIndex: periods.day,
     rerolledSlot: state.rerollSlot,
     activeEvents: periods.events,
+    systems: systems.daily,
   });
   const weekly = generateQuests({
     period: "weekly",
@@ -211,8 +312,23 @@ function buildSets(
     playerId: userId,
     periodIndex: periods.week,
     activeEvents: periods.events,
+    systems: systems.weekly,
   });
   return { daily, weekly };
+}
+
+/**
+ * What the panel can say about the limit: the systems today's quests draw on,
+ * and whether more kinds of quests are still to come (null: no limit today).
+ */
+function unlocksView(systems: QuestSystems) {
+  if (systems.daily === ALL_QUEST_SYSTEMS && systems.weekly === ALL_QUEST_SYSTEMS) {
+    return null;
+  }
+  return {
+    daily: questSystemNames(systems.daily),
+    weekly: questSystemNames(systems.weekly),
+  };
 }
 
 function claimFor(
@@ -291,7 +407,13 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
     userId: string,
     nowMs: number,
   ): Promise<
-    | { ok: true; repository: GameRepository; periods: Periods; state: QuestStateRecord }
+    | {
+        ok: true;
+        repository: GameRepository;
+        periods: Periods;
+        state: QuestStateRecord;
+        systems: QuestSystems;
+      }
     | { ok: false; response: Response }
   > => {
     const repository = ctx.resolveRepository(c.env);
@@ -322,11 +444,18 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
         response: errorResponse(c, 409, "profile_required", "Complete signup first"),
       };
     }
-    return { ok: true, repository, periods, state };
+    const systems = await resolveQuestSystems(repository, userId, periods, state, nowMs);
+    return { ok: true, repository, periods, state, systems };
   };
 
-  const listing = (userId: string, nowMs: number, periods: Periods, state: QuestStateRecord) => {
-    const sets = buildSets(userId, periods, state);
+  const listing = (
+    userId: string,
+    nowMs: number,
+    periods: Periods,
+    state: QuestStateRecord,
+    systems: QuestSystems,
+  ) => {
+    const sets = buildSets(userId, periods, state, systems);
     const daily = sets.daily.map((q) => viewOf(q, state.dayCounters, state));
     const weekly = sets.weekly.map((q) => viewOf(q, state.weekCounters, state));
     return {
@@ -342,6 +471,7 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
         state.rerollSlot === null && daily.some((q) => !q.claimed) && QUEST.rerollsPerDay > 0,
       shells: state.shells,
       streak: { ...streakView(state.streak, periods.day), lastDay: state.streak?.lastDay ?? null },
+      unlocks: unlocksView(systems),
       rules: {
         streakDays: QUEST.streakDays,
         streakBonusShells: QUEST.streakBonus.shells,
@@ -358,7 +488,7 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
       return loaded.response;
     }
     c.header("Cache-Control", "no-store");
-    return c.json(listing(userId, nowMs, loaded.periods, loaded.state));
+    return c.json(listing(userId, nowMs, loaded.periods, loaded.state, loaded.systems));
   });
 
   app.post("/quests/claim", ctx.requireAuth, ctx.enforceRateLimit, async (c) => {
@@ -374,8 +504,8 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
     if (!loaded.ok) {
       return loaded.response;
     }
-    const { repository, periods, state } = loaded;
-    const sets = buildSets(userId, periods, state);
+    const { repository, periods, state, systems } = loaded;
+    const sets = buildSets(userId, periods, state, systems);
     const quest = (period === "daily" ? sets.daily : sets.weekly)[slot];
     if (!quest) {
       return errorResponse(c, 404, "quest_not_found", "No such quest");
@@ -485,7 +615,13 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
       case "rerolled": {
         c.header("Cache-Control", "no-store");
         return c.json(
-          listing(userId, nowMs, loaded.periods, { ...loaded.state, rerollSlot: slot }),
+          listing(
+            userId,
+            nowMs,
+            loaded.periods,
+            { ...loaded.state, rerollSlot: slot },
+            loaded.systems,
+          ),
         );
       }
     }

@@ -57,6 +57,7 @@ describe("migrations", () => {
       "quest_claims",
       "quest_rerolls",
       "quest_streaks",
+      "quest_unlocks",
       "quest_weeks",
       "rate_limit_windows",
       "season_renown_days",

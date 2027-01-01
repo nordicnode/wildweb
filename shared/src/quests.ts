@@ -2,6 +2,7 @@ import questsJson from "../../data/quests.json";
 import { BIOMES } from "./constants";
 import type { CreatureSpeciesId } from "./creature-species";
 import type { RarityTier } from "./encounter";
+import { ALL_QUEST_SYSTEMS, metricSystems, STARTER_QUEST_SYSTEMS } from "./onboarding";
 import { createRng, type Rng } from "./rng";
 import { TYPE_CHART, TYPE_IDS, type TypeId } from "./type-chart";
 import type { BiomeId } from "./types";
@@ -66,6 +67,8 @@ export interface QuestTemplate {
   param?: QuestParamKind;
   /** Only offered while this real-world event condition is active (E1, ADR-0122). */
   event?: string;
+  /** Game systems the quest needs (QUEST_SYSTEM_BITS, onboarding O4, ADR-0128), from its metric. */
+  systems: number;
 }
 
 export interface Quest {
@@ -251,6 +254,10 @@ function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestT
   if (event !== undefined && (typeof event !== "string" || !EVENT_CONDITION_RE.test(event))) {
     return fail(`${id}: bad event condition`);
   }
+  const systems = metricSystems(metric);
+  if (systems === null) {
+    return fail(`${id}: metric needs a system in shared/src/onboarding.ts metricSystems`);
+  }
   const template: QuestTemplate = {
     id,
     period,
@@ -269,6 +276,7 @@ function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestT
       egg: reward.egg,
     },
     weight,
+    systems,
   };
   if (param !== undefined) {
     template.param = param;
@@ -277,6 +285,23 @@ function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestT
     template.event = event;
   }
   return template;
+}
+
+/**
+ * The templates a player with only `systems` unlocked can get (onboarding O4,
+ * ADR-0128). ALL_QUEST_SYSTEMS is no limit: the pool comes back unchanged.
+ * Otherwise a template must need only unlocked systems and must have no
+ * biome, type or weather parameter, so every starter quest can be done on
+ * whatever site the player is on.
+ */
+export function limitedPool(
+  pool: readonly QuestTemplate[],
+  systems: number,
+): readonly QuestTemplate[] {
+  if ((systems & ALL_QUEST_SYSTEMS) === ALL_QUEST_SYSTEMS) {
+    return pool;
+  }
+  return pool.filter((t) => (t.systems & ~systems) === 0 && t.param === undefined);
 }
 
 export interface QuestPool {
@@ -310,6 +335,17 @@ export function parseQuestPool(raw: unknown): QuestPool {
     const families = new Set(out[period].map((t) => t.family));
     if (families.size < QUEST.dailySlots + QUEST.rerollsPerDay) {
       throw new Error(`data/quests.json: ${period} needs quests in at least 4 families`);
+    }
+    // A brand-new player's set (and the daily reroll) must fill from the
+    // First Trail's systems alone (onboarding O4, ADR-0128).
+    const starterFamilies = new Set(
+      limitedPool(out[period], STARTER_QUEST_SYSTEMS).map((t) => t.family),
+    );
+    const needed = period === "daily" ? QUEST.dailySlots + QUEST.rerollsPerDay : QUEST.weeklySlots;
+    if (starterFamilies.size < needed) {
+      throw new Error(
+        `data/quests.json: ${period} needs starter quests (catch, dex, scout, guard; no biome, type or weather) in at least ${needed} families`,
+      );
     }
   }
   const eventList = raw.event;
@@ -483,6 +519,12 @@ export interface GenerateQuestsInput {
   rerolledSlot?: number | null;
   /** Event condition tags active today (E1, ADR-0122); event templates need theirs. */
   activeEvents?: readonly string[];
+  /**
+   * Quest systems the player has unlocked (onboarding O4, ADR-0128).
+   * Omitted or ALL_QUEST_SYSTEMS: no limit, and the set is exactly what it was
+   * before O4.
+   */
+  systems?: number;
   pool?: QuestPool;
 }
 
@@ -498,7 +540,10 @@ export function generateQuests(input: GenerateQuestsInput): Quest[] {
   const eventPool = fullPool.event.filter(
     (t) => t.period === input.period && t.event !== undefined && activeEvents.has(t.event),
   );
-  const pool = [...fullPool[input.period], ...eventPool];
+  const pool = limitedPool(
+    [...fullPool[input.period], ...eventPool],
+    input.systems ?? ALL_QUEST_SYSTEMS,
+  );
   const slots = input.period === "daily" ? QUEST.dailySlots : QUEST.weeklySlots;
   const rng = createRng(questSeed(input.period, input.seed, input.playerId, null));
   const used = new Set<QuestFamily>();
