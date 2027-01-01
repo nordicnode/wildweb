@@ -152,6 +152,41 @@ describe("inset-aware fit (issue #246, ADR-0557)", () => {
     expect(fitCamera(view, size, { avoid: [], content: islands })).toEqual(fitCamera(view, size));
   });
 
+  it("uses the height at 360px wide instead of shrinking under the zoom rail", () => {
+    // 360x700 window: map panel under the 48px header. Overlays at their
+    // real rects (padded 6px like main.ts): search, crumbs, the wrapped
+    // two-row layer chips ending before the zoom rail, the zoom controls,
+    // and the collapsed legend toggle. Minimap is hidden at this width.
+    const view = { width: 360, height: 652 };
+    const avoid: ScreenBox[] = [
+      [12, 10, 232, 58],
+      [12, 66, 97, 41],
+      [12, 106, 254, 76],
+      [272, 10, 76, 306],
+      [12, 592, 122, 48],
+    ];
+    const plain = fitCamera(view, size);
+    // The plain fit puts the right-hand islands under the zoom rail, and
+    // shrinking to clear it wastes the tall panel's height (the follow-up).
+    expect(islands.some((i) => avoid.some((b) => covers(plain, i, b)))).toBe(true);
+    const fit = fitCamera(view, size, { avoid, content: islands });
+    expect(fit.scale).toBeGreaterThan(plain.scale * 1.05);
+    expectClear(fit, view, avoid);
+    // The cropped-sea fit survives clamping and zooming back out.
+    expect(clampCamera(fit, view, size, fit)).toEqual(fit);
+    const backOut = zoomAt(
+      zoomAt(fit, 4, 180, 400, view, size, fit),
+      0.0001,
+      180,
+      400,
+      view,
+      size,
+      fit,
+    );
+    expect(backOut.scale).toBeCloseTo(fit.scale);
+    expectClear(backOut, view, avoid);
+  });
+
   it("clamping and zooming out respect the fit instead of recentring under a panel", () => {
     const view = { width: 800, height: 552 };
     const avoid: ScreenBox[] = [
