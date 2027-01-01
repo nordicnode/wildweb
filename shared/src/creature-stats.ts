@@ -19,6 +19,8 @@ export const CREATURE_STATS = {
   /** Training points: per-stat and total caps (design 4.4). */
   tpPerStat: 40,
   tpTotal: 120,
+  /** Training points every level-up pays (ADR-0141): 2 per level, alongside 1 per battle. */
+  tpPerLevel: 2,
   levelMin: 1,
   levelMax: 50,
   /** Highest value any non-HP stat can reach (base 120, gene 15, 40 TP, +10%, L50 = 165). */
@@ -437,10 +439,11 @@ export interface XpGrantResult {
 
 /**
  * Pure preview of granting XP (and TP) to a creature, with exactly the clamps
- * award_progress applies in Postgres: at most 200 XP and 3 TP per grant, XP
- * capped at level 50, TP capped so assigned + unspent stays within 120. Use it
- * to show "+40 XP, level up!" or to test a reward table; the stored values only
- * change through the award_progress RPC.
+ * award_progress applies in Postgres: at most 200 XP and 3 TP per grant, 2 TP
+ * (CREATURE_STATS.tpPerLevel) for every level gained, XP capped at level 50, TP
+ * capped so assigned + unspent stays within 120. Use it to show "+40 XP, level
+ * up!" or to test a reward table; the stored values only change through the
+ * award_progress RPC.
  */
 export function grantXp(
   creature: CreatureProgressFields,
@@ -454,9 +457,11 @@ export function grantXp(
   );
   const before = readProgress(creature);
   const xp = Math.min(XP_MAX, before.xp + award.xp);
-  const room = Math.max(0, CREATURE_STATS.tpTotal - trainingTotal(before.tp));
-  const tpUnspent = Math.min(room, before.tpUnspent + award.tp);
   const level = levelForXp(xp);
+  // Every level-up pays training points too (ADR-0141), mirroring award_progress.
+  const levelTp = CREATURE_STATS.tpPerLevel * Math.max(0, level - before.level);
+  const room = Math.max(0, CREATURE_STATS.tpTotal - trainingTotal(before.tp));
+  const tpUnspent = Math.min(room, before.tpUnspent + award.tp + levelTp);
   return {
     xp,
     tpUnspent,

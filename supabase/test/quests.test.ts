@@ -186,7 +186,7 @@ describe("quests (0017)", () => {
       egg: "glowmoth",
     });
     expect(first.outcome).toBe("claimed");
-    expect(first.reward).toEqual({ shells: 15, energy: 0, xp: 45, egg_species: "glowmoth" });
+    expect(first.reward).toEqual({ shells: 15, energy: 0, xp: 45, tp: 0, egg_species: "glowmoth" });
     expect(first.shells).toBe(15);
     const again = await claim(db, USER_A, {
       slot: 0,

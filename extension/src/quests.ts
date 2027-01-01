@@ -8,17 +8,22 @@ export interface QuestRewardLike {
   shells: number;
   energy: number;
   xp: number;
+  /** Training points for the partner (weekly quests, ADR-0141). */
+  tp?: number;
   egg?: boolean;
   eggSpecies?: string | null;
 }
 
-/** "+20 Shells, +1 energy, +40 XP" (plus the egg on quests that give one). */
+/** "+20 Shells, +1 energy, +40 XP" (plus TP and the egg on quests that give one). */
 export function questRewardLine(reward: QuestRewardLike): string {
   const parts = [`+${reward.shells} Shells`];
   if (reward.energy > 0) {
     parts.push(`+${reward.energy} energy`);
   }
   parts.push(`+${reward.xp} XP`);
+  if ((reward.tp ?? 0) > 0) {
+    parts.push(`+${reward.tp} TP`);
+  }
   if (reward.egg === true || reward.eggSpecies != null) {
     parts.push(reward.eggSpecies ? `+1 ${speciesName(reward.eggSpecies)} egg` : "+1 egg");
   }

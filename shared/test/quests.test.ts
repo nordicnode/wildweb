@@ -86,6 +86,22 @@ describe("quest templates (data/quests.json)", () => {
     expect(XP_AWARDS.maxXp).toBe(200);
   });
 
+  it("pays training points on weekly quests only (ADR-0141)", () => {
+    for (const t of QUEST_POOL.weekly) {
+      expect(t.reward.tp).toBe(QUEST.weeklyTp);
+    }
+    for (const t of [...QUEST_POOL.daily, ...QUEST_POOL.event]) {
+      expect(t.reward.tp).toBe(0);
+    }
+    // A reward over the period's TP cap is refused.
+    const greedyTp = clone();
+    (greedyTp.daily as Array<{ reward: Record<string, number> }>)[0]!.reward.tp = 2;
+    expect(() => parseQuestPool(greedyTp)).toThrow(/cap/);
+    const badTp = clone();
+    (badTp.weekly as Array<{ reward: Record<string, unknown> }>)[0]!.reward.tp = 1.5;
+    expect(() => parseQuestPool(badTp)).toThrow(/bad reward/);
+  });
+
   it("rejects bad templates with a clear error", () => {
     const device = clone();
     (device.daily as Array<{ trust: string }>)[0]!.trust = "device";

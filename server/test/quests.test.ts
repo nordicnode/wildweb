@@ -368,6 +368,7 @@ describe("POST /quests/claim", () => {
       shells: quest.reward.shells,
       energy: quest.reward.energy,
       xp: quest.reward.xp,
+      tp: quest.reward.tp,
       eggSpecies: quest.reward.eggSpecies,
     });
     expect(claim.shells).toBe(quest.reward.shells);
@@ -376,7 +377,9 @@ describe("POST /quests/claim", () => {
     expect(ctx.repository.awards).toHaveLength(1);
     expect(ctx.repository.awards[0]).toEqual({
       userId: USER,
-      awards: [{ target: { partner: true }, source: "quest", xp: quest.reward.xp, tp: 0 }],
+      awards: [
+        { target: { partner: true }, source: "quest", xp: quest.reward.xp, tp: quest.reward.tp },
+      ],
     });
     const expected = preview.grant(quest.reward.xp);
     expect(claim.progress).toEqual({
@@ -422,7 +425,7 @@ describe("POST /quests/claim", () => {
       target: { partner: true },
       source: "quest",
       xp: quest.reward.xp,
-      tp: 0,
+      tp: quest.reward.tp,
     });
     expect(claim.progress?.xp).toBe(preview.grant(quest.reward.xp).xp);
     expect(ctx.repository.eggs).toHaveLength(1);

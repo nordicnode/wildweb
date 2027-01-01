@@ -518,17 +518,27 @@ describe("stats bridge into battle v1", () => {
 });
 
 describe("grantXp and progressAward (shared reward helper)", () => {
-  it("applies source defaults and reports level-ups", () => {
+  it("applies source defaults and reports level-ups, with 2 TP per level (ADR-0141)", () => {
     const r = grantXp({ xp: xpForLevel(2) - 5 }, "battleWin");
-    expect(r).toMatchObject({ addedXp: 40, addedTp: 1, previousLevel: 1, tpUnspent: 1 });
-    expect(r.level).toBeGreaterThan(1);
-    expect(r.levelsGained).toBe(r.level - 1);
+    // 1 XP + 40 = 41 XP: level 1 -> 3 (2 levels), so 1 battle TP + 2 x 2 level TP.
+    expect(r).toMatchObject({ addedXp: 40, addedTp: 5, previousLevel: 1, tpUnspent: 5 });
+    expect(r.level).toBe(3);
+    expect(r.levelsGained).toBe(2);
+    // No level gained (40 XP stays inside level 5): the award's own TP only.
+    const flat = grantXp({ xp: xpForLevel(5) + 1, tpUnspent: 0 }, "battleWin");
+    expect(flat.levelsGained).toBe(0);
+    expect(flat.addedTp).toBe(1);
+    expect(CREATURE_STATS.tpPerLevel).toBe(2);
   });
 
   it("takes explicit amounts for quest rewards, clamped like award_progress", () => {
     expect(grantXp({ xp: 0 }, "quest", 75).addedXp).toBe(75);
     expect(grantXp({ xp: 0 }, "quest", 5000).addedXp).toBe(XP_AWARDS.maxXp);
-    expect(grantXp({ xp: 0 }, "quest", { xp: 10, tp: 9 }).addedTp).toBe(XP_AWARDS.maxTp);
+    // 10 XP crosses level 2 (6 XP): the TP hard cap of 3 plus 2 per level gained.
+    expect(grantXp({ xp: 0 }, "quest", { xp: 10, tp: 9 })).toMatchObject({
+      level: 2,
+      addedTp: XP_AWARDS.maxTp + CREATURE_STATS.tpPerLevel,
+    });
     expect(grantXp({ xp: 0 }, "quest").addedXp).toBe(0);
     expect(progressAward({ creatureId: "c1" }, "scout")).toEqual({
       target: { creatureId: "c1" },
