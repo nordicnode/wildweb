@@ -136,6 +136,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0295 — Fresh-player pacing model: `shared/src/sim/pacing.ts` simulates the first days of a brand-new account with the real energy tank, per-site encounter roll, catch chances, scout eggs and generated daily quest set; flags where a new player stalls (50% claim a day-1 quest, 0% claim all three, 1.06 of 3 day-1 quests are out of reach) (no migration)
 - ADR-0296 — Repeatable Shells sink proposals: `shared/src/sim/sinks.ts` measures three candidate sinks beside the Trader (squad tonics, Bazaar material trades, rotating season titles) against the same three lifestyles; Bazaar trades close the day-84 hoard to ≤ 4 Shells, squad tonics cut it 38–72% (no migration)
 - ADR-0297 — Season Renown in the economy ledger: `simulateEconomy` now carries the ADR-0161 Renown awards behind `SEASON_RULES.dailyCap`; every lifestyle sits at the 60/day cap after a few actions and the underdog multiplier cannot lift it (no migration)
+- ADR-0405 — Battle band drift after the new systems: traits and bond on every creature rerun on the same seeds, tiers stay within 5 points and the bond order slot changes nothing with suggested orders (Backlog B-22, no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 - ADR-0252 — The extension test suite tolerates a loaded CI runner: a 20 s vitest timeout and `--bypass-lock` on the temp-dir Firefox build so the two parallel vite builds stop clashing (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
@@ -2967,3 +2968,23 @@ Consequences:
 - No double claims by clan hopping; a reached warband goal cannot be made easier.
 - **Deploy order**: apply 0085 after 0062 and before the Worker that ships this fix. No Worker code change is needed (the SQL owns the claims).
 - **Needs UI**: none.
+## ADR-0405 — Battle band drift after the new systems: traits and bond rerun on the same seeds (Backlog B-22)
+
+Status: Accepted (2027-01-01). Dev tooling only: `shared/src/sim/battle-bands.ts`, `shared/test/battle-bands.test.ts`, `scripts/sim-report.ts`. No migration, no route, no UI.
+
+Context: the band check of ADR-0230 measured home advantage (ADR-0160) and bought training (Trader tonics + a held item, ADR-0151). Since then the engine accepts a `trait` (24 named traits, `data/traits.json`, ADR-0116) and a `bond` (0–100, ADR-0117's order-slot unlock at 60), and the crew brief asked whether they move the seeded win-rate bands.
+
+Decision:
+- **Drift runs.** `runBattleBands` now also reruns the same 1v1/2v2/3v3 tournament (same battle seeds, same creatures, same biomes and weather) twice: once with a seeded random **named trait** on every creature (`traitSide`, drawn from its own per-battle seed so the build is untouched) and once with every creature at **bond 100**. Each run returns a `BandDrift`: flips (battles whose winner changed), tier deltas, and the worst species and type move with the row's battle count.
+- **Bands.** `BATTLE_BAND_LIMITS.drift` allows a tier move of at most 5 points and a species/type move of at most 10 points (a species row is ≥60 battles, sampling error about 6 points). `shared/test/battle-bands.test.ts` pins both drift runs, that traits do flip fights, and that the bond run flips nothing today.
+- **Measured** (seed `sim:report:v1`, 240 battles a tier, 720 in all): baseline tiers 1v1 50.8% / 2v2 51.2% / 3v3 50.0%; newcomer 49.2%; home −5.5pp; paid training −5.0pp.
+  - Traits: 44 of 720 battles flip (6.1%); tiers 1v1 50.8% (+0.0pp), 2v2 52.5% (+1.3pp), 3v3 49.6% (−0.4pp); worst species marsh-otter 6.2pp, worst type frost 2.7pp — no band moves more than 5 points.
+  - Bond 100: 0 flips, 0.0pp on every tier, species and type. Every preset in `data/orders.json` is two rules while the bond slot is the third, so the extra slot is unreachable with suggested orders and only matters to a player who saved custom orders.
+  - Evolution: nothing to simulate — no evolution mechanic or data exists in the engine yet (it stays a later item), so its drift is unknown.
+- **Report.** `scripts/sim-report.ts` prints both drift lines beside the bands.
+
+Consequences:
+- Traits are safe to land on the band: they decide some fights without moving any band past the 5-point threshold, so no creature type or species becomes dominant.
+- Bond has no battle effect beyond the order slot, and that is the ruling (Hark, 2027-01-01): bond's value is the extra order slot (60+), the nickname and the evolution gate — no stat bonus, so the drift run stays at 0.0pp.
+- The drift check costs three tournaments (about 1.2 s for the default 240 battles a tier); the tier band check itself is unchanged.
+- Follow-up: rerun the drift when evolution lands; WILA-20 owns that re-run.

@@ -140,3 +140,9 @@ for (const guarantee of [false, true]) {
     );
   }
 }
+console.log(
+  `  trait drift: ${bands.traitDrift.tiers.map((t) => `${t.id} ${fmt(t.delta * 100)}pp`).join(", ")} (flips ${bands.traitDrift.flips}; worst species ${bands.traitDrift.worstSpecies} ${fmt(bands.traitDrift.maxSpeciesDeltaPp)}pp, type ${bands.traitDrift.worstType} ${fmt(bands.traitDrift.maxTypeDeltaPp)}pp)`,
+);
+console.log(
+  `  bond drift: ${bands.bondDrift.tiers.map((t) => `${t.id} ${fmt(t.delta * 100)}pp`).join(", ")} (flips ${bands.bondDrift.flips})`,
+);

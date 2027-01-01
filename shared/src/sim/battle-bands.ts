@@ -3,6 +3,7 @@ import { type BattleInputV2, type CombatantV2, simulateBattleV2 } from "../battl
 import type { BattleFieldV2 } from "../battle/v2/field";
 import { defaultLoadout } from "../battle/v2/loadout";
 import { effectiveOrders, maxOrderSlots } from "../battle/v2/orders";
+import { TRAITS } from "../battle/v2/passives";
 import { BATTLE_CONTENT_VERSION } from "../battle/v2/techniques";
 import { computeStats } from "../creature-stats";
 import { BASE_TYPES } from "../creature-types";
@@ -17,11 +18,18 @@ import type { BiomeId } from "../types";
 // measures the two economy-driven advantages the new systems introduce:
 // home advantage (tribe control, ADR-0160) and paid training (Trader tonics
 // and held items, ADR-0151).
+//
+// The drift check (ADR-0405, B-22) reruns the same tier tournament with a
+// random named trait on every creature and with every creature bonded
+// (bond 100, one more order slot) and reports how far each band moved.
 
 export const OLD_ACCOUNT_MS = 90 * 24 * 60 * 60 * 1000;
 const NEW_ACCOUNT_MS = 2 * 24 * 60 * 60 * 1000;
 
 const SPECIES: readonly string[] = [...BASE_TYPES.keys()].sort();
+const NAMED_TRAITS: readonly string[] = TRAITS.filter((t) => t.group === "named")
+  .map((t) => t.id)
+  .sort();
 const BIOMES: readonly BiomeId[] = ["swamp", "bazaar", "caverns", "reef", "jungle", "highlands"];
 const WEATHERS = [
   "clear",
@@ -68,6 +76,30 @@ export interface RateRow {
   rate: number;
 }
 
+export interface DriftRow {
+  id: string;
+  baseRate: number;
+  rate: number;
+  delta: number;
+  battles: number;
+}
+
+/** How far the bands moved when every creature brings a system the baseline lacks. */
+export interface BandDrift {
+  /** Battles (same seeds in both runs) whose winner changed. */
+  flips: number;
+  tiers: DriftRow[];
+  /** Worst absolute tier attacker-rate move, percentage points. */
+  maxTierDeltaPp: number;
+  worstTier: string;
+  /** Worst absolute species win-rate move among species with enough battles. */
+  maxSpeciesDeltaPp: number;
+  worstSpecies: string;
+  /** Worst absolute type win-rate move among types with enough battles. */
+  maxTypeDeltaPp: number;
+  worstType: string;
+}
+
 export interface BattleBandResult {
   tiers: RateRow[];
   species: RateRow[];
@@ -75,6 +107,10 @@ export interface BattleBandResult {
   newcomerRate: number;
   home: { battles: number; awayRate: number; homeRate: number; delta: number };
   paid: { battles: number; baseRate: number; paidRate: number; delta: number };
+  /** Band drift with a random named trait on every creature. */
+  traitDrift: BandDrift;
+  /** Band drift with every creature at bond 100 (the extra order slot). */
+  bondDrift: BandDrift;
 }
 
 interface Built {
@@ -89,6 +125,8 @@ interface BuildOptions {
   item?: string;
   /** Training points in one stat (the Trader tonic sink). */
   tp?: { stat: StatKey; points: number };
+  /** Bond (0-100); 60+ unlocks the extra order slot. */
+  bond?: number;
 }
 
 function buildSide(rng: Rng, side: "a" | "d", size: number, options: BuildOptions): Built[] {
@@ -117,8 +155,9 @@ function buildSide(rng: Rng, side: "a" | "d", size: number, options: BuildOption
       throw new Error(`sim/battle-bands: unknown species ${speciesId}`);
     }
     const loadout = defaultLoadout(speciesId);
+    const bond = options.bond ?? 0;
     const orders = effectiveOrders(undefined, loadout, {
-      maxRules: maxOrderSlots({ level: realLevel, bond: 0 }),
+      maxRules: maxOrderSlots({ level: realLevel, bond }),
     });
     out.push({
       combatant: {
@@ -130,12 +169,22 @@ function buildSide(rng: Rng, side: "a" | "d", size: number, options: BuildOption
         techniques: loadout,
         orders,
         ...(options.item ? { item: options.item } : {}),
+        ...(options.bond !== undefined ? { bond: options.bond } : {}),
       },
       speciesId,
       types,
     });
   }
   return out;
+}
+
+/** Gives each built creature a seeded random named trait, leaving the build untouched. */
+function traitSide(seed: string, side: "a" | "d", built: Built[]): Built[] {
+  return built.map((member, i) => {
+    const rng = createRng(`${seed}:trait:${side}:${i}`);
+    const trait = NAMED_TRAITS[rng.nextInt(0, NAMED_TRAITS.length)] as string;
+    return { ...member, combatant: { ...member.combatant, trait } };
+  });
 }
 
 function fight(
@@ -192,32 +241,43 @@ function rows(map: Map<string, { battles: number; wins: number }>, minBattles: n
     .sort((a, b) => b.rate - a.rate);
 }
 
-/** Runs the seeded band tournament. Same seed + options, same numbers. */
-export function runBattleBands(options: BattleBandOptions = {}): BattleBandResult {
-  const seedPrefix = options.seed ?? "sim:bands:v1";
-  const battlesPerTier = options.battlesPerTier ?? 240;
-  const pairedBattles = options.pairedBattles ?? 200;
+interface Tournament {
+  tiers: RateRow[];
+  species: RateRow[];
+  types: RateRow[];
+  /** Attacker won, in battle order. */
+  winners: boolean[];
+}
+
+/** One seeded 1v1 / 2v2 / 3v3 tournament over the same battle seeds. */
+function runTiers(
+  seedPrefix: string,
+  battlesPerTier: number,
+  options: { traits?: boolean; bond?: number } = {},
+): Tournament {
   const tiers: RateRow[] = [];
   const species = new Map<string, { battles: number; wins: number }>();
   const types = new Map<string, { battles: number; wins: number }>();
-  const build = { accountAgeMs: OLD_ACCOUNT_MS };
+  const winners: boolean[] = [];
+  const build: BuildOptions = {
+    accountAgeMs: OLD_ACCOUNT_MS,
+    ...(options.bond !== undefined ? { bond: options.bond } : {}),
+  };
 
   for (const tier of [1, 2, 3]) {
     let attackerWins = 0;
     for (let i = 0; i < battlesPerTier; i++) {
-      const rng = createRng(`${seedPrefix}:tier:${tier}:${i}`);
-      const attackers = buildSide(rng, "a", tier, build);
-      const defenders = buildSide(rng, "d", tier, build);
+      const seed = `${seedPrefix}:tier:${tier}:${i}`;
+      const rng = createRng(seed);
+      const builtAttackers = buildSide(rng, "a", tier, build);
+      const builtDefenders = buildSide(rng, "d", tier, build);
+      const attackers = options.traits ? traitSide(seed, "a", builtAttackers) : builtAttackers;
+      const defenders = options.traits ? traitSide(seed, "d", builtDefenders) : builtDefenders;
       const biome = BIOMES[rng.nextInt(0, BIOMES.length)] as BiomeId;
       const weather = WEATHERS[rng.nextInt(0, WEATHERS.length)] as string;
-      const winner = fight(
-        `${seedPrefix}:tier:${tier}:${i}`,
-        { biome, weather },
-        attackers,
-        defenders,
-        false,
-      );
+      const winner = fight(seed, { biome, weather }, attackers, defenders, false);
       const attackerWon = winner === "attacker";
+      winners.push(attackerWon);
       if (attackerWon) {
         attackerWins += 1;
       }
@@ -238,6 +298,75 @@ export function runBattleBands(options: BattleBandOptions = {}): BattleBandResul
       rate: attackerWins / battlesPerTier,
     });
   }
+
+  return { tiers, species: rows(species, 60), types: rows(types, 200), winners };
+}
+
+function compareRates(base: RateRow[], next: RateRow[]): DriftRow[] {
+  const byId = new Map(next.map((row) => [row.id, row]));
+  const out: DriftRow[] = [];
+  for (const row of base) {
+    const other = byId.get(row.id);
+    if (!other) continue;
+    out.push({
+      id: row.id,
+      baseRate: row.rate,
+      rate: other.rate,
+      delta: other.rate - row.rate,
+      battles: row.battles,
+    });
+  }
+  return out;
+}
+
+function worstMove(rowsIn: DriftRow[]): { pp: number; id: string } {
+  let pp = 0;
+  let id = "none";
+  for (const row of rowsIn) {
+    const moved = Math.abs(row.delta) * 100;
+    if (moved >= pp) {
+      pp = moved;
+      id = row.id;
+    }
+  }
+  return { pp, id };
+}
+
+/** How far each band moved when every creature brings a system the baseline lacks. */
+function bandDrift(base: Tournament, next: Tournament): BandDrift {
+  const tiers = compareRates(base.tiers, next.tiers);
+  const species = compareRates(base.species, next.species);
+  const types = compareRates(base.types, next.types);
+  const tierWorst = worstMove(tiers);
+  const speciesWorst = worstMove(species);
+  const typeWorst = worstMove(types);
+  let flips = 0;
+  for (let i = 0; i < base.winners.length; i++) {
+    if (base.winners[i] !== next.winners[i]) flips += 1;
+  }
+  return {
+    flips,
+    tiers,
+    maxTierDeltaPp: tierWorst.pp,
+    worstTier: tierWorst.id,
+    maxSpeciesDeltaPp: speciesWorst.pp,
+    worstSpecies: speciesWorst.id,
+    maxTypeDeltaPp: typeWorst.pp,
+    worstType: typeWorst.id,
+  };
+}
+
+/** Runs the seeded band tournament. Same seed + options, same numbers. */
+export function runBattleBands(options: BattleBandOptions = {}): BattleBandResult {
+  const seedPrefix = options.seed ?? "sim:bands:v1";
+  const battlesPerTier = options.battlesPerTier ?? 240;
+  const pairedBattles = options.pairedBattles ?? 200;
+  const build = { accountAgeMs: OLD_ACCOUNT_MS };
+
+  const base = runTiers(seedPrefix, battlesPerTier);
+  const { tiers, species, types } = base;
+  const traitDrift = bandDrift(base, runTiers(seedPrefix, battlesPerTier, { traits: true }));
+  const bondDrift = bandDrift(base, runTiers(seedPrefix, battlesPerTier, { bond: 100 }));
 
   // Newcomer floor: an account under 7 days fights at effective level 35+.
   let newcomerWins = 0;
@@ -310,8 +439,8 @@ export function runBattleBands(options: BattleBandOptions = {}): BattleBandResul
 
   return {
     tiers,
-    species: rows(species, 60),
-    types: rows(types, 200),
+    species,
+    types,
     newcomerRate: newcomerWins / battlesPerTier,
     home: { battles: pairedBattles, awayRate, homeRate, delta: homeRate - awayRate },
     paid: {
@@ -320,6 +449,8 @@ export function runBattleBands(options: BattleBandOptions = {}): BattleBandResul
       paidRate: paidWins / pairedBattles,
       delta: paidWins / pairedBattles - baseWins / pairedBattles,
     },
+    traitDrift,
+    bondDrift,
   };
 }
 
@@ -336,6 +467,13 @@ export interface BattleBandBands {
   homeDelta: { min: number; max: number };
   /** Attacker win rate change from bought training (tonic TP + a totem). */
   paidDelta: { min: number; max: number };
+  /** Band drift allowed when every creature carries a trait or a full bond (ADR-0405). */
+  drift: {
+    /** Largest allowed tier attacker-rate move, percentage points. */
+    tierPp: number;
+    /** Largest allowed species or type win-rate move, percentage points (row sampling noise). */
+    rowPp: number;
+  };
 }
 
 /** Bands the tests enforce; ADR-0230 records the measured values behind them. */
@@ -346,4 +484,5 @@ export const BATTLE_BAND_LIMITS: BattleBandBands = {
   newcomerRate: { min: 0.35, max: 0.68 },
   homeDelta: { min: -0.12, max: 0.02 },
   paidDelta: { min: -0.02, max: 0.2 },
+  drift: { tierPp: 5, rowPp: 10 },
 };

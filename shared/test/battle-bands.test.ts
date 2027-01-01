@@ -61,6 +61,20 @@ describe("battle bands (ADR-0230)", () => {
     expect(bands.home.delta, "home delta").toBeLessThanOrEqual(BATTLE_BAND_LIMITS.homeDelta.max);
   });
 
+  it("keeps traits from moving a band by more than five points", () => {
+    expect(bands.traitDrift.flips, "traits change some fights").toBeGreaterThan(0);
+    expect(bands.traitDrift.maxTierDeltaPp).toBeLessThanOrEqual(BATTLE_BAND_LIMITS.drift.tierPp);
+    expect(bands.traitDrift.maxSpeciesDeltaPp).toBeLessThanOrEqual(BATTLE_BAND_LIMITS.drift.rowPp);
+    expect(bands.traitDrift.maxTypeDeltaPp).toBeLessThanOrEqual(BATTLE_BAND_LIMITS.drift.rowPp);
+  });
+
+  it("shows the bond order slot changes nothing while players use suggested orders", () => {
+    // Every preset in data/orders.json is two rules, so a third slot (bond 60+) is
+    // only reachable with saved custom orders; the bands must not move either way.
+    expect(bands.bondDrift.flips).toBe(0);
+    expect(bands.bondDrift.maxTierDeltaPp).toBeLessThanOrEqual(BATTLE_BAND_LIMITS.drift.tierPp);
+  });
+
   it("keeps bought training an edge, not pay-to-win", () => {
     expect(bands.paid.battles).toBeGreaterThan(0);
     expect(bands.paid.delta, "paid delta").toBeGreaterThanOrEqual(BATTLE_BAND_LIMITS.paidDelta.min);
