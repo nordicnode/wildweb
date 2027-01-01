@@ -215,6 +215,7 @@ function snapshotOf(tab: chrome.tabs.Tab): TabSnapshot | null {
     tabId: tab.id,
     windowId: tab.windowId,
     url: tab.url,
+    pendingUrl: tab.pendingUrl,
     status: tab.status,
     title: tab.title,
     active: tab.active,
