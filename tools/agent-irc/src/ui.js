@@ -263,7 +263,7 @@ export const UI_HTML = `<!doctype html>
       <h2>Channels</h2>
       <div id="chan-list"></div>
       <div class="newchan"><input id="newchan" placeholder="new channel" aria-label="New channel"><button id="go" type="button">Go</button></div>
-      <label class="dim" id="events-toggle"><input type="checkbox" id="show-events"> show board + GitHub events</label>
+      <label class="dim" id="events-toggle"><input type="checkbox" id="show-events"> show board, GitHub + system events</label>
     </nav>
     <div class="center">
       <div id="nowbar"></div>
@@ -501,7 +501,7 @@ function renderChannels() {
     list.appendChild(b);
   });
 }
-function isEvent(m) { return m.kind === "event" || /^\\[github\\]/.test(m.text || "") || /^task #?\\d+ /.test(m.text || ""); }
+function isEvent(m) { return m.kind === "event" || m.kind === "system" || String(m.from || "").toLowerCase() === "system" || /^\\[github\\]/.test(m.text || "") || /^task #?\\d+ /.test(m.text || ""); }
 function messageEl(m, compact) {
   var t = when(m.ts) || 0;
   var cont = !compact && m.from === lastFrom && t - lastTs < 5 * 60 * 1000;
