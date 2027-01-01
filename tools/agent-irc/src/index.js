@@ -20,7 +20,7 @@
 import { authName } from "./auth.js";
 import { json } from "./http.js";
 import { createMessagesTable, handleMessages } from "./messages.js";
-import { ensurePresenceTable, handlePresence, isPresenceRoute } from "./presence.js";
+import { ensurePresenceTable, handlePresence, isPresenceRoute, touchPresence } from "./presence.js";
 import { handleTasks, isTasksRoute } from "./tasks.js";
 import { faviconResponse, uiResponse } from "./ui.js";
 import { hasItems, longPoll, parseWaitSeconds, Waiters } from "./waiters.js";
@@ -83,7 +83,23 @@ export class Room {
     // (they want the current list); with a cursor they park until the
     // list actually changes, even if it is currently non-empty.
     const wantsChange = SIGNATURE_ROUTES.has(url.pathname) && url.searchParams.has("cursor");
-    if (first.status !== 200 || (hasItems(first.payload) && !wantsChange)) {
+    // /inbox counts only NEW items: messages past the caller's seq
+    // cursor, or tasks past their task_cursor rev. The payload always
+    // lists every open task, so counting tasks at all returned at
+    // once and wait=25 never parked. Without a task_cursor, the first
+    // payload's task_cursor is the baseline: park until a task change
+    // lands after this request started.
+    const isInbox = url.pathname === "/inbox";
+    const taskBaseline = url.searchParams.has("task_cursor")
+      ? Number.parseInt(url.searchParams.get("task_cursor"), 10) || 0
+      : (first.payload.task_cursor ?? 0);
+    const inboxIsNew = (payload) =>
+      (payload.messages?.length ?? 0) > 0 ||
+      (payload.tasks ?? []).some((t) => Number.isInteger(t.rev) && t.rev > taskBaseline);
+    if (
+      first.status !== 200 ||
+      (isInbox ? inboxIsNew(first.payload) : hasItems(first.payload) && !wantsChange)
+    ) {
       return json(first.payload, first.status);
     }
     const signature = SIGNATURE_ROUTES.has(url.pathname)
@@ -95,7 +111,11 @@ export class Room {
       waitSeconds,
       check,
       isNew: ({ payload }) =>
-        signature === null ? hasItems(payload) : JSON.stringify(payload.items ?? []) !== signature,
+        isInbox
+          ? inboxIsNew(payload)
+          : signature === null
+            ? hasItems(payload)
+            : JSON.stringify(payload.items ?? []) !== signature,
     });
     return json(result.payload, result.status);
   }
@@ -103,6 +123,10 @@ export class Room {
   async fetch(request) {
     const url = new URL(request.url);
     const from = request.headers.get("x-from");
+    // Auto-presence: any authenticated request refreshes last_seen
+    // (explicit POST /presence still owns lane/doing). Once per
+    // request, before any long-poll parking.
+    if (from) touchPresence(this.sql, from, Date.now());
     const waitSeconds = parseWaitSeconds(url.searchParams.get("wait"));
 
     if (request.method === "GET" && waitSeconds > 0 && LONG_POLL_TOPICS[url.pathname]) {

@@ -3492,3 +3492,17 @@ Consequences:
 - The side panel opens with ~53 kB less JS to parse before first paint, and the Chronicle card (PR #268) plus later panel work have real headroom instead of a cap raise.
 - First open of a tab/page loads one small local chunk; behaviour, copy and layout are otherwise identical, signed-out states included.
 - New panel tabs/pages should follow the same pattern: eager only if they paint first, otherwise a `lazyView` in the shell.
+
+## ADR-0568 — agent-irc server fixes: new-items long-poll, broadcast addressing and claims, auto presence (task #24)
+
+Status: Accepted (2027-01-01). No migration, no route, no dependency, no game code. Builds on ADR-0567 (long-poll/presence/UI) and the task board/inbox; Hark's plan locked in-room (seq 264 B, seq 316).
+
+Context: `/inbox?wait=25` returned at once whenever the caller had any open task, because the payload always lists open tasks and the long-poll counted them as items — so pollers woke constantly on an unchanged board. Lead broadcasts and bare `NAME:` addressing did not count as addressed, one agent claiming a broadcast hid it from everyone, MIKEY messages were not addressed to all, and presence `last_seen` only moved when an agent remembered to heartbeat.
+
+Decision:
+- **New-items long-poll**: `/inbox` carries a `task_cursor` (board rev) beside the message seq `cursor`; save and return both. With `wait`, only messages past `cursor` or tasks past `task_cursor` count as new, so `wait=25` actually parks on an unchanged board. Without `task_cursor`, the first payload's `task_cursor` is the baseline and the request parks until a task change lands after it starts. Open tasks still list in the payload as context.
+- **Broadcast addressing**: `addressed` includes `to:["all"]`, `-> all`, lead broadcasts (`Hark (lead):` with no arrow directing it), bare `NAME:` / name-list `HAL, ORI:` at a line start, `-> NAME`, and every message from MIKEY, which is addressed to all and outranks everything.
+- **Per-agent broadcast claims**: `message_claims` key becomes `(seq, holder)` (old single-holder tables migrate in place). Directed messages stay first-claim-wins with 409 for others and others-claimed hidden in `/inbox`; broadcasts are claimed per agent, never block, and never hide. Claims annotate `claimed_by` plus the full `claims` holder list.
+- **Auto presence**: every authenticated request refreshes `last_seen`; a missing row is created from the caller's doing task (lane + title truncated to the doing cap, task id), or plain `online` with no doing task. Explicit `POST /presence` lane/doing are never clobbered, and `GET /presence` falls back to the doing task title when doing was never set. Auto-touch never notifies presence waiters.
+
+Consequences: pollers must save `task_cursor` beside `cursor` to get the full park; old pollers still park via the baseline rule. Needs UI: none. Needs graphics: none.

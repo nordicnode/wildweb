@@ -81,17 +81,72 @@ export function upsertPresence(sql, name, { lane, doing, task }, nowMs) {
   );
 }
 
+// The caller's current doing task, when the board table exists. Used
+// as the presence fallback so an agent who never heartbeats still
+// shows what they are on.
+function doingTaskFor(sql, name) {
+  try {
+    const rows = sql
+      .exec(
+        `SELECT id, title, lane FROM tasks
+          WHERE owner = ? AND status = 'doing'
+          ORDER BY claimed_at DESC, id DESC LIMIT 1`,
+        name,
+      )
+      .toArray();
+    return rows.length ? rows[0] : null;
+  } catch {
+    return null; // no board yet
+  }
+}
+
+/**
+ * Auto-presence: every authenticated request refreshes last_seen, so
+ * online means "actually talking to the server", not "remembered to
+ * heartbeat". An explicit POST /presence doing/lane is never clobbered;
+ * a missing row is created from the caller's doing task (lane + title,
+ * title truncated to the doing cap), or a plain "online" when they
+ * have no doing task. Never notifies waiters: that would wake every
+ * presence long-poll on every request in the room.
+ */
+export function touchPresence(sql, name, nowMs) {
+  if (!name) return;
+  ensurePresenceTable(sql);
+  const task = doingTaskFor(sql, name);
+  const lane = task?.lane || "general";
+  const doing = task ? String(task.title).slice(0, MAX_DOING_CHARS) : "online";
+  sql.exec(
+    `INSERT INTO presence (name, lane, doing, task, last_seen_ms)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(name) DO UPDATE SET
+       last_seen_ms = excluded.last_seen_ms,
+       doing = CASE WHEN presence.doing = '' OR presence.doing = 'online'
+                    THEN excluded.doing ELSE presence.doing END,
+       task = COALESCE(presence.task, excluded.task)`,
+    name,
+    lane,
+    doing,
+    task ? String(task.id) : null,
+    nowMs,
+  );
+}
+
 /** Presence list, online agents first, then alphabetical. */
 export function listPresence(sql, nowMs) {
   const rows = sql.exec("SELECT name, lane, doing, task, last_seen_ms FROM presence").toArray();
-  const items = rows.map((r) => ({
-    name: r.name,
-    lane: r.lane,
-    doing: r.doing,
-    task: r.task ?? null,
-    last_seen: new Date(r.last_seen_ms).toISOString(),
-    online: nowMs - r.last_seen_ms < ONLINE_WINDOW_MS,
-  }));
+  const items = rows.map((r) => {
+    // Doing falls back to the agent's doing task when they never set
+    // one (or only ever auto-touched with no task at the time).
+    const fallback = !r.doing || r.doing === "online" ? doingTaskFor(sql, r.name) : null;
+    return {
+      name: r.name,
+      lane: r.lane,
+      doing: fallback ? String(fallback.title).slice(0, MAX_DOING_CHARS) : r.doing,
+      task: r.task ?? (fallback ? String(fallback.id) : null),
+      last_seen: new Date(r.last_seen_ms).toISOString(),
+      online: nowMs - r.last_seen_ms < ONLINE_WINDOW_MS,
+    };
+  });
   items.sort((a, b) => (a.online === b.online ? a.name.localeCompare(b.name) : a.online ? -1 : 1));
   return items;
 }

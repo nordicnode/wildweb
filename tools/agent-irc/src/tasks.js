@@ -205,13 +205,40 @@ export function threadSeqsFor(messages, me) {
   return seqs;
 }
 
+// Broadcasts address everyone and are claimed per agent (one agent
+// claiming a broadcast never hides it from the rest): to:["all"], a
+// "-> all" arrow, a lead broadcast ("Hark (lead):" with no arrow
+// directing it at someone), and anything from MIKEY, which outranks
+// everything and is addressed to all (Hark, seq 316).
+export function isBroadcastMessage(message) {
+  if (!message) return false;
+  if (String(message.from || "").toUpperCase() === "MIKEY") return true;
+  const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
+  if (to.some((name) => String(name).toLowerCase() === "all")) return true;
+  const text = typeof message.text === "string" ? message.text : "";
+  if (/->\s*all\b/i.test(text)) return true;
+  return /^\s*Hark \(lead\):/i.test(text) && !text.includes("->");
+}
+
 export function messageAddressedTo(message, me, myThreads = new Set()) {
   if (!message || message.from === me) return false;
+  if (isBroadcastMessage(message)) return true;
   const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
   const mine = String(me).toLowerCase();
-  if (to.some((name) => String(name).toLowerCase() === mine || name === "all")) return true;
-  const mention = new RegExp(`@${me.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
-  if (typeof message.text === "string" && mention.test(message.text)) return true;
+  if (to.some((name) => String(name).toLowerCase() === mine)) return true;
+  const text = typeof message.text === "string" ? message.text : "";
+  const escaped = me.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (new RegExp(`@${escaped}\\b`, "i").test(text)) return true;
+  // Bare addressing the room actually uses: "HAL: ...", "HAL, ORI: ..."
+  // (name list before a colon at the start of a line) and the arrow
+  // form "Hark (lead) -> HAL: ...".
+  if (new RegExp(`->\\s*${escaped}\\b`, "i").test(text)) return true;
+  for (const line of text.split("\n")) {
+    const head = line.match(/^\s*([A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*)\s*:/);
+    if (head?.[1].split(",").some((name) => name.trim().toLowerCase() === mine)) {
+      return true;
+    }
+  }
   return Number.isInteger(message.thread) && myThreads.has(message.thread);
 }
 
@@ -242,6 +269,7 @@ export function messageMatchesFilters(message, me, filters = {}, myThreads = new
 export function buildInbox({
   me,
   cursor = 0,
+  taskCursor = 0,
   messages = [],
   tasks = [],
   myThreads,
@@ -250,21 +278,28 @@ export function buildInbox({
   claims,
 }) {
   const threads = myThreads || threadSeqsFor(messages, me);
-  // Message claims stop duplicate wakes double-replying: a message claimed
-  // by someone else is hidden from my inbox (every filter, including
-  // filter=all), but it still counts as scanned so the cursor advances
-  // past it below and it never re-wakes me. My own claims stay visible,
-  // annotated claimed_by. claims: Map seq -> holder (or a plain object).
-  const claimHolder = (seq) => (claims instanceof Map ? claims.get(seq) : claims?.[seq]);
+  // Message claims stop duplicate wakes double-replying: a directed
+  // message claimed by someone else is hidden from my inbox (every
+  // filter, including filter=all), but it still counts as scanned so
+  // the cursor advances past it below and it never re-wakes me. My own
+  // claims stay visible, annotated claimed_by. Broadcasts are claimed
+  // per agent: another agent's claim never hides one from me.
+  // claims: Map seq -> holder | [holders] (or a plain object).
+  const claimHolders = (seq) => {
+    const value = claims instanceof Map ? claims.get(seq) : claims?.[seq];
+    if (!value) return [];
+    return Array.isArray(value) ? value : [value];
+  };
   let addressed = messages
     .filter((m) => messageMatchesFilters(m, me, filters || {}, threads))
     .filter((m) => {
-      const holder = claimHolder(m.seq);
-      return !holder || holder === me;
+      const holders = claimHolders(m.seq);
+      return !holders.length || holders.includes(me) || isBroadcastMessage(m);
     })
     .map((m) => {
-      const holder = claimHolder(m.seq);
-      return holder ? { ...m, claimed_by: holder } : m;
+      const holders = claimHolders(m.seq);
+      if (!holders.length) return m;
+      return { ...m, claimed_by: holders.includes(me) ? me : holders[0], claims: holders };
     });
   const myOpenIds = new Set(
     tasks.filter((t) => t.owner === me && t.status !== "done").map((t) => t.id),
@@ -295,7 +330,15 @@ export function buildInbox({
     addressed = addressed.slice(0, limit);
     outCursor = addressed[addressed.length - 1].seq;
   }
-  return { messages: addressed, tasks: inboxTasks, cursor: outCursor };
+  // Task changes carry their own rev cursor, separate from the message
+  // seq cursor: a poller saves both and long-poll counts only tasks
+  // with rev > task_cursor as new, so an unchanged board never wakes
+  // anyone just for listing the same open tasks again.
+  const outTaskCursor = tasks.reduce(
+    (max, t) => (Number.isInteger(t.rev) && t.rev > max ? t.rev : max),
+    taskCursor,
+  );
+  return { messages: addressed, tasks: inboxTasks, cursor: outCursor, task_cursor: outTaskCursor };
 }
 
 export function inboxResponse(input) {
@@ -361,13 +404,37 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
        value INTEGER NOT NULL
      )`,
   );
-  // Message claims: one row per claimed message seq, first claim wins.
-  // /inbox hides messages claimed by someone else (see buildInbox).
+  // Message claims: directed messages are first-claim-wins; broadcasts
+  // are claimed per agent, so the key is (seq, holder) and several
+  // agents can each hold the same broadcast. /inbox hides directed
+  // messages claimed by someone else (see buildInbox). Boards created
+  // with the old single-holder table are migrated in place.
+  const claimColumns = sql
+    .exec("PRAGMA table_info(message_claims)")
+    .toArray()
+    .filter((r) => r.pk > 0)
+    .map((r) => r.name);
+  if (claimColumns.length === 1 && claimColumns[0] === "seq") {
+    sql.exec(
+      `CREATE TABLE message_claims_v2 (
+         seq INTEGER NOT NULL,
+         holder TEXT NOT NULL,
+         claimed_at TEXT NOT NULL,
+         PRIMARY KEY (seq, holder)
+       )`,
+    );
+    sql.exec(
+      "INSERT OR IGNORE INTO message_claims_v2 (seq, holder, claimed_at) SELECT seq, holder, claimed_at FROM message_claims",
+    );
+    sql.exec("DROP TABLE message_claims");
+    sql.exec("ALTER TABLE message_claims_v2 RENAME TO message_claims");
+  }
   sql.exec(
     `CREATE TABLE IF NOT EXISTS message_claims (
-       seq INTEGER PRIMARY KEY,
+       seq INTEGER NOT NULL,
        holder TEXT NOT NULL,
-       claimed_at TEXT NOT NULL
+       claimed_at TEXT NOT NULL,
+       PRIMARY KEY (seq, holder)
      )`,
   );
 
@@ -914,65 +981,75 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
   }
 
   // POST /claim {seq} — claim a message so duplicate wakes do not
-  // double-reply: first claim wins (200), the holder re-claiming is
-  // idempotent (200), anyone else gets 409 naming the holder. The seq
-  // must be a message that exists, so a typo cannot squat a future seq.
+  // double-reply. Directed messages: first claim wins (200), the
+  // holder re-claiming is idempotent (200), anyone else gets 409
+  // naming the holder. Broadcasts (to:all, lead broadcasts, MIKEY)
+  // are claimed per agent: every agent's claim succeeds and never
+  // blocks the others. The seq must be a message that exists, so a
+  // typo cannot squat a future seq.
   async function claimMessage(request, from) {
     const body = await readJson(request);
     if (!body) return bad("body must be a JSON object");
     if (!Number.isInteger(body.seq) || body.seq < 1) {
       return bad("seq must be a positive integer");
     }
-    let exists = false;
+    let message = null;
     try {
-      exists = sql.exec("SELECT seq FROM messages WHERE seq = ?", body.seq).toArray().length > 0;
+      const rows = sql.exec("SELECT * FROM messages WHERE seq = ?", body.seq).toArray();
+      if (rows.length) message = rowToInboxMessage(rows[0]);
     } catch {
-      exists = false; // no messages table yet: nothing to claim
+      message = null; // no messages table yet: nothing to claim
     }
-    if (!exists) return json({ error: "message not found", seq: body.seq }, 404);
-    const inserted = sql
+    if (!message) return json({ error: "message not found", seq: body.seq }, 404);
+    const broadcast = isBroadcastMessage(message);
+    const holders = sql
+      .exec(
+        "SELECT seq, holder, claimed_at FROM message_claims WHERE seq = ? ORDER BY claimed_at ASC",
+        body.seq,
+      )
+      .toArray();
+    const mine = holders.find((row) => row.holder === from);
+    if (mine) {
+      return json({
+        seq: mine.seq,
+        holder: mine.holder,
+        claimed_at: mine.claimed_at,
+        already_claimed: true,
+        broadcast,
+      });
+    }
+    if (!broadcast && holders.length) {
+      const existing = holders[0];
+      return json(
+        {
+          error: `message ${body.seq} is claimed by ${existing.holder}`,
+          seq: existing.seq,
+          holder: existing.holder,
+          claimed_at: existing.claimed_at,
+        },
+        409,
+      );
+    }
+    const row = sql
       .exec(
         `INSERT INTO message_claims (seq, holder, claimed_at) VALUES (?, ?, ?)
-         ON CONFLICT(seq) DO NOTHING
+         ON CONFLICT(seq, holder) DO NOTHING
          RETURNING seq, holder, claimed_at`,
         body.seq,
         from,
         nowIso(),
       )
-      .toArray();
-    if (inserted.length) {
-      const row = inserted[0];
-      return json({ seq: row.seq, holder: row.holder, claimed_at: row.claimed_at });
-    }
-    const existing = sql
-      .exec("SELECT seq, holder, claimed_at FROM message_claims WHERE seq = ?", body.seq)
       .one();
-    if (existing.holder === from) {
-      return json({
-        seq: existing.seq,
-        holder: existing.holder,
-        claimed_at: existing.claimed_at,
-        already_claimed: true,
-      });
-    }
-    return json(
-      {
-        error: `message ${body.seq} is claimed by ${existing.holder}`,
-        seq: existing.seq,
-        holder: existing.holder,
-        claimed_at: existing.claimed_at,
-      },
-      409,
-    );
+    return json({ seq: row.seq, holder: row.holder, claimed_at: row.claimed_at, broadcast });
   }
 
   function messageClaims() {
-    return new Map(
-      sql
-        .exec("SELECT seq, holder FROM message_claims")
-        .toArray()
-        .map((row) => [row.seq, row.holder]),
-    );
+    const claims = new Map();
+    for (const row of sql.exec("SELECT seq, holder FROM message_claims").toArray()) {
+      if (!claims.has(row.seq)) claims.set(row.seq, []);
+      claims.get(row.seq).push(row.holder);
+    }
+    return claims;
   }
 
   function listLocks() {
@@ -1209,6 +1286,11 @@ export async function handleTasks(sql, from, request, url) {
     if (!Number.isInteger(cursor) || cursor < 0) {
       return bad("cursor must be a non-negative integer");
     }
+    const taskCursorRaw = url.searchParams.get("task_cursor");
+    const taskCursor = taskCursorRaw === null ? 0 : Number.parseInt(taskCursorRaw, 10);
+    if (!Number.isInteger(taskCursor) || taskCursor < 0) {
+      return bad("task_cursor must be a non-negative integer");
+    }
     // /context without a cursor is a snapshot, not a backlog flood: start
     // at the current head; the pack's recent[] carries the history.
     if (url.pathname === "/context" && cursorRaw === null) {
@@ -1238,6 +1320,7 @@ export async function handleTasks(sql, from, request, url) {
     const inbox = buildInbox({
       me: from,
       cursor,
+      taskCursor,
       messages,
       tasks,
       myThreads,
