@@ -92,6 +92,15 @@ describe("quest templates (data/quests.json)", () => {
     expect(XP_AWARDS.maxXp).toBe(200);
   });
 
+  it("pays an egg on every weekly quest, so a weekly always ends with a new partner", () => {
+    for (const t of QUEST_POOL.weekly) {
+      expect(t.reward.egg, t.id).toBe(true);
+    }
+    for (const t of [...QUEST_POOL.daily, ...QUEST_POOL.event]) {
+      expect(t.reward.egg, t.id).toBe(false);
+    }
+  });
+
   it("pays training points on weekly quests only (ADR-0141)", () => {
     for (const t of QUEST_POOL.weekly) {
       expect(t.reward.tp).toBe(QUEST.weeklyTp);

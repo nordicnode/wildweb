@@ -156,6 +156,9 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 
 
 - ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)
+- ADR-0143 — One displayed stat set per creature: shared `displayStatsFor` returns the seven battle-v2 rows and a plain-words line so the hatch card and the Hub read the same numbers (issue #210, no migration)
+- ADR-0143 — One displayed stat set per creature: shared `displayStatsFor` is the single stat view model (rows, bar fill, training points, temperament lean, plain-words line) that `statPanelModel` and the hatch card both read, so the Hub and the side panel cannot disagree (issue #210, no migration)
+
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
@@ -2841,3 +2844,18 @@ Consequences:
 - The Chronicle is a real history every player shares, fed by systems players already play, with a cursor to read older pages; the Log table is pruned every hour on the existing cleanup cron.
 - **Needs UI (Hark)**: (1) a Chronicle card in the side panel (a `div.site-card` with a plain-text list, an empty state that says what to do next and a "Read older" button that pages with `getChronicle({ before: nextBefore, limit })`; data: `ChronicleEntry { id, kind, text, biome, tribe, createdAt }` and `nextBefore` from `GET /chronicle`, helper `parseChronicleEntries`); (2) one plain line on the site card while a herd is passing through that biome — `herdLine(state.pulse?.state.migrations, site.biome, Date.now())` returns the exact text; (3) the Log already renders the world's rows (no work needed for the prune).
 - **Needs graphics (Hark)**: herd trails on the map for pulse `migrations` (a dotted arrow from `from` to `to` biome edge with the species dot), a small pin per Chronicle kind (`herd`, `heart_broken`, `den_flip`), and the Chronicle history layout (data fields above).
+## ADR-0143 — One displayed stat set per creature (issue #210)
+
+Status: Accepted (2027-01-01). Bug fix from the hourly playtest. No migration, no route, no dependency, no art; UI stays Hark's.
+
+Context: after hatching a starter, the side-panel hatch card listed the legacy four stats (Vigor 4, Bite 5, Guard 6, Wits 6, Care 0) while the Hub Creatures card for the same creature showed the battle-v2 rows (Lv 3, Vigor 17, Stamina 11, Bite 8, Guard 9, Spark 9, Ward 9, Wits 9). A new player's first look at their creature disagreed with every later screen.
+
+Decision:
+- **One view model for every screen (`shared/src/display-stats.ts`)**: `displayStatsFor(creature)` returns the whole card: `{ level, xpInto, xpNeeded, temperament, temperamentNote, tpUnspent, rows, line }`, where each row is `{ key, name, value, pct, gene, grade, gradeName, tp, mood }` in the seven-stat bar order and `line` is the plain-words "Vigor 17 · Stamina 11 · …" summary. `displayStatsLine(rows)` prints any row list the same way. It reads creature progress fields (genes, temperament, xp, tp) and the genome size gene, and falls back to the average genes for a legacy creature so nothing goes blank.
+- **The Hub's own model was folded in, not copied**: `statPanelModel` in `extension/src/stat-panel.ts` (what the Hub Creatures tab and the side-panel team cards render) is now a thin call to `displayStatsFor`, and its `StatRow`/`StatPanelModel` types are the shared ones. One implementation of the formula, the bar fill, the training-point column and the temperament lean, so the two screens cannot drift apart again.
+- **Tests**: `shared/test/display-stats.test.ts` (5) covers the seven rows in bar order with their gene grades, the bar fill, training points and temperament lean the card draws, a legacy four-stat creature still reading seven positive rows, the plain-words line, and an unknown species returning null; `extension/test/stat-panel.test.ts` gained a rendered-DOM parity test: it draws the Hub's `renderStatPanel(statPanelModel(c))` and the hatch card's `revealStatsList(c)` for the same creature and expects the same seven name/value pairs (that test fails on main, where the reveal listed four legacy stats).
+- **The hatch reveal is wired (`extension/src/hatch-stats.ts` + `extension/src/panel/shell.ts`)**: `revealStatsList(creature)` builds the same `<ul data-stats>`/`<li>` list the reveal always had, but each row is `Vigor: 17` from `displayStatsFor(creature).rows`; the legacy four-stat row (`REVEAL_STATS`) survives only as the fallback for a creature the shared model cannot read. No layout, CSS or new markup.
+
+Consequences:
+- The hatch card, the side-panel cards and the Hub Creatures tab read the same function, so a creature is described the same way everywhere.
+- The hatch reveal, the side-panel team cards and the Hub Creatures tab all render the same seven rows now; the reveal keeps its plain `Name: value` list, so it is a text version of the Hub card rather than a copy of its bars.

@@ -22,13 +22,20 @@ export function applyHatch(me: MeResponse | null, creature: Creature): MeRespons
   if (!me?.profile) {
     return me;
   }
+  const hatchedAt = me.profile.hatchedAt ?? creature.createdAt;
+  // Hatching makes the guaranteed first wild creature ready (ADR-0127) until
+  // the first wild catch happens; without this the next site shows no spawn
+  // until a later /me (issue #229).
+  const firstWildReady =
+    me.firstWildReady ?? (hatchedAt !== null && (me.profile.firstCatchAt ?? null) === null);
   return {
     ...me,
     profile: {
       ...me.profile,
-      hatchedAt: me.profile.hatchedAt ?? creature.createdAt,
+      hatchedAt,
     },
     creatures: [creature, ...me.creatures.filter((existing) => existing.id !== creature.id)],
+    firstWildReady,
   };
 }
 
