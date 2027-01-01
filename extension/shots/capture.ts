@@ -44,6 +44,7 @@ const ALL_VIEWS = [
   "panel",
   "home",
   "breed",
+  "trader",
 ] as const;
 // Close (Den-level) view centred on one spot per biome, no den card open.
 const CLOSE_SPOTS: Record<string, [number, number]> = {
@@ -342,6 +343,14 @@ async function homeShots(want: View[]): Promise<void> {
     await page.screenshot({ path: file, fullPage: true });
     console.log("wrote", file);
   }
+  if (want.includes("trader")) {
+    const card = page.locator("[data-trader]");
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    const file = path.join(out, "panel-trader.png");
+    await card.screenshot({ path: file });
+    console.log("wrote", file);
+  }
   if (want.includes("breed")) {
     await page.locator("[data-action='breed-open']").click();
     for (const c of ["c-starter", "c-ibex"]) {
@@ -357,7 +366,7 @@ async function homeShots(want: View[]): Promise<void> {
   await ctx.close();
 }
 
-if (views.includes("home") || views.includes("breed")) {
+if (views.includes("home") || views.includes("breed") || views.includes("trader")) {
   await homeShots(views);
 }
 if (errors.length > 0) {

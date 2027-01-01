@@ -7,6 +7,7 @@
 import { randomGenome } from "../../shared/src/creature-genome.ts";
 import { generateQuests, questDay, questWeek } from "../../shared/src/quests.ts";
 import { SPECIES_IDS } from "../../shared/src/species.ts";
+import { traderGoods, traderPrice } from "../../shared/src/trader.ts";
 
 export const DEMO_API_URL = "https://api.wildweb-demo.invalid";
 export const DEMO_SUPABASE_URL = "https://auth.wildweb-demo.invalid";
@@ -68,6 +69,8 @@ export function demoMe(now: number): unknown {
       hatchedAt: iso(now - 10 * day),
       createdAt: iso(now - 10 * day),
       smallestTribeBonus: false,
+      shells: 340,
+      title: null,
     },
     creatures: [
       creature("c-starter", "bognewt", "shots:0", {
@@ -75,6 +78,7 @@ export function demoMe(now: number): unknown {
         xp: 1280,
         cleansed: true,
         blightCareDays: 7,
+        heldItem: "berry-pouch",
       }),
       creature("c-moth", "glowmoth", "shots:3", {
         blighted: true,
@@ -181,12 +185,63 @@ export function demoDex(): unknown {
   return { species, seen: 5, caught: 4, total: species.length };
 }
 
+/** Owned held items for the demo player (ADR-0150). */
+export function demoInventory(): unknown {
+  return {
+    items: [
+      {
+        id: "storm-totem",
+        name: "Storm Totem",
+        description: "Storm techniques deal 15% more damage.",
+        quantity: 1,
+      },
+      {
+        id: "berry-pouch",
+        name: "Berry Pouch",
+        description: "At below half HP, heals 25% of max HP once per battle.",
+        quantity: 1,
+      },
+    ],
+    starterItemId: "berry-pouch",
+  };
+}
+
+/** The Trader's goods priced for the demo player (ADR-0151). */
+export function demoTrader(atBazaar: boolean): unknown {
+  return {
+    shells: 340,
+    atBazaar,
+    discountBp: atBazaar ? 1000 : 0,
+    tonicTp: 4,
+    warmthHours: 6,
+    renameMaxLength: 20,
+    goods: traderGoods().map((good) => ({
+      sku: good.sku,
+      kind: good.kind,
+      group: good.group,
+      name: good.name,
+      description: good.description,
+      price: traderPrice(good, atBazaar),
+      basePrice: good.price,
+      ...(good.itemId !== undefined ? { itemId: good.itemId } : {}),
+      ...(good.title !== undefined ? { title: good.title } : {}),
+    })),
+  };
+}
+
 /** The fixture for one API request, or a 404 the panel treats as "not available". */
 export function demoResponse(method: string, url: string, now: number): DemoResponse {
-  const { pathname } = new URL(url);
+  const parsed = new URL(url);
+  const { pathname } = parsed;
   if (method === "GET" && pathname === "/me") return { status: 200, body: demoMe(now) };
   if (method === "GET" && pathname === "/quests") return { status: 200, body: demoQuests(now) };
   if (method === "GET" && pathname === "/activity") return { status: 200, body: demoActivity(now) };
   if (method === "GET" && pathname === "/me/dex") return { status: 200, body: demoDex() };
+  if (method === "GET" && pathname === "/inventory") {
+    return { status: 200, body: demoInventory() };
+  }
+  if (method === "GET" && pathname === "/trader") {
+    return { status: 200, body: demoTrader(parsed.searchParams.has("at")) };
+  }
   return { status: 404, body: { error: "not_found", message: "Not in the demo" } };
 }
