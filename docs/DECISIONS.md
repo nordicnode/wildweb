@@ -125,7 +125,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0161 — Seasons v1: four-week season clock, land-rush den reset, Renown track (capped daily), territory score, final-72h underdog boost, end rewards (titles, banner, prestige star) and season archive, `GET /season` (migration 0053)
 - ADR-0230 — Seeded economy and battle band simulator: a deterministic day-loop ledger (`shared/src/sim/economy.ts`) over the real energy, quest, den yield, Trader and training point constants for casual/regular/grinder players, a quick seeded win-rate band check with home advantage and bought training (`shared/src/sim/battle-bands.ts`), tests that catch runaway sources and sinks, and `scripts/sim-report.ts` for the numbers (no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
-- ADR-0252 — A slow render test gets a 20 s test timeout in the extension vitest config, so the 5-6 s Close-terrain atlas paint check stops timing out at the 5 s default on a busy CI runner (no migration)
+- ADR-0252 — The extension test suite tolerates a loaded CI runner: a 20 s vitest timeout and `--bypass-lock` on the temp-dir Firefox build so the two parallel vite builds stop clashing (no migration)
 - ADR-0170 — Battle prep model: a pure shared plan for the Battle prep screen — presets first, technique picker with type info, item slot from the owned inventory, orders behind "Advanced" — plus view-model helpers for the UI; server stays authoritative (no migration)
 
 New ADRs take the next free number and are added by the PRs that own them.
@@ -2249,15 +2249,19 @@ Consequences:
 
 **Consequences.** Brand colours are gold (wordmark), otter brown and leaf green (emblem) on the panel navy; no tribe colour is the brand. Any later logo change edits the grids and re-runs the script; the test catches a stale PNG. Follow-ups: Chrome Web Store promo tiles (440 × 280, 1400 × 560) can be composed from the banner parts the same way when store submission comes up (needs Mikey's yes).
 ## ADR-0252 — A 20 s test timeout for the extension package so heavy render tests stop flaking on CI
+## ADR-0252 — The extension test suite tolerates a loaded CI runner: 20 s timeout and no vite project-lock clash
 
 Status: Accepted (2027-01-01). Bug bash (WILA-24, ADR block 0250-0254). No migration, no dependency, no UI or art change; one line in `extension/vitest.config.ts`.
 
 Context: `extension/test/atlas.test.ts` ("paints the Close terrain and roads deterministically, chunks meeting without seams") renders whole Close chunks in pure TypeScript. It ran in 5.1-6.2 s on the loaded GitHub runner and failed at vitest's 5 s default timeout on many PRs at once, blocking the train for a reason that is load, not a defect. The atlas test file is in Hark's graphics-owned test list, so the fix stays out of it.
 
+A second load-shaped failure appeared in the same run: `build-safety.test.ts` runs `pnpm build` (into `extension/dist`) in its `beforeAll` while `firefox.test.ts` runs two vite builds into temp directories; vite 8 holds a per-project command lock, so when the two started together one died with "Found another Vite build process for this project". Neither build writes where the other does, so the lock only added a race.
+
 Decision:
 - **`extension/vitest.config.ts` sets `testTimeout: 20_000`** for the extension package. The default was 5 s. A slow render test now has four times the headroom, and a genuinely hung test still fails well inside the CI job's 20 minute limit.
+- **`firefox.test.ts` passes `--bypass-lock` to its two temp-dir vite builds** (vite 8 `build --bypass-lock`), leaving the lock with the one build that writes the shared `extension/dist`. The two builds no longer fail each other.
 
 Consequences:
-- The atlas paint test stops failing on runner load, without touching the graphics test itself.
+- The atlas paint test stops failing on runner load, without touching the graphics test itself; parallel extension test files no longer trip over vite's project lock.
 - Every other extension test tolerates more load before failing; real hangs still surface within 20 s.
 - No production code changed; the browser e2e suite is untouched.
