@@ -10,16 +10,27 @@ import "pixi.js/unsafe-eval";
 import {
   BIOMES,
   type BiomeId,
+  cellCol,
+  cellRow,
+  FOLK_POOL_SIZE,
+  type FolkInput,
+  folkPools,
   generateWorld,
+  HOUR_MS,
+  hashSeedString,
   LANDMARKS,
   type Landmark,
   type PhaseId,
+  phaseAtHour,
   TRIBES,
   type TribeId,
+  WEB_DAY_HOURS,
   WORLD_BIOMES,
   WORLD_HEIGHT,
   WORLD_SEED,
   WORLD_WIDTH,
+  webDayHour,
+  worldHour,
 } from "@wildweb/shared";
 import {
   Application,
@@ -38,6 +49,10 @@ import type { DenFoot } from "./atlas/close/ground";
 import { SPUR_REACH } from "./atlas/close/spurs";
 import { type DenPoint, influenceFrom, type MapDataSource } from "./atlas/datasource";
 import { type AtlasFeatures, FEATURES_VERSION, type Place, placeName } from "./atlas/features";
+import { tierForDevice } from "./atlas/folk/governor";
+import { FolkLayer, type FolkScene } from "./atlas/folk/layer";
+import { windowLit } from "./atlas/folk/region";
+import type { WalkGraph } from "./atlas/folk/walkgraph";
 import { KeyedPool } from "./atlas/keyed-pool";
 import { type Box, type LabelKind, type LabelReq, placeGlyphs, placeLabels } from "./atlas/labels";
 import { landmarkIcon } from "./atlas/lairs/icons";
@@ -137,6 +152,8 @@ export interface AtlasView {
   setBlight(cells: readonly FogCell[], hearts: readonly HeartMarker[]): void;
   setHere(pin: HerePin | null): void;
   setLayers(layers: Partial<LayerToggles>): void;
+  /** Region bustle per biome (0..1) for the folk layer. */
+  setBustle(values: Readonly<Partial<Record<BiomeId, number>>>): void;
   zoomStep(dir: 1 | -1): void;
   zoomToLevel(level: LodName): void;
   flyTo(x: number, y: number, zoom?: number): void;
@@ -589,6 +606,187 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
   let hearts: readonly HeartMarker[] = [];
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
   const world = generateWorld(WORLD_SEED);
+
+  // ---- folk (living villages C6): placeholder dots driven by stateless walkers ----
+  const gl = (app.renderer as unknown as { gl?: WebGL2RenderingContext }).gl;
+  let rendererName = "";
+  try {
+    const dbg = gl?.getExtension("WEBGL_debug_renderer_info");
+    if (gl && dbg) rendererName = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? "");
+  } catch {
+    rendererName = "";
+  }
+  const folk = new FolkLayer({
+    reducedMotion,
+    tier: tierForDevice(rendererName, navigator.hardwareConcurrency || 2),
+    seed: hashSeedString(WORLD_SEED),
+  });
+  lodRoot[1]!.addChild(folk.regionC);
+  lodRoot[2]!.addChild(folk.closeC);
+  let folkGraphs = new Map<number, WalkGraph>();
+  let folkGen = 0;
+  const folkPending = new Set<number>();
+  const folkDens = new Map<number, number>();
+  let bustleByBiome: Partial<Record<BiomeId, number>> = {};
+  let folkDirty = true;
+  let folkTimer = 0;
+  let lastTouch = performance.now();
+  const FOLK_IDLE_MS = 60_000;
+  const FOLK_MAX_CELLS = 16;
+  const FOLK_REGION_CELLS = 24;
+  const OUTDOOR_ACTIVITIES = [1, 2, 3, 4, 6, 7] as const;
+  const poolScratch = new Float32Array(FOLK_POOL_SIZE);
+
+  function folkCells(rect: TileRect, max: number): number[] {
+    const v = view();
+    const center = screenToWorld(cam, v.width / 2, v.height / 2);
+    const cols = Math.ceil(WORLD_WIDTH / 4);
+    const rows = Math.ceil(WORLD_HEIGHT / 4);
+    const c0 = Math.max(0, Math.floor(rect.x0 / 4));
+    const c1 = Math.min(cols - 1, Math.floor(rect.x1 / 4));
+    const r0 = Math.max(0, Math.floor(rect.y0 / 4));
+    const r1 = Math.min(rows - 1, Math.floor(rect.y1 / 4));
+    const cells: { cell: number; d: number }[] = [];
+    for (let r = r0; r <= r1; r++)
+      for (let c = c0; c <= c1; c++) {
+        const cx = c * 4 + 2;
+        const cy = r * 4 + 2;
+        cells.push({ cell: r * cols + c, d: Math.hypot(cx - center.x, cy - center.y) });
+      }
+    cells.sort((a, b) => a.d - b.d || a.cell - b.cell);
+    return cells.slice(0, max).map((c) => c.cell);
+  }
+
+  function folkDensIn(cell: number): number {
+    const cached = folkDens.get(cell);
+    if (cached !== undefined) return cached;
+    const col = cellCol(cell);
+    const row = cellRow(cell);
+    const list = denLayout({ x0: col * 4, y0: row * 4, x1: col * 4 + 4, y1: row * 4 + 4 });
+    const n = list.length;
+    folkDens.set(cell, n);
+    return n;
+  }
+
+  function ensureFolkGraphs(): void {
+    if (shownLod !== 2 || !source) return;
+    const rect = tileRect(1);
+    for (const cell of folkCells(rect, FOLK_MAX_CELLS)) {
+      if (folkGraphs.has(cell) || folkPending.has(cell)) continue;
+      const col = cellCol(cell);
+      const row = cellRow(cell);
+      const x0 = col * 4;
+      const y0 = row * 4;
+      const laid = denLayout({ x0, y0, x1: x0 + 4, y1: y0 + 4 });
+      folkDens.set(cell, laid.length);
+      const dens = laid
+        .map((l) => ({
+          x: Math.round(l.x * 100) / 100,
+          y: Math.round(l.y * 100) / 100,
+          tier: l.tier,
+        }))
+        .sort((a, b) => a.y - b.y || a.x - b.x);
+      folkPending.add(cell);
+      const gen = folkGen;
+      const want = (): boolean => !folkGraphs.has(cell) && shownLod === 2 && gen === folkGen;
+      void pool
+        .walkgraph(cell, dens, want)
+        .then((graph) => {
+          folkPending.delete(cell);
+          if (!graph || gen !== folkGen) return;
+          folkGraphs.set(cell, graph);
+          folkDirty = true;
+          requestRender();
+        })
+        .catch(() => {
+          folkPending.delete(cell);
+        });
+    }
+  }
+
+  function folkInputFor(cell: number, biome: BiomeId, nowMs: number): FolkInput {
+    const hour = worldHour(nowMs);
+    const phase = phaseAtHour(biome, hour);
+    const dayT = (webDayHour(biome, hour) + (nowMs % HOUR_MS) / HOUR_MS) / WEB_DAY_HOURS;
+    return {
+      site: { kind: "dens", dens: folkDensIn(cell) },
+      biome,
+      regionBustle: bustleByBiome[biome] ?? 0,
+      blight: 0,
+      flags: 0,
+      festival: false,
+      weather: "clear",
+      phase,
+      dayT,
+    };
+  }
+
+  function buildFolkScenes(nowMs: number): FolkScene[] {
+    const lod = shownLod;
+    if (lod < 1) return [];
+    const v = view();
+    const rect = tileRect(lod === 2 ? 1 : 0);
+    const center = screenToWorld(cam, v.width / 2, v.height / 2);
+    const diag = Math.hypot(v.width, v.height) / 2 || 1;
+    const scenes: FolkScene[] = [];
+    const cells = folkCells(rect, lod === 2 ? FOLK_MAX_CELLS : FOLK_REGION_CELLS);
+    for (const cell of cells) {
+      const graph = lod === 2 ? (folkGraphs.get(cell) ?? null) : null;
+      if (lod === 2 && (!graph || graph.walkableTiles <= 0)) continue;
+      const cx = cellCol(cell) * 4 + 2;
+      const cy = cellRow(cell) * 4 + 2;
+      const sp = screenOf(cx, cy);
+      if (sp.x < -200 || sp.y < -200 || sp.x > v.width + 200 || sp.y > v.height + 200) continue;
+      const tx = Math.max(0, Math.min(WORLD_WIDTH - 1, Math.floor(cx)));
+      const ty = Math.max(0, Math.min(WORLD_HEIGHT - 1, Math.floor(cy)));
+      const biome = (WORLD_BIOMES[world.biome[ty * WORLD_WIDTH + tx] ?? 0] ?? "swamp") as BiomeId;
+      const input = folkInputFor(cell, biome, nowMs);
+      folkPools(input, poolScratch);
+      let population = 0;
+      let outdoors = 0;
+      for (let a = 0; a < FOLK_POOL_SIZE; a++) population += poolScratch[a]!;
+      for (const a of OUTDOOR_ACTIVITIES) outdoors += poolScratch[a]!;
+      if (!(population > 0)) continue;
+      if (lod === 2 && outdoors <= 0) continue;
+      const dist = Math.hypot(cx - center.x, cy - center.y);
+      const weight = Math.max(0.05, 1.5 - dist / diag);
+      scenes.push({
+        cell,
+        graph,
+        cx,
+        cy,
+        pools: poolScratch.slice(),
+        population,
+        home: poolScratch[0]!,
+        bustle: input.regionBustle,
+        lit: windowLit(input.phase),
+        caravans: 0,
+        weight,
+      });
+    }
+    return scenes;
+  }
+
+  function armFolk(): void {
+    window.clearInterval(folkTimer);
+    folkTimer = 0;
+    if (reducedMotion || document.hidden || shownLod === 0) return;
+    const period = shownLod === 2 ? 1000 / 12 : 1000 / 8;
+    folkTimer = window.setInterval(() => {
+      if (document.hidden) return;
+      if (performance.now() - lastTouch > FOLK_IDLE_MS) {
+        window.clearInterval(folkTimer);
+        folkTimer = 0;
+        return;
+      }
+      requestRender();
+    }, period);
+  }
+  const onVisibility = (): void => {
+    armFolk();
+    if (!document.hidden) requestRender();
+  };
+  document.addEventListener("visibilitychange", onVisibility);
   const perf = {
     firstFrameMs: 0,
     featuresMs,
@@ -629,9 +827,23 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         fadeFrom = null;
       } else if (t < 1) again = true;
     }
+    if (shownLod >= 1) {
+      const nowMs = Date.now();
+      if (folkDirty) {
+        folk.setScenes(buildFolkScenes(nowMs));
+        folkDirty = false;
+      }
+      folk.draw(nowMs / 1000, shownLod);
+      const folkNow = folk.stats();
+      host.dataset.folkCount = String(folkNow.walkers);
+      host.dataset.folkThrongs = String(folkNow.throngs);
+      host.dataset.folkBudget = String(folkNow.budget);
+      host.dataset.folkRegion = String(folkNow.region);
+    }
     layout();
     app.render();
     const ms = performance.now() - s;
+    if (shownLod >= 1) folk.recordFrame(ms, performance.now());
     perf.frames++;
     perf.frameMsTotal += ms;
     perf.frameMsMax = Math.max(perf.frameMsMax, ms);
@@ -685,6 +897,9 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
       host.dataset.mapLod = String(lod);
       options.onDetail?.(LOD_NAMES[lod]);
     }
+    lastTouch = performance.now();
+    folkDirty = true;
+    armFolk();
     scheduleChunks();
     requestRender();
     options.onCamera?.();
@@ -772,6 +987,7 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     requestAnimationFrame(() => {
       chunkQueued = false;
       updateChunks();
+      ensureFolkGraphs();
     });
   }
 
@@ -1963,6 +2179,11 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     setData(next) {
       source = next;
       markerKey = "";
+      folkGen++;
+      folkGraphs = new Map();
+      folkDens.clear();
+      folkPending.clear();
+      folkDirty = true;
       const cells = next.getRegion({ x0: 0, y0: 0, x1: WORLD_WIDTH, y1: WORLD_HEIGHT }, 0).cells;
       territoryVersion++;
       pool.setTerritory(influenceFrom(cells), territoryVersion);
@@ -1985,6 +2206,11 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     setLayers(next) {
       Object.assign(layers, next);
       scheduleChunks();
+      requestRender();
+    },
+    setBustle(values) {
+      bustleByBiome = { ...bustleByBiome, ...values };
+      folkDirty = true;
       requestRender();
     },
     zoomStep(dir) {
@@ -2045,6 +2271,12 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
         markerRebuilds: markerStats.rebuilds,
         markersReused: markerStats.reused,
         markersCreated: markerStats.created,
+        folkWalkers: folk.stats().walkers,
+        folkThrongs: folk.stats().throngs,
+        folkRegion: folk.stats().region,
+        folkBudget: folk.stats().budget,
+        folkLevel: folk.stats().level,
+        folkP95Ms: folk.stats().p95,
       };
     },
     markerInfo(id) {
@@ -2067,6 +2299,9 @@ export async function createAtlasView(options: AtlasOptions): Promise<AtlasView>
     },
     destroy() {
       window.clearInterval(pulseTimer);
+      window.clearInterval(folkTimer);
+      document.removeEventListener("visibilitychange", onVisibility);
+      folk.destroy();
       pool.destroy();
       app.destroy(true, { children: true, texture: true });
     },
