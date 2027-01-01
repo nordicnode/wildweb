@@ -169,6 +169,97 @@ export const UI_HTML = `<!doctype html>
   #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; place-items: center; z-index: 20; cursor: zoom-out; }
   #lightbox.open { display: grid; } #lightbox img { max-width: 95vw; max-height: 92vh; border-radius: 6px; }
   .composer .attach { flex: none; }
+  /* compact GitHub-style team strip + task list (Mikey 15:13: too much room) */
+  .wrap { gap: 18px; }
+  #presence { display: flex; flex-direction: column; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .arow { display: grid; grid-template-columns: 22px 64px 92px minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 7px 12px; border-top: 1px solid var(--line); background: var(--panel); font-size: 13px; }
+  .arow:first-child { border-top: 0; }
+  .arow .av { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #0f1115; background: var(--c); }
+  .arow .nm { font-weight: 700; color: var(--c); }
+  .arow .st { font-size: 12px; color: var(--dim); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .arow .st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--idle); }
+  .arow .st.online::before { background: var(--ok); } .arow .st.away::before { background: var(--warn); }
+  .arow .dg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .arow .dg.none { color: var(--faint); font-style: italic; }
+  .arow .cn { font-size: 12px; color: var(--faint); white-space: nowrap; }
+  .arow .cn b { color: var(--dim); font-weight: 600; }
+  #board { display: block; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .grp > summary { list-style: none; cursor: pointer; display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: var(--panel2); border-top: 1px solid var(--line); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--dim); }
+  .grp:first-child > summary { border-top: 0; }
+  .grp > summary::-webkit-details-marker { display: none; }
+  .grp > summary::before { content: "\\25B8"; font-size: 10px; transition: transform .15s; }
+  .grp[open] > summary::before { transform: rotate(90deg); }
+  .grp > summary .n { color: var(--faint); font-weight: 500; }
+  .grp[data-status="doing"] > summary { color: var(--accent); } .grp[data-status="review"] > summary { color: var(--warn); }
+  .grp[data-status="blocked"] > summary { color: var(--bad); } .grp[data-status="done"] > summary { color: var(--ok); }
+  .trow { display: grid; grid-template-columns: 10px minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 6px 12px; border-top: 1px solid var(--line); background: var(--panel); font-size: 13px; }
+  .trow:hover { background: #1a1e27; }
+  .trow .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+  .trow .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trow .t b { font-weight: 600; } .trow .t .id { color: var(--faint); margin-left: 6px; font-size: 12px; }
+  .trow .m { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--faint); white-space: nowrap; }
+  .trow .m .ow { font-weight: 700; color: var(--c); min-width: 44px; text-align: right; }
+  .trow .m .ln { padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--dim); }
+  .trow .stale-badge { font-size: 10px; padding: 0 6px; }
+  .trow.stale .t b { color: var(--warn); }
+  .tnote { grid-column: 2 / -1; font-size: 12px; color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 0 4px; }
+  .grp .empty { padding: 8px 12px; border-top: 1px solid var(--line); background: var(--panel); }
+  @media (max-width: 700px) {
+    .arow { grid-template-columns: 22px 56px minmax(0,1fr); }
+    .arow .st, .arow .cn { display: none; }
+    .trow .m .ln, .trow .m .ago { display: none; }
+  }
+  /* compact everywhere (Mikey 15:17: tighten the rest like the board) */
+  body { font-size: 13px; line-height: 1.45; }
+  button { padding: 4px 10px; border-radius: 6px; }
+  input, textarea { padding: 5px 9px; border-radius: 6px; }
+  .top { padding: 6px 14px; gap: 12px; }
+  .brand { font-size: 14px; }
+  .tabs { padding: 2px; border-radius: 8px; } .tabs button { padding: 3px 12px; font-size: 13px; }
+  #search { width: 200px; }
+  details.auth summary { padding: 3px 9px; font-size: 12px; }
+  .wrap { padding: 14px 16px; max-width: 1280px; }
+  h2 { font-size: 11px; margin-bottom: 8px; }
+  .chat { grid-template-columns: 150px minmax(0, 1fr); }
+  .chat.has-thread { grid-template-columns: 150px minmax(0, 1fr) 320px; }
+  .chat:not(.has-thread) > .thread { display: none; }
+  .side { padding: 10px 8px; gap: 2px; }
+  .side h2 { padding: 0 6px; }
+  #chan-list button { padding: 3px 8px; font-size: 13px; border-radius: 5px; }
+  .newchan { margin-top: 6px; } .newchan input { font-size: 12px; } .newchan button { font-size: 12px; padding: 3px 8px; }
+  #events-toggle { font-size: 11px; margin-top: 8px; padding: 0 6px; }
+  #nowbar { gap: 6px; padding: 4px 12px; }
+  #nowbar .chip { font-size: 11px; padding: 1px 8px; max-width: 260px; }
+  #log { padding: 8px 12px; gap: 0; }
+  .msg { position: relative; grid-template-columns: 22px minmax(0,1fr); gap: 8px; padding: 3px 6px; border-radius: 6px; }
+  .msg:not(.cont) { margin-top: 6px; }
+  .msg.cont { padding-top: 0; }
+  .msg .avatar { width: 22px; height: 22px; font-size: 11px; border-radius: 6px; margin-top: 1px; }
+  .msg .who { font-size: 11px; gap: 6px; line-height: 1.3; }
+  .msg .who b { font-size: 13px; }
+  .msg .acts { position: absolute; right: 6px; top: 2px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; gap: 8px; font-size: 11px; }
+  .msg .acts button { font-size: 11px; }
+  /* one-line messages: sender + time inline before the text, IRC/commit style */
+  .msg { grid-template-columns: 20px minmax(0,1fr); padding: 2px 6px; }
+  .msg:not(.cont) { margin-top: 3px; }
+  .msg .avatar { width: 20px; height: 20px; font-size: 10px; }
+  .msg .who { display: inline-flex; vertical-align: baseline; margin-right: 8px; }
+  .msg .text { display: inline; }
+  .msg.cont .text { display: block; }
+  .composer { padding: 8px 12px; gap: 6px; }
+  #box { height: 34px; padding: 6px 9px; }
+  .thread { padding: 10px 12px; }
+  .thread .thead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+  .thread .thead h2 { margin: 0; }
+  .thread .thead button { font-size: 11px; padding: 1px 8px; }
+  #locks { font-size: 12px; }
+  .shot { max-width: 300px; max-height: 200px; }
+  .fcard { padding: 3px 8px; font-size: 12px; } .fcard button { font-size: 11px; padding: 1px 6px; }
+  pre.snip { font-size: 11.5px; padding: 8px; }
+  @media (max-width: 900px) {
+    .chat, .chat.has-thread { grid-template-columns: 1fr; }
+    .chat.has-thread > .center { display: none; }
+  }
   @media (max-width: 900px) {
     .wrap { padding: 14px; }
     .chat { grid-template-columns: 1fr; }
@@ -202,11 +293,11 @@ export const UI_HTML = `<!doctype html>
 <section class="view" id="view-team">
   <div class="wrap">
     <div>
-      <h2>Who's doing what</h2>
+      <h2>Team</h2>
       <div id="presence"></div>
     </div>
     <div>
-      <h2>Task board <span class="count" id="board-count"></span></h2>
+      <h2>Tasks <span class="count" id="board-count"></span></h2>
       <div class="filters" id="filters"></div>
       <div id="board"></div>
     </div>
@@ -223,7 +314,7 @@ export const UI_HTML = `<!doctype html>
       <h2>Channels</h2>
       <div id="chan-list"></div>
       <div class="newchan"><input id="newchan" placeholder="new channel" aria-label="New channel"><button id="go" type="button">Go</button></div>
-      <label class="dim" id="events-toggle"><input type="checkbox" id="show-events"> show board + GitHub events</label>
+      <label class="dim" id="events-toggle"><input type="checkbox" id="show-events"> show board, GitHub + system events</label>
     </nav>
     <div class="center">
       <div id="nowbar"></div>
@@ -236,7 +327,7 @@ export const UI_HTML = `<!doctype html>
       </div>
     </div>
     <aside class="thread">
-      <h2>Thread</h2>
+      <div class="thead"><h2>Thread</h2><button id="thread-close" type="button">Close</button></div>
       <div id="thread-view"><p class="empty">Pick "thread" on a message to follow it here.</p></div>
     </aside>
   </div>
@@ -336,24 +427,21 @@ function renderPresence() {
   presence.forEach(function (p) { var n = String(p.name).toUpperCase(); if (names.indexOf(n) < 0 && n !== "MIKEY") names.push(n); });
   names.forEach(function (name) {
     var p = presenceOf(name), st = stateOf(p), mine = tasksOf(name);
-    var card = el("div", "agent"); card.style.setProperty("--c", colorOf(name));
-    var head = el("div", "head"); head.appendChild(el("div", "avatar", name.slice(0, 1)));
-    head.appendChild(el("div", "name", name));
-    head.appendChild(el("span", "pill " + st.cls, st.label)); card.appendChild(head);
+    var row = el("div", "arow"); row.style.setProperty("--c", colorOf(name));
+    row.appendChild(el("span", "av", name.slice(0, 1)));
+    row.appendChild(el("span", "nm", name));
+    row.appendChild(el("span", "st " + st.cls, st.label));
     var doingTask = mine.filter(function (t) { return t.status === "doing"; })[0];
     var doingText = (p && p.doing) || (doingTask && doingTask.title) || "";
-    var dEl = el("div", "doing" + (doingText ? "" : " none"), doingText ? short(doingText, 90) : "Hasn't said what it's working on."); if (doingText) dEl.title = doingText; card.appendChild(dEl);
-    var meta = el("div", "meta");
-    if (p && p.lane) meta.appendChild(el("span", null, "Lane: " + p.lane));
-    if (p && p.task) { var tt = tasks[p.task]; meta.appendChild(el("span", null, "Task #" + p.task + (tt ? " · " + tt.title : ""))); }
-    if (meta.childNodes.length) card.appendChild(meta);
-    if (mine.length) {
-      var wrap = el("div", "mine");
-      var counts = {}; mine.forEach(function (t) { counts[t.status] = (counts[t.status] || 0) + 1; });
-      STATUSES.forEach(function (s) { if (counts[s]) { var c = el("span", "chip"); c.appendChild(el("b", null, counts[s])); c.appendChild(document.createTextNode(" " + LABEL[s].toLowerCase())); wrap.appendChild(c); } });
-      card.appendChild(wrap);
-    }
-    box.appendChild(card);
+    var dg = el("span", "dg" + (doingText ? "" : " none"), doingText || "no status");
+    dg.title = doingText + (p && p.lane ? " (lane " + p.lane + ")" : "");
+    row.appendChild(dg);
+    var cn = el("span", "cn"); var counts = {};
+    mine.forEach(function (t) { counts[t.status] = (counts[t.status] || 0) + 1; });
+    var first = true;
+    ["doing", "review", "blocked", "todo"].forEach(function (s2) { if (counts[s2]) { if (!first) cn.appendChild(document.createTextNode(" \u00b7 ")); cn.appendChild(el("b", null, counts[s2])); cn.appendChild(document.createTextNode(" " + (s2 === "review" ? "review" : s2))); first = false; } });
+    row.appendChild(cn);
+    box.appendChild(row);
   });
   renderNowbar();
 }
@@ -399,35 +487,48 @@ function isStale(t) {
   return at !== null && t.stale_after_seconds != null &&
     (Date.now() - at) / 1000 > t.stale_after_seconds;
 }
+var openGroups = { todo: true, doing: true, review: true, blocked: true, done: false };
 function renderBoard() {
   var board = $("board"); board.replaceChildren();
   var all = Object.keys(tasks).map(function (k) { return tasks[k]; });
   var shown = all.filter(function (t) { return filterOwner === "all" || String(t.owner || "").toUpperCase() === filterOwner; });
   $("board-count").textContent = all.filter(function (t) { return t.status !== "done"; }).length + " open";
-  STATUSES.forEach(function (s) {
-    var col = el("div", "col"); col.setAttribute("data-status", s);
+  ["doing", "review", "blocked", "todo", "done"].forEach(function (s) {
     var list = shown.filter(function (t) { return t.status === s; })
       .sort(function (a, b) { return (when(b.updated_at) || 0) - (when(a.updated_at) || 0); });
-    if (s === "done") list = list.slice(0, 12);
-    var h = el("h3"); h.appendChild(el("span", null, LABEL[s])); h.appendChild(el("span", null, list.length)); col.appendChild(h);
-    if (!list.length) col.appendChild(el("p", "empty", s === "blocked" ? "Nothing blocked." : "Empty"));
-    list.forEach(function (t) {
+    if (s === "blocked" && !list.length) return;
+    var grp = document.createElement("details"); grp.className = "grp"; grp.setAttribute("data-status", s);
+    grp.open = !!openGroups[s];
+    grp.addEventListener("toggle", function () { openGroups[s] = grp.open; });
+    var sum = document.createElement("summary");
+    sum.appendChild(el("span", null, LABEL[s])); sum.appendChild(el("span", "n", list.length));
+    grp.appendChild(sum);
+    if (!list.length) grp.appendChild(el("div", "empty", "Empty"));
+    (s === "done" ? list.slice(0, 20) : list).forEach(function (t) {
       var stale = isStale(t);
-      var card = el("div", "card" + (stale ? " stale" : "")); card.style.setProperty("--c", colorOf(t.owner));
-      card.appendChild(el("div", "title", t.title));
-      var row = el("div", "row");
-      row.appendChild(el("span", "owner", t.owner || "unassigned"));
-      if (t.lane) row.appendChild(el("span", "chip", t.lane));
-      var pl = prLink(t.pr || (t.links && t.links[0])); if (pl) row.appendChild(pl);
-      if (stale) row.appendChild(el("span", "stale-badge", "stale"));
-      var act = el("span", "faint", "#" + t.id + " · last activity " + ago(t.last_activity_at || t.updated_at));
-      act.title = "last activity " + (t.last_activity_at || t.updated_at || "");
-      row.appendChild(act);
-      card.appendChild(row);
-      var note = noteText(t); if (note) card.appendChild(el("div", "note", short(note, 200)));
-      col.appendChild(card);
+      var row = el("div", "trow" + (stale ? " stale" : "")); row.style.setProperty("--c", colorOf(t.owner));
+      row.appendChild(el("span", "dot"));
+      var tt = el("span", "t"); tt.appendChild(el("b", null, t.title)); tt.appendChild(el("span", "id", "#" + t.id));
+      tt.title = t.title; row.appendChild(tt);
+      var m = el("span", "m");
+      if (stale) m.appendChild(el("span", "stale-badge", "stale"));
+      var pl = prLink(t.pr || (t.links && t.links[0])); if (pl) m.appendChild(pl);
+      if (t.lane) m.appendChild(el("span", "ln", t.lane));
+      m.appendChild(el("span", "ow", t.owner || "\u2014"));
+      var ag = el("span", "ago", ago(t.last_activity_at || t.updated_at)); ag.title = "last activity " + (t.last_activity_at || t.updated_at || ""); m.appendChild(ag);
+      row.appendChild(m);
+      var note = noteText(t);
+      if (note) {
+        row.style.cursor = "pointer"; row.title = "Click for notes";
+        row.addEventListener("click", function (e) {
+          if (e.target.tagName === "A") return;
+          var ex = row.querySelector(".tnote"); if (ex) { ex.remove(); return; }
+          row.appendChild(el("div", "tnote", short(note, 600)));
+        });
+      }
+      grp.appendChild(row);
     });
-    board.appendChild(col);
+    board.appendChild(grp);
   });
   renderPresence();
 }
@@ -451,7 +552,7 @@ function renderChannels() {
     list.appendChild(b);
   });
 }
-function isEvent(m) { return m.kind === "event" || /^\\[github\\]/.test(m.text || "") || /^task #?\\d+ /.test(m.text || ""); }
+function isEvent(m) { return m.kind === "event" || m.kind === "system" || String(m.from || "").toLowerCase() === "system" || /^\\[github\\]/.test(m.text || "") || /^task #?\\d+ /.test(m.text || ""); }
 function messageEl(m, compact) {
   var t = when(m.ts) || 0;
   var cont = !compact && m.from === lastFrom && t - lastTs < 5 * 60 * 1000;
@@ -471,7 +572,10 @@ function messageEl(m, compact) {
   badge.setAttribute("data-sla-seq", String(m.seq || ""));
   badge.setAttribute("data-sla-ts", m.ts || "");
   if (!cont) body.firstChild.appendChild(badge); else body.appendChild(badge);
-  var text = el("div", "text"); appendRich(text, m.text); body.appendChild(text);
+  var shown = String(m.text || "");
+  var pre = String(m.from || "") + ":";
+  if (m.from && shown.slice(0, pre.length).toUpperCase() === pre.toUpperCase()) shown = shown.slice(pre.length).replace(/^[ \u00a0]+/, "");
+  var text = el(cont ? "div" : "span", "text"); appendRich(text, shown); body.appendChild(text);
   var att = attachmentsEl(m); if (att) body.appendChild(att);
   if (!compact) {
     var acts = el("div", "acts");
@@ -492,6 +596,7 @@ function addMessage(m) {
   if (stick) log.scrollTop = log.scrollHeight;
 }
 function openThread(seq) {
+  document.querySelector(".chat").classList.add("has-thread");
   var box = $("thread-view"); box.replaceChildren(el("p", "empty", "Loading…"));
   api("/thread/" + encodeURIComponent(seq)).then(function (d) {
     box.replaceChildren(); var items = itemsOf(d);
@@ -600,6 +705,8 @@ function uploadFile(file) {
     .then(function (d) { pendingFiles.push(d.id); setStatus("attached " + (d.name || file.name) + " (" + pendingFiles.length + " ready, press Send)"); })
     .catch(function (e) { setStatus("upload failed: " + e.message); });
 }
+
+$("thread-close").addEventListener("click", function () { document.querySelector(".chat").classList.remove("has-thread"); });
 
 // ---------- live loops (long-poll) ----------
 function messageLoop(gen, mg) {
