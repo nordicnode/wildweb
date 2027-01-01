@@ -32,6 +32,7 @@ import {
   encodeBlightGrid,
   energyAt,
   HOUR_MS,
+  heartPhase,
   isCuratedClanName,
   isDenBlighted,
   isGuardExpired,
@@ -138,6 +139,13 @@ import type {
   NoteClanInput,
   NoteClanResult,
 } from "../src/clans";
+import type {
+  ApplyHeartStrikeInput,
+  ApplyHeartStrikeResult,
+  HeartForStrike,
+  HeartStrikeOutcome,
+  HeartStrikeStoredRecord,
+} from "../src/heart-strike";
 import type {
   ClaimQuestInput,
   ClaimQuestResult,
@@ -507,6 +515,8 @@ export class MemoryGameRepository implements GameRepository {
     }
   >();
   private nextHeartId = 1;
+  /** Stored Heart strikes by "user:requestId" (ADR-0215, idempotent requests). */
+  readonly heartStrikes = new Map<string, HeartStrikeStoredRecord>();
 
   private blightTick(hour: number, seed: string, prev: WorldPulse | null) {
     const week = Math.floor(hour / BLIGHT_WEEK_HOURS);
@@ -682,6 +692,166 @@ export class MemoryGameRepository implements GameRepository {
       energy: profile.energy,
       energyUpdatedAt: profile.energyUpdatedAt,
     };
+  }
+
+  async heartForStrike(heartId: number, now: number): Promise<HeartForStrike | null> {
+    const week = Math.floor(now / 3_600_000 / BLIGHT_WEEK_HOURS);
+    const heart = this.hearts.find((h) => h.id === heartId && h.week === week);
+    if (!heart) return null;
+    return {
+      id: heart.id,
+      cell: heart.cell,
+      biome: heart.biome,
+      hp: heart.hp,
+      maxHp: heart.maxHp,
+      defeatedAt: heart.defeatedAt,
+      week: heart.week,
+    };
+  }
+
+  async applyHeartStrike(input: ApplyHeartStrikeInput): Promise<ApplyHeartStrikeResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    const key = `${input.userId}:${input.requestId}`;
+    const existing = this.heartStrikes.get(key);
+    if (existing) return { outcome: "duplicate", stored: existing };
+    const week = Math.floor(input.now / 3_600_000 / BLIGHT_WEEK_HOURS);
+    const day = Math.floor(input.now / 86_400_000);
+    const heart = this.hearts.find((h) => h.id === input.heartId);
+    if (!heart || heart.week !== week || heart.defeatedAt !== null) {
+      return { outcome: "heart_gone" };
+    }
+    const ckey = `${input.userId}:${week}`;
+    const contrib = this.blightContributions.get(ckey);
+    if (contrib && contrib.lastAt > input.now - input.intervalMs) {
+      return {
+        outcome: "throttled",
+        retryAt: new Date(contrib.lastAt + input.intervalMs).toISOString(),
+      };
+    }
+    if (contrib && contrib.day === day && contrib.dayCount >= input.dailyCap) {
+      return { outcome: "daily_cap" };
+    }
+    const spend = this.applySpend(profile, input.cost, input.now);
+    if (!spend.ok) {
+      return {
+        outcome: "insufficient_energy",
+        energy: spend.energy,
+        energyUpdatedAt: spend.energyUpdatedAt,
+      };
+    }
+    const hpBefore = heart.hp;
+    const phaseBefore = heartPhase(hpBefore, heart.maxHp);
+    const damage = Math.min(Math.max(0, Math.floor(input.damage)), heart.hp);
+    heart.hp -= damage;
+    if (heart.hp === 0) heart.defeatedAt = new Date(input.now).toISOString();
+    const phaseAfter = heartPhase(heart.hp, heart.maxHp);
+    const hk = `${heart.id}:${input.userId}`;
+    const hc = this.heartContributions.get(hk) ?? { damage: 0, strikes: 0, rewarded: false };
+    const member = this.clanMembers.get(input.userId);
+    const strikeClan =
+      member && member.joinedAt <= input.now - 24 * 3_600_000 ? member.clanId : null;
+    hc.damage += damage;
+    hc.strikes += 1;
+    hc.clanId = hc.clanId ?? strikeClan;
+    this.heartContributions.set(hk, hc);
+    const next = contrib ?? {
+      cleanses: 0,
+      cellPoints: 0,
+      heartDamage: 0,
+      day,
+      dayCount: 0,
+      lastAt: 0,
+    };
+    next.cleanses += 1;
+    next.heartDamage += damage;
+    next.dayCount = next.day === day ? next.dayCount + 1 : 1;
+    next.day = day;
+    next.lastAt = input.now;
+    this.blightContributions.set(ckey, next);
+    let rewarded = 0;
+    let clanCredit: BlightClanCredit[] = [];
+    let namedRegion: NamedRegion | null = null;
+    if (heart.defeatedAt !== null) {
+      for (const [entryKey, entry] of this.heartContributions) {
+        const [id, player] = entryKey.split(":");
+        if (Number(id) !== heart.id || entry.rewarded) continue;
+        entry.rewarded = true;
+        rewarded++;
+        this.addEgg(
+          player as string,
+          input.rewardSpecies[heart.biome] as string,
+          `blight:heart:${heart.id}`,
+          input.now,
+        );
+        const p = this.profiles.get(player as string);
+        if (p) {
+          p.energy = 12;
+          p.energyUpdatedAt = new Date(input.now).toISOString();
+          if (input.blightshards > 0) {
+            const materials = { ...(p.materials ?? {}) };
+            materials.blightshard = Math.min(
+              1000,
+              (materials.blightshard ?? 0) + input.blightshards,
+            );
+            p.materials = materials;
+          }
+        }
+      }
+      clanCredit = this.clanCreditForHeart(heart.id);
+      if (clanCredit.length > 0) {
+        const top = clanCredit[0] as BlightClanCredit;
+        if (!this.landmarks.some((l) => l.cell === heart.cell)) {
+          const clan = this.clans.get(top.clanId);
+          this.landmarks.push({
+            id: this.nextLandmarkId++,
+            name: regionNameFor({ heartId: heart.id, cell: heart.cell, clanId: top.clanId }),
+            cell: heart.cell,
+            biome: heart.biome,
+            clanId: top.clanId,
+            clanName: clan?.name ?? top.clanName,
+            heartId: heart.id,
+            week,
+            createdAt: new Date(input.now).toISOString(),
+          });
+        }
+      }
+      namedRegion = this.landmarkAtCell(heart.cell);
+    }
+    const seasonStart = Math.floor(week / 4) * 4;
+    const chapter = this.hearts.filter(
+      (h) => h.defeatedAt !== null && h.week >= seasonStart && h.week <= week,
+    ).length;
+    const latest = this.profiles.get(input.userId) as ProfileRecord;
+    const result: HeartStrikeOutcome = {
+      outcome: "struck",
+      heart: {
+        id: heart.id,
+        cell: heart.cell,
+        biome: heart.biome,
+        hp: heart.hp,
+        maxHp: heart.maxHp,
+        defeatedAt: heart.defeatedAt,
+      },
+      damage,
+      hpBefore,
+      phaseBefore,
+      phaseAfter,
+      broke: heart.defeatedAt !== null,
+      rewarded,
+      chapter,
+      clanCredit,
+      namedRegion,
+      energy: latest.energy,
+      energyUpdatedAt: latest.energyUpdatedAt,
+    };
+    this.heartStrikes.set(key, {
+      heartId: input.heartId,
+      seed: input.seed,
+      input: input.input,
+      result,
+    });
+    return result;
   }
 
   async blightStatus(userId: string, now: number): Promise<BlightStatusRecord> {
