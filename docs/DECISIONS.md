@@ -123,6 +123,11 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0166 — Dex where-to-find hints from spawn tables and the World Pulse, and biome-completion titles (`GET /me/dex` adds `where` per species and `titles`)
 - ADR-0260 — Titles and milestones ledger: one ledger of what a trainer has done (levels, dens taken, tribe, bond, seasons) that pays free cosmetic titles, recorded once in `trainer_titles`, equipping earned or bought titles on `profile.title` (migration 0084)
 - ADR-0168 — Hub Dex tab view model: `dexTabModel` over `GET /me/dex` (summary, entries with tiers/hints, titles, signed-out and empty copy); no Hub markup — layout and tier pips are Hark's
+- ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
+- ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
+- ADR-0167 — Release to the wild: an explicit, confirmed choice that lets a duplicate creature go for Shells and raises its abundance in the player's biome (`POST /creatures/release`, migration 0054)
+
+- ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
 - ADR-0171 — Den matchup hints: the defenders' types and a plain-words "bring X" hint from the type chart and the scouted guards (`buildDenMatchup`); data and view text only (no migration)
 - ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
 - ADR-0161 — Seasons v1: four-week season clock, land-rush den reset, Renown track (capped daily), territory score, final-72h underdog boost, end rewards (titles, banner, prestige star) and season archive, `GET /season` (migration 0053)
@@ -159,6 +164,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 
 New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0240 — Plain words for players: the onboarding-v2 glossary applied to the error copy, empty states, encounter copy, practice-fight label, Map name and order-editor messages, with a guard test that keeps internal names out of player text (no migration)
+- ADR-0460 — RPC parity suite (backlog B-33): every service-role RPC has a direct PGlite test (happy path + a refusal), a static gate that keeps new RPCs covered, and a privilege gate that keeps every RPC closed to anon and authenticated (no migration)
 - ADR-0510 — No timestamps in player copy (Backlog B-43): a guard test fails on any ISO date, clock time, uuid or raw date call in an extension string literal, and the egg, season and energy view models are pinned to relative words (no migration)
 
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
@@ -2256,6 +2262,32 @@ Consequences:
 - Privacy: four small columns and one pin row per new player per day/week for about three days; no browsing data (privacy policy draft updated). Cost: `quest_state` reads the profile it already read; one extra RPC on a new player's first quest read of a day.
 - Integration: takes input from trails (O2), hatching and the dex; feeds quests (what a new player is asked to do, rewarded in Shells/XP/eggs as before) and the funnel. Follow-ups that close the loop: O9 (panel syncs the record, shows `unlocks`), O10 (Show everything setting, veterans), O13 (on-device counters).
 - Deploy: apply 0061 before this Worker (an older Worker on the new database works unchanged; this Worker on an older database limits nothing). Not applied to any live database in this PR.
+## ADR-0167 — Release to the wild: a non-destructive outlet for duplicates
+
+Status: Accepted (2027-01-01, crew 1 — dex with depth). Cohesion audit #8, §5.2. Migration 0054. No graphics, CSS, dependencies, permissions, `.github/workflows`, deploy or wrangler changes. Numbering: migration 0054 is the other half of this stream's 0054-0055 pair.
+
+Context: the audit found no use for the tenth copy of a species (§3.2, §5.2) and creatures pile up with no outlet. Rule 1 says creatures are never deleted, consumed or taken; the audit explicitly allows one exception — the player choosing to release a duplicate back to the wild. Doing it right means: the Worker decides everything, the database enforces every rule under locks, nothing is automatic, the confirm text is unambiguous, and the reward feeds the world (abundance) and the economy (Shells).
+
+Decision:
+- **Shared rules (`shared/src/release.ts`)**: `RELEASE = { shells: 4, variantShells: 2, abundanceGain: 120, dailyCap: 3, minOwnedHours: 24 }` (the payout was cut from 12/8/5 after Hark's review: five releases a day at 12–20 Shells each out-earned a whole day of quests). `releaseBlock(creature, sameSpeciesCount)` returns the first rule that stops a release (`starter`, `posted`, `last_of_species`) with plain copy in `RELEASE_BLOCK_TEXT`; `releaseShells(variant)` adds the variant bonus; `releaseConfirmText` states exactly what is kept and gained ("Release Bognewt to the wild? You keep your other Bognewt. You get 12 Shells and Bognewt becomes more common in the Swamp."); `releaseDoneText` reports the Shells and the abundance rise.
+- **Migration 0054 (`supabase/migrations/0054_release_to_wild.sql`)**: new `creature_releases(player_id, creature_id, species_id, biome, shells, released_at)` (RLS on, service_role only; the row is the hook for the activity Log crew 5 is building). `release_creature(user, creature, biome, now, dailyCap, shells, gain)` locks the profile and the creature, then refuses a missing profile, a bad biome, a creature that is not the player's (`creature_not_found`), the starter (`starter_protected`), a posted guard (`creature_posted`), the last of a species (`last_of_species`, the player always keeps one) and a player over the UTC-day cap (`release_cap` with `retry_at`). Only then it deletes that one creature row, inserts the release row, adds the Shells to `profiles.shells` and raises the species' abundance in the player's biome in the current hour's `world_pulses.state.abundance` (clamped 100–2000, the same table `abundance_tick` reads next hour, ADR-0109), returning before/after abundance (both null when the hour has no pulse yet — the release still counts).
+- **Worker route (`server/src/release.ts`, registered in `app.ts`)**: `POST /creatures/release` with `requireAuth` + `enforceRateLimit`, body `{ creatureId, site }`. The site is resolved by the existing `denTargets.resolve` (ADR-0043: verified, keyed, dropped; never logged or returned), the biome comes from the resolved den, the Shells come from `releaseShells(genomeHasVariant(creature.genome))` on the stored genome, the gain and cap come from `RELEASE`. The hour's pulse is ensured (`pulses.current`) before the call so the abundance raise lands. Refusals map to `bad_request`, `creature_not_found`, `starter_protected`, `creature_posted`, `last_of_species`, `release_cap` (with `Retry-After`) and `profile_required`.
+- **Repository**: `ReleaseRepository.releaseCreature` on `GameRepository`, Supabase RPC mapping and memory mirror (including the same starter check; `CreatureRecord.isStarter` mapped from `creatures.is_starter` and set on the memory starter so the client can hide the control).
+- **Extension API and view model (`extension/src/api.ts`, `error-copy.ts`)**: `releaseCreature(creatureId, site, biome?)` calls the new route, `Creature.isStarter` marks the starter, and `error-copy.ts` holds plain-words strings for `release_cap`, `starter_protected` and `last_of_species`. `shared/src/release.ts` carries the pure view model: `releaseBlock(...)` (null when a release is allowed, else the reason), `releaseConfirmText(...)` ("Release <name> to the <Biome> (+N Shells)"), `releaseDoneText(...)` ("Bognewt went back to the wild. +12 Shells. Bognewt is more common in the Swamp now."). No panel markup in this PR (all UI is Hark's); the HANDOFF log has the `Needs UI` line.
+- **Activity Log (crew 5)**: each release is a `creature_releases` row (player, species, biome, Shells, time); the Log feed can read it when it lands without a schema change.
+- **Tests**: `shared/test/release.test.ts` (4: constants and Shells, block rules, confirm copy keeps/gains, done copy with and without the abundance rise); `supabase/test/release-to-wild.test.ts` (6 PGlite: delete + Shells + release row + abundance raise, add to existing abundance and clamp at 2000, missing pulse still releases, starter/last/posted/foreign/bad biome refusals, UTC daily cap and next day, RLS and grants); `server/test/release.test.ts` (5: full release through the route with abundance raise and no site echoed in the response, variant bonus, auth/validation/rate-limit with `Retry-After`, starter/last/posted/foreign refusals, daily cap). `migrations.test.ts` lists `creature_releases`.
+
+Review fixes (Hark, 2027-01-01, blocking):
+- **No catch-and-release farm**: `release_creature` pays 0 Shells for a creature owned for less than 24 hours (`created_at > p_now - interval '24 hours'`); the release still happens and the row still records 0. The daily cap is 3 and the pay is 4 Shells (6 with a variant) — at most 18 Shells a day, well under a day of quests. The memory repository mirrors both rules, `releaseDoneText` says "It was with you less than a day, so it paid no Shells." when nothing was paid, and PGlite + route tests pin them.
+- **The shared world cannot be pushed by one account**: abundance is raised at most once per player per biome per pulse hour (the function checks for an earlier release in the same hour and biome before adding the gain); a second release in the hour still pays Shells and still counts toward the daily cap.
+- **Client can explain the block early**: `GET /me` now returns `sameSpeciesCount` beside `isStarter`, so the panel can call `releaseBlock` before the player taps.
+- Deploy note: 0054 sits before migrations already on `main` (0084), so pushing it needs `supabase db push --include-all`; `docs/DEPLOY.md` says so.
+
+Consequences:
+- Duplicates now have a use that closes a loop: catch duplicates → release them → Shells (the economy crew 4 and 5 spend) and a more common species in the biome you are in (abundance, which shapes your next spawns and catch XP).
+- Rule 1 holds: nothing is ever deleted automatically; only the explicit confirmed route removes exactly one duplicate, never the starter, never the last of a species, never a posted guard.
+- Needs graphics (Hark): a small release row/badge style and (optional) a shell burst on the card; the control ships as plain text and existing buttons. Follow-up: the release event into the activity Log when crew 5's feed lands.
+
 ## ADR-0255 — Quests 2.0: quest rewards that pay the new economy (materials)
 
 Status: Accepted (2027-01-01, crew WILA-3, quests 2.0 — cohesion audit §3.11 and §5.4). Migration 0082 (`0082_quests_v2_material_rewards.sql`). No new route, dependency, permission, cron, workflow, wrangler environment, CSS or graphics.
@@ -2843,6 +2875,27 @@ Decision:
 Consequences:
 - The whole `public` schema is reachable only through the Worker's service role, and that invariant is now tested on every future migration instead of being checked by eye.
 - An unknown client role calling a legacy helper through PostgREST now gets `permission denied` instead of a deterministic value.
+
+
+## ADR-0460 — RPC parity suite: every service-role RPC has a direct test and stays closed to clients (backlog B-33)
+
+Status: Accepted (2027-01-01). Backlog B-33 (ADR block 0460-0464, no migration). Test-only change: `supabase/test/rpc-parity.test.ts`, plus a Code agent log entry.
+
+Context: 144 functions are granted to `service_role` across the migrations and the Worker calls 72 of them directly. Most already had PGlite tests inside feature suites, but two entry points (`clan_for_player`, `map_reconcile`) had none, and nothing stopped a new RPC from landing with no test or, worse, with `execute` still open to `anon`/`authenticated` through the Supabase default privileges.
+
+Decision:
+- **`supabase/test/rpc-parity.test.ts`** (three gates and two direct suites, all on a fresh PGlite built from every migration):
+  1. **Coverage gate**: parses every `grant execute on function public.<name>(...) to service_role` in `supabase/migrations/*.sql` and requires the name to appear as a direct call (`public.<name>(`) in a `supabase/test/*.test.ts` file. Internal helpers called only from another RPC (for example `blight_tick`, `clan_touch`, `world_pulse_json`) are listed in `INTERNAL_HELPERS` with the owning RPC covering them; the list is the coverage record for this ADR. A new RPC that is neither tested nor listed fails the suite.
+  2. **Privilege gate**: for every service-role RPC name, `has_function_privilege` must be false for `anon` and `authenticated` and true for `service_role` — the uniform "one refusal" check for every RPC (a migration that forgets the revoke fails here).
+  3. **Direct tests for the two gaps**: `clan_for_player` (a clan member gets the clan, goal and member fields; a player with no clan gets `clan: null`, and a ghost id is refused likewise) and `map_reconcile` (zero cells on an empty map, one cell after a positioned den, and an `anon` call is refused with permission denied).
+- No production code, migration, route, dependency or UI change.
+
+Coverage list (internal helpers covered through their owning RPC): `abundance_tick`, `blight_count`, `blight_dist_sq`, `blight_grow`, `blight_initial`, `blight_mul32`, `blight_neighbours`, `blight_tick`, `challenge_check`, `challenge_existing`, `clan_credit_for_heart`, `clan_goal_share`, `clan_goal_shells`, `clan_rank_json`, `clan_successor`, `clan_tick`, `clan_touch`, `creature_orders_ok`, `den_yield_tick`, `dens_map_bits_set`, `eggs_strip_wild_key`, `expire_den_guards`, `map_den_clan`, `map_den_flags`, `map_hash32`, `map_tribe_index`, `quest_grant_energy`, `quest_readings`, `technique_id_list_ok` (the CHECK-constraint helper of the 0068 learnsets/scrolls tables), `tribe_biome_strength`, `tribe_weekly_strength`, `world_events_active_json`, `world_pulse_json`. All other service-role RPCs are directly exercised in the feature suites named in their migrations.
+
+Consequences:
+- A new RPC without a test, or with client execute left open, now fails the suite on every PR.
+- Test cost: one PGlite boot plus a metadata query over `pg_proc`; no behaviour change to any route or table.
+- Deploy: none — test-only.
 
 ## ADR-0220 — Weather forecast from the pulse: the next two weather blocks per biome (audit #12)
 Status: Accepted (2027-01-01). Migration 0074. No new dependency, permission, cron, KV/R2/DO binding, workflow, wrangler environment or art; no new route (the forecast reads the existing `GET /world` pulse).
