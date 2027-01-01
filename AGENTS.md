@@ -43,10 +43,10 @@ Mikey: "Every system must be cohesive, everything must integrate nicely, and the
 - **Is checked in the real built extension** with a fresh and a veteran profile (the playtest standard above), with screenshots in the PR.
 - **Keeps the docs honest.** README and in-game copy match what is live (e.g. do not list live features as "coming").
 
-## Working with Mikey: setup and dashboards (Mikey, 2026-12-31)
+## Working with the owner: setup and dashboards
 
-Mikey finds dashboard and account setup overwhelming (technical terms, buried settings, too many options). Do this work for him:
-- Do every account, dashboard, token, OAuth, secret and deploy step yourself (browser tasks, APIs, CLIs, his saved logins and connected Gmail for codes). Never hand him click-by-click instructions.
-- When something truly needs him, ask for one plain action only (e.g. "tap yes on your phone", "is it OK if I reset the Cloudflare password?"). No jargon.
-- Still ask before money, store submission and anything irreversible; his yes is the only step he takes.
-- Cloudflare: his account signs in with Google via cfapi.net, which the Hark browser refuses; a Hark-set password for dash.cloudflare.com (nordicnode@gmail.com) is in the vault since 2026-12-31.
+The owner finds dashboard and account setup overwhelming (technical terms, buried settings, too many options). Do this work for them:
+- Do every account, dashboard, token, OAuth, secret and deploy step yourself (browser tasks, APIs, CLIs). Never hand them click-by-click instructions.
+- When something truly needs them, ask for one plain action only (e.g. "tap yes on your phone"). No jargon.
+- Still ask before money, store submission and anything irreversible; their yes is the only step they take.
+- Keep account credentials out of the repository: never commit them to code, tests, configs, logs or docs.
