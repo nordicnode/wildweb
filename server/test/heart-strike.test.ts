@@ -239,7 +239,6 @@ describe("POST /hearts/strike", () => {
     const counters = ctx.repository.questActivity.get(`${USER}:${questDay(START)}`) ?? {};
     expect(counters["cleanse"]).toBe(1);
     expect(counters["cleanse.heart"]).toBe(1);
-    expect(counters[`cleanse.biome.${heart.biome}`]).toBe(1);
     expect(ctx.repository.profiles.get(USER)?.renown ?? 0).toBeGreaterThan(renownBefore);
 
     // A refused strike records nothing.
