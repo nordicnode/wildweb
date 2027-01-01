@@ -1,6 +1,7 @@
 import {
   BLIGHT,
   BLIGHT_CELL_COUNT,
+  campXpFor,
   catchSeed,
   DEX_SPECIES_IDS,
   DOMAIN_BIOMES,
@@ -262,6 +263,52 @@ describe("POST /encounter/catch", () => {
     const res = await ctx.catchAt({ denKey: found });
     expect(res.status).toBe(200);
     expect(partner.xp).toBe(Math.floor(XP_AWARDS.catchCaught.xp / 2));
+  });
+
+  it("pays camp XP for a catch to the healthy team, not to the caught creature or a KO'd one (ADR-0140)", async () => {
+    const ctx = setup();
+    await signedUp(ctx);
+    const make = (extra: Record<string, unknown> = {}) => ({
+      id: crypto.randomUUID(),
+      ownerId: USER,
+      speciesId: "bognewt" as const,
+      stats: { vigor: 6, bite: 4, guard: 4, wits: 4 },
+      care: 0,
+      careDay: null,
+      status: "home" as const,
+      koUntil: null,
+      createdAt: new Date(START).toISOString(),
+      genes: "8888888",
+      temperament: "steady",
+      xp: 0,
+      tp: { vigor: 0, stamina: 0, bite: 0, guard: 0, spark: 0, ward: 0, wits: 0 },
+      tpUnspent: 0,
+      ...extra,
+    });
+    const partner = make();
+    const teammate = make();
+    const resting = make({
+      status: "ko" as const,
+      koUntil: new Date(START + 6 * HOUR).toISOString(),
+    });
+    ctx.repository.creatures.push(partner, teammate, resting);
+    const { denKey, spawn } = findDen(START, { spawn: true, caught: true });
+    const res = await ctx.catchAt({ denKey });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { creature: { id: string; xp: number } };
+    // Partner keeps 100% catch XP; the healthy teammate earns 40% camp XP.
+    expect(partner.xp).toBe(XP_AWARDS.catchCaught.xp);
+    expect(teammate.xp).toBe(campXpFor(XP_AWARDS.catchCaught.xp));
+    expect(teammate.xp).toBe(10);
+    // A KO'd member earns nothing until it recovers.
+    expect(resting.xp).toBe(0);
+    // The creature brought in by this very catch keeps its rolled wild XP.
+    const pulse = fixturePulse(encounterSlot(START));
+    const rolled = wildTraining(
+      wildGenomeSeed(pulse.seed, denKey, (spawn as Spawn).slot),
+      (spawn as Spawn).rarity,
+    );
+    expect(body.creature.xp).toBe(rolled.xp);
   });
 
   it("marks a caught Blighted spawn and exposes the trait on /me (ADR-0108)", async () => {

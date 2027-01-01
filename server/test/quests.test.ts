@@ -510,10 +510,12 @@ describe("POST /quests/claim", () => {
     }
     expect(bonusClaim).not.toBeNull();
     expect(bonusClaim!.shells).toBe(shells);
-    // 21 daily quest awards plus one streak-bonus award of 150 XP.
-    const awards = ctx.repository.awards.map((entry) => entry.awards[0]);
+    // 21 daily quest awards plus one streak-bonus award of 150 XP, all to the partner.
+    const awards = ctx.repository.awards
+      .flatMap((entry) => entry.awards)
+      .filter((award) => "partner" in award.target);
     expect(awards).toHaveLength(22);
-    expect(awards.filter((award) => award?.xp === 150)).toHaveLength(1);
+    expect(awards.filter((award) => award.xp === 150)).toHaveLength(1);
     expect(
       ctx.repository.eggs.some((e) => e.domain === `quest:streak:${questDay(START) + 6}`),
     ).toBe(true);
