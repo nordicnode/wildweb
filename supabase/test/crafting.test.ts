@@ -52,13 +52,23 @@ describe("crafting v0 (migration 0047)", () => {
   beforeEach(async () => {
     db = await createTestDb();
     await createProfile(db, USER);
-    // 10 of every material for the player under test.
-    await db.query(
-      `insert into public.inventory (owner_id, material, count, updated_at)
-       select $1, m, 10, $2::timestamptz
-         from unnest(array['reed','amber','slate','brass','blightshard','crystal','vine','wool','silk','coral']) as m`,
-      [USER, at(NOW)],
-    );
+    // 10 of every material for the player under test, in the shared wallet
+    // (profiles.materials, ADR-0145/ADR-0155).
+    await db.query("update public.profiles set materials = $2::jsonb where id = $1", [
+      USER,
+      JSON.stringify({
+        reed: 10,
+        amber: 10,
+        slate: 10,
+        brass: 10,
+        blightshard: 10,
+        crystal: 10,
+        vine: 10,
+        wool: 10,
+        silk: 10,
+        coral: 10,
+      }),
+    ]);
   });
 
   afterEach(async () => {
@@ -81,11 +91,11 @@ describe("crafting v0 (migration 0047)", () => {
   };
 
   const held = async (material: string, userId = USER): Promise<number> => {
-    const result = await db.query<{ count: number }>(
-      "select count from public.inventory where owner_id = $1 and material = $2",
-      [userId, material],
+    const result = await db.query<{ materials: Record<string, number> }>(
+      "select materials from public.profiles where id = $1",
+      [userId],
     );
-    return result.rows[0]?.count ?? 0;
+    return Number(result.rows[0]?.materials?.[material] ?? 0);
   };
 
   it("consumes the inputs and places a lure for its minutes", async () => {
@@ -130,7 +140,7 @@ describe("crafting v0 (migration 0047)", () => {
 
   it("refuses when the materials are short and consumes nothing", async () => {
     await db.query(
-      "update public.inventory set count = 1 where owner_id = $1 and material = 'reed'",
+      "update public.profiles set materials = jsonb_set(materials, '{reed}', to_jsonb(1)) where id = $1",
       [USER],
     );
     const answer = await craft("lure", LURE_INPUTS, {

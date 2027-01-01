@@ -1,6 +1,6 @@
 import recipesJson from "../../data/recipes.json";
 import { RARITY_TIERS, type RarityTier } from "./encounter";
-import { isMaterialId } from "./materials";
+import { isKnownMaterialId } from "./materials";
 
 // Crafting recipes (ADR-0146). Recipes are data: inputs are material ids from
 // data/materials.json, and each recipe has exactly one effect of its kind. The
@@ -167,7 +167,7 @@ export function parseRecipes(raw: unknown): readonly RecipeDefinition[] {
       if (!isRecord(input)) {
         fail(`${id}.inputs[${i}] must be an object`);
       }
-      if (!isMaterialId(input.material)) {
+      if (!isKnownMaterialId(input.material)) {
         fail(`${id}.inputs[${i}].material is not a known material`);
       }
       const count = intIn(input.count, 1, 99);

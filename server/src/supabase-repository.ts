@@ -2514,16 +2514,13 @@ export function createSupabaseRepository(
           if (!effect) {
             throw new Error(`craft_recipe returned an unreadable ${result.kind} effect`);
           }
-          const inventory = await selectRows<{ material: string; count: number }>(
-            `inventory?owner_id=eq.${encodeURIComponent(input.userId)}&count=gt.0&order=material.asc`,
+          const inventory = await selectRows<{ materials: Record<string, number> | null }>(
+            `profiles?id=eq.${encodeURIComponent(input.userId)}&select=materials&limit=1`,
           );
           return {
             outcome: "crafted",
             effect,
-            inventory: inventory.map((row) => ({
-              material: row.material,
-              count: Number(row.count),
-            })),
+            inventory: materialRows(inventory[0]?.materials ?? null),
           };
         }
         case "insufficient_materials":

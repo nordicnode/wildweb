@@ -7,7 +7,7 @@
 --                  den is still held by the tribe that placed it ("fades with
 --                  the den": a flip stops it with no extra bookkeeping).
 --
--- craft_recipe consumes the recipe's inputs from inventory (under the profile
+-- craft_recipe consumes the recipe's inputs from profiles.materials (under the profile
 -- row lock) and applies the effect for its kind: lure, fixture, purifier
 -- (fewer Blight care days on one Blighted creature) or incubator (earlier egg
 -- hatch). The Worker decides the recipe, the inputs and the numbers from
@@ -143,13 +143,10 @@ begin
        or v_need is null or v_need < 1 or v_need > 99 then
       return jsonb_build_object('outcome', 'invalid');
     end if;
-    v_have := 0;
-    select count into v_have
-      from public.inventory
-     where owner_id = p_user_id and material = v_material;
-    if coalesce(v_have, 0) < v_need then
+    v_have := coalesce((v_profile.materials ->> v_material)::int, 0);
+    if v_have < v_need then
       v_missing := v_missing || jsonb_build_array(
-        jsonb_build_object('material', v_material, 'short', v_need - coalesce(v_have, 0))
+        jsonb_build_object('material', v_material, 'short', v_need - v_have)
       );
     end if;
   end loop;
@@ -228,13 +225,20 @@ begin
     return jsonb_build_object('outcome', 'insufficient_materials', 'missing', v_missing);
   end if;
 
+  -- Consume the inputs from the shared materials wallet (profiles.materials).
   for v_input in select jsonb_array_elements(p_inputs) loop
-    update public.inventory
-       set count = count - (v_input ->> 'count')::int,
-           updated_at = p_now
-     where owner_id = p_user_id
-       and material = v_input ->> 'material';
+    v_material := v_input ->> 'material';
+    v_need := (v_input ->> 'count')::int;
+    v_profile.materials := jsonb_set(
+      coalesce(v_profile.materials, '{}'::jsonb),
+      array[v_material],
+      to_jsonb(greatest(0, coalesce((v_profile.materials ->> v_material)::int, 0) - v_need)),
+      true
+    );
   end loop;
+  update public.profiles
+     set materials = v_profile.materials
+   where id = p_user_id;
 
   if p_kind = 'lure' then
     insert into public.site_lures (den_key, owner_id, biome, tiers, expires_at, created_at)
