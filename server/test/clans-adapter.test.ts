@@ -88,6 +88,29 @@ describe("Supabase repository clans adapter", () => {
             threshold: 30,
           };
           break;
+        case "clan_den_network":
+          payload = {
+            clan_id: CLAN_ID,
+            clan_name: "Amber Wardens",
+            banner_seed: clanJson.banner_seed,
+            guards: 2,
+            total_guards: 3,
+            banner: true,
+            nearby_dens: 3,
+            stronghold: true,
+          };
+          break;
+        case "clan_ping_add":
+          payload = {
+            outcome: "sent",
+            id: 7,
+            clan_id: CLAN_ID,
+            clan_name: "Amber Wardens",
+            kind: "help",
+            target_kind: "den",
+            target: "Swamp den",
+          };
+          break;
         case "clan_warband_claim":
           payload = {
             outcome: "claimed",
@@ -345,6 +368,33 @@ describe("Supabase repository clans adapter", () => {
       totalShells: 155,
     });
 
+    expect(await repo.clanDenNetwork("a.com", NOW)).toEqual({
+      clanId: CLAN_ID,
+      clanName: "Amber Wardens",
+      bannerSeed: clanJson.banner_seed,
+      guards: 2,
+      totalGuards: 3,
+      banner: true,
+      nearbyDens: 3,
+      stronghold: true,
+    });
+    expect(
+      await repo.pingClan({
+        userId: PLAYER_ID,
+        kind: "help",
+        targetKind: "den",
+        targetLabel: "Swamp den",
+        now: NOW,
+      }),
+    ).toEqual({
+      outcome: "sent",
+      id: 7,
+      clanName: "Amber Wardens",
+      kind: "help",
+      targetKind: "den",
+      targetLabel: "Swamp den",
+    });
+
     const summary = await repo.clanSummary({ userId: PLAYER_ID, clanId: CLAN_ID, now: NOW });
     expect(summary.outcome).toBe("ok");
     if (summary.outcome === "ok") {
@@ -443,6 +493,8 @@ describe("Supabase repository clans adapter", () => {
         "note_clan_activity",
         "clan_goal_claim",
         "clan_warband_claim",
+        "clan_den_network",
+        "clan_ping_add",
         "clan_summary",
         "clan_roster",
         "clan_list",

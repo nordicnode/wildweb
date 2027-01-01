@@ -817,4 +817,148 @@ describe("clans routes (ADR-0119)", () => {
     };
     expect(betaSummary.namedRegions).toEqual([]);
   });
+  it("shows the clan banner and stronghold of a den and records preset pings in the Log", async () => {
+    const ctx = setup();
+    await prepare(ctx, "token-a");
+    await prepare(ctx, "token-b");
+    await prepare(ctx, "token-c");
+    const created = await createClan(ctx, "token-a", "Amber Wardens");
+    const clanId = (created.body.clan as ClanBody).id;
+    await ctx.request("/clans/join", { method: "POST", body: { clanId }, token: "token-b" });
+    required(ctx.repository.clanMembers.get(USER_A)).joinedAt = START - 2 * DAY_MS;
+    required(ctx.repository.clanMembers.get(USER_B)).joinedAt = START - 2 * DAY_MS;
+    const repo = ctx.repository;
+    const den = (domain: string, biome: "swamp" | "reef" = "swamp") => {
+      repo.dens.set(domain, {
+        domain,
+        biome,
+        ownerTribe: "mossborn",
+        strength: 0,
+        updatedAt: new Date(START - HOUR_MS).toISOString(),
+      });
+    };
+    const guard = (playerId: string, domain: string) => {
+      repo.denGuards.push({
+        denDomain: domain,
+        creatureId: crypto.randomUUID(),
+        playerId,
+        speciesId: "bognewt",
+        guardStat: 3,
+        postedAt: new Date(START - 60_000).toISOString(),
+      });
+    };
+    for (const domain of ["a.com", "b.com", "c.com", "far.com"]) {
+      den(domain);
+    }
+    den("other.com", "reef");
+    guard(USER_A, "a.com");
+    guard(USER_B, "a.com");
+    guard(USER_A, "b.com");
+    guard(USER_A, "c.com");
+    guard(USER_C, "other.com");
+    repo.denCells.set("a.com", 650);
+    repo.denCells.set("b.com", 651);
+    repo.denCells.set("c.com", 714);
+    repo.denCells.set("far.com", 0);
+
+    // Auth, rate limit and validation.
+    expect((await ctx.request("/dens/clan?denKey=a.com", { token: null })).status).toBe(401);
+    expect((await ctx.request("/dens/clan", { token: "token-a" })).status).toBe(400);
+    expect((await ctx.request("/dens/clan?denKey=not%20a%20den", { token: "token-a" })).status).toBe(
+      400,
+    );
+
+    const banner = (await (
+      await ctx.request("/dens/clan?denKey=a.com", { token: "token-a" })
+    ).json()) as {
+      denKey: string;
+      clanName: string | null;
+      guards: number;
+      totalGuards: number;
+      banner: boolean;
+      nearbyDens: number;
+      stronghold: boolean;
+    };
+    expect(banner).toMatchObject({
+      denKey: "a.com",
+      clanName: "Amber Wardens",
+      guards: 2,
+      totalGuards: 2,
+      banner: true,
+      nearbyDens: 3,
+      stronghold: true,
+    });
+    const far = (await (
+      await ctx.request("/dens/clan?denKey=far.com", { token: "token-a" })
+    ).json()) as { banner: boolean; stronghold: boolean };
+    expect(far.banner).toBe(true);
+    expect(far.stronghold).toBe(false);
+    const other = (await (
+      await ctx.request("/dens/clan?denKey=other.com", { token: "token-a" })
+    ).json()) as { banner: boolean };
+    expect(other.banner).toBe(false);
+    // A den that is not a stronghold has no bonus in the memory repo.
+    const noBonus = await repo.clanDenNetwork("other.com", START);
+    expect(noBonus.stronghold).toBe(false);
+
+    // Pings: preset only, rate-limited by the route, surfaced in the Log.
+    const pingRoute = (body: Record<string, unknown>, token: string | null = "token-a") =>
+      ctx.request("/clans/ping", { method: "POST", body, token });
+    expect((await pingRoute({ kind: "help", targetKind: "den", label: "Swamp den" }, null)).status).toBe(
+      401,
+    );
+    expect((await pingRoute({ kind: "shout", targetKind: "den", label: "Swamp den" })).status).toBe(
+      400,
+    );
+    expect((await pingRoute({ kind: "help", targetKind: "den", label: "My house" })).status).toBe(
+      400,
+    );
+    expect(
+      (await pingRoute({ kind: "hold", targetKind: "landmark", label: "Free text please" })).status,
+    ).toBe(400);
+    const outsider = await pingRoute({ kind: "help", targetKind: "den", label: "Swamp den" }, "token-c");
+    expect(outsider.status).toBe(409);
+    expect(((await outsider.json()) as ErrorBody).error.code).toBe("not_in_clan");
+
+    const sent = await pingRoute({ kind: "help", targetKind: "den", label: "Swamp den" });
+    expect(sent.status).toBe(200);
+    expect(await sent.json()).toMatchObject({
+      outcome: "sent",
+      clanName: "Amber Wardens",
+      kind: "help",
+      targetKind: "den",
+      target: "Swamp den",
+    });
+    // One ping per member per 10 minutes.
+    const cooldown = await pingRoute({ kind: "hold", targetKind: "den", label: "Swamp den" });
+    expect(cooldown.status).toBe(429);
+    expect(((await cooldown.json()) as ErrorBody).error.code).toBe("ping_cooldown");
+
+    // The activity feed shows the ping row to every player, with no site in it.
+    const activity = (await (await ctx.request("/activity", { token: "token-c" })).json()) as {
+      events: Array<{ kind: string; data: Record<string, unknown> }>;
+    };
+    const row = activity.events.find((e) => e.kind === "clan_ping");
+    expect(row?.data).toMatchObject({
+      clan: "Amber Wardens",
+      ping: "help",
+      target: "Swamp den",
+    });
+    expect(JSON.stringify(activity)).not.toContain("a.com");
+  });
+
+  it("gives a stronghold den's guards 10% stronger stats in a challenge", async () => {
+    const { buildChallengeV2Combatant } = await import("../src/challenge");
+    const attacker = {
+      creatureId: USER_A,
+      speciesId: "bognewt" as const,
+      stats: { vigor: 4, bite: 2, guard: 2, wits: 1 },
+    };
+    const plain = buildChallengeV2Combatant(attacker, { nowMs: START });
+    const strong = buildChallengeV2Combatant(attacker, { nowMs: START, stronghold: true });
+    expect(strong.stats.vigor).toBe(Math.floor(plain.stats.vigor * 1.1));
+    expect(strong.stats.bite).toBe(Math.floor(plain.stats.bite * 1.1));
+    expect(strong.stats.guard).toBe(Math.floor(plain.stats.guard * 1.1));
+    expect(strong.stats.wits).toBeGreaterThanOrEqual(plain.stats.wits);
+  });
 });

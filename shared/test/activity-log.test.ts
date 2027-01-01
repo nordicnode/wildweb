@@ -40,6 +40,7 @@ describe("activity Log feed model (ADR-0156)", () => {
         event(4, "heart_broken", { biome: "caverns" }, null),
         event(5, "control_changed", { biome: "highlands" }, "mossborn"),
         event(6, "event_start", { title: "Starfall" }, null),
+        event(7, "clan_ping", { clan: "Amber Wardens", ping: "help", target: "Swamp den" }),
       ],
     });
     const byKind = new Map(entries.map((entry) => [entry.kind, entry]));
@@ -54,6 +55,10 @@ describe("activity Log feed model (ADR-0156)", () => {
     expect(byKind.get("heart_broken")?.text).toBe("A Blight Heart in the Caverns broke.");
     expect(byKind.get("control_changed")?.text).toBe("Mossborn now controls the Highlands.");
     expect(byKind.get("event_start")?.text).toBe("An event is starting: Starfall.");
+    expect(byKind.get("clan_ping")?.text).toBe(
+      "The Amber Wardens call Help at Swamp den.",
+    );
+    expect(byKind.get("clan_ping")?.action).toEqual({ label: "Open the map", kind: "map" });
     for (const entry of entries) {
       expect(entry.action.label.length).toBeGreaterThan(0);
     }

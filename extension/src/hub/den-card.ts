@@ -13,7 +13,6 @@ import {
   newRequestId,
   togglePick,
 } from "../battle-replay";
-import { clanNetworkLines } from "../clan-network";
 import { friendlyError } from "../error-copy";
 import type { AtlasSelection } from "./atlas-view";
 
@@ -139,7 +138,6 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
   let busy = false;
   let message: string | null = null;
   let battle: BattleState = { status: "idle" };
-  let network: ReturnType<typeof clanNetworkLines> = [];
   let picker: {
     creatures: Creature[];
     selected: string[];
@@ -152,22 +150,6 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
     battle = { status: "idle" };
     root.hidden = true;
     root.replaceChildren();
-  }
-
-  async function loadNetwork(): Promise<void> {
-    const api = deps.api();
-    const key = current?.view.key ?? null;
-    if (!key || !api) return;
-    try {
-      if (!(await deps.signedIn())) return;
-      const result = await api.getDenClan(key);
-      if (current?.view.key === key) {
-        network = clanNetworkLines(result);
-        render();
-      }
-    } catch {
-      network = [];
-    }
   }
 
   async function loadBattle(): Promise<void> {
@@ -303,9 +285,6 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
     if (owner) holder.style.color = TRIBES[owner].colour;
     held.append(holder);
     body.append(held);
-    for (const line of network) {
-      body.append(el("p", "row note", line));
-    }
     if (scout) {
       const st = el("div", "row");
       st.append(el("span", "k", "Den strength"));
@@ -421,9 +400,7 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
       message = null;
       picker = null;
       battle = { status: "idle" };
-      network = [];
       render();
-      void loadNetwork();
     },
     close,
     /** Places the card beside a screen point, flipping to the left near the right edge. */
