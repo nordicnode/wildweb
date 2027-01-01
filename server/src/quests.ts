@@ -28,6 +28,7 @@ import type { AppEnv } from "./app";
 import { errorResponse } from "./errors";
 import { grantSquadXpSafely } from "./progress";
 import type { GameRepository } from "./repository";
+import { noteRenown } from "./seasons";
 import type { PulseSource } from "./world";
 
 // Daily and weekly quests on the Worker (living world L4, ADR-0100).
@@ -416,6 +417,9 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
     switch (result.outcome) {
       case "claimed":
       case "already_claimed": {
+        if (result.outcome === "claimed") {
+          await noteRenown(repository, userId, nowMs, "quest");
+        }
         // XP is granted only when this request actually wrote the claim; a
         // retry of a claimed quest answers the original reward and grants nothing.
         const progress =

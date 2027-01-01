@@ -105,6 +105,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0166 — Dex where-to-find hints from spawn tables and the World Pulse, and biome-completion titles (`GET /me/dex` adds `where` per species and `titles`)
 - ADR-0168 — Hub Dex tab view model: `dexTabModel` over `GET /me/dex` (summary, entries with tiers/hints, titles, signed-out and empty copy); no Hub markup — layout and tier pips are Hark's
 - ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
+- ADR-0161 — Seasons v1: four-week season clock, land-rush den reset, Renown track (capped daily), territory score, final-72h underdog boost, end rewards (titles, banner, prestige star) and season archive, `GET /season` (migration 0053)
 - ADR-0230 — Seeded economy and battle band simulator: a deterministic day-loop ledger (`shared/src/sim/economy.ts`) over the real energy, quest, den yield, Trader and training point constants for casual/regular/grinder players, a quick seeded win-rate band check with home advantage and bought training (`shared/src/sim/battle-bands.ts`), tests that catch runaway sources and sinks, and `scripts/sim-report.ts` for the numbers (no migration)
 - ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 
@@ -1936,8 +1937,6 @@ Consequences:
 - Deploy order: apply migration 0044 before deploying the Worker that passes `p_tp` to `quest_claim`. An old Worker against the new schema keeps working (default 0).
 
 
-
-
 ## ADR-0165 — Dex tiers: six goals per species, recorded from real events
 
 Status: Accepted (2027-01-01, crew 1 — dex with depth). Cohesion audit #8. Migration 0055. No graphics, CSS, dependencies, permissions, `.github/workflows`, deploy or wrangler changes. Numbering note: the stream's block is migrations 0054-0055; this PR takes 0055 (the second of the pair) and the next dex PR takes 0054 if still free, else the next free number above the block.
@@ -2053,6 +2052,26 @@ Consequences:
 - Once wired, the status line matches what the player sees at every zoom; a fresh profile at Den view over open sea reads "No dens claimed yet. No dens in view — pan to find one." instead of being told to zoom in.
 - The same line keeps up while the player zooms or pans between levels.
 
+## ADR-0161 — Seasons v1
+
+Status: Accepted (2027-01-01). Migration 0053 (`0053_seasons.sql`). Takes the season block's ADR 0161 and migration 0053. No CSS, graphics, dependencies, permissions, `.github/workflows`, wrangler environment or new cron slot changes.
+
+Context: the audit (§3.15, §7 row 2) found seasons were a constant (`SEASON_MS`) and a sentence at the tribe pick; there was no season number, reset, track, reward or archive. This change makes the month matter: a numbered four-week season with a land-rush reset, a Renown track fed by every action, the territory score, a closing 72-hour underdog push, end rewards and an archive.
+
+Decision:
+- **Shared (`shared/src/seasons.ts`)**: `SEASON_ANCHOR_MS` (2027-01-04 00:00 UTC = season 1), `SEASON_RULES` (4 weeks, 24 h land rush, final 72 h, Renown daily cap 60, underdog ×1.25, final-72h underdog ×1.5, top 10 champions); a moment before a season’s anchor is phase `upcoming` (the panel says "Season 1 starts in …"), never the land rush, `RENOWN_AWARDS` (catch 5, catch escaped 1, scout 2, guard 2, challenge win 6, loss 2, cleanse 4, heart strike 5, tend 2, quest 3, hatch 2), `seasonAt`, `renownMultiplierBp`, `renownFor`, `SeasonState` + strict `parseSeasonState`.
+- **Migration 0053**: `seasons` (number, starts_at, ends_at, archived_at, winner_tribe, scores), `season_renown_days` (player, day, renown), `player_titles` (player, season, kind veteran/victor/champion, title; unique), `profiles.renown` (resets each season) and `profiles.prestige`; all RLS + service_role only. `season_number_at`, `season_add_renown` (daily cap 60 per UTC day), `season_apply_tick` (archives every finished unarchived season: territory scores and winner from live den strength, a "Season N Explorer" title for every player with Renown, "Season N Victor" + a prestige star for the winning tribe's members, "Season N Champion" + a prestige star for the top 10, then opens the new season with the land rush: guards return home, creatures go home, dens return to unowned, Renown resets), `season_state` (clock, phase, territory scores, top 10, last 5 archived seasons) and `player_titles_list`.
+- **Review fixes**: `season_apply_tick` never opens a season before its anchor (`p_now >= v_start`), so an early cron run cannot wipe dens or Renown; `season_state` reports `upcoming` before the start; `season_add_renown` locks the profile row before reading the day's total so concurrent actions cannot overshoot the 60 cap; `noteRenown` reuses the request's cached `ControlSource` when the route has one (catch, challenge, scout, guard, hatch) instead of re-running the aggregation.
+- **Server**: `SeasonRepository` in `GameRepository` (Supabase RPCs + memory mirror); `GET /season` public, `Cache-Control: public, max-age=300`; `noteRenown(repository, userId, now, source)` applies the underdog ×1.25 / final-72h ×1.5 multiplier from live control state and is called best-effort after catch (caught or escaped), scout, guard, challenge, quest claim, tend, cleanse/heart strike and hatch; daily `season` cron runs `season_apply_tick` after the keep-alive and the biome-control tally; `/me` returns `titles`.
+- **Extension**: `api.getSeason()`; `extension/src/seasons.ts` pure plain-words copy helpers (`seasonLine`, `seasonStandingsLine`, `seasonArchiveLine`, `titlesLine`, `formatSpan`) with tests — no panel markup changes (UI is Hark’s). `seasonLine` says "Season 1 · starts in …" while the phase is `upcoming`. **Needs UI (Hark)**: panel profile section shows the season line, standings line, last archive line and title plates from `api.getSeason()` and those helpers (hooks `data-season`, `data-season="standings"`, `data-season="archive"`, `data-titles`).
+- **Tests**: `supabase/test/seasons.test.ts` (5: clock/phase boundaries, Renown cap and day reset, land-rush reset of dens/guards/creatures/Renown, archive with winner/titles/prestige, anon closure); `server/test/seasons.test.ts` (4: public feed + cache header, underdog ×1.25, final-72h ×1.5 + daily cap, tick archive + reset); `shared/test/seasons.test.ts` (3); `extension/test/seasons.test.ts` (3); `scheduled.test.ts` and `bustle.test.ts` updated for the daily `season_tick` step; `migrations.test.ts` table list updated.
+- **Deploy order**: apply 0053 after 0052 and before the Worker that ships ADR-0161; the extension shows the season lines once the Worker is live.
+
+Consequences:
+- Every action now pays Renown towards a numbered season; the tracker resets each season with a land-rush den reset, the last 72 hours pay underdogs ×1.5, and the season closes with titles, prestige stars and an archive that stays visible in the panel.
+- The daily tick is idempotent: a missed cron day still archives and opens the right season on the next run; the archive uses the standings at the moment of the tick (before the reset). A tick before a season’s anchor archives nothing and opens nothing (`p_now >= v_start` guard; `season_state` reads `upcoming`), so an early cron run cannot wipe dens or Renown ahead of 2027-01-04; `season_apply_tick` also takes a transaction advisory lock, and prestige stars are added only when the title row is actually inserted.
+- **Needs graphics (Hark)**: season banner, season track card (Renown, day of 28, top 10), and styled title plates/prestige star icon (data hooks `data-season`, `data-season="standings"`, `data-season="archive"`, `data-titles`).
+- Follow-up: tie the season track to the "next step" bar and the Log, add season-long dex goals for a featured species, and the season's real-world events (audit §6.4).
 ## ADR-0230 — Seeded economy and battle band simulator: a deterministic ledger that catches runaway sources and sinks
 
 Status: Accepted (2027-01-01). No migration. Balance and simulation stream (WILA-20), cohesion audit §4 and §5.4. No new dependency, permission, cron, KV/R2/DO binding, workflow or wrangler environment; no player-visible change (no UI, no art).
