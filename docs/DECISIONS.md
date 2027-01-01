@@ -3851,3 +3851,16 @@ Findings:
 
 Consequences:
 - `shared/test/market-sim.test.ts` (5) asserts determinism, the ≤ 200 day-84 hoard, the never-faster rise, the daily hoard staying under the cheapest buy, the sell cap over a run, and that a run without the market is untouched.
+
+## ADR-0552 — C8 finish: trade migrations re-apply cleanly, deploy order corrected
+
+Status: Accepted (2027-01-01). Living villages C8 (trade state + market, trade.md S2–S3) audited against `docs/design/living-villages.md` decisions 7–8 and finished on `muse/c8-trade-market`, rebased on `main`. The market itself is ADR-0525 (hourly state), ADR-0533 (fixed prices), ADR-0534 (POST /market, 12-a-day sell cap) and ADR-0535 (economy gate); this record covers only the finishing changes.
+
+Context: the C8 brief requires migrations 0129–0131 to be idempotent, and `docs/DEPLOY.md`'s in-flight order (main, #253) still listed 0131 as a gap although `0131_trade_buy_request_ids.sql` exists on the branch.
+
+Decision:
+- Migrations 0126, 0129 and 0130 now re-apply as a no-op (`create table/index if not exists`, `create or replace function`, `add column if not exists`, and the `profiles_market_day_shape` constraint guarded against `duplicate_object`). 0131 already used `create or replace`. No schema, function body, grant or RLS change: new tables keep RLS on with `revoke all ... from public, anon, authenticated`, and every `security definer` function keeps `set search_path = public`.
+- `docs/DEPLOY.md`'s in-flight order and number map list `0131_trade_buy_request_ids.sql` (builds on 0130) instead of a gap, and the stale `scripts/check-deploy.ts` comment that called 0131 unused is corrected.
+- A PGlite test re-applies 0126 and 0129–0131 over a traded profile and asserts no error and no data loss; it fails on the pre-change migrations (second `create table` errors).
+
+Consequences: deploy order is unchanged (0126, then 0129, 0130, 0131, before the Worker); a partially applied deploy can be retried by re-running the files. No PvP theft, no domain or URL is sent or stored (ADR-0043), and the client still never decides prices or payouts.

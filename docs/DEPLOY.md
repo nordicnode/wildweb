@@ -139,7 +139,7 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 23. `0128_world_tick_villages.sql` — C7: `world_tick` with the village prosperity step and `state.villages` stage changes (ADR-0530, ADR-0531) — `origin/muse/c7-prosperity-fix` (supersedes `origin/feat/villages-prosperity`, PR #257); builds on 0127 and recreates the tick from 0074 (chained weather forecast seeds kept). **world_tick stack order: 0074 → 0128 (C7) → 0135 (C10 festivals, PR #262)** — whichever recreation applies last must carry all three deltas (0074 seed chain + 0128 `village_tick()` + 0135 festivals publish) or the earlier step is silently reverted; `supabase/test/world-tick-stack.test.ts` guards this. 0135 as fixed in #262 carries 0074 + festivals but not yet the `village_tick()` call, so it must be re-based on 0128 before it applies after it
 24. `0129_market_day.sql` — living villages trade S3: `profiles.market_day` caps and the 7-day `trades` prune (ADR-0534) — `origin/feat/villages-trade-market`; builds on 0049 and 0001
 25. `0130_market_trade.sql` — S3: atomic, idempotent `market_trade` (ADR-0534) — `origin/feat/villages-trade-market`; builds on 0129, 0126 (`trade_tally_add`), 0049 and 0046
-26. **0131** — gap (C8 reserved 0129–0131; 0129 and 0130 have files, 0131 is unused)
+26. `0131_trade_buy_request_ids.sql` — audit WILA-43: `trade_buy` refuses a request id already used by a market batch (ADR-0534) — `origin/feat/villages-trade-market`; builds on 0130 and recreates `trade_buy`
 27. `0132_village_claims.sql` — C9: `village_claims` table and `village_claim` RPC with the daily caps (ADR-0537) — `origin/feat/villages-memory-claims`; builds on 0001, 0003/0006 (`encounter_attempts`)
 28. `0133_village_donations.sql` — C9: `village_donations` table and `village_donate` RPC with the 50-Shells daily cap (ADR-0538) — `origin/feat/villages-memory-claims`; builds on 0001
 29. `0134_village_cleanup.sql` — C9: `village_cleanup` prune for claims and donations (ADR-0537, ADR-0538) — `origin/feat/villages-memory-claims`; builds on 0132 and 0133
@@ -177,7 +177,7 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 | 0128 | `0128_world_tick_villages.sql` | `muse/c7-prosperity-fix` | 0127, 0074 (world_tick stack: 0074 → 0128 → 0135) |
 | 0129 | `0129_market_day.sql` | `feat/villages-trade-market` | 0049, 0001 |
 | 0130 | `0130_market_trade.sql` | `feat/villages-trade-market` | 0129, 0126, 0049, 0046 |
-| 0131 | gap | — | — |
+| 0131 | `0131_trade_buy_request_ids.sql` | `feat/villages-trade-market` | 0130 |
 | 0132 | `0132_village_claims.sql` | `feat/villages-memory-claims` | 0001, 0003, 0006 |
 | 0133 | `0133_village_donations.sql` | `feat/villages-memory-claims` | 0001 |
 | 0134 | `0134_village_cleanup.sql` | `feat/villages-memory-claims` | 0132, 0133 |

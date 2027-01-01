@@ -11,13 +11,13 @@
 -- Deploy order: apply 0126 before the Worker that writes the trade state
 -- (the hourly step and `trade` in GET /world read these tables).
 
-create table public.trade_states (
+create table if not exists public.trade_states (
   hour bigint primary key,
   state text not null check (octet_length(state) <= 1024 and state ~ '^[0-9a-f]+$'),
   created_at timestamptz not null default now()
 );
 
-create table public.trade_tallies (
+create table if not exists public.trade_tallies (
   hour bigint not null,
   scope smallint not null,
   kind smallint not null,
@@ -33,12 +33,12 @@ revoke all on table public.trade_tallies from public, anon, authenticated;
 grant all on table public.trade_states to service_role;
 grant all on table public.trade_tallies to service_role;
 
-create index trade_states_hour_desc on public.trade_states (hour desc);
-create index trade_tallies_hour on public.trade_tallies (hour);
+create index if not exists trade_states_hour_desc on public.trade_states (hour desc);
+create index if not exists trade_tallies_hour on public.trade_tallies (hour);
 
 -- Adds one count to a tally row (the forage, escort and road-clear hooks).
 -- Safe to call twice for the same unit: callers pass a delta of 1 per event.
-create function public.trade_tally_add(
+create or replace function public.trade_tally_add(
   p_hour bigint,
   p_scope smallint,
   p_kind smallint,
@@ -60,7 +60,7 @@ grant execute on function public.trade_tally_add(bigint, smallint, smallint, int
 
 -- Drops trade rows older than the retention the tick keeps (48 h), called by
 -- the existing hourly cleanup step. Returns how many rows went.
-create function public.trade_prune(p_before bigint)
+create or replace function public.trade_prune(p_before bigint)
 returns bigint
 language plpgsql
 security definer
@@ -84,7 +84,7 @@ grant execute on function public.trade_prune(bigint) to service_role;
 -- The hourly tick's one read: the newest state at or above `p_since` (a gap in
 -- ticks eases from a state up to 3 h old, then from neutral) and the tallies
 -- counted during `p_hour`.
-create function public.trade_tick_read(p_hour bigint, p_since bigint)
+create or replace function public.trade_tick_read(p_hour bigint, p_since bigint)
 returns jsonb
 language sql
 security definer
@@ -111,7 +111,7 @@ grant execute on function public.trade_tick_read(bigint, bigint) to service_role
 
 -- Writes one hour's state, replacing an earlier write for the same hour so a
 -- retried tick is idempotent.
-create function public.trade_state_write(p_hour bigint, p_state text)
+create or replace function public.trade_state_write(p_hour bigint, p_state text)
 returns void
 language sql
 security definer
@@ -127,7 +127,7 @@ grant execute on function public.trade_state_write(bigint, text) to service_role
 
 -- The newest state within the reader's window: `GET /world` serves this with
 -- the pulse, and falls back to neutral when nothing is recent enough.
-create function public.trade_state_latest(p_since bigint)
+create or replace function public.trade_state_latest(p_since bigint)
 returns jsonb
 language sql
 security definer

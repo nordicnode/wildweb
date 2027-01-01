@@ -10,16 +10,23 @@
 -- 0130 (market_trade) after this file.
 
 alter table public.profiles
-  add column market_day jsonb not null default '{}'::jsonb;
+  add column if not exists market_day jsonb not null default '{}'::jsonb;
 
-alter table public.profiles
-  add constraint profiles_market_day_shape check (
-    jsonb_typeof(market_day) = 'object' and octet_length(market_day::text) <= 512
-  );
+-- Guarded so re-applying this migration is a no-op (ADR-0552).
+do $$
+begin
+  alter table public.profiles
+    add constraint profiles_market_day_shape check (
+      jsonb_typeof(market_day) = 'object' and octet_length(market_day::text) <= 512
+    );
+exception
+  when duplicate_object then null;
+end
+$$;
 
 -- Drops trade rows older than the retention the hourly cleanup asks for (7
 -- days, ADR-0534). Returns how many rows went.
-create function public.trades_prune(p_before timestamptz)
+create or replace function public.trades_prune(p_before timestamptz)
 returns bigint
 language plpgsql
 security definer

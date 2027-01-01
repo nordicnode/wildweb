@@ -19,7 +19,7 @@
 -- Deploy order: apply 0129, then this file, before the Worker that ships
 -- POST /market.
 
-create function public.market_trade(
+create or replace function public.market_trade(
   p_user_id uuid,
   p_request_id text,
   p_hub smallint,

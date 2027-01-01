@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createProfile, createTestDb } from "./helpers";
+import { applyMigrationFile, createProfile, createTestDb } from "./helpers";
 
 // Living villages trade S3 (migrations 0129-0130, ADR-0534): market_trade is
 // one atomic, idempotent batch under the profile lock. The daily sell cap,
@@ -411,5 +411,26 @@ describe("market_trade (migrations 0129-0130, ADR-0534)", () => {
       [USER],
     );
     expect(rows.rows[0]?.count).toBe(0);
+  });
+
+  it("re-applies migrations 0126 and 0129-0131 without error or data loss (ADR-0552)", async () => {
+    await setShells(100);
+    await trade([line({ material: "peat", side: "buy", qty: 1, unit: 10 })]);
+    for (const file of [
+      "0126_trade_states.sql",
+      "0129_market_day.sql",
+      "0130_market_trade.sql",
+      "0131_trade_buy_request_ids.sql",
+    ]) {
+      await applyMigrationFile(db, file);
+    }
+    const rows = await db.query<{ shells: number; trades: number }>(
+      `select shells,
+              (select count(*)::int from public.trades where user_id = $1) as trades
+         from public.profiles where id = $1`,
+      [USER],
+    );
+    expect(rows.rows[0]?.shells).toBe(90);
+    expect(rows.rows[0]?.trades).toBe(1);
   });
 });
