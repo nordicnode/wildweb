@@ -105,6 +105,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0166 — Dex where-to-find hints from spawn tables and the World Pulse, and biome-completion titles (`GET /me/dex` adds `where` per species and `titles`)
 - ADR-0168 — Hub Dex tab view model: `dexTabModel` over `GET /me/dex` (summary, entries with tiers/hints, titles, signed-out and empty copy); no Hub markup — layout and tier pips are Hark's
 - ADR-0250 — Map status line follows the zoom: pure `mapStatusText` helper so World and Region ask for a zoom-in, Close points at the dens on screen or says none are in view, and it can refresh as the camera moves (Needs UI: Hark wires it; no migration)
+- ADR-0251 — A claimed quest updates the panel's Shells and the claimed creature's XP and training points at once (`applyQuestClaim`), so the Trader purse and Train spot are never stale (no migration)
 
 - ADR-0145 — Materials, forage and inventory v0 (cohesion #5, Task 15): twelve forage materials (two per biome) rolled server-side, `POST /forage` once per site per UTC day (cap 20 a day), `inventory` + `material_forages`, inventory in `GET /me` and `GET /materials`, Blightshards only from cleansing, Trader and den-yield hooks (migration 0046)
 New ADRs take the next free number and are added by the PRs that own them.
@@ -2049,3 +2050,17 @@ Decision:
 Consequences:
 - Once wired, the status line matches what the player sees at every zoom; a fresh profile at Den view over open sea reads "No dens claimed yet. No dens in view — pan to find one." instead of being told to zoom in.
 - The same line keeps up while the player zooms or pans between levels.
+
+## ADR-0251 — A claimed quest updates the panel's Shells and creature at once
+
+Status: Accepted (2027-01-01). Bug bash (WILA-24). No migration, no route, no new dependency, no CSS, no graphics.
+
+Context: `POST /quests/claim` answers the new Shells total and the claimed creature's XP and unspent training points, but the side panel only applied the energy, the notice and the quest listing. The Trader card kept showing the old Shells, and the creature card and Train spot kept the old XP and training points until the next `/me` refresh — visible whenever a weekly quest gave its +2 TP (ADR-0141) or a quest paid Shells (ADR-0151).
+
+Decision:
+- **Pure `applyQuestClaim(me, result)` in `extension/src/quest-claim-state.ts`**: sets `profile.shells` to the answer's total and, when the answer carries `progress`, the named creature's `xp` and `tpUnspent`; everything else is returned unchanged.
+- **UI wiring belongs to Hark (Needs UI)**: in `extension/src/sidepanel.ts` `claimQuest`, after `api.claimQuest` succeeds, set `state.me = applyQuestClaim(state.me, result)` (when `state.me` exists), rewrite the roster cache (`writeRoster`), set the Trader purse to `result.shells` and call `loadTrader()`, and when `result.reward.eggSpecies` or `result.bonus?.eggSpecies` is set, call `refreshMe()` so the Eggs card shows the new egg.
+- **Tests**: `extension/test/quest-claim-state.test.ts` covers Shells plus creature progress, a claim without creature progress, and a profile-less account.
+
+Consequences:
+- Once wired, claiming a quest shows the Shells, XP and training points immediately on the quest card, the Trader and the creature card; no stale numbers until reopen.
