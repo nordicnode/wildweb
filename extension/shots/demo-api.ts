@@ -97,6 +97,9 @@ export function demoMe(now: number): unknown {
     ],
     creatures: [
       creature("c-starter", "bognewt", "shots:0", {
+        bond: 34,
+        bondTier: 2,
+        nickname: "Pip",
         care: 5,
         xp: 1280,
         cleansed: true,
@@ -104,12 +107,24 @@ export function demoMe(now: number): unknown {
         heldItem: "berry-pouch",
       }),
       creature("c-moth", "glowmoth", "shots:3", {
+        bond: 8,
+        bondTier: 0,
+        nickname: null,
         blighted: true,
         blightCareDays: 3,
         careDay: iso(now - 2 * hour).slice(0, 10),
       }),
-      creature("c-ibex", "highland-ibex", "shots:7", { cleansed: true, blightCareDays: 7 }),
+      creature("c-ibex", "highland-ibex", "shots:7", {
+        bond: 67,
+        bondTier: 3,
+        nickname: null,
+        cleansed: true,
+        blightCareDays: 7,
+      }),
       creature("c-puffer", "reef-puffer", "shots:9", {
+        bond: 90,
+        bondTier: 4,
+        nickname: "Bubbles",
         status: "ko",
         koUntil: iso(now + 38 * 60_000),
         koRemainingMs: 38 * 60_000,
@@ -540,6 +555,49 @@ function emptyResponse(pathname: string, now: number): DemoResponse | null {
   return null;
 }
 
+/** A finished den battle with its three plain-words lines (ADR-0172, ADR-0560). */
+export function demoBattle(now: number): unknown {
+  return {
+    battleId: "demo-battle",
+    denKey: "github.com",
+    biome: "caverns",
+    winner: "attacker",
+    flipped: true,
+    attackerTribe: "mossborn",
+    defenderTribe: "tidewalkers",
+    ownerTribe: "mossborn",
+    strength: 140,
+    flipCount: 2,
+    knockedOut: ["g-1"],
+    stayedHome: [],
+    koUntil: null,
+    cooldownUntil: null,
+    log: {
+      v: 1,
+      winner: "attacker",
+      rounds: 2,
+      fighters: [
+        { id: "c-starter", side: "attacker", speciesId: "bognewt", maxHp: 20 },
+        { id: "g-1", side: "defender", speciesId: "glowmoth", maxHp: 18 },
+      ],
+      hits: [
+        [1, 0, 1, 9, 9],
+        [1, 1, 0, 4, 16],
+        [2, 0, 1, 9, 0],
+      ],
+    },
+    summary: [
+      "Biggest hit: your Bognewt's Sludge Spit dealt 9 to their Glowmoth.",
+      "Type edge: your Bognewt's Splash Jet landed ×2 for 9.",
+      "Knockout: your Bognewt's Sludge Spit knocked out their Glowmoth.",
+    ],
+    energy: 5,
+    energyUpdatedAt: iso(now),
+    createdAt: iso(now),
+    replayed: false,
+  };
+}
+
 /** The fixture for one API request, or a 404 the panel treats as "not available". */
 export function demoResponse(
   method: string,
@@ -562,6 +620,36 @@ export function demoResponse(
         foragesToday: 3,
         dailyCap: 20,
       },
+    };
+  }
+  if (options.actions && method === "POST" && pathname === "/challenge") {
+    return { status: 200, body: demoBattle(now) };
+  }
+  if (options.actions && method === "GET" && pathname === "/dens/battle") {
+    const battle = demoBattle(now) as Record<string, unknown>;
+    return {
+      status: 200,
+      body: {
+        denKey: battle.denKey,
+        winner: battle.winner,
+        flipped: battle.flipped,
+        attackerTribe: battle.attackerTribe,
+        defenderTribe: battle.defenderTribe,
+        createdAt: battle.createdAt,
+        log: battle.log,
+        summary: battle.summary,
+      },
+    };
+  }
+  if (options.actions && method === "POST" && pathname === "/creatures/nickname") {
+    const me = demoMe(now) as { creatures: unknown[] };
+    return { status: 200, body: { creature: me.creatures[0] } };
+  }
+  if (options.actions && method === "POST" && pathname === "/me/hatch") {
+    const me = demoMe(now) as { creatures: Array<Record<string, unknown>> };
+    return {
+      status: 200,
+      body: { creature: { ...me.creatures[0], bond: 0, bondTier: 0, nickname: null } },
     };
   }
   if (options.actions && method === "POST" && pathname === "/scout") {

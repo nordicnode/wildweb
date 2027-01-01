@@ -174,6 +174,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 
 
 - ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)
+- ADR-0560 — Bond display and battle summary lines: the creature card (side panel and Hub) shows `bondText(bond)` with one tier pip per tier and a Name/Rename row from Trusted posting `api.setNickname`, the title prefers the nickname, the hatch reveal shows `BOND_HOW_TO`, and challenge/den-card results show up to three `summary` lines above the replay/text log (null keeps the log); roster cache carries bond/nickname to the Hub (no migration)
 - ADR-0143 — One displayed stat set per creature: shared `displayStatsFor` returns the seven battle-v2 rows and a plain-words line so the hatch card and the Hub read the same numbers (issue #210, no migration)
 - ADR-0143 — One displayed stat set per creature: shared `displayStatsFor` is the single stat view model (rows, bar fill, training points, temperament lean, plain-words line) that `statPanelModel` and the hatch card both read, so the Hub and the side panel cannot disagree (issue #210, no migration)
 - ADR-0236 — Schema privilege hardening from the security review: revoke EXECUTE on every function in `public` (nine legacy helpers plus the newer ones such as `profiles_guard_first_catch`) and add a PGlite regression test that no table, sequence or function is reachable by the Supabase client roles (migration 0079)
@@ -3449,3 +3450,22 @@ Decision:
 - **Simulator honesty**: `shared/src/sim/economy.ts` pays each request family its own data band (delivery 12-18, show 10-14, catch 12-16 at weights 4/3/2) instead of 12-18 for all, so the economy gate no longer overstates request income.
 
 Consequences: caps are unchanged (5 paid requests a day, 1 per village per day, donations 50 Shells a day); deploy order is docs/DEPLOY.md's in-flight list (0132, 0133, 0134 before the Worker). Needs UI (Muse): village-card request and Donate rows, as in ADR-0537/0538.
+## ADR-0560 — Bond display and battle summary lines (the ADR-0175 / ADR-0172 "Needs UI" items)
+
+Status: Accepted (2027-01-01). No migration, no route, no dependency, no workflow or art change. UI only, existing CSS tokens and components; the server stays authoritative for bond, nicknames and battle outcomes.
+
+Context: ADR-0175 stored bond and nicknames and ADR-0172 added the three-line battle `summary`, but neither reached a screen: the creature cards still had no bond line (the legacy Care number was already hidden), naming had no row, and battle results never showed why a fight went the way it did.
+
+Decision:
+- **Bond row (`extension/src/bond-view.ts`)**: `renderBondRow(creature)` draws `bondText(bond)` ("Bond 34 · Trusted (26 to Devoted)") plus one pip per tier (0-4, lit up to the tier reached, `role="img"` with a plain-words label); `nicknameRowState(creature)` is the pure Name/Rename gate (locked copy "A name unlocks at Trusted (N more bond)." before 30, "Name"/"Rename" from Trusted). Both sheets style `.bond-row`/`.bond-pips` from existing tokens only.
+- **Side panel (`extension/src/panel/team.ts`, `shell.ts`, `core.ts`)**: the creature detail shows the bond row and the Name/Rename row; saving posts the existing `api.setNickname` (blank clears, client `parseNickname` only for immediate feedback, the Worker still decides) and refreshes the roster cache. The roster title prefers the nickname (`namedTitle`). The hatch reveal shows `BOND_HOW_TO` in place of the old Care line.
+- **Hub (`extension/src/hub/team.ts`, `extension/src/roster.ts`)**: the roster cache now carries `bond`/`bondTier`/`nickname`, so the Hub creature card shows the same bond row and nickname-preferred title as the panel.
+- **Battle summary (`extension/src/battle-summary-view.ts`)**: `battleSummaryLines` keeps up to three non-empty lines from a payload; `renderBattleSummary` draws them or nothing. The panel challenge result shows `result.summary` under the outcome; the Hub den card shows `denBattle.summary` under the last-battle title and above the text log, and the Hub challenge result shows its summary under the result message. A null summary (v1 battle, older server) renders nothing and the existing text log stays.
+- **Demo fixtures (`extension/shots/demo-api.ts`, `capture.ts`)**: demo creatures carry bond/nickname across tiers, and the demo API answers challenge, den-battle, nickname and starter-hatch with a summary-bearing battle, so `pnpm shots` can photograph every new state.
+- **Integrates**: bond is earned by tending, guarding, catches and fights (ADR-0175) and now reads on both creature cards with its next tier as the goal; naming at Trusted feeds the card title everywhere; the summary closes the battle loop by saying why a den fight was won or lost (ADR-0172).
+- **Tests**: `extension/test/bond-view.test.ts` (tier pips 0-4, nickname gate locked/Name/Rename, rendered bond row), new `extension/test/battle-summary-view.test.ts` (three-line cap, junk dropped, rendered lines, null renders nothing), `extension/test/atlas.test.ts` (`lastBattleView` carries the capped summary, empty without one).
+
+Consequences:
+- A player can see bond grow, knows what raises it from the hatch reveal, and can name a Trusted creature from its card; the name then titles the card in the panel and the Hub.
+- Den fights explain themselves in three plain lines on both surfaces; v1 replays and older servers keep the text log exactly as before.
+- Needs UI: none. Needs graphics: none.

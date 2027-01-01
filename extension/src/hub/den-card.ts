@@ -13,6 +13,7 @@ import {
   newRequestId,
   togglePick,
 } from "../battle-replay";
+import { battleSummaryLines, renderBattleSummary } from "../battle-summary-view";
 import { friendlyError } from "../error-copy";
 import type { AtlasSelection } from "./atlas-view";
 
@@ -85,6 +86,8 @@ export function cardView(sel: AtlasSelection, hereDomain: string | null): CardVi
 
 export interface LastBattleView {
   title: string;
+  /** Up to three plain-words lines (ADR-0172); empty keeps the text log only. */
+  summary: string[];
   lines: string[];
 }
 
@@ -111,6 +114,7 @@ export function lastBattleView(result: DenBattleResult): LastBattleView | null {
     title: result.flipped
       ? `${attacker} took the den from ${defender}.`
       : `${defender} held the den against ${attacker}.`,
+    summary: battleSummaryLines(result.summary),
     lines: battleTextLines(result.log),
   };
 }
@@ -137,6 +141,7 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
   let scout: ScoutResult | null = null;
   let busy = false;
   let message: string | null = null;
+  let challengeSummary: string[] = [];
   let battle: BattleState = { status: "idle" };
   let picker: {
     creatures: Creature[];
@@ -241,6 +246,7 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
           ? `Victory! The den is now ${TRIBES[result.ownerTribe].name}.${trophy ? ` ${trophy}` : ""}`
           : "Victory! The guards fell back."
         : "Defeat. Your creatures were knocked out and are resting.";
+      challengeSummary = battleSummaryLines(result.summary);
       if (current.view) current.view.owner = result.ownerTribe;
       picker = null;
       deps.onChanged();
@@ -303,6 +309,8 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
       const m = el("p", "row note", message);
       m.setAttribute("role", "status");
       body.append(m);
+      const summary = renderBattleSummary(challengeSummary, "row note");
+      if (summary) body.append(summary);
     }
     if (view.actionable) {
       if (picker) {
@@ -381,6 +389,8 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
       const log = el("div");
       log.dataset.lastBattle = "shown";
       log.append(el("p", "row note", battle.view.title));
+      const summary = renderBattleSummary(battle.view.summary, "row note");
+      if (summary) log.append(summary);
       for (const line of battle.view.lines) {
         log.append(el("p", "row note", line));
       }
@@ -398,6 +408,7 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
       current = { sel, view: cardView(sel, hereDomain) };
       scout = null;
       message = null;
+      challengeSummary = [];
       picker = null;
       battle = { status: "idle" };
       render();

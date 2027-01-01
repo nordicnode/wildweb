@@ -28,6 +28,10 @@ export type RosterCreature = {
   xp?: number;
   tp?: Record<string, number>;
   tpUnspent?: number;
+  /** Bond and nickname (ADR-0175), kept so the Hub card matches the panel. */
+  bond?: number;
+  bondTier?: number;
+  nickname?: string | null;
 };
 
 export async function writeRoster(
@@ -46,6 +50,9 @@ export async function writeRoster(
     ...(c.xp !== undefined ? { xp: c.xp } : {}),
     ...(c.tp !== undefined ? { tp: { ...c.tp } as Record<string, number> } : {}),
     ...(c.tpUnspent !== undefined ? { tpUnspent: c.tpUnspent } : {}),
+    ...(c.bond !== undefined ? { bond: c.bond } : {}),
+    ...(c.bondTier !== undefined ? { bondTier: c.bondTier } : {}),
+    ...(c.nickname !== undefined ? { nickname: c.nickname } : {}),
   }));
   await store.set(ROSTER_KEY, roster);
 }

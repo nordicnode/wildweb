@@ -127,6 +127,9 @@ const roster = Array.from({ length: 12 }, (_, i) => {
     speciesId: genome.body,
     status: "home",
     care: 40 + ((i * 7) % 60),
+    bond: [34, 8, 67, 90][i % 4],
+    bondTier: [2, 0, 3, 4][i % 4],
+    nickname: i === 0 ? "Pip" : null,
     stats: { vigor: 10 + (i % 5), bite: 8 + (i % 4), guard: 9 + (i % 3), wits: 7 + (i % 6) },
     genome,
   };

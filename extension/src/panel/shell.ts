@@ -11,6 +11,7 @@ import {
 import { pixelArt, TRIBE_ART } from "../art";
 import { AuthError, chromeLaunchWebAuthFlow, type OAuthProvider } from "../auth";
 import { BIOME_VOTES_KEY } from "../biome-votes";
+import { bondHowTo } from "../bond-view";
 import { creatureArt, creatureDisplayName } from "../creature-art";
 import { eggRows } from "../eggs";
 import { applyHatch, resolveStep } from "../flow";
@@ -321,7 +322,8 @@ export function renderReveal(root: HTMLElement): void {
   section.append(creatureArt(creature, 3));
   section.append(el("h2", { text: `A ${creatureDisplayName(creature)} hatched!` }));
   section.append(revealStatsList(creature));
-  // The legacy Care number stays in data but is hidden until care actions exist (onboarding-v2 §8.1).
+  // Bond (ADR-0175, ADR-0560): how bond grows, in place of the old Care line.
+  section.append(el("p", { text: bondHowTo(), className: "tend-note", data: { bondHowTo: "" } }));
   section.append(
     actionButton("Enter Wildweb", { action: "continue" }, () => {
       state.reveal = null;

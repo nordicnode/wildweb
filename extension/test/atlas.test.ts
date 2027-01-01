@@ -1229,7 +1229,13 @@ describe("den card", () => {
       defenderTribe: "emberclaw",
       createdAt: "2027-01-01T00:00:00.000Z",
       log,
+      summary: ["Biggest hit: the attacker's Bognewt dealt 5.", "extra", "lines", "dropped"],
     });
+    expect(taken?.summary).toEqual([
+      "Biggest hit: the attacker's Bognewt dealt 5.",
+      "extra",
+      "lines",
+    ]);
     expect(taken?.title).toBe("Mossborn took the den from Emberclaw.");
     expect(taken?.lines[0]).toBe("Attackers: Attacker bognewt vs Defenders: Defender glowmoth.");
     expect(taken?.lines.at(-1)).toBe("Attackers win in 1 round.");
@@ -1243,6 +1249,8 @@ describe("den card", () => {
       createdAt: "2027-01-01T00:00:00.000Z",
       log: { ...log, winner: "defender", hits: [] },
     });
+    // No summary (v1): the text log alone shows.
+    expect(held?.summary).toEqual([]);
     expect(held?.title).toBe("Emberclaw held the den against Mossborn.");
     expect(held?.lines.at(-1)).toBe("Defenders hold in 1 round.");
 

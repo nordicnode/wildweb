@@ -40,6 +40,7 @@ import {
   stayedHomeLine,
   togglePick,
 } from "../battle-replay";
+import { renderBattleSummary } from "../battle-summary-view";
 import { cleanseMessage, siteBlightView } from "../blight";
 import { bustleForSite, bustleText } from "../bustle";
 import { withCost } from "../cost-pips";
@@ -785,6 +786,10 @@ export function renderBattle(root: HTMLElement): void {
     const outcome = outcomeText(result.log, result.flipped, TRIBES[result.ownerTribe].name);
     section.append(el("h2", { text: outcome.title, data: { outcome: result.winner } }));
     section.append(el("p", { text: outcome.detail }));
+    // Why you won or lost (ADR-0172, ADR-0560): up to three plain lines
+    // under the result; null (v1/older server) renders nothing.
+    const summary = renderBattleSummary(result.summary);
+    if (summary) section.append(summary);
     // Fair knockouts (ADR-0142): who stayed home on a first loss.
     const stayed = (result.stayedHome ?? []).map((id) => {
       const found = state.me?.creatures.find((creature) => creature.id === id);
