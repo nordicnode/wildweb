@@ -6,6 +6,7 @@ export * from "./clock";
 export * from "./events";
 export * from "./featured";
 export * from "./forecast";
+export * from "./packages";
 export * from "./pulse";
 export * from "./spawn";
 export * from "./weather";
