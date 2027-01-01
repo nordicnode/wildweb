@@ -1,5 +1,6 @@
 import { BIOMES } from "../constants";
 import { type CreatureSpeciesId, speciesName } from "../creature-species";
+import { SPAWN_TABLES } from "../encounter";
 import type { BiomeId } from "../types";
 import type { PulseAbundance } from "./abundance";
 
@@ -108,13 +109,31 @@ function seedByte(weekSeed: string, pos: number): number {
   return Number.isFinite(value) ? value : 0;
 }
 
+/**
+ * The biomes whose spawn table lists `species` (BIOME_ORDER order). A herd may
+ * only leave a biome that actually has the species, or the destination pool
+ * would never learn about it and the rumour would name nobody a player can meet.
+ */
+export function herdHomeBiomes(species: string): BiomeId[] {
+  return BIOME_ORDER.filter((biome) =>
+    Object.values(SPAWN_TABLES[biome]).some((list) =>
+      (list as readonly string[]).includes(species),
+    ),
+  );
+}
+
 /** The weekly route of migratory species `index`: `from` and `to` come from the seed. */
-export function weeklyRoute(weekSeed: string, index: number): { from: BiomeId; to: BiomeId } {
-  const fromIdx = seedByte(weekSeed, index * 4) % BIOME_ORDER.length;
+export function weeklyRoute(
+  weekSeed: string,
+  index: number,
+  species: string,
+): { from: BiomeId; to: BiomeId } {
+  const homes = herdHomeBiomes(species);
+  const from: BiomeId = homes[seedByte(weekSeed, index * 4) % homes.length] ?? "swamp";
   const step = 1 + (seedByte(weekSeed, index * 4 + 2) % (BIOME_ORDER.length - 1));
-  const toIdx = (fromIdx + step) % BIOME_ORDER.length;
+  const toIdx = (BIOME_ORDER.indexOf(from) + step) % BIOME_ORDER.length;
   return {
-    from: BIOME_ORDER[fromIdx] as BiomeId,
+    from,
     to: BIOME_ORDER[toIdx] as BiomeId,
   };
 }
@@ -146,7 +165,7 @@ export function stepHerds(input: HerdInput): PulseMigration[] {
     if (has(species)) {
       return;
     }
-    const route = weeklyRoute(input.weekSeed, index);
+    const route = weeklyRoute(input.weekSeed, index, species);
     active.push({ species, from: route.from, to: route.to, until: weekEnd });
   });
 
@@ -172,7 +191,9 @@ export function stepHerds(input: HerdInput): PulseMigration[] {
     }
   }
 
-  return active.sort((a, b) => a.species.localeCompare(b.species)).slice(0, HERDS.maxActive);
+  return active
+    .sort((a, b) => (a.species < b.species ? -1 : a.species > b.species ? 1 : 0))
+    .slice(0, HERDS.maxActive);
 }
 
 /** Species -> spawn weight multiplier in `biome` from the pulse's herds. */

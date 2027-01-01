@@ -122,6 +122,9 @@ declare
   v_out jsonb := '[]'::jsonb;
   v_biomes text[] := array['swamp', 'bazaar', 'caverns', 'reef', 'jungle', 'highlands'];
   v_migratory text[] := array['glowmoth', 'canopy-howler', 'highland-ibex'];
+  -- The biomes whose spawn table holds each migratory species (BIOME_ORDER
+  -- order): a herd may only leave a biome that actually has the species.
+  v_homes jsonb := '{"glowmoth":["swamp","caverns","jungle","highlands"],"canopy-howler":["swamp","bazaar","jungle","highlands"],"highland-ibex":["bazaar","caverns","reef","highlands"]}'::jsonb;
   v_neighbour jsonb := '{"swamp":"reef","reef":"swamp","bazaar":"jungle","jungle":"bazaar","caverns":"highlands","highlands":"caverns"}'::jsonb;
   v_counts jsonb := '{}'::jsonb;
   v_seed text := coalesce(nullif(p_week_seed, ''), repeat('0', 32));
@@ -129,6 +132,7 @@ declare
   v_species text;
   v_has boolean;
   v_from_idx int;
+  v_home text;
   v_step int;
   v_to_idx int;
   v_item jsonb;
@@ -160,12 +164,14 @@ begin
       select 1 from jsonb_array_elements(v_out) e where e ->> 'species' = v_species
     ) into v_has;
     if not v_has then
-      v_from_idx := (('x' || substr(v_seed, 1 + ((v_i * 4) % 16) * 2, 2))::bit(8)::int) % 6;
+      v_from_idx := (('x' || substr(v_seed, 1 + ((v_i * 4) % 16) * 2, 2))::bit(8)::int)
+                    % jsonb_array_length(v_homes -> v_species);
+      v_home := (v_homes -> v_species ->> v_from_idx);
       v_step := 1 + (('x' || substr(v_seed, 1 + ((v_i * 4 + 2) % 16) * 2, 2))::bit(8)::int) % 5;
-      v_to_idx := (v_from_idx + v_step) % 6;
+      v_to_idx := (array_position(v_biomes, v_home) - 1 + v_step) % 6;
       v_out := v_out || jsonb_build_array(jsonb_build_object(
         'species', v_species,
-        'from', v_biomes[v_from_idx + 1],
+        'from', v_home,
         'to', v_biomes[v_to_idx + 1],
         'until', v_week_end_ms
       ));
@@ -176,7 +182,7 @@ begin
     select b.key as home, s.key as species, s.value::int as a
       from jsonb_each(coalesce(p_abundance, '{}'::jsonb)) b,
            jsonb_each_text(b.value) s
-     order by b.key, s.key
+     order by array_position(v_biomes, b.key), s.key collate "C"
   loop
     continue when v_row.a >= 400;
     select exists (
@@ -194,10 +200,11 @@ begin
     ));
   end loop;
 
-  select coalesce(jsonb_agg(e order by e ->> 'species'), '[]'::jsonb)
+  select coalesce(jsonb_agg(e order by (e ->> 'species') collate "C"), '[]'::jsonb)
     into v_out
     from (
-      select value as e from jsonb_array_elements(v_out) order by value ->> 'species' limit 16
+      select value as e from jsonb_array_elements(v_out)
+       order by (value ->> 'species') collate "C" limit 16
     ) x;
   return v_out;
 end;

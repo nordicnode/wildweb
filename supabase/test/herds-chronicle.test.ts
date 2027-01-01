@@ -97,6 +97,52 @@ describe("0064 herds and Chronicle (ADR-0185)", () => {
     expect(sql.some((m) => m.species === "bognewt2")).toBe(false);
   });
 
+  it("walks biomes in BIOME_ORDER and species in plain code order, like the shared step", async () => {
+    const grid = new Uint8Array(2560);
+    grid[firstLandCell("swamp")] = 1;
+    grid[firstLandCell("bazaar")] = 1;
+    const blight = { grid: encodeBlightGrid(grid), cells: 2, week: 0, hearts: [] };
+    const abundance = { bazaar: { bognewt: 250 }, swamp: { bognewt: 250 } };
+    const sql = await rpc<PulseMigration[]>(
+      db,
+      "select public.herd_tick($1::jsonb, $2::jsonb, $3::jsonb, $4, $5::timestamptz) as result",
+      ["[]", JSON.stringify(abundance), JSON.stringify(blight), WEEK_SEED, iso(BASE)],
+    );
+    const ts = stepHerds({
+      prev: [],
+      abundance,
+      blightByBiome: blightByBiome(grid),
+      weekSeed: WEEK_SEED,
+      now: BASE,
+    });
+    expect(sql).toEqual(ts);
+    // Bognewt is thinned in two biomes; swamp comes first in BIOME_ORDER (not
+    // alphabetically), so that is the one that crosses.
+    expect(sql.find((m) => m.species === "bognewt")).toMatchObject({
+      from: "swamp",
+      to: "reef",
+    });
+  });
+
+  it("only routes a migratory herd out of a biome whose table holds its species", async () => {
+    const sql = await rpc<PulseMigration[]>(
+      db,
+      "select public.herd_tick($1::jsonb, $2::jsonb, $3::jsonb, $4, $5::timestamptz) as result",
+      ["[]", "{}", "{}", WEEK_SEED, iso(BASE)],
+    );
+    const ts = stepHerds({
+      prev: [],
+      abundance: {},
+      blightByBiome: {},
+      weekSeed: WEEK_SEED,
+      now: BASE,
+    });
+    expect(sql).toEqual(ts);
+    for (const m of sql) {
+      expect(m.from).not.toBe(m.to);
+    }
+  });
+
   it("world_tick writes the three weekly herds once and chronicles their arrival", async () => {
     const pulse = await tick(db, BASE);
     const migrations = (pulse?.state.migrations ?? []) as PulseMigration[];

@@ -2,6 +2,7 @@ import {
   encodeBlightGrid,
   HERD_NEIGHBOURS,
   HERDS,
+  herdHomeBiomes,
   herdLine,
   herdWeights,
   MIGRATORY_SPECIES,
@@ -83,6 +84,38 @@ describe("herd migrations (ADR-0185)", () => {
     expect(again.filter((m) => m.species === "bognewt")).toHaveLength(1);
   });
 
+  it("only leaves a biome that holds the species, so every seeded route reaches the destination pool", () => {
+    const seeds = [
+      WEEK_SEED,
+      "ffffffffffffffffffffffffffffffff",
+      "00000000000000000000000000000000",
+      "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "1234567890abcdef1234567890abcdef",
+      "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+    ];
+    for (const seed of seeds) {
+      for (const species of MIGRATORY_SPECIES) {
+        const homes = herdHomeBiomes(species);
+        expect(homes.length).toBeGreaterThan(0);
+        const route = weeklyRoute(seed, MIGRATORY_SPECIES.indexOf(species), species);
+        expect(homes).toContain(route.from);
+        expect(route.from).not.toBe(route.to);
+        // The herd reaches a destination pool: either the table there lacks the
+        // species (the herd adds it) or it already lists it (the weight boosts it).
+        const out = stepHerds({
+          prev: [],
+          abundance: {},
+          blightByBiome: {},
+          weekSeed: seed,
+          now: NOW,
+        });
+        const move = out.find((m) => m.species === species);
+        expect(move).toMatchObject({ species, from: route.from, to: route.to });
+        expect(herdWeights(out, route.to)[species]).toBe(HERDS.destinationWeight);
+      }
+    }
+  });
+
   it("gives three migratory species a seeded route within the week", () => {
     expect(MIGRATORY_SPECIES).toHaveLength(3);
     const out = stepHerds({
@@ -93,7 +126,7 @@ describe("herd migrations (ADR-0185)", () => {
       now: NOW,
     });
     for (const species of MIGRATORY_SPECIES) {
-      const route = weeklyRoute(WEEK_SEED, MIGRATORY_SPECIES.indexOf(species));
+      const route = weeklyRoute(WEEK_SEED, MIGRATORY_SPECIES.indexOf(species), species);
       const move = out.find((m) => m.species === species);
       expect(move).toMatchObject({ species, from: route.from, to: route.to });
       expect(route.from).not.toBe(route.to);

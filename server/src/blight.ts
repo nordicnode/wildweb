@@ -266,6 +266,10 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
               data: { biome: result.heart.biome },
               now: nowMs,
             });
+          } catch {
+            // Best effort: a missing Log line never fails the strike.
+          }
+          try {
             await repository.chronicleAdd({
               kind: "heart_broken",
               text: `A Blight Heart in the ${BIOMES[result.heart.biome].name} broke.`,
@@ -274,7 +278,7 @@ export function registerBlightRoutes(app: Hono<AppEnv>, ctx: BlightRouteContext)
               now: nowMs,
             });
           } catch {
-            // Best effort: a missing Log line never fails the strike.
+            // Best effort: a failed Chronicle line never drops the Log row either.
           }
         }
         // Blightshards (ADR-0145): cleansing is the one way to get them. Best
