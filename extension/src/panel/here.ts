@@ -42,6 +42,7 @@ import {
 } from "../battle-replay";
 import { cleanseMessage, siteBlightView } from "../blight";
 import { bustleForSite, bustleText } from "../bustle";
+import { withCost } from "../cost-pips";
 import { creatureArt, creatureDisplayName } from "../creature-art";
 import {
   applyCatchToDex,
@@ -433,11 +434,14 @@ export function renderEncounter(energy: number): HTMLElement | null {
   );
   if (view.outcome === null) {
     card.append(
-      actionButton(
-        view.catchLabel,
-        { action: "catch" },
-        () => catchSpawn(view.slot),
-        !view.canCatch || rosterFull,
+      withCost(
+        actionButton(
+          view.catchLabel,
+          { action: "catch" },
+          () => catchSpawn(view.slot),
+          !view.canCatch || rosterFull,
+        ),
+        view.catchCost,
       ),
     );
     if (rosterFull) {
@@ -621,11 +625,14 @@ export function renderBlight(energy: number): HTMLElement | null {
     box.append(el("p", { text: view.note, className: "sky-next" }));
     const heart = view.heart;
     box.append(
-      actionButton(
-        view.cleanseLabel,
-        { action: heart ? "strike" : "cleanse" },
-        () => cleanseSite(view.cell, heart?.id ?? null),
-        !view.canCleanse,
+      withCost(
+        actionButton(
+          view.cleanseLabel,
+          { action: heart ? "strike" : "cleanse" },
+          () => cleanseSite(view.cell, heart?.id ?? null),
+          !view.canCleanse,
+        ),
+        view.cleanseCost,
       ),
     );
   }
@@ -702,11 +709,14 @@ export function renderPicker(energy: number): HTMLElement {
     );
   }
   box.append(
-    actionButton(
-      `Attack with ${selected.length} (${ACTION_COSTS.challenge} energy)`,
-      { action: "challenge-start" },
-      startChallenge,
-      selected.length === 0 || energy < ACTION_COSTS.challenge,
+    withCost(
+      actionButton(
+        `Attack with ${selected.length}`,
+        { action: "challenge-start" },
+        startChallenge,
+        selected.length === 0 || energy < ACTION_COSTS.challenge,
+      ),
+      ACTION_COSTS.challenge,
     ),
     actionButton("Cancel", { action: "challenge-cancel" }, closePicker),
   );
@@ -833,17 +843,6 @@ export function renderSky(biomeId: SiteInfo["biome"]): HTMLElement {
   return row;
 }
 
-/** Draws an action's energy cost as pips after its label (onboarding-v2 §9). */
-export function withCost(button: HTMLButtonElement, cost: number): HTMLButtonElement {
-  const pips = el("span", { className: "cost-pips" });
-  pips.setAttribute("aria-hidden", "true");
-  for (let i = 0; i < cost; i++) pips.append(el("span", { className: "pip is-full" }));
-  button.append(pips);
-  button.setAttribute("aria-label", `${button.textContent ?? ""}, costs ${cost} energy`);
-  button.classList.add("has-cost");
-  return button;
-}
-
 /** What this den pays each of its guards' owners a day (ADR-0155). */
 function denYieldLine(
   biome: SiteInfo["biome"],
@@ -945,7 +944,7 @@ export function renderHereTab(section: HTMLElement, energy: number): void {
   const creatures = state.me?.creatures ?? [];
   if (state.firstCatch) {
     const celebration = el("p", {
-      className: "notice with-art",
+      className: "notice with-art first-catch",
       data: { firstCatch: "" },
     });
     celebration.append(
@@ -985,9 +984,13 @@ function renderMatchup(scout: ScoutResult): HTMLElement {
     for (const defender of matchup.defenders) {
       const row = el("li", { className: "matchup-defender" });
       row.append(el("span", { text: defender.name, className: "matchup-defender-name" }));
-      if (defender.types.length > 0) {
-        row.append(renderTypeChips(typeChipViews(defender.types.map((type) => type.id))));
-      }
+      // Always a chips cell (empty when typeless) so the shared grid
+      // keeps every name and chip column lined up.
+      row.append(
+        defender.types.length > 0
+          ? renderTypeChips(typeChipViews(defender.types.map((type) => type.id)))
+          : el("span"),
+      );
       defenders.append(row);
     }
     box.append(defenders);
