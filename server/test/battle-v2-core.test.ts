@@ -1,7 +1,7 @@
-import { defaultLoadout, type TribeId, xpForLevel } from "@wildweb/shared";
+import { defaultLoadout, knownTechniques, type TribeId, xpForLevel } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { battleLogFor } from "../src/challenge";
+import { battleLogFor, buildChallengeV2Combatant, challengeAttackerOf } from "../src/challenge";
 import type { BattleRecord, CreatureRecord } from "../src/repository";
 import { MemoryGameRepository, TEST_EXTENSION_ORIGIN } from "./helpers";
 
@@ -148,6 +148,47 @@ describe("POST /creatures/loadout (ADR-0113)", () => {
     expect(listed.body.creatures.find((c) => c.id === puffer.id)?.loadout).toEqual(
       defaultLoadout("reef-puffer"),
     );
+  });
+
+  it("answers a level-1 creature's loadout as known-only, the same list battle uses", async () => {
+    const { me, creature, player } = setup();
+    await player("attacker");
+    const fresh = creature("attacker", "bognewt", { xp: 0 });
+    const listed = await me();
+    const row = listed.body.creatures.find((c) => c.id === fresh.id) as PresentCreature;
+    const known = row.known ?? [];
+    expect(known.length).toBeGreaterThan(0);
+    expect(row.loadout?.length).toBeGreaterThan(0);
+    for (const id of row.loadout ?? []) {
+      expect(known).toContain(id);
+    }
+    const combatant = buildChallengeV2Combatant(challengeAttackerOf(fresh), { nowMs: T0 });
+    expect(row.loadout).toEqual(combatant.techniques);
+    // The default for a level-1 creature is not the level-10 baseline.
+    expect(row.loadout).not.toEqual(defaultLoadout("bognewt"));
+  });
+
+  it("answers known-only loadouts on the loadout and orders routes for a level-1 creature", async () => {
+    const { creature, player, post } = setup();
+    await player("attacker");
+    const fresh = creature("attacker", "bognewt", { xp: 0 });
+    const known = knownTechniques({ speciesId: "bognewt", level: 1 });
+    const saved = await post("/creatures/loadout", { creatureId: fresh.id, loadout: [known[0]] });
+    expect(saved.status).toBe(200);
+    const savedCreature = saved.body.creature as PresentCreature;
+    for (const id of savedCreature.loadout ?? []) {
+      expect(known).toContain(id);
+    }
+    const orders = await post("/creatures/orders", {
+      creatureId: fresh.id,
+      orders: { rules: [] },
+    });
+    expect(orders.status).toBe(200);
+    const ordered = orders.body.creature as PresentCreature;
+    expect(ordered.loadout).toEqual([known[0]]);
+    for (const id of ordered.loadout ?? []) {
+      expect(known).toContain(id);
+    }
   });
 
   it("refuses bad creature ids, bad loadouts, unknown techniques and other players' creatures", async () => {
