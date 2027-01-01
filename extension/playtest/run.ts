@@ -233,8 +233,12 @@ async function playIn(ctx: BrowserContext, p: Profile): Promise<void> {
       failed: [] as string[],
     };
   }
+  // The demo API answers what it does not model (/world, /dens/snapshot) with a
+  // 404 the client treats as "not available" by design: not a finding.
+  const demo404 = (url: string) => p.api && url.startsWith(DEMO_API_URL);
   const watch = (page: Page) => {
     page.on("console", (m) => {
+      if (m.type() === "error" && demo404(m.location().url) && m.text().includes("404")) return;
       if (m.type() === "error") buf.errors.push(m.text().slice(0, 300));
       else if (m.type() === "warning") buf.warnings.push(m.text().slice(0, 300));
     });
@@ -245,6 +249,7 @@ async function playIn(ctx: BrowserContext, p: Profile): Promise<void> {
       if (!r.url().startsWith(DEMO_SUPABASE_URL)) buf.failed.push(`${r.url()} ${f}`.slice(0, 300));
     });
     page.on("response", (r) => {
+      if (r.status() === 404 && demo404(r.url())) return;
       if (r.status() >= 400) buf.failed.push(`${r.status()} ${r.url()}`.slice(0, 300));
     });
   };
@@ -378,6 +383,22 @@ async function playIn(ctx: BrowserContext, p: Profile): Promise<void> {
     await settle(hub, 90_000);
   });
   await installSampler(hub);
+  // Software WebGL (SwiftShader, e.g. a 2-core sandbox) at DPR 2 can take
+  // seconds per frame, and Playwright's actionability checks wait on frames:
+  // give every wait more room there, so a slow box reads as slow numbers, not
+  // as failed steps. A map that truly never settles still fails, with its state.
+  const gl = await hub.evaluate(() => {
+    const c = document.createElement("canvas").getContext("webgl");
+    const ext = c?.getExtension("WEBGL_debug_renderer_info");
+    return ext && c ? String(c.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "unknown";
+  });
+  const software = /swiftshader|llvmpipe|software/i.test(gl);
+  settleTimeout = software ? (p.dpr > 1 ? 150_000 : 90_000) : 45_000;
+  const actionTimeout = software ? (p.dpr > 1 ? 120_000 : 60_000) : 30_000;
+  hub.setDefaultTimeout(actionTimeout);
+  result.notes.push(
+    `${p.name}: WebGL renderer "${gl}"${software ? ` (software; waits raised: settle ${settleTimeout / 1000}s, actions ${actionTimeout / 1000}s)` : ""}.`,
+  );
 
   const canvasBox = async () => {
     const b = await hub.locator("[data-map-host] canvas").first().boundingBox();
@@ -436,8 +457,17 @@ async function playIn(ctx: BrowserContext, p: Profile): Promise<void> {
           if (ctrl) await hub.keyboard.down("Control");
           await hub.mouse.wheel(0, delta);
           if (ctrl) await hub.keyboard.up("Control");
+          // Let the eased zoom come to rest first: on a software-rendered box a
+          // frame can take ~250 ms, so a fixed 600 ms read could land mid-ease
+          // and report the last few tenths of a percent as a "snap-back".
           await hub.waitForTimeout(600);
-          const a = (await camera(hub)).zoom;
+          const a0 = (await camera(hub)).zoom;
+          const a = await restingZoom(hub);
+          // Still easing is fine; easing back toward where it started is not.
+          if (Math.sign(a - a0) === Math.sign(delta) && Math.abs(a - a0) / a0 > 0.002)
+            throw new Error(
+              `zoom sprang back while settling: ${before.toFixed(2)} -> ${a0.toFixed(2)} -> ${a.toFixed(2)}`,
+            );
           await hub.waitForTimeout(1000);
           const b = (await camera(hub)).zoom;
           const atMin = delta > 0 && where === "world";
@@ -681,6 +711,9 @@ async function playIn(ctx: BrowserContext, p: Profile): Promise<void> {
         await settle(hub);
         await hub.keyboard.press("Escape");
         await hub.locator("body").press("/");
+        // The box keeps the last query; clear it like a player would.
+        await hub.keyboard.press("ControlOrMeta+A");
+        await hub.keyboard.press("Backspace");
         await hub.keyboard.type(q, { delay: 30 });
         await hub.waitForTimeout(500);
         await hub.screenshot({
@@ -898,8 +931,25 @@ async function playIn(ctx: BrowserContext, p: Profile): Promise<void> {
 }
 
 // ---- page helpers ----
-async function settle(page: Page, timeout = 45_000): Promise<void> {
+/** How long settle() waits for the map to finish painting (raised on software WebGL). */
+let settleTimeout = 45_000;
+async function settle(page: Page, timeout = settleTimeout): Promise<void> {
   await page.waitForTimeout(250);
+  await waitSettled(page, timeout).catch(async (e: unknown) => {
+    // Say what it was still waiting on: a stuck chunk and a slow queue read alike otherwise.
+    const s = await stats(page).catch(() => ({}) as Record<string, number>);
+    const pending = await page
+      .locator("[data-map-host]")
+      .getAttribute("data-chunks-pending")
+      .catch(() => "?");
+    throw new Error(
+      `map did not settle in ${timeout / 1000}s: chunksPending ${pending}, queue ${s.queue}, neededLoading ${s.neededLoading}, needed ${s.needed}, painted ${s.chunksPainted} (${e instanceof Error ? e.message.split("\n")[0] : e})`,
+    );
+  });
+  await page.waitForTimeout(300); // cross-fade (FADE_MS) and the zoom snap
+}
+
+async function waitSettled(page: Page, timeout: number): Promise<void> {
   await page.waitForFunction(
     () => {
       const host = document.querySelector<HTMLElement>("[data-map-host]");
@@ -911,7 +961,18 @@ async function settle(page: Page, timeout = 45_000): Promise<void> {
     null,
     { timeout, polling: 200 },
   );
-  await page.waitForTimeout(300); // cross-fade (FADE_MS) and the zoom snap
+}
+
+/** The zoom once it has held still (<0.05%) across two reads 250 ms apart, or after 4 s. */
+async function restingZoom(page: Page): Promise<number> {
+  let prev = (await camera(page)).zoom;
+  for (let i = 0; i < 16; i++) {
+    await page.waitForTimeout(250);
+    const z = (await camera(page)).zoom;
+    if (Math.abs(z - prev) / prev < 0.0005) return z;
+    prev = z;
+  }
+  return prev;
 }
 
 async function stats(page: Page): Promise<Record<string, number>> {
