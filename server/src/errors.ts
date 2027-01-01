@@ -36,11 +36,8 @@ export type ErrorCode =
   | "egg_not_ready"
   | "egg_ready"
   | "enemy_den"
-<<<<<<< HEAD
-  | "first_wild_claimed"
-=======
   | "evolution_unmet"
->>>>>>> cb51ede (feat(evolution): evolution with branches (ADR-0176, migration 0059))
+  | "first_wild_claimed"
   | "heart_cell"
   | "heart_gone"
   | "insufficient_energy"
