@@ -1,0 +1,774 @@
+// Here tab: this site's card, wild creature, den actions, Blight and battles.
+import {
+  ACTION_COSTS,
+  BIOMES,
+  battleFieldFromWorld,
+  ENCOUNTER,
+  formatKoRemaining,
+  isBiomeId,
+  phaseAt,
+  resolveFormation,
+  type SiteInfo,
+  siteKeyFor,
+  speciesName,
+  TRIBES,
+  type TribeId,
+} from "@wildweb/shared";
+import { ApiError, type ChallengeResult, type Creature, type ScoutResult } from "../api";
+import { BIOME_ART, pixelArt, TRIBE_ART } from "../art";
+import {
+  availabilityOf,
+  buildReplayAny,
+  canChallengeDen,
+  challengeChoices,
+  createReplayPlayer,
+  cycleFormation,
+  hpPercent,
+  isBattleLogV2,
+  isValidAnyBattleLog,
+  logFighters,
+  newRequestId,
+  outcomeText,
+  REPLAY_ACTION_MS,
+  REPLAY_ROUND_MS,
+  togglePick,
+} from "../battle-replay";
+import { cleanseMessage, siteBlightView } from "../blight";
+import { bustleForSite, bustleText } from "../bustle";
+import { creatureArt, creatureDisplayName } from "../creature-art";
+import {
+  applyCatchToDex,
+  attemptKey,
+  catchErrorMessage,
+  catchMessage,
+  encounterState,
+  encounterView,
+} from "../encounter";
+import { guardChoices } from "../flow";
+import { recordDenVisit } from "../fog";
+import { rememberDen } from "../notify";
+import { noSpawnText, pulseWaitingText, quietWildsText, settlingText } from "../panel-state";
+import { sparAgainstGuards } from "../spar";
+import { siteControlLine } from "../tribe-control";
+import { renderTypeChips } from "../type-chips";
+import { rememberDenKey } from "../wild-keys";
+import { skyView } from "../world";
+import {
+  actionButton,
+  api,
+  applyEnergy,
+  el,
+  loadQuests,
+  localStore,
+  refreshMe,
+  render,
+  state,
+  updateBadge,
+  withBusy,
+} from "./core";
+
+export let skipReplay: (() => void) | null = null;
+
+export function catchSpawn(slot: number): void {
+  const site = state.site;
+  const siteKey = state.siteKey;
+  if (!site || !siteKey) {
+    return;
+  }
+  const key = attemptKey(siteKey, slot);
+  state.catchAnim = "throw";
+  void withBusy(async () => {
+    try {
+      const result = await api.catchEncounter(site.domain, slot, wildHint(site));
+      await learnDenKey(site, result.denKey, result.biome);
+      state.attempts.set(key, result.outcome);
+      applyEnergy(result.energy, result.energyUpdatedAt);
+      state.dex = applyCatchToDex(state.dex, result);
+      if (result.creature && state.me) {
+        state.me = { ...state.me, creatures: [...state.me.creatures, result.creature] };
+      }
+      state.notice = catchMessage(result);
+      state.catchAnim = result.outcome;
+      void loadQuests();
+    } catch (error) {
+      state.catchAnim = null;
+      const explained = error instanceof ApiError ? catchErrorMessage(error.code) : null;
+      if (!explained || !(error instanceof ApiError)) {
+        throw error;
+      }
+      if (error.code === "already_attempted" || error.code === "no_spawn") {
+        state.attempts.set(key, "tried");
+      }
+      state.message = explained;
+    }
+  });
+}
+
+/** The biome hint a wild site sends on its first action (ADR-0135); curated sites send none. */
+export function wildHint(site: SiteInfo): SiteInfo["biome"] | undefined {
+  return site.tier === "wilds" ? site.biome : undefined;
+}
+
+/**
+ * Keeps the den key the server returned for this site (ADR-0043, ADR-0135):
+ * cached on this device only with its fixed biome, shown on the map, and used
+ * for the badge from now on. Adopts the server's biome when it differs.
+ */
+export async function learnDenKey(
+  site: SiteInfo,
+  denKey: string | undefined,
+  biome?: SiteInfo["biome"] | null,
+): Promise<void> {
+  if (typeof denKey !== "string" || state.site !== site) {
+    return;
+  }
+  let current = site;
+  if (site.tier === "wilds" && isBiomeId(biome) && biome !== site.biome) {
+    current = { ...site, biome };
+    state.site = current;
+    state.siteKey = await siteKeyFor(current);
+  }
+  const known = state.denKey;
+  state.denKey = denKey;
+  if (current.tier === "wilds") {
+    await rememberDenKey(localStore, current, denKey, Date.now(), biome ?? current.biome).catch(
+      () => false,
+    );
+  }
+  if (known !== denKey || current !== site) {
+    await recordDenVisit(localStore, denKey, current.biome).catch(() => false);
+    await updateBadge().catch(() => undefined);
+  }
+}
+
+export function scoutSite(): void {
+  const site = state.site;
+  if (!site) {
+    return;
+  }
+  void withBusy(async () => {
+    const result = await api.scout(site.domain, wildHint(site));
+    await learnDenKey(site, result.denKey ?? result.domain, result.biome);
+    state.scout = result;
+    state.spar = null;
+    applyEnergy(result.energy, result.energyUpdatedAt);
+    if (result.egg) {
+      state.notice = `You found a ${speciesName(result.egg.speciesId)} egg!`;
+    }
+    void loadQuests();
+  });
+}
+
+export function guardSite(creature: Creature): void {
+  const site = state.site;
+  if (!site) {
+    return;
+  }
+  void withBusy(async () => {
+    const result = await api.guard(site.domain, creature.id, wildHint(site));
+    const denKey = result.denKey ?? result.domain;
+    await learnDenKey(site, denKey, result.biome);
+    applyEnergy(result.energy, result.energyUpdatedAt);
+    state.notice = result.refreshed
+      ? `${creatureDisplayName(creature)}'s post here is refreshed.`
+      : `${creatureDisplayName(creature)} is now guarding ${site.domain}.`;
+    const tribe = result.ownerTribe ?? state.me?.profile?.tribeId ?? null;
+    if (tribe) {
+      // Kept on this device only, so a later flip can be announced (ADR-0036).
+      void rememberDen(localStore, {
+        key: denKey,
+        label: site.domain,
+        tribe,
+        since: Date.now(),
+      }).catch(() => undefined);
+    }
+    await refreshMe();
+    state.scout = await api.scout(site.domain).catch(() => state.scout);
+    await updateBadge(true).catch(() => undefined);
+    void loadQuests();
+  });
+}
+
+/** Who holds this site's den, from the last scout or the cached snapshot. */
+export function currentDenOwner(): TribeId | null {
+  if (state.denKey !== null && state.scout?.domain === state.denKey) {
+    return state.scout.ownerTribe;
+  }
+  return state.snapshotOwner;
+}
+
+export function openPicker(): void {
+  state.picker = { selected: [], active: null, requestId: null };
+  state.message = null;
+  render();
+}
+
+export function closePicker(): void {
+  state.picker = null;
+  render();
+}
+
+export function togglePickerCreature(id: string): void {
+  if (!state.picker) {
+    return;
+  }
+  // A changed pick is a new attempt, so it gets a new request id.
+  state.picker = {
+    selected: togglePick(state.picker.selected, id),
+    active: null,
+    requestId: null,
+  };
+  render();
+}
+
+export function cyclePickerFormation(): void {
+  const picker = state.picker;
+  if (!picker) {
+    return;
+  }
+  state.picker = {
+    selected: picker.selected,
+    active: cycleFormation(picker.selected, picker.active),
+    requestId: null,
+  };
+  render();
+}
+
+export function startChallenge(): void {
+  const picker = state.picker;
+  const site = state.site;
+  if (!picker || picker.selected.length === 0 || !site) {
+    return;
+  }
+  const requestId = picker.requestId ?? newRequestId();
+  picker.requestId = requestId;
+  const creatureIds = [...picker.selected];
+  const formation = resolveFormation(creatureIds, picker.active ?? undefined);
+  const active = picker.active !== null ? formation?.active : undefined;
+  void withBusy(async () => {
+    let result: ChallengeResult;
+    try {
+      result = await api.challenge(site.domain, creatureIds, requestId, active, wildHint(site));
+    } catch (error) {
+      // A definite refusal ends this attempt; a network error keeps the id so a
+      // retry cannot fight twice.
+      if (error instanceof ApiError && state.picker) {
+        state.picker.requestId = null;
+      }
+      throw error;
+    }
+    state.picker = null;
+    await learnDenKey(site, result.denKey, result.biome);
+    if (result.energy !== null && result.energyUpdatedAt !== null) {
+      applyEnergy(result.energy, result.energyUpdatedAt);
+    }
+    const validLog = isValidAnyBattleLog(result.log);
+    patchScoutAfterBattle(result, validLog);
+    if (validLog) {
+      playBattle(result);
+    } else {
+      state.notice = result.winner === "attacker" ? "Victory!" : "Defeat";
+    }
+    await refreshMe().catch(() => undefined);
+    await updateBadge(true).catch(() => undefined);
+  });
+}
+
+/** Updates the scouted den line from the battle result without spending energy on a re-scout. */
+export function patchScoutAfterBattle(result: ChallengeResult, validLog: boolean): void {
+  const scout = state.scout;
+  if (!scout || scout.domain !== result.denKey) {
+    state.snapshotOwner = result.ownerTribe;
+    return;
+  }
+  const knocked = new Set(result.knockedOut);
+  const guards = result.flipped
+    ? (validLog ? logFighters(result.log) : [])
+        .filter((f) => f.side === "attacker" && !knocked.has(f.id))
+        .map((f) => ({
+          creatureId: f.id,
+          playerId: state.me?.userId ?? "",
+          speciesId: f.speciesId,
+          postedAt: result.createdAt,
+        }))
+    : scout.guards.filter((g) => !knocked.has(g.creatureId));
+  state.scout = {
+    ...scout,
+    ownerTribe: result.ownerTribe,
+    strength: result.strength ?? scout.strength,
+    guards,
+  };
+  state.snapshotOwner = result.ownerTribe;
+}
+
+export function playBattle(result: ChallengeResult): void {
+  const replay = buildReplayAny(result.log);
+  state.battle = { result, replay, frame: 0, done: false };
+  const player = createReplayPlayer({
+    frames: replay.frames.length,
+    roundMs: isBattleLogV2(result.log) ? REPLAY_ACTION_MS : REPLAY_ROUND_MS,
+    onFrame: (index) => {
+      if (state.battle) {
+        state.battle.frame = index;
+        render();
+      }
+    },
+    onDone: () => {
+      if (state.battle) {
+        state.battle.done = true;
+        render();
+      }
+      skipReplay = null;
+    },
+  });
+  skipReplay = () => player.skip();
+  player.start();
+}
+
+export function sparDen(scout: ScoutResult): void {
+  const site = state.site;
+  if (!site) {
+    return;
+  }
+  const now = Date.now();
+  const attackers = (state.me?.creatures ?? [])
+    .filter((creature) => availabilityOf(creature, now).available)
+    .slice(0, 3);
+  const field = state.pulse
+    ? battleFieldFromWorld(state.pulse, site.biome, now)
+    : {
+        biome: site.biome,
+        weather: "clear",
+        phase: phaseAt(site.biome, now).phase,
+        homeground: site.biome,
+      };
+  const seed = `spar:v2:${state.siteKey ?? site.domain}:${attackers.map((c) => c.id).join(",")}:${scout.guards.map((g) => g.creatureId).join(",")}`;
+  const result = sparAgainstGuards(attackers, scout.guards, { seed, field });
+  state.spar = { siteKey: state.siteKey, text: result.text };
+  render();
+}
+
+export function renderEncounter(energy: number): HTMLElement | null {
+  const now = Date.now();
+  const encounter = encounterState({
+    playerId: state.me?.userId,
+    site: state.site,
+    siteKey: state.siteKey,
+    nowMs: now,
+    pulse: state.pulse,
+    visit: state.visit,
+  });
+  const emptyCard = (kind: string, text: string) => {
+    const box = el("div", { className: "encounter-card is-empty", data: { empty: kind } });
+    box.append(el("p", { text }));
+    return box;
+  };
+  switch (encounter.kind) {
+    case "none":
+      return null;
+    case "settling":
+      // Real visits only (ADR-0043): a page must load and stay in view ~20 s.
+      return emptyCard("settling", settlingText());
+    case "pulse":
+      // Spawns come from this hour's World Pulse (ADR-0034); until it arrives, say so.
+      return emptyCard("pulse", pulseWaitingText());
+    case "empty":
+      return emptyCard("no-spawn", noSpawnText(now));
+    case "quiet":
+      return emptyCard("quiet", quietWildsText(now));
+  }
+  const spawn = encounter.spawn;
+  const siteKey = state.siteKey as string;
+  const rosterFull = (state.me?.creatures.length ?? 0) >= ENCOUNTER.rosterCap;
+  const view = encounterView({
+    spawn,
+    energy,
+    outcome: state.attempts.get(attemptKey(siteKey, spawn.slot)) ?? null,
+    busy: state.busy,
+  });
+  const card = el("div", {
+    className: view.blighted ? "encounter-card is-blighted" : "encounter-card",
+    data: { encounter: view.speciesId, rarity: view.rarity, anim: state.catchAnim ?? "idle" },
+  });
+  card.append(creatureArt(view.look, 2));
+  card.append(el("h2", { text: view.title }));
+  card.append(el("p", { text: view.speciesLine, className: "species-line" }));
+  if (view.types.length > 0) {
+    card.append(renderTypeChips(view.types));
+  }
+  card.append(
+    el("p", {
+      text: `${view.rarityLabel} · ${view.oddsHint}`,
+      className: `rarity rarity-${view.rarity}`,
+    }),
+  );
+  if (view.outcome === null) {
+    card.append(
+      actionButton(
+        view.catchLabel,
+        { action: "catch" },
+        () => catchSpawn(view.slot),
+        !view.canCatch || rosterFull,
+      ),
+    );
+    if (rosterFull) {
+      card.append(
+        el("p", {
+          text: `Your roster is full (${ENCOUNTER.rosterCap} creatures). No room for another catch.`,
+          data: { empty: "roster-full" },
+        }),
+      );
+    }
+  }
+  if (view.note) {
+    card.append(el("p", { text: view.note, data: { encounterNote: view.outcome ?? "info" } }));
+  }
+  return card;
+}
+
+export function renderSiteCard(energy: number): HTMLElement {
+  const card = el("div", { className: "site-card", data: { siteCard: "" } });
+  const site = state.site;
+  if (!site) {
+    card.append(
+      el("p", {
+        text: "Outside the game. Nothing to claim here.",
+        data: { untamed: "" },
+      }),
+    );
+    return card;
+  }
+  const biome = BIOMES[site.biome];
+  card.append(pixelArt(BIOME_ART[site.biome], "biome", 2));
+  // The domain shown here is local; the server only ever sees the den key.
+  if (site.tier === "wilds") {
+    card.append(
+      el("h2", {
+        text: `${site.domain} · Deep wilds (${biome.name})`,
+        data: { wilds: site.biome },
+      }),
+    );
+  } else {
+    card.append(el("h2", { text: `${site.domain} · ${biome.name}` }));
+  }
+  card.append(renderSky(site.biome));
+  const controlLine = siteControlLine(
+    state.control,
+    site.biome,
+    state.me?.profile?.tribeId ?? null,
+  );
+  if (controlLine) {
+    card.append(
+      el("p", {
+        text: controlLine,
+        className: "tend-note",
+        data: { tribeControl: site.biome },
+      }),
+    );
+  }
+  const blight = renderBlight(energy);
+  if (blight) {
+    card.append(blight);
+  }
+  const scout = state.denKey !== null && state.scout?.domain === state.denKey ? state.scout : null;
+  if (scout) {
+    const owner = scout.ownerTribe ? TRIBES[scout.ownerTribe].name : "Unclaimed";
+    const denLine = el("p", {
+      text: `${owner} den · strength ${scout.strength} · ${scout.guards.length} guard${scout.guards.length === 1 ? "" : "s"}`,
+      className: "with-art",
+      data: { denOwner: scout.ownerTribe ?? "none" },
+    });
+    if (scout.ownerTribe) {
+      denLine.prepend(pixelArt(TRIBE_ART[scout.ownerTribe], "tribe"));
+    }
+    card.append(denLine);
+    if (scout.guards.length > 0) {
+      card.append(
+        actionButton("Spar scouted den (free, local)", { action: "spar" }, () => sparDen(scout)),
+      );
+      if (state.spar && state.spar.siteKey === state.siteKey) {
+        card.append(
+          el("p", {
+            text: state.spar.text,
+            className: "tend-note",
+            data: { spar: "result" },
+          }),
+        );
+      }
+    }
+  }
+  card.append(
+    actionButton(
+      `Scout (${ACTION_COSTS.scout} energy)`,
+      { action: "scout" },
+      scoutSite,
+      energy < ACTION_COSTS.scout,
+    ),
+  );
+  const now = Date.now();
+  const myTribe = state.me?.profile?.tribeId ?? null;
+  const holder = currentDenOwner();
+  const enemyHeld = holder !== null && myTribe !== null && holder !== myTribe;
+  if (enemyHeld) {
+    card.append(
+      el("p", {
+        text: `${TRIBES[holder].name} holds this den. Challenge it to take it over; you can't guard here.`,
+        data: { enemyDen: holder },
+      }),
+    );
+  }
+  for (const creature of enemyHeld ? [] : guardChoices(state.me?.creatures ?? [])) {
+    const name = creatureDisplayName(creature);
+    const availability = availabilityOf(creature, now);
+    card.append(
+      actionButton(
+        `Guard with ${name} (${ACTION_COSTS.guard} energy)`,
+        { action: "guard", creatureId: creature.id },
+        () => guardSite(creature),
+        energy < ACTION_COSTS.guard || (!availability.available && availability.reason === "ko"),
+      ),
+    );
+  }
+  const owner = currentDenOwner();
+  if (canChallengeDen(state.me?.profile?.tribeId ?? null, owner)) {
+    if (state.picker) {
+      card.append(renderPicker(energy));
+    } else {
+      card.append(
+        actionButton(
+          `Challenge (${ACTION_COSTS.challenge} energy)`,
+          { action: "challenge" },
+          openPicker,
+          energy < ACTION_COSTS.challenge,
+        ),
+      );
+    }
+  }
+  return card;
+}
+
+// The Blight on this site (ADR-0037): shown from the cached pulse, no request.
+export function renderBlight(energy: number): HTMLElement | null {
+  const view = siteBlightView({
+    pulse: state.pulse,
+    // The spot the device places this site at, the same one its spawns use.
+    denKey: state.siteKey,
+    biome: state.site?.biome ?? null,
+    energy,
+    nowMs: Date.now(),
+    busy: state.busy,
+  });
+  if (!view) {
+    return null;
+  }
+  const box = el("div", {
+    className: view.blighted ? "blight-row is-blighted" : "blight-row",
+    data: { blight: view.heart ? "heart" : view.blighted ? "blighted" : "clear" },
+  });
+  box.append(el("p", { text: view.title, className: "blight-title" }));
+  if (view.blighted) {
+    box.append(el("p", { text: view.note, className: "sky-next" }));
+    const heart = view.heart;
+    box.append(
+      actionButton(
+        view.cleanseLabel,
+        { action: heart ? "strike" : "cleanse" },
+        () => cleanseSite(view.cell, heart?.id ?? null),
+        !view.canCleanse,
+      ),
+    );
+  }
+  return box;
+}
+
+export function cleanseSite(cell: number, heartId: number | null): void {
+  const site = state.site;
+  if (!site) {
+    return;
+  }
+  void withBusy(async () => {
+    const hint = wildHint(site);
+    const result = await api.cleanse(
+      heartId === null
+        ? hint
+          ? { cell, site: site.domain, biome: hint }
+          : { cell, site: site.domain }
+        : { heart: heartId },
+    );
+    applyEnergy(result.energy, result.energyUpdatedAt);
+    state.notice = cleanseMessage(result);
+    void loadQuests();
+  });
+}
+
+export function renderPicker(energy: number): HTMLElement {
+  const picker = state.picker;
+  const box = el("div", { className: "challenge-picker", data: { picker: "" } });
+  box.append(el("p", { text: "Pick up to 3 healthy creatures to attack with." }));
+  const now = Date.now();
+  const selected = picker?.selected ?? [];
+  for (const creature of challengeChoices(state.me?.creatures ?? [], now)) {
+    const availability = availabilityOf(creature, now);
+    const chosen = selected.includes(creature.id);
+    const row = el("label", {
+      className: `pick-row${availability.available ? "" : " is-ko"}${chosen ? " is-picked" : ""}`,
+      data: { pick: creature.id },
+    });
+    const box2 = document.createElement("input");
+    box2.type = "checkbox";
+    box2.checked = chosen;
+    box2.disabled = state.busy || !availability.available || (!chosen && selected.length >= 3);
+    box2.addEventListener("change", () => togglePickerCreature(creature.id));
+    const shownName = creatureDisplayName(creature);
+    const label = availability.available
+      ? shownName
+      : availability.reason === "ko"
+        ? `${shownName} · KO ${formatKoRemaining(availability.koRemainingMs)}`
+        : `${shownName} · guarding`;
+    row.append(box2, creatureArt(creature, 1), el("span", { text: label }));
+    box.append(row);
+  }
+  if (selected.length === 3) {
+    const formation = resolveFormation(selected, picker?.active ?? undefined) ?? {
+      active: selected.slice(0, 2),
+      reserve: selected.slice(2),
+    };
+    const nameOf = (id: string) => {
+      const creature = state.me?.creatures.find((c) => c.id === id);
+      return creature ? creatureDisplayName(creature) : id;
+    };
+    box.append(
+      el("p", {
+        text: `Field: ${formation.active.map(nameOf).join(", ")} · Reserve: ${formation.reserve.map(nameOf).join(", ")}`,
+        data: { formation: "" },
+      }),
+      actionButton(
+        "Swap reserve in",
+        { action: "challenge-swap" },
+        cyclePickerFormation,
+        state.busy,
+      ),
+    );
+  }
+  box.append(
+    actionButton(
+      `Attack with ${selected.length} (${ACTION_COSTS.challenge} energy)`,
+      { action: "challenge-start" },
+      startChallenge,
+      selected.length === 0 || energy < ACTION_COSTS.challenge,
+    ),
+    actionButton("Cancel", { action: "challenge-cancel" }, closePicker),
+  );
+  return box;
+}
+
+export function renderBattle(root: HTMLElement): void {
+  const battle = state.battle;
+  if (!battle) {
+    return;
+  }
+  const { replay, result } = battle;
+  const frame = replay.frames[Math.min(battle.frame, replay.frames.length - 1)];
+  if (!frame) {
+    return;
+  }
+  const flipDone = battle.done && result.flipped;
+  const section = el("section", {
+    className: flipDone ? "battle den-flip" : "battle",
+    data: { state: "battle" },
+  });
+  section.append(
+    el("h2", {
+      text: frame.round === 0 ? "Line-up" : (frame.label ?? `Round ${frame.round}`),
+      data: { battleRound: String(frame.round) },
+    }),
+  );
+  const damageTo = new Map<number, number>();
+  for (const hit of frame.hits) {
+    damageTo.set(hit.target, (damageTo.get(hit.target) ?? 0) + hit.damage);
+  }
+  for (const side of ["attacker", "defender"] as const) {
+    const row = el("div", { className: `battle-side side-${side}`, data: { side } });
+    replay.fighters.forEach((fighter, index) => {
+      if (fighter.side !== side) {
+        return;
+      }
+      const hp = frame.hp[index] ?? fighter.maxHp;
+      const cell = el("div", {
+        className: hp <= 0 ? "fighter is-ko" : "fighter",
+        data: { fighter: fighter.id },
+      });
+      cell.append(creatureArt({ speciesId: fighter.speciesId }, 1));
+      const bar = el("div", { className: "hp-bar" });
+      const fill = el("div", { className: "hp-fill" });
+      fill.style.width = `${hpPercent(hp, fighter.maxHp)}%`;
+      bar.append(fill);
+      cell.append(bar, el("span", { className: "hp-text", text: `${hp}/${fighter.maxHp}` }));
+      const damage = damageTo.get(index);
+      if (damage !== undefined) {
+        cell.append(el("span", { className: "hit-number", text: `-${damage}` }));
+      }
+      row.append(cell);
+    });
+    section.append(row);
+    if (side === "attacker") {
+      section.append(el("p", { className: "battle-vs", text: "vs" }));
+    }
+  }
+  if (battle.done) {
+    const outcome = outcomeText(result.log, result.flipped, TRIBES[result.ownerTribe].name);
+    section.append(el("h2", { text: outcome.title, data: { outcome: result.winner } }));
+    section.append(el("p", { text: outcome.detail }));
+    section.append(
+      actionButton("Continue", { action: "battle-done" }, () => {
+        state.battle = null;
+        render();
+      }),
+    );
+  } else {
+    section.append(
+      actionButton("Skip", { action: "battle-skip" }, () => {
+        skipReplay?.();
+      }),
+    );
+  }
+  root.append(section);
+}
+
+// Time of day and weather in the site's biome (ADR-0034).
+export function renderSky(biomeId: SiteInfo["biome"]): HTMLElement {
+  const sky = skyView(biomeId, Date.now(), state.pulse);
+  const row = el("div", { className: "sky", data: { sky: sky.phase } });
+  const phase = el("p", { className: "with-art", data: { phase: sky.phase } });
+  phase.append(pixelArt(sky.phaseIcon, "icon", 2), el("span", { text: sky.title }));
+  row.append(phase);
+  row.append(el("p", { text: sky.nextNote, className: "sky-next" }));
+  if (sky.weather) {
+    const weather = el("p", {
+      className: sky.weather.signature ? "with-art weather signature" : "with-art weather",
+      data: { weather: sky.weather.id },
+    });
+    weather.append(pixelArt(sky.weather.icon, "icon", 2), el("span", { text: sky.weather.name }));
+    row.append(weather);
+    if (sky.weather.description) {
+      row.append(el("p", { text: sky.weather.description, className: "sky-next" }));
+    }
+  }
+  if (state.site && state.bustleSites) {
+    const view = bustleForSite({
+      domain: state.site.domain,
+      biome: biomeId,
+      regions: state.bustleRegions,
+      sites: state.bustleSites,
+      nowMs: Date.now(),
+    });
+    row.append(
+      el("p", {
+        text: bustleText(view),
+        className: "sky-next",
+        data: { bustle: String(Math.round(view.value * 100)) },
+      }),
+    );
+  }
+  return row;
+}
