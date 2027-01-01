@@ -1,11 +1,9 @@
+import { isWildDenKey, RENOWN_AWARDS, utcDay } from "@wildweb/shared";
 import {
-  isWildDenKey,
-  RENOWN_AWARDS,
   requestFor,
-  utcDay,
   type VillageRequest,
   type VillageRequestKind,
-} from "@wildweb/shared";
+} from "@wildweb/shared/village-requests";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { errorResponse } from "./errors";

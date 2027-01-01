@@ -1,7 +1,6 @@
 import { readExtensionConfig } from "./config";
 import { readStoredSnapshot, siteBadge } from "./dens";
 import { createVisitRecorder } from "./fog";
-import { refreshMapFeeds } from "./map-feeds";
 import { checkDenFlips, checkRecoveries, KO_RECOVERY_ALARM, type NotifyEvent } from "./notify";
 import { titleOnlySignals } from "./page-signals";
 import {
@@ -18,7 +17,6 @@ import {
   recordVisitVote,
 } from "./site-sorting";
 import { badgeControlTitle, readStoredControl } from "./tribe-control";
-import { creditVillageVisit } from "./village-memory";
 import { createDwellTracker, creditVisit, type TabSnapshot } from "./visits";
 import { cachedDenInfo } from "./wild-keys";
 
@@ -47,12 +45,17 @@ function refreshDenSnapshot(): Promise<void> {
   if (!config.apiUrl) {
     return Promise.resolve();
   }
-  return refreshMapFeeds({
-    store: snapshotStore,
-    apiUrl: config.apiUrl,
-    now: () => Date.now(),
-    forceCurated: true,
-  }).then(() => undefined);
+  // Lazy: map feeds only run on the snapshot alarm (ADR-0440 worker budget).
+  return import("./map-feeds")
+    .then(({ refreshMapFeeds }) =>
+      refreshMapFeeds({
+        store: snapshotStore,
+        apiUrl: config.apiUrl as string,
+        now: () => Date.now(),
+        forceCurated: true,
+      }),
+    )
+    .then(() => undefined);
 }
 
 // Optional notifications (ADR-0036): only from the snapshot just fetched and the
@@ -190,6 +193,8 @@ const dwell = createDwellTracker({
     if (denKey) {
       const stay = dwell.current();
       const stayedMs = stay ? Date.now() - stay.since : 0;
+      // Lazy: keep village memory out of the worker first-paint bundle (ADR-0440).
+      const { creditVillageVisit } = await import("./village-memory");
       await creditVillageVisit(snapshotStore, denKey, Date.now(), stayedMs).catch(() => undefined);
     }
     await recordVisit(site);

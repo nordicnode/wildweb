@@ -1,4 +1,5 @@
-import { LANDMARKS, requestFor, type WorldPulse, worldHour } from "@wildweb/shared";
+import { LANDMARKS, type WorldPulse, worldHour } from "@wildweb/shared";
+import { requestFor } from "@wildweb/shared/village-requests";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { attemptBucketKey } from "../src/wild-sites";

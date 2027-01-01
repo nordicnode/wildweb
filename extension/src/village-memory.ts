@@ -47,17 +47,12 @@ function emptyMemory(day: string): VillageMemory {
 }
 
 function validMemory(value: unknown): value is VillageMemory {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  const entry = value as Partial<VillageMemory>;
+  if (typeof value !== "object" || value === null) return false;
+  const e = value as Record<string, unknown>;
   return (
-    typeof entry.f === "string" &&
-    typeof entry.l === "string" &&
-    typeof entry.d === "number" &&
-    typeof entry.a === "number" &&
-    typeof entry.r === "number" &&
-    typeof entry.k === "number"
+    typeof e.f === "string" &&
+    typeof e.l === "string" &&
+    ["d", "a", "r", "k"].every((key) => typeof e[key] === "number")
   );
 }
 
@@ -80,25 +75,13 @@ function decode(value: unknown): StoredVillages {
 
 /** The familiarity tier a memory has earned, or null when the village is unmet. */
 export function villageTier(memory: VillageMemory | null | undefined): VillageTier | null {
-  if (!memory) {
-    return null;
-  }
-  if (memory.d >= 30 && memory.r >= 10) {
-    return "kin";
-  }
-  if (memory.d >= 12 && memory.r >= 3) {
-    return "friend";
-  }
-  if (memory.d >= 5) {
-    return "regular";
-  }
-  if (memory.d >= 2) {
-    return "visitor";
-  }
-  if (memory.d >= 1 || memory.a >= 1 || memory.r >= 1) {
-    return "met";
-  }
-  return null;
+  if (!memory) return null;
+  const { d, a, r } = memory;
+  if (d >= 30 && r >= 10) return "kin";
+  if (d >= 12 && r >= 3) return "friend";
+  if (d >= 5) return "regular";
+  if (d >= 2) return "visitor";
+  return d >= 1 || a >= 1 || r >= 1 ? "met" : null;
 }
 
 function isPinned(memory: VillageMemory): boolean {
@@ -106,33 +89,24 @@ function isPinned(memory: VillageMemory): boolean {
 }
 
 function prune(villages: Record<string, VillageMemory>): void {
-  const count = (): number => Object.keys(villages).length;
-  if (count() <= VILLAGE_MEMORY_MAX) {
-    return;
-  }
+  const ids = Object.keys(villages);
+  if (ids.length <= VILLAGE_MEMORY_MAX) return;
   const seen = (id: string): string => {
-    const entry = villages[id];
-    return entry ? (entry.l > entry.f ? entry.l : entry.f) : "";
+    const e = villages[id] as VillageMemory;
+    return e.l > e.f ? e.l : e.f;
   };
   const byOldest = (a: string, b: string): number => seen(a).localeCompare(seen(b));
-  const loose = Object.keys(villages)
-    .filter((id) => !isPinned(villages[id] as VillageMemory))
-    .sort(byOldest);
-  for (const id of loose) {
-    if (count() <= VILLAGE_MEMORY_MAX) {
-      return;
-    }
+  let count = ids.length;
+  for (const id of ids.filter((id) => !isPinned(villages[id] as VillageMemory)).sort(byOldest)) {
+    if (count <= VILLAGE_MEMORY_MAX) return;
     delete villages[id];
+    count -= 1;
   }
-  if (count() <= VILLAGE_MEMORY_MAX) {
-    return;
-  }
-  const pinned = Object.keys(villages).sort(byOldest);
-  for (const id of pinned) {
-    if (count() <= Math.min(VILLAGE_FRIEND_MAX, VILLAGE_MEMORY_MAX)) {
-      return;
-    }
+  const cap = Math.min(VILLAGE_FRIEND_MAX, VILLAGE_MEMORY_MAX);
+  for (const id of Object.keys(villages).sort(byOldest)) {
+    if (count <= cap) return;
     delete villages[id];
+    count -= 1;
   }
 }
 
