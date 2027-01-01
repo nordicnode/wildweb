@@ -7,7 +7,9 @@
 //   POST /locks {paths: [globs], task?}    -> 409 {holder, lock, conflicts} on overlap
 //   DELETE /locks/:id
 //   GET  /locks                            -> {items, cursor}
-//   GET  /inbox?cursor                     -> {messages, tasks, cursor} (see inboxResponse)
+//   GET  /inbox?cursor&channel&from&kind&mentions&filter&limit&context=1
+//                                          -> {messages, tasks, cursor[, context]}
+//   GET  /context                          -> inbox context pack, no backlog flood
 //
 // Integration (HAL step 0 router): construct once per Durable Object with
 //   const board = createBoard({ sql: ctx.storage.sql, emit });
@@ -183,9 +185,38 @@ export function messageAddressedTo(message, me, myThreads = new Set()) {
 // messages: every message with seq > cursor (addressed or not, so the
 // returned cursor can advance past messages that are not for me).
 // tasks: the whole board (assigned/blocked filtering happens here).
-export function buildInbox({ me, cursor = 0, messages = [], tasks = [], myThreads }) {
+// Server-side inbox filters (inbox v2): agents wake only on what concerns
+// them, and the cursor still advances past everything scanned, so filtered
+// -out messages never re-wake anyone. kind defaults to "message" for rows
+// written before the kind column existed. filter: "addressed" (default,
+// to/@mention/thread), "mentions" (to me or @me only), "all" (everything,
+// including my own — for catch-up/context, not wake decisions).
+export function messageMatchesFilters(message, me, filters = {}, myThreads = new Set()) {
+  if (filters.channel && message.channel !== filters.channel) return false;
+  if (filters.from && String(message.from).toLowerCase() !== filters.from) return false;
+  if (filters.kinds?.length && !filters.kinds.includes(message.kind || "message")) return false;
+  if (filters.filter === "all") return true;
+  if (filters.filter === "mentions") {
+    if (!message || message.from === me) return false;
+    const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
+    if (to.some((n) => String(n).toLowerCase() === String(me).toLowerCase())) return true;
+    const mention = new RegExp(`@${me.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
+    return typeof message.text === "string" && mention.test(message.text);
+  }
+  return messageAddressedTo(message, me, myThreads);
+}
+
+export function buildInbox({
+  me,
+  cursor = 0,
+  messages = [],
+  tasks = [],
+  myThreads,
+  filters,
+  limit,
+}) {
   const threads = myThreads || threadSeqsFor(messages, me);
-  const addressed = messages.filter((m) => messageAddressedTo(m, me, threads));
+  let addressed = messages.filter((m) => messageMatchesFilters(m, me, filters || {}, threads));
   const myOpenIds = new Set(
     tasks.filter((t) => t.owner === me && t.status !== "done").map((t) => t.id),
   );
@@ -207,7 +238,15 @@ export function buildInbox({ me, cursor = 0, messages = [], tasks = [], myThread
     (max, m) => (Number.isInteger(m.seq) && m.seq > max ? m.seq : max),
     cursor,
   );
-  return { messages: addressed, tasks: inboxTasks, cursor: maxSeq };
+  // Truncation must not skip unreturned messages: when limit cuts the
+  // result, the cursor stops at the last returned seq so the next call
+  // rescans the remainder instead of losing it.
+  let outCursor = maxSeq;
+  if (Number.isInteger(limit) && limit > 0 && addressed.length > limit) {
+    addressed = addressed.slice(0, limit);
+    outCursor = addressed[addressed.length - 1].seq;
+  }
+  return { messages: addressed, tasks: inboxTasks, cursor: outCursor };
 }
 
 export function inboxResponse(input) {
@@ -626,7 +665,8 @@ export function isTasksRoute(pathname) {
     pathname.startsWith("/tasks/") ||
     pathname === "/locks" ||
     pathname.startsWith("/locks/") ||
-    pathname === "/inbox"
+    pathname === "/inbox" ||
+    pathname === "/context"
   );
 }
 
@@ -689,14 +729,118 @@ function rowToInboxMessage(row) {
   };
 }
 
+const INBOX_KINDS = ["message", "event", "brief", "system"];
+
+function parseInboxQuery(url) {
+  const q = url.searchParams;
+  const filters = {};
+  const channel = q.get("channel");
+  if (channel !== null) {
+    const normalised = channel.trim().replace(/^#/, "").toLowerCase();
+    if (!/^[a-z0-9-]{1,32}$/.test(normalised))
+      return { error: "channel must be 1-32 chars of a-z, 0-9, -" };
+    filters.channel = normalised;
+  }
+  const fromFilter = q.get("from");
+  if (fromFilter !== null) {
+    if (!NAME_RE.test(fromFilter)) return { error: "from must be an agent name" };
+    filters.from = fromFilter.toLowerCase();
+  }
+  const kind = q.get("kind");
+  if (kind !== null) {
+    const kinds = kind
+      .split(",")
+      .map((k) => k.trim().toLowerCase())
+      .filter(Boolean);
+    if (!kinds.length || kinds.some((k) => !INBOX_KINDS.includes(k))) {
+      return { error: `kind must be a comma list of ${INBOX_KINDS.join(", ")}` };
+    }
+    filters.kinds = kinds;
+  }
+  const filter = q.get("filter") || (q.get("mentions") === "1" ? "mentions" : "addressed");
+  if (!["addressed", "mentions", "all"].includes(filter)) {
+    return { error: "filter must be addressed, mentions or all" };
+  }
+  filters.filter = filter;
+  let limit = null;
+  if (q.get("limit") !== null) {
+    limit = Number.parseInt(q.get("limit"), 10);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+      return { error: "limit must be an integer 1-200" };
+    }
+  }
+  return { filters, limit, context: q.get("context") === "1" };
+}
+
+// One-call context pack for a fresh worker: recent room history, my open
+// work, locks and presence (when KAI's presence table exists), so waking
+// never needs a chat scroll. Presence rows are passed through minus any
+// token-shaped fields.
+function contextPack(sql, me, channel) {
+  const columns = messageColumns(sql);
+  let recent = [];
+  if (columns.has("seq")) {
+    recent = (
+      channel
+        ? sql.exec("SELECT * FROM messages WHERE channel = ? ORDER BY seq DESC LIMIT 20", channel)
+        : sql.exec("SELECT * FROM messages ORDER BY seq DESC LIMIT 20")
+    )
+      .toArray()
+      .map(rowToInboxMessage)
+      .reverse();
+  }
+  let locks = [];
+  try {
+    locks = sql
+      .exec("SELECT * FROM locks ORDER BY id ASC")
+      .toArray()
+      .map((row) => ({ ...lockOut(row), mine: row.holder === me }));
+  } catch {
+    locks = [];
+  }
+  let presence = [];
+  try {
+    const has = sql
+      .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'presence'")
+      .toArray();
+    if (has.length) {
+      presence = sql
+        .exec("SELECT * FROM presence LIMIT 50")
+        .toArray()
+        .map((row) => {
+          const clean = {};
+          for (const [k, v] of Object.entries(row)) {
+            if (!/token|secret|hash/i.test(k)) clean[k] = v;
+          }
+          return clean;
+        });
+    }
+  } catch {
+    presence = [];
+  }
+  return { me, generated_at: new Date().toISOString(), recent, locks, presence };
+}
+
 export async function handleTasks(sql, from, request, url) {
   const board = createBoard({ sql, emit: makeEmit(sql) });
-  if (url.pathname === "/inbox") {
+  if (url.pathname === "/inbox" || url.pathname === "/context") {
     if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
+    const parsed = parseInboxQuery(url);
+    if (parsed.error) return bad(parsed.error);
     const cursorRaw = url.searchParams.get("cursor");
-    const cursor = cursorRaw === null ? 0 : Number.parseInt(cursorRaw, 10);
+    let cursor = cursorRaw === null ? 0 : Number.parseInt(cursorRaw, 10);
     if (!Number.isInteger(cursor) || cursor < 0) {
       return bad("cursor must be a non-negative integer");
+    }
+    // /context without a cursor is a snapshot, not a backlog flood: start
+    // at the current head; the pack's recent[] carries the history.
+    if (url.pathname === "/context" && cursorRaw === null) {
+      try {
+        const head = sql.exec("SELECT MAX(seq) AS seq FROM messages").one();
+        cursor = head?.seq || 0;
+      } catch {
+        cursor = 0;
+      }
     }
     const columns = messageColumns(sql);
     let messages = [];
@@ -713,7 +857,26 @@ export async function handleTasks(sql, from, request, url) {
       myThreads = threadSeqsFor(mine, from);
     }
     const tasks = sql.exec("SELECT * FROM tasks ORDER BY id ASC").toArray().map(taskOut);
-    return inboxResponse({ me: from, cursor, messages, tasks, myThreads });
+    const inbox = buildInbox({
+      me: from,
+      cursor,
+      messages,
+      tasks,
+      myThreads,
+      filters: parsed.filters,
+      limit: parsed.limit,
+    });
+    if (parsed.context || url.pathname === "/context") {
+      const pack = contextPack(sql, from, parsed.filters.channel);
+      pack.counts = {
+        unread: inbox.messages.length,
+        open_tasks: inbox.tasks.filter((t) => t.inbox_reason !== "blocked_on_you").length,
+        blocked_on_you: inbox.tasks.filter((t) => t.inbox_reason === "blocked_on_you").length,
+        locks_mine: pack.locks.filter((l) => l.mine).length,
+      };
+      inbox.context = pack;
+    }
+    return json(inbox);
   }
   return board.handle(request, from);
 }
