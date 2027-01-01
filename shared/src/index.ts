@@ -54,12 +54,12 @@ export * from "./tend";
 export * from "./titles";
 export * from "./trader";
 export * from "./tribes";
-export * from "./village-favour";
 export * from "./type-chart";
 export * from "./types";
 export * from "./village";
 // village-requests is server-only data (request templates/caps): import it
 // via "@wildweb/shared/village-requests" so it stays out of the extension bundle.
+export * from "./village-favour";
 export * from "./wild-daily";
 export * from "./world";
 export * from "./worldmap";
