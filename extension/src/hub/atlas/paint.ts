@@ -22,6 +22,7 @@ import { clamp, fbm, hash2, hashString, sstep } from "./noise";
 import { bayer, hex, mix, PixBuf, pal, type RGB, ramp, shade } from "./pix";
 import * as S from "./sprites";
 import { BEACH_EDGE, LAND_EDGE, type Sample, sample } from "./terrain";
+import { paintVillageIcon, VILLAGE_BIOME } from "./village/cluster";
 
 const P: Record<BiomeId, RGB[][]> = {
   jungle: [
@@ -92,7 +93,7 @@ const ROOF: Record<BiomeId, RGB> = {
 export type Layer = "terrain" | "roads" | "territory" | "fog";
 
 /** Bump when the painters change so cached chunks are repainted. */
-export const PAINT_VERSION = 6; // 4: den trails (ADR-0066); 5: shore clearance (ADR-0072); 6: seamless chunks (ADR-0076)
+export const PAINT_VERSION = 7; // 4: den trails (ADR-0066); 5: shore clearance (ADR-0072); 6: seamless chunks (ADR-0076); 7: bazaar village clusters (ADR-0556)
 
 interface Frame {
   lod: Lod;
@@ -601,8 +602,16 @@ function paintFarTerrain(
   return buf;
 }
 
-/** Region-view hamlet: three tiny lair mounds in the biome's material. */
+/**
+ * Region-view hamlet: three tiny lair mounds in the biome's material. A
+ * bazaar place is a village (ADR-0556), so it gets rooftops instead.
+ */
 function hamletIcon(b: PixBuf, x: number, y: number, biome: BiomeId): void {
+  if (biome === VILLAGE_BIOME) {
+    // Below the place label, which sits on the place centre.
+    paintVillageIcon(b, x, y + 10);
+    return;
+  }
   const roof = ROOF[biome];
   const out = shade(roof, 0.25);
   for (const [hx, hy, r] of [
