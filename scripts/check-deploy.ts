@@ -39,6 +39,10 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   // (ADR-0128); 0060 is onboarding O3 (#134, ADR-0127) until it merges.
   44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68,
   70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
+  // Crew migration blocks land one crew at a time: a number in 44-77 is a
+  // gap until its crew's PR lands on main.
+  44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67,
+  68, 69, 70, 71, 72, 73, 74, 75, 76, 77,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";
