@@ -2261,12 +2261,17 @@ export class MemoryGameRepository implements GameRepository {
       streak: this.questStreaks.get(input.userId) ?? null,
     });
     if (existing) return snapshot("already_claimed", existing.reward, null);
+    const material =
+      input.material && (input.materialCount ?? 0) > 0
+        ? { id: input.material, count: input.materialCount ?? 0 }
+        : null;
     const reward = {
       shells: input.shells,
       energy: input.energy,
       xp: input.xp,
       tp: input.tp,
       eggSpecies: input.eggSpecies,
+      material,
     };
     this.questClaims.push({
       playerId: input.userId,
@@ -2278,6 +2283,11 @@ export class MemoryGameRepository implements GameRepository {
       claimedAt: new Date(input.now).toISOString(),
     });
     profile.shells = (profile.shells ?? 0) + input.shells;
+    if (material) {
+      const held = this.materialInventory.get(input.userId) ?? new Map<string, number>();
+      this.materialInventory.set(input.userId, held);
+      held.set(material.id, (held.get(material.id) ?? 0) + material.count);
+    }
     if (input.energy > 0) {
       const current = energyAt(profile.energy, Date.parse(profile.energyUpdatedAt), input.now);
       profile.energy = Math.min(ENERGY.cap, current + input.energy);

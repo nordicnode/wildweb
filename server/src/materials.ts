@@ -9,6 +9,7 @@ import {
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import type { AppEnv } from "./app";
 import { errorResponse } from "./errors";
+import { noteQuest } from "./quests";
 import type { GameRepository } from "./repository";
 import { type DenTargets, denTargetError } from "./wild-sites";
 
@@ -109,6 +110,11 @@ export function registerMaterialRoutes(app: Hono<AppEnv>, ctx: MaterialRouteCont
     });
     switch (result.outcome) {
       case "foraged":
+        await noteQuest(repository, userId, nowMs, {
+          kind: "forage",
+          material: result.material,
+          biome: den.biome,
+        });
         return c.json({
           outcome: "foraged",
           material: result.material,
