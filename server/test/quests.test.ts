@@ -1141,4 +1141,60 @@ describe("herds feed quests (ADR-0187)", () => {
     const list2 = after.body as Listing;
     expect(list2.daily.some((q) => q.templateId === "event-herd")).toBe(false);
   });
+
+  it("offers a rumour quest only while a live rumour is in the feed", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const pulse = await ctx.world();
+    const stored = ctx.repository.pulses.get(pulse.hour);
+    const day = questDay(ctx.now());
+    const week = questWeek(day);
+    let seed = "";
+    for (let i = 0; i < 400 && !seed; i++) {
+      const candidate = (i * 2654435761).toString(16).padStart(32, "0").slice(-32);
+      const daily = generateQuests({
+        period: "daily",
+        seed: candidate,
+        playerId: USER,
+        periodIndex: day,
+        activeEvents: ["rumour"],
+      });
+      const without = generateQuests({
+        period: "daily",
+        seed: candidate,
+        playerId: USER,
+        periodIndex: day,
+        activeEvents: [],
+      });
+      if (
+        daily.some((q) => q.templateId === "event-rumour") &&
+        !without.some((q) => q.templateId === "event-rumour")
+      ) {
+        seed = candidate;
+      }
+    }
+    expect(seed).not.toBe("");
+    if (stored) {
+      stored.state.day.seed = seed;
+    }
+    const quiet = await ctx.get(`/quests?day=${day}&week=${week}`);
+    expect((quiet.body as Listing).daily.some((q) => q.templateId === "event-rumour")).toBe(false);
+
+    await ctx.repository.activityEventAdd({
+      playerId: null,
+      kind: "rumour",
+      tribe: null,
+      data: {
+        biome: "reef",
+        topic: "herd",
+        until: ctx.now() + HOUR_MS,
+        text: "A herd is passing.",
+      },
+      now: ctx.now(),
+    });
+    const loud = await ctx.get(`/quests?day=${day}&week=${week}`);
+    const quest = (loud.body as Listing).daily.find((q) => q.templateId === "event-rumour");
+    expect(quest).toBeDefined();
+    expect(quest?.metric).toBe("scout");
+  });
 });

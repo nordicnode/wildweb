@@ -445,13 +445,23 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
         response: errorResponse(c, 500, "internal_error", "Repository unavailable"),
       };
     }
-    const periods = periodsFor(await ctx.pulses.current(repository, nowMs), nowMs);
-    if (!periods) {
+    const basePeriods = periodsFor(await ctx.pulses.current(repository, nowMs), nowMs);
+    if (!basePeriods) {
       return {
         ok: false,
         response: errorResponse(c, 503, "world_unavailable", "Today's World Pulse is not ready"),
       };
     }
+    let rumourLive = false;
+    try {
+      const events = await repository.activityFeed(userId, { limit: 50, sinceId: 0 });
+      rumourLive = events.some((e) => e.kind === "rumour" && Number(e.data?.until ?? 0) > nowMs);
+    } catch {
+      rumourLive = false;
+    }
+    const periods: Periods = rumourLive
+      ? { ...basePeriods, events: [...basePeriods.events, "rumour"] }
+      : basePeriods;
     const state = await repository.questState({
       userId,
       day: periods.day,
