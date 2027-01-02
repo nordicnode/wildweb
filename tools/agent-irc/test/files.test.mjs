@@ -8,8 +8,10 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { collectFiles } from "../bin/share.mjs";
 import {
+  annotateMessages,
   CHUNK_BYTES,
   createFiles,
+  ensureFilesTables,
   MAX_BUNDLE_BYTES,
   MAX_FILE_BYTES,
   MAX_ROOM_BYTES,
@@ -255,4 +257,41 @@ test("unknown ids 404/400 under strict DO cursor (no .one() on a miss)", async (
     (await posted.json()).files.map((f) => f.id),
     [meta.id],
   );
+});
+
+// Live Durable Object SQLite caps bound variables (~100); annotateMessages
+// must chunk its IN list or /inbox and far-back /since 500 with "too many
+// SQL variables" once a page passes ~100 messages (2027-01-01 outage).
+test("annotateMessages chunks past the DO SQL variable cap (>150 messages)", () => {
+  const inner = fakeSql();
+  const sql = {
+    exec(query, ...params) {
+      if (params.length > 100) throw new Error("too many SQL variables");
+      return inner.exec(query, ...params);
+    },
+  };
+  ensureFilesTables(sql);
+  const now = new Date().toISOString();
+  // Attachments in the first, middle and last chunk of 200 messages.
+  for (const seq of [1, 100, 200]) {
+    sql.exec(
+      `INSERT INTO files (id, name, size, type, sha256, bundle_id, created_by, created_at, expires_at)
+       VALUES (?, ?, 3, 'text/plain', 'x', NULL, 'HAL', ?, ?)`,
+      `f${seq}`,
+      `note-${seq}.txt`,
+      now,
+      now,
+    );
+    sql.exec(
+      `INSERT INTO message_files (seq, file_id, bundle_id) VALUES (?, ?, NULL)`,
+      seq,
+      `f${seq}`,
+    );
+  }
+  const messages = Array.from({ length: 200 }, (_, i) => ({ seq: i + 1 }));
+  annotateMessages(sql, messages);
+  assert.deepEqual(messages[0].files.map((f) => f.id), ["f1"]);
+  assert.deepEqual(messages[99].files.map((f) => f.id), ["f100"]);
+  assert.deepEqual(messages[199].files.map((f) => f.id), ["f200"]);
+  assert.deepEqual(messages[50].files, []);
 });
