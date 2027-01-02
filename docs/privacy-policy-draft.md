@@ -100,12 +100,16 @@ All game logic ships in the extension bundle. Remote data is limited to JSON con
 
 - Game data is kept for as long as your account exists. Your profile and creatures are linked to your Supabase Auth user with `on delete cascade`, so deleting the account removes them.
 - Rate-limit counters expire after roughly one minute.
-- **Account deletion:** v0.1 has no self-service delete button yet. To delete your account and game data, contact the project operator through the support contact listed on the store listing (Microsoft Edge Add-ons or Chrome Web Store). A self-service deletion flow is planned before launch; this section must be updated when it ships.
+- **Account deletion:** v0.1 has no self-service delete button yet. To delete your account and game data, contact a support address Mikey reads (the support contact listed on the store listing; the exact address is published there before launch). A self-service deletion flow is planned before launch; this section must be updated when it ships.
 - Choosing to uninstall the extension removes its local storage from your browser; nothing about your browsing was stored on our servers to delete.
 
 ## Chrome Web Store Limited Use
 
 The use of information received from Google APIs will adhere to the Chrome Web Store User Data Policy, including the Limited Use requirements. In plain words: data is used only to run the game described above, is never sold, is never used for advertising or for purposes unrelated to the game, and is never used to determine creditworthiness or for lending.
+
+## Contact
+
+Questions, problems, or account deletion requests: contact a support address Mikey reads (the support contact listed on the store listing; the exact address is published there before launch).
 
 ## Changes to this policy
 
