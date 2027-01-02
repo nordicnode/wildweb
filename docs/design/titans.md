@@ -100,6 +100,7 @@ Two daily **Surge Hours** (18:00 and 02:00 UTC) give +25% contribution and faste
 - **Titles and cosmetics:** "Oracle-Breaker · S1W3", Witness titles, banner pieces. The **Lucky Strike** cosmetic goes to a random contributor, not the last hit, so there's no sniping.
 - **On a failed Hunt:** everyone still gets 50% of the T1 chest (the CoC loser bonus).
 - **Boards (cosmetic only):** personal top 50, plus clan and tribe boards **per head** in brackets (clans 5–15, 16–30, 31–50). The top clan in each bracket flies its banner on the Capital's map tile for a week.
+- **Superseded (ADR-0700, Hark on PR #313):** clan/Titan boards use the shipped clan size brackets (1–30/31–100/101–500/501+), not the 5–15/16–30/31–50 brackets above — one bracket system for wars and Titan boards alike.
 
 ### 3.6 Citadel Contest, clans and tribes
 - The Citadel is a special den with 9 guard slots. Capture uses the **existing den challenge** (M4 battle and KO) and is only possible inside a window. A tribe scores 1 point per minute held. Like EVE, extra attackers beyond a full team don't speed things up. Tribes under 25% active share score ×1.5, matching the season underdog rule.

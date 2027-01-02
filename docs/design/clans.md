@@ -73,12 +73,15 @@ Mikey (2026-12-31 12:08): "more ways to allow cooperative and competitive play, 
 >
 > **Unbuilt** (phases 2–4 below): preset pings/emotes, clan den network and
 > strongholds, gifting, async 3v3 ladder, clan treasury, clan hall lair,
-> clan wars/territory seasons (designed in `docs/design/clan-wars.md`,
-> board task #3, awaiting Hark's review). A phase-2 implementation exists on the
-> unmerged branch `origin/feat/clans-v1-network` (den network/strongholds
-> ADR-0181, preset pings ADR-0182, migration 0063 — that number is still a
-> gap on main); it is reference only, ~108 commits behind main, and needs a
-> rebase/review decision from Hark before anyone revives it. The older
+> clan wars (designed in `docs/design/clan-wars.md`, board task #3;
+> Hark decided all nine open questions on PR #313 — ADR-0700; continuous
+> weeks in v1, no season layer until Seasons v1). A phase-2 implementation
+> exists on the unmerged branch `origin/feat/clans-v1-network` (den
+> network/strongholds ADR-0181, preset pings ADR-0182, migration 0063 —
+> that number is still a gap on main); it is reference only, ~108 commits
+> behind main. Hark's route (PR #313): the first build slice revives its
+> ideas, re-specced to the strict-majority banner rule, on a fresh branch
+> from main — not a wholesale revival. The older
 > `docs/clans-v0`, `docs/clans-scale` and `feat/clans-v0` branches are the
 > already-merged design/v0 work; do not revive them.
 
@@ -101,7 +104,7 @@ Three tribes (mossborn, emberclaw, tidewalkers), picked at signup. Dens belong t
 
 ## Phases
 1. **Clans v0 (code agent, after B4):** `clans`, `clan_members` tables; `POST /clans`, `/clans/join`, `/clans/leave`, `GET /clans/:id`; clan in `/me`; text clan card. **Weekly clan goal** (one seeded goal from existing counters, 3 reward tiers in Shells/eggs; one `clan_week` row). **Clan credit on Blight Hearts** (group contributors by clan, rank per active member in size brackets; top clan names the cleansed region from word lists → permanent map label, `landmark_names` table). Hark: banner generator, crest, label style.
-2. **Next:** preset pings/emotes (`clan_pings` ring buffer of 50, ~12 icons); clan den network (banner on dens mostly guarded by clanmates; 3+ nearby = stronghold +10%); gifting eggs/materials to clanmates (1/day, 3-day account age, not in first 24 h). Hark: emote icons, lair banner pole.
+2. **Next:** preset pings/emotes (`clan_pings` ring buffer of 50, ~12 icons); clan den network (banner on dens mostly guarded by clanmates; 3+ nearby = stronghold — no separate +10% buff, a stronghold scores 1.5× hold points in clan wars, ADR-0700); gifting eggs/materials to clanmates (1/day, 3-day account age, not in first 24 h). Hark: emote icons, lair banner pole.
 3. **After doubles and materials:** async 3v3 ladder vs saved ghost squads (no KOs, weekly cosmetic rank); clan treasury (Task 15 materials); clan hall lair that grows with weekly activity.
 4. **When ~6+ clans exist:** clan wars / territory seasons (weekly score from den flips and hold time per member, diminishing repeat flips, same-tribe clans can't score off each other, truce windows). Roaming titan raids wait on the titans brand policy.
 
@@ -165,36 +168,40 @@ sites a clanmate browses."
 
 ## Next phase: spec gaps to settle before building
 
-Phase 2 is the next slice. The design numbers already decided are: ping
-ring buffer of 50 with ~12 preset icons, stronghold +10% at 3+ nearby
-banner dens, gifting 1/day with 3-day account age and not in the first
-24 h. The unmerged `feat/clans-v1-network` branch proposes concrete rules
-for the first two (ADR-0181/0182 on that branch: banner = strict majority
-of active guards, stronghold = 3+ banner dens in the 3×3 cells, pings
-Hold/Help/Strike at a landmark or own den, rate limits, Log surfacing) —
-those are a branch proposal for Hark to accept or change, not decisions
-recorded here. Gifting has no branch and no spec beyond the line above:
-what is giftable (egg species choice? materials?), whether the receiver
-must accept, expiry, and anti-alt checks beyond age/cooldown are all open.
-Phases 3–4 have no numbers at all yet (ladder scoring, treasury sinks,
-war scoring) and should not be built from this doc alone.
+Phase 2 is the next slice. Decided (Hark, PR #313, ADR-0700): the first
+build slice revives the ideas of the unmerged `feat/clans-v1-network`
+branch (ADR-0181/0182 there) on a fresh branch from main, re-specced to
+the banner rule **strict majority of active guards**; stronghold = 3+
+banner dens in the 3×3 cells, scoring 1.5× hold points in clan wars with
+no separate +10% buff. Ping ring buffer of 50 with ~12 preset icons and
+gifting 1/day with 3-day account age and not in the first 24 h stand as
+designed; the branch's ping rules (Hold/Help/Strike at a landmark or own
+den, rate limits, Log surfacing) are the starting point for that slice.
+Gifting has no branch and no spec beyond the line above: what is giftable
+(egg species choice? materials?), whether the receiver must accept,
+expiry, and anti-alt checks beyond age/cooldown are all open. Phase 4 war
+scoring is now decided in `docs/design/clan-wars.md` (ADR-0700; starting
+weights gated on the board #15 economy sim). Phase 3 (ladder scoring,
+treasury sinks) still has no numbers and should not be built from this
+doc alone.
 
 ## Open questions for Hark
 
 1. **Deploy state:** HANDOFF's deploy note predates migrations 0062/0085.
    Are they applied to the live database, and is the matching Worker
    deployed? Until confirmed, "live" above means merged on main.
-2. **Phase 2 route:** revive/rebase `feat/clans-v1-network` (ADR-0181/0182,
-   migration 0063) as the ping + den-network slice, or re-spec from
-   scratch? Its numbers (majority banner, 3×3 stronghold, ping rate
-   limits) need your yes/change either way.
+2. **Phase 2 route — decided (Hark, PR #313, ADR-0700):** revive the
+   ideas of `feat/clans-v1-network` (ADR-0181/0182) re-specced to the
+   strict-majority banner rule, fresh branch from main, not a wholesale
+   revival. Stronghold bonus is 1.5× war hold points, no +10% buff.
 3. **Banner + map label art:** `banner_seed` and `landmark_names` are
    served but unrendered. Still yours (generator, crest, label style), and
    where should the banner appear first — clan card, den card, map?
 4. **Solo matching path:** is quests/streaks enough, or should solo players
    get a personal weekly goal with tier rewards comparable to clan tiers?
    Any numbers here are an economy call, deliberately not invented in
-   this doc.
+   this doc. (War weeks are settled: solo players score for their tribe
+   on the Titan board — ADR-0700.)
 5. **Membership controls:** kick, invite/apply (vs open join), voluntary
    leadership hand-over, and pick-any-warband moves — wanted for v1, and
    who may use each (leader only vs officers/captains)?

@@ -206,6 +206,8 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0538 — Village donations: Shells capped at 50 per player per day via `village_donate` + `POST /village/donate` (migration 0133, cleanup 0134; living villages C9)
 - ADR-0553 — C9 finish audit: action-first days still credit, clock-back cannot re-credit, migrations 0132-0134 idempotent, simulator pays each request family its own band (living villages C9)
 
+- ADR-0700 — Clan wars v1 design: strongholds + weekly per-head clan wars (board task #3, design only; Hark decided all nine open questions on PR #313): shipped size brackets frozen at week start for wars and Titan boards (supersedes titans.md 3.5 brackets), strict-majority banner dens, stronghold = 1.5x war hold points with no +10% buff, starting weights flip 10 (per-den-per-day 10/7/5/3/1) / hold 1 per den-minute / Titan-Citadel at most 30% of a top week / per-member daily cap 100 gated on the board #15 economy sim, four weekend Citadel windows + Wednesday evening rotating across UTC offsets, continuous weeks (no season layer in v1), cosmetic-only rewards (banner trim gold/silver/bronze, participation title at 3+ active days, solo players score for their tribe on the Titan board), league table only until 6+ clans share a bracket; KAI ADR extension block 0700-0709 (no migration)
+
 ## ADR-0001 — Monorepo with pnpm workspaces and strict TypeScript
 Context: extension, Worker API, shared game logic and data must never drift apart.
 Decision: one repository, pnpm workspaces `extension/`, `server/`, `shared/`, `data/`, `docs/`; one strict `tsconfig.base.json` (strict, noUncheckedIndexedAccess, exactOptionalPropertyTypes).
@@ -3800,3 +3802,19 @@ Decision:
 Consequences:
 - C1–C3 implement the doc as written; any change to roster, roles, privacy mechanism or scope guards needs a new decision, not a quiet edit. The weekly event layer (Surge/Hunt/Citadel, T1/T3/T4) stays separate and builds on `capitalId` + `role`.
 - Needs UI: Capital card/markers in C2/C3, with the doc §5 screenshot plan as the pass bar. Needs graphics: Capital banner/marker + 4 landmark tiles in C2.
+## ADR-0700 — Clan wars v1 design: strongholds + weekly per-head clan wars (board task #3, design only)
+
+Status: Accepted (2027-01-01, Hark's review of PR #313: LGTM, all nine open questions decided). No code, no migration, no route. Builds on ADR-0119 (clans v0), ADR-0180 (warband goals), ADR-0184 (per-player-per-week claims), `docs/design/clans.md` phase 4, and `docs/design/titans.md` §3.6 (Citadel Contest). Full design: `docs/design/clan-wars.md`. KAI's reserved ADR block 0566–0573 is exhausted, so Hark allocated KAI an extension block 0700–0709; this is 0700.
+
+Context: clans v0 shipped the co-op half (weekly/warband goals, Heart credit); the competitive half (phase 4: clan wars when ~6+ clans exist) and the phase-2 den network/strongholds are unbuilt, and `titans.md` separately promises a clan-war score fed by Titan contribution and Citadel minutes. Without one design, the two would score the same week under different brackets and clocks.
+
+Decision:
+- **Phase 2 first, fresh branch:** the first build slice revives the ideas of `feat/clans-v1-network` (ADR-0181/0182), re-specced to the banner rule below, on a fresh branch from main — not a wholesale revival.
+- **Strongholds:** banner den = strict majority of active guards are one clan's members; stronghold = 3+ banner dens in a 3×3 neighbourhood, tick-derived and decaying, no separate attack verb. **No separate +10% buff: a stronghold scores 1.5× hold points; that is the whole bonus.**
+- **War week:** per-head league table inside the shipped size brackets (1–30/31–100/101–500/501+), bracket and active-member denominator frozen at week start. The shipped brackets also govern Titan boards, superseding titans.md §3.5's 5–15/16–30/31–50 (one-line supersede note added there). League table only in v1; revisit named rivals at 6+ clans in a bracket. Continuous weeks in v1; the season layer comes with Seasons v1 later.
+- **Scoring (starting weights; the board #15 economy sim must run these before code):** den flip 10 points with a per-den-per-day curve 10/7/5/3/1, flips only against other tribes; hold 1 point per den-minute inside a war window; stronghold dens at 1.5× hold; per-head Titan contribution + Citadel guard minutes read from the tribe contest (not a second contest), scaled so that component can be at most 30% of a top week; per-member daily cap 100. Besieged weeks score on territory alone.
+- **Windows/truce:** the four weekend 90-minute windows shared with the Citadel plus one Wednesday evening window; window start times rotate across UTC offsets week to week so no region band is always at 3 a.m. Truce outside windows (dens flip/pay normally, don't score); async saved-squad defence under existing KO rules; nobody farmed offline, nothing ever taken.
+- **Rewards:** cosmetic only, no Shells — banner trim per bracket tier (gold/silver/bronze) and a participation title for 3+ active days in the week. Solo players score for their tribe on the Titan board.
+- **Privacy (ADR-0043):** clan names/scores/counts and curated landmarks only; never domains, URLs, rosters, or member locations; wild-den presence stays a count.
+
+Consequences: build is cut into slices only after the board #15 economy sim runs the starting weights — phase-2 den network (fresh branch), then W1 pure shared scoring model (ADR-0572 pattern), W2 stronghold read model, W3 war-week ledger + bracket table, W4 Citadel hooks at titans T4. UI/art (banner, map label, war card) stays Hark's. Nothing gameplay-critical is war-only.
