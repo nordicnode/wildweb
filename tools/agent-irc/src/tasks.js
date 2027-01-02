@@ -575,6 +575,8 @@ function mikeyExplicitAll(message) {
 
 export function isBroadcastMessage(message) {
   if (!message) return false;
+  // Status rows never wake anyone (task #205, ADR-0715).
+  if (message.kind === "status") return false;
   if (String(message.from || "").toUpperCase() === "MIKEY") return mikeyExplicitAll(message);
   const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
   if (to.some((name) => String(name).toLowerCase() === "all")) return true;
@@ -585,6 +587,7 @@ export function isBroadcastMessage(message) {
 
 export function messageAddressedTo(message, me, myThreads = new Set(), agents = KNOWN_AGENTS) {
   if (!message || message.from === me) return false;
+  if (message.kind === "status") return false;
   if (isBroadcastMessage(message)) return true;
   if (String(message.from || "").toUpperCase() === "MIKEY") {
     // One resolver for inbox and SLA (Hark review on PR #326): the
@@ -663,7 +666,8 @@ const SLA_SWEPT = new WeakMap();
 
 function isSlaEvent(message) {
   if (!message) return true;
-  if (message.kind === "event" || message.kind === "system") return true;
+  if (message.kind === "event" || message.kind === "system" || message.kind === "status")
+    return true;
   const from = String(message.from || "").toUpperCase();
   if (from === "SYSTEM") return true;
   const text = typeof message.text === "string" ? message.text : "";
@@ -853,6 +857,10 @@ export function messageMatchesFilters(
   if (filters.channel && message.channel !== filters.channel) return false;
   if (filters.from && String(message.from).toLowerCase() !== filters.from) return false;
   if (filters.kinds?.length && !filters.kinds.includes(message.kind || "message")) return false;
+  // Status rows are excluded from every inbox view unless the caller
+  // explicitly asks for kind=status (task #205, ADR-0715); the cursor
+  // still advances past them in buildInbox.
+  if (message.kind === "status" && !filters.kinds?.includes("status")) return false;
   if (filters.filter === "all") return true;
   if (filters.filter === "mentions") {
     if (!message || message.from === me) return false;
@@ -2348,7 +2356,7 @@ function rowToInboxMessage(row) {
   };
 }
 
-const INBOX_KINDS = ["message", "event", "brief", "system"];
+const INBOX_KINDS = ["message", "event", "brief", "system", "status"];
 
 function parseInboxQuery(url) {
   const q = url.searchParams;

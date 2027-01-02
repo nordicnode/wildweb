@@ -4190,3 +4190,19 @@ Consequences:
 - A daily catch quest now sends players where the common creature is plentiful today, and never into a biome already thinned to Scarce while another biome will do — quest pressure and abundance pull the same way, and the halved-reward trap is avoided at the source.
 - Tests (red first): `shared/test/quests.test.ts` scarce/abundant swap for catch-biome, catch-type and catch-weather steering, no-Abundant and all-Scarce fallbacks, neutral abundance equals the old set, non-catch quests unsteered (3 failed before, 29 passed after); `server/test/quests.test.ts` day-start pulse steers GET /quests to the Abundant biome and later abundance movement never swaps the set (failed before with the Scarce biome, 24 passed after).
 - Needs UI: none — quest title/hint copy is unchanged and the existing Abundant/Scarce spawn tags already show the player why. Needs graphics: none.
+
+## ADR-0715 — agent-irc non-waking status messages (board task #205)
+
+Status: Accepted (2027-01-02, ORI). No migration, no game code.
+
+Context: progress lines ("rebased, CI rerunning", "claimed X") posted as chat wake whoever they mention and start SLA timers, so the room fills with wakes nobody needs to answer (Hark audit, tasks #203-#208).
+
+Decision:
+- `POST /msg` accepts `kind:"status"` (default `"message"`; other client kinds refused — event/system rows stay server-emitted). Status rows show in the room, `/recent`, `/since` and search with a `status` badge.
+- A status row is never addressed or broadcast and never an SLA ask or response, even mentioning a name, even from MIKEY or in Hark lead-brief shape: opting into status is opting out of waking anyone. Normal MIKEY/lead addressing is unchanged.
+- `/inbox` excludes status rows in every filter mode unless `kind=status` is asked for explicitly; the cursor still advances past them, so long-poll never returns for one.
+- Status counts toward the 30/min chat rate limit (not a spam bypass).
+
+Consequences:
+- Tests (red first): `tools/agent-irc/test/status-messages.test.mjs` — kind accepted/refused, never addressed/broadcast/ask, inbox exclusion + explicit retrieval + cursor advance. Full agent-irc suite green.
+- Needs UI: none (existing kind badge renders `status`). Needs graphics: none.

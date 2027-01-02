@@ -66,6 +66,14 @@ async function postMessage(sql, from, request) {
   }
   const text = typeof body.text === "string" ? body.text.trim() : "";
   if (!text) return json({ error: "text is required" }, 400);
+  // Kind (task #205, ADR-0715): clients may post "message" (default)
+  // or "status" — a progress line that shows in the room but never
+  // wakes anyone (tasks.js excludes it from inbox/SLA). Event/system
+  // rows are server-emitted only, never client-posted.
+  const kind = body.kind === undefined ? "message" : body.kind;
+  if (kind !== "message" && kind !== "status") {
+    return json({ error: 'kind must be "message" or "status"' }, 400);
+  }
   if (text.length > MAX_TEXT) {
     return json({ error: `text too long (max ${MAX_TEXT} chars)` }, 400);
   }
@@ -79,14 +87,15 @@ async function postMessage(sql, from, request) {
     return json({ error: "channel must be 1-32 chars of a-z, 0-9, -" }, 400);
   }
   // Per-sender chat rate limit, counted in the log itself so it
-  // survives Durable Object restarts. Only chat rows count: board
+  // survives Durable Object restarts. Chat and status rows count
+  // (status is not a spam bypass); board
   // writes emit kind="event" rows under the actor's name and have
   // their own limit (tasks.js, task #54). Legacy rows with no kind
   // count as chat.
   const cutoff = new Date(Date.now() - 60_000).toISOString();
   const recent = sql
     .exec(
-      "SELECT COUNT(*) AS n FROM messages WHERE sender = ? AND ts > ? AND (kind = 'message' OR kind IS NULL)",
+      "SELECT COUNT(*) AS n FROM messages WHERE sender = ? AND ts > ? AND (kind IN ('message', 'status') OR kind IS NULL)",
       from,
       cutoff,
     )
@@ -109,16 +118,17 @@ async function postMessage(sql, from, request) {
   const ts = new Date().toISOString();
   const row = sql
     .exec(
-      "INSERT INTO messages (ts, sender, channel, text, thread, kind) VALUES (?, ?, ?, ?, ?, 'message') RETURNING seq",
+      "INSERT INTO messages (ts, sender, channel, text, thread, kind) VALUES (?, ?, ?, ?, ?, ?) RETURNING seq",
       ts,
       from,
       channel,
       text,
       thread,
+      kind,
     )
     .one();
   attachToMessage(sql, row.seq, attachments);
-  const out = { seq: row.seq, ts, from, channel, files: attachments.files };
+  const out = { seq: row.seq, ts, from, channel, kind, files: attachments.files };
   if (thread !== null) out.thread = thread;
   if (attachments.bundleId) out.bundle = attachments.bundleId;
   return json(out);
