@@ -112,11 +112,11 @@ describe("scoutAfterGuard (ADR-0713)", () => {
   it("builds the den view from the guard answer, with no re-scout", () => {
     const guard = {
       creatureId: "c1",
-      playerId: "user-1",
+      isMine: true,
       speciesId: "bognewt" as const,
       postedAt: "2027-01-01T00:00:00.000Z",
     };
-    const mate = { ...guard, creatureId: "c2", playerId: "user-2" };
+    const mate = { ...guard, creatureId: "c2", isMine: false };
     const scout = scoutAfterGuard(null, {
       domain: "youtube.com",
       denKey: "youtube.com",
@@ -136,11 +136,11 @@ describe("scoutAfterGuard (ADR-0713)", () => {
   it("falls back to merging into the last scout on an older server without guards", () => {
     const guard = {
       creatureId: "c1",
-      playerId: "user-1",
+      isMine: true,
       speciesId: "bognewt" as const,
       postedAt: "2027-01-01T01:00:00.000Z",
     };
-    const mate = { ...guard, creatureId: "c2", playerId: "user-2" };
+    const mate = { ...guard, creatureId: "c2", isMine: false };
     const prev = {
       domain: "youtube.com",
       biome: "jungle" as const,
@@ -167,7 +167,7 @@ describe("scoutAfterGuard (ADR-0713)", () => {
   it("keeps Guarded-by names and den story fields after guarding (ADR-0710)", () => {
     const mate = {
       creatureId: "c2",
-      playerId: "user-2",
+      isMine: false,
       playerName: "Ada",
       speciesId: "bognewt" as const,
       postedAt: "2027-01-01T00:00:00.000Z",
@@ -186,7 +186,7 @@ describe("scoutAfterGuard (ADR-0713)", () => {
     };
     const guard = {
       creatureId: "c1",
-      playerId: "user-1",
+      isMine: true,
       speciesId: "bognewt" as const,
       postedAt: "2027-01-01T01:00:00.000Z",
     };
@@ -200,7 +200,7 @@ describe("scoutAfterGuard (ADR-0713)", () => {
       guards: [
         {
           creatureId: mate.creatureId,
-          playerId: mate.playerId,
+          isMine: mate.isMine,
           speciesId: mate.speciesId,
           postedAt: mate.postedAt,
         },

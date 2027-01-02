@@ -657,7 +657,9 @@ export function createApp(deps: AppDeps = {}) {
       flippedAt: result.den.flippedAt ?? null,
       guards: result.guards.map((guard) => ({
         creatureId: guard.creatureId,
-        playerId: guard.playerId,
+        // Privacy (ADR-0714): never the guard owner's account id — a
+        // scouted site plus a UUID identifies who visited it (ADR-0043).
+        isMine: guard.playerId === userId,
         playerName: guardNames.get(guard.playerId) ?? null,
         speciesId: guard.speciesId,
         postedAt: guard.postedAt,
@@ -770,14 +772,16 @@ export function createApp(deps: AppDeps = {}) {
       flippedAt: result.den.flippedAt ?? null,
       guard: {
         creatureId: result.guard.creatureId,
-        playerId: result.guard.playerId,
+        isMine: result.guard.playerId === userId,
         playerName: guardNames.get(result.guard.playerId) ?? null,
         speciesId: result.guard.speciesId,
         postedAt: result.guard.postedAt,
       },
       guards: result.guards.map((guard) => ({
         creatureId: guard.creatureId,
-        playerId: guard.playerId,
+        // Privacy (ADR-0714): never the guard owner's account id — a
+        // scouted site plus a UUID identifies who visited it (ADR-0043).
+        isMine: guard.playerId === userId,
         playerName: guardNames.get(guard.playerId) ?? null,
         speciesId: guard.speciesId,
         postedAt: guard.postedAt,
