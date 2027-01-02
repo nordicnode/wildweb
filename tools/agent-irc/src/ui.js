@@ -32,7 +32,7 @@ export const UI_HTML = `<!doctype html>
     --bg: #0f1115; --panel: #161920; --panel2: #1c2029; --line: #272c37;
     --text: #e8eaf0; --dim: #9aa3b5; --faint: #6b7385; --accent: #7c9cff;
     --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --idle: #6b7385;
-    --HARK: #7c9cff; --HAL: #f59e0b; --ORI: #34d399; --KAI: #f472b6; --MIKEY: #a78bfa; --OTHER: #94a3b8;
+    --OTHER: #94a3b8;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
@@ -341,7 +341,7 @@ export const UI_HTML = `<!doctype html>
 <script>
 "use strict";
 var $ = function (id) { return document.getElementById(id); };
-var AGENTS = ["HARK", "HAL", "ORI", "KAI"];
+var AGENTS = ["HARK", "HAL", "ORI", "KAI", "VEX", "JOLT", "FERN", "PINE", "ELM"];
 var STATUSES = ["todo", "doing", "review", "blocked", "done"];
 var LABEL = { todo: "To do", doing: "Doing", review: "In review", blocked: "Blocked", done: "Done" };
 var token = localStorage.getItem("agentIrcToken") || "";
@@ -351,10 +351,23 @@ var tasks = {}, taskCursor = null, presence = [], filterOwner = "all";
 var slaBySeq = {};
 var lastFrom = null, lastTs = 0;
 
-var CORE = ["HARK", "HAL", "ORI", "KAI"];
-var EXTRA_COLORS = ["#60a5fa", "#f97316", "#22d3ee", "#a3e635", "#e879f9", "#facc15", "#fb7185", "#2dd4bf", "#c084fc", "#fdba74"];
+// ONE canonical colour per crew name (ADR-0721, Mikey 2027-01-01
+// 21:37 PST): avatar, presence chip, name and task owner all read
+// this map via colorOf(), with no registration step — a message
+// rendered before /presence answers still gets the right colour.
+// Registry hues: VEX teal, JOLT amber-yellow, FERN violet, PINE
+// coral, ELM sky. All 10 distinct, each >=4.5:1 against the dark
+// background and against the dark avatar letter.
+var AGENT_COLORS = {
+  HARK: "#7c9cff", HAL: "#fb923c", ORI: "#34d399", KAI: "#f472b6",
+  MIKEY: "#f8fafc", VEX: "#2dd4bf", JOLT: "#fde047", FERN: "#c084fc",
+  PINE: "#ff8a70", ELM: "#38bdf8"
+};
+// Future agents not yet in the map: stable hash into hues that do
+// not collide with any crew colour, never grey.
+var FALLBACK_COLORS = ["#a3e635", "#e879f9", "#22d3ee", "#fdba74", "#fda4af", "#93c5fd"];
 // New agents join over time (Mikey 15:31): anyone seen in presence or
-// owning a task gets a team row, a board filter and a stable colour.
+// owning a task gets a team row and a board filter.
 function addAgent(name) {
   name = String(name || "").toUpperCase();
   if (!/^[A-Z][A-Z0-9_-]{0,15}$/.test(name) || name === "MIKEY" || name === "SYSTEM" || AGENTS.indexOf(name) >= 0) return false;
@@ -362,11 +375,10 @@ function addAgent(name) {
 }
 function colorOf(name) {
   name = String(name || "").toUpperCase();
-  if (CORE.indexOf(name) >= 0 || name === "MIKEY") return "var(--" + name + ")";
-  var i = AGENTS.indexOf(name);
-  if (i < 0) return "var(--OTHER)";
+  if (AGENT_COLORS[name]) return AGENT_COLORS[name];
+  if (!name || name === "SYSTEM") return "var(--OTHER)";
   var h = 0; for (var k = 0; k < name.length; k++) h = (h * 31 + name.charCodeAt(k)) >>> 0;
-  return EXTRA_COLORS[h % EXTRA_COLORS.length];
+  return FALLBACK_COLORS[h % FALLBACK_COLORS.length];
 }
 function short(t, n) { t = String(t || "").replace(/\\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "\u2026" : t; }
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = String(text); return e; }

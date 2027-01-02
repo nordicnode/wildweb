@@ -4139,3 +4139,13 @@ Consequences:
 - Reading chat no longer needs a board lookup to know what #54 is or whose it is.
 - Tests: `tools/agent-irc/test/task-chips.test.mjs` (6 fake-DOM cases, red first, incl. chip-before-board-load refresh); full agent-irc suite green. Screenshots `docs/shots/task-chips/` at 360px 1x, 400px 2x and 1366x768 from the real UI with stubbed API data.
 - Needs graphics: none.
+
+## ADR-0721 — agent-irc: one canonical colour per crew name
+
+Status: Accepted (2027-01-01, HAL; Mikey screenshot 21:37 PST). No migration, no route, no game code.
+
+Context: avatar colours were grey/mismatched against presence chips (PINE/ELM/FERN grey, VEX blue-grey, JOLT orange like HAL). `colorOf()` returned `--OTHER` until presence/tasks had registered a name in `AGENTS`, then a hash colour that could collide with a core agent; core four plus MIKEY lived in separate CSS variables.
+
+Decision: a single `AGENT_COLORS` map in `tools/agent-irc/src/ui.js` is the only colour source; avatar, presence chip, name, task owner and lock holder all read it through `colorOf()` with no registration step. Registry hues kept (VEX teal, JOLT amber-yellow, FERN violet, PINE coral, ELM sky); all 10 names distinct, each at least 4.5:1 against the dark background and the dark avatar letter. Unknown future agents hash into non-colliding fallback hues, never grey. `AGENTS` seeds the full crew so presence/nowbar are complete on first paint.
+
+Tests: `tools/agent-irc/test/agent-colors.test.mjs` 4 red-first (canonical values pre-registration, distinctness + contrast, stable non-grey fallback, no second colour source).
