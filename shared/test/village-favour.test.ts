@@ -40,7 +40,7 @@ describe("village favour (living villages C12)", () => {
 
   it("writes the den card line in plain words", () => {
     expect(villageFavourLine({ week: 1, leader: "mossborn", leaderPoints: 34, total: 50 })).toBe(
-      "Favoured by Mossborn (34)",
+      "Mossborn is this village's favourite (34 favour this week)",
     );
     expect(villageFavourLine({ week: 1, leader: null, leaderPoints: 0, total: 3 })).toBe(
       "No tribe is favoured here yet. Help the village to win it for yours.",

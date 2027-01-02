@@ -79,10 +79,10 @@ export function tribeFavourBonus(favouredVillages: number, baseScore: number): n
   return Math.min(VILLAGE_FAVOUR.perVillage * count, VILLAGE_FAVOUR.seasonCap * base);
 }
 
-/** Plain-words den card line: "Favoured by Mossborn (34)" or the empty state. */
+/** Plain-words den card line: "Mossborn is this village's favourite (34 favour this week)". */
 export function villageFavourLine(favour: VillageFavour): string {
   if (favour.leader === null) {
     return "No tribe is favoured here yet. Help the village to win it for yours.";
   }
-  return `Favoured by ${TRIBES[favour.leader].name} (${favour.leaderPoints})`;
+  return `${TRIBES[favour.leader].name} is this village's favourite (${favour.leaderPoints} favour this week)`;
 }

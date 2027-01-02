@@ -165,6 +165,26 @@ describe("Worker API client", () => {
     );
   });
 
+  it("reads village favour for the den card via POST /village/favour (ADR-0546)", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({ favour: { week: 2976, leader: "mossborn", leaderPoints: 34, total: 41 } }),
+    );
+    const { client } = setup({
+      token: "token-1",
+      fetchImpl: fetchMock as unknown as typeof fetch,
+    });
+    await expect(client.getVillageFavour("github.com")).resolves.toEqual({
+      week: 2976,
+      leader: "mossborn",
+      leaderPoints: 34,
+      total: 41,
+    });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.wildweb.example/village/favour");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ site: "github.com" });
+  });
+
   it("lists eggs from GET /me and hatches one via POST /eggs/hatch", async () => {
     const egg = {
       id: "egg-1",

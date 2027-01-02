@@ -23,6 +23,7 @@ import {
 import { generateQuests, questDay, questWeek } from "../../shared/src/quests.ts";
 import { traderGoods, traderPrice } from "../../shared/src/trader.ts";
 import type { BiomeId } from "../../shared/src/types.ts";
+import { villageWeek } from "../../shared/src/village-favour.ts";
 import { weatherBlock } from "../../shared/src/world/weather.ts";
 import { hashString, WORLD_BIOMES } from "../../shared/src/worldmap.ts";
 
@@ -804,6 +805,11 @@ function emptyResponse(pathname: string, now: number): DemoResponse | null {
   return null;
 }
 
+/** This week's tribe favour at the demo village (task #30, ADR-0546). */
+export function demoVillageFavour(now: number): unknown {
+  return { week: villageWeek(now), leader: "mossborn", leaderPoints: 34, total: 41 };
+}
+
 /** A finished den battle with its three plain-words lines (ADR-0172, ADR-0560). */
 export function demoBattle(now: number): unknown {
   return {
@@ -930,6 +936,9 @@ export function demoResponse(
       body: { creature: { ...me.creatures[0], bond: 0, bondTier: 0, nickname: null } },
     };
   }
+  if (method === "POST" && pathname === "/village/favour") {
+    return { status: 200, body: { favour: demoVillageFavour(now) } };
+  }
   if (options.actions && method === "POST" && pathname === "/scout") {
     return {
       status: 200,
@@ -953,6 +962,7 @@ export function demoResponse(
         egg: null,
         energy: 6,
         energyUpdatedAt: new Date(now).toISOString(),
+        favour: demoVillageFavour(now),
       },
     };
   }
