@@ -42,7 +42,7 @@ const labelsFile = path.join(cacheDir, "labels.csv");
 const pagesFile = path.join(cacheDir, "pages.jsonl");
 const modelFile = path.join(root, "data/page-nb.bin");
 const UA =
-  "WildwebPageNB/0.1 (+https://github.com/nordicnode/wildweb; one-off homepage fetch to train an on-device site classifier)";
+  "WildwebPageNB/0.1 (+https://github.com/wildweb-dev/wildweb; one-off homepage fetch to train an on-device site classifier)";
 const MAX_BYTES = 512 * 1024;
 
 type Label = { domain: string; label: PageClass; source: string };

@@ -95,7 +95,7 @@ All commands below exist in this repo (checked 2026-12-30). Node 24, pnpm 12.
 
 ```sh
 # fresh clone (in a Hark sandbox, run the shell with credentials [{"provider":"github"}])
-git clone -c http.sslCAInfo="$SSL_CERT_FILE" https://github.com/nordicnode/wildweb.git ww-code
+git clone -c http.sslCAInfo="$SSL_CERT_FILE" https://github.com/wildweb-dev/wildweb.git ww-code
 cd ww-code
 git config user.name nordicnode
 git config user.email 128633122+nordicnode@users.noreply.github.com
@@ -134,11 +134,11 @@ Pushing and PRs (Hark sandbox: `apicall`, credentials `[{"provider":"github"}]`;
 
 ```sh
 git push -u origin feat/<task>
-apicall github pull_create owner=nordicnode repo=wildweb head=feat/<task> base=main title="feat: ..." body="$(cat)" draft=false
-apicall github pull_get owner=nordicnode repo=wildweb pull_number=<N>            # read head.sha, mergeable
-apicall github check_runs_list owner=nordicnode repo=wildweb ref=<head sha>      # need ci + extension-e2e: status completed, conclusion success
-apicall github workflow_job_logs_get owner=nordicnode repo=wildweb job_id=<check run id>   # on failure
-apicall github pull_merge owner=nordicnode repo=wildweb pull_number=<N> merge_method=squash sha=<head sha>
+apicall github pull_create owner=wildweb-dev repo=wildweb head=feat/<task> base=main title="feat: ..." body="$(cat)" draft=false
+apicall github pull_get owner=wildweb-dev repo=wildweb pull_number=<N>            # read head.sha, mergeable
+apicall github check_runs_list owner=wildweb-dev repo=wildweb ref=<head sha>      # need ci + extension-e2e: status completed, conclusion success
+apicall github workflow_job_logs_get owner=wildweb-dev repo=wildweb job_id=<check run id>   # on failure
+apicall github pull_merge owner=wildweb-dev repo=wildweb pull_number=<N> merge_method=squash sha=<head sha>
 ```
 
 Poll check runs every ~2 minutes; CI takes roughly 5–10 minutes. If main moved while you worked: `git fetch origin && git rebase origin/main`, re-run checks, `git push --force-with-lease` (only on your own branch).

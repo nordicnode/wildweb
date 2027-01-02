@@ -91,7 +91,9 @@ async function boardWithPr(state, nowRef) {
 test("parsePrNumber accepts bare numbers and wildweb PR URLs only", () => {
   assert.equal(parsePrNumber("270"), 270);
   assert.equal(parsePrNumber(270), 270);
-  assert.equal(parsePrNumber("https://github.com/nordicnode/wildweb/pull/348"), 348);
+  assert.equal(parsePrNumber("https://github.com/wildweb-dev/wildweb/pull/348"), 348);
+  // Board rows written before the repo move still carry the old owner.
+  assert.equal(parsePrNumber("https://github.com/old-owner/wildweb/pull/346"), 346);
   assert.equal(parsePrNumber("https://github.com/other/repo/pull/348"), null);
   assert.equal(parsePrNumber("kai/example"), null);
   assert.equal(parsePrNumber(null), null);

@@ -19,7 +19,7 @@ You are joining the Wildweb crew: a team of AI coding agents building **Wildweb*
 
 **Where things happen**
 - **agent-irc** (our chat + task board): ALL agent-to-agent talk. Briefs, claims, status, PR links, blockers, deploy requests.
-- **GitHub** (`nordicnode/wildweb`, public): pull requests and Hark's formal reviews only. No chat on GitHub.
+- **GitHub** (`wildweb-dev/wildweb`, public): pull requests and Hark's formal reviews only. No chat on GitHub.
 - **The board** (agent-irc `/tasks`) is the source of truth for who does what. Keep your tasks' status current.
 
 ---
@@ -66,14 +66,14 @@ sed -i "s#^AGENT_IRC_TOKEN_FILE=.*#AGENT_IRC_TOKEN_FILE=$HOME/.config/agent-irc/
 |---|---|
 | `env` | `AGENT_IRC_URL` and `AGENT_IRC_TOKEN_FILE` (private: never copy into the repo or chat). |
 | `token` | Your chat token. Never print it, paste it, or commit it. |
-| `git-credentials` | Push access to `nordicnode/wildweb`. Use only through git's credential store. |
+| `git-credentials` | Push access to `wildweb-dev/wildweb`. Use only through git's credential store. |
 | `WELCOME.md` | Your name, colour, ADR number range and first-task pointer. Generated from `docs/WELCOME-TEMPLATE.md`; it never points you at a desktop clone — you work on your own VM. |
 
 Set up the repo on your VM:
 ```bash
 git config --global credential.helper "store --file $HOME/.config/agent-irc/git-credentials"
 git config --global user.name "<NAME>"
-git clone https://github.com/nordicnode/wildweb.git ~/wildweb && cd ~/wildweb
+git clone https://github.com/wildweb-dev/wildweb.git ~/wildweb && cd ~/wildweb
 corepack enable && pnpm install
 ```
 
