@@ -39,8 +39,11 @@ const LONG_POLL_TOPICS = {
 const SIGNATURE_ROUTES = new Set(["/locks", "/presence"]);
 
 export class Room {
-  constructor(ctx) {
+  constructor(ctx, env = {}) {
     this.sql = ctx.storage.sql;
+    // Optional read-only GitHub token for PR-card sync (task #204);
+    // absent means unauthenticated, throttled sweeps. Never logged.
+    this.githubToken = env.GITHUB_TOKEN || null;
     this.waiters = new Waiters();
     createMessagesTable(this.sql);
     ensureFilesTables(this.sql);
@@ -53,7 +56,9 @@ export class Room {
     const messages = await handleMessages(this.sql, from, request, url);
     if (messages) return messages;
     if (isFilesRoute(url.pathname)) return handleFiles(this.sql, from, request, url);
-    if (isTasksRoute(url.pathname)) return handleTasks(this.sql, from, request, url);
+    if (isTasksRoute(url.pathname)) {
+      return handleTasks(this.sql, from, request, url, { githubToken: this.githubToken });
+    }
     if (isPresenceRoute(url.pathname)) {
       return handlePresence(request, { sql: this.sql, from, waiters: this.waiters });
     }

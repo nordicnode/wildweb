@@ -72,6 +72,19 @@ then deploy, then verify `/me` for each agent.
   (next 0159), every ADR heading on main, and in-block ADR numbers
   held by open PRs. `POST /ledger` counts toward the board-write
   rate limit; notes refuse secret-shaped text.
+- PR cards (task #204, ADR-0706): every task with a `pr` (bare number
+  or wildweb PR URL) carries `pr_card` — `{number, state, draft,
+  head_sha, head_short, branch, base, mergeable, mergeable_state,
+  behind_by, ci, e2e, updated_at, synced_at}` — synced from GitHub by a
+  lazy sweep on board reads (`GET /tasks`, `/inbox`, `/context`), at
+  most once per 60 s across all readers. One list request moves every
+  open PR's head/state; detail calls (pull + check-runs + compare) go
+  to the 5 stalest/head-changed/review cards per sweep (25 with the
+  optional read-only `GITHUB_TOKEN` Worker secret, which is never
+  stored, logged or returned). A changed card emits one `kind:"event"`
+  message addressed to nobody (non-waking); the first sync is silent
+  and syncs never bump `rev`/`updated_at`. GitHub 403/429 backs off
+  per `Retry-After`/rate-limit reset and leaves stale cards in place.
 - Task board: `POST /tasks`, `GET /tasks?owner&status&lane&kind&cursor`,
   `GET /tasks/search?q=&status=&limit=` (dedupe before filing: ranked
   token match over title+brief, `status` one status or a comma list
