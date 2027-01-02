@@ -369,6 +369,7 @@ describe("0132-0134 village claims and donations (ADR-0537/0538)", () => {
   it("prunes claim and donation rows older than the cutoff", async () => {
     await db.query("update public.profiles set shells = 100 where id = $1", [USER_A]);
     await claim(db, USER_A, {
+      day: "2027-01-02",
       kind: "show",
       speciesId: "bognewt",
       creatureId: creature,

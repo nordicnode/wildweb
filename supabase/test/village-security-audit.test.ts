@@ -295,9 +295,11 @@ describe("village security audit C7/C9/C12 (task #17)", () => {
   it("treats a hostile village key as data, not SQL (parameterised dynamic insert)", async () => {
     const hostile = "x'); drop table public.villages; --";
     const result = await donate(db, { villageKey: hostile });
-    expect(result.outcome).toBe("donated");
+    // 0150 (F1) refuses the non-curated key as data: invalid, nothing
+    // stored, and public.villages still exists (the key was never SQL).
+    expect(result.outcome).toBe("invalid");
     const rows = await db.query<{ key: string }>("select key from public.villages");
-    expect(rows.rows).toEqual([{ key: hostile }]);
+    expect(rows.rows).toEqual([]);
   });
 
   it("caps the claim reward and verifies show ownership against server state", async () => {
@@ -351,16 +353,16 @@ describe("village security audit C7/C9/C12 (task #17)", () => {
     expect(unknown).toMatchObject({ leader: null, leaderPoints: 0, total: 0 });
   });
 
-  // --- Filed findings: expected-fail until fixed (see header). ---
+  // --- Filed findings F1-F4: fixed by 0150 (ADR-0578, task #65). ---
 
-  it.fails("F1: refuses to store a URL or arbitrary string as a village key (ADR-0043)", async () => {
+  it("F1: refuses to store a URL or arbitrary string as a village key (ADR-0043)", async () => {
     const result = await donate(db, { villageKey: "https://example.com/some/path?x=1" });
     expect(result.outcome).toBe("invalid");
     const rows = await db.query("select key from public.villages");
     expect(rows.rows).toEqual([]);
   });
 
-  it.fails("F2: binds the daily-cap day to p_now in village_claim and village_donate", async () => {
+  it("F2: binds the daily-cap day to p_now in village_claim and village_donate", async () => {
     // A caller supplying a stale day gets a fresh cap window today.
     const claimed = await claim(db, { day: "2020-01-01" });
     expect(claimed.outcome).toBe("invalid");
@@ -368,7 +370,7 @@ describe("village security audit C7/C9/C12 (task #17)", () => {
     expect(donated.outcome).toBe("invalid");
   });
 
-  it.fails("F3: refuses a bonus material outside the catalogue", async () => {
+  it("F3: refuses a bonus material outside the catalogue", async () => {
     const result = await claim(db, { bonusMaterial: "not-a-real-material" });
     expect(result.outcome).toBe("invalid");
     const profile = await db.query<{ materials: Record<string, number> }>(
@@ -378,7 +380,7 @@ describe("village security audit C7/C9/C12 (task #17)", () => {
     expect(profile.rows[0]?.materials).not.toHaveProperty("not-a-real-material");
   });
 
-  it.fails("F4: keeps the claim reward inside the documented 12-18 band", async () => {
+  it("F4: keeps the claim reward inside the documented 12-18 band", async () => {
     const result = await claim(db, { shells: 1 });
     expect(result.reward_shells as number).toBeGreaterThanOrEqual(12);
   });

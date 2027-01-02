@@ -4307,4 +4307,17 @@ Decision:
 Consequences:
 - `supabase/test/privileges.test.ts` gains two cases: CREATE is absent for all three roles on the full mirror, and re-applying 0148 twice after granting CREATE back (drift simulation) revokes it again without error. The drift case failed on main before 0148 existed (red-first); the plain assertion already passed on the mirror default, matching #315's F5 note that it had no failing test.
 - Deploy: apply 0148 in number order (docs/DEPLOY.md crew-wave list); HAL verifies the live project after deploy. No UI, graphics, API or gameplay change.
+## ADR-0578 — Village RPC hardening F1-F4 (board task #65)
+
+Status: Accepted (2027-01-01, VEX, board task #65). Migration 0150 (claimed in chat). Fixes the four `it.fails` findings from the #315 security audit of the living-villages migrations; both functions recreated from their latest definitions on main (village_claim 0132, village_donate 0133) with only these guards changed.
+
+Decision:
+- F1: a village key must have the curated den-key shape (plain registrable domain, ADR-0027) in `village_donate` and as the `villages` table check — no scheme, path, query, whitespace or uppercase is ever stored (ADR-0043).
+- F2: `p_utc_day` is bound to the UTC date of `p_now` with one day of grace either side in both RPCs, so daily caps cannot be day-shifted.
+- F3: `p_bonus_material` must be in the forage material catalogue (`MATERIAL_IDS`); anything else is refused as `invalid` before any spend instead of minting an arbitrary slug.
+- F4: the `village_claim` reward floor is 12, matching the documented 12-18 Shell band.
+- F1 follow-through: `village_actor_counts` (0127) applies the same curated-key shape filter, so synthetic egg keys (`blight:heart:<id>`, `world-boss:<week>`) are skipped by `village_tick` instead of aborting `world_tick` against the new table check.
+
+Consequences:
+- `supabase/test/village-rpc-hardening.test.ts` flips the #315 findings to plain tests (5 failed before 0150, green after), plus grace-day, valid-key/material and 0150 idempotency cases. No Worker change: callers already pass a curated key, the current UTC day, a catalogue bonus and 12-18 Shells. Deploy: apply 0150 after 0132/0133, any time.
 - Needs UI: none. Needs graphics: none.
