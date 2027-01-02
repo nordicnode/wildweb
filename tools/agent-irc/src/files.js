@@ -396,16 +396,25 @@ export function annotateMessages(sql, messages) {
   }
   const bySeq = new Map();
   const seqs = messages.map((m) => m.seq);
-  const rows = sql
-    .exec(
-      `SELECT mf.seq AS seq, mf.bundle_id AS bundle_id, f.id AS id, f.name AS name,
-              f.size AS size, f.type AS type
-       FROM message_files mf JOIN files f ON f.id = mf.file_id
-       WHERE mf.seq IN (${seqs.map(() => "?").join(",")})
-       ORDER BY f.name ASC`,
-      ...seqs,
-    )
-    .toArray();
+  // Chunk the IN list: Durable Object SQLite caps bound variables (~100),
+  // so one placeholder per message 500s /inbox and far-back /since once a
+  // page passes ~100 messages. 50 per query stays well under the cap.
+  const rows = [];
+  for (let i = 0; i < seqs.length; i += 50) {
+    const chunk = seqs.slice(i, i + 50);
+    rows.push(
+      ...sql
+        .exec(
+          `SELECT mf.seq AS seq, mf.bundle_id AS bundle_id, f.id AS id, f.name AS name,
+                  f.size AS size, f.type AS type
+           FROM message_files mf JOIN files f ON f.id = mf.file_id
+           WHERE mf.seq IN (${chunk.map(() => "?").join(",")})
+           ORDER BY f.name ASC`,
+          ...chunk,
+        )
+        .toArray(),
+    );
+  }
   for (const row of rows) {
     if (!row.id || typeof row.name !== "string") continue;
     if (!bySeq.has(row.seq)) bySeq.set(row.seq, { files: [], bundle: null });
