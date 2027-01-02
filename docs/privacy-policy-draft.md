@@ -101,7 +101,8 @@ All game logic ships in the extension bundle. Remote data is limited to JSON con
 
 - Game data is kept for as long as your account exists. Your profile and creatures are linked to your Supabase Auth user with `on delete cascade`, so deleting the account removes them.
 - Rate-limit counters expire after roughly one minute.
-- **Account deletion:** v0.1 has no self-service delete button yet. To delete your account and game data, contact a support address Mikey reads (the support contact listed on the store listing; the exact address is published there before launch). A self-service deletion flow is planned before launch; this section must be updated when it ships.
+- **Your data, as a file:** signed in, you can download everything the game holds about you as one JSON file (`GET /me/export`): your account email and sign-in dates, profile, creatures, eggs, dens you guard, dex progress, quests, inventory, Trader purchases, clan membership, titles, activity log and the counters named above. Site names and den keys are left out of the file, as everywhere else in this policy.
+- **Account deletion:** signed in, you can delete your account yourself (`DELETE /me`, behind a typed confirmation in Settings). Deleting removes your Supabase Auth account and, with it, your profile and every game row keyed to you — creatures, dens, quests, trades, clan membership and counters included. A clan you founded stays for its remaining members, with no founder named. This cannot be undone.
 - Choosing to uninstall the extension removes its local storage from your browser; nothing about your browsing was stored on our servers to delete.
 
 ## Chrome Web Store Limited Use

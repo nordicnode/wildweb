@@ -113,9 +113,15 @@ describe("HS256 verifier", () => {
     const token = await sign("test-secret", {
       sub: "user-1",
       exp: futureExp,
+      iat: Math.floor(now / 1000) - 60,
       aud: "authenticated",
     });
-    expect(await verifier(token)).toEqual({ userId: "user-1", displayName: null });
+    // issuedAt feeds DELETE /me's fresh-token re-auth (ADR-0585).
+    expect(await verifier(token)).toEqual({
+      userId: "user-1",
+      displayName: null,
+      issuedAt: Math.floor(now / 1000) - 60,
+    });
   });
 
   it("rejects a token signed with the wrong secret", async () => {
