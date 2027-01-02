@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ENERGY } from "../src/constants";
 import { CREATURE_STATS } from "../src/creature-stats";
-import { DEN_YIELD, FORAGE, MATERIAL_IDS } from "../src/materials";
+import { BLIGHT_SHARDS, DEN_YIELD, FORAGE, MATERIAL_IDS } from "../src/materials";
 import { SEASON_RULES } from "../src/seasons";
 import {
   SHELL_SOURCES,
@@ -11,6 +11,7 @@ import {
 } from "../src/sim/economy";
 import { TRADER, traderGoods } from "../src/trader";
 import * as villageRequests from "../src/village-requests";
+import { worldBossRewards } from "../src/world-boss";
 
 // Seeded economy bands (ADR-0230). The simulator drives the real constants;
 // these tests fail when a new source outruns every sink, when a sink price
@@ -52,10 +53,13 @@ describe("economy simulator (ADR-0230)", () => {
   });
 
   it("poses no runaway Shells source: income per active day sits in its band", () => {
+    // Bands include the weekly world-boss chest (ADR-0704: at most
+    // 90 Shells a week at T3, ~13 a day for the grinder; the grinder cap
+    // rose by that bounded weekly amount, 220 -> 233).
     const bands: Record<"casual" | "regular" | "grinder", [number, number]> = {
       casual: [15, 80],
       regular: [40, 150],
-      grinder: [70, 220],
+      grinder: [70, 233],
     };
     for (const archetype of ["casual", "regular", "grinder"] as const) {
       const sim = run(archetype);
@@ -206,5 +210,27 @@ describe("economy simulator (ADR-0230)", () => {
       expect(day.renownGained).toBeLessThanOrEqual(SEASON_RULES.dailyCap);
     }
     expect(boosted.renown.total).toBeGreaterThanOrEqual(plain.renown.total);
+  });
+
+  it("keeps Blightshard stock bounded with the weekly hunt (ADR-0704)", () => {
+    // Sources: 1 per cleanse + the weekly boss chest at the archetype tier
+    // (casual T1, regular T2, grinder T3). Only sink: the purifier, 1 shard
+    // a craft, at the archetype craft rate. Median across seeds, 28 days.
+    const stocks: number[] = [];
+    for (let i = 0; i < 9; i++) {
+      const sim = simulateEconomy({ seed: `sim:shards:${i}`, days: DAYS, archetype: "grinder" });
+      stocks.push(sim.blightshards.end);
+      expect(sim.blightshards.bySource.worldBoss).toBe(4 * worldBossRewards(3).blightshards);
+      expect(sim.blightshards.bySource.cleanse).toBe(
+        sim.ledger.reduce((n, d) => n + d.actions.cleanse, 0) * BLIGHT_SHARDS.perCleanse,
+      );
+      expect(sim.blightshards.end).toBe(sim.blightshards.gained - sim.blightshards.spent);
+      expect(sim.shells.bySource.worldBoss).toBe(4 * worldBossRewards(3).shells);
+    }
+    stocks.sort((a, b) => a - b);
+    const median = stocks[Math.floor(stocks.length / 2)] as number;
+    expect(median).toBeLessThan(150);
+    // The old chest alone paid 480 shards in 28 days; the new one pays 80.
+    expect(4 * worldBossRewards(3).blightshards).toBe(80);
   });
 });

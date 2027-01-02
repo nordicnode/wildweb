@@ -2,7 +2,7 @@ import { ACTION_COSTS, ENERGY } from "../constants";
 import { CREATURE_STATS, levelForXp, XP_AWARDS } from "../creature-stats";
 import { type DenTier, denStrengthAt, denTierAt } from "../den";
 import { ENCOUNTER } from "../encounter";
-import { DEN_BIOME_MATERIAL, DEN_HELD_AWARD, DEN_YIELD, FORAGE } from "../materials";
+import { BLIGHT_SHARDS, DEN_BIOME_MATERIAL, DEN_HELD_AWARD, DEN_YIELD, FORAGE } from "../materials";
 import { QUEST, QUEST_POOL, type QuestTemplate } from "../quests";
 import { createRng, type Rng } from "../rng";
 import { RENOWN_AWARDS, SEASON_RULES } from "../seasons";
@@ -10,6 +10,7 @@ import { TRADER, type TraderGood, traderGoods, traderPrice } from "../trader";
 import { VILLAGE_EVENTS } from "../village-events";
 import { VILLAGE_REQUEST_CAPS } from "../village-requests";
 import { BLIGHT } from "../world/blight";
+import { worldBossRewards } from "../world-boss";
 
 // Seeded economy simulator (ADR-0230). It drives the real constants — energy
 // regen, action costs, quest pool, den yield tiers, Trader prices, training
@@ -65,6 +66,10 @@ export interface SimArchetype {
   villageRequestsPerDay: number;
   /** Shells donated to villages per day (capped at 50; ADR-0538). */
   villageDonationsPerDay: number;
+  /** Weekly world-boss loot tier claimed (0 none, 1..3; ADR-0704 chest). */
+  worldBossTier: 0 | 1 | 2 | 3;
+  /** Purifiers crafted per day (the only Blightshard sink, 1 shard each). */
+  purifiersPerDay: number;
 }
 
 export const SIM_ARCHETYPES: Readonly<Record<ArchetypeId, SimArchetype>> = {
@@ -87,6 +92,8 @@ export const SIM_ARCHETYPES: Readonly<Record<ArchetypeId, SimArchetype>> = {
     denHeldPerDay: 0.2,
     villageRequestsPerDay: 1,
     villageDonationsPerDay: 0,
+    worldBossTier: 1,
+    purifiersPerDay: 0,
   },
   regular: {
     id: "regular",
@@ -107,6 +114,8 @@ export const SIM_ARCHETYPES: Readonly<Record<ArchetypeId, SimArchetype>> = {
     denHeldPerDay: 0.5,
     villageRequestsPerDay: 2,
     villageDonationsPerDay: 10,
+    worldBossTier: 2,
+    purifiersPerDay: 0.25,
   },
   grinder: {
     id: "grinder",
@@ -127,11 +136,20 @@ export const SIM_ARCHETYPES: Readonly<Record<ArchetypeId, SimArchetype>> = {
     denHeldPerDay: 1,
     villageRequestsPerDay: 5,
     villageDonationsPerDay: 50,
+    worldBossTier: 3,
+    purifiersPerDay: 1,
   },
 };
 
 export type ShellSource =
-  "questDaily" | "questWeekly" | "streak" | "denYield" | "denHeld" | "clanGoal" | "villageRequest";
+  | "questDaily"
+  | "questWeekly"
+  | "streak"
+  | "denYield"
+  | "denHeld"
+  | "clanGoal"
+  | "villageRequest"
+  | "worldBoss";
 
 export const SHELL_SOURCES: readonly ShellSource[] = [
   "questDaily",
@@ -141,6 +159,7 @@ export const SHELL_SOURCES: readonly ShellSource[] = [
   "denHeld",
   "clanGoal",
   "villageRequest",
+  "worldBoss",
 ];
 
 export interface EconomyDay {
@@ -171,6 +190,9 @@ export interface EconomyDay {
   questsClaimed: number;
   /** Whether the player's village held a market day this day (C10). */
   marketDay: boolean;
+  blightshardsGained: number;
+  blightshardsSpent: number;
+  blightshardsEnd: number;
 }
 
 /** A candidate extra Shells sink, run beside the real Trader (ADR-0296). */
@@ -217,6 +239,13 @@ export interface EconomySummary {
     maxDayEarned: number;
   };
   materials: { gained: number; perActiveDay: number; byMaterial: Record<string, number> };
+  /** Blightshards (ADR-0704): cleanse + weekly hunt in, purifier crafts out. */
+  blightshards: {
+    gained: number;
+    spent: number;
+    end: number;
+    bySource: { cleanse: number; worldBoss: number };
+  };
   tp: {
     earned: number;
     fromBattles: number;
@@ -277,6 +306,7 @@ function emptyBySource(): Record<ShellSource, number> {
     denHeld: 0,
     clanGoal: 0,
     villageRequest: 0,
+    worldBoss: 0,
   };
 }
 
@@ -288,6 +318,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
   const archetype: SimArchetype = { ...SIM_ARCHETYPES[archetypeId], ...options.overrides };
   const rng = createRng(seed);
   const villageRng = createRng(`sim:village:v1:${seed}`);
+  const purifierRng = createRng(`sim:purifier:v1:${seed}`);
   const cap = ENERGY.cap;
   const forageCap = FORAGE.dailyCap;
   const biomeIds = Object.keys(DEN_BIOME_MATERIAL) as (keyof typeof DEN_BIOME_MATERIAL)[];
@@ -351,6 +382,10 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
   let villageRequestShells = 0;
   let villageMaterialSpent = 0;
   let villageDonations = 0;
+  let blightshards = 0;
+  let blightshardsFromCleanse = 0;
+  let blightshardsFromBoss = 0;
+  let blightshardsSpent = 0;
   let renownMaxDay = 0;
   let renownCappedDays = 0;
   let denTierSum = 0;
@@ -421,6 +456,9 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       shellsEnd: 0,
       questsClaimed: 0,
       marketDay: false,
+      blightshardsGained: 0,
+      blightshardsSpent: 0,
+      blightshardsEnd: 0,
     };
     const tpBefore = tpAwarded;
     let renownRaw = 0;
@@ -486,6 +524,9 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
         }
         cleansesLeft -= 1;
         record.actions.cleanse += 1;
+        blightshards += BLIGHT_SHARDS.perCleanse;
+        blightshardsFromCleanse += BLIGHT_SHARDS.perCleanse;
+        record.blightshardsGained += BLIGHT_SHARDS.perCleanse;
         renownRaw += RENOWN_AWARDS.cleanse;
         record.levelUps += awardXp(XP_AWARDS.scout.xp);
       }
@@ -600,6 +641,33 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       if (archetype.clanTier > 0) {
         addShells("clanGoal", archetype.clanTier === 1 ? 30 : archetype.clanTier === 2 ? 60 : 100);
       }
+    }
+    // Weekly world-boss chest (ADR-0704): Shells + Blightshards at the
+    // archetype tier, once a week when the boss falls in its last-three-days
+    // hunt (modelled the day before week-end claims, so the spike
+    // does not stack on weekly quest + clan goal day). Strike energy is
+    // not modelled here; the chest is the economy flow being bounded.
+    if (day % 7 === 5 && archetype.worldBossTier > 0) {
+      const chest = worldBossRewards(archetype.worldBossTier);
+      addShells("worldBoss", chest.shells);
+      blightshards += chest.blightshards;
+      blightshardsFromBoss += chest.blightshards;
+      record.blightshardsGained += chest.blightshards;
+    }
+    // Purifier crafts: the only Blightshard sink (1 shard each, ADR-0146),
+    // never spending shards the player does not hold.
+    // Whole crafts need no roll, so an integer rate never shifts the rng
+    // stream the rest of the ledger is seeded from.
+    const purifierRate = archetype.purifiersPerDay;
+    const purifiers = Math.min(
+      blightshards,
+      Math.floor(purifierRate) +
+        (purifierRate % 1 > 0 && purifierRng.nextFloat() < purifierRate % 1 ? 1 : 0),
+    );
+    if (purifiers > 0) {
+      blightshards -= purifiers;
+      blightshardsSpent += purifiers;
+      record.blightshardsSpent += purifiers;
     }
     const held = expectedWhole(archetype.denHeldPerDay, rng);
     if (held > 0) {
@@ -755,6 +823,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
     record.tpGained = tpAwarded - tpBefore;
     record.energyEnd = energy;
     record.shellsEnd = shells;
+    record.blightshardsEnd = blightshards;
     ledger.push(record);
   }
 
@@ -783,6 +852,12 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       gained: materials,
       perActiveDay: activeDays > 0 ? materials / activeDays : 0,
       byMaterial: materialsByType,
+    },
+    blightshards: {
+      gained: blightshardsFromCleanse + blightshardsFromBoss,
+      spent: blightshardsSpent,
+      end: blightshards,
+      bySource: { cleanse: blightshardsFromCleanse, worldBoss: blightshardsFromBoss },
     },
     tp: {
       earned: totalTp,

@@ -217,7 +217,7 @@ export const FORAGE = {
   yieldPerForage: 1,
 } as const;
 
-/** Blightshards (ADR-0145): granted only by a cleanse or a Blight Heart strike. */
+/** Blightshards (ADR-0145): granted by a cleanse, a Blight Heart strike, or the weekly world-boss chest (ADR-0704, 6/12/20 by tier). */
 export const BLIGHT_SHARDS = {
   perCleanse: 1,
   perHeartStrike: 2,

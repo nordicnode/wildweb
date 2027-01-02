@@ -682,7 +682,7 @@ function mapWorldBossStrikeOutcome(raw: {
   your_damage?: number;
   your_actions?: number;
   tier?: number;
-  reward?: { blightshards: number; shells: number } | null;
+  reward?: { blightshards: number; shells: number; egg?: boolean } | null;
   energy: number;
   energy_updated_at: string;
 }): WorldBossStrikeOutcome {
@@ -707,6 +707,7 @@ function mapWorldBossStrikeOutcome(raw: {
       ? {
           blightshards: Number(raw.reward.blightshards ?? 0),
           shells: Number(raw.reward.shells ?? 0),
+          egg: raw.reward.egg === true,
         }
       : null,
     energy: Number(raw.energy),

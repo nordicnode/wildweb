@@ -1,4 +1,5 @@
 import {
+  BLIGHT_SHARDS,
   HOUR_MS,
   titanPhase,
   WORLD_BIOMES,
@@ -170,42 +171,45 @@ describe("the boss's defender squad and damage", () => {
 
 describe("personal loot tiers in existing economies", () => {
   it("pays by your own actions, capped at the T3 chest, with no top bonus", () => {
-    expect(worldBossRewards(0)).toEqual({ blightshards: 0, shells: 0 });
-    expect(worldBossRewards(1)).toEqual({
-      blightshards: WORLD_BOSS.rewards.blightshards,
-      shells: WORLD_BOSS.rewards.shells,
-    });
-    expect(worldBossRewards(2)).toEqual({
-      blightshards: WORLD_BOSS.rewards.blightshards * 2,
-      shells: WORLD_BOSS.rewards.shells * 2,
-    });
-    expect(worldBossRewards(3)).toEqual({ blightshards: 120, shells: 90 });
+    // ADR-0704: shards are a cleanse trickle (1 per cleanse, purifier sink 1),
+    // so the chest pays 6/12/20 and moves value into Shells + a T3 egg.
+    expect(worldBossRewards(0)).toEqual({ blightshards: 0, shells: 0, egg: false });
+    expect(worldBossRewards(1)).toEqual({ blightshards: 6, shells: 40, egg: false });
+    expect(worldBossRewards(2)).toEqual({ blightshards: 12, shells: 65, egg: false });
+    expect(worldBossRewards(3)).toEqual({ blightshards: 20, shells: 90, egg: true });
+    expect(worldBossRewards(3).blightshards).toBeLessThanOrEqual(20 * BLIGHT_SHARDS.perCleanse);
     // Actions, not damage: 1/4/10 actions are T1/T2/T3 for an old account,
     // and however many more actions, the chest never grows past T3.
     expect(worldBossRewardFor({ actions: 1, accountAgeDays: 30 }).tier).toBe(1);
     expect(worldBossRewardFor({ actions: 4, accountAgeDays: 30 }).tier).toBe(2);
     expect(worldBossRewardFor({ actions: 10, accountAgeDays: 30 })).toEqual({
       tier: 3,
-      blightshards: 120,
+      blightshards: 20,
       shells: 90,
+      egg: true,
     });
     expect(worldBossRewardFor({ actions: 99, accountAgeDays: 30 })).toEqual({
       tier: 3,
-      blightshards: 120,
+      blightshards: 20,
       shells: 90,
+      egg: true,
     });
     // Accounts under 3 days old earn T1 only (titans.md 3.5).
     expect(worldBossRewardFor({ actions: 10, accountAgeDays: 1 })).toEqual({
       tier: 1,
-      blightshards: WORLD_BOSS.rewards.blightshards,
-      shells: WORLD_BOSS.rewards.shells,
+      blightshards: 6,
+      shells: 40,
+      egg: false,
     });
     expect(worldBossRewardFor({ actions: 0, accountAgeDays: 30 }).tier).toBe(0);
     expect(worldBossRewardLine(worldBossRewards(3))).toBe(
-      "You earned 120 Blightshards and 90 Shells.",
+      "You earned 20 Blightshards, 90 Shells and an egg.",
+    );
+    expect(worldBossRewardLine(worldBossRewards(1))).toBe(
+      "You earned 6 Blightshards and 40 Shells.",
     );
     // No new currency: every reward lands in a wallet the game already has.
-    expect(Object.keys(worldBossRewards(1)).sort()).toEqual(["blightshards", "shells"]);
+    expect(Object.keys(worldBossRewards(1)).sort()).toEqual(["blightshards", "egg", "shells"]);
   });
 });
 

@@ -29,8 +29,9 @@ import { WORLD_BIOMES } from "./worldmap";
 // shield, the daily cap),
 // and when the boss falls each striker is paid once, on their own actions
 // (personal loot tiers, never damage, no top-striker bonus), in the
-// economies that already exist (Blightshards, Shells, a full energy bar) —
-// no new currency. Nothing here knows a site, domain or URL (ADR-0043).
+// economies that already exist (Blightshards, Shells, an egg at T3, a full
+// energy bar) — no new currency. Nothing here knows a site, domain or URL
+// (ADR-0043).
 
 export const WORLD_BOSS = {
   /**
@@ -78,11 +79,20 @@ export const WORLD_BOSS = {
   /** Most creatures one squad can bring. */
   maxSquad: 3,
   /**
-   * The T1 chest, paid once per striker when the boss falls, in existing
-   * economies only. T2/T3 pay 2x/3x (see worldBossRewards); that T3 amount
-   * is the hard per-player cap for one boss, however much damage was dealt.
+   * The chest per loot tier (T1/T2/T3), paid once per striker when the boss
+   * falls, in existing economies only; the T3 row is the hard per-player cap
+   * for one boss, however much damage was dealt. ADR-0704: Blightshards are
+   * a cleanse trickle (1 per cleanse, BLIGHT_SHARDS.perCleanse) whose only
+   * sink is the purifier (1 shard a craft), so the chest pays 6/12/20 shards
+   * — not the old 40/80/120, which minted 120 purifiers a week — and moves
+   * the value into Shells (40/65/90) and a guaranteed egg at T3 (the
+   * titans.md 3.5 pity guarantee, made deterministic for the v1 chest).
    */
-  rewards: { blightshards: 40, shells: 30 },
+  rewards: [
+    { blightshards: 6, shells: 40, egg: false },
+    { blightshards: 12, shells: 65, egg: false },
+    { blightshards: 20, shells: 90, egg: true },
+  ],
 } as const;
 
 /** The boss of each biome: a Heart-touched creature that leads the Blight there. */
@@ -236,15 +246,20 @@ export function worldBossStrikeLine(damage: number, broke: boolean, boss: WorldB
 }
 
 /** What one striker is paid when the boss falls, by their own loot tier. */
-export function worldBossRewards(tier: TitanLootTier = 1): {
+export interface WorldBossReward {
   blightshards: number;
   shells: number;
-} {
+  /** A guaranteed egg of the boss's species (T3 only, ADR-0704). */
+  egg: boolean;
+}
+
+export function worldBossRewards(tier: TitanLootTier = 1): WorldBossReward {
   const scale = Math.max(0, Math.min(3, Math.floor(tier)));
-  return {
-    blightshards: WORLD_BOSS.rewards.blightshards * scale,
-    shells: WORLD_BOSS.rewards.shells * scale,
-  };
+  if (scale === 0) {
+    return { blightshards: 0, shells: 0, egg: false };
+  }
+  const chest = WORLD_BOSS.rewards[scale - 1] as WorldBossReward;
+  return { blightshards: chest.blightshards, shells: chest.shells, egg: chest.egg };
 }
 
 /**
@@ -254,16 +269,16 @@ export function worldBossRewards(tier: TitanLootTier = 1): {
  */
 export function worldBossRewardFor(input: { actions: number; accountAgeDays: number }): {
   tier: TitanLootTier;
-  blightshards: number;
-  shells: number;
-} {
+} & WorldBossReward {
   const tier = titanLootTier(input);
   return { tier, ...worldBossRewards(tier) };
 }
 
 /** Plain-words reward line for the toast after the boss falls. */
-export function worldBossRewardLine(rewards: { blightshards: number; shells: number }): string {
-  return `You earned ${rewards.blightshards} Blightshards and ${rewards.shells} Shells.`;
+export function worldBossRewardLine(rewards: WorldBossReward): string {
+  return rewards.egg
+    ? `You earned ${rewards.blightshards} Blightshards, ${rewards.shells} Shells and an egg.`
+    : `You earned ${rewards.blightshards} Blightshards and ${rewards.shells} Shells.`;
 }
 
 /** Combatant id of one of the boss's defenders; never a player's creature id. */

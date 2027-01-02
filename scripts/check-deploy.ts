@@ -40,15 +40,15 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126,
   // 0129-0131 are #266's market migrations, not on main yet (0136
   // unassigned); 0135 festivals lands with #262. Remove each as its PR lands.
-  // Hark numbering ruling: 0140 VEX, 0141 ORI, 0142 JOLT are claimed by
-  // other crews; world boss v1 uses 0143 (ADR-0573).
-  129, 130, 131, 136, 140, 141, 142,
+  // Hark numbering ruling: 0140 VEX, 0142 JOLT are claimed by other crews
+  // (0141 den stories landed with #311); world boss v1 uses 0143 (ADR-0573).
+  129, 130, 131, 136, 140, 142,
   // 0144-0156 are claimed by in-flight branches (0144 ORI #342/#266, 0145-0147
   // #266, 0148 JOLT #319, 0149 VEX #322, 0150 VEX #330, 0151 JOLT #334, 0152
-  // JOLT #336, 0153 KAI #340, 0154 KAI #341, 0155 FERN #162 reserved, 0156
-  // JOLT #344); the Training Weights refund uses 0157 (ADR-0703, task #161,
-  // assigned by HAL in agent-irc seq 904).
-  144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155, 156,
+  // JOLT #336, 0154 KAI #341, 0155 FERN #162 reserved, 0156 JOLT #344); the
+  // boss chest rebalance uses 0153 (ADR-0704, task #164, this PR) and the
+  // Training Weights refund uses 0157 (ADR-0703, task #161, HAL seq 904).
+  144, 145, 146, 147, 148, 149, 150, 151, 152, 154, 155, 156,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";

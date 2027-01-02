@@ -99,7 +99,7 @@ export interface WorldBossStrikeOutcome {
   /** The striker's personal loot tier (titans.md 3.5). */
   tier: TitanLootTier;
   /** Paid to this striker when this strike brought the boss down, else null. */
-  reward: { blightshards: number; shells: number } | null;
+  reward: { blightshards: number; shells: number; egg: boolean } | null;
   energy: number;
   energyUpdatedAt: string;
 }
@@ -135,7 +135,7 @@ export interface ApplyWorldBossStrikeInput {
   koUntil: number;
   /** Personal loot: the chest per tier and the tier rules (titans.md 3.5). */
   rewards: {
-    tiers: Array<{ blightshards: number; shells: number }>;
+    tiers: Array<{ blightshards: number; shells: number; egg: boolean }>;
     tier2Actions: number;
     tier3Actions: number;
     newAccountDays: number;
@@ -604,7 +604,7 @@ function strikeBody(
     knockedOut: string[];
     log: unknown;
     replayed: boolean;
-    reward: { blightshards: number; shells: number } | null;
+    reward: { blightshards: number; shells: number; egg: boolean } | null;
   },
 ) {
   return {
