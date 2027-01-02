@@ -282,6 +282,17 @@ A browser gives an unpacked extension an id based on the folder it was loaded fr
 
 ## 5. Sign-in providers (GitHub and Google)
 
+**One-sitting checklist (task #57).** Have these ready before you start; the whole section is then about 15 minutes of clicking, no code and no secrets in the repo:
+
+- [ ] Supabase project ref (`<ref>` below) and dashboard access.
+- [ ] **WORKER_URL** from step 6 (deploy the Worker first if you have not).
+- [ ] **CHROME_ID** from step 4 (the fixed tester extension id).
+- [ ] GitHub account that will own the OAuth App.
+- [ ] Google account for the Cloud project, plus tester Gmail addresses if the app stays in Testing.
+- [ ] Somewhere private to paste each Client Secret once (password manager); secrets go only into Supabase, never into chat, the repo, or `.env` files.
+
+Order: GitHub provider, Google provider, Redirect URLs, then **Verify** at the end of this section. If a step fails, the dead-end table there names the fix; do not create a second OAuth app to work around an error.
+
 The extension signs in with Supabase Auth using GitHub or Google (OAuth with PKCE, through the browser's sign-in window). Both providers send the user back to Supabase first, at this callback URL:
 
 ```
@@ -307,6 +318,20 @@ https://<ref>.supabase.co/auth/v1/callback
 1. 🖱️ Supabase → **Authentication** → **URL Configuration**.
 2. 🖱️ **Site URL**: your **WORKER_URL** (anything that is yours; it is only a fallback).
 3. 🖱️ **Redirect URLs** → **Add URL**: `https://<CHROME_ID>.chromiumapp.org/**`. Add the Firefox one too: `https://73441118ccf85890cd13400f9d9d8e1fc715c8b3.extensions.allizom.org/**` (Firefox's sign-in address for the add-on id `wildweb@nordicnode`; it never changes). You add the Edge one in step 8.
+
+
+**Verify (do not skip):**
+
+1. In the extension, sign in with GitHub. You should land back in the panel signed in, with no error page in between.
+2. Sign out, sign in with Google using a test-user account. Same result.
+3. Sign in with a Google account that is **not** a test user while the app is in Testing: Google refuses. That is expected until **Publish app**; the panel must say so in plain words, not spin forever (task #87).
+
+| Symptom | Fix |
+|---|---|
+| `redirect_uri_mismatch` (Google) / callback error (GitHub) | The provider's callback/redirect URI is not exactly `https://<ref>.supabase.co/auth/v1/callback`. Fix that one field; do not add extension URLs to the provider. |
+| Back in the extension but still signed out | Supabase **Redirect URLs** is missing `https://<CHROME_ID>.chromiumapp.org/**` (or the Firefox/Edge equivalent). Add it, wait a minute, retry. |
+| Google: "app is being tested" / access blocked | Account is not under **Test users**, or publish the app (Audience → Publish app). |
+| Provider button does nothing | Provider not enabled in Supabase **Sign In / Providers**, or Client ID/Secret pasted with spaces. Re-paste both, save. |
 
 ## 6. Deploy the Worker
 
