@@ -36,7 +36,7 @@ Not collected: website content, website activity, search terms, bookmarks, locat
 - **Privacy policy**: required because the add-on transmits data. Paste the full text of `docs/privacy-policy-draft.md` (AMO hosts it; no public URL needed), once Mikey approves it.
 - **Experimental**: tick during the alpha.
 - **Description**: reuse the Edge description from `docs/store/edge-listing.md`, replacing "side panel" with "sidebar" and "InPrivate windows" with "private windows".
-- **Screenshots**: the sidebar signed out, tribe pick, starter hatch, scouting a den, the badge on a site, the Hub map.
+- **Screenshots**: the sidebar signed out, tribe pick, starter hatch, scouting a den, the Hub map. The 1280×800 captures and their status are listed in `images/README.md` (ADR-0603).
 
 ## Permissions (AMO shows them from the manifest)
 

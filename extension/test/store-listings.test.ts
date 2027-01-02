@@ -97,3 +97,65 @@ describe("Chrome Web Store listing draft (ADR-0601)", () => {
     expect(listing).toMatch(/scout/i);
   });
 });
+
+// ADR-0603 (board task #74): store promo tiles at the exact sizes Chrome and
+// Edge ask for, composed from the ADR-0081 banner parts by scripts/art/logo.ts,
+// and the listing drafts point at the files. The five 1280x800 screenshots are
+// pinned by name in docs/store/images/README.md until they can be captured
+// from the built extension (Playwright Chromium); no padded or stale render
+// stands in for them.
+const imagesDir = path.join(root, "docs/store/images");
+
+function pngSize(file: string): { width: number; height: number } {
+  const buf = readFileSync(file);
+  expect(buf.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
+describe("store promo tiles (ADR-0603)", () => {
+  it("small promo tile is exactly 440x280 and marquee exactly 1400x560", () => {
+    expect(pngSize(path.join(imagesDir, "promo-small-440x280.png"))).toEqual({
+      width: 440,
+      height: 280,
+    });
+    expect(pngSize(path.join(imagesDir, "promo-marquee-1400x560.png"))).toEqual({
+      width: 1400,
+      height: 560,
+    });
+  });
+
+  it("chrome and edge drafts reference the tile files", () => {
+    for (const draft of ["chrome-listing.md", "edge-listing.md"]) {
+      const text = readFileSync(path.join(root, "docs/store", draft), "utf8");
+      expect(text, draft).toContain("images/promo-small-440x280.png");
+      expect(text, draft).toContain("images/promo-marquee-1400x560.png");
+      expect(text, draft).toContain("images/README.md");
+    }
+  });
+
+  it("listing drafts name the same five screenshot scenes as the images README", () => {
+    // ADR-0603 pins five scenes; the drafts used to swap the Hub map for
+    // "the badge on a site" (and AMO listed six).
+    for (const draft of ["chrome-listing.md", "edge-listing.md", "amo-listing.md"]) {
+      const text = readFileSync(path.join(root, "docs/store", draft), "utf8");
+      expect(text, draft).toMatch(
+        /signed out, tribe pick, starter hatch, scouting a den, the Hub map/,
+      );
+      expect(text, draft).not.toMatch(/badge on a site/);
+    }
+  });
+
+  it("images README pins the five 1280x800 screenshots by name", () => {
+    const readme = readFileSync(path.join(imagesDir, "README.md"), "utf8");
+    for (const name of [
+      "screenshot-1-signed-out-panel-1280x800.png",
+      "screenshot-2-tribe-pick-1280x800.png",
+      "screenshot-3-starter-hatch-1280x800.png",
+      "screenshot-4-scouting-a-den-1280x800.png",
+      "screenshot-5-hub-map-1280x800.png",
+    ]) {
+      expect(readme).toContain(name);
+    }
+    expect(readme).toMatch(/1280×800|1280x800/);
+  });
+});
