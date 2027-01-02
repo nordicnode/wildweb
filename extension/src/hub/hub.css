@@ -1988,21 +1988,55 @@ button[data-action="evolve-continue"] {
   text-align: center;
   padding: 12px 8px;
 }
-.evolution-reveal .art-creature {
-  animation: evolution-reveal-pop 600ms steps(3, end);
+/* Before -> after: the old form holds, then fades as the evolved form lands
+   over it (the stage-1 look itself is drawn in creature-art.ts). */
+.evolution-reveal-art {
+  display: grid;
+  justify-items: center;
+  line-height: 0;
 }
-@keyframes evolution-reveal-pop {
-  from {
+.evolution-reveal-before,
+.evolution-reveal-after {
+  grid-area: 1 / 1;
+}
+.evolution-reveal-before {
+  animation: evolution-reveal-before 1400ms steps(6, end) forwards;
+}
+.evolution-reveal-after {
+  animation: evolution-reveal-after 1400ms steps(6, end) forwards;
+}
+@keyframes evolution-reveal-before {
+  0%,
+  35% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  65%,
+  100% {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+}
+@keyframes evolution-reveal-after {
+  0%,
+  35% {
     transform: scale(0.6);
     opacity: 0;
   }
-  to {
+  75% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
     transform: scale(1);
     opacity: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .evolution-reveal .art-creature {
+  .evolution-reveal-before {
+    display: none;
+  }
+  .evolution-reveal-after {
     animation: none;
   }
 }

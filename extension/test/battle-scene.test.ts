@@ -100,6 +100,20 @@ describe("battle scene from logs", () => {
     expect(scene?.beats[3]).toMatchObject({ kind: "chip", damage: 6, hpAfter: 24 });
   });
 
+  it("carries a fighter's evolution stage/branch when the log has them (PR #304)", () => {
+    const scene = sceneFromLog({
+      ...V1,
+      fighters: [
+        { ...V1.fighters[0], stage: 1, evolution: "weather:snow" },
+        { ...V1.fighters[1], stage: "one", evolution: 7 },
+      ],
+    });
+    expect(scene?.fighters[0]).toMatchObject({ stage: 1, evolution: "weather:snow" });
+    // Malformed cosmetic fields are dropped, never a reason to hide the battle.
+    expect(scene?.fighters[1]?.stage).toBeUndefined();
+    expect(scene?.fighters[1]?.evolution).toBeUndefined();
+  });
+
   it("rejects malformed logs instead of drawing nonsense", () => {
     expect(sceneFromLog(null)).toBeNull();
     expect(sceneFromLog({ ...V2, events: [[1, "hit", 0, 9, 0, 5, 1, 0]] })).toBeNull();

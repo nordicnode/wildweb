@@ -312,6 +312,8 @@ export interface EvolutionRevealHooks {
   signatureName: string | null;
   /** The creature art element, drawn by the caller at its surface's scale. */
   art: HTMLElement | null;
+  /** The base form's art: shown first, then the evolved form lands over it. */
+  beforeArt?: HTMLElement | null;
   onContinue: () => void;
 }
 
@@ -319,7 +321,20 @@ export interface EvolutionRevealHooks {
 export function renderEvolutionReveal(hooks: EvolutionRevealHooks): HTMLElement {
   const section = el("section", "evolution-reveal");
   section.dataset.evolutionReveal = "";
-  if (hooks.art) section.append(hooks.art);
+  if (hooks.art && hooks.beforeArt) {
+    // Before -> after: the old form fades as the evolved form lands, so the
+    // player sees the change happen (Hark review, PR #304). CSS owns the
+    // timing; reduced motion shows the evolved form alone.
+    const stage = el("div", "evolution-reveal-art");
+    const before = el("span", "evolution-reveal-before");
+    before.append(hooks.beforeArt);
+    const after = el("span", "evolution-reveal-after");
+    after.append(hooks.art);
+    stage.append(before, after);
+    section.append(stage);
+  } else if (hooks.art) {
+    section.append(hooks.art);
+  }
   section.append(
     el("h2", "evolution-reveal-title", `${hooks.creatureName} evolved into ${hooks.branchName}!`),
   );

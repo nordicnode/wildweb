@@ -482,7 +482,7 @@ function buildDemo(): void {
 
 async function routeDemoApi(
   ctx: BrowserContext,
-  options: { empty?: boolean; actions?: boolean } = {},
+  options: { empty?: boolean; actions?: boolean; branchLooks?: boolean } = {},
 ): Promise<void> {
   const cors = {
     "access-control-allow-origin": "*",
@@ -655,6 +655,7 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
   await routeDemoApi(ctx, {
     empty,
     actions: (want.includes("tabs") || want.includes("evolve")) && !empty,
+    branchLooks: want.includes("evolve") && !empty,
   });
   const page = await ctx.newPage();
   await page.setViewportSize({ width: 400, height: 720 });
@@ -819,7 +820,12 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
     );
     await page.locator("[data-action='evolve-confirm']").click();
     await page.waitForSelector("[data-evolution-reveal]", { timeout: 15_000 });
-    await page.waitForTimeout(800);
+    // Mid-transition: the old form fading as the evolved form lands.
+    await page.waitForTimeout(820);
+    file = path.join(out, `panel-evolve-reveal-mid${suffix}.png`);
+    await page.screenshot({ path: file });
+    console.log("wrote", file);
+    await page.waitForTimeout(1000);
     file = path.join(out, `panel-evolve-reveal${suffix}.png`);
     await page.screenshot({ path: file });
     console.log("wrote", file);
@@ -827,6 +833,21 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
     await page.waitForSelector("[data-creature='c-ibex'] [data-evolution='evolved']", {
       timeout: 15_000,
     });
+    // All four branch looks in the roster: the item path just walked plus the
+    // demo's weather/phase/biome copies, each bigger with its rim and mark.
+    // Collapse the open details first so the roster itself is the shot.
+    const expanded = page.locator("[data-creature-toggle][aria-expanded='true']");
+    while ((await expanded.count()) > 0) {
+      await expanded.first().click();
+      await page.waitForTimeout(150);
+    }
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const listHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width, height: Math.max(760, listHeight) });
+    await page.waitForTimeout(400);
+    file = path.join(out, `panel-evolve-branch-looks${suffix}.png`);
+    await page.screenshot({ path: file });
+    console.log("wrote", file);
     console.log("evolve flow ok", suffix);
   }
   if (want.includes("dex")) {

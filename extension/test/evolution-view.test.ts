@@ -11,6 +11,7 @@ import {
   evolutionErrorLine,
   evolutionTitle,
   renderEvolutionCard,
+  renderEvolutionReveal,
 } from "../src/evolution-view";
 
 // Task #33: the evolve prompt / branch picker model. The preview weather and
@@ -247,5 +248,41 @@ describe("api.evolve contract (task #33)", () => {
     expect(sentUrl).toContain("/evolve");
     expect(sentBody).toEqual({ creatureId: "c-1", branch: "item:berry-pouch" });
     expect(result.outcome).toBe("evolved");
+  });
+});
+
+describe("evolution reveal before -> after (Hark blocker, PR #304)", () => {
+  it("stacks the old form under the new one so the change is visible", () => {
+    const previous = (globalThis as { document?: unknown }).document;
+    (globalThis as { document?: unknown }).document = fakeDocument();
+    try {
+      const before = {
+        className: "art-creature",
+        children: [],
+        dataset: {},
+      } as unknown as HTMLElement;
+      const after = {
+        className: "art-creature is-evolved",
+        children: [],
+        dataset: {},
+      } as unknown as HTMLElement;
+      const reveal = renderEvolutionReveal({
+        creatureName: "Highland Ibex",
+        branchName: "Gilded Highland Ibex",
+        signatureName: "Frost Nip",
+        beforeArt: before,
+        art: after,
+        onContinue: () => {},
+      }) as unknown as FakeNode;
+      const stage = reveal.children[0] as FakeNode;
+      expect(stage.className).toContain("evolution-reveal-art");
+      expect(stage.children.map((child) => child.className)).toEqual([
+        "evolution-reveal-before",
+        "evolution-reveal-after",
+      ]);
+      expect(collectText(reveal)).toContain("evolved into Gilded Highland Ibex");
+    } finally {
+      (globalThis as { document?: unknown }).document = previous;
+    }
   });
 });

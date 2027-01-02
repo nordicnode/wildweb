@@ -341,7 +341,13 @@ export function renderEvolveReveal(root: HTMLElement): void {
     className: "evolution-reveal",
     data: { evolutionReveal: "" },
   });
-  section.append(creatureArt(reveal.creature, 3));
+  const stage = el("div", { className: "evolution-reveal-art" });
+  const before = el("span", { className: "evolution-reveal-before" });
+  before.append(creatureArt({ ...reveal.creature, stage: 0, evolution: null }, 3));
+  const after = el("span", { className: "evolution-reveal-after" });
+  after.append(creatureArt(reveal.creature, 3));
+  stage.append(before, after);
+  section.append(stage);
   section.append(el("h2", { text: `${reveal.fromName} evolved into ${reveal.branchName}!` }));
   section.append(
     el("p", {

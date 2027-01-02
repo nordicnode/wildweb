@@ -6,7 +6,12 @@ import {
   sceneFrames,
   sceneTextLines,
 } from "../battle-scene";
-import { creatureArtSource, genomeSprite } from "../creature-art";
+import {
+  creatureArtSource,
+  evolutionLook,
+  evolvedSpritePixels,
+  genomeSprite,
+} from "../creature-art";
 import type { PixelIcon } from "../pixel-icons";
 import { STATUS_ICONS } from "../status-icons";
 
@@ -410,9 +415,16 @@ export async function loadSceneSprites(scene: Scene): Promise<Array<Sprite | nul
   return Promise.all(
     scene.fighters.map(async (f) => {
       const source = creatureArtSource({ speciesId: f.speciesId as CreatureSpeciesId });
+      const look = evolutionLook(f);
       try {
-        if (source.kind === "genome") return { data: await genomeSprite(source.genome) };
-        if (source.kind === "founder") return { data: await founderPixels(source.src) };
+        if (source.kind === "genome") {
+          const pixels = await genomeSprite(source.genome);
+          return { data: look ? evolvedSpritePixels(pixels, look) : pixels };
+        }
+        if (source.kind === "founder") {
+          const pixels = await founderPixels(source.src);
+          return { data: look ? evolvedSpritePixels(pixels, look) : pixels };
+        }
       } catch {
         // Drawn without a sprite: bars, numbers and the text log still show.
       }

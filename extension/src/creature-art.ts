@@ -14,7 +14,15 @@ import {
   variantBadges,
 } from "@wildweb/shared";
 import { ART_SIZES, CREATURE_ART, CREATURE_PARTS_ART, pixelArt } from "./art";
+import { type EvolutionLook, evolutionLook, evolvedSpritePixels } from "./evolution-look";
 import { IdbCache } from "./hub/atlas/cache";
+
+export {
+  type EvolutionKind,
+  type EvolutionLook,
+  evolutionLook,
+  evolvedSpritePixels,
+} from "./evolution-look";
 
 // Procedural creature sprites (ADR-0033). A creature that carries a genome is
 // drawn by composing parts from the bundled parts atlas onto a 48x48 canvas;
@@ -229,7 +237,13 @@ export function genomeArt(genome: CreatureGenome, scale = 1): HTMLCanvasElement 
   return canvas;
 }
 
-export type CreatureLook = { speciesId: CreatureSpeciesId; genome?: unknown };
+export type CreatureLook = {
+  speciesId: CreatureSpeciesId;
+  genome?: unknown;
+  /** Evolution (ADR-0176): stage 1 draws the branch look over the sprite. */
+  stage?: number;
+  evolution?: string | null;
+};
 
 function validGenome(creature: CreatureLook): CreatureGenome | null {
   return creature.genome !== undefined &&
@@ -263,8 +277,77 @@ export function creatureArtSource(creature: CreatureLook): ArtSource {
   return { kind: "none" };
 }
 
+const founderPixelsCache = new Map<string, Promise<Uint8ClampedArray>>();
+
+/** A founder sprite's pixels, decoded once (the evolved look paints over them). */
+function founderPixels(src: string): Promise<Uint8ClampedArray> {
+  let job = founderPixelsCache.get(src);
+  if (!job) {
+    job = (async () => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const { width, height } = ART_SIZES.creature;
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) throw new Error("2D canvas unavailable");
+      ctx.drawImage(img, 0, 0);
+      return ctx.getImageData(0, 0, width, height).data;
+    })().catch((error: unknown) => {
+      founderPixelsCache.delete(src);
+      throw error;
+    });
+    founderPixelsCache.set(src, job);
+  }
+  return job;
+}
+
+/** The evolved form on a canvas: base pixels through `evolvedSpritePixels`. */
+function evolvedArt(
+  source: Exclude<ArtSource, { kind: "none" }>,
+  look: EvolutionLook,
+  evolution: string,
+  scale: number,
+): HTMLCanvasElement {
+  const { width, height } = ART_SIZES.creature;
+  const factor = Math.max(1, Math.round(scale));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.style.width = `${width * factor}px`;
+  canvas.style.height = `${height * factor}px`;
+  canvas.className = "pixel-art art-creature is-evolved";
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.dataset.evolution = evolution;
+  const paint = (pixels: Uint8ClampedArray): void => {
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const image = ctx.createImageData(width, height);
+    image.data.set(evolvedSpritePixels(pixels, look));
+    ctx.putImageData(image, 0, 0);
+    canvas.dataset.painted = "true";
+  };
+  const ready = source.kind === "genome" ? cachedGenomeSprite(source.genome) : null;
+  if (ready) {
+    paint(ready);
+    return canvas;
+  }
+  void (source.kind === "genome" ? genomeSprite(source.genome) : founderPixels(source.src))
+    .then(paint)
+    .catch(() => {
+      canvas.dataset.painted = "failed";
+    });
+  return canvas;
+}
+
 export function creatureArt(creature: CreatureLook, scale = 1): HTMLElement {
   const source = creatureArtSource(creature);
+  const look = evolutionLook(creature);
+  if (look && source.kind !== "none") {
+    return evolvedArt(source, look, creature.evolution ?? look.kind, scale);
+  }
   if (source.kind === "genome") {
     return genomeArt(source.genome, scale);
   }

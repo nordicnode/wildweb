@@ -13,6 +13,9 @@ export interface SceneFighter {
   speciesId: string;
   side: BattleSide;
   maxHp: number;
+  /** Evolution (ADR-0176), when the log carries it: stage 1 draws evolved. */
+  stage?: number;
+  evolution?: string | null;
 }
 
 export type SceneBeat =
@@ -95,7 +98,15 @@ function fightersOf(list: unknown): SceneFighter[] | null {
       f.maxHp <= 0
     )
       return null;
-    out.push({ speciesId: f.speciesId, side: f.side, maxHp: f.maxHp });
+    out.push({
+      speciesId: f.speciesId,
+      side: f.side,
+      maxHp: f.maxHp,
+      // Cosmetic only: a malformed stage/branch is dropped, never a reason
+      // to hide the whole battle.
+      ...(num(f.stage) ? { stage: f.stage } : {}),
+      ...(typeof f.evolution === "string" ? { evolution: f.evolution } : {}),
+    });
   }
   return out;
 }
@@ -239,11 +250,16 @@ export function sceneFromLog(log: unknown): Scene | null {
     };
   }
   if (!isValidBattleLog(log)) return null;
-  const fighters = log.fighters.map((f) => ({
-    speciesId: f.speciesId,
-    side: f.side,
-    maxHp: f.maxHp,
-  }));
+  const fighters: SceneFighter[] = log.fighters.map((f) => {
+    const raw = f as unknown as Rec;
+    return {
+      speciesId: f.speciesId,
+      side: f.side,
+      maxHp: f.maxHp,
+      ...(num(raw.stage) ? { stage: raw.stage } : {}),
+      ...(typeof raw.evolution === "string" ? { evolution: raw.evolution } : {}),
+    };
+  });
   const beats: SceneBeat[] = log.hits.map(([turn, actor, target, damage, hpAfter]) => ({
     kind: "hit",
     turn,

@@ -153,6 +153,7 @@ export function renderTeam(
             creatureName: reveal.fromName,
             branchName: reveal.branchName,
             signatureName: reveal.signatureName,
+            beforeArt: creatureArt({ ...creature, stage: 0, evolution: null }, 2),
             art: creatureArt(creature, 2),
             onContinue: () => {
               evolveReveal.delete(creature.id);
