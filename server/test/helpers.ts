@@ -93,6 +93,7 @@ import {
   type VillageFavour,
   villageWeek,
   WARDEN,
+  WORLD_BOSS,
   type WorldEventRecord,
   type WorldPulse,
   wardenOrder,
@@ -253,6 +254,15 @@ import type {
   InventoryRecord,
 } from "../src/materials";
 import type { TendCreatureInput, TendCreatureResult } from "../src/tend";
+import type {
+  ApplyWorldBossStrikeInput,
+  ApplyWorldBossStrikeResult,
+  WorldBossEnsureInput,
+  WorldBossRecordState,
+  WorldBossStrikeOutcome,
+  WorldBossStrikeStoredRecord,
+  WorldBossTurnout,
+} from "../src/world-boss";
 
 export const TEST_EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
 
@@ -606,6 +616,18 @@ export class MemoryGameRepository implements GameRepository {
   private nextHeartId = 1;
   /** Stored Heart strikes by "user:requestId" (ADR-0215, idempotent requests). */
   readonly heartStrikes = new Map<string, HeartStrikeStoredRecord>();
+  /** World bosses by week (ADR-0573): one shared HP pool per week. */
+  readonly worldBosses = new Map<number, WorldBossRecordState>();
+  /** Stored world-boss strikes by "user:requestId", plus the ledger rows. */
+  readonly worldBossStrikes = new Map<string, WorldBossStrikeStoredRecord>();
+  readonly worldBossLedger: Array<{
+    playerId: string;
+    week: number;
+    damage: number;
+    at: number;
+  }> = [];
+  /** Test override for turnout sizing (large turnout, adjustments, unknown). */
+  worldBossTurnoutOverride: WorldBossTurnout | null = null;
 
   private blightTick(hour: number, seed: string, prev: WorldPulse | null) {
     const week = Math.floor(hour / BLIGHT_WEEK_HOURS);
@@ -939,6 +961,206 @@ export class MemoryGameRepository implements GameRepository {
     };
     this.heartStrikes.set(key, {
       heartId: input.heartId,
+      seed: input.seed,
+      input: input.input,
+      result,
+    });
+    return result;
+  }
+
+  async worldBossForWeek(week: number): Promise<WorldBossRecordState | null> {
+    const boss = this.worldBosses.get(week);
+    return boss ? { ...boss } : null;
+  }
+
+  async worldBossEnsure(input: WorldBossEnsureInput): Promise<WorldBossRecordState> {
+    const existing = this.worldBosses.get(input.week);
+    if (existing) return { ...existing };
+    // Mirror of world_boss_ensure (0143): SQL clamps the pool 500..2,000,000.
+    const maxHp = Math.min(WORLD_BOSS.hpCap, Math.max(WORLD_BOSS.minHp, input.maxHp));
+    const boss: WorldBossRecordState = {
+      week: input.week,
+      biome: input.biome as BiomeId,
+      speciesId: input.speciesId,
+      name: input.name,
+      hp: maxHp,
+      maxHp,
+      opensAt: input.opensAt,
+      closesAt: input.closesAt,
+      defeatedAt: null,
+    };
+    this.worldBosses.set(input.week, boss);
+    return { ...boss };
+  }
+
+  async worldBossTurnout(week: number, now: number): Promise<WorldBossTurnout> {
+    if (this.worldBossTurnoutOverride) return { ...this.worldBossTurnoutOverride };
+    // Mirror of world_boss_turnout (0143): 7-day actives spent energy,
+    // last week's median strike damage and outcome.
+    const activePlayers7d = [...this.profiles.values()].filter(
+      (profile) => Date.parse(profile.energyUpdatedAt) > now - 7 * 86_400_000,
+    ).length;
+    const damages = this.worldBossLedger
+      .filter((row) => row.week === week - 1)
+      .map((row) => row.damage)
+      .sort((a, b) => a - b);
+    const medianBoutDamage =
+      damages.length === 0
+        ? null
+        : damages.length % 2 === 1
+          ? (damages[Math.floor(damages.length / 2)] as number)
+          : ((damages[damages.length / 2 - 1] as number) +
+              (damages[damages.length / 2] as number)) /
+            2;
+    const prev = this.worldBosses.get(week - 1);
+    const previousOutcome: WorldBossTurnout["previousOutcome"] = !prev
+      ? null
+      : prev.defeatedAt !== null
+        ? Date.parse(prev.defeatedAt) <= Date.parse(prev.opensAt) + 86_400_000
+          ? "early-kill"
+          : "kill"
+        : Date.parse(prev.closesAt) <= now
+          ? "survived"
+          : null;
+    return { activePlayers7d, medianBoutDamage, previousOutcome };
+  }
+
+  async worldBossStrikeFor(
+    userId: string,
+    requestId: string,
+  ): Promise<WorldBossStrikeStoredRecord | null> {
+    return this.worldBossStrikes.get(`${userId}:${requestId}`) ?? null;
+  }
+
+  async applyWorldBossStrike(
+    input: ApplyWorldBossStrikeInput,
+  ): Promise<ApplyWorldBossStrikeResult> {
+    // Mirror of world_boss_strike_apply (0143): shared HP, daily cap,
+    // KO-only recovery, personal tier rewards capped at the T3 chest.
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    const key = `${input.userId}:${input.requestId}`;
+    const existing = this.worldBossStrikes.get(key);
+    if (existing) return { outcome: "duplicate", stored: existing };
+    const boss = this.worldBosses.get(input.week);
+    if (!boss) return { outcome: "boss_missing" };
+    if (input.now < Date.parse(boss.opensAt)) return { outcome: "boss_closed" };
+    if (input.now >= Date.parse(boss.closesAt) || boss.defeatedAt !== null) {
+      return { outcome: "boss_gone" };
+    }
+    const mine = this.worldBossLedger.filter(
+      (row) => row.playerId === input.userId && row.week === input.week,
+    );
+    const last = mine.reduce((max, row) => Math.max(max, row.at), 0);
+    if (last > 0 && last > input.now - input.intervalMs) {
+      return {
+        outcome: "throttled",
+        retryAt: new Date(last + input.intervalMs).toISOString(),
+      };
+    }
+    const day = Math.floor(input.now / 86_400_000);
+    const today = mine.filter((row) => Math.floor(row.at / 86_400_000) === day).length;
+    if (today >= Math.min(Math.max(input.dailyCap, 1), 6)) {
+      return { outcome: "daily_cap" };
+    }
+    const spend = this.applySpend(profile, input.cost, input.now);
+    if (!spend.ok) {
+      return {
+        outcome: "insufficient_energy",
+        energy: spend.energy,
+        energyUpdatedAt: spend.energyUpdatedAt,
+      };
+    }
+    const hpBefore = boss.hp;
+    const damage = Math.min(Math.max(0, Math.floor(input.damage)), boss.hp);
+    boss.hp -= damage;
+    if (boss.hp === 0) boss.defeatedAt = new Date(input.now).toISOString();
+    this.worldBossLedger.push({
+      playerId: input.userId,
+      week: input.week,
+      damage,
+      at: input.now,
+    });
+    for (const creature of this.creatures) {
+      if (
+        creature.ownerId === input.userId &&
+        input.knockedOutCreatureIds.includes(creature.id) &&
+        creature.status === "home"
+      ) {
+        creature.status = "ko";
+        creature.koUntil = new Date(input.koUntil).toISOString();
+      }
+    }
+    const tierFor = (playerId: string): 0 | 1 | 2 | 3 => {
+      const actions = this.worldBossLedger.filter(
+        (row) => row.playerId === playerId && row.week === input.week,
+      ).length;
+      if (actions === 0) return 0;
+      const p = this.profiles.get(playerId);
+      const ageMs = p ? input.now - Date.parse(p.createdAt) : Number.POSITIVE_INFINITY;
+      if (ageMs < input.rewards.newAccountDays * 86_400_000) return 1;
+      if (actions >= input.rewards.tier3Actions) return 3;
+      if (actions >= input.rewards.tier2Actions) return 2;
+      return 1;
+    };
+    let rewarded = 0;
+    if (boss.defeatedAt !== null) {
+      const players = [
+        ...new Set(
+          this.worldBossLedger.filter((row) => row.week === input.week).map((row) => row.playerId),
+        ),
+      ];
+      for (const playerId of players) {
+        const p = this.profiles.get(playerId);
+        const tier = tierFor(playerId);
+        if (!p || tier === 0) continue;
+        rewarded++;
+        const chest = input.rewards.tiers[tier - 1] ?? { blightshards: 0, shells: 0 };
+        p.shells = (p.shells ?? 0) + Math.min(Math.max(chest.shells, 0), 90);
+        const materials = { ...(p.materials ?? {}) };
+        // No materials cap on this payout: a full bag must not eat it.
+        materials.blightshard =
+          (materials.blightshard ?? 0) + Math.min(Math.max(chest.blightshards, 0), 120);
+        p.materials = materials;
+        p.energy = 12;
+        p.energyUpdatedAt = new Date(input.now).toISOString();
+      }
+    }
+    const yourRows = this.worldBossLedger.filter(
+      (row) => row.playerId === input.userId && row.week === input.week,
+    );
+    const tier = tierFor(input.userId);
+    const chest =
+      boss.defeatedAt !== null && tier > 0
+        ? (input.rewards.tiers[tier - 1] ?? { blightshards: 0, shells: 0 })
+        : null;
+    const result: WorldBossStrikeOutcome = {
+      outcome: "struck",
+      week: boss.week,
+      biome: boss.biome,
+      speciesId: boss.speciesId,
+      name: boss.name,
+      damage,
+      hpBefore,
+      hp: boss.hp,
+      maxHp: boss.maxHp,
+      defeated: boss.defeatedAt !== null,
+      defeatedAt: boss.defeatedAt,
+      rewarded,
+      yourDamage: yourRows.reduce((sum, row) => sum + row.damage, 0),
+      yourActions: yourRows.length,
+      tier,
+      reward: chest
+        ? {
+            blightshards: Math.min(Math.max(chest.blightshards, 0), 120),
+            shells: Math.min(Math.max(chest.shells, 0), 90),
+          }
+        : null,
+      energy: profile.energy,
+      energyUpdatedAt: profile.energyUpdatedAt,
+    };
+    this.worldBossStrikes.set(key, {
+      week: input.week,
       seed: input.seed,
       input: input.input,
       result,

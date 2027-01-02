@@ -85,6 +85,7 @@ import {
   denTargetError,
 } from "./wild-sites";
 import { createPulseSource, registerWorldRoutes } from "./world";
+import { registerWorldBossRoutes } from "./world-boss";
 
 export interface AppVariables {
   requestId: string;
@@ -1092,6 +1093,16 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   registerHeartStrikeRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    resolveRepository,
+    pulses,
+    battleSeed: deps.battleSeed,
+    logger,
+    now,
+  });
+
+  registerWorldBossRoutes(app, {
     requireAuth,
     enforceRateLimit,
     resolveRepository,

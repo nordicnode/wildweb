@@ -95,6 +95,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0137_village_favour.sql` — C12: tribe favour with lazy Monday-UTC weekly reset, computed on read/write (no cron sweep)
 - `0138_village_favour_tally.sql` — C12: village favour tally; apply after 0137
 - `0139_creature_evolution.sql` — evolution with branches: `creatures.stage`/`evolution`/`evolved_from`/`evolved_at` and the service-role `evolve_creature` RPC (ADR-0176, task #32; renumbered from never-applied 0059); apply after 0138 (and 0058 bond)
+- `0143_world_boss.sql` — world boss v1, the Titan Hunt core: `world_bosses`/`world_boss_strikes`, `world_boss_turnout`, `world_boss_ensure` and `world_boss_strike_apply` (ADR-0573, task #2; ported from unmerged `feat/world-boss` 0124 — do not apply 0124 as well); apply after 0139 (Hark numbering ruling: 0140 VEX, 0141 ORI, 0142 JOLT, 0143 KAI boss v1)
 
 `0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0084) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).
 
@@ -102,13 +103,13 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 
 ---
 
-## Deploy order: in-flight migrations 0088–0138
+## Deploy order: in-flight migrations 0088–0143
 
 State on 2027-01-01 (`origin/main` at `9a5b7f55`: `main` ends at `0085_clan_claim_uniqueness.sql`). Apply the crew-wave list above first (it covers 0040–0085, including the prerequisites named below), then apply the files in this block **in this order**, one at a time, before deploying the Worker that ships them.
 
 All in-flight migrations live on unmerged `origin/...` branches, not on `main`. No number in this block has two different files on `origin`, and every dependency in the block is on a lower-numbered migration (the in-block edges are `0128` → `0127`, `0130` → `0126`/`0129`, `0134` → `0132`/`0133` and `0138` → `0137`/`0089`), so this list is a valid apply order.
 
-### Ordered deploy list (every number 0088–0138)
+### Ordered deploy list (every number 0088–0143)
 
 1. **0088** — gap (no file on `main` or on an `origin` branch at audit time)
 2. `0089_season_rollover.sql` — season rollover resets the weekly track at the season boundary (ADR-0361) — `origin/feat/season-rollover`; builds on 0052 and 0053 (recreates `season_apply_tick`)
@@ -128,7 +129,7 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 16. **0111–0121** — gaps
 17. `0122_streak_stamps.sql` — streak stamp card: completed streak days survive a missed day (ADR-0431) — `origin/feat/stamp-card`, `origin/feat/streak-stamp-card`; builds on 0082 (latest `quest_claim`) and 0017; adds `quest_streaks.stamps`, recreates `quest_claim`
 18. **0123** — gap
-19. `0124_world_boss.sql` — weekly Heart-aligned world boss with a shared HP pool and damage ledger (ADR-0283) — `origin/feat/world-boss`; new tables `world_bosses` and `world_boss_strikes`, functions `world_boss_ensure` and `world_boss_strike_apply`; uses 0003/0052 `apply_energy_cost` and 0046 `profiles.materials`
+19. `0124_world_boss.sql` — **superseded, do not apply**: weekly world boss (ADR-0283) — `origin/feat/world-boss`; revived and renumbered as `0143_world_boss.sql` on `kai/world-boss-v1` (ADR-0573, item 38 below), same table names with a wider strike function
 20. **0125** — gap
 21. `0126_trade_states.sql` — living-villages trade state S2: hourly `trade_states` and `trade_tallies` (ADR-0525) — `origin/feat/caravan-server-data`; self-contained (new tables plus `trade_tally_add`, `trade_prune`, `trade_tick_read`, `trade_state_write`, `trade_state_latest`)
 22. `0127_villages_prosperity.sql` — living villages C7: `villages` prosperity row, growth stages and the hourly `village_tick` (ADR-0530, ADR-0531) — `origin/feat/villages-prosperity`; builds on 0011, 0046 and the 0001–0003 action tables
@@ -143,6 +144,11 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 31. **0136** — gap
 32. `0137_village_favour.sql` — C12: tribe favour per village on the den row with a lazy weekly reset, credited by Scout +1 and Cleanse +2 (ADR-0546, ADR-0547) — `origin/muse/c12-tribe-favour`; builds on 0003 (`dens`), 0028 (`blight_cleanse`) and 0041 (`scout_den`), wrapping both
 33. `0138_village_favour_tally.sql` — C12: favour in the season territory score at 0.25 a favoured village, capped at 20% (ADR-0548) — `origin/muse/c12-tribe-favour`; builds on 0137 and recreates `season_apply_tick`/`season_state`, carrying 0089's rollover resets, so it must apply after 0089
+34. `0139_creature_evolution.sql` — on `main` (ADR-0176); apply after 0138
+35. **0140** — claimed by VEX (Hark numbering ruling, 2027-01-01; not on `main`)
+36. **0141** — claimed by ORI (Hark numbering ruling; not on `main`)
+37. **0142** — claimed by JOLT (Hark numbering ruling; not on `main`)
+38. `0143_world_boss.sql` — world boss v1, the Titan Hunt core (ADR-0573) — `kai/world-boss-v1`; new tables `world_bosses` and `world_boss_strikes`, functions `world_boss_turnout`, `world_boss_ensure` and `world_boss_strike_apply`; uses 0003/0052 `apply_energy_cost`, 0046 `profiles.materials` and 0001 `creatures` (KO-only write); supersedes 0124 above, apply after 0139 (and 0140–0142 if they land first)
 
 ### Number map (gaps included)
 
@@ -166,7 +172,7 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 | 0111–0121 | gap | — | — |
 | 0122 | `0122_streak_stamps.sql` | `feat/stamp-card`, `feat/streak-stamp-card` | 0082, 0017 |
 | 0123 | gap | — | — |
-| 0124 | `0124_world_boss.sql` | `feat/world-boss` | 0046, 0052, 0003 |
+| 0124 | `0124_world_boss.sql` (superseded by 0143, do not apply) | `feat/world-boss` | 0046, 0052, 0003 |
 | 0125 | gap | — | — |
 | 0126 | `0126_trade_states.sql` | `feat/caravan-server-data` | none |
 | 0127 | `0127_villages_prosperity.sql` | `feat/villages-prosperity` | 0011, 0046, 0001–0003 |
@@ -181,6 +187,11 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 | 0136 | gap | — | — |
 | 0137 | `0137_village_favour.sql` | `muse/c12-tribe-favour` | 0003, 0028, 0041 |
 | 0138 | `0138_village_favour_tally.sql` | `muse/c12-tribe-favour` | 0137, 0089 |
+| 0139 | `0139_creature_evolution.sql` | on `main` | 0138, 0058 |
+| 0140 | claimed by VEX (Hark numbering ruling) | — | — |
+| 0141 | claimed by ORI (Hark numbering ruling) | — | — |
+| 0142 | claimed by JOLT (Hark numbering ruling) | — | — |
+| 0143 | `0143_world_boss.sql` | `kai/world-boss-v1` | 0001, 0046, 0052 (supersedes 0124) |
 
 ### Outside this block and parked branches
 
