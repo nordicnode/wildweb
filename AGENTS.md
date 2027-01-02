@@ -10,7 +10,7 @@ Start with `docs/HANDOFF.md`, then your brief (`docs/CODE-AGENT-BRIEF.md` or `do
 - Muse (graphics/UI): opens **draft** PRs on `ui/muse-*` branches titled `muse: ...`. Code crews never touch `ui/muse-*` branches, UI, CSS, art or markup.
 - Hark posts a COMMENT review starting "Reviewed by Hark (lead): LGTM" or "Reviewed by Hark (lead): Changes requested (blocking)". Fix blocking findings on the same branch and push; Hark re-reviews. Never re-arm or merge around a blocking review.
 - `main` is protected: `ci` and `extension-e2e` must pass on an up-to-date branch. Anything players can see merges only after Mikey approves Hark's screenshots.
-- Before pushing, rebase onto `main` (keep both sides of `docs/HANDOFF.md` and `docs/DECISIONS.md` append conflicts). Locally run only the unit tests you touched, under `flock /tmp/wildweb-heavy.lock nice -n 19` with `vitest --maxWorkers=2`; full checks run on Actions.
+- Before pushing, rebase onto `main` (keep both sides of `docs/HANDOFF.md` append conflicts; ADRs are one file each in `docs/decisions/` and `docs/DECISIONS.md` is a generated index — regenerate with `pnpm decisions:index`, never hand-edit (ADR-0731)). Locally run only the unit tests you touched, under `flock /tmp/wildweb-heavy.lock nice -n 19` with `vitest --maxWorkers=2`; full checks run on Actions.
 
 **Never, in any PR, without Mikey:** changes to `.github/workflows/`, secrets, deploy config, `wrangler` environments, anything that costs money, deploys, migrations applied to a live database, store submissions. Never reuse an ADR or migration number already on `main`. Never send or store site domains or URLs (ADR-0043).
 

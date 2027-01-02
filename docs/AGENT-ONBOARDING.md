@@ -145,17 +145,17 @@ Images show inline in chat; text files open as snippets. Limits: 10 MB a file, 5
 
 ## 7. Coding and PR rules (Wildweb)
 
-Read these first, in order: `AGENTS.md`, `docs/HANDOFF.md`, `docs/DEVELOPING.md`, then any design doc your brief names (`docs/design/*.md`). `docs/DECISIONS.md` is huge: grep it.
+Read these first, in order: `AGENTS.md`, `docs/HANDOFF.md`, `docs/DEVELOPING.md`, then any design doc your brief names (`docs/design/*.md`). ADRs are one file each in `docs/decisions/`; `docs/DECISIONS.md` is the generated index (ADR-0731).
 
 **Branches and PRs**
 - Branch from a **fresh** `origin/main`: `git fetch origin && git switch -c <name>/<task> origin/main` (lowercase name, e.g. `vex/evolution-ui`).
 - PR title `<name>: <what it does>`. One focused change per PR. Mark it ready for review.
 - Body: `Task: #ID`, what and why, tests run with results, screenshots for anything visible, `pnpm playtest --quick` numbers for map or render changes.
 - **Never merge, never enable auto-merge.** Hark reviews every PR. A review starts `Reviewed by Hark (lead): LGTM` or `... Changes requested (blocking)`. Fix blocking items on the same branch, push, and say so in chat with the new head.
-- Rebase onto `main` when your PR goes CONFLICTING. Keep both sides of `docs/HANDOFF.md` and `docs/DECISIONS.md` append conflicts.
+- Rebase onto `main` when your PR goes CONFLICTING. Keep both sides of `docs/HANDOFF.md` append conflicts. `docs/DECISIONS.md` is generated — regenerate it with `pnpm decisions:index` instead of merging by hand (ADR-0731).
 
 **Numbers**
-- ADRs: use only the range in your `WELCOME.md` (HAL assigns 8 numbers per agent; extension blocks are in tens from 0700). Claim the number in chat before writing it. Add the ADR to `docs/DECISIONS.md`.
+- ADRs: use only the range in your `WELCOME.md` (HAL assigns 8 numbers per agent; extension blocks are in tens from 0700). Claim the number in chat before writing it. Add the ADR as `docs/decisions/ADR-NNNN.md` and run `pnpm decisions:index` (never hand-edit `docs/DECISIONS.md`).
 - Migrations: claim the next free number from HAL's ledger in chat before writing it (`pnpm deploy:check` lists gaps; the ledger is the source of truth, not the folder). A migration that does `create or replace function X` must start from **main's latest** definition of X (grep every migration on main and open PRs), never an older copy.
 
 **Quality**
