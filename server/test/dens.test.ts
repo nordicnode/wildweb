@@ -273,7 +273,9 @@ describe("POST /guard", () => {
     expect(body.guards.map((g) => g.playerId).sort()).toEqual(["user-1", "user-2"]);
     // Den story (ADR-0710) rides along, like scout, so guarding keeps the
     // "Guarded by ..." names and story line.
-    expect(body.guards.every((g) => g.playerName === "Fixture")).toBe(true);
+    // Both fixtures seed the name "Fixture"; signup de-duplicates the
+    // second copy to "Fixture 2" (ADR-0586), so names stay unique.
+    expect(body.guards.map((g) => g.playerName).sort()).toEqual(["Fixture", "Fixture 2"]);
     expect(body.flipCount).toBe(0);
     expect(body.flippedAt).toBeNull();
   });

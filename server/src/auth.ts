@@ -2,6 +2,12 @@ import type { ServerEnv } from "./config";
 
 export interface TokenPrincipal {
   userId: string;
+  /**
+   * Always null (board task #71, ADR-0586): the Google/GitHub name in the
+   * token is never read, so it can never become the public display name.
+   * Signup seeds a generated trainer name instead. The field stays so test
+   * principals keep one shape; production verifiers never fill it.
+   */
   displayName: string | null;
 }
 
@@ -12,14 +18,12 @@ interface JwtHeader {
   kid?: unknown;
 }
 
+// Only the claims authentication needs. Name claims (name, full_name,
+// user_name, user_metadata) are deliberately not declared or read (#71).
 interface JwtPayload {
   sub?: unknown;
   exp?: unknown;
   aud?: unknown;
-  name?: unknown;
-  full_name?: unknown;
-  user_name?: unknown;
-  user_metadata?: unknown;
 }
 
 const textEncoder = new TextEncoder();
@@ -52,36 +56,6 @@ function decodeJsonSegment(segment: string): unknown {
   }
 }
 
-function cleanName(value: unknown): string | null {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const trimmed = value.trim().replace(/\s+/g, " ");
-  if (trimmed.length === 0) {
-    return null;
-  }
-  return trimmed.slice(0, 40);
-}
-
-function displayNameFromPayload(payload: JwtPayload): string | null {
-  const metadata =
-    typeof payload.user_metadata === "object" && payload.user_metadata !== null
-      ? (payload.user_metadata as Record<string, unknown>)
-      : null;
-  for (const source of [metadata, payload as Record<string, unknown>]) {
-    if (!source) {
-      continue;
-    }
-    for (const key of ["name", "full_name", "user_name"]) {
-      const name = cleanName(source[key]);
-      if (name) {
-        return name;
-      }
-    }
-  }
-  return null;
-}
-
 function principalFromPayload(payload: unknown, nowMs: number): TokenPrincipal | null {
   if (typeof payload !== "object" || payload === null) {
     return null;
@@ -97,7 +71,7 @@ function principalFromPayload(payload: unknown, nowMs: number): TokenPrincipal |
   if (aud !== undefined && aud !== "authenticated") {
     return null;
   }
-  return { userId: sub, displayName: displayNameFromPayload(claims) };
+  return { userId: sub, displayName: null };
 }
 
 export function createHs256Verifier(secret: string, now: () => number = Date.now): TokenVerifier {

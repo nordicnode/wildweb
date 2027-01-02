@@ -72,6 +72,11 @@ export interface ProfileRecord {
    * guaranteed first wild creature is still owed, absent before 0060.
    */
   firstCatchAt?: string | null;
+  /**
+   * The one free rename is still unused (board task #71, ADR-0586, migration
+   * 0152); absent before 0152. The onboarding UI offers the rename while true.
+   */
+  freeRenameAvailable?: boolean;
 }
 
 export interface CreatureRecord {
@@ -412,6 +417,8 @@ export interface GameRepository
   getDisplayNames(userIds: readonly string[]): Promise<Map<string, string>>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
+  /** The one free rename (ADR-0586): atomic, once only, no Shells charged. */
+  freeRename(userId: string, displayName: string): Promise<FreeRenameResult>;
   pickTribe(userId: string, tribeId: TribeId): Promise<PickTribeResult>;
   getTribeCounts(): Promise<TribeCounts>;
   hatchStarter(
@@ -819,6 +826,20 @@ export interface TraderRepository {
   /** One idempotent Trader purchase under row locks (ADR-0151). */
   tradeBuy(input: TradeBuyInput): Promise<TradeBuyResult>;
 }
+
+// The one free rename (board task #71, ADR-0586): every profile starts with a
+// generated trainer name and may pick its own name once for free; later
+// renames stay a Trader purchase. The flag lives in Postgres (migration
+// 0152), so the Worker can never grant a second free rename.
+export type FreeRenameResult =
+  | { outcome: "renamed"; profile: ProfileRecord }
+  | {
+      outcome:
+        | "profile_missing"
+        | "free_rename_used"
+        | "trainer_name_taken"
+        | "invalid_trainer_name";
+    };
 
 // Titles and milestones (ADR-0260).
 

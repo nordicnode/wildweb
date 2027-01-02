@@ -1,4 +1,4 @@
-import { createRng, SPECIES, SPECIES_IDS } from "@wildweb/shared";
+import { createRng, SPECIES, SPECIES_IDS, trainerNameFromSeed } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { createCaptureLogger } from "../src/logging";
@@ -163,25 +163,32 @@ describe("POST /auth/complete-signup", () => {
     expect(malformed.status).toBe(400);
   });
 
-  it("creates the profile once with the JWT metadata display name", async () => {
+  it("creates the profile once with a generated trainer name, never the provider name", async () => {
+    // The stub principal carries displayName "Ada" (as a Google/GitHub token
+    // would); signup must ignore it (board task #71, ADR-0586).
     const { app, env, repository } = setup();
     const first = await signup(app, env);
     expect(first.status).toBe(200);
-    const firstBody = (await first.json()) as { profile: { id: string; displayName: string } };
+    const firstBody = (await first.json()) as {
+      profile: { id: string; displayName: string; freeRenameAvailable?: boolean };
+    };
     expect(firstBody.profile.id).toBe("user-1");
-    expect(firstBody.profile.displayName).toBe("Ada");
+    expect(firstBody.profile.displayName).toBe(trainerNameFromSeed("user-1"));
+    expect(firstBody.profile.displayName).not.toBe("Ada");
+    expect(firstBody.profile.freeRenameAvailable).toBe(true);
 
     const second = await signup(app, env);
     expect(second.status).toBe(200);
     expect(repository.profiles.size).toBe(1);
+    expect(repository.profiles.get("user-1")?.displayName).toBe(trainerNameFromSeed("user-1"));
   });
 
-  it("falls back to a safe display name when the JWT has none", async () => {
+  it("seeds the same generated name when the JWT has no name at all", async () => {
     const { app, env } = setup();
     const res = await signup(app, env, "token-other");
     expect(res.status).toBe(200);
     const body = (await res.json()) as { profile: { displayName: string } };
-    expect(body.profile.displayName).toBe("Trainer");
+    expect(body.profile.displayName).toBe(trainerNameFromSeed("user-2"));
   });
 });
 
@@ -226,7 +233,7 @@ describe("GET /me", () => {
       creatures: Array<{ id: string }>;
     };
     expect(body.userId).toBe("user-1");
-    expect(body.profile.displayName).toBe("Ada");
+    expect(body.profile.displayName).toBe(trainerNameFromSeed("user-1"));
     expect(body.profile.tribeId).toBe("mossborn");
     expect(body.profile.hatchedAt).not.toBeNull();
     expect(body.creatures).toHaveLength(1);
@@ -399,6 +406,92 @@ describe("POST /me/hatch", () => {
   });
 });
 
+describe("POST /me/rename (one free rename, board task #71)", () => {
+  async function rename(
+    app: ReturnType<typeof setup>["app"],
+    env: ReturnType<typeof setup>["env"],
+    name: unknown,
+    token = "token-user",
+  ) {
+    return request(
+      app,
+      env,
+      "/me/rename",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      },
+      token,
+    );
+  }
+
+  it("renames once for free, then refuses a second free rename", async () => {
+    const { app, env, repository } = setup();
+    await signup(app, env);
+    const res = await rename(app, env, "  Moss   Runner ");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      profile: { displayName: string; freeRenameAvailable?: boolean };
+    };
+    expect(body.profile.displayName).toBe("Moss Runner");
+    expect(body.profile.freeRenameAvailable).toBe(false);
+    expect(repository.profiles.get("user-1")?.displayName).toBe("Moss Runner");
+    // No Shells were charged: the free rename is not a Trader purchase.
+    expect(repository.profiles.get("user-1")?.shells ?? 0).toBe(0);
+
+    const second = await rename(app, env, "Other Name");
+    expect(second.status).toBe(409);
+    expect(((await second.json()) as { error: { code: string } }).error.code).toBe(
+      "free_rename_used",
+    );
+    expect(repository.profiles.get("user-1")?.displayName).toBe("Moss Runner");
+  });
+
+  it("does not spend the free rename on a taken or invalid name", async () => {
+    const { app, env, repository } = setup();
+    await signup(app, env);
+    await signup(app, env, "token-other");
+    const takenName = repository.profiles.get("user-2")?.displayName as string;
+
+    const taken = await rename(app, env, takenName.toLowerCase());
+    expect(taken.status).toBe(409);
+    expect(((await taken.json()) as { error: { code: string } }).error.code).toBe(
+      "trainer_name_taken",
+    );
+
+    const invalid = await rename(app, env, "x".repeat(21));
+    expect(invalid.status).toBe(400);
+    expect(((await invalid.json()) as { error: { code: string } }).error.code).toBe(
+      "invalid_trainer_name",
+    );
+
+    const ok = await rename(app, env, "Still Free");
+    expect(ok.status).toBe(200);
+  });
+
+  it("needs a profile first and a token", async () => {
+    const { app, env } = setup();
+    const noProfile = await rename(app, env, "Early Name");
+    expect(noProfile.status).toBe(409);
+    expect(((await noProfile.json()) as { error: { code: string } }).error.code).toBe(
+      "profile_required",
+    );
+    const noToken = await request(
+      app,
+      env,
+      "/me/rename",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Early Name" }),
+      },
+      null,
+    );
+    expect(noToken.status).toBe(401);
+  });
+});
+
 describe("log hygiene", () => {
   it("never logs tokens, emails, display names or Turnstile tokens", async () => {
     const records: Parameters<typeof createCaptureLogger>[0] = [];
@@ -421,7 +514,7 @@ describe("log hygiene", () => {
 });
 
 describe("supabase auth metadata", () => {
-  it("extracts display name from user_metadata name keys", async () => {
+  it("ignores user_metadata name keys: the principal never carries a provider name", async () => {
     const { createHs256Verifier } = await import("../src/auth");
     const secret = "test-secret";
     const header = base64UrlEncodeText(JSON.stringify({ alg: "HS256", typ: "JWT" }));
@@ -429,7 +522,14 @@ describe("supabase auth metadata", () => {
       JSON.stringify({
         sub: "user-meta",
         exp: Math.floor(Date.now() / 1000) + 3600,
-        user_metadata: { full_name: "  Grace   Hopper  " },
+        name: "Grace Hopper",
+        full_name: "Grace Hopper",
+        user_name: "gracehopper",
+        user_metadata: {
+          name: "Grace Hopper",
+          full_name: "  Grace   Hopper  ",
+          user_name: "gracehopper",
+        },
       }),
     );
     const key = await crypto.subtle.importKey(
@@ -449,6 +549,6 @@ describe("supabase auth metadata", () => {
       .replace(/\//g, "_")
       .replace(/=+$/, "");
     const principal = await createHs256Verifier(secret)(`${header}.${body}.${signatureSegment}`);
-    expect(principal).toEqual({ userId: "user-meta", displayName: "Grace Hopper" });
+    expect(principal).toEqual({ userId: "user-meta", displayName: null });
   });
 });
