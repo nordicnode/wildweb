@@ -1,8 +1,10 @@
 # Wildweb: Capitals — permanent civic layer (design check)
 
-*Design check for board task #12, 2027-01-01 (KAI). No code in this PR: this
-doc is the proposal Hark approves, changes or rejects before any generator,
-data file or map work starts. It covers only the permanent layer of
+*Design check for board task #12, 2027-01-01 (KAI), approved by Hark on
+PR #314 (LGTM; all 12 questions decided — see Decisions below and ADR-0701).
+No code in this PR: this doc is the approved design the C1–C3 build slices
+(Hark cutting them as board tasks) implement, before any generator, data
+file or map work starts. It covers only the permanent layer of
 `docs/design/titans.md` — concepts D (Capitals/hubs) + E (Grand Bazaars) and
 the Capital half of §4 (procedural generator) and §3.7 (Capitals every day).
 The weekly event layer (Blight Surge → Titan Hunt → Citadel Contest,
@@ -10,10 +12,38 @@ titans.md §3.1–3.6, milestones T1/T3/T4) is out of scope here; the pure hunt
 rules already landed as `shared/src/titan.ts` (ADR-0572, PARTIAL, unwired).
 Brand rules are `docs/design/titans-brand-policy.md`; privacy is ADR-0043.*
 
-## TL;DR of the proposal
+## Decisions (Hark, PR #314 review)
+
+Hark: "LGTM, arm after KAI records the decisions. Careful, grounded
+proposal; the capitalId privacy mechanism is exactly right." Decided:
+
+- **Q1 (a)** Opaque `capitalId` everywhere; domains only in the bundled
+  roster for on-device matching and labels.
+- **Q2 (a)** titans.md's roster; the Swamp absence is stated as a deliberate
+  brand-policy choice (news sites), revisited after launch. (With Q8 the
+  roster is 11 Capitals, below.)
+- **Q3 (c)** Layered naming: "Place — Institution, Role".
+- **Q4 (a)** Hand-picked landmark tiles for the 4 non-landmark Capitals;
+  aliases on-device only; alias dens never merged.
+- **Q5 (a)** Seasonal dressing only re-rolls; identity is permanent.
+- **Q6 (a)** Capital markers/labels always visible; terrain fogs normally.
+- **Q7 (a)** No presence mechanics in v1 (no Witness stamp).
+- **Q8 (a), amended** Front doors only in C1–C3, and **Hagglers' Ring is
+  dropped — 11 Capitals** until player trading exists (no dormant dead
+  end, cohesion 5.2). ebay.com / Haggler's Rest stays an ordinary landmark
+  den; it can return as a Capital only with a real trading service.
+- **Q9 (a)** Snapshot `world.overrides` in C3, day one.
+- **Q10 (a)** No holder storage now.
+- **Q11 (a)** Generator scope is Capital identity only.
+- **Q12** ADR-0701 (KAI extension block; 0700 is clan wars).
+
+The sections below are updated to these decisions; §9 keeps the original
+questions with their decided answers for the record.
+
+## TL;DR of the approved design
 
 - A **Capital is an editorial record, not a discovered place**: a short
-  curated roster (titans.md proposes 12 mega-sites), each with an opaque
+  curated roster (titans.md proposed 12 mega-sites; 11 approved, Q8), each with an opaque
   `capitalId`, one civic role, one landmark on the map, and generated
   seasonal dressing. Nothing about a Capital is derived from any player's
   browsing, ever.
@@ -33,10 +63,12 @@ Brand rules are `docs/design/titans-brand-policy.md`; privacy is ADR-0043.*
   facet), with curated overrides winning over generated output, a blocklist,
   and golden-vector unit tests as the pass bar (§6). Identity is permanent;
   only seasonal dressing re-rolls (Q5).
-- **Two collisions with what is already on `main`** need Hark's call before
-  code: 8 of the 12 proposed Capitals already exist as map **landmarks**
-  under different fantasy names, 4 are not landmarks at all, and the roster
-  has **no Swamp Capital** (§1, Q2/Q3).
+- **Collisions with what is already on `main`** (decided, Q2–Q4): 7 of the
+  11 Capitals already exist as map **landmarks** under different fantasy
+  names (layered "Place — Institution, Role" naming), 4 are not landmarks
+  and get hand-picked tiles, and the roster has **no Swamp Capital** — a
+  deliberate brand-policy choice for the news biome, revisited after
+  launch (§1).
 
 ## 1. What exists today (grounded in `main` @ `f00fd19`)
 
@@ -53,8 +85,8 @@ Brand rules are `docs/design/titans-brand-policy.md`; privacy is ADR-0043.*
   `x.com` are separate curated dens, as are `amazon.com` and `amazon.co.uk`
   (both in `domains.json`, both bazaar).
 - **Featured sites** (`data/featured-sites.json`, ADR-0225): 12 curated sites
-  per biome, one picked per biome per day for spawn bonuses. All 12
-  proposed Capitals are in this list; the two systems must not fight over
+  per biome, one picked per biome per day for spawn bonuses. All 11
+  Capitals are in this list; the two systems must not fight over
   "today's special site" copy, and a Capital's seasonal dressing must not
   read as a second daily-featured bonus.
 - **Civic systems already live** that titans.md §3.7 would otherwise invent:
@@ -71,7 +103,7 @@ Brand rules are `docs/design/titans-brand-policy.md`; privacy is ADR-0043.*
 
 ### The roster collision
 
-titans.md's 12 Capitals against today's landmarks:
+titans.md's proposed Capitals against today's landmarks (Hagglers' Ring dropped by Q8):
 
 | Proposed Capital (titans.md) | Biome | Landmark today | Same place, two names? |
 |---|---|---|---|
@@ -81,19 +113,19 @@ titans.md's 12 Capitals against today's landmarks:
 | The Thousand Burrows (reddit.com) | Reef | Thousand Shoals | yes |
 | The Long Caravan (amazon.com + aliases) | Bazaar | Grand Souk | yes |
 | The Provision Hall (walmart.com) | Bazaar | — not a landmark | no fixed map spot yet |
-| Hagglers' Ring (ebay.com) | Bazaar | Haggler's Rest | yes |
+| ~~Hagglers' Ring (ebay.com)~~ — dropped, Q8 | Bazaar | Haggler's Rest | stays an ordinary landmark den until player trading exists |
 | The Glass Orchard (apple.com) | Caverns | — not a landmark | no fixed map spot yet |
 | The Forge-Hive (github.com) | Caverns | Forkdeep | yes |
 | The Old Commons (facebook.com) | Reef | — not a landmark | no fixed map spot yet |
 | The Murmuration Spire (x.com) | Reef | Chatter Key | yes |
 | The Lantern Theatre (netflix.com) | Jungle | Duskvine | yes |
 
-Biome spread is Caverns 3, Reef 3, Bazaar 3, Jungle 2, Highlands 1,
-**Swamp 0** — while landmarks are an even 4 per biome. Whether Swamp (the
-news biome: cnn.com, bbc.co.uk, nytimes.com, theguardian.com are its
-landmarks) is deliberately Capital-free — a defensible brand-policy call,
-since a civic role on a news site invites portrayal risk — is not stated in
-titans.md. That is Q2.
+Biome spread of the approved 11 is Caverns 3, Reef 3, Bazaar 2, Jungle 2,
+Highlands 1, **Swamp 0** — while landmarks are an even 4 per biome. Swamp
+(the news biome: cnn.com, bbc.co.uk, nytimes.com, theguardian.com are its
+landmarks) is **deliberately Capital-free as a brand-policy choice**: a
+civic role on a news site invites portrayal risk (Q2, decided). Revisit
+after launch.
 
 ## 2. The Capital record and roster selection
 
@@ -123,7 +155,7 @@ the shared types beside the generator):
 Rules proposed for the roster itself:
 
 - Every Capital's site must already be **curated** in `data/domains.json`
-  with the same biome (all 12 above already are — checked). A Capital is
+  with the same biome (all 11 above already are — checked). A Capital is
   never a wild site, so no Capital path ever needs the ADR-0043
   DNS-verification flow.
 - One role per Capital, roles unique across the roster (two quest boards
@@ -136,17 +168,16 @@ Rules proposed for the roster itself:
   (Q4).
 - The 4 non-landmark Capitals need hand-picked tiles on their biome
   continent (same process as `LANDMARKS`: dry land, road anchor, label
-  room), or the roster changes to landmark sites only (Q2/Q4). Map
-  positions are never generated from the domain — `placeDen` already does
+  room) (Q4, decided). Map positions are never generated from the domain — `placeDen` already does
   that for ordinary curated dens, and a Capital must sit somewhere a human
   chose, at a spot that does not move when data changes.
 
 ## 3. Privacy: the site-key mechanism (ADR-0043)
 
 This is the part to get exactly right, so it is spelled out as a mechanism,
-not a promise. Three candidate mechanisms were considered:
+not a promise. Three candidate mechanisms were considered (A decided, Q1):
 
-- **A. Opaque `capitalId` everywhere (recommended).** Domains exist only in
+- **A. Opaque `capitalId` everywhere (decided, Q1).** Domains exist only in
   the bundled roster as plain-text place labels (brand-policy rule 1) and
   as the on-device match table. Everything downstream — generator seed,
   server rows, logs, snapshot, analytics-shaped counters — names the
@@ -188,7 +219,7 @@ scripts, no host permissions, no page fetches (rules 7–8) — unchanged.
   future presence-gated feature (the Witness stamp, titans.md §3.2) breaks
   it for that feature and must be designed separately: tap-to-claim only,
   stores `(player, capitalId, date)` and nothing else, capped and cosmetic
-  (Q7).
+  (Q7: no presence mechanics in v1).
 - Generator seeds, market-stock seeds and festival seeds derive from
   `capitalId` + season/week (§6), so no seed in any log or row can be
   reversed into a domain. This deliberately differs from titans.md §4,
@@ -207,7 +238,7 @@ and original, never built from the domain's letters (rule 10, titans.md
 "Wildweb is not affiliated with, endorsed or sponsored by any website
 shown. Site names identify locations only." No Capital copy prompts the
 player to visit or act on the real site (rule 6); presence is flavour and,
-at most, the capped cosmetic stamp in Q7.
+not at all in v1 (Q7).
 
 ### 3.4 Rename / remove within 24 h
 
@@ -218,10 +249,9 @@ keyed by `capitalId`, supporting `hide`, `rename`, `role` swap and
 `avoidRamps`. The bundled roster is the fallback when the snapshot is
 stale or absent; a hidden Capital disappears from map, card and services
 but its id stays reserved forever (never recycled onto another site, so old
-rows and titles keep meaning what they meant). Whether this channel is
-built in the first code slice or deferred until the first complaint risk is
-real is Q9 — the recommendation is day one, because retrofitting a kill
-switch after launch is exactly when it is needed fastest.
+rows and titles keep meaning what they meant). This channel is built in
+C3, day one (Q9, decided), because retrofitting a kill switch after launch
+is exactly when it is needed fastest.
 
 ## 4. Civic roles: front doors, not new islands
 
@@ -242,7 +272,6 @@ room that must be occupied to function.
 | `recruit-board` | The Thousand Burrows | clans | clan directory entry | templated LFG posts (72 h, no free text) |
 | `grand-bazaar` | The Long Caravan | Trader (+ existing Bazaar-landmark 10% discount) | themed Trader entry | rotating stock `hash(week, capitalId)`, weekly limits, Wandering Peddler |
 | `provision-hall` | The Provision Hall | materials / forage | materials entry | bulk material stock |
-| `trading-post` | Hagglers' Ring | — (no player trading) | **dormant**: landmark + lore only, no fake service | player trading, if it ever ships |
 | `dye-works` | The Glass Orchard | cosmetics / Trader titles | cosmetics entry | dye stock |
 | `forge` | The Forge-Hive | crafting / recipes | recipes entry | holder craft discount (T4 perk) |
 | `commons` | The Old Commons | tribes | tribe standings / rally entry | rally pings (2/day holder perk) |
@@ -251,15 +280,15 @@ room that must be occupied to function.
 
 Notes for Hark:
 
-- **Hagglers' Ring is the honesty test.** titans.md already hedges it
-  ("once trading ships"). V1 must not ship a trading post with nothing to
-  trade; either it is visibly dormant (a ring of empty stalls and lore
-  saying traders are coming) or ebay.com gets a different role / drops off
-  the roster until trading exists (Q8).
+- **Hagglers' Ring is dropped, not dormant (Q8, decided).** titans.md
+  hedged it ("once trading ships"); Hark ruled no dormant dead end
+  (cohesion 5.2), so the roster is 11 Capitals and ebay.com stays the
+  ordinary Haggler's Rest landmark den until player trading exists. No
+  `trading-post` role ships in v1.
 - **Perks and Besieged are event-layer, not permanent-layer.** Holder
   perks, Citadel Contest and "service closed for the weekend" (titans.md
   §3.6) depend on T4. The permanent layer should not pre-build perk hooks
-  beyond keeping `role` as data so a perk can attach later (Q10).
+  beyond keeping `role` as data so a perk can attach later (Q10: no holder storage now).
 - **No new currency.** Markets spend Shells, sunk through crafting as
   today (titans.md §3.7). Any rotating stock is a Shell sink with weekly
   per-item limits; nothing on a market is power that cannot be earned
@@ -267,17 +296,17 @@ Notes for Hark:
 
 ## 5. Map presentation and the Capital card
 
-- **Reuse the landmark layer.** The 8 landmark Capitals keep their tile,
+- **Reuse the landmark layer.** The 7 landmark Capitals keep their tile,
   roads and grand lair; Capital-hood is an added layer (role banner/icon,
   label treatment, card), not a second building on the same tile. The 4
   new Capitals get landmark-grade treatment at their hand-picked tiles
-  (Q4) so all 12 read at the same rank.
-- **Name reconciliation (Q3).** Options: (a) landmark name wins, Capital
+  (Q4) so all 11 read at the same rank.
+- **Name reconciliation (Q3, decided: layered).** Options considered: (a) landmark name wins, Capital
   name dropped ("Grand Souk" is the place, role shown as subtitle);
   (b) Capital name replaces landmark name everywhere (map labels, search,
   Chronicle history all rename); (c) both, layered — place name primary,
   institution as subtitle ("Grand Souk — The Long Caravan, Grand Bazaar").
-  Recommendation: (c) for the 8 existing landmarks, since players may
+  Decided: (c) for the 7 existing landmarks, since players may
   already know "Forkdeep", and the institution name is what titans.md's
   lore, perks and Chronicle lines want to reference; single name for the 4
   new Capitals, where there is nothing to preserve.
@@ -291,8 +320,8 @@ Notes for Hark:
   a terrain paint layer; markers sit above it), while search only reveals
   a typed long-tail site where the player has explored. Capitals are
   public civic places every player is told about in onboarding copy;
-  proposal: keep the landmark behaviour — Capital markers and labels
-  always visible, terrain around them still fogs normally (Q6).
+  decided (Q6): keep the landmark behaviour — Capital markers and labels
+  always visible, terrain around them still fogs normally.
 - **Capital card.** Tapping a Capital (map or side panel when on its site)
   opens a card: fictional name, plain-text site label, role in one plain
   sentence, the service entry (§4), generated lore line, disclaimer in the
@@ -311,13 +340,13 @@ Per the standing rule, screenshots go in the PR under `docs/shots/pr-<n>/`,
 from the real built extension (`extension/shots/capture.ts` views, demo
 API seeding a Capital state):
 
-1. Hub map World view (1366×768) — all 12 Capital markers among landmarks.
+1. Hub map World view (1366×768) — all 11 Capital markers among landmarks.
 2. Region view centred on one Capital per biome type present, and Close
    view on one landmark Capital + one new Capital (grand lair, banner,
    label, neighbouring dens for scale).
 3. Capital card in the side panel at 360 px DPR1 and 400 px DPR2, plus
    Hub 1366×768; before = same views on `origin/main`.
-4. A contact sheet of all 12 generated Capital identities (name, banner,
+4. A contact sheet of all 11 generated Capital identities (name, banner,
    palette, lore) at 8× from the preview script (§6), judged against
    `docs/art-reference/good-*`.
 5. Fresh-profile shot proving a new player can find the Wellspring quest
@@ -363,8 +392,8 @@ order. Facets:
   not curated (grammar below), landmark variant parts (plinth / hall /
   roof / tower / banner from the biome kit, titans.md §4), palette ramp
   from the reviewed biome set minus `avoidRamps`, banner sigil, one lore
-  line. For the 12 curated Capitals most of this is override, and the
-  generator is the fallback that makes a 13th Capital cheap and the
+  line. For the 11 curated Capitals most of this is override, and the
+  generator is the fallback that makes a 12th Capital cheap and the
   long-tail guardian reuse (titans.md §4) possible.
 - **Seasonal (dressing substream):** festival theme, banner trim colour,
   lore variant, market stock seed. Re-rolls every 4-week season; the
@@ -395,12 +424,12 @@ order. Facets:
   never changes the seed, so removing it restores the generated identity
   exactly.
 - **Preview:** a `pnpm capitals:preview <season>` script (titans.md §4's
-  `titans:preview`, Capital half) renders the 12-identity contact sheet
+  `titans:preview`, Capital half) renders the 11-identity contact sheet
   for approval before a season or roster change goes live.
 
 **Unit-test pass bar** (board task #12: "pure generator unit tests"):
 
-1. Determinism: golden vectors for all 12 Capitals × 2 seasons × current
+1. Determinism: golden vectors for all 11 Capitals × 2 seasons × current
    version; same input twice → deep-equal output.
 2. Distinctness: no two Capitals share (name, banner sigil, palette) in
    the same season; seasonal dressing actually changes across seasons
@@ -419,18 +448,19 @@ order. Facets:
    resolves to the same `capitalId` and therefore the same identity.
 7. Palette: every generated ramp is in the reviewed biome set.
 
-## 7. Build slices after approval (not in this PR)
+## 7. Approved build slices (not in this PR; Hark cutting C1–C3 as board tasks)
 
 1. **C1 — data + generator.** `data/capitals.json`, shared types +
    `generateCapital`, blocklist/banks, preview script, unit tests above.
    No UI, no endpoint, no migration.
-2. **C2 — map presence.** Landmark tiles for new Capitals (if Q2/Q4 keep
-   them), Capital marker/label layer, fog exemption (Q6), screenshots per
+2. **C2 — map presence.** Hand-picked landmark tiles for the 4 new
+   Capitals (Q4), Capital marker/label layer, always-visible markers (Q6),
+   screenshots per
    §5. Needs graphics review like all map art.
 3. **C3 — Capital card + front doors.** Side-panel/Hub card, service
    entries into quests/Chronicle/Trader/crafting/clans/dex, disclaimer
-   footer, on-device tab matching. Snapshot `world.overrides` if Q9 says
-   day one (recommended; if deferred, C3 is where it lands).
+   footer, on-device tab matching, and snapshot `world.overrides` day one
+   (Q9). Front doors only; no presence mechanics (Q7), no holder (Q10).
 4. **C4 — markets & boards (titans.md T5).** Rotating stock, weekly
    limits, Wandering Peddler, templated recruit/LFG board, festival
    themes. Economy numbers need their own sign-off; none are proposed
@@ -447,7 +477,8 @@ order. Facets:
   future roster addition re-open it per site.
 - **Empty-town feel** (concept D): mitigated by usable-from-anywhere
   services and front-door integration; a Capital with a dormant service
-  (Hagglers' Ring) is the sharpest version of this risk.
+  would be the sharpest version of this risk, which is why Hagglers' Ring
+  was dropped rather than shipped dormant (Q8).
 - **Duplicating live systems**: quests, Chronicle, Trader, clans and
   featured sites already cover much of §3.7; every Capital surface must
   name the system it fronts or it does not ship.
@@ -460,7 +491,11 @@ order. Facets:
 - **Economy inflation** (concept E): rotating stock is a Shell sink with
   weekly limits, never a faucet; C4 needs its own numbers review.
 
-## 9. Open questions for Hark (decision-ready)
+## 9. Questions for Hark — decided (PR #314, ADR-0701)
+
+All twelve were decided as recorded in Decisions above; the original
+options/recommendations are kept below, with the outcome noted where it
+differs from the recommendation (Q8) or assigns a number (Q12).
 
 **Q1. Site-key mechanism.** (a) Opaque `capitalId` as seed/key everywhere,
 domains only in the bundled roster for on-device matching + plain-text
@@ -521,9 +556,9 @@ motivates it), not the permanent layer.
 boards in C4 (recommended); (b) rotating Grand Bazaar stock in the first
 code slice; (c) drop Hagglers' Ring from the roster until trading ships
 vs. ship it visibly dormant.
-*Recommendation: (a), and dormant-but-honest for Hagglers' Ring* — an
-empty ring with lore is a place; a fake trading UI is a broken promise.
-If dormant reads as unfinished in screenshots, drop it to 11 Capitals.
+*Recommendation was (a) with dormant-but-honest Hagglers' Ring; Hark
+decided (a) amended — drop Hagglers' Ring to 11 Capitals until trading
+exists (no dormant dead end, cohesion 5.2).*
 
 **Q9. Override channel timing.** (a) Snapshot `world.overrides`
 (hide/rename/role/avoidRamps) in C3, day one (recommended); (b) bundled
@@ -546,9 +581,6 @@ Titan names/art now would pre-empt the T1/T2 design check and the
 world-boss reconciliation already flagged in ADR-0572.
 
 **Q12. ADR number.** The KAI block 0566–0573 is exhausted: 0566–0572 are
-on `main`, 0573 is claimed by the unmerged world-boss v1 branch. This
-design PR therefore carries no ADR. On approval, C1 needs a number
-assigned outside that block (or confirmation to take the next free number
-on `main` at that time).
-*Recommendation: assign on approval; do not reuse 0573 while that branch
-is live.*
+on `main`, 0573 is claimed by the unmerged world-boss v1 branch.
+*Decided: ADR-0701 from the KAI extension block (0700 is clan wars); this
+PR records it in `docs/DECISIONS.md`.*
