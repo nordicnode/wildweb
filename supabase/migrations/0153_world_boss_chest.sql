@@ -19,6 +19,11 @@
 -- a newer Worker against 0143 SQL would still be clamped at 120 but its
 -- 6/12/20 payload pays correctly and only the egg is missing).
 -- Idempotent: safe to paste twice (create or replace + re-asserted grants).
+-- Cross-PR: #341 (0154, scroll sources) also recreates
+-- world_boss_strike_apply. Whichever lands second must recreate it from
+-- the other's definition, carrying BOTH deltas (this chest payout and
+-- 0154's T3 scroll), and drop the other's number from
+-- KNOWN_MIGRATION_GAPS if listed; a fresh review of that function then.
 
 alter table public.world_bosses enable row level security;
 alter table public.world_boss_strikes enable row level security;

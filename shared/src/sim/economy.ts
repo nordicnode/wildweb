@@ -644,7 +644,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
     }
     // Weekly world-boss chest (ADR-0704): Shells + Blightshards at the
     // archetype tier, once a week when the boss falls in its last-three-days
-    // hunt window (modelled the day before week-end claims, so the spike
+    // hunt (modelled the day before week-end claims, so the spike
     // does not stack on weekly quest + clan goal day). Strike energy is
     // not modelled here; the chest is the economy flow being bounded.
     if (day % 7 === 5 && archetype.worldBossTier > 0) {
