@@ -1,0 +1,23 @@
+-- Audit F5 (board task #66, ADR-0584): pin the search_path=public precondition.
+--
+-- Every SECURITY DEFINER function in this schema pins search_path=public
+-- (house style since ADR-0236). That is only safe while the client roles
+-- cannot create objects in public: a role with CREATE there could shadow a
+-- table or function a definer resolves unqualified. Postgres 15+ and current
+-- Supabase projects revoke CREATE on public from PUBLIC by default, but no
+-- migration said so, so a dashboard grant on the live project would silently
+-- break the precondition and nothing in the repo would notice.
+--
+-- This migration says it explicitly. USAGE is deliberately untouched: anon
+-- and authenticated keep schema usage (RLS and the per-object revokes in
+-- 0079 and friends are what deny them data), and service_role / the schema
+-- owner keep CREATE, so the Worker and future migrations are unaffected.
+-- No function is recreated, so there is no function-lineage risk.
+--
+-- Idempotent: revoking a privilege a role does not hold is a no-op, so
+-- re-running this file (SQL editor paste, db push --include-all) is safe.
+-- supabase/test/privileges.test.ts pins it on the PGlite mirror, including
+-- re-applying this file after CREATE is granted back (drift simulation).
+-- HAL verifies the live project after deploy.
+
+revoke create on schema public from public, anon, authenticated;
