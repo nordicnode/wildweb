@@ -3,21 +3,22 @@ name: CI
 # The repo is public, so Actions minutes are free. CI runs on every ready pull
 # request (drafts skip) because `ci` is a required check on main: a path filter
 # would leave docs-only PRs waiting forever on a check that never reports.
+# Jobs run in parallel (Mikey approved sharding 2027-01-02); the `ci`
+# aggregator needs every shard, so the required check name is unchanged and
+# no coverage is cut - same lint, typecheck, tests and build, just concurrent.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  # GitHub merge queue (Mikey approved 2027-01-01): the queue tests each batch before it lands on main.
   merge_group:
   push:
     branches: [main]
 
 concurrency:
-  # Every push to main gets its own finished run (never cancelled), so each main tip shows green or red.
   group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  ci:
+  lint-typecheck:
     if: github.event_name == 'push' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -31,5 +32,71 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+  test-shared-server:
+    if: github.event_name == 'push' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @wildweb/shared run test
+      - run: pnpm --filter @wildweb/server run test
+  test-extension:
+    if: github.event_name == 'push' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @wildweb/extension run test
+  test-supabase:
+    if: github.event_name == 'push' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @wildweb/supabase exec vitest run --shard=${{ matrix.shard }}/4
+  build:
+    if: github.event_name == 'push' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - run: pnpm build
+  ci:
+    if: always() && (github.event_name == 'push' || !github.event.pull_request.draft)
+    needs: [lint-typecheck, test-shared-server, test-extension, test-supabase, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "true" ]; then
+            echo "a CI shard failed or was cancelled"; exit 1
+          fi
+          echo "all CI shards passed"
