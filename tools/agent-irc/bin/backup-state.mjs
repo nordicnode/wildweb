@@ -8,9 +8,9 @@
 // while the room is writing; -wal/-shm are never copied), other
 // files copied as-is. Treat backups like the state itself.
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 
 export const KEEP_BACKUPS = 7;
