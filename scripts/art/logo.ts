@@ -17,6 +17,7 @@
 //   extension/public/art/logo/lockup.png              (emblem + wordmark, 1x)
 //   docs/logo/banner.png                              (README header, 3x)
 //   docs/logo/store-300.png                           (Edge store logo, 32 px art x9)
+//   docs/store/images/promo-*.png                     (440x280 + 1400x560 tiles, ADR-0603)
 //   docs/logo/lockup-8x.png, icons.png, concepts.png  (previews for review)
 //   docs/logo/emblem.svg, lockup.svg                  (same pixels as rects)
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -551,7 +552,7 @@ function web(img: Img, cx: number, cy: number, dir: 1 | -1, reach: number): void
     const [x, y] = spoke(a, reach);
     line(img, cx, cy, x, y, thread);
   }
-  for (const r of [12, 24, 37, 51]) {
+  for (const r of [12, 24, 37, 51].map((v) => Math.round((v * reach) / 64))) {
     for (let i = 1; i < angles.length; i++) {
       const [ax, ay] = spoke(angles[i - 1] as number, r);
       const [bx, by] = spoke(angles[i] as number, r);
@@ -600,18 +601,27 @@ function banner(lock: Img): Img {
     }
     paste(out, sprite, x, y, i >= 3);
   });
-  // Pixel frame: a dark rim with an inner panel edge, corners knocked off.
-  for (let x = 0; x < W; x++) {
-    set(out, x, 0, hex(DROP));
-    set(out, x, H - 1, hex(DROP));
-    set(out, x, 1, hex("#2b3558"));
-    set(out, x, H - 2, hex("#2b3558"));
+  frame(out, 2);
+  return out;
+}
+
+/** Pixel frame: a dark rim with an inner panel edge, corners knocked off. */
+function frame(out: Img, t: number): void {
+  const { width: W, height: H } = out;
+  // Horizontal bands first, then vertical, so the corners match the banner.
+  for (let i = 0; i < t; i++) {
+    const c = hex(i === t - 1 ? "#2b3558" : DROP);
+    for (let x = 0; x < W; x++) {
+      set(out, x, i, c);
+      set(out, x, H - 1 - i, c);
+    }
   }
-  for (let y = 0; y < H; y++) {
-    set(out, 0, y, hex(DROP));
-    set(out, W - 1, y, hex(DROP));
-    set(out, 1, y, hex("#2b3558"));
-    set(out, W - 2, y, hex("#2b3558"));
+  for (let i = 0; i < t; i++) {
+    const c = hex(i === t - 1 ? "#2b3558" : DROP);
+    for (let y = 0; y < H; y++) {
+      set(out, i, y, c);
+      set(out, W - 1 - i, y, c);
+    }
   }
   for (const [x, y] of [
     [0, 0],
@@ -621,6 +631,60 @@ function banner(lock: Img): Img {
   ] as const) {
     set(out, x, y, [0, 0, 0, 0]);
   }
+}
+
+/**
+ * Store promo tile (ADR-0603, the ADR-0081 follow-up): the banner parts —
+ * lockup, tagline, the six founders, corner webs, stars, pixel frame — laid
+ * out at integer scales on the exact canvas a store asks for. No new art.
+ */
+function promoTile(
+  lock: Img,
+  W: number,
+  H: number,
+  o: {
+    lockScale: number;
+    tagScale: number;
+    founderScale: number;
+    step: number;
+    lockY: number;
+    tagY: number;
+    founderY: number;
+    webReach: number;
+    frameT: number;
+    stars: number;
+  },
+): Img {
+  const out = image(W, H, NAVY);
+  web(out, 1, 1, 1, o.webReach);
+  web(out, W - 2, 1, -1, o.webReach);
+  const rand = lcg(0x5eed);
+  for (let i = 0; i < o.stars; i++) {
+    const x = Math.floor(rand() * W);
+    const y = Math.floor(rand() * (H / 2));
+    set(out, x, y, hex(rand() < 0.2 ? "#3d4a78" : "#24305a"));
+  }
+  const bigLock = scale(lock, o.lockScale);
+  paste(out, bigLock, Math.floor((W - bigLock.width) / 2), o.lockY);
+  const tag = scale(smallText("EVERY WEBSITE IS A WILD PLACE", "#8d97b8"), o.tagScale);
+  paste(out, tag, Math.floor((W - tag.width) / 2), o.tagY);
+  const spriteSize = 48 * o.founderScale;
+  const left = Math.floor((W - o.step * 5 - spriteSize) / 2);
+  FOUNDERS.forEach((id, i) => {
+    const sprite = scale(
+      readPng(path.join(root, "extension/public/art/creatures", `${id}.png`)),
+      o.founderScale,
+    );
+    const x = left + i * o.step;
+    const k = o.founderScale;
+    for (let dx = 11 * k; dx < 37 * k; dx++) {
+      const edge = dx < 14 * k || dx > 33 * k;
+      set(out, x + dx, o.founderY + 46 * k, hex(DROP));
+      if (!edge) set(out, x + dx, o.founderY + 47 * k, hex(DROP));
+    }
+    paste(out, sprite, x, o.founderY, i >= 3);
+  });
+  frame(out, o.frameT);
   return out;
 }
 
@@ -823,6 +887,41 @@ function main(): void {
     ),
   );
   write("docs/logo/store-300.png", encodePng(pad(scale(e32, 9), 300)));
+  // Store promo tiles at the exact Chrome/Edge sizes (ADR-0603).
+  write(
+    "docs/store/images/promo-small-440x280.png",
+    encodePng(
+      promoTile(lock, 440, 280, {
+        lockScale: 3,
+        tagScale: 2,
+        founderScale: 1,
+        step: 64,
+        lockY: 26,
+        tagY: 138,
+        founderY: 196,
+        webReach: 96,
+        frameT: 3,
+        stars: 70,
+      }),
+    ),
+  );
+  write(
+    "docs/store/images/promo-marquee-1400x560.png",
+    encodePng(
+      promoTile(lock, 1400, 560, {
+        lockScale: 6,
+        tagScale: 4,
+        founderScale: 3,
+        step: 196,
+        lockY: 48,
+        tagY: 268,
+        founderY: 336,
+        webReach: 190,
+        frameT: 5,
+        stars: 160,
+      }),
+    ),
+  );
   write("docs/logo/emblem.svg", toSvg(e32, "Wildweb"));
   write("docs/logo/lockup.svg", toSvg(lock, "Wildweb"));
 }

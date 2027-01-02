@@ -111,8 +111,8 @@ Bugs and feedback: email a support address Mikey reads.
 ### Images
 
 - **Extension logo** (required): 300×300 PNG, square: `docs/logo/store-300.png` (the Sprout emblem, 32 px art × 9, ADR-0081).
-- **Screenshots** (optional, up to 6, 1280×800 or 640×480): the side panel signed out, tribe pick, starter hatch, scouting a den, the badge on a site.
-- **Small promotional tile** 440×280 and **large tile** 1400×560: optional for the alpha.
+- **Screenshots** (optional, up to 6, 1280×800 or 640×480): the side panel signed out, tribe pick, starter hatch, scouting a den, the Hub map. The five 1280×800 files and their capture status are listed in `images/README.md`; they are captured from the built extension, never mockups.
+- **Small promotional tile** 440×280 (`images/promo-small-440x280.png`) and **large tile** 1400×560 (`images/promo-marquee-1400x560.png`): done, composed from the banner parts (ADR-0603); optional for the alpha.
 
 ## Notes for certification (paste at submit time)
 

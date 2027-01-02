@@ -33,8 +33,8 @@ Reuse the Edge description from `docs/store/edge-listing.md` unchanged, except "
 ### Images
 
 - **Store icon** (required): 128×128 PNG, the bundled manifest icon.
-- **Screenshots** (at least one, 1280×800 or 640×400): the side panel signed out, tribe pick, starter hatch, scouting a den, the badge on a site.
-- **Small promotional tile** 440×280 and **marquee tile** 1400×560: optional for the alpha.
+- **Screenshots** (at least one, 1280×800 or 640×400): the side panel signed out, tribe pick, starter hatch, scouting a den, the Hub map. The five 1280×800 files and their capture status are listed in `images/README.md`; they are captured from the built extension, never mockups.
+- **Small promotional tile** 440×280 (`images/promo-small-440x280.png`) and **marquee tile** 1400×560 (`images/promo-marquee-1400x560.png`): done, composed from the banner parts (ADR-0603); optional for the alpha.
 
 ## Privacy practices tab
 

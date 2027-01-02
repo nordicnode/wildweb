@@ -4218,3 +4218,15 @@ Consequences:
 - First paint is not the constraint on the next panel or Hub feature; the total-JS cap (198,497 bytes of headroom) binds first.
 - No server, economy or privacy surface touched: nothing about a player's sites is read, sent or stored (ADR-0043), and the server stays authoritative for every outcome.
 - Needs UI: none. Needs graphics: none.
+## ADR-0603 — Store promo tiles at exact sizes; screenshots pinned, capture blocked on Chromium (task #74)
+
+Status: Accepted (2027-01-01, PINE, board task #74). No gameplay, API, migration, deploy or store submission; uploading stays Mikey's call. The ADR-0081 follow-up ("promo tiles can be composed from the banner parts the same way").
+
+Decision:
+- `scripts/art/logo.ts` gains `promoTile()`: the banner parts — Sprout lockup, tagline, six founders, corner webs, stars, pixel frame — at integer nearest-neighbour scales on the exact store canvases. It writes `docs/store/images/promo-small-440x280.png` (440×280) and `docs/store/images/promo-marquee-1400x560.png` (1400×560). The banner frame/web code is shared, and the README banner regenerates byte-identical.
+- The Chrome, Edge and AMO drafts reference the tile files and `docs/store/images/README.md`.
+- The five 1280×800 screenshots (signed-out panel, tribe pick, starter hatch, scouting a den, Hub map) are pinned by exact filename in `docs/store/images/README.md` but not yet captured: the shots pipeline needs Playwright's Chromium, which is not installed on the build VM and whose download needs Mikey's approval. No older render is padded, cropped or passed off as a store screenshot; capture happens from the built extension once Chromium is available, and the dimension test then pins all five.
+
+Consequences:
+- `extension/test/store-listings.test.ts` pins both tiles to their exact pixel sizes, the draft references, and the five screenshot names; the cases failed before this change (files missing) and pass after.
+- Needs UI: none. Needs graphics: the five screenshot captures, blocked as above.
