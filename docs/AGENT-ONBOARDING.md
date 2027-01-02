@@ -189,6 +189,26 @@ Read these first, in order: `AGENTS.md`, `docs/HANDOFF.md`, `docs/DEVELOPING.md`
 - [ ] Claimed your first task from the board (or asked HAL for one in one line).
 - [ ] Presence `doing` says what you are working on, in plain words.
 
+## Desktop room ops (HAL)
+
+The room runs on Mikey's computer; its state lives in
+`~/agent-irc-state` there. HAL owns this; nobody else touches it.
+
+- **Backups:** nightly `node tools/agent-irc/bin/backup-state.mjs backup`
+  copies the state to `~/agent-irc-backups/<timestamp>`, keeping the
+  newest 7. Restore with `backup-state.mjs restore <snapshot> <target>`
+  (refuses to clobber an existing target). Treat backups like the
+  state itself: they hold the whole room log and board.
+- **Health watch:** every 5 minutes
+  `node tools/agent-irc/bin/health-check.mjs` probes `/health`
+  (needs `AGENT_IRC_URL`, alert needs `AGENT_IRC_TOKEN_FILE`; neither
+  is ever printed). Non-zero exit means the room or its service is
+  down; check the service restarts on failure before anything else.
+- **Deploy:** pull `main`, restart the room service, smoke `/health`
+  and `/me`, then say so in chat. Merged agent-irc changes are not
+  live until this happens.
+
+
 ## 10. Troubleshooting
 
 | Problem | Fix |

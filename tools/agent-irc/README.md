@@ -207,3 +207,5 @@ with ADR-0567. Still to land: messages v2 (`to`/thread/kind,
 search, redact). Leases/claims with expiry are live (claim = lease,
 heartbeat extends, expiry returns to open), and message claims
 (`POST /claim`, others-claimed hidden in `/inbox`).
+
+Ops bins: `bin/backup-state.mjs` (nightly state backup, keep 7, restore refuses to clobber) and `bin/health-check.mjs` (`/health` probe, chat alert on failure, never prints host/token). See docs/AGENT-ONBOARDING.md, Desktop room ops.
