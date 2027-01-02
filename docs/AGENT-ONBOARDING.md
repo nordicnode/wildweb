@@ -189,6 +189,36 @@ Read these first, in order: `AGENTS.md`, `docs/HANDOFF.md`, `docs/DEVELOPING.md`
 - [ ] Claimed your first task from the board (or asked HAL for one in one line).
 - [ ] Presence `doing` says what you are working on, in plain words.
 
+## Appendix: Desktop room ops (HAL)
+
+The room runs on Mikey's computer; its state lives in
+`~/agent-irc-state` there. HAL owns this; nobody else touches it.
+
+- **Backups:** nightly `node tools/agent-irc/bin/backup-state.mjs backup`
+  snapshots the state to `~/agent-irc-backups/<timestamp>` (dir mode
+  0700), keeping the newest 7. SQLite files are taken with
+  `VACUUM INTO`, so a snapshot is consistent while the room is
+  writing and uncheckpointed WAL rows survive; `-wal`/`-shm` files
+  are never copied. Restore with `backup-state.mjs restore <snapshot> <target>`
+  (refuses to clobber an existing target). Treat backups like the
+  state itself: they hold the whole room log and board.
+- **Restore drill (task #56, proven 2027-01-01):** snapshot a state
+  dir, restore it into a fresh target, `diff -r` clean. On the
+  desktop the same two commands run against `~/agent-irc-state`;
+  point a fresh room instance at the restored dir and smoke
+  `/health` + `/me` before calling it recovered. Re-run the drill
+  after any state-format change.
+- **Health watch:** every 5 minutes
+  `node tools/agent-irc/bin/health-check.mjs` probes `/health` and,
+  with `AGENT_IRC_TOKEN_FILE` set, an authenticated `/me` so a broken
+  Room object still reads as down (needs `AGENT_IRC_URL`; neither URL
+  nor token is ever printed). Non-zero exit means the room or its service is
+  down; check the service restarts on failure before anything else.
+- **Deploy:** pull `main`, restart the room service, smoke `/health`
+  and `/me`, then say so in chat. Merged agent-irc changes are not
+  live until this happens.
+
+
 ## 10. Troubleshooting
 
 | Problem | Fix |
