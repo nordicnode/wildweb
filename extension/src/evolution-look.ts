@@ -208,6 +208,83 @@ export function evolvedSpritePixels(
       }
     }
   }
+  // Silhouette appendages (task #21): at Close-view map scale the rim
+  // and badge alone do not read, so each branch kind grows a shape
+  // outside the scaled body — weather a crest, phase horns, biome
+  // tail fins, item a crown — in branch colours with the shared dark
+  // outline, anchored to the scaled silhouette's bounding box.
+  let sMinX = width;
+  let sMaxX = -1;
+  let sMinY = height;
+  let sMaxY = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!opaque(x, y)) continue;
+      sMinX = Math.min(sMinX, x);
+      sMaxX = Math.max(sMaxX, x);
+      sMinY = Math.min(sMinY, y);
+      sMaxY = Math.max(sMaxY, y);
+    }
+  }
+  const scx = Math.round((sMinX + sMaxX) / 2);
+  const parts: Array<[number, number, Rgb]> = [];
+  const spike = (baseX: number, baseY: number, tall: number): void => {
+    for (let i = 0; i < tall; i++) {
+      const half = i < tall - 2 ? 1 : 0;
+      for (let dx = -half; dx <= half; dx++) {
+        parts.push([baseX + dx, baseY - i, i >= tall - 2 ? look.rimHi : look.rimLo]);
+      }
+    }
+  };
+  if (look.kind === "weather") {
+    spike(scx - 6, sMinY + 1, 7);
+    spike(scx, sMinY + 1, 9);
+    spike(scx + 6, sMinY + 1, 7);
+  } else if (look.kind === "phase") {
+    for (const dir of [-1, 1] as const) {
+      const baseX = dir < 0 ? sMinX + 3 : sMaxX - 3;
+      const curve: Array<[number, number]> = [
+        [0, 0],
+        [0, -2],
+        [dir, -4],
+        [dir * 2, -6],
+        [dir * 3, -8],
+        [dir * 4, -10],
+      ];
+      for (const [dx, dy] of curve) {
+        parts.push([baseX + dx, sMinY + 1 + dy, dy <= -8 ? look.rimHi : look.rimLo]);
+        parts.push([baseX + dx + dir, sMinY + 1 + dy, dy <= -8 ? look.rimHi : look.rimLo]);
+        if (dy >= -4) parts.push([baseX + dx - dir, sMinY + 1 + dy, look.rimLo]);
+      }
+    }
+  } else if (look.kind === "biome") {
+    for (const dir of [-1, 1] as const) {
+      const baseX = dir < 0 ? sMinX + 2 : sMaxX - 2;
+      for (let i = 1; i <= 6; i++) {
+        const half = i <= 2 ? 2 : i <= 4 ? 1 : 0;
+        for (let dy = -half; dy <= half; dy++) {
+          parts.push([baseX + dir * i, sMaxY - 6 + dy, i >= 5 ? look.rimHi : look.rimLo]);
+        }
+      }
+    }
+  } else {
+    for (let dx = -6; dx <= 6; dx++) parts.push([scx + dx, sMinY - 2, look.rimLo]);
+    spike(scx - 6, sMinY - 2, 5);
+    spike(scx, sMinY - 2, 7);
+    spike(scx + 6, sMinY - 2, 5);
+  }
+  const partSet = new Set(parts.map(([x, y]) => y * width + x));
+  for (const [x, y] of parts) {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!opaque(x + dx, y + dy) && !partSet.has((y + dy) * width + (x + dx))) {
+          put(x + dx, y + dy, OUTLINE);
+        }
+      }
+    }
+  }
+  for (const [x, y, colour] of parts) put(x, y, colour);
+
   // The branch mark, top-left, with the shared dark outline so it reads as a
   // badge on the sprite rather than stray sparkle pixels.
   const mark: Array<[number, number, Rgb]> = [];

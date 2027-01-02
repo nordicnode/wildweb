@@ -4075,3 +4075,18 @@ Consequences:
 - Scrolls are earnable at roughly one a week from quests (when those weeklies are drawn and claimed) plus one per Titan T3 chest; the shelf fills without duplicates and never pays a scroll the partner cannot learn from quests.
 - Deploy order matters once: 0153, then 0154, then the Worker. Rollback is Worker-only (old Worker pays no scroll; granted scrolls stay, they are reusable and harmless).
 - Merge order resolved: PR #340 (0153, ADR-0704) landed first, so this PR (second) recreates `world_boss_strike_apply` from 0153 carrying both deltas (chest rebalance + T3 scroll, shard clamp stays 20) in shared/server/SQL, and 0153/0154 are both out of `KNOWN_MIGRATION_GAPS`. The T3 scroll change stays delimited (`scroll sources (ADR-0705)` markers).
+
+## ADR-0720 — Stage-1 silhouettes grow branch appendages (board task #21)
+
+Status: Accepted (2027-01-01, HAL; first ADR from HAL's extension block 0720-0729). No migration, no route, no dependency. Builds on the stage-1 evolution look (task #33).
+
+Context: rim + badge + a tenth larger did not read as evolved at Close-view map scale; the silhouette itself was unchanged.
+
+Decision:
+- `evolvedSpritePixels` (`extension/src/evolution-look.ts`) grows a branch appendage outside the scaled silhouette, anchored to its bounding box, in branch colours with the shared dark outline: weather a three-spike crest, phase curved horns at both top corners, biome tail fins at both lower sides, item a crown.
+- Genome never changes; base pixels are not mutated; panel, Hub, dex, battle replay and map all draw the same pixels through the shared renderer.
+
+Consequences:
+- Evolved forms differ in outline, not just trim, at map scale.
+- Tests: `extension/test/evolution-look.test.ts` (5 cases, red first: crest/horns/fins/crown regions, no mutation, per-branch signatures). Preview sheet before/after in `docs/shots/evolution-silhouettes/` (base, weather, phase, biome, item on ibex/bognewt/glowmoth at 1x and 4x).
+- Needs graphics: Hark art review of the appendage shapes on the preview sheet.
