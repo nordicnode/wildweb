@@ -1231,6 +1231,15 @@ export function createSupabaseRepository(
       return rows[0] ? mapProfile(rows[0]) : null;
     },
 
+    async getDisplayNames(userIds) {
+      const ids = [...new Set(userIds)].filter(Boolean);
+      if (ids.length === 0) return new Map();
+      const rows = await selectRows<{ id: string; display_name: string }>(
+        `profiles?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,display_name`,
+      );
+      return new Map(rows.map((row) => [row.id, row.display_name]));
+    },
+
     async listCreatures(userId) {
       const rows = await selectRows<DbCreature>(
         `creatures?owner_id=eq.${encodeURIComponent(userId)}&order=created_at.asc`,

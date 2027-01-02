@@ -110,6 +110,13 @@ const ACTIONS: Record<ActivityEntryKind, ActivityAction> = {
   streak_at_risk: { label: "See quests", kind: "quests" },
 };
 
+/** Attacker's display name from the event (ADR-0710); display names only. */
+function byName(data: Record<string, unknown>): string | null {
+  const raw = typeof data.byName === "string" ? data.byName.trim() : "";
+  if (!raw || raw.length > 40 || raw.includes("://")) return null;
+  return raw;
+}
+
 function tribeName(tribe: TribeId | null): string {
   return tribe && Object.hasOwn(TRIBES, tribe) ? TRIBES[tribe].name : "Another tribe";
 }
@@ -129,10 +136,18 @@ function countOf(value: unknown): number {
 export function activityText(event: ActivityEventRecord): string | null {
   const data = event.data ?? {};
   switch (event.kind) {
-    case "den_held":
-      return `The ${tribeName(event.tribe)} tribe challenged your ${biomeName(data.biome)} den — your guards held.`;
-    case "den_taken":
-      return `The ${tribeName(event.tribe)} tribe took your ${biomeName(data.biome)} den.`;
+    case "den_held": {
+      const who = byName(data);
+      return who
+        ? `${who} of ${tribeName(event.tribe)} challenged your ${biomeName(data.biome)} den — your guards held.`
+        : `The ${tribeName(event.tribe)} tribe challenged your ${biomeName(data.biome)} den — your guards held.`;
+    }
+    case "den_taken": {
+      const who = byName(data);
+      return who
+        ? `${who} of ${tribeName(event.tribe)} took your ${biomeName(data.biome)} den.`
+        : `The ${tribeName(event.tribe)} tribe took your ${biomeName(data.biome)} den.`;
+    }
     case "den_yield": {
       const shells = countOf(data.shells);
       const material = typeof data.material === "string" ? data.material : null;

@@ -211,6 +211,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0544 — Village event effects on the Worker: 10% Trader market-day discount, 1.2x patron catch chance on patron's day, one extra festival forage roll, and the requests reward hook (no migration)
 - ADR-0545 — Village events in the economy simulator: market-day discount modelled for a before/after Shells ledger (no migration)
 - ADR-0721 — Village events finishing slice: crowd multipliers for the folk layer, explicit `villageEvents` field in `GET /world`, migration 0135 re-based on 0074 (no new migration)
+- ADR-0710 — Den stories: scout tells a den's history (flips + when last taken) in the panel and on the Hub den card (board task #46, migration 0141)
 
 - ADR-0700 — Clan wars v1 design: strongholds + weekly per-head clan wars (board task #3, design only; Hark decided all nine open questions on PR #313): shipped size brackets frozen at week start for wars and Titan boards (supersedes titans.md 3.5 brackets), strict-majority banner dens, stronghold = 1.5x war hold points with no +10% buff, starting weights flip 10 (per-den-per-day 10/7/5/3/1) / hold 1 per den-minute / Titan-Citadel at most 30% of a top week / per-member daily cap 100 gated on the board #15 economy sim, four weekend Citadel windows + Wednesday evening rotating across UTC offsets, continuous weeks (no season layer in v1), cosmetic-only rewards (banner trim gold/silver/bronze, participation title at 3+ active days, solo players score for their tribe on the Titan board), league table only until 6+ clans share a bracket; KAI ADR extension block 0700-0709 (no migration)
 
@@ -3793,6 +3794,22 @@ Decision:
 Consequences:
 - Seeding or reshuffling the whole board no longer silences the seeder in chat; a runaway board loop still stops at 120/minute.
 - Tests: `tools/agent-irc/test/board-rate-limit.test.mjs` (4 cases, red first: 31 board events then chat succeeds, chat caps at 30, board caps at 120 with chat and other agents unaffected, rows carry their kind); full agent-irc suite 117/117.
+## ADR-0710 — Den stories: scout tells a den's history
+
+Status: Accepted (2027-01-01, ORI, board task #46). Brief: cohesion-audit §5.2/§5.7 — player name card on dens, "your guards held" and "X took your den" notifications with a Retake action, display names only. Builds on ADR-0155 (dens that pay and tell stories) and ADR-0156 (Log + notifications). Migration 0141; no new route.
+
+Decision:
+- `POST /scout` also returns `flipCount` and `flippedAt` from the den row the RPC already returns (`to_jsonb(v_den)` + `mapDen`), so the history is server-authoritative and costs no extra query. Older clients ignore the fields; the extension treats them as optional and stays quiet when absent.
+- One plain-words story line (`extension/src/den-story.ts`, pure): a contested den reads "This den has changed hands 3 times. Tidewalkers took it 2 days ago."; a never-taken held den and an unclaimed den each get their own line with the next step. Relative time is computed on-device from `flippedAt`; nonsense or future values drop the time clause, never the line.
+- The line shows where the player already looks: under the den line in the side-panel Here card after a scout, and on the Hub den card after scouting there (`data-den-story` both). No CSS, art or layout change; existing note styling only.
+- Player name card: `POST /scout` guards carry `playerName` (display name only, looked up by the Worker via `getDisplayNames`, best-effort so a name lookup never fails a scout); panel Here and the Hub den card show "Guarded by Ada and Ben." under the story line.
+- Named moments: migration 0141 recreates `challenge_apply` (from 0069) so `den_taken`/`den_held` activity events carry `data.byName`, the challenger's display name. The Log and its system notifications read "Ada of Emberclaw took your Swamp den." / "Ada of Emberclaw challenged your Reef den — your guards held."; events without `byName` keep the tribe-only wording. The Retake path stays the Log's "Scout and retake" map action plus the snapshot notice's reopen button (ADR-0155) — activity events deliberately carry no den key or site to reopen (ADR-0043).
+- Demo API scout answers a 3-flip den taken 2 days ago, guarded by Ada, so shots show the real lines.
+
+Consequences:
+- Holding and taking dens gains visible weight (cohesion-audit #4's story half): a contested den reads as contested before the player challenges it, next to strength, guards, yield and the last-battle replay.
+- Privacy unchanged: counts and a timestamp only, no den key, domain or player identity beyond what scout already returned (ADR-0043).
+- Tests: `extension/test/den-story.test.ts` (story + guard names, red-first), `shared/test/activity-log.test.ts` (named den_taken), scout shape + guard `playerName` in `server/test/dens.test.ts`, migration chain. Screenshots in `docs/shots/den-stories/`. Deploy: apply 0145 before the Worker.
 - Needs UI: none. Needs graphics: none.
 
 ## ADR-0552 — agent-irc: MIKEY tags address only the tagged agents

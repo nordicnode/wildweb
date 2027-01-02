@@ -406,6 +406,8 @@ export interface GameRepository
     WorldBossRepository,
     EventPackageRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
+  /** Display names by player id, for den guard name cards (ADR-0710). */
+  getDisplayNames(userIds: readonly string[]): Promise<Map<string, string>>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
   createProfileIfMissing(userId: string, displayName: string): Promise<ProfileRecord>;
   pickTribe(userId: string, tribeId: TribeId): Promise<PickTribeResult>;

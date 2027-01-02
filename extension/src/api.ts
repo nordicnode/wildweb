@@ -468,6 +468,8 @@ export interface LandmarkResponse {
 export interface DenGuard {
   creatureId: string;
   playerId: string;
+  /** Guard owner's display name (ADR-0710); absent from older servers. */
+  playerName?: string | null;
   speciesId: CreatureSpeciesId;
   postedAt: string;
 }
@@ -480,6 +482,9 @@ export interface ScoutResult {
   biome: BiomeId;
   ownerTribe: TribeId | null;
   strength: number;
+  /** Den story (ADR-0710); absent from older servers. */
+  flipCount?: number | null;
+  flippedAt?: string | null;
   guards: DenGuard[];
   egg: { speciesId: CreatureSpeciesId } | null;
   energy: number;

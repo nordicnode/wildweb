@@ -29,7 +29,7 @@ describe("activity Log feed model (ADR-0156)", () => {
     const entries = buildActivityFeed({
       now: NOW,
       events: [
-        event(1, "den_taken", { biome: "swamp" }, "emberclaw"),
+        event(1, "den_taken", { biome: "swamp", byName: "Ada" }, "emberclaw"),
         event(2, "den_held", { biome: "reef" }, "tidewalkers"),
         event(3, "den_yield", {
           biome: "jungle",
@@ -43,7 +43,7 @@ describe("activity Log feed model (ADR-0156)", () => {
       ],
     });
     const byKind = new Map(entries.map((entry) => [entry.kind, entry]));
-    expect(byKind.get("den_taken")?.text).toBe("The Emberclaw tribe took your Swamp den.");
+    expect(byKind.get("den_taken")?.text).toBe("Ada of Emberclaw took your Swamp den.");
     expect(byKind.get("den_taken")?.action).toEqual({
       label: "Scout and retake",
       kind: "map",

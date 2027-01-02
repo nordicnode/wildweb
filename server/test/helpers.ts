@@ -1427,6 +1427,15 @@ export class MemoryGameRepository implements GameRepository {
     return this.profiles.get(userId) ?? null;
   }
 
+  async getDisplayNames(userIds: readonly string[]): Promise<Map<string, string>> {
+    const names = new Map<string, string>();
+    for (const id of userIds) {
+      const profile = this.profiles.get(id);
+      if (profile) names.set(id, profile.displayName);
+    }
+    return names;
+  }
+
   async listCreatures(userId: string): Promise<CreatureRecord[]> {
     return this.creatures
       .filter((creature) => creature.ownerId === userId)
