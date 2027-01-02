@@ -1206,6 +1206,7 @@ export function createBoard({
         updated,
         `task #${task.id} lease expired (was ${task.owner}), returned to open: ${updated.title}`,
         [task.owner],
+        "lease_expired",
       );
     }
     return rows.length;
@@ -1326,7 +1327,10 @@ export function createBoard({
     return changed;
   }
 
-  async function emitEvent(actor, task, text, extraTo = []) {
+  // action (assigned|review|blocked|lease_expired|...) is structured
+  // routing for webhook wake (task #206); makeEmit ignores it, the
+  // log row stays text-only as before.
+  async function emitEvent(actor, task, text, extraTo = [], action = null) {
     if (typeof emit !== "function") return null;
     const to = [...new Set([task.owner, task.created_by, ...extraTo])].filter(
       (name) => name && name !== actor,
@@ -1339,6 +1343,11 @@ export function createBoard({
         to,
         task: task.id,
         from: actor,
+        action,
+        task_status: task.status,
+        task_owner: task.owner,
+        task_created_by: task.created_by,
+        depends_on: task.depends_on || [],
       });
     } catch {
       // The board change already landed; a failed event must not undo it or
@@ -1402,6 +1411,8 @@ export function createBoard({
       from,
       task,
       `${kind === "brief" ? "brief" : "task"} #${task.id} created in ${lane}${owner ? ` for ${owner}` : ""}: ${title}`,
+      [],
+      owner ? "assigned" : "created",
     );
     return json({ task }, 201);
   }
@@ -1587,7 +1598,7 @@ export function createBoard({
       : renewing
         ? `task #${id} lease renewed by ${from} until ${updated.lease_expires_at}: ${updated.title}`
         : `task #${id} claimed by ${from} (lease until ${updated.lease_expires_at}): ${updated.title}`;
-    await emitEvent(from, updated, text, previousOwner ? [previousOwner] : []);
+    await emitEvent(from, updated, text, previousOwner ? [previousOwner] : [], "claimed");
     return json({ task: updated });
   }
 
@@ -1691,7 +1702,13 @@ export function createBoard({
       ? `task #${task.id} reassigned ${task.owner || "unassigned"} -> ${owner || "unassigned"} (${status}): ${updated.title}`
       : `task #${task.id} ${status}${pr ? ` (PR ${pr})` : ""}: ${updated.title}`;
     // The previous owner hears about a reassignment too, not just the new one.
-    await emitEvent(from, updated, text, reassigned ? [task.owner] : []);
+    await emitEvent(
+      from,
+      updated,
+      text,
+      reassigned ? [task.owner] : [],
+      reassigned && owner ? "assigned" : status,
+    );
     return json({ task: updated });
   }
 
@@ -2441,8 +2458,23 @@ function contextPack(sql, me, channel) {
   return { me, generated_at: new Date().toISOString(), recent, locks, presence };
 }
 
-export async function handleTasks(sql, from, request, url, { githubToken = null } = {}) {
-  const board = createBoard({ sql, emit: makeEmit(sql), githubToken });
+export async function handleTasks(sql, from, request, url, deps = {}) {
+  const emitLog = makeEmit(sql);
+  // Webhook wake (task #206): every emitted event (task change, SLA
+  // ping) is also offered to the router's wake hook with its log seq.
+  // A wake failure must never fail the board write that emitted it.
+  const emit = async (event) => {
+    const row = await emitLog(event);
+    if (typeof deps.onEvent === "function") {
+      try {
+        await deps.onEvent({ ...event, seq: row?.seq });
+      } catch {
+        // wake is best-effort; retries live in the deliveries table
+      }
+    }
+    return row;
+  };
+  const board = createBoard({ sql, emit, githubToken: deps.githubToken ?? null });
   if (url.pathname === "/inbox" || url.pathname === "/context") {
     if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
     const parsed = parseInboxQuery(url);

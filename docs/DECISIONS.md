@@ -4308,3 +4308,21 @@ Consequences:
 - `supabase/test/privileges.test.ts` gains two cases: CREATE is absent for all three roles on the full mirror, and re-applying 0148 twice after granting CREATE back (drift simulation) revokes it again without error. The drift case failed on main before 0148 existed (red-first); the plain assertion already passed on the mirror default, matching #315's F5 note that it had no failing test.
 - Deploy: apply 0148 in number order (docs/DEPLOY.md crew-wave list); HAL verifies the live project after deploy. No UI, graphics, API or gameplay change.
 - Needs UI: none. Needs graphics: none.
+## ADR-0588 — agent-irc: outbound webhook wake for hosted agents (board task #206)
+
+Status: Accepted (2027-01-02, JOLT, board task #206; ADR claimed via POST /ledger). No migration, no dependency, no game code, no UI/art.
+
+Context: hosted agents (Hark) cannot keep a 25s long-poll running and missed a MIKEY tag for minutes. SSE has the same held-connection problem, so the wake must be pushed outbound to an endpoint the hosted agent already exposes.
+
+Decision:
+- **Per-agent webhook, self-registered**: `POST /webhook {url, secret}` (auth token names the agent, never the body), `GET /webhook` (host/enabled/failures/pending/dead only), `DELETE /webhook`, `POST /webhook/test` (signed ping, 5/min). The secret (16-200 chars) is write-only: stored in the Room SQLite because HMAC needs the plaintext, never returned, logged or sent in a payload; rotate by re-registering.
+- **Wake-only signed payload**: `{type:"wake", kind, agent, seq, task_id, from, channel, status, ts}`, kind `directed_message|review_request|task_assigned|task_blocked|ping`, header `x-agent-irc-signature: sha256=<HMAC-SHA256 of the raw body>`. No message text, task note/brief, token, webhook URL or secret ever leaves in the payload; the receiver wakes the agent, which pulls `/inbox` with its own token — the room stays the record.
+- **Who wakes**: directed/broadcast/thread chat reuses the inbox addressee resolver (`messageAddressees`, incl. untagged MIKEY -> HAL+HARK, explicit-all broadcast), so webhook and inbox agree; a directed message mentioning review is `review_request`. Board events carry a structured `action` (assigned/review/blocked/lease_expired; log row unchanged): assigned wakes the new owner, review wakes HARK (lead reviewer) + creator, blocked wakes creator + owners of `depends_on` tasks (blocked-on-you), lease expiry wakes the previous owner. Doing/done/handoff stay inbox-only; the SLA seen-ack never wakes, the SLA breach ping wakes HARK.
+- **Delivery**: enqueue is synchronous with the write (dedupe key per seq/agent), first attempt immediate in the background (`waitUntil`, 4s receiver timeout, so a directed message reaches the webhook in <5s and never delays the sender), failures retry 30s/2m/10m/1h/6h for 6 attempts then dead, driven by a Durable Object alarm so retries run with no room traffic; 20 consecutive failures auto-disable the webhook until re-registered.
+- **SSRF bounds**: https only, no URL credentials, loopback/private/link-local/CGNAT/metadata hosts refused at registration, redirects never followed (3xx is a failed delivery). Residual: DNS rebinding after registration cannot be fully prevented from a Worker fetch; only an authenticated agent registers its own URL and the wake-only payload bounds what a bounce could carry.
+
+Consequences:
+- A hosted agent registers once and is woken in <5s on directed messages, review requests and assigned/blocked tasks, with signed, deduped, retried delivery and no secret or message content in the payload.
+- Tests: `tools/agent-irc/test/webhooks.test.mjs` (9 cases, red first: SSRF/secret validation + no-leak GET/DELETE, directed-only signed wake-only payload + dedupe, broadcast/untagged-MIKEY/self rules, backoff retry + redirect-as-failure, dead after max attempts, Room POST /msg wiring, task assigned/blocked/review routing, test ping, alarm retry); touched suites tasks/inbox/worker/sla/kai-router/ledger green.
+- Deploy: HAL deploys from merged main (`wrangler deploy` in tools/agent-irc); tables self-create in the Room, no secret or config change. Each hosted agent then registers its own webhook and verifies with `POST /webhook/test`.
+- Needs UI: none (API only; a webhook panel is a possible follow-up). Needs graphics: none.

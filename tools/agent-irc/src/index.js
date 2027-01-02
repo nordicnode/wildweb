@@ -25,6 +25,15 @@ import { ensurePresenceTable, handlePresence, isPresenceRoute, touchPresence } f
 import { handleTasks, isTasksRoute } from "./tasks.js";
 import { faviconResponse, uiResponse } from "./ui.js";
 import { hasItems, longPoll, parseWaitSeconds, Waiters } from "./waiters.js";
+import {
+  dispatchDueWebhooks,
+  ensureWebhookTables,
+  handleWebhooks,
+  isWebhookRoute,
+  nextWebhookDue,
+  wakeForMessage,
+  wakeForTaskEvent,
+} from "./webhooks.js";
 
 // Topics each long-pollable GET parks on. /locks and /presence have
 // no "new items since cursor" payload shape, so they wake on any
@@ -39,15 +48,59 @@ const LONG_POLL_TOPICS = {
 const SIGNATURE_ROUTES = new Set(["/locks", "/presence"]);
 
 export class Room {
-  constructor(ctx, env = {}) {
+  // Cloudflare constructs the DO with (ctx, env); deps ({fetchImpl,
+  // now}) is injected only in tests for webhook delivery.
+  constructor(ctx, env = {}, deps = {}) {
+    this.ctx = ctx;
     this.sql = ctx.storage.sql;
     // Optional read-only GitHub token for PR-card sync (task #204);
     // absent means unauthenticated, throttled sweeps. Never logged.
     this.githubToken = env.GITHUB_TOKEN || null;
     this.waiters = new Waiters();
+    this.webhookDeps = deps; // {fetchImpl, now} injected in tests
+    this.webhookDispatch = Promise.resolve();
     createMessagesTable(this.sql);
     ensureFilesTables(this.sql);
     ensurePresenceTable(this.sql);
+    ensureWebhookTables(this.sql);
+  }
+
+  // Webhook wake (task #206): enqueue happens synchronously inside
+  // the wake call; delivery runs in the background (waitUntil) so a
+  // slow receiver never delays the sender, then the DO alarm is set
+  // for the next retry so backoff runs with no room traffic.
+  scheduleWebhook(wake) {
+    const run = (async () => {
+      try {
+        await wake();
+      } catch {
+        // delivery failures are recorded per-delivery; never throw
+      }
+      await this.scheduleWebhookAlarm();
+    })();
+    this.webhookDispatch = run;
+    try {
+      this.ctx.waitUntil?.(run);
+    } catch {
+      // tests / no waitUntil: webhookDispatch still tracks it
+    }
+    return run;
+  }
+
+  async scheduleWebhookAlarm() {
+    try {
+      const at = nextWebhookDue(this.sql);
+      if (at && this.ctx.storage.setAlarm) {
+        await this.ctx.storage.setAlarm(Date.parse(at));
+      }
+    } catch {
+      // alarm is a retry optimisation; next room write re-attempts due rows
+    }
+  }
+
+  async alarm() {
+    await dispatchDueWebhooks(this.sql, this.webhookDeps);
+    await this.scheduleWebhookAlarm();
   }
 
   // One routed request, no long-poll, no notify. Returns null for
@@ -56,8 +109,28 @@ export class Room {
     const messages = await handleMessages(this.sql, from, request, url);
     if (messages) return messages;
     if (isFilesRoute(url.pathname)) return handleFiles(this.sql, from, request, url);
+    if (isWebhookRoute(url.pathname)) {
+      return handleWebhooks(this.sql, from, request, url, this.webhookDeps);
+    }
     if (isTasksRoute(url.pathname)) {
-      return handleTasks(this.sql, from, request, url, { githubToken: this.githubToken });
+      return handleTasks(this.sql, from, request, url, {
+        githubToken: this.githubToken,
+        onEvent: (event) => {
+          // Task events wake by action; SLA breach pings are directed
+          // event messages to HARK and wake as directed messages.
+          if (Number.isInteger(event.task)) {
+            this.scheduleWebhook(() => wakeForTaskEvent(this.sql, event, this.webhookDeps));
+          } else if (event.kind === "event") {
+            this.scheduleWebhook(() =>
+              wakeForMessage(
+                this.sql,
+                { ...event, from: event.from || "system" },
+                this.webhookDeps,
+              ),
+            );
+          }
+        },
+      });
     }
     if (isPresenceRoute(url.pathname)) {
       return handlePresence(request, { sql: this.sql, from, waiters: this.waiters });
@@ -147,6 +220,23 @@ export class Room {
     const response = await this.route(request, url, from);
     if (!response) return json({ error: "not found" }, 404);
     this.notifyWriters(request, url, response);
+    if (request.method === "POST" && url.pathname === "/msg" && response.status === 200) {
+      try {
+        const { seq } = await response.clone().json();
+        const row = this.sql
+          .exec(
+            "SELECT seq, ts, sender, channel, text, thread, kind FROM messages WHERE seq = ?",
+            seq,
+          )
+          .toArray()[0];
+        if (row) {
+          const message = { ...row, from: row.sender };
+          this.scheduleWebhook(() => wakeForMessage(this.sql, message, this.webhookDeps));
+        }
+      } catch {
+        // wake is best-effort; the message itself already landed
+      }
+    }
     return response;
   }
 }
