@@ -5,6 +5,7 @@ import type { Logger } from "./logging";
 import { questCleanupBeforeDay } from "./quests";
 import { RATE_LIMIT_RETENTION_MS } from "./rate-limit";
 import type { GameRepository, MapRepository, WorldEventsRepository } from "./repository";
+import { noteRenown } from "./seasons";
 import type { SupabaseRpc } from "./supabase-rpc";
 import { runWorldEventsSync } from "./world-events";
 
@@ -228,6 +229,23 @@ export async function runSeasonTick(
   });
 }
 
+/** Hourly: end expired caravan escort posts (trade S4, ADR-0582). XP pays in
+ * settle_escorts exactly once; guard Renown (under the daily cap) pays here. */
+export async function runEscortSettle(
+  repository: Pick<GameRepository, "settleEscorts"> &
+    Partial<Pick<GameRepository, "seasonAddRenown" | "getProfile" | "biomeControl">>,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const settled = await repository.settleEscorts(nowMs);
+  if (repository.seasonAddRenown && repository.getProfile && repository.biomeControl) {
+    for (const row of settled) {
+      await noteRenown(repository as GameRepository, row.userId, nowMs, "guard");
+    }
+  }
+  logger.info("escort_settle", { settled: settled.length });
+}
+
 /** Daily: one real write so the free Supabase project never pauses for
  * inactivity, independent of whether any player or other cron touched it
  * (ADR-0025). */
@@ -238,6 +256,9 @@ export async function runKeepAlive(rpc: SupabaseRpc, logger: Logger): Promise<vo
 
 export interface ScheduledDeps {
   repository: Pick<GameRepository, "decayDens" | "worldTick" | "ageBlightedGuards"> &
+    Partial<
+      Pick<GameRepository, "settleEscorts" | "seasonAddRenown" | "getProfile" | "biomeControl">
+    > &
     Partial<Pick<MapRepository, "listUnpositionedDens" | "mapBackfill" | "mapReconcile">>;
   rpc: SupabaseRpc;
   /** Bustle pipeline storage (migration 0029); omitted by older tests that only exercise maintenance. */
@@ -302,6 +323,18 @@ export async function runScheduledTask(
       ]);
     }
     steps.push(["den_decay", () => runDecayTick(deps.repository, nowMs, logger)]);
+    const settleEscorts = deps.repository.settleEscorts;
+    if (settleEscorts) {
+      steps.push([
+        "escort_settle",
+        () =>
+          runEscortSettle(
+            { ...deps.repository, settleEscorts: settleEscorts.bind(deps.repository) },
+            nowMs,
+            logger,
+          ),
+      ]);
+    }
     const reconcile = deps.repository.mapReconcile;
     if (reconcile) {
       steps.push([

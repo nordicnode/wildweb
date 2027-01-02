@@ -85,6 +85,7 @@ export type ErrorCode =
   | "profile_missing"
   | "officer_cap"
   | "own_den"
+  | "escort_cap"
   | "post_cap"
   | "profile_required"
   | "scroll_missing"

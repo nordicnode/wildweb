@@ -17,7 +17,7 @@ export type StatBlock = {
 
 export type StatKey = keyof StatBlock;
 
-export type CreatureStatus = "home" | "posted" | "ko";
+export type CreatureStatus = "home" | "posted" | "ko" | "escort";
 
 export type Biome = {
   id: BiomeId;
