@@ -4310,7 +4310,7 @@ Consequences:
 - Needs UI: none. Needs graphics: none.
 ## ADR-0577 — Den upgrades: fixture levels built from crafted materials (task #13)
 
-Status: Proposed (2027-01-01, VEX). Migration 0140 (`supabase/migrations/0140_den_upgrades.sql`, VEX slot in Hark's numbering ruling), claimed in chat before the PR. Builds on crafting v0 (ADR-0146), den yield (ADR-0155) and weekly biome control (ADR-0160).
+Status: Proposed (2027-01-01, VEX). Migration 0149 (`supabase/migrations/0149_den_upgrades.sql`, VEX task #13 slot; renumbered by HAL, 0140 is VEX gifting #310), claimed in chat before the PR. Builds on crafting v0 (ADR-0146), den yield (ADR-0155) and weekly biome control (ADR-0160).
 
 Context: PLAN M4 "den upgrades" was still unbuilt. Crafting v0 had one fixture (Ward Stone, +4 guard strength, 72-hour fade, one per den, stops counting on a flip) with no levels and no player-facing way to build one.
 
@@ -4323,4 +4323,4 @@ Decision:
 
 Consequences:
 - Tests: shared levels/caps/fade/downgrade/yield-tier/seeded-sim, server upgrade+downgrade refusal, PGlite level/forged-strength, extension row model. New cases failed before this change.
-- Deploy order: apply 0140 before the Worker. Needs graphics: none (text rows reusing panel styles; Hark owns UI polish).
+- Deploy order: apply 0149 before the Worker. Needs graphics: none (text rows reusing panel styles; Hark owns UI polish).
