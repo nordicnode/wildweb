@@ -296,7 +296,13 @@ export function seasonTrack(input: {
   const cutoff = state.top.length >= SEASON_RULES.championTop && lastTop ? lastTop.renown : null;
   const championMet = renown > 0 && (cutoff === null || renown > cutoff);
   const explorerMet = renown >= 1;
-  const leader = state.tribes[0]?.tribe ?? null;
+  // Victor reads the banked season points (ADR-0587): the highest score
+  // leads, and a season with nothing banked yet has no leader.
+  const leaderRow = state.tribes.reduce<SeasonTribeScore | null>(
+    (best, row) => (row.score > 0 && (best === null || row.score > best.score) ? row : best),
+    null,
+  );
+  const leader = leaderRow?.tribe ?? null;
   const victorMet = tribe !== null && leader === tribe;
   const goals: SeasonTrackGoal[] = [
     {
@@ -321,8 +327,8 @@ export function seasonTrack(input: {
       key: "victor",
       label: `Season ${state.number} Victor`,
       hint: victorMet
-        ? "Your tribe leads the season \u2014 title and a prestige star for every member"
-        : "Your tribe\u2019s den strength decides the Victor title",
+        ? "Your tribe leads on season points \u2014 title and a prestige star for every member"
+        : "Your tribe\u2019s season points decide the Victor title",
       met: victorMet,
     },
   ];

@@ -118,7 +118,7 @@ describe("season track view model", () => {
     expect(champion?.met).toBe(false);
     expect(champion?.hint).toBe("Top 10 finish: 21 more Renown to reach the top 10");
     expect(victor?.met).toBe(false);
-    expect(victor?.hint).toBe("Your tribe’s den strength decides the Victor title");
+    expect(victor?.hint).toBe("Your tribe’s season points decide the Victor title");
 
     const inTop = seasonTrack({
       state,
@@ -130,7 +130,7 @@ describe("season track view model", () => {
     expect(inTop.goals.find((g) => g.key === "champion")?.met).toBe(true);
     expect(inTop.goals.find((g) => g.key === "victor")?.met).toBe(true);
     expect(inTop.goals.find((g) => g.key === "victor")?.hint).toBe(
-      "Your tribe leads the season — title and a prestige star for every member",
+      "Your tribe leads on season points — title and a prestige star for every member",
     );
 
     const fresh = seasonTrack({
@@ -145,6 +145,40 @@ describe("season track view model", () => {
       "Earn 1 Renown this season to get the title plate",
     );
     expect(fresh.goals.find((g) => g.key === "champion")?.met).toBe(false);
+  });
+
+  it("reads the victor hint from banked season points, not list order", () => {
+    // Points arrive ranked by the server, but the hint must follow the
+    // highest points even if a stale list is out of order, and a season
+    // with nothing banked yet has no leader.
+    const state = stateOf({
+      tribes: [
+        { tribe: "mossborn", score: 300, shareBp: 2500 },
+        { tribe: "emberclaw", score: 900, shareBp: 7500 },
+      ],
+    });
+    const track = seasonTrack({
+      state,
+      nowMs: START + 5 * DAY,
+      renown: 10,
+      tribe: "emberclaw",
+      underdog: false,
+    });
+    expect(track.goals.find((g) => g.key === "victor")?.met).toBe(true);
+    const fresh = seasonTrack({
+      state: stateOf({
+        tribes: [
+          { tribe: "emberclaw", score: 0, shareBp: 0 },
+          { tribe: "mossborn", score: 0, shareBp: 0 },
+          { tribe: "tidewalkers", score: 0, shareBp: 0 },
+        ],
+      }),
+      nowMs: START + 5 * DAY,
+      renown: 10,
+      tribe: "emberclaw",
+      underdog: false,
+    });
+    expect(fresh.goals.find((g) => g.key === "victor")?.met).toBe(false);
   });
 
   it("reads a season state parsed from the wire", () => {

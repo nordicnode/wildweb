@@ -30,7 +30,7 @@ async function tick(db: PGlite, atMs: number): Promise<WorldPulse> {
   return pulse;
 }
 
-describe("world_tick stack (0074 -> 0128 -> 0135)", () => {
+describe("world_tick stack (0074 -> 0128 -> 0135 -> 0156)", () => {
   let db: PGlite;
 
   beforeEach(async () => {
@@ -80,11 +80,11 @@ describe("world_tick stack (0074 -> 0128 -> 0135)", () => {
         "village_tick",
       );
     }
-    // Once 0135 is in the tree, it applies last and must carry all three:
-    // 0074 seed chain + 0128 village_tick + its own festivals publish.
+    // Once 0135 is in the tree, the last recreation (0135 itself, or a later
+    // one such as 0156 season points) must carry all three: 0074 seed chain
+    // + 0128 village_tick + the 0135 festivals publish.
     if (files.some((f) => f.startsWith("0135_"))) {
-      expect(last.file.startsWith("0135_")).toBe(true);
-      expect(last.sql, "0135 must publish state.festivals").toContain("festivals");
+      expect(last.sql, `${last.file} must publish state.festivals`).toContain("festivals");
     }
   });
 });

@@ -43,9 +43,16 @@ describe("season copy", () => {
 
   it("names the territory leader and the Renown leader", () => {
     expect(seasonStandingsLine(STATE)).toBe(
-      "Mossborn lead the season with 30 den strength · then Emberclaw 20 · most Renown: Ada (120).",
+      "Mossborn lead the season with 30 season points · then Emberclaw 20 · most Renown: Ada (120).",
     );
     expect(seasonStandingsLine(null)).toBeNull();
+    // Nothing banked yet (every tribe listed at 0): no leader is named.
+    const unbanked = {
+      ...STATE,
+      tribes: STATE.tribes.map((t) => ({ ...t, score: 0, shareBp: 0 })),
+      top: [],
+    };
+    expect(seasonStandingsLine(unbanked)).toBeNull();
   });
 
   it("describes the archived season and lists title plates", () => {
@@ -60,9 +67,7 @@ describe("season copy", () => {
         },
       ],
     };
-    expect(seasonArchiveLine(archived)).toContain(
-      "Last season (1): Emberclaw held the most ground.",
-    );
+    expect(seasonArchiveLine(archived)).toContain("Last season (1): Emberclaw won the season.");
     expect(seasonArchiveLine(STATE)).toBeNull();
     expect(titlesLine(["Season 1 Explorer", "Season 1 Victor"])).toBe(
       "Titles: Season 1 Explorer · Season 1 Victor",

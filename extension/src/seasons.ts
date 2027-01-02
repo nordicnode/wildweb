@@ -57,10 +57,13 @@ export function seasonStandingsLine(state: SeasonState | null): string | null {
     return null;
   }
   const parts: string[] = [];
-  if (state.tribes.length > 0) {
-    const [leader, ...rest] = state.tribes;
+  // Standings are banked season points (ADR-0587); before the first hour
+  // banks every tribe sits at 0 and there is no leader to name.
+  const ranked = state.tribes.filter((t) => t.score > 0);
+  if (ranked.length > 0) {
+    const [leader, ...rest] = ranked;
     if (leader) {
-      parts.push(`${TRIBES[leader.tribe].name} lead the season with ${leader.score} den strength`);
+      parts.push(`${TRIBES[leader.tribe].name} lead the season with ${leader.score} season points`);
     }
     if (rest.length > 0) {
       parts.push(`then ${rest.map((t) => `${TRIBES[t.tribe].name} ${t.score}`).join(", ")}`);
@@ -82,7 +85,7 @@ export function seasonArchiveLine(state: SeasonState | null): string | null {
     return null;
   }
   const winner = last.winnerTribe ? TRIBES[last.winnerTribe].name : "nobody";
-  return `Last season (${last.number}): ${winner} held the most ground. Rewards: a title plate for every explorer, a prestige star for the victors and the top ${SEASON_RULES.championTop}.`;
+  return `Last season (${last.number}): ${winner} won the season. Rewards: a title plate for every explorer, a prestige star for the victors and the top ${SEASON_RULES.championTop}.`;
 }
 
 /** Title plates from past seasons; empty string when none. */
