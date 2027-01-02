@@ -193,7 +193,7 @@ export function encounterView(options: {
   if (outcome === "caught") {
     note = `${name} joined your team!`;
   } else if (outcome === "escaped") {
-    note = `The ${name} got away. Another may appear next hour.`;
+    note = `The ${name} got away. Try another site, or come back next hour.`;
   } else if (outcome === "tried") {
     note = "You already tried for this one. New wildlife turns up each hour.";
   } else if (energy < ENCOUNTER.catchCost) {
@@ -215,7 +215,7 @@ export function encounterView(options: {
     ),
     oddsHint:
       (blighted ? `${oddsHint(spawn.rarity, true)} (Blighted)` : oddsHint(spawn.rarity, false)) +
-      (spawn.abundance === "scarce" ? ", half catch XP" : ""),
+      (spawn.abundance === "scarce" ? ", half the catch reward" : ""),
     abundance: spawn.abundance ?? null,
     catchLabel: "Catch",
     catchCost: ENCOUNTER.catchCost,
@@ -247,11 +247,11 @@ export function catchErrorMessage(code: string): string | null {
     case "no_spawn":
       return "The creature has wandered off. New wildlife turns up each hour.";
     case "already_attempted":
-      return "You already tried for this one.";
+      return "You already tried for this one. New wildlife turns up each hour.";
     case "catch_cap":
       return `You've used today's ${ENCOUNTER.dailyAttemptCap} catch attempts. More tomorrow.`;
     case "roster_full":
-      return `Your roster is full (${ENCOUNTER.rosterCap} creatures).`;
+      return `Your team is full (${ENCOUNTER.rosterCap} creatures).`;
     default:
       return null;
   }

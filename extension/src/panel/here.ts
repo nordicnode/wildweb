@@ -454,7 +454,7 @@ export function renderEncounter(energy: number): HTMLElement | null {
     if (rosterFull) {
       card.append(
         el("p", {
-          text: `Your roster is full (${ENCOUNTER.rosterCap} creatures). No room for another catch.`,
+          text: `Your team is full (${ENCOUNTER.rosterCap} creatures). No room for another catch.`,
           data: { empty: "roster-full" },
         }),
       );

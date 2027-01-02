@@ -158,12 +158,12 @@ describe("quest streak and section model", () => {
   it("writes the streak as plain text", () => {
     expect(
       questStreakLine({ current: 0, best: 0, doneToday: false, toBonus: 7, lastDay: null }),
-    ).toBe("Streak: 0 days · 7 to bonus");
+    ).toBe("Streak: 0 days · bonus in 7 days");
     expect(questStreakLine({ current: 1, best: 1, doneToday: false, toBonus: 6, lastDay: 1 })).toBe(
-      "Streak: 1 day · 6 to bonus",
+      "Streak: 1 day · bonus in 6 days",
     );
     expect(questStreakLine({ current: 2, best: 4, doneToday: false, toBonus: 5, lastDay: 1 })).toBe(
-      "Streak: 2 days · best 4 · 5 to bonus",
+      "Streak: 2 days · best 4 · bonus in 5 days",
     );
     expect(questStreakLine({ current: 7, best: 7, doneToday: true, toBonus: 7, lastDay: 1 })).toBe(
       "Streak: 7 days · today done",
@@ -173,7 +173,7 @@ describe("quest streak and section model", () => {
   it("builds rows for today's daily and weekly quests with the right buttons", () => {
     const model = questSectionModel(listing());
     expect(model.shellsText).toBe("Shells: 120");
-    expect(model.streakText).toBe("Streak: 2 days · best 4 · 5 to bonus");
+    expect(model.streakText).toBe("Streak: 2 days · best 4 · bonus in 5 days");
     expect(model.daily).toHaveLength(3);
     expect(model.weekly).toHaveLength(1);
 
@@ -191,7 +191,7 @@ describe("quest streak and section model", () => {
     expect(complete).toMatchObject({
       title: "Catch 2 creatures",
       progressText: "2 / 2",
-      statusText: "Complete",
+      statusText: "Ready to claim",
       canClaim: true,
       canReroll: true,
     });
@@ -210,7 +210,7 @@ describe("quest streak and section model", () => {
       title: "Catch 15 creatures",
       progressText: "15 / 15",
       rewardText: "+80 Shells, +4 energy, +130 XP, +2 training points, +1 Bognewt egg",
-      statusText: "Complete",
+      statusText: "Ready to claim",
       canClaim: true,
       canReroll: false,
     });
@@ -264,13 +264,13 @@ describe("claim notices", () => {
   };
 
   it("names the reward claimed", () => {
-    expect(questClaimNotice(base)).toBe("Quest claimed: +15 Shells, +1 energy, +30 XP.");
+    expect(questClaimNotice(base)).toBe("You claimed +15 Shells, +1 energy, +30 XP.");
     expect(
       questClaimNotice({
         ...base,
         reward: { shells: 80, energy: 4, xp: 130, tp: 2, eggSpecies: "bognewt" },
       }),
-    ).toBe("Quest claimed: +80 Shells, +4 energy, +130 XP, +2 training points, +1 Bognewt egg.");
+    ).toBe("You claimed +80 Shells, +4 energy, +130 XP, +2 training points, +1 Bognewt egg.");
   });
 
   it("adds the streak bonus when one was paid", () => {
@@ -280,7 +280,7 @@ describe("claim notices", () => {
         bonus: { days: 7, shells: 100, eggSpecies: "glowmoth" },
       }),
     ).toBe(
-      "Quest claimed: +15 Shells, +1 energy, +30 XP. 7-day streak! +100 Shells, +150 XP, +1 Glowmoth egg.",
+      "You claimed +15 Shells, +1 energy, +30 XP. 7-day streak! +100 Shells, +150 XP, +1 Glowmoth egg.",
     );
   });
 

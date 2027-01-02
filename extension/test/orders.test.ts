@@ -164,9 +164,7 @@ describe("orders API call and error copy", () => {
 
   it("has friendly copy for invalid_orders and tolerates older /me payloads", () => {
     const copy = friendlyError(new ApiError(400, "invalid_orders", "bad orders"));
-    expect(copy.text).toBe(
-      "Check the orders: use valid conditions, targets and rules for this creature.",
-    );
+    expect(copy.text).toBe("Check those battle orders, then try again.");
     const me: MeResponse = { userId: "u", profile: null, creatures: [] };
     expect(me.creatures).toEqual([]);
   });

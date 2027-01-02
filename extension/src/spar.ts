@@ -180,7 +180,7 @@ export function sparAgainstGuards(
   const knocked = result.knockedOut.map((id) => names.get(id) ?? id).join(", ");
   const text =
     `Practice fight vs ${guardLabel}: ${outcome} in ${turns}. ` +
-    (knocked.length > 0 ? `Knocked out: ${knocked}.` : "Nobody was knocked out.");
+    (knocked.length > 0 ? `Resting: ${knocked}.` : "Nobody needs rest.");
   return {
     ok: true,
     winner: result.winner,

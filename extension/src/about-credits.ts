@@ -49,7 +49,7 @@ export const ABOUT_CREDIT_LINES: readonly CreditLine[] = [
   {
     hook: "eventCredits",
     parts: [
-      "World events use the sky calendar and curated festival dates, meteor shower peaks credited to Source: IMO – ",
+      "World events use the sky calendar and listed festival dates, meteor shower peaks credited to Source: IMO – ",
       { text: "imo.net", href: "https://www.imo.net/", slug: "imo" },
       ", and NOAA SWPC planetary K-index data (public domain; not endorsed by NOAA) from ",
       {

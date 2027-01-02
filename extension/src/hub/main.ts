@@ -76,7 +76,7 @@ const config = readExtensionConfig();
 function query<T extends HTMLElement>(selector: string): T {
   const node = document.querySelector<T>(selector);
   if (!node) {
-    throw new Error(`Hub is missing ${selector}`);
+    throw new Error(`Map is missing ${selector}`);
   }
   return node;
 }
@@ -954,7 +954,7 @@ async function renderBlightPanel(message: string | null = null): Promise<void> {
   }
   status ??= statusFromPulse(lastPulse);
   if (!status) {
-    coverage.textContent = "The Blight's reach arrives with the World Pulse.";
+    coverage.textContent = "Blight news for this hour is on its way.";
     list.replaceChildren();
     return;
   }

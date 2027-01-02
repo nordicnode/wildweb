@@ -59,7 +59,7 @@ export function questStreakLine(streak: QuestStreakView): string {
   if (streak.best > streak.current) {
     parts.push(`best ${streak.best}`);
   }
-  parts.push(streak.doneToday ? "today done" : `${streak.toBonus} to bonus`);
+  parts.push(streak.doneToday ? "today done" : `bonus in ${streak.toBonus} days`);
   return parts.join(" · ");
 }
 
@@ -101,7 +101,7 @@ export function questRow(
     goal: quest.goal,
     progressText: questProgressText(quest),
     rewardText: questRewardLine(quest.reward),
-    statusText: quest.claimed ? "Claimed" : quest.complete ? "Complete" : null,
+    statusText: quest.claimed ? "Claimed" : quest.complete ? "Ready to claim" : null,
     canClaim: canClaimQuest(quest),
     canReroll: canRerollQuest(quest, listing),
     rerolled: quest.rerolled,
@@ -124,7 +124,7 @@ export function questClaimNotice(result: QuestClaimResult): string {
   if (result.alreadyClaimed) {
     return "That quest was already claimed.";
   }
-  const parts = [`Quest claimed: ${questRewardLine(result.reward)}.`];
+  const parts = [`You claimed ${questRewardLine(result.reward)}.`];
   if (result.bonus) {
     const bonus = [`+${result.bonus.shells} Shells`, `+${QUEST.streakBonus.xp} XP`];
     if (result.bonus.eggSpecies) {

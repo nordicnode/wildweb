@@ -52,10 +52,17 @@ export function energyStatus(
   return { energy, cap, nextInMs, fullInMs, text };
 }
 
+/** The next hour on the player's own clock, e.g. "3 pm" (glossary §8.3). */
+export function nextHourText(now: number): string {
+  const next = new Date(now + (ENCOUNTER.slotMs - (now % ENCOUNTER.slotMs)));
+  const hour = next.getHours() % 12 === 0 ? 12 : next.getHours() % 12;
+  return `${hour} ${next.getHours() < 12 ? "am" : "pm"}`;
+}
+
 /** Text for a site with no wild creature this hour. */
 export function noSpawnText(now: number): string {
   const wait = ENCOUNTER.slotMs - (now % ENCOUNTER.slotMs);
-  return `No wild creature here right now. A new one may wander in at the top of the hour (in ${formatWait(wait)}), or try another site.`;
+  return `No wild creature here right now. Try another site, or come back at ${nextHourText(now)} (in ${formatWait(wait)}).`;
 }
 
 export interface RestingCreature {
@@ -94,7 +101,7 @@ export function restingCreatures(
   return rows.sort((a, b) => a.koUntil - b.koUntil);
 }
 
-/** "(Blighted, 3/7 days of care)" or "Cleansed" for a creature card (ADR-0108). */
+/** "(Blighted, 3 of 7 days tended)" or "Cleansed" for a creature card (ADR-0108). */
 export function blightTraitText(
   creature: Pick<Creature, "blighted" | "cleansed" | "blightCareDays">,
   careDays: number = BLIGHT.careDays,
@@ -104,7 +111,7 @@ export function blightTraitText(
   }
   if (creature.blighted === true) {
     const days = Math.max(0, Math.min(careDays, Math.floor(creature.blightCareDays ?? 0)));
-    return `(Blighted, ${days}/${careDays} days of care)`;
+    return `(Blighted, ${days} of ${careDays} days tended)`;
   }
   return null;
 }
@@ -125,8 +132,8 @@ export const WHILE_THEY_REST: readonly { id: string; text: string }[] = [
   },
   { id: "scout", text: "Scout dens to see who holds them." },
   { id: "explore", text: "Explore: every new site lights up more of the Map." },
-  { id: "dex", text: "Fill your dex with new species." },
-  { id: "tend", text: "Tend your team: each tend takes 30 minutes off their rest." },
+  { id: "dex", text: "Fill your Dex with new species." },
+  { id: "tend", text: "Tend your team: tending takes 30 minutes off their rest." },
 ];
 
 export function koWatchFrom(
@@ -162,9 +169,9 @@ export function awayNotice(names: readonly string[]): string | null {
     return null;
   }
   if (names.length === 1) {
-    return `While you were away, ${names[0]} was knocked out defending a den. It's resting now.`;
+    return `While you were away, ${names[0]} lost a den fight. It's resting now.`;
   }
-  return `While you were away, ${names.length} of your guards were knocked out defending dens. They're resting now.`;
+  return `While you were away, ${names.length} of your guards lost den fights. They're resting now.`;
 }
 
 /** Shown while this hour's World Pulse (ADR-0034) has not arrived yet, so no spawn can show. */
@@ -175,7 +182,7 @@ export function settlingText(): string {
 
 /** Shown when the soft daily cap hid this hour's spawn on a new wild site (ADR-0043). */
 export function quietWildsText(now: number): string {
-  return `The wilds are quiet here. You've explored a lot of new sites today, so creatures are shyer until tomorrow. ${noSpawnText(now)}`;
+  return `The wilds are quiet here today, after so many new sites. Try another site, or come back at ${nextHourText(now)}.`;
 }
 
 export function pulseWaitingText(): string {

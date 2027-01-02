@@ -4,13 +4,17 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { catchErrorMessage, encounterView } from "../src/encounter";
 import { GAME_ERROR_COPY } from "../src/error-copy";
+import { denFlipEvents, recoveryEvents } from "../src/notify";
 import {
+  awayNotice,
+  blightTraitText,
   noSpawnText,
   pulseWaitingText,
   quietWildsText,
   settlingText,
   WHILE_THEY_REST,
 } from "../src/panel-state";
+import { questClaimNotice, questRow } from "../src/quests";
 
 // ADR-0240: player copy speaks in plain words (the onboarding-v2 glossary). These
 // are the internal names a player should never read. If a later change trips the
@@ -28,6 +32,12 @@ const JARGON: readonly [RegExp, string][] = [
   [/\bhub\b/i, "Hub"],
   [/\bthe pulse\b/i, "the pulse"],
   [/\(free, local\)/i, "free, local"],
+  [/knocked out|knockout/i, "knocked out"],
+  [/\broster\b/i, "roster"],
+  [/\bcurated\b/i, "curated"],
+  [/\bclutch\b/i, "clutch"],
+  [/reroll(ed)?/i, "reroll"],
+  [/reload the extension/i, "reload the extension"],
 ];
 
 function jargonIn(text: string): string[] {
@@ -76,19 +86,74 @@ describe("plain-words copy (ADR-0240)", () => {
       expect(jargonIn(text), text).toEqual([]);
     }
   });
+  it("gives the next hour in the player's own clock, in at most two sentences", () => {
+    const next = new Date(NOW + 50 * 60_000);
+    const hour = next.getHours() % 12 === 0 ? 12 : next.getHours() % 12;
+    const label = `${hour} ${next.getHours() < 12 ? "am" : "pm"}`;
+    expect(noSpawnText(NOW)).toContain(`at ${label}`);
+    expect(noSpawnText(NOW)).not.toContain("top of the hour");
+    for (const text of [
+      noSpawnText(NOW),
+      quietWildsText(NOW),
+      settlingText(),
+      pulseWaitingText(),
+    ]) {
+      expect(text.split(". ").length, text).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it("says resting, team and tended instead of knockout, roster and care", () => {
+    expect(awayNotice(["Bognewt"])).not.toMatch(/knocked out/i);
+    expect(awayNotice(["Bognewt"])).toContain("resting");
+    expect(blightTraitText({ blighted: true, cleansed: false, blightCareDays: 3 })).toBe(
+      "(Blighted, 3 of 7 days tended)",
+    );
+    expect(WHILE_THEY_REST.map((i) => i.text).join(" ")).not.toContain("each tend");
+    expect(catchErrorMessage("roster_full")).toContain("team is full");
+  });
+
+  it("keeps quest and notification copy in plain words", () => {
+    const listing = { rerollAvailable: false };
+    const quest = {
+      id: "q1",
+      period: "daily",
+      slot: 0,
+      title: "Catch one",
+      progress: 1,
+      goal: 1,
+      reward: { shells: 15, energy: 1, xp: 30 },
+      complete: true,
+      claimed: false,
+      rerolled: false,
+    } as const;
+    expect(questRow(quest as never, listing).statusText).toBe("Ready to claim");
+    expect(
+      questClaimNotice({ alreadyClaimed: false, reward: quest.reward, bonus: null } as never),
+    ).toMatch(/^You claimed /);
+    const recovered = recoveryEvents([{ id: "c1", name: "Bognewt", koUntil: NOW }], NOW);
+    expect(recovered.events[0]?.message).toContain("is rested");
+    expect(recovered.events[0]?.message).not.toContain("recovered");
+    const flipped = denFlipEvents(
+      [{ key: "k", label: "example.com", tribe: "emberclaw", since: NOW }],
+      { k: "tidewalkers" } as never,
+      NOW,
+    );
+    for (const text of [flipped.events[0]?.title ?? "", flipped.events[0]?.message ?? ""]) {
+      expect(jargonIn(text), text).toEqual([]);
+    }
+  });
 });
 
-// Hark's UI branches (feat/panel-tabs, feat/hub-tabs) own the side panel and the Hub
-// pages, so the copy pass hands these exact replacement strings to Hark in
-// docs/HANDOFF.md ("Needs UI") instead of editing them here.
-const PENDING_UI: ReadonlySet<string> = new Set([
-  "Hub is missing ${selector}",
-  "The Blight's reach arrives with the World Pulse.",
-  "Hub sections",
-  "${site.domain} · Deep wilds (${biome.name})",
-  "Spar scouted den (free, local)",
-  "Open the Hub",
+// No pending UI strings: O12 rewrote the last Hub/JSON labels, so the scan
+// covers every player-facing literal with no exemptions.
+// Battle-log lines may say "knocked out" (glossary: resting everywhere else).
+const BATTLE_LOG: ReadonlySet<string> = new Set([
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: exact source literal being exempted
+  "Turn ${turn}: ${label(event[2] as number)} is knocked out.",
+  // biome-ignore lint/suspicious/noTemplateCurlyInString: exact source literal being exempted
+  "${l(beat.actor)} is knocked out.",
 ]);
+const PENDING_UI: ReadonlySet<string> = BATTLE_LOG;
 
 const sourceRoot = fileURLToPath(new URL("../src", import.meta.url));
 
@@ -115,7 +180,7 @@ function textLiterals(line: string): string[] {
       continue;
     }
     // Storage and cache keys ("spar:v2:...", "world:hour") are never read by a player.
-    if (/^[a-z][a-z0-9-]*:/.test(raw)) {
+    if (/^[a-z][a-z0-9-]*:/.test(raw) || raw.startsWith("/")) {
       continue;
     }
     // Drop template expressions: they are code, not words the player reads.
@@ -144,7 +209,7 @@ describe("plain-words copy in the extension source (ADR-0240)", () => {
         .split("\n")
         .forEach((line, index) => {
           for (const text of textLiterals(line)) {
-            const hits = jargonIn(text);
+            const hits = jargonIn(text.replace(/\$\{[^}]*\}/g, " "));
             if (hits.length > 0) {
               leaks.push(`${rel}:${index + 1} [${hits.join(", ")}] ${text}`);
             }
