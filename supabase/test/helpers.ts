@@ -31,7 +31,31 @@ export async function applyMigrationFile(db: PGlite, file: string): Promise<void
  * A fresh in-process Postgres with the Supabase auth stubs the migration expects.
  * `before` stops short of a migration (file name prefix), to test what it does to old data.
  */
+const templateCache = new Map<string, Promise<Blob>>();
+
+async function templateSnapshot(before?: string): Promise<Blob> {
+  const key = before ?? "";
+  let cached = templateCache.get(key);
+  if (!cached) {
+    cached = (async () => {
+      const db = await buildTestDb(before);
+      const snapshot = await db.dumpDataDir("none");
+      await db.close();
+      return snapshot;
+    })();
+    templateCache.set(key, cached);
+  }
+  return cached;
+}
+
 export async function createTestDb(options: { before?: string } = {}): Promise<PGlite> {
+  // Build the migrated template once per worker, then clone it per test:
+  // replaying every migration in every beforeEach dominated CI time.
+  const snapshot = await templateSnapshot(options.before);
+  return new PGlite({ extensions: { pgcrypto }, loadDataDir: snapshot });
+}
+
+async function buildTestDb(before?: string): Promise<PGlite> {
   // pgcrypto lives in the `extensions` schema on Supabase (gen_random_bytes, 0009).
   const db = new PGlite({ extensions: { pgcrypto } });
   await db.exec(`
@@ -54,7 +78,7 @@ export async function createTestDb(options: { before?: string } = {}): Promise<P
     alter default privileges in schema public
       grant all on functions to anon, authenticated, service_role;
   `);
-  await applyMigrations(db, options.before);
+  await applyMigrations(db, before);
   return db;
 }
 
