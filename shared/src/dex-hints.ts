@@ -124,6 +124,62 @@ export function whereToFindText(
   return now.length === 0 ? base : `${base}. Now — ${now.join("; ")}.`;
 }
 
+const RARITY_SCORE: Readonly<Record<RarityTier, number>> = {
+  common: 3,
+  uncommon: 2,
+  rare: 1,
+};
+
+/**
+ * Short plain-words hint for a seen-not-caught species (task #37, ADR-0607):
+ * the best biome to look in right now, its phase, and whether today's weather
+ * helps — "Swamp at night, more in Drizzle today". Ranked by spawn-table
+ * rarity, then the pulse's phase/weather boost and abundance; the ranking is
+ * only for picking the biome, no odds or multipliers reach the player.
+ * Without a pulse it names the home biome; unknown species get "".
+ */
+export function seenNotCaughtHint(
+  speciesId: CreatureSpeciesId,
+  pulse?: Pick<WorldPulse, "hour" | "state"> | null,
+): string {
+  const spawns = speciesSpawnBiomes(speciesId);
+  const first = spawns[0];
+  if (!first) {
+    return "";
+  }
+  if (!pulse) {
+    return `${BIOMES[first.biome].name} — look there first`;
+  }
+  const ranked = speciesWhereNow(speciesId, pulse)
+    .map((entry) => ({
+      entry,
+      score:
+        RARITY_SCORE[entry.rarity] *
+        entry.boost *
+        (entry.abundance === "scarce" ? 0.6 : entry.abundance === "abundant" ? 1.4 : 1),
+    }))
+    .sort((a, b) => b.score - a.score);
+  const best = ranked[0]?.entry;
+  if (!best) {
+    return `${BIOMES[first.biome].name} — look there first`;
+  }
+  const name = BIOMES[best.biome].name;
+  const phase = best.phaseName.toLowerCase();
+  const weather =
+    best.boost > 1.05
+      ? `more in ${best.weather} today`
+      : best.boost < 0.95
+        ? `fewer in ${best.weather} today`
+        : `${best.weather} today`;
+  const plenty =
+    best.abundance === "scarce"
+      ? "; scarce there today"
+      : best.abundance === "abundant"
+        ? "; plenty there today"
+        : "";
+  return `${name} at ${phase}, ${weather}${plenty}`;
+}
+
 // --- Biome-completion titles -------------------------------------------------
 
 export interface BiomeTitleDef {

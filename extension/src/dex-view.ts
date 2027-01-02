@@ -24,7 +24,9 @@ export function dexEntryDetail(entry: DexEntryView): string {
     weathers: entry.weathers ?? [],
     bred: entry.bred === true,
   });
-  return where.length > 0 ? `${tiers} · ${where}` : tiers;
+  const hint = entry.seen && !entry.caught ? (entry.hint ?? "") : "";
+  const rest = where.length > 0 ? `${tiers} · ${where}` : tiers;
+  return hint.length > 0 ? `${hint} · ${rest}` : rest;
 }
 
 /** One plain line per biome title: earned, or progress toward it. */

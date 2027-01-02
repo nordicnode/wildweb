@@ -694,6 +694,8 @@ export interface DexResponse {
     bred?: boolean;
     /** Where to find it now, in plain words (ADR-0166); absent from older servers. */
     where?: string;
+    /** Short seen-not-caught hint (task #37); absent/empty otherwise. */
+    hint?: string;
   }>;
   seen: number;
   caught: number;

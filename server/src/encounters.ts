@@ -21,6 +21,7 @@ import {
   rollWorldSpawn,
   scaleCatchXp,
   seasonAt,
+  seenNotCaughtHint,
   slotStartMs,
   validateGenome,
   villageEventCatchFactor,
@@ -346,6 +347,8 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
         weathers: row?.weathers ?? [],
         bred: row?.bred ?? false,
         where: whereToFindText(entry.speciesId, pulse),
+        // Task #37: the short plain-words hint, only while seen-not-caught.
+        hint: entry.seen && !entry.caught ? seenNotCaughtHint(entry.speciesId, pulse) : "",
       };
     });
     const caughtIds = entries.filter((entry) => entry.caught).map((entry) => entry.speciesId);

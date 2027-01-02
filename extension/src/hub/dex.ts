@@ -43,6 +43,8 @@ export interface DexCard {
   /** Tier line plus where-to-find, from `dexEntryDetail`. */
   detail: string;
   where: string;
+  /** Short seen-not-caught hint (task #37), "" otherwise. */
+  hint: string;
   /** Home biome first, then the other biomes it spawns in. */
   biomes: BiomeId[];
   /** Its most common appearance in the wild. */
@@ -141,6 +143,7 @@ export function dexGridModel(dex: DexResponse | null): DexGridModel {
       state: entry.state,
       detail: entry.detail,
       where: source?.where ?? "",
+      hint: entry.state === "seen" ? (source?.hint ?? "") : "",
       biomes: biomesOf(entry.speciesId),
       rarity: rarityOf(entry.speciesId),
       types: entry.state === "unseen" ? [] : speciesTypeIds(entry.speciesId),
@@ -625,6 +628,11 @@ export function createDexTab(host: HTMLElement, hooks: DexTabHooks) {
 
     const where = el("section", "dex-where");
     where.append(el("h4", "", "Where to find it"));
+    if (card.hint) {
+      const hint = el("p", "dex-hint", card.hint);
+      hint.dataset.dexHint = "";
+      where.append(hint);
+    }
     where.append(
       el("p", "", card.where || "No sightings reported today. Try again after the next hour."),
     );
