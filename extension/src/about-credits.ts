@@ -69,9 +69,9 @@ export const ABOUT_CREDIT_LINES: readonly CreditLine[] = [
       CC_BY_SA,
       "), Wikidata (",
       CC0,
-      "), ranks from the Tranco list. The site table is shared under ",
+      "), ranks from the Tranco list (",
       CC_BY_SA,
-      ".",
+      "). Each source keeps its own licence — the Radar parts are non-commercial only.",
     ],
   },
 ];

@@ -1,6 +1,6 @@
 # Bustle: real web traffic makes the world feel lived in (design, 2026-12-31)
 
-Mikey (2026-12-31 12:06): population should reflect real internet traffic to each site that day. Mikey (12:10): the free Cloudflare Radar + Tranco route is fine (their CC BY-NC 4.0 / CC BY-SA 4.0 terms; credit both in the About panel; revisit before any paid feature).
+Mikey (2026-12-31 12:06): population should reflect real internet traffic to each site that day. Mikey (12:10): the free Cloudflare Radar + Tranco route is fine (their CC BY-NC 4.0 / CC BY-SA 4.0 terms; credit both in the About panel; revisit before any paid feature — ADR-0702: no purchases while Radar data ships, bustle trending included).
 
 ## Privacy (ADR-0043)
 Every client fetches **one fixed URL** (no domain, hash or query) and looks up its own current site **on the device**, like `classifySite`. Never use hash-prefix lookups or Tranco's per-domain rank endpoint for a player's site. Any in-game player counts mixed in are shown only with ≥ 10 distinct players per region.
