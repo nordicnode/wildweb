@@ -39,13 +39,15 @@ const ko = (id: string, ms: number, extra: Partial<Creature> = {}) =>
 describe("blight trait text (ADR-0108)", () => {
   it("shows care progress for a Blighted creature and Cleansed once purified", () => {
     expect(blightTraitText(creature("a", { blighted: true, blightCareDays: 3 }))).toBe(
-      "(Blighted, 3/7 days of care)",
+      "(Blighted, 3 of 7 days tended)",
     );
-    expect(blightTraitText(creature("b", { blighted: true }))).toBe("(Blighted, 0/7 days of care)");
+    expect(blightTraitText(creature("b", { blighted: true }))).toBe(
+      "(Blighted, 0 of 7 days tended)",
+    );
     expect(blightTraitText(creature("c", { cleansed: true, blightCareDays: 7 }))).toBe("Cleansed");
     expect(blightTraitText(creature("d"))).toBeNull();
     expect(blightTraitText(creature("e", { blighted: true, blightCareDays: 99 }))).toBe(
-      `(Blighted, ${BLIGHT.careDays}/${BLIGHT.careDays} days of care)`,
+      `(Blighted, ${BLIGHT.careDays} of ${BLIGHT.careDays} days tended)`,
     );
     expect(BLIGHT.careDays).toBe(7);
   });
@@ -123,7 +125,7 @@ describe("empty states", () => {
       NOW,
     );
     expect(names).toEqual(["Bognewt"]);
-    expect(awayNotice(names)).toContain("Bognewt was knocked out defending a den");
+    expect(awayNotice(names)).toContain("Bognewt lost a den fight");
     expect(awayNotice(["x", "y"])).toContain("2 of your guards");
     expect(awayNotice([])).toBeNull();
   });

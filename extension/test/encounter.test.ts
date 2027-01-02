@@ -221,7 +221,7 @@ describe("encounterView", () => {
     });
     expect(scarce.speciesLine).toBe("Glowmoth · scarce");
     expect(scarce.abundance).toBe("scarce");
-    expect(scarce.oddsHint).toBe("Hard to catch, half catch XP");
+    expect(scarce.oddsHint).toBe("Hard to catch, half the catch reward");
     const plenty = encounterView({
       spawn: { ...spawn, abundance: "abundant" },
       energy: 5,

@@ -3711,3 +3711,15 @@ Consequences:
 - Bond finally pays off visibly: level + bond + the right moment open a permanent form with a signature technique, closing the ADR-0175 loop on the surface the player already visits.
 - The client never decides evolution: preview availability is advisory, the server re-derives every gate, and nothing about the player's sites is sent (ADR-0043).
 - Tests: `extension/test/evolution-view.test.ts` (prompt/pickable-biome/growing/no-pulse/evolved/error-line/DOM confirm/api body shape), red-first; the shots evolve view is the click-through proof. Screenshots in `docs/shots/evolution-ui/`.
+## ADR-0574 — O12 plain-words copy pass: local clock, resting/team, no pending UI strings
+
+Status: Accepted (2027-01-01, VEX, board task #38). Builds on ADR-0240 (plain words) and onboarding-v2 §8.3/§9 (O12). Copy only; no gameplay, API, migration or deploy change.
+
+Decision:
+- Empty-state waits name the next hour on the player's own clock ("come back at 3 pm"), never UTC or "top of the hour"; the quiet-wilds and empty cards stay within two sentences and say what to do next.
+- One word per idea everywhere the player reads: resting (not knocked out/knockout, battle log excepted), team (not roster), tended days, Swap quest (not reroll), Ready to claim, Map and Battle orders (the last pending "Hub"/"Orders JSON" labels from ADR-0240 are gone, so the plain-words source scan has no UI exemptions).
+- Error, quest and notification copy drops curated/clutch/stat/reload-the-extension wording for plain next steps.
+
+Consequences:
+- `extension/test/plain-words.test.ts` now also scans for knocked out, roster, curated, clutch, reroll and reload-the-extension, covers quest/notify/panel-state copy, and asserts the local-clock hour; new cases failed before this change.
+- Needs UI: none. Needs graphics: none.

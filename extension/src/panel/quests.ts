@@ -82,7 +82,7 @@ export function claimQuest(quest: QuestView): void {
 export function rerollQuest(quest: QuestView): void {
   void withBusy(async () => {
     state.quests = await api.rerollQuest(quest.slot);
-    state.notice = "Quest rerolled.";
+    state.notice = "Quest swapped for a new one.";
   });
 }
 
@@ -170,7 +170,7 @@ export function renderQuests(): HTMLElement | null {
       if (row.canReroll) {
         body.append(
           actionButton(
-            "Reroll",
+            "Swap quest",
             { action: "quest-reroll", quest: row.id, slot: String(row.slot) },
             () => rerollQuest(quest),
           ),

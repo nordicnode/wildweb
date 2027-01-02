@@ -363,7 +363,7 @@ export function renderClan(): HTMLElement | null {
           );
         }
       } else {
-        box.append(el("p", { text: "Loading roster..." }));
+        box.append(el("p", { text: "Loading members..." }));
       }
       box.append(actionButton("Close", { action: "clan-close" }, closeClanPanel));
       card.append(box);

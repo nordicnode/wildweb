@@ -259,7 +259,7 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
         ? result.flipped
           ? `Victory! The den is now ${TRIBES[result.ownerTribe].name}.${trophy ? ` ${trophy}` : ""}`
           : "Victory! The guards fell back."
-        : "Defeat. Your creatures were knocked out and are resting.";
+        : "Defeat. Your creatures are resting now.";
       challengeSummary = battleSummaryLines(result.summary);
       if (current.view) current.view.owner = result.ownerTribe;
       picker = null;

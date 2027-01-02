@@ -191,13 +191,13 @@ export function recoveryEvents(
           key,
           kind: "recovered",
           title: `${first.name} is rested`,
-          message: `${first.name} has recovered and is ready to guard or fight again.`,
+          message: `${first.name} is rested and ready to guard or fight again.`,
         }
       : {
           key,
           kind: "recovered",
           title: `${recovered.length} creatures are rested`,
-          message: "Your team has recovered and is ready to guard or fight again.",
+          message: "Your team is rested and ready to guard or fight again.",
         };
   return { events: [event], remaining, nextWake };
 }
