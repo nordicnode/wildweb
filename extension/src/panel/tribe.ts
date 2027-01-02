@@ -622,17 +622,19 @@ export function renderSeason(): HTMLElement | null {
     );
   card.append(
     el("p", {
-      text: `Earn Renown by guarding, scouting and catching (up to ${season.renownDailyCap} a day). The tribe holding the most ground when the season ends wins.`,
+      text: `Earn Renown by guarding, scouting and catching (up to ${season.renownDailyCap} a day). Every hour each tribe banks season points for its share of the ground held — most points when the season ends wins.`,
       className: "tend-note",
     }),
   );
   card.append(el("h3", { text: "Season standing" }));
   const tribe = profile?.tribeId ?? null;
   const rows = [...season.tribes].sort((a, b) => b.score - a.score);
-  if (rows.length === 0) {
+  // season_state lists every tribe even before the first hour banks
+  // (ADR-0587), so the empty state is all-zero points, not an empty list.
+  if (rows.every((row) => row.score <= 0)) {
     card.append(
       el("p", {
-        text: "No ground held yet this season. Guard a den to put your tribe on the board.",
+        text: "No season points banked yet. Guard a den — your tribe banks points every hour for the ground it holds.",
         data: { empty: "season" },
       }),
     );
@@ -654,7 +656,10 @@ export function renderSeason(): HTMLElement | null {
       body.append(shareBar(row.shareBp, `${TRIBES[row.tribe].name} season share`));
       item.append(
         body,
-        el("span", { text: `${Math.round(row.shareBp / 100)}%`, className: "standing-share" }),
+        el("span", {
+          text: `${row.score} pts · ${Math.round(row.shareBp / 100)}%`,
+          className: "standing-share",
+        }),
       );
       list.append(item);
     });

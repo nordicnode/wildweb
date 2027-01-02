@@ -794,7 +794,19 @@ function emptyResponse(pathname: string, now: number): DemoResponse | null {
   if (pathname === "/chronicle") return { status: 200, body: { entries: [], nextBefore: null } };
   if (pathname === "/season") {
     const season = demoSeason(now) as Record<string, unknown>;
-    return { status: 200, body: { ...season, tribes: [], top: [], archive: [] } };
+    return {
+      status: 200,
+      body: {
+        ...season,
+        tribes: ["mossborn", "emberclaw", "tidewalkers"].map((tribe) => ({
+          tribe,
+          score: 0,
+          shareBp: 0,
+        })),
+        top: [],
+        archive: [],
+      },
+    };
   }
   if (pathname === "/quests") {
     return { status: 200, body: { ...(demoQuests(now) as Record<string, unknown>), shells: 0 } };

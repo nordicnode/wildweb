@@ -68,6 +68,7 @@ describe("migrations", () => {
       "quest_weeks",
       "rate_limit_windows",
       "season_renown_days",
+      "season_tribe_points",
       "seasons",
       "site_lures",
       "trades",
@@ -107,7 +108,7 @@ describe("migrations", () => {
           and relkind = 'r'
         order by relname`,
     );
-    expect(rows.rows).toHaveLength(60);
+    expect(rows.rows).toHaveLength(61);
     for (const row of rows.rows) {
       expect(row.relrowsecurity, `${row.relname} must have RLS enabled`).toBe(true);
     }

@@ -4308,3 +4308,19 @@ Consequences:
 - `supabase/test/privileges.test.ts` gains two cases: CREATE is absent for all three roles on the full mirror, and re-applying 0148 twice after granting CREATE back (drift simulation) revokes it again without error. The drift case failed on main before 0148 existed (red-first); the plain assertion already passed on the mirror default, matching #315's F5 note that it had no failing test.
 - Deploy: apply 0148 in number order (docs/DEPLOY.md crew-wave list); HAL verifies the live project after deploy. No UI, graphics, API or gameplay change.
 - Needs UI: none. Needs graphics: none.
+## ADR-0587 — Season Victor decided by banked hourly points (task #163)
+
+Status: Accepted (2027-01-02, JOLT, board task #163). Migration 0156 claimed in chat (next free after 0153 #164, 0154 KAI #165, 0155 FERN #162).
+
+Context: the archive step scored tribes with `tribe_season_scores(p_now)` — live den strength plus favour at the moment the daily cron ran. Four weeks counted for nothing, only who held dens in the last hours, and the final-72h underdog multiplier touched Renown only, never the tribe score.
+
+Decision:
+- **Banked points:** `season_tribe_points(season, tribe, points)`; the hourly `world_tick` adds each tribe's strength share x100 (a 60% hour banks 60 points; share is of `tribe_season_scores`, so capped village favour still counts), times 1.5 for a tribe under 25% share during the final 72 hours only — the same underdog rule titans.md uses for the Citadel. No new cron; the pulse row is the once-per-hour gate, so an hour never banks twice and missed hours are never backfilled.
+- **Ranking:** archive (`season_apply_tick`) and `season_state` rank by banked points (`score` is points, `shareBp` their share, every tribe listed). The live snapshot is only the archive fallback for a season with no banked points at all (one that ran before 0156 applied).
+- **Boundaries:** nothing banks before the season row opens or at/after the season end, so the boundary hour cannot credit the new season with the old season's dens. Apply 0156 before the 2027-01-04 anchor so season 1 banks from its first hour; a season already running banks only from apply time (PARTIAL for that season).
+- **Copy:** shared `seasonTrack` victor hint reads the banked points ("Your tribe's season points decide the Victor title"; no leader before anything is banked). Extension copy ships in the same PR: Tribe tab explainer/empty state and standings rows (`pts · %`) and `extension/src/seasons.ts` leader/archive lines say season points, not den strength or most ground; the empty state is all-zero banked points (`season_state` lists every tribe), and the standings line names no leader before anything banks. Server-authoritative throughout; rows name a season, a tribe and a number, never a site domain (ADR-0043). No currency or reward amount changes, so no economy-sim delta.
+
+Consequences:
+- `supabase/test/season-tribe-points.test.ts` (6, red first): a tribe leading 27 days and losing every den in the last hour still wins the archive and Victor title; underdog x1.5 only in the final 72 h and only under 25%; `world_tick` banks once per hour; `season_state` ranks by points over live strength; nothing banks outside the season; table and tick closed to clients. `shared/test/season-track.test.ts` pins the points hint and leader. Village-favour's `season_state` assertion now reads banked points (favour feeds the hourly share).
+- `world_tick` is recreated from 0135 with one delta; whichever migration recreates it last must carry 0074 + 0128 + 0135 festivals + this delta.
+- Needs UI: none (season-points copy and empty state ship in this PR; screenshots 360 1x + 400 2x + Hub 1366, empty and populated, still owed (no usable local Chromium; Playwright browser download not approved)). Needs graphics: none.

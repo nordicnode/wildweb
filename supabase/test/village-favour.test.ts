@@ -311,13 +311,22 @@ describe("0137 village favour", () => {
     expect(Number(moss?.favour)).toBeCloseTo(0.5, 5);
     expect(Number(moss?.score)).toBeCloseTo(baseNum + 0.5, 3);
 
+    // Since 0156 (ADR-0587) season_state ranks by banked season points, and
+    // favour reaches the standings through the hourly share: mossborn holds
+    // the only den, so one banked hour is a 100% share worth 100 points.
+    await db.query(
+      "insert into public.seasons (number, starts_at, ends_at) values (1, $1::timestamptz, $2::timestamptz)",
+      [at(MON - 12 * 3_600_000), at(MON + 27 * 86_400_000)],
+    );
+    await db.query("select public.season_points_tick($1::timestamptz)", [at(MON)]);
     const season = await rpc<{ tribes: Array<{ tribe: string; score: number }> }>(
       db,
       "select public.season_state($1::timestamptz) as r",
       [at(MON)],
     );
     const standing = season.tribes.find((entry) => entry.tribe === "mossborn");
-    expect(standing?.score).toBe(Math.round(baseNum + 0.5));
+    expect(standing?.score).toBe(100);
+    expect(season.tribes[0]?.tribe).toBe("mossborn");
 
     // A tribe holding nothing gains nothing from favour.
     expect(
