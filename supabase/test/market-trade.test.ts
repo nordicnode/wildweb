@@ -2,7 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { applyMigrationFile, createProfile, createTestDb } from "./helpers";
 
-// Living villages trade S3 (migrations 0142-0143, renumbered from 0129-0130, ADR-0534/0583): market_trade is
+// Living villages trade S3 (migrations 0145-0146, renumbered from 0129-0130, ADR-0534/0583): market_trade is
 // one atomic, idempotent batch under the profile lock. The daily sell cap,
 // the 4-hour buy limit, the buy floor above the sell ceiling and the delivery
 // tallies all live here; every refusal takes nothing.
@@ -42,7 +42,7 @@ function line(over: Partial<Line> = {}): Line {
   return { material: "peat", side: "buy", qty: 1, unit: 10, scope: 100, ...over };
 }
 
-describe("market_trade (migrations 0142-0143, renumbered from 0129-0130, ADR-0534/0583)", () => {
+describe("market_trade (migrations 0145-0146, renumbered from 0129-0130, ADR-0534/0583)", () => {
   let db: PGlite;
 
   beforeEach(async () => {
@@ -413,14 +413,14 @@ describe("market_trade (migrations 0142-0143, renumbered from 0129-0130, ADR-053
     expect(rows.rows[0]?.count).toBe(0);
   });
 
-  it("re-applies migrations 0141 and 0142-0144 without error or data loss (ADR-0552)", async () => {
+  it("re-applies migrations 0144 and 0145-0147 without error or data loss (ADR-0552)", async () => {
     await setShells(100);
     await trade([line({ material: "peat", side: "buy", qty: 1, unit: 10 })]);
     for (const file of [
-      "0141_trade_states.sql",
-      "0142_market_day.sql",
-      "0143_market_trade.sql",
-      "0144_trade_buy_request_ids.sql",
+      "0144_trade_states.sql",
+      "0145_market_day.sql",
+      "0146_market_trade.sql",
+      "0147_trade_buy_request_ids.sql",
     ]) {
       await applyMigrationFile(db, file);
     }

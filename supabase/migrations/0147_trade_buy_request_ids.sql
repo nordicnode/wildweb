@@ -1,10 +1,10 @@
 -- Living villages trade S3 (ADR-0534, audit WILA-43): trade_buy is recreated
 -- from its 0078 definition with one idempotency fix: its replay lookup now
 -- reads the stored row's sku, so a request id already used by a market batch
--- (`market:batch`, migration 0143) is refused with `invalid_request` instead
+-- (`market:batch`, migration 0146) is refused with `invalid_request` instead
 -- of being answered as a replayed Trader purchase. Nothing else changes.
 --
--- Deploy order: apply after 0143, before the Worker that ships POST /market.
+-- Deploy order: apply after 0146, before the Worker that ships POST /market.
 
 create or replace function public.trade_buy(
   p_user_id uuid,

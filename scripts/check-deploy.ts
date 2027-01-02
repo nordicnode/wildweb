@@ -36,15 +36,16 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   83,
   // Living-villages C7 uses 0127/0128; 0086-0125 are the in-flight block in
   // docs/DEPLOY.md (unmerged branches), gaps until each lands. 0126 and
-  // 0129-0131 were #266's C8 trade migrations, renumbered to 0141-0144 above
-  // main's 0139, clear of 0140 reserved for #310 gifting (ADR-0583, task #20).
+  // 0129-0131 were #266's C8 trade migrations, renumbered to 0144-0147 per
+  // the ledger claim (seq270), clear of reserved 0140-0143 (ADR-0583, #20).
   86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107,
   108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126,
   129, 130, 131,
-  // 0135 is #262's festivals migration, not on main yet (0136 unassigned),
-  // and 0140 is reserved for #310's gifting migration (Hark seq170; #309's
-  // escort migration renumbers on its rebase); remove each as its PR lands.
-  135, 136, 140,
+  // 0135 is #262's festivals migration, not on main yet (0136 unassigned).
+  // 0140-0143 are ledger-reserved (Hark seq181, HAL seq190): 0140 VEX #310,
+  // 0141 ORI #311, 0142 JOLT #309, 0143 KAI #312; #266 claimed 0144-0147
+  // (seq270). Remove each reserved number as its PR lands.
+  135, 136, 140, 141, 142, 143,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";
