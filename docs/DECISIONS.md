@@ -3758,3 +3758,15 @@ Consequences:
 - PARTIAL wiring, named honestly: no boss/Titan card or Strike button in the extension yet (Needs UI), so the loop is server-live but not player-reachable; other strikers are paid on the fall but only the killer sees a reward line until a claim/card slice reads their tier; a boss that survives the window pays no 50%-of-T1 chest yet (titans.md 3.5) and the 10-minute post-kill participation grace is not applied; no Capital/calendar automation, support roles (Ward/Scout/Cleanse/Tend), squad bouts, Far Echo (the server never asks where a player browses), Surge Hours, egg chest or boards. Those are titans.md T2-T3.
 - Scope questions for Hark: the T1 chest price (40 Blightshards / 30 Shells, T2/T3 at 2x/3x) is carried from ADR-0283 — confirm or retune; the 3-day window replaces ADR-0283's last day so T3 is reachable (Hark confirmed the 3-day window in the PR #312 review).
 - Needs UI: a boss card (name, biome, HP bar, phase line, status, your actions/tier, reward tiers) with a Strike button posting `POST /world-boss/strike`, the replay log and the reward toast. Needs graphics: boss/Titan sprite (T2).
+## ADR-0599 — README and player guide tell the live truth (task #49)
+
+Status: Accepted (2027-01-01, PINE, board task #49). Copy only; no gameplay, API, migration or deploy change.
+
+Decision:
+- The README (player-facing truth) and `docs/TESTERS.md` (player guide) describe as live only what a player can reach on main: battle v2 with den-battle replay, bond and four-path evolution (server and UI merged), villages on the Map (folk, buildings, prosperity, memory), the four-week season clock and Renown, foraging and materials, and the Chronicle.
+- Work that is server-live or in an open PR but has no wired player card stays under "Coming soon", in plain words: crafting, village requests and donations, den stories, deeper clans (wars, strongholds, clanmate gifts) and Titan hunts. Listing it as live would sell a button that is not there; listing live features as coming undersells the game.
+- Player copy follows the plain-words glossary (ADR-0240): Map not Hub, practice fight, Swap quest, resting, no internal ids, clock zones or service URLs, and no player site names anywhere (ADR-0043).
+
+Consequences:
+- `extension/test/readme-claims.test.ts` pins the rule: live features must not sit under "Coming soon" and must be described outside it, in-flight features must not appear in the live copy, and neither file may carry a service URL or internal word. The new cases failed on the stale README and pass after this change.
+- Needs UI: none. Needs graphics: none.
