@@ -173,10 +173,11 @@ describe("personal loot tiers in existing economies", () => {
   it("pays by your own actions, capped at the T3 chest, with no top bonus", () => {
     // ADR-0704: shards are a cleanse trickle (1 per cleanse, purifier sink 1),
     // so the chest pays 6/12/20 and moves value into Shells + a T3 egg.
-    expect(worldBossRewards(0)).toEqual({ blightshards: 0, shells: 0, egg: false });
-    expect(worldBossRewards(1)).toEqual({ blightshards: 6, shells: 40, egg: false });
-    expect(worldBossRewards(2)).toEqual({ blightshards: 12, shells: 65, egg: false });
-    expect(worldBossRewards(3)).toEqual({ blightshards: 20, shells: 90, egg: true });
+    // ADR-0705: the T3 chest also pays one technique scroll.
+    expect(worldBossRewards(0)).toEqual({ blightshards: 0, shells: 0, egg: false, scroll: null });
+    expect(worldBossRewards(1)).toEqual({ blightshards: 6, shells: 40, egg: false, scroll: null });
+    expect(worldBossRewards(2)).toEqual({ blightshards: 12, shells: 65, egg: false, scroll: null });
+    expect(worldBossRewards(3)).toEqual({ blightshards: 20, shells: 90, egg: true, scroll: "any" });
     expect(worldBossRewards(3).blightshards).toBeLessThanOrEqual(20 * BLIGHT_SHARDS.perCleanse);
     // Actions, not damage: 1/4/10 actions are T1/T2/T3 for an old account,
     // and however many more actions, the chest never grows past T3.
@@ -187,12 +188,14 @@ describe("personal loot tiers in existing economies", () => {
       blightshards: 20,
       shells: 90,
       egg: true,
+      scroll: "any",
     });
     expect(worldBossRewardFor({ actions: 99, accountAgeDays: 30 })).toEqual({
       tier: 3,
       blightshards: 20,
       shells: 90,
       egg: true,
+      scroll: "any",
     });
     // Accounts under 3 days old earn T1 only (titans.md 3.5).
     expect(worldBossRewardFor({ actions: 10, accountAgeDays: 1 })).toEqual({
@@ -200,16 +203,25 @@ describe("personal loot tiers in existing economies", () => {
       blightshards: 6,
       shells: 40,
       egg: false,
+      scroll: null,
     });
     expect(worldBossRewardFor({ actions: 0, accountAgeDays: 30 }).tier).toBe(0);
     expect(worldBossRewardLine(worldBossRewards(3))).toBe(
-      "You earned 20 Blightshards, 90 Shells and an egg.",
+      "You earned 20 Blightshards, 90 Shells, an egg and a technique scroll.",
     );
     expect(worldBossRewardLine(worldBossRewards(1))).toBe(
       "You earned 6 Blightshards and 40 Shells.",
     );
+    expect(
+      worldBossRewardLine({ blightshards: 20, shells: 90, egg: true, scroll: null, scrollShells: 20 }),
+    ).toBe("You earned 20 Blightshards, 90 Shells, an egg and 20 Shells instead of a scroll.");
     // No new currency: every reward lands in a wallet the game already has.
-    expect(Object.keys(worldBossRewards(1)).sort()).toEqual(["blightshards", "egg", "shells"]);
+    expect(Object.keys(worldBossRewards(1)).sort()).toEqual([
+      "blightshards",
+      "egg",
+      "scroll",
+      "shells",
+    ]);
   });
 });
 

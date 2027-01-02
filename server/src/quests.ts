@@ -8,6 +8,7 @@ import {
   eventConditionTags,
   generateQuests,
   type ProgressUpdate,
+  pickScrollReward,
   QUEST,
   type Quest,
   type QuestCounters,
@@ -20,6 +21,7 @@ import {
   questTags,
   questUnlocks,
   questWeek,
+  speciesTypes,
   streakView,
   type TrailRecord,
   WORLD_BIOMES,
@@ -61,6 +63,10 @@ export interface ClaimRewardRecord {
   eggSpecies: string | null;
   /** Material paid with the claim (ADR-0255); null or absent when the quest pays none. */
   material?: QuestMaterialReward | null;
+  /** Scroll id paid with the claim (ADR-0705); null when none or the fallback paid. */
+  scroll?: string | null;
+  /** 20 when every candidate scroll was already owned (ADR-0705), else 0. */
+  scrollShells?: number;
 }
 
 export interface QuestClaimRecord {
@@ -121,6 +127,10 @@ export interface ClaimQuestInput {
   /** Material paid with the claim (ADR-0255): id and count, or null when none. */
   material?: string | null;
   materialCount?: number;
+  /** Scroll id the Worker chose for this claim (ADR-0705), or null when none. */
+  scrollId?: string | null;
+  /** 20 when the scroll reward fell back to Shells (ADR-0705), else 0. */
+  scrollShells?: number;
   day: number;
   now: number;
   bonusShells: number;
@@ -546,6 +556,32 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
       }
     }
 
+    // Scroll reward (ADR-0705): the Worker names the concrete scroll,
+    // seeded by the quest id so a retry names the same one, matching the
+    // partner's types (starter, else oldest -- the award_progress partner),
+    // re-rolling ids already on the shelf; 20 Shells when all are owned.
+    // quest_claim grants it through grant_scroll in the claim transaction,
+    // so an already-claimed retry grants nothing.
+    let scrollId: string | null = null;
+    let scrollShells = 0;
+    if (quest.reward.scroll && !alreadyClaimed) {
+      const [profile, creatures] = await Promise.all([
+        repository.getProfile(userId),
+        repository.listCreatures(userId),
+      ]);
+      const partner =
+        creatures.find((creature) => creature.isStarter) ??
+        [...creatures].sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
+      const pick = pickScrollReward({
+        seed: `quest:${quest.id}:${quest.templateId}:${userId}`,
+        kind: quest.reward.scroll,
+        types: partner ? speciesTypes(partner.speciesId) : [],
+        owned: profile?.scrolls ?? [],
+      });
+      scrollId = pick.scrollId;
+      scrollShells = pick.shells;
+    }
+
     const result = await repository.claimQuest({
       userId,
       periodKind: period,
@@ -559,6 +595,8 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
       eggSpecies: quest.reward.eggSpecies,
       material: quest.reward.material?.id ?? null,
       materialCount: quest.reward.material?.count ?? 0,
+      scrollId,
+      scrollShells,
       day: periods.day,
       now: nowMs,
       bonusShells: QUEST.streakBonus.shells,

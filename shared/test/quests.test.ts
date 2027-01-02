@@ -473,3 +473,24 @@ describe("quests 2.0 (ADR-0255): new families, tags, materials and event quests"
     expect(withEvent).toBeGreaterThan(0);
   });
 });
+
+describe("scroll quest rewards (ADR-0705)", () => {
+  it("weekly w-win, w-rare and w-dex pay a partner-type scroll; others pay none", () => {
+    for (const id of ["w-win", "w-rare", "w-dex"]) {
+      const t = QUEST_POOL.weekly.find((x) => x.id === id);
+      expect(t?.reward.scroll, id).toBe("type");
+    }
+    for (const t of [...QUEST_POOL.daily, ...QUEST_POOL.weekly, ...QUEST_POOL.event]) {
+      if (!["w-win", "w-rare", "w-dex"].includes(t.id)) {
+        expect(t.reward.scroll ?? null, t.id).toBeNull();
+      }
+    }
+  });
+
+  it("parseTemplate rejects a scroll reward that is not type/any", () => {
+    const bad = clone();
+    const weekly = bad.weekly as Array<Record<string, unknown>>;
+    (weekly[0] as { reward: Record<string, unknown> }).reward.scroll = "scroll-zap";
+    expect(() => parseQuestPool(bad)).toThrow(/scroll/);
+  });
+});

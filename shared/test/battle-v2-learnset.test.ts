@@ -14,6 +14,8 @@ import {
   parseArchetypes,
   parsePartTechniques,
   partTechniquesFor,
+  pickScrollReward,
+  SCROLL_FALLBACK_SHELLS,
   SCROLLS,
   scrollsForTypes,
   scrollsToLearn,
@@ -177,5 +179,61 @@ describe("technique scrolls (B5, ADR-0195)", () => {
     expect(scrollsToLearn(["mire"], known, owned)).toEqual([
       { id: "scroll-mudslap", technique: "mudslap", name: "Mudslap" },
     ]);
+  });
+});
+
+describe("scroll reward picker (ADR-0705)", () => {
+  it("is deterministic per seed and matches the partner's types", () => {
+    const a = pickScrollReward({
+      seed: "quest:w2975-0:w-win:user-1",
+      kind: "type",
+      types: ["mire"],
+      owned: [],
+    });
+    const b = pickScrollReward({
+      seed: "quest:w2975-0:w-win:user-1",
+      kind: "type",
+      types: ["mire"],
+      owned: [],
+    });
+    expect(a).toEqual(b);
+    expect(a.scrollId).not.toBeNull();
+    expect(getScroll(a.scrollId as string)?.type).toBe("mire");
+    expect(a.shells).toBe(0);
+    const other = pickScrollReward({
+      seed: "quest:w2976-0:w-win:user-1",
+      kind: "type",
+      types: ["mire"],
+      owned: [],
+    });
+    expect(isScrollId(other.scrollId)).toBe(true);
+  });
+
+  it("re-rolls owned ids and pays 20 Shells when every candidate is owned", () => {
+    const first = pickScrollReward({ seed: "s1", kind: "type", types: ["mire"], owned: [] });
+    const rerolled = pickScrollReward({
+      seed: "s1",
+      kind: "type",
+      types: ["mire"],
+      owned: [first.scrollId as string],
+    });
+    expect(rerolled.scrollId).not.toBe(first.scrollId);
+    expect(getScroll(rerolled.scrollId as string)?.type).toBe("mire");
+    const mire = SCROLLS.filter((x) => x.type === "mire").map((x) => x.id);
+    expect(pickScrollReward({ seed: "s1", kind: "type", types: ["mire"], owned: mire })).toEqual({
+      scrollId: null,
+      shells: SCROLL_FALLBACK_SHELLS,
+    });
+    expect(SCROLL_FALLBACK_SHELLS).toBe(20);
+  });
+
+  it("any draws from all 80 scrolls, still skipping owned", () => {
+    const pick = pickScrollReward({ seed: "titan:2975:user-1", kind: "any", owned: [] });
+    expect(isScrollId(pick.scrollId)).toBe(true);
+    const all = SCROLLS.map((x) => x.id);
+    expect(pickScrollReward({ seed: "titan:2975:user-1", kind: "any", owned: all })).toEqual({
+      scrollId: null,
+      shells: 20,
+    });
   });
 });

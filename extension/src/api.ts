@@ -762,6 +762,10 @@ export interface QuestClaimResult {
     eggSpecies: CreatureSpeciesId | null;
     /** Material paid with the claim (ADR-0255); null or absent when none. */
     material?: { id: string; count: number } | null;
+    /** Scroll id paid with the claim (ADR-0705); null when none/fallback. */
+    scroll?: string | null;
+    /** 20 when every candidate scroll was already owned (ADR-0705). */
+    scrollShells?: number;
   };
   bonus: { days: number; shells: number; eggSpecies: CreatureSpeciesId | null } | null;
   progress: { creatureId: string; xp: number; tpUnspent: number; level: number } | null;

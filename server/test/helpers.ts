@@ -67,6 +67,7 @@ import {
   type ProgressUpdate,
   parseLoadout,
   parseOrders,
+  pickScrollReward,
   placeHearts,
   type QuestStreak,
   questDay,
@@ -1111,6 +1112,8 @@ export class MemoryGameRepository implements GameRepository {
       return 1;
     };
     let rewarded = 0;
+    let yourScroll: string | null = null;
+    let yourScrollShells = 0;
     if (boss.defeatedAt !== null) {
       const players = [
         ...new Set(
@@ -1124,6 +1127,22 @@ export class MemoryGameRepository implements GameRepository {
         rewarded++;
         const chest = input.rewards.tiers[tier - 1] ?? { blightshards: 0, shells: 0, egg: false };
         p.shells = (p.shells ?? 0) + Math.min(Math.max(chest.shells, 0), 90);
+        // --- scroll sources (ADR-0705) --- T3 chest: one scroll, re-rolling
+        // owned ids, or 20 Shells when the shelf holds all 80.
+        if (tier === 3 && chest.scroll === "any") {
+          const pick = pickScrollReward({
+            seed: `titan:${input.week}:${playerId}`,
+            kind: "any",
+            owned: p.scrolls ?? [],
+          });
+          if (pick.scrollId) {
+            p.scrolls = [...(p.scrolls ?? []), pick.scrollId];
+            if (playerId === input.userId) yourScroll = pick.scrollId;
+          } else {
+            p.shells += pick.shells;
+            if (playerId === input.userId) yourScrollShells = pick.shells;
+          }
+        }
         const materials = { ...(p.materials ?? {}) };
         // No materials cap on this payout: a full bag must not eat it.
         materials.blightshard =
@@ -1174,6 +1193,8 @@ export class MemoryGameRepository implements GameRepository {
             blightshards: Math.min(Math.max(chest.blightshards, 0), 20),
             shells: Math.min(Math.max(chest.shells, 0), 90),
             egg: tier === 3 && chest.egg,
+            scroll: yourScroll,
+            scrollShells: yourScrollShells,
           }
         : null,
       energy: profile.energy,
@@ -3232,6 +3253,8 @@ export class MemoryGameRepository implements GameRepository {
       tp: input.tp,
       eggSpecies: input.eggSpecies,
       material,
+      scroll: input.scrollId ?? null,
+      scrollShells: input.scrollShells ?? 0,
     };
     this.questClaims.push({
       playerId: input.userId,
@@ -3242,7 +3265,10 @@ export class MemoryGameRepository implements GameRepository {
       reward,
       claimedAt: new Date(input.now).toISOString(),
     });
-    profile.shells = (profile.shells ?? 0) + input.shells;
+    profile.shells = (profile.shells ?? 0) + input.shells + (input.scrollShells ?? 0);
+    if (input.scrollId) {
+      profile.scrolls = [...new Set([...(profile.scrolls ?? []), input.scrollId])];
+    }
     if (material) {
       const held = this.materialInventory.get(input.userId) ?? new Map<string, number>();
       this.materialInventory.set(input.userId, held);

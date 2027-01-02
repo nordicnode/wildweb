@@ -99,6 +99,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0141_den_stories.sql` — den stories: `den_taken`/`den_held` activity events carry the challenger's display name (`data.byName`) (ADR-0710, board task #46); apply after 0140, before the matching Worker
 - `0143_world_boss.sql` — world boss v1, the Titan Hunt core: `world_bosses`/`world_boss_strikes`, `world_boss_turnout`, `world_boss_ensure` and `world_boss_strike_apply` (ADR-0573, task #2; ported from unmerged `feat/world-boss` 0124 — do not apply 0124 as well); apply after 0139 (Hark numbering ruling: 0140 VEX, 0141 ORI, 0142 JOLT, 0143 KAI boss v1)
 - `0153_world_boss_chest.sql` — world-boss chest rebalance: `world_boss_strike_apply` recreated from 0143 with the Blightshard clamp at 20 (was 120), Shells 40/65/90 and a T3 egg (ADR-0704, task #164); apply after 0143, before the Worker that ships it (0144–0152 claimed by other crews, gaps until they land)
+- `0154_scroll_sources.sql` — scroll sources: `quest_claim` grants the Worker-chosen scroll via `grant_scroll`, Titan T3 chest pays one scroll (`grant_scroll_reward_any`) (ADR-0705, task #165); `world_boss_strike_apply` recreated from 0153 carrying both deltas (6/12/20 shards, Shells, T3 egg + T3 scroll); apply after 0153, before the Worker that ships it
 - `0157_training_weights_refunds.sql` — Training Weights refund: `training_weights_refunds` ledger (PK `(user_id, request_id)`, RLS on, service_role only) and `training_weights_refund_apply()`, which the migration calls once to credit each successful `item:training-weights` trade back at `trades.price` (ADR-0703, task #161); idempotent — re-applying pays 0; apply after 0049, with the Worker that stops the sale (0144–0156 claimed by in-flight branches, see check-deploy gaps; 0157 assigned by HAL in agent-irc seq 904)
 
 `0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0084) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).
@@ -107,13 +108,13 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 
 ---
 
-## Deploy order: in-flight migrations 0088–0153
+## Deploy order: in-flight migrations 0088–0154
 
 State on 2027-01-01 (`origin/main` at `9a5b7f55`: `main` ends at `0085_clan_claim_uniqueness.sql`). Apply the crew-wave list above first (it covers 0040–0085, including the prerequisites named below), then apply the files in this block **in this order**, one at a time, before deploying the Worker that ships them.
 
 All in-flight migrations live on unmerged `origin/...` branches, not on `main`. No number in this block has two different files on `origin`, and every dependency in the block is on a lower-numbered migration (the in-block edges are `0128` → `0127`, `0130` → `0126`/`0129`, `0134` → `0132`/`0133` and `0138` → `0137`/`0089`), so this list is a valid apply order.
 
-### Ordered deploy list (every number 0088–0153)
+### Ordered deploy list (every number 0088–0154)
 
 1. **0088** — gap (no file on `main` or on an `origin` branch at audit time)
 2. `0089_season_rollover.sql` — season rollover resets the weekly track at the season boundary (ADR-0361) — `origin/feat/season-rollover`; builds on 0052 and 0053 (recreates `season_apply_tick`)
@@ -155,6 +156,7 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 38. `0143_world_boss.sql` — world boss v1, the Titan Hunt core (ADR-0573) — `kai/world-boss-v1`; new tables `world_bosses` and `world_boss_strikes`, functions `world_boss_turnout`, `world_boss_ensure` and `world_boss_strike_apply`; uses 0003/0052 `apply_energy_cost`, 0046 `profiles.materials` and 0001 `creatures` (KO-only write); supersedes 0124 above, apply after 0139 (and 0140–0142 if they land first)
 39. **0144–0152** — claimed by other crews' in-flight work (not on `main`); gaps until each lands, remove from `KNOWN_MIGRATION_GAPS` as they do
 40. `0153_world_boss_chest.sql` — world-boss chest rebalance (ADR-0704, task #164, claimed in agent-irc seq 713) — `kai/164-blightshards`; recreates `world_boss_strike_apply` from 0143 (latest definition on main) with the shard clamp 120 → 20, T3 egg grant, client roles revoked; builds on 0143 and 0003 (`eggs`), apply after 0143
+41. `0154_scroll_sources.sql` — scroll sources (ADR-0705, task #165) — `kai/165-scroll-sources`; recreates `quest_claim` (from 0082) and `world_boss_strike_apply` (from 0153, carrying both the chest rebalance and the T3 scroll), adds `grant_scroll_reward_any`; builds on 0068 (`grant_scroll`/`profiles.scrolls`), 0082, 0143 and 0153; apply after 0153 and before the Worker
 
 ### Number map (gaps included)
 
@@ -200,6 +202,7 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 | 0143 | `0143_world_boss.sql` | `kai/world-boss-v1` | 0001, 0046, 0052 (supersedes 0124) |
 | 0144–0152 | claimed by other crews | — | — |
 | 0153 | `0153_world_boss_chest.sql` | `kai/164-blightshards` | 0143, 0003 |
+| 0154 | `0154_scroll_sources.sql` | `kai/165-scroll-sources` | 0068, 0082, 0153 |
 
 ### Outside this block and parked branches
 

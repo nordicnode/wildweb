@@ -611,7 +611,8 @@
         "energy": 3,
         "xp": 140,
         "tp": 2,
-        "egg": true
+        "egg": true,
+        "scroll": "type"
       },
       "weight": 1
     },
@@ -629,7 +630,8 @@
         "energy": 3,
         "xp": 140,
         "tp": 2,
-        "egg": true
+        "egg": true,
+        "scroll": "type"
       },
       "weight": 1
     },
@@ -755,7 +757,8 @@
         "energy": 4,
         "xp": 150,
         "tp": 2,
-        "egg": true
+        "egg": true,
+        "scroll": "type"
       },
       "weight": 1
     },

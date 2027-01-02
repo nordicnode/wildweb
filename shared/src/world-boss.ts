@@ -87,11 +87,12 @@ export const WORLD_BOSS = {
    * — not the old 40/80/120, which minted 120 purifiers a week — and moves
    * the value into Shells (40/65/90) and a guaranteed egg at T3 (the
    * titans.md 3.5 pity guarantee, made deterministic for the v1 chest).
+   * ADR-0705: the T3 chest also pays one technique scroll ("any").
    */
   rewards: [
-    { blightshards: 6, shells: 40, egg: false },
-    { blightshards: 12, shells: 65, egg: false },
-    { blightshards: 20, shells: 90, egg: true },
+    { blightshards: 6, shells: 40, egg: false, scroll: null },
+    { blightshards: 12, shells: 65, egg: false, scroll: null },
+    { blightshards: 20, shells: 90, egg: true, scroll: "any" },
   ],
 } as const;
 
@@ -251,15 +252,22 @@ export interface WorldBossReward {
   shells: number;
   /** A guaranteed egg of the boss's species (T3 only, ADR-0704). */
   egg: boolean;
+  /** Scroll draw the chest pays (ADR-0705): only the T3 chest, "any". */
+  scroll: "any" | null;
 }
 
 export function worldBossRewards(tier: TitanLootTier = 1): WorldBossReward {
   const scale = Math.max(0, Math.min(3, Math.floor(tier)));
   if (scale === 0) {
-    return { blightshards: 0, shells: 0, egg: false };
+    return { blightshards: 0, shells: 0, egg: false, scroll: null };
   }
   const chest = WORLD_BOSS.rewards[scale - 1] as WorldBossReward;
-  return { blightshards: chest.blightshards, shells: chest.shells, egg: chest.egg };
+  return {
+    blightshards: chest.blightshards,
+    shells: chest.shells,
+    egg: chest.egg,
+    scroll: chest.scroll,
+  };
 }
 
 /**
@@ -275,10 +283,28 @@ export function worldBossRewardFor(input: { actions: number; accountAgeDays: num
 }
 
 /** Plain-words reward line for the toast after the boss falls. */
-export function worldBossRewardLine(rewards: WorldBossReward): string {
-  return rewards.egg
-    ? `You earned ${rewards.blightshards} Blightshards, ${rewards.shells} Shells and an egg.`
-    : `You earned ${rewards.blightshards} Blightshards and ${rewards.shells} Shells.`;
+export function worldBossRewardLine(rewards: {
+  blightshards: number;
+  shells: number;
+  /** Guaranteed egg at T3 (ADR-0704). */
+  egg?: boolean;
+  /** "any" on the T3 preview, the paid scroll id on a claim, null/absent otherwise. */
+  scroll?: string | null;
+  /** 20 when the shelf already held every scroll (ADR-0705). */
+  scrollShells?: number;
+}): string {
+  const parts = [`${rewards.blightshards} Blightshards`, `${rewards.shells} Shells`];
+  if (rewards.egg) {
+    parts.push("an egg");
+  }
+  if (rewards.scroll) {
+    parts.push("a technique scroll");
+  } else if ((rewards.scrollShells ?? 0) > 0) {
+    parts.push(`${rewards.scrollShells} Shells instead of a scroll`);
+  }
+  const list =
+    parts.length > 2 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join(" and ");
+  return `You earned ${list}.`;
 }
 
 /** Combatant id of one of the boss's defenders; never a player's creature id. */

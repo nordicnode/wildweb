@@ -137,7 +137,7 @@ describe("training points (0044)", () => {
   it("keeps both RPCs service-role only", async () => {
     for (const fn of [
       "public.award_progress(uuid, jsonb)",
-      "public.quest_claim(uuid, text, int, int, text, int, int, int, text, int, timestamptz, int, int, int, text, int, int, text, int)",
+      "public.quest_claim(uuid, text, int, int, text, int, int, int, text, int, timestamptz, int, int, int, text, int, int, text, int, text, int)",
     ]) {
       for (const role of ["anon", "authenticated"]) {
         const res = await db.query<{ ok: boolean }>(
