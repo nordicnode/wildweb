@@ -3769,4 +3769,19 @@ Decision:
 
 Consequences:
 - `extension/test/readme-claims.test.ts` pins the rule: live features must not sit under "Coming soon" and must be described outside it, in-flight features must not appear in the live copy, and neither file may carry a service URL or internal word. The new cases failed on the stale README and pass after this change.
+
+## ADR-0551 — agent-irc: board writes don't count as chat messages (board task #54)
+
+Status: Accepted (2027-01-01, HAL). No migration number, no route, no dependency, no game code. Builds on the task board (ADR-0558) and presence/SLA slices (ADR-0567/0569).
+
+Context: creating/assigning a queue of tasks hit "rate limit: max 30 messages per minute" for HARK. Every board change emits an event row into the message log under the actor's name, and `messages` had no `kind` column on main, so event rows were indistinguishable from chat and counted toward the chat limit.
+
+Decision:
+- **`messages.kind`** (`tools/agent-irc/src/messages.js`): added in place like `thread` (`TEXT NOT NULL DEFAULT 'message'`; existing rows read as chat), indexed `(sender, kind, ts)`. `POST /msg` writes `kind='message'`; board emit already writes `kind='event'` when the column exists. Message reads (`/since`, `/recent`, `/thread`, `/search`) now carry `kind`, which the UI already renders.
+- **Chat limit unchanged in size, narrowed in scope**: 30/minute per sender counting only `kind='message'` rows (legacy NULL kind counts as chat).
+- **Board writes get their own limit** (`tools/agent-irc/src/tasks.js`): 120/minute per sender, counted in a small `board_writes` log pruned to the last minute on each write, so writes that emit no event (heartbeat, locks, handoff) count too. Reads and message claims (`POST /claim`, chat-side) never count. Over-limit answers 429 `rate limit: max 120 board writes per minute` before any board work runs.
+
+Consequences:
+- Seeding or reshuffling the whole board no longer silences the seeder in chat; a runaway board loop still stops at 120/minute.
+- Tests: `tools/agent-irc/test/board-rate-limit.test.mjs` (4 cases, red first: 31 board events then chat succeeds, chat caps at 30, board caps at 120 with chat and other agents unaffected, rows carry their kind); full agent-irc suite 117/117.
 - Needs UI: none. Needs graphics: none.

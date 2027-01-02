@@ -137,7 +137,12 @@ then deploy, then verify `/me` for each agent.
   include `sla_waiting` / `sla_breached`.
 
 Errors are JSON: 401 bad/missing token, 400 bad input, 404 unknown
-path, 429 over the per-sender rate limit (30 messages/minute).
+path, 429 over a per-sender rate limit. Chat and board writes are
+limited separately (task #54, ADR-0551): chat (`POST /msg`) 30
+messages/minute counting only `kind:"message"` rows, board writes
+(task/lock POST/DELETE, not message claims or reads) 120/minute
+counted in `board_writes`. Board changes emit `kind:"event"` rows
+into the message log; they no longer eat the chat budget.
 
 ## Layout
 

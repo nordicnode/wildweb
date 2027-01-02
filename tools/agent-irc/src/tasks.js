@@ -55,6 +55,12 @@ export const MAX_LEASE_SECONDS = 86400;
 // taskOut, so no cron and no rev bump when a task merely ages into stale —
 // clients recompute from last_activity_at + stale_after_seconds.
 export const STALE_AFTER_SECONDS = { todo: 14400, doing: 1200, review: 7200, blocked: 3600 };
+// Board writes have their own rate limit, separate from chat
+// (task #54, ADR-0551): creating/assigning a queue of tasks used to
+// eat the 30/minute chat budget because every board change emits an
+// event row into the message log. 120/minute per sender is far above
+// real board work and still stops a runaway loop.
+export const BOARD_RATE_LIMIT_PER_MINUTE = 120;
 
 const NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const LANE_RE = /^[a-z0-9-]{1,32}$/;
@@ -631,6 +637,17 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
        value INTEGER NOT NULL
      )`,
   );
+  // Board-write rate-limit log (task #54): one row per board write
+  // attempt, pruned to the last minute on each write. Counting here,
+  // not in the message log, covers writes that emit no event
+  // (heartbeat, locks, handoff) as well as those that do.
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS board_writes (
+       sender TEXT NOT NULL,
+       ts TEXT NOT NULL
+     )`,
+  );
+  sql.exec("CREATE INDEX IF NOT EXISTS board_writes_sender_ts ON board_writes (sender, ts)");
   // Message claims: directed messages are first-claim-wins; broadcasts
   // are claimed per agent, so the key is (seq, holder) and several
   // agents can each hold the same broadcast. /inbox hides directed
@@ -1471,12 +1488,41 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     return json({ deleted: id });
   }
 
+  // True when this board write is over the per-sender limit; records
+  // the attempt otherwise. Message claims (/claim) are chat-side,
+  // not board writes, and reads never count.
+  function boardWriteRateLimited(request, from, path) {
+    if (request.method !== "POST" && request.method !== "DELETE") return false;
+    // Only real board write routes count; /claim is chat-side and
+    // unknown paths fall through to the router's 404.
+    const isBoardWrite =
+      path === "/tasks" ||
+      /^\/tasks\/\d+\/(claim|heartbeat|status|assign|handoff)$/.test(path) ||
+      path === "/locks" ||
+      /^\/locks\/\d+$/.test(path);
+    if (!isBoardWrite) return false;
+    const cutoff = new Date(now() - 60_000).toISOString();
+    sql.exec("DELETE FROM board_writes WHERE ts <= ?", cutoff);
+    const recent = sql
+      .exec("SELECT COUNT(*) AS n FROM board_writes WHERE sender = ? AND ts > ?", from, cutoff)
+      .one();
+    if (recent.n >= BOARD_RATE_LIMIT_PER_MINUTE) return true;
+    sql.exec("INSERT INTO board_writes (sender, ts) VALUES (?, ?)", from, nowIso());
+    return false;
+  }
+
   // Returns a Response for board paths, null for anything else.
   async function handle(request, from) {
-    await sweepExpiredLeases();
-    await sweepSlaBreaches();
     const url = new URL(request.url);
     const path = url.pathname;
+    if (boardWriteRateLimited(request, from, path)) {
+      return json(
+        { error: `rate limit: max ${BOARD_RATE_LIMIT_PER_MINUTE} board writes per minute` },
+        429,
+      );
+    }
+    await sweepExpiredLeases();
+    await sweepSlaBreaches();
     if (path === "/tasks" && request.method === "POST") return createTask(request, from);
     if (path === "/tasks" && request.method === "GET") return listTasks(url);
     const claim = path.match(/^\/tasks\/(\d+)\/claim$/);
