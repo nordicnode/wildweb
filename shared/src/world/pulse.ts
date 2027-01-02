@@ -121,6 +121,7 @@ export function parsePulse(value: unknown): WorldPulse | null {
   const villages = parsePulseVillages(state.villages);
   if (villages && villages.length > 0) {
     parsed.state.villages = villages;
+  }
   const festivals = parsePulseFestivals(state.festivals);
   if (festivals && festivals.length > 0) {
     parsed.state.festivals = festivals;
