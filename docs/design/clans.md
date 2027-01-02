@@ -73,7 +73,8 @@ Mikey (2026-12-31 12:08): "more ways to allow cooperative and competitive play, 
 >
 > **Unbuilt** (phases 2–4 below): preset pings/emotes, clan den network and
 > strongholds, gifting, async 3v3 ladder, clan treasury, clan hall lair,
-> clan wars/territory seasons. A phase-2 implementation exists on the
+> clan wars/territory seasons (designed in `docs/design/clan-wars.md`,
+> board task #3, awaiting Hark's review). A phase-2 implementation exists on the
 > unmerged branch `origin/feat/clans-v1-network` (den network/strongholds
 > ADR-0181, preset pings ADR-0182, migration 0063 — that number is still a
 > gap on main); it is reference only, ~108 commits behind main, and needs a
