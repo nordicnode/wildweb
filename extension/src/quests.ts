@@ -14,6 +14,13 @@ export interface QuestRewardLike {
   eggSpecies?: string | null;
   /** Material paid on claim (ADR-0255). */
   material?: { id: string; count: number } | null;
+  /**
+   * Scroll reward (ADR-0705): "type"/"any" on the quest listing, the paid
+   * scroll id on a claim, null when none.
+   */
+  scroll?: string | null;
+  /** 20 when every candidate scroll was already owned (ADR-0705). */
+  scrollShells?: number;
 }
 
 /** "+20 Shells, +1 energy, +40 XP" (plus TP and the egg on quests that give one). */
@@ -31,6 +38,13 @@ export function questRewardLine(reward: QuestRewardLike): string {
   }
   if (reward.material && reward.material.count > 0) {
     parts.push(`+${reward.material.count} ${materialName(reward.material.id)}`);
+  }
+  if (reward.scroll === "type") {
+    parts.push("+1 technique scroll for your partner's types");
+  } else if (reward.scroll) {
+    parts.push("+1 technique scroll");
+  } else if ((reward.scrollShells ?? 0) > 0) {
+    parts.push(`+${reward.scrollShells} Shells instead of a scroll`);
   }
   return parts.join(", ");
 }

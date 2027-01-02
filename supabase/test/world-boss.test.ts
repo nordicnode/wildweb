@@ -17,9 +17,9 @@ const BOSS_HP = 1_500;
 const OPEN_AT = BOSS.opensAt + 3_600_000;
 const REWARDS = {
   tiers: [
-    { blightshards: 6, shells: 40, egg: false },
-    { blightshards: 12, shells: 65, egg: false },
-    { blightshards: 20, shells: 90, egg: true },
+    { blightshards: 6, shells: 40, egg: false, scroll: null },
+    { blightshards: 12, shells: 65, egg: false, scroll: null },
+    { blightshards: 20, shells: 90, egg: true, scroll: "any" },
   ],
   tier2Actions: 4,
   tier3Actions: 10,
@@ -266,7 +266,13 @@ describe("world boss v1 (0143)", () => {
     expect(fell.defeated).toBe(true);
     expect(fell.rewarded).toBe(2);
     expect(fell.tier).toBe(1);
-    expect(fell.reward).toEqual({ blightshards: 20, shells: 90, egg: false });
+    expect(fell.reward).toEqual({
+      blightshards: 20,
+      shells: 90,
+      egg: false,
+      scroll: null,
+      scroll_shells: 0,
+    });
     const a = await profile(db, USER_A);
     const b = await profile(db, USER_B);
     // Both clamped at the cap; with honest amounts A (T2) would get 12/65
@@ -321,7 +327,13 @@ describe("world boss v1 (0143)", () => {
       now: OPEN_AT + 300_000,
     });
     expect(fell.tier).toBe(1);
-    expect(fell.reward).toEqual({ blightshards: 6, shells: 40, egg: false });
+    expect(fell.reward).toEqual({
+      blightshards: 6,
+      shells: 40,
+      egg: false,
+      scroll: null,
+      scroll_shells: 0,
+    });
     const a = await profile(db, USER_A);
     const b = await profile(db, USER_B);
     expect(a.materials.blightshard).toBe(12);
@@ -565,7 +577,13 @@ describe("turnout sizing and full-bag payout (Hark blockers 1-2)", () => {
       now: OPEN_AT + 300_000,
     });
     expect(fell.tier).toBe(3);
-    expect(fell.reward).toEqual({ blightshards: 20, shells: 90, egg: true });
+    expect(fell.reward).toMatchObject({
+      blightshards: 20,
+      shells: 90,
+      egg: true,
+      scroll_shells: 0,
+    });
+    expect((fell.reward as { scroll?: string }).scroll).toMatch(/^scroll-/);
     const eggs = await db.query<{ owner_id: string; species_id: string; domain: string }>(
       "select owner_id, species_id, domain from public.eggs where domain = $1",
       [`world-boss:${WEEK}`],

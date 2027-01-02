@@ -132,6 +132,42 @@ describe("quest reward and progress text (ADR-0101)", () => {
     ).toBe("+15 Shells, +1 energy, +30 XP");
   });
 
+  it("adds the scroll a quest pays, and the Shells fallback (ADR-0705)", () => {
+    expect(
+      questRewardLine({
+        shells: 90,
+        energy: 4,
+        xp: 150,
+        tp: 2,
+        eggSpecies: "bognewt",
+        scroll: "type",
+      }),
+    ).toBe(
+      "+90 Shells, +4 energy, +150 XP, +2 training points, +1 Bognewt egg, +1 technique scroll for your partner's types",
+    );
+    expect(
+      questRewardLine({
+        shells: 90,
+        energy: 4,
+        xp: 150,
+        tp: 2,
+        eggSpecies: "bognewt",
+        scroll: "scroll-bog-surge",
+      }),
+    ).toContain("+1 technique scroll");
+    expect(
+      questRewardLine({
+        shells: 90,
+        energy: 4,
+        xp: 150,
+        tp: 2,
+        eggSpecies: null,
+        scroll: null,
+        scrollShells: 20,
+      }),
+    ).toContain("+20 Shells instead of a scroll");
+  });
+
   it("shows progress as n / goal", () => {
     expect(questProgressText({ progress: 0, goal: 3 })).toBe("0 / 3");
     expect(questProgressText({ progress: 2, goal: 2 })).toBe("2 / 2");

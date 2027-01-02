@@ -2,6 +2,7 @@ import archetypesJson from "../../../../data/archetypes.json";
 import partTechniquesJson from "../../../../data/part-techniques.json";
 import scrollsJson from "../../../../data/scrolls.json";
 import { BASE_TYPES, baseTypes } from "../../creature-types";
+import { createRng } from "../../rng";
 import type { AttackTypeId, TypeId } from "../../type-chart";
 import { isTechniqueId, TECHNIQUE_IDS, TECHNIQUES, type Technique } from "./techniques";
 
@@ -329,4 +330,51 @@ export function scrollsToLearn(
 /** Type ids of a base species, or an empty list for an unknown id. */
 export function speciesTypes(speciesId: string): readonly TypeId[] {
   return baseTypes(speciesId) ?? [];
+}
+
+/** Shells paid instead of a scroll when every candidate is already owned (ADR-0705). */
+export const SCROLL_FALLBACK_SHELLS = 20;
+
+/** What a scroll reward draws from: the partner's types, or every scroll. */
+export type ScrollRewardKind = "type" | "any";
+
+export interface ScrollRewardPick {
+  /** The scroll to grant, or null when the shelf already holds every candidate. */
+  scrollId: string | null;
+  /** SCROLL_FALLBACK_SHELLS when scrollId is null, else 0. */
+  shells: number;
+}
+
+/**
+ * One scroll reward, deterministic per seed (ADR-0705): the seed picks a
+ * starting point in the candidate list and owned ids are re-rolled past, so
+ * the same quest claim always names the same scroll and never pays a
+ * duplicate. `type` candidates are the scrolls whose technique type matches
+ * one of `types` (the partner's; Plain scrolls are not a type match), or
+ * the Plain scrolls when no types are known, so the reward can always teach
+ * the partner. `any` candidates are all 80 scrolls. When every candidate is
+ * owned the reward is SCROLL_FALLBACK_SHELLS Shells instead.
+ */
+export function pickScrollReward(input: {
+  seed: string;
+  kind: ScrollRewardKind;
+  types?: readonly TypeId[];
+  owned: readonly string[];
+}): ScrollRewardPick {
+  const types = input.types ?? [];
+  const candidates =
+    input.kind === "any"
+      ? SCROLLS
+      : types.length > 0
+        ? SCROLLS.filter((scroll) => (types as readonly string[]).includes(scroll.type))
+        : SCROLLS.filter((scroll) => scroll.type === "plain");
+  const owned = new Set(input.owned);
+  const start = createRng(input.seed).nextInt(0, candidates.length);
+  for (let i = 0; i < candidates.length; i++) {
+    const scroll = candidates[(start + i) % candidates.length] as Scroll;
+    if (!owned.has(scroll.id)) {
+      return { scrollId: scroll.id, shells: 0 };
+    }
+  }
+  return { scrollId: null, shells: SCROLL_FALLBACK_SHELLS };
 }

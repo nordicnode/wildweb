@@ -72,7 +72,8 @@ export function claimQuest(quest: QuestView): void {
       state.trader = { ...state.trader, shells: result.shells };
       void loadTrader();
     }
-    if (result.reward.eggSpecies || result.bonus?.eggSpecies) {
+    // A new egg or a granted scroll (ADR-0705) shows on the shelf at once.
+    if (result.reward.eggSpecies || result.bonus?.eggSpecies || result.reward.scroll) {
       await refreshMe();
     }
     await refreshQuests();

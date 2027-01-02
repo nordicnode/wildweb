@@ -47,6 +47,7 @@ const INTERNAL_HELPERS = new Set([
   "clan_touch",
   "creature_orders_ok",
   "den_yield_tick",
+  "grant_scroll_reward_any",
   "dens_map_bits_set",
   "eggs_strip_wild_key",
   "expire_den_guards",

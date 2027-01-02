@@ -73,7 +73,14 @@ interface ClaimResponse {
   outcome: "claimed" | "already_claimed";
   alreadyClaimed: boolean;
   quest: QuestView;
-  reward: { shells: number; energy: number; xp: number; eggSpecies: string | null };
+  reward: {
+    shells: number;
+    energy: number;
+    xp: number;
+    eggSpecies: string | null;
+    scroll?: string | null;
+    scrollShells?: number;
+  };
   bonus: { days: number; shells: number; eggSpecies: string | null } | null;
   progress: { creatureId: string; xp: number; tpUnspent: number; level: number } | null;
   shells: number;
@@ -576,6 +583,8 @@ describe("POST /quests/claim", () => {
       tp: quest.reward.tp,
       eggSpecies: quest.reward.eggSpecies,
       material: quest.reward.material ?? null,
+      scroll: null,
+      scrollShells: 0,
     });
     expect(claim.shells).toBe(quest.reward.shells);
     expect(claim.bonus).toBeNull();
@@ -1083,5 +1092,68 @@ describe("quests 2.0 (ADR-0255): material rewards and the new counters", () => {
     expect(again.outcome).toBe("already_claimed");
     const held = await ctx.repository.listMaterials(USER);
     expect(held.find((row) => row.material === "peat")?.count).toBe(1);
+  });
+});
+
+describe("scroll quest rewards (ADR-0705)", () => {
+  async function scrollQuest(ctx: ReturnType<typeof setup>) {
+    for (let week = 0; week < 16; week++) {
+      ctx.setNow(START + week * 7 * DAY_MS);
+      const listing = (await ctx.get("/quests")).body as Listing;
+      const quest = listing.weekly.find((q) => q.reward.scroll === "type");
+      if (quest) return quest;
+    }
+    throw new Error("no scroll weekly quest drawn in 16 weeks");
+  }
+
+  it("claiming w-win/w-rare/w-dex adds a partner-type scroll that teaches", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const quest = await scrollQuest(ctx);
+    expect(["w-win", "w-rare", "w-dex"]).toContain(quest.templateId);
+    await satisfy(ctx, quest);
+    const res = await ctx.post("/quests/claim", { period: "weekly", slot: quest.slot });
+    expect(res.status, res.text).toBe(200);
+    const claim = res.body as ClaimResponse;
+    expect(claim.outcome).toBe("claimed");
+    const scrollId = claim.reward.scroll;
+    expect(scrollId).toMatch(/^scroll-/);
+    expect(claim.reward.scrollShells).toBe(0);
+    const profile = ctx.repository.profiles.get(USER);
+    expect(profile?.scrolls).toEqual([scrollId]);
+    // The starter partner is a mire Bognewt: the scroll must teach it
+    // (taught true, or already known from its learnset -- never a refusal).
+    const starter = first(ctx.repository.creatures);
+    const teach = await ctx.post("/creatures/teach", { creatureId: starter.id, scrollId });
+    expect(teach.status, teach.text).toBe(200);
+    // A retry grants no second scroll.
+    const again = await ctx.post("/quests/claim", { period: "weekly", slot: quest.slot });
+    expect((again.body as ClaimResponse).outcome).toBe("already_claimed");
+    expect(profile?.scrolls).toEqual([scrollId]);
+  });
+
+  it("pays 20 Shells instead when every partner-type scroll is owned", async () => {
+    const ctx = setup();
+    await signUp(ctx);
+    const quest = await scrollQuest(ctx);
+    const profile = ctx.repository.profiles.get(USER);
+    if (!profile) throw new Error("profile missing");
+    profile.scrolls = [
+      "scroll-sludge-spit",
+      "scroll-mudslap",
+      "scroll-bog-surge",
+      "scroll-miasma",
+      "scroll-mirefield",
+      "scroll-leech-mire",
+    ];
+    const shellsBefore = profile.shells ?? 0;
+    await satisfy(ctx, quest);
+    const res = await ctx.post("/quests/claim", { period: "weekly", slot: quest.slot });
+    expect(res.status, res.text).toBe(200);
+    const claim = res.body as ClaimResponse;
+    expect(claim.reward.scroll).toBeNull();
+    expect(claim.reward.scrollShells).toBe(20);
+    expect(profile.shells).toBe(shellsBefore + quest.reward.shells + 20);
+    expect(profile.scrolls).toHaveLength(6);
   });
 });

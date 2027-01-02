@@ -682,7 +682,13 @@ function mapWorldBossStrikeOutcome(raw: {
   your_damage?: number;
   your_actions?: number;
   tier?: number;
-  reward?: { blightshards: number; shells: number; egg?: boolean } | null;
+  reward?: {
+    blightshards: number;
+    shells: number;
+    egg?: boolean;
+    scroll?: string | null;
+    scroll_shells?: number;
+  } | null;
   energy: number;
   energy_updated_at: string;
 }): WorldBossStrikeOutcome {
@@ -708,6 +714,8 @@ function mapWorldBossStrikeOutcome(raw: {
           blightshards: Number(raw.reward.blightshards ?? 0),
           shells: Number(raw.reward.shells ?? 0),
           egg: raw.reward.egg === true,
+          scroll: raw.reward.scroll ?? null,
+          scrollShells: Number(raw.reward.scroll_shells ?? 0),
         }
       : null,
     energy: Number(raw.energy),
@@ -1058,6 +1066,8 @@ interface DbQuestReward {
   tp?: number;
   egg_species?: string | null;
   material?: { id?: unknown; count?: unknown } | null;
+  scroll?: string | null;
+  scroll_shells?: number;
 }
 
 interface DbStreak {
@@ -1079,6 +1089,8 @@ function mapQuestReward(row: DbQuestReward | null | undefined) {
     tp: Number(row?.tp ?? 0),
     eggSpecies: row?.egg_species ?? null,
     material,
+    scroll: row?.scroll ?? null,
+    scrollShells: Number(row?.scroll_shells ?? 0),
   };
 }
 
@@ -3179,6 +3191,8 @@ export function createSupabaseRepository(
         p_egg_species: input.eggSpecies,
         p_material: input.material ?? null,
         p_material_count: input.materialCount ?? 0,
+        p_scroll_id: input.scrollId ?? null,
+        p_scroll_shells: input.scrollShells ?? 0,
         p_day: input.day,
         p_now: iso(input.now),
         p_bonus_shells: input.bonusShells,

@@ -74,6 +74,12 @@ export interface QuestReward {
   egg: boolean;
   /** Material paid with the claim (ADR-0255); absent or null on quests that pay none. */
   material?: QuestMaterialReward | null;
+  /**
+   * Technique scroll paid on claim (ADR-0705): "type" draws one matching the
+   * partner's types, "any" draws from all 80; absent or null pays none. The
+   * Worker names the concrete scroll id at claim time, seeded by the quest.
+   */
+  scroll?: "type" | "any" | null;
 }
 
 export interface QuestTemplate {
@@ -288,6 +294,13 @@ function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestT
     }
     material = { id: rawMaterial.id, count: rawCount };
   }
+  let scroll: "type" | "any" | null = null;
+  if (reward.scroll !== undefined && reward.scroll !== null) {
+    if (reward.scroll !== "type" && reward.scroll !== "any") {
+      return fail(`${id}: reward.scroll must be "type" or "any"`);
+    }
+    scroll = reward.scroll;
+  }
   const cap = QUEST.serverRewardCap[period];
   if (
     reward.shells > cap.shells ||
@@ -326,6 +339,7 @@ function parseTemplate(raw: unknown, period: QuestPeriod, where: string): QuestT
       tp: rewardTp,
       egg: reward.egg,
       material,
+      scroll,
     },
     weight,
     systems,

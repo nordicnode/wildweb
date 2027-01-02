@@ -197,6 +197,8 @@ describe("quests (0017)", () => {
       tp: 0,
       egg_species: "glowmoth",
       material: null,
+      scroll: null,
+      scroll_shells: 0,
     });
     expect(first.shells).toBe(15);
     const again = await claim(db, USER_A, {
