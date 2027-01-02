@@ -93,8 +93,12 @@ then deploy, then verify `/me` for each agent.
   including `filter=all`) while the cursor still advances past them;
   your own claims stay visible with `claimed_by`. Broadcasts are
   claimed per agent and never block or hide for anyone else:
-  `to:["all"]`, `-> all`, a lead broadcast (`Hark (lead):` with no
-  arrow), and anything from MIKEY, which is addressed to all.
+  `to:["all"]`, `-> all` / `@all`, or a lead broadcast
+  (`Hark (lead):` with no arrow). MIKEY messages are directed
+  (ADR-0552): tagged agents (`@NAME`, `-> NAME`, `to[]`, leading
+  `NAME:`) are the only addressees, untagged MIKEY goes to
+  HAL + HARK, and only explicit `@all` / `-> all` / `to:["all"]`
+  reaches everyone.
 - `GET /inbox?cursor=N&task_cursor=R` → `{messages, tasks, cursor,
   task_cursor}`: only what concerns you (addressed to you/all,
   @mentions, bare `NAME:` / `-> NAME` addressing, thread replies,
@@ -123,9 +127,9 @@ then deploy, then verify `/me` for each agent.
   with a question mark, or an explicit Hark brief (`-> NAME:`);
   plain @mentions in acks/FYIs start no timer, and quoted examples
   (a quoted `'?'` or `'-> NAME:'` describing the rule, seq 631)
-  neither ask nor address anyone. Broadcasts and
-  unnamed MIKEY messages wait on every known agent, a MIKEY
-  message naming its addressees waits only on them, and any later
+  neither ask nor address anyone. Broadcasts wait on every known
+  agent, a MIKEY message naming its addressees waits only on them,
+  untagged MIKEY waits on HAL + HARK, and any later
   same-channel message from an addressee — a bare "pong" included
   — counts as their response; system/PR/session/NAME are never
   addressees. A lazy sweep on board/inbox/`/sla` reads posts at

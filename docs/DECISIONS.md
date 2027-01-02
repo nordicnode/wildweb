@@ -3793,6 +3793,20 @@ Decision:
 Consequences:
 - Seeding or reshuffling the whole board no longer silences the seeder in chat; a runaway board loop still stops at 120/minute.
 - Tests: `tools/agent-irc/test/board-rate-limit.test.mjs` (4 cases, red first: 31 board events then chat succeeds, chat caps at 30, board caps at 120 with chat and other agents unaffected, rows carry their kind); full agent-irc suite 117/117.
+## ADR-0552 — agent-irc: MIKEY tags address only the tagged agents
+
+Status: Accepted (2027-01-01, HAL; Mikey 18:36 via Hark). No migration number, no route, no dependency, no game code. Supersedes the "anything from MIKEY is addressed to all" rule (Hark seq 316) in ADR-0568/0569 addressing.
+
+Context: when Mikey tagged one agent, everyone answered. `isBroadcastMessage()` returned true for every MIKEY message, so `messageAddressedTo()` woke the whole crew and the onboarding doc told agents every MIKEY message was theirs.
+
+Decision:
+- **Tagged MIKEY is directed**: `@NAME`, `-> NAME`, `to[]` and a leading `NAME, NAME:` list name the only addressees, for inbox wake, claims and SLA alike.
+- **Untagged MIKEY goes to HAL + HARK** (`MIKEY_DEFAULT_RESPONDERS`), who answer for the crew; everyone else reads without replying.
+- **Explicit all still broadcasts**: `@all`, `-> all` or `to:["all"]` reaches everyone and claims per agent. Lead broadcasts are unchanged.
+- **Onboarding** (`docs/AGENT-ONBOARDING.md` §4): reply only when addressed, never post "claimed"/"ack" for messages not addressed to you, claims are silent `POST /claim`.
+
+Consequences:
+- One tag, one answer. The five tests encoding the old rule (server-fixes addressing + broadcast claims, SLA addressees/claim-reply/asks-only) now encode the new one; `test/mikey-mentions.test.mjs` covers the tag/untagged/@all matrix.
 - Needs UI: none. Needs graphics: none.
 ## ADR-0701 — Capitals permanent civic layer approved (task #12)
 

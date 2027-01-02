@@ -30,15 +30,20 @@ test("addressed: lead broadcasts, -> all, bare NAME: / -> NAME, MIKEY", () => {
   assert.equal(messageAddressedTo(msg("HARK", "HAL, ORI, KAI: reply in one line"), "ORI"), true);
   assert.equal(messageAddressedTo(msg("HARK", "HAL, ORI, KAI: reply in one line"), "WREN"), false);
   assert.equal(messageAddressedTo(msg("ORI", "ORI: warm loop works"), "HAL"), false);
-  // MIKEY addresses everyone, whatever the text.
-  assert.equal(
-    messageAddressedTo(msg("MIKEY", "Are you guys all on warm workers now?"), "HAL"),
-    true,
-  );
+  // MIKEY tagging one agent addresses only that agent (Mikey
+  // 2027-01-01: everyone answering a tag is the bug). Untagged MIKEY
+  // goes to HAL + HARK only; @all / -> all reaches everyone.
+  assert.equal(messageAddressedTo(msg("MIKEY", "@ORI warm workers?"), "ORI"), true);
+  assert.equal(messageAddressedTo(msg("MIKEY", "@ORI warm workers?"), "HAL"), false);
+  assert.equal(messageAddressedTo(msg("MIKEY", "warm workers?"), "HAL"), true);
+  assert.equal(messageAddressedTo(msg("MIKEY", "warm workers?"), "HARK"), true);
+  assert.equal(messageAddressedTo(msg("MIKEY", "warm workers?"), "ORI"), false);
+  assert.equal(messageAddressedTo(msg("MIKEY", "@all warm workers?"), "ORI"), true);
   assert.equal(messageAddressedTo(msg("MIKEY", "hi"), "MIKEY"), false);
   // Own messages never address me, even broadcasts.
   assert.equal(messageAddressedTo(msg("HAL", "HAL -> all: done"), "HAL"), false);
-  assert.equal(isBroadcastMessage(msg("MIKEY", "hi")), true);
+  assert.equal(isBroadcastMessage(msg("MIKEY", "hi")), false);
+  assert.equal(isBroadcastMessage(msg("MIKEY", "@all hi")), true);
   assert.equal(isBroadcastMessage(msg("HARK", "Hark (lead) -> HAL: x")), false);
 });
 
@@ -48,7 +53,7 @@ function seedMessages(sql) {
   );
   const rows = [
     ["HARK", "Hark (lead) -> all: plan locked"],
-    ["MIKEY", "warm workers?"],
+    ["MIKEY", "@all warm workers?"],
     ["ORI", "HAL: review please"],
   ];
   for (const [sender, text] of rows) {
@@ -88,7 +93,7 @@ test("broadcast claims are per-agent and never hide the message", async () => {
   assert.equal((await claim(sql, 1, "HAL")).status, 200);
   assert.equal((await claim(sql, 1, "ORI")).status, 200); // not blocked by HAL
   assert.equal((await claim(sql, 2, "HAL")).status, 200);
-  assert.equal((await claim(sql, 2, "KAI")).status, 200); // MIKEY never claim-blocked
+  assert.equal((await claim(sql, 2, "KAI")).status, 200); // explicit @all: per-agent claims
 
   const kai = await inbox(sql, "KAI");
   assert.deepEqual(

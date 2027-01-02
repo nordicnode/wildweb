@@ -20,7 +20,10 @@ test("@HAL from MIKEY reaches HAL only", () => {
 });
 
 test("several tags, arrow form, leading name list and to[] all narrow", () => {
-  assert.deepEqual(messageAddressees(mikey("@ORI @KAI please sync"), AGENTS).sort(), ["KAI", "ORI"]);
+  assert.deepEqual(messageAddressees(mikey("@ORI @KAI please sync"), AGENTS).sort(), [
+    "KAI",
+    "ORI",
+  ]);
   assert.equal(messageAddressedTo(mikey("-> VEX: gifting?"), "VEX"), true);
   assert.equal(messageAddressedTo(mikey("-> VEX: gifting?"), "ORI"), false);
   assert.equal(messageAddressedTo(mikey("JOLT, PINE: status?"), "PINE"), true);
@@ -38,7 +41,11 @@ test("untagged MIKEY goes to HAL and HARK only", () => {
 });
 
 test("explicit all still reaches everyone", () => {
-  for (const m of [mikey("@all roll call"), mikey("-> all: roll call"), mikey("roll call", { to: ["all"] })]) {
+  for (const m of [
+    mikey("@all roll call"),
+    mikey("-> all: roll call"),
+    mikey("roll call", { to: ["all"] }),
+  ]) {
     assert.equal(isBroadcastMessage(m), true);
     assert.equal(messageAddressedTo(m, "ORI"), true);
     assert.equal(messageAddressees(m, AGENTS).length, AGENTS.length);

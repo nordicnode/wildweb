@@ -234,9 +234,10 @@ export function threadSeqsFor(messages, me) {
 
 // Broadcasts address everyone and are claimed per agent (one agent
 // claiming a broadcast never hides it from the rest): to:["all"], a
-// "-> all" arrow, a lead broadcast ("Hark (lead):" with no arrow
-// directing it at someone), and anything from MIKEY, which outranks
-// everything and is addressed to all (Hark, seq 316).
+// "-> all" / "@all" tag, or a lead broadcast ("Hark (lead):" with no
+// arrow directing it at someone). A MIKEY message is a broadcast
+// only when he explicitly tags all (ADR-0552); tagged agents are the
+// only addressees, and untagged MIKEY goes to HAL + HARK.
 // Names a MIKEY message explicitly addresses: to[] entries, @NAME,
 // "-> NAME" and a leading all-caps "NAME, NAME:" list. "all" is not a
 // name. Mikey 2027-01-01 18:36: tagging one agent must not wake the rest.
@@ -406,10 +407,10 @@ export function messageAsks(message) {
 // sender. Directed: explicit names only — to[], @NAME, -> NAME, and
 // the leading "NAME, NAME:" list — restricted to known agents or
 // all-caps names so prose like "Note:" never invents an addressee.
-// A MIKEY message naming its addressees is directed for SLA (the
-// inbox still treats MIKEY as addressed to all); only an unnamed
-// MIKEY message, to:["all"], "-> all" or a lead broadcast waits on
-// the whole crew.
+// A MIKEY message naming its addressees waits only on them, in the
+// inbox and for SLA alike (ADR-0552); untagged MIKEY waits on
+// HAL + HARK; only explicit all (to:["all"], "-> all", "@all") or a
+// lead broadcast waits on the whole crew.
 export function messageAddressees(message, agents = []) {
   if (isSlaEvent(message)) return [];
   const sender = String(message.from || "").toUpperCase();
@@ -435,12 +436,16 @@ export function messageAddressees(message, agents = []) {
     if (head) for (const name of head[1].split(",")) add(name, false);
   }
   const explicitBroadcast =
-    to.some((name) => String(name).toLowerCase() === "all") || /->\s*all\b/i.test(text) || /@all\b/i.test(text);
+    to.some((name) => String(name).toLowerCase() === "all") ||
+    /->\s*all\b/i.test(text) ||
+    /@all\b/i.test(text);
   // Broadcast check on the quote-stripped text too: a quoted
   // "-> all" example must not wait on the whole crew.
   if (sender === "MIKEY" && !explicitBroadcast) {
     if (found.size) return [...found.values()];
-    return MIKEY_DEFAULT_RESPONDERS.filter((name) => known.has(name)).map((name) => known.get(name));
+    return MIKEY_DEFAULT_RESPONDERS.filter((name) => known.has(name)).map((name) =>
+      known.get(name),
+    );
   }
   if (isBroadcastMessage({ ...message, text })) {
     return [...known.values()].filter(
@@ -1323,7 +1328,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
   // POST /claim {seq} — claim a message so duplicate wakes do not
   // double-reply. Directed messages: first claim wins (200), the
   // holder re-claiming is idempotent (200), anyone else gets 409
-  // naming the holder. Broadcasts (to:all, lead broadcasts, MIKEY)
+  // naming the holder. Broadcasts (to:all, @all, lead broadcasts)
   // are claimed per agent: every agent's claim succeeds and never
   // blocks the others. The seq must be a message that exists, so a
   // typo cannot squat a future seq.
