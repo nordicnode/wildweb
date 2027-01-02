@@ -139,11 +139,15 @@ test("presence validation: lane/doing required, lengths capped, task normalised"
     lane: "wildweb",
     doing: "fixing",
     task: "263",
+    capacity: null,
+    wip: null,
   });
   assert.deepEqual(validatePresenceInput({ lane: "a", doing: "b" }), {
     lane: "a",
     doing: "b",
     task: null,
+    capacity: null,
+    wip: null,
   });
 });
 
@@ -207,8 +211,12 @@ test("POST /presence uses the token name, upserts, and notifies waiters", async 
         task: "263",
         last_seen: new Date(2_000_000).toISOString(),
         online: true,
+        capacity: "free",
+        wip: 0,
+        idle: true,
       },
     ],
+    counts: { online: 1, free: 1, busy: 0, idle: 1, wip: 0 },
     cursor: null,
   });
 

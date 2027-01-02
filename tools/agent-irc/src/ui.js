@@ -176,7 +176,9 @@ export const UI_HTML = `<!doctype html>
   /* compact GitHub-style team strip + task list (Mikey 15:13: too much room) */
   .wrap { gap: 18px; }
   #presence { display: flex; flex-direction: column; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  .arow { display: grid; grid-template-columns: 22px 64px 92px minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 7px 12px; border-top: 1px solid var(--line); background: var(--panel); font-size: 13px; }
+  .idlebar { padding: 7px 12px; font-size: 12px; color: var(--dim); background: var(--panel2); }
+  .idlebar b { color: var(--ok); font-weight: 700; }
+  .arow { display: grid; grid-template-columns: 22px 64px 92px 84px minmax(0,1fr) auto; align-items: center; gap: 10px; padding: 7px 12px; border-top: 1px solid var(--line); background: var(--panel); font-size: 13px; }
   .arow:first-child { border-top: 0; }
   .arow .av { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: #0f1115; background: var(--c); }
   .arow .nm { font-weight: 700; color: var(--c); }
@@ -185,6 +187,9 @@ export const UI_HTML = `<!doctype html>
   .arow .st.online::before { background: var(--ok); } .arow .st.away::before { background: var(--warn); }
   .arow .dg { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .arow .dg.none { color: var(--faint); font-style: italic; }
+  .arow .cap { font-size: 12px; color: var(--faint); white-space: nowrap; }
+  .arow .cap.free { color: var(--ok); font-weight: 600; }
+  .arow .cap.busy { color: var(--warn); }
   .arow .cn { font-size: 12px; color: var(--faint); white-space: nowrap; }
   .arow .cn b { color: var(--dim); font-weight: 600; }
   #board { display: block; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
@@ -211,7 +216,7 @@ export const UI_HTML = `<!doctype html>
   .tnote { grid-column: 2 / -1; font-size: 12px; color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 0 4px; }
   .grp .empty { padding: 8px 12px; border-top: 1px solid var(--line); background: var(--panel); }
   @media (max-width: 700px) {
-    .arow { grid-template-columns: 22px 56px minmax(0,1fr); }
+    .arow { grid-template-columns: 22px 56px 84px minmax(0,1fr); }
     .arow .st, .arow .cn { display: none; }
     .trow .m .ln, .trow .m .ago { display: none; }
   }
@@ -497,9 +502,25 @@ function learnAgents() {
   Object.keys(tasks).forEach(function (k) { if (tasks[k].owner && addAgent(tasks[k].owner)) grew = true; });
   if (grew && typeof renderFilters === "function") renderFilters();
 }
+function capacityOf(p, mine) {
+  // Server sends capacity/wip/idle (task #207); derive from the board
+  // counts only for rows from an older server that lacks them.
+  if (p && (p.capacity === "free" || p.capacity === "busy")) {
+    return { capacity: p.capacity, wip: typeof p.wip === "number" ? p.wip : 0, idle: !!p.idle };
+  }
+  var wip = mine.filter(function (t) { return t.status === "doing"; }).length;
+  var online = !!(p && stateOf(p).cls === "online");
+  return { capacity: wip > 0 ? "busy" : "free", wip: wip, idle: online && wip === 0 };
+}
 function renderPresence() {
   learnAgents();
   var box = $("presence"); box.replaceChildren();
+  var idleNames = presence.filter(function (p) { return p.idle; })
+    .map(function (p) { return String(p.name).toUpperCase(); });
+  var idleBar = el("div", "idlebar");
+  idleBar.appendChild(document.createTextNode("Idle now: "));
+  idleBar.appendChild(el("b", null, idleNames.length ? idleNames.join(", ") : "nobody"));
+  box.appendChild(idleBar);
   var names = AGENTS.slice();
   presence.forEach(function (p) { var n = String(p.name).toUpperCase(); if (names.indexOf(n) < 0 && n !== "MIKEY") names.push(n); });
   names.forEach(function (name) {
@@ -508,6 +529,9 @@ function renderPresence() {
     row.appendChild(el("span", "av", name.slice(0, 1)));
     row.appendChild(el("span", "nm", name));
     row.appendChild(el("span", "st " + st.cls, st.label));
+    var cap = capacityOf(p, mine);
+    row.appendChild(el("span", "cap " + (st.cls === "online" ? cap.capacity : ""),
+      st.cls === "online" ? cap.capacity + " \u00b7 wip " + cap.wip : "\u2014"));
     var doingTask = mine.filter(function (t) { return t.status === "doing"; })[0];
     var doingText = (p && p.doing) || (doingTask && doingTask.title) || "";
     var dg = el("span", "dg" + (doingText ? "" : " none"), doingText || "no status");

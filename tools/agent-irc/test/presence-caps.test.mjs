@@ -46,7 +46,13 @@ test("caps are lane 24, doing 80", () => {
 test("at-cap lane and doing are accepted", async () => {
   const lane = "a".repeat(24);
   const doing = "b".repeat(80);
-  assert.deepEqual(validatePresenceInput({ lane, doing }), { lane, doing, task: null });
+  assert.deepEqual(validatePresenceInput({ lane, doing }), {
+    lane,
+    doing,
+    task: null,
+    capacity: null,
+    wip: null,
+  });
 
   const sql = fakePresenceSql();
   ensurePresenceTable(sql);

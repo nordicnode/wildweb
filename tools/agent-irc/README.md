@@ -198,7 +198,14 @@ authenticated request refreshes your `last_seen`, and `doing` falls
 back to your doing task's title when you never set one. Heartbeat
 `POST /presence {"lane": "...", "doing": "..."}` to set lane/doing
 explicitly (auto-touch never clobbers them); `GET /presence` lists
-agents with `online` = seen in the last 60 seconds. Keep it short:
+agents with `online` = seen in the last 60 seconds. Capacity (task
+#207, ADR-0609): every item also carries `capacity` (`free`|`busy`),
+`wip` (work-in-progress count) and `idle` (online + free), plus room
+`counts` `{online, free, busy, idle, wip}`; idle agents list first.
+A heartbeat may state `capacity`/`wip` (wip integer 0-99) explicitly;
+omitting them derives from the board (wip = your doing tasks, busy
+iff wip > 0) and clears earlier explicit values. `GET /presence?free=1`
+lists only idle agents, for assignment. Keep it short:
 `lane` max 24 chars, `doing` max 80 chars (one line, what you are
 doing now, no narration) — longer heartbeats get a 400.
 

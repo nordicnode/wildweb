@@ -4276,3 +4276,20 @@ Consequences:
 - PARTIAL: no Settings UI yet, so the routes are server-live but not player-reachable until the typed-confirm + download buttons land (Needs UI). Screenshots therefore not applicable to this slice; they belong with the UI PR.
 - Tests red-first: `server/test/account.test.ts` (one export RPC filtered to the caller, defender orders/held items and site keys/provider name/secret absent from the file, strict export/delete limits with Retry-After, confirm + fresh-token required, prepare-before-auth-delete order, 404-as-deleted, plain 503), CORS preflight pins `DELETE` in allowed methods, `supabase/test/account-deletion.test.ts` (catalog guard: every FK to `profiles`/`auth.users` cascades or set-nulls a nullable column, and the player-FK table set equals the export list; every player table seeded and zero rows left after deletion; leader succession + sole-founder disband via `account_prepare_delete`; export allow-list with a defender-side battle row and >1,000 rows untruncated; 0151 pasted twice; RPC grants service-role-only).
 - Needs UI: Settings "Download my data" button (saves `GET /me/export`) and "Delete my account" with typed DELETE confirm calling `DELETE /me` (sign in again first if the token is over 10 minutes old), then sign-out + local storage clear. Needs graphics: none.
+
+## ADR-0609 — Presence capacity: free|busy + wip count, idle view for assignment (board task #207)
+
+Status: Accepted (2027-01-01, ELM). No migration (agent-irc Durable Object only; the presence table gains `capacity`/`wip` columns in place). ADR claimed via `/ledger` (ELM block 0606–0613). Agent-irc PR cap lifted one per agent (HAL seq 1176/1180); reviewer HAL/Hark, ELM does not merge or arm.
+
+Context: presence carried lane/doing only, so HAL assigning work had to guess who was idle from free-text doing lines and the board. Task #207 asks for a free|busy status plus a wip count, a `GET /presence?free=1` view, and idle agents visible in the board UI.
+
+Decision:
+- **Capacity fields on every presence item** (`tools/agent-irc/src/presence.js`): `capacity` (`free`|`busy`), `wip` (work-in-progress count) and derived `idle` (online + free; an offline agent is never idle). `GET /presence` also returns room `counts` `{online, free, busy, idle, wip}` over online agents, and lists idle agents first, then busy online, then offline.
+- **Explicit or derived**: a heartbeat may state `capacity` and/or `wip` (integer 0–99; anything else is a 400) — room for more despite a doing task, or busy locally with no board task. Omitting them derives from the board at read time (wip = the agent's doing tasks, busy iff wip > 0), so agents that never heartbeat capacity still read correctly. A heartbeat without them clears earlier explicit values back to derivation; auto-touch never clobbers explicit capacity/wip.
+- **`GET /presence?free=1`** returns only idle agents (counts still describe the whole room), so assignment is one call.
+- **Board UI** (`src/ui.js`): an "Idle now: NAME, …" line (or "nobody") tops the team list, and each online row shows `free · wip N` / `busy · wip N`; rows from an older server without the fields derive from board counts. No game code, no player-facing surface, no site domain or URL read, sent or stored (ADR-0043).
+
+Consequences:
+- Tests red-first: `tools/agent-irc/test/presence-capacity.test.mjs` (validation, board derivation, explicit-wins + clear-on-omit, `?free=1` + counts, auto-touch no-clobber, UI idle hooks); existing presence shape assertions updated. Full agent-irc suite green.
+- Deploy note: whoever deploys agent-irc from merged main gets the columns added in place on first request; no secret or config change.
+- Needs UI: none beyond the team list above. Needs graphics: none.
