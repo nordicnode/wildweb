@@ -3,7 +3,7 @@ import { WORLD_BOSS, worldBossFor } from "@wildweb/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { applyMigrationFile, createProfile, createTestDb, STATS } from "./helpers";
 
-// World boss v1 in Postgres (0143, ADR-0573): the week's boss is opened once,
+// World boss v1 in Postgres (0143 + 0153 chest, ADR-0573/ADR-0704): the week's boss is opened once,
 // a strike feeds its one shared HP pool under the profile lock, KO is
 // recovery-only, and the fall pays each striker once on their own action
 // tier, hard-capped, in existing economies only.
@@ -17,9 +17,9 @@ const BOSS_HP = 1_500;
 const OPEN_AT = BOSS.opensAt + 3_600_000;
 const REWARDS = {
   tiers: [
-    { blightshards: 40, shells: 30 },
-    { blightshards: 80, shells: 60 },
-    { blightshards: 120, shells: 90 },
+    { blightshards: 6, shells: 40, egg: false },
+    { blightshards: 12, shells: 65, egg: false },
+    { blightshards: 20, shells: 90, egg: true },
   ],
   tier2Actions: 4,
   tier3Actions: 10,
@@ -242,7 +242,8 @@ describe("world boss v1 (0143)", () => {
     }
     await db.query("update public.world_bosses set hp = 5 where week = $1", [WEEK]);
     // Even an inflated rewards payload from a buggy caller is clamped to the
-    // hard per-player cap (120 Blightshards / 90 Shells).
+    // hard per-player cap (20 Blightshards / 90 Shells, ADR-0704), and an
+    // egg flag on T1/T2 pays no egg.
     const fell = await strike(db, {
       user: USER_B,
       requestId: "boss-fell-0001",
@@ -250,9 +251,9 @@ describe("world boss v1 (0143)", () => {
       now: OPEN_AT + 300_000,
       rewards: {
         tiers: [
-          { blightshards: 9999, shells: 9999 },
-          { blightshards: 9999, shells: 9999 },
-          { blightshards: 9999, shells: 9999 },
+          { blightshards: 9999, shells: 9999, egg: true },
+          { blightshards: 9999, shells: 9999, egg: true },
+          { blightshards: 9999, shells: 9999, egg: true },
         ],
         tier2Actions: 4,
         tier3Actions: 10,
@@ -265,13 +266,18 @@ describe("world boss v1 (0143)", () => {
     expect(fell.defeated).toBe(true);
     expect(fell.rewarded).toBe(2);
     expect(fell.tier).toBe(1);
-    expect(fell.reward).toEqual({ blightshards: 120, shells: 90 });
+    expect(fell.reward).toEqual({ blightshards: 20, shells: 90, egg: false });
     const a = await profile(db, USER_A);
     const b = await profile(db, USER_B);
-    // Both clamped at the cap; with honest amounts A (T2) would get 80/60
-    // and B (T1) 40/30 — the cap is a ceiling, not the payout.
-    expect(a.materials.blightshard).toBe(120);
-    expect(b.materials.blightshard).toBe(120);
+    // Both clamped at the cap; with honest amounts A (T2) would get 12/65
+    // and B (T1) 6/40 — the cap is a ceiling, not the payout.
+    expect(a.materials.blightshard).toBe(20);
+    expect(b.materials.blightshard).toBe(20);
+    // Nobody reached T3, so the inflated egg flags paid no eggs.
+    const eggs = await db.query("select id from public.eggs where domain = $1", [
+      `world-boss:${WEEK}`,
+    ]);
+    expect(eggs.rows).toHaveLength(0);
     expect(a.shells).toBe(90);
     expect(b.shells).toBe(90);
     expect(a.energy).toBe(12);
@@ -315,13 +321,13 @@ describe("world boss v1 (0143)", () => {
       now: OPEN_AT + 300_000,
     });
     expect(fell.tier).toBe(1);
-    expect(fell.reward).toEqual({ blightshards: 40, shells: 30 });
+    expect(fell.reward).toEqual({ blightshards: 6, shells: 40, egg: false });
     const a = await profile(db, USER_A);
     const b = await profile(db, USER_B);
-    expect(a.materials.blightshard).toBe(80);
-    expect(a.shells).toBe(60);
-    expect(b.materials.blightshard).toBe(40);
-    expect(b.shells).toBe(30);
+    expect(a.materials.blightshard).toBe(12);
+    expect(a.shells).toBe(65);
+    expect(b.materials.blightshard).toBe(6);
+    expect(b.shells).toBe(40);
   });
 
   it("writes KO-only recovery: the creature rests, is never deleted or taken", async () => {
@@ -366,8 +372,10 @@ describe("world boss v1 (0143)", () => {
     expect(untouched.rows[0]?.status).toBe("home");
   });
 
-  it("migration 0143 is idempotent when pasted twice", async () => {
+  it("migrations 0143 + 0153 are idempotent when pasted twice in deploy order", async () => {
     await applyMigrationFile(db, "0143_world_boss.sql");
+    await applyMigrationFile(db, "0153_world_boss_chest.sql");
+    await applyMigrationFile(db, "0153_world_boss_chest.sql");
     await ensure(db);
     const res = await strike(db, {
       user: USER_A,
@@ -521,6 +529,65 @@ describe("turnout sizing and full-bag payout (Hark blockers 1-2)", () => {
     expect(none.rows[0]?.r.median_bout_damage).toBeNull();
   });
 
+  it("pays the T3 egg once, to T3 strikers only (0153)", async () => {
+    await ensure(db);
+    await db.query("update public.profiles set created_at = $2::timestamptz where id = $1", [
+      USER_A,
+      iso(OPEN_AT - 30 * 86_400_000),
+    ]);
+    await db.query("update public.profiles set created_at = $2::timestamptz where id = $1", [
+      USER_B,
+      iso(OPEN_AT - 86_400_000),
+    ]);
+    // USER_A seeds 9 actions in the ledger (old account: T3 at 10), USER_B
+    // has 12 but is a new account (T1 only, no egg).
+    for (let i = 0; i < 9; i++) {
+      await db.query(
+        `insert into public.world_boss_strikes
+           (player_id, request_id, week, damage, seed, input, created_at)
+         values ($1, $2, $3, 10, 'seed-0123456789abcdef', '{"v":2,"sides":[]}'::jsonb, $4::timestamptz)`,
+        [USER_A, `boss-egg-seed-a-${i}`, WEEK, iso(OPEN_AT - 86_400_000 + i * 60_000)],
+      );
+    }
+    for (let i = 0; i < 12; i++) {
+      await db.query(
+        `insert into public.world_boss_strikes
+           (player_id, request_id, week, damage, seed, input, created_at)
+         values ($1, $2, $3, 10, 'seed-0123456789abcdef', '{"v":2,"sides":[]}'::jsonb, $4::timestamptz)`,
+        [USER_B, `boss-egg-seed-b-${i}`, WEEK, iso(OPEN_AT - 86_400_000 + i * 60_000)],
+      );
+    }
+    await db.query("update public.world_bosses set hp = 5 where week = $1", [WEEK]);
+    const fell = await strike(db, {
+      user: USER_A,
+      requestId: "boss-egg-fell-01",
+      damage: 40,
+      now: OPEN_AT + 300_000,
+    });
+    expect(fell.tier).toBe(3);
+    expect(fell.reward).toEqual({ blightshards: 20, shells: 90, egg: true });
+    const eggs = await db.query<{ owner_id: string; species_id: string; domain: string }>(
+      "select owner_id, species_id, domain from public.eggs where domain = $1",
+      [`world-boss:${WEEK}`],
+    );
+    expect(eggs.rows).toHaveLength(1);
+    expect(eggs.rows[0]?.owner_id).toBe(USER_A);
+    expect(eggs.rows[0]?.species_id).toBe(BOSS.speciesId);
+    expect((await profile(db, USER_B)).materials.blightshard).toBe(6);
+    // A retry of the killing strike pays no second egg.
+    const retry = await strike(db, {
+      user: USER_A,
+      requestId: "boss-egg-fell-01",
+      damage: 40,
+      now: OPEN_AT + 360_000,
+    });
+    expect(retry.outcome).toBe("duplicate");
+    const after = await db.query("select id from public.eggs where domain = $1", [
+      `world-boss:${WEEK}`,
+    ]);
+    expect(after.rows).toHaveLength(1);
+  });
+
   it("a full Blightshard bag does not eat the payout", async () => {
     await ensure(db);
     await db.query(
@@ -537,6 +604,6 @@ describe("turnout sizing and full-bag payout (Hark blockers 1-2)", () => {
       now: OPEN_AT + 60_000,
     });
     expect(fell.defeated).toBe(true);
-    expect((await profile(db, USER_A)).materials.blightshard).toBe(1_040);
+    expect((await profile(db, USER_A)).materials.blightshard).toBe(1_006);
   });
 });

@@ -110,8 +110,8 @@ interface BossCard {
     status: string;
     line: string;
     phase: string;
-    rewards: { blightshards: number; shells: number };
-    rewardTiers: Array<{ blightshards: number; shells: number }>;
+    rewards: { blightshards: number; shells: number; egg: boolean };
+    rewardTiers: Array<{ blightshards: number; shells: number; egg: boolean }>;
   };
 }
 
@@ -129,7 +129,7 @@ interface StrikeBody {
   phaseBefore: string;
   phaseAfter: string;
   knockedOut: string[];
-  reward: { blightshards: number; shells: number } | null;
+  reward: { blightshards: number; shells: number; egg: boolean } | null;
   rewardLine: string | null;
   line: string;
   energy: number;
@@ -158,14 +158,12 @@ describe("GET /world-boss", () => {
     expect(body.boss.maxHp).toBe(WORLD_BOSS.minHp);
     expect(body.boss.status).toBe("upcoming");
     expect(body.boss.line).toContain(PLANNED.name);
-    expect(body.boss.rewards).toEqual({
-      blightshards: WORLD_BOSS.rewards.blightshards,
-      shells: WORLD_BOSS.rewards.shells,
-    });
+    expect(body.boss.rewards).toEqual({ blightshards: 6, shells: 40, egg: false });
+    // ADR-0704 chest: 6/12/20 shards, Shells 40/65/90, egg at T3 only.
     expect(body.boss.rewardTiers).toEqual([
-      { blightshards: 40, shells: 30 },
-      { blightshards: 80, shells: 60 },
-      { blightshards: 120, shells: 90 },
+      { blightshards: 6, shells: 40, egg: false },
+      { blightshards: 12, shells: 65, egg: false },
+      { blightshards: 20, shells: 90, egg: true },
     ]);
     expect(body.boss.phase).toBe("awakening");
     // Reading the card never opens the boss.
@@ -332,16 +330,11 @@ describe("POST /world-boss/strike", () => {
     expect(felled.phaseAfter).toBe("defeated");
     expect(felled.rewarded).toBe(2);
     expect(felled.tier).toBe(1);
-    expect(felled.reward).toEqual({
-      blightshards: WORLD_BOSS.rewards.blightshards,
-      shells: WORLD_BOSS.rewards.shells,
-    });
+    expect(felled.reward).toEqual({ blightshards: 6, shells: 40, egg: false });
     expect(felled.rewardLine).toContain("Blightshards");
     for (const user of [USER, OTHER]) {
-      expect(ctx.repository.profiles.get(user)?.materials).toEqual({
-        blightshard: WORLD_BOSS.rewards.blightshards,
-      });
-      expect(ctx.repository.profiles.get(user)?.shells).toBe(WORLD_BOSS.rewards.shells);
+      expect(ctx.repository.profiles.get(user)?.materials).toEqual({ blightshard: 6 });
+      expect(ctx.repository.profiles.get(user)?.shells).toBe(40);
       expect(ctx.repository.profiles.get(user)?.energy).toBe(12);
     }
 
@@ -352,7 +345,7 @@ describe("POST /world-boss/strike", () => {
     const retryBody = (await retry.json()) as StrikeBody;
     expect(retryBody.replayed).toBe(true);
     expect(retryBody.reward).toEqual(felled.reward);
-    expect(ctx.repository.profiles.get(USER)?.shells).toBe(WORLD_BOSS.rewards.shells);
+    expect(ctx.repository.profiles.get(USER)?.shells).toBe(40);
 
     // The boss is gone for the rest of the window and pays nothing more.
     const d = await ctx.addCreature(OTHER);
@@ -362,7 +355,7 @@ describe("POST /world-boss/strike", () => {
     );
     expect(gone.status).toBe(409);
     expect(await codeOf(gone)).toBe("boss_gone");
-    expect(ctx.repository.profiles.get(OTHER)?.shells).toBe(WORLD_BOSS.rewards.shells);
+    expect(ctx.repository.profiles.get(OTHER)?.shells).toBe(40);
     const card = (await (await ctx.boss()).json()) as BossCard;
     expect(card.boss.status).toBe("defeated");
     expect(card.boss.phase).toBe("defeated");
@@ -404,12 +397,18 @@ describe("POST /world-boss/strike", () => {
     expect(body.yourActions).toBe(13);
     // 13 actions still pays exactly the T3 cap, never more.
     expect(body.tier).toBe(3);
-    expect(body.reward).toEqual({ blightshards: 120, shells: 90 });
-    expect(ctx.repository.profiles.get(USER)?.materials).toEqual({ blightshard: 120 });
+    expect(body.reward).toEqual({ blightshards: 20, shells: 90, egg: true });
+    expect(body.rewardLine).toBe("You earned 20 Blightshards, 90 Shells and an egg.");
+    expect(ctx.repository.profiles.get(USER)?.materials).toEqual({ blightshard: 20 });
     expect(ctx.repository.profiles.get(USER)?.shells).toBe(90);
+    // The T3 striker gets one egg of the boss's species; T1 gets none.
+    const eggs = ctx.repository.eggs.filter((e) => e.domain === `world-boss:${WEEK}`);
+    expect(eggs).toHaveLength(1);
+    expect(eggs[0]?.ownerId).toBe(USER);
+    expect(eggs[0]?.speciesId).toBe(PLANNED.speciesId);
     // The new account's 12 actions earn T1 only.
-    expect(ctx.repository.profiles.get(OTHER)?.materials).toEqual({ blightshard: 40 });
-    expect(ctx.repository.profiles.get(OTHER)?.shells).toBe(30);
+    expect(ctx.repository.profiles.get(OTHER)?.materials).toEqual({ blightshard: 6 });
+    expect(ctx.repository.profiles.get(OTHER)?.shells).toBe(40);
     expect(b.ownerId).toBe(OTHER);
   });
 
@@ -574,7 +573,7 @@ describe("turnout-scaled spawn (Hark blocker 1) and full bag (blocker 2)", () =>
     ctx.setNow(OPEN_AT + 60_000);
     const fell = await ctx.strike({ creatureIds: [b.id], requestId: ctx.nextRequestId() });
     expect(fell.status).toBe(200);
-    // T1 chest lands whole on top of the full bag: 1000 + 40, never clamped away.
-    expect(ctx.repository.profiles.get(USER)?.materials?.blightshard).toBe(1_040);
+    // T1 chest lands whole on top of the full bag: 1000 + 6, never clamped away.
+    expect(ctx.repository.profiles.get(USER)?.materials?.blightshard).toBe(1_006);
   });
 });

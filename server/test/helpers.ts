@@ -1042,7 +1042,7 @@ export class MemoryGameRepository implements GameRepository {
   async applyWorldBossStrike(
     input: ApplyWorldBossStrikeInput,
   ): Promise<ApplyWorldBossStrikeResult> {
-    // Mirror of world_boss_strike_apply (0143): shared HP, daily cap,
+    // Mirror of world_boss_strike_apply (0143 + 0153 chest): shared HP, daily cap,
     // KO-only recovery, personal tier rewards capped at the T3 chest.
     const profile = this.profiles.get(input.userId);
     if (!profile) return { outcome: "profile_missing" };
@@ -1122,15 +1122,27 @@ export class MemoryGameRepository implements GameRepository {
         const tier = tierFor(playerId);
         if (!p || tier === 0) continue;
         rewarded++;
-        const chest = input.rewards.tiers[tier - 1] ?? { blightshards: 0, shells: 0 };
+        const chest = input.rewards.tiers[tier - 1] ?? { blightshards: 0, shells: 0, egg: false };
         p.shells = (p.shells ?? 0) + Math.min(Math.max(chest.shells, 0), 90);
         const materials = { ...(p.materials ?? {}) };
         // No materials cap on this payout: a full bag must not eat it.
         materials.blightshard =
-          (materials.blightshard ?? 0) + Math.min(Math.max(chest.blightshards, 0), 120);
+          (materials.blightshard ?? 0) + Math.min(Math.max(chest.blightshards, 0), 20);
         p.materials = materials;
         p.energy = 12;
         p.energyUpdatedAt = new Date(input.now).toISOString();
+        // T3 egg only (0153), whatever the payload says about T1/T2.
+        if (tier === 3 && chest.egg) {
+          this.eggs.push({
+            id: crypto.randomUUID(),
+            ownerId: playerId,
+            speciesId: boss.speciesId,
+            domain: `world-boss:${input.week}`,
+            foundAt: input.now,
+            hatchAt: new Date(input.now + 24 * 3_600_000).toISOString(),
+            hatchedAt: null,
+          });
+        }
       }
     }
     const yourRows = this.worldBossLedger.filter(
@@ -1139,7 +1151,7 @@ export class MemoryGameRepository implements GameRepository {
     const tier = tierFor(input.userId);
     const chest =
       boss.defeatedAt !== null && tier > 0
-        ? (input.rewards.tiers[tier - 1] ?? { blightshards: 0, shells: 0 })
+        ? (input.rewards.tiers[tier - 1] ?? { blightshards: 0, shells: 0, egg: false })
         : null;
     const result: WorldBossStrikeOutcome = {
       outcome: "struck",
@@ -1159,8 +1171,9 @@ export class MemoryGameRepository implements GameRepository {
       tier,
       reward: chest
         ? {
-            blightshards: Math.min(Math.max(chest.blightshards, 0), 120),
+            blightshards: Math.min(Math.max(chest.blightshards, 0), 20),
             shells: Math.min(Math.max(chest.shells, 0), 90),
+            egg: tier === 3 && chest.egg,
           }
         : null,
       energy: profile.energy,
