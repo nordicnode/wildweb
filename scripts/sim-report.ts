@@ -5,6 +5,7 @@
 // Deterministic: the same seed prints the same numbers. The ADR records a run.
 
 import {
+  compareMarketLedger,
   compareSinkProposals,
   compareStreakPatterns,
   pacingClock,
@@ -126,6 +127,17 @@ console.log("archetype  variant                   earned  spent  end@28  end@84 
 for (const row of compareSinkProposals({ seed: "sim:sinks:v1" })) {
   console.log(
     `${row.archetype.padEnd(10)} ${row.variant.padEnd(24)} ${String(row.shellsEarned).padStart(6)} ${String(row.shellsSpent).padStart(6)} ${String(row.shellsEnd28).padStart(7)} ${String(row.shellsEnd84).padStart(7)} ${String(row.saturationDay28 ?? "-").padStart(6)} ${String(row.saturationDay84 ?? "-").padStart(6)}`,
+  );
+}
+
+// Hub market (living villages trade S3, ADR-0535): before and after the sink.
+console.log("\nHub market (seed sim:market:v1)");
+console.log(
+  "archetype  variant   earned  spent  end@28  end@84  sat@28  sat@84  bought  sold  mktSpent  mktEarned",
+);
+for (const row of compareMarketLedger({ seed: "sim:market:v1" })) {
+  console.log(
+    `${row.archetype.padEnd(10)} ${row.variant.padEnd(8)} ${String(row.shellsEarned).padStart(6)} ${String(row.shellsSpent).padStart(6)} ${String(row.shellsEnd28).padStart(7)} ${String(row.shellsEnd84).padStart(7)} ${String(row.saturationDay28 ?? "-").padStart(6)} ${String(row.saturationDay84 ?? "-").padStart(6)} ${String(row.marketBought).padStart(7)} ${String(row.marketSold).padStart(5)} ${String(row.marketSpent).padStart(9)} ${String(row.marketEarned).padStart(10)}`,
   );
 }
 

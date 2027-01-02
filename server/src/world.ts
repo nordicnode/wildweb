@@ -1,4 +1,12 @@
-import { HOUR_MS, PULSE_RETENTION_HOURS, type WorldPulse, worldHour } from "@wildweb/shared";
+import {
+  HOUR_MS,
+  PULSE_RETENTION_HOURS,
+  parseTradeState,
+  TRADE_STATE_MAX_AGE_HOURS,
+  tradeTopology,
+  type WorldPulse,
+  worldHour,
+} from "@wildweb/shared";
 import type { Hono } from "hono";
 import type { AppEnv } from "./app";
 import { type BustleRepository, safeWorldRegions } from "./bustle";
@@ -75,6 +83,14 @@ export function pulseMaxAgeSeconds(nowMs: number): number {
   return Math.max(1, Math.ceil((next - nowMs) / 1000));
 }
 
+export interface WorldTrade {
+  hour: number;
+  /** Safety, supply and prosperity bytes, in the tick's order. */
+  safety: number[];
+  supply: number[];
+  prosper: number[];
+}
+
 export interface WorldRouteContext {
   resolveRepository: (
     env: AppEnv["Bindings"],
@@ -97,7 +113,37 @@ export function registerWorldRoutes(app: Hono<AppEnv>, ctx: WorldRouteContext): 
       return errorResponse(c, 503, "world_unavailable", "The world pulse is not ready yet");
     }
     const regions = await safeWorldRegions(repository);
+    const trade = await safeWorldTrade(repository, pulse.hour);
     c.header("Cache-Control", `public, max-age=${pulseMaxAgeSeconds(nowMs)}`);
-    return c.json({ now: nowMs, pulse, nextPulseAt: (pulse.hour + 1) * HOUR_MS, regions });
+    return c.json({
+      now: nowMs,
+      pulse,
+      nextPulseAt: (pulse.hour + 1) * HOUR_MS,
+      regions,
+      trade,
+    });
   });
+}
+
+/** The trade state for the hour, up to 3 h old (ADR-0525); null when stale. */
+async function safeWorldTrade(
+  repository: WorldRepository,
+  hour: number,
+): Promise<WorldTrade | null> {
+  if (typeof repository.tradeStateLatest !== "function") {
+    return null;
+  }
+  try {
+    const row = await repository.tradeStateLatest(hour - TRADE_STATE_MAX_AGE_HOURS);
+    if (!row || row.hour > hour || row.hour < hour - TRADE_STATE_MAX_AGE_HOURS) {
+      return null;
+    }
+    const state = parseTradeState(row.state, tradeTopology());
+    if (!state) {
+      return null;
+    }
+    return { hour: row.hour, ...state };
+  } catch {
+    return null;
+  }
 }

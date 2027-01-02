@@ -144,7 +144,12 @@ describe("scheduled database maintenance", () => {
     expect(decayed).toEqual([NOW]);
     expect(ticked).toContain(NOW);
     expect(records[0]?.event).toBe("world_tick");
+    const hour = Math.floor(NOW / 3_600_000);
     expect(calls).toEqual([
+      // Trade state for the hour just passed (ADR-0525).
+      { name: "trade_tick_read", body: { p_hour: hour - 1, p_since: hour - 4 } },
+      { name: "trade_state_write", body: { p_hour: hour, p_state: expect.any(String) } },
+      { name: "trade_prune", body: { p_before: hour - 48 } },
       {
         name: "rate_limit_cleanup",
         body: { p_before: new Date(NOW - RATE_LIMIT_RETENTION_MS).toISOString() },
@@ -173,6 +178,11 @@ describe("scheduled database maintenance", () => {
       {
         name: "village_cleanup",
         body: { p_before: new Date(NOW - 48 * 60 * 60 * 1000).toISOString() },
+      },
+      // Trade rows older than 7 days (ADR-0534).
+      {
+        name: "trades_prune",
+        body: { p_before: new Date(NOW - 7 * 24 * 60 * 60 * 1000).toISOString() },
       },
     ]);
     expect(records.find((r) => r.event === "wild_action_cleanup")?.fields.deleted).toBe(4);
@@ -226,6 +236,9 @@ describe("scheduled database maintenance", () => {
       createCaptureLogger(records),
     );
     expect(calls.map((c) => c.name)).toEqual([
+      "trade_tick_read",
+      "trade_state_write",
+      "trade_prune",
       "rate_limit_cleanup",
       "encounter_attempts_cleanup",
       "battle_cleanup",
@@ -233,6 +246,7 @@ describe("scheduled database maintenance", () => {
       "quest_cleanup",
       "activity_events_prune",
       "village_cleanup",
+      "trades_prune",
     ]);
     expect(records.find((r) => r.event === "cron_step_failed")).toMatchObject({
       level: "error",

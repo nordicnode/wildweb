@@ -1,4 +1,4 @@
-import { CHALLENGE, denCell, mapBits, utcDay } from "@wildweb/shared";
+import { CHALLENGE, denCell, mapBits, TRADE_MARKET, utcDay } from "@wildweb/shared";
 import { type BustleRepository, runBustleBatch, runBustleDaily } from "./bustle";
 import { ENCOUNTER_ATTEMPT_RETENTION_MS } from "./encounters";
 import type { Logger } from "./logging";
@@ -6,6 +6,7 @@ import { questCleanupBeforeDay } from "./quests";
 import { RATE_LIMIT_RETENTION_MS } from "./rate-limit";
 import type { GameRepository, MapRepository, WorldEventsRepository } from "./repository";
 import type { SupabaseRpc } from "./supabase-rpc";
+import { runTradeTick } from "./trade";
 import { runWorldEventsSync } from "./world-events";
 
 export const CRON_SCHEDULES = {
@@ -172,6 +173,19 @@ export async function runWildActionCleanup(
   logger.info("wild_action_cleanup", { deleted: Number(deleted) || 0 });
 }
 
+/** Hourly: trade rows older than 7 days, so the table stays small on the free plan (ADR-0534). */
+export async function runTradesCleanup(
+  rpc: SupabaseRpc,
+  nowMs: number,
+  logger: Logger,
+): Promise<void> {
+  const before = new Date(
+    nowMs - TRADE_MARKET.tradeRetentionDays * 24 * 60 * 60 * 1000,
+  ).toISOString();
+  const deleted = await rpc<number>("trades_prune", { p_before: before });
+  logger.info("trades_cleanup", { deleted: Number(deleted) || 0 });
+}
+
 /** Hourly: activity Log rows older than 14 days (ADR-0156, ADR-0185). */
 export async function runActivityCleanup(
   rpc: SupabaseRpc,
@@ -284,6 +298,7 @@ export async function runScheduledTask(
       ]);
     }
     steps.push(["world_tick", () => runWorldTick(deps.repository, nowMs, logger)]);
+    steps.push(["trade_tick", () => runTradeTick(deps.rpc, nowMs, logger)]);
     steps.push(["blight_guard_decay", () => runBlightGuardDecay(deps.repository, nowMs, logger)]);
     const backfill = deps.repository.listUnpositionedDens;
     const mapBackfill = deps.repository.mapBackfill;
@@ -316,6 +331,7 @@ export async function runScheduledTask(
     steps.push(["quest_cleanup", () => runQuestCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["activity_cleanup", () => runActivityCleanup(deps.rpc, nowMs, logger)]);
     steps.push(["village_cleanup", () => runVillageCleanup(deps.rpc, nowMs, logger)]);
+    steps.push(["trades_cleanup", () => runTradesCleanup(deps.rpc, nowMs, logger)]);
     if (bustle) {
       steps.push([
         "bustle_batch",
