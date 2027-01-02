@@ -420,21 +420,18 @@ if (views.includes("panel")) {
 // Signed-in builds: a second build whose API and auth URLs point at reserved
 // .invalid hosts that Playwright answers from demo-api.ts.
 let demoBuilt = false;
-// Panel width for the tabs view (default 360, the real side panel; set
-// SHOTS_PANEL_WIDTH=400 for the 400px set).
-const PANEL_WIDTH = Number(process.env.SHOTS_PANEL_WIDTH ?? 360) || 360;
 // Grows the viewport to the page so the fixed tab bar sits at the real bottom
 // of a full-length screenshot instead of floating over the middle.
-async function fitToContent(page: Page): Promise<void> {
-  await page.setViewportSize({ width: PANEL_WIDTH, height: 760 });
+async function fitToContent(page: Page, width = 360): Promise<void> {
+  await page.setViewportSize({ width, height: 760 });
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
-  await page.setViewportSize({ width: PANEL_WIDTH, height: Math.max(760, height) });
+  await page.setViewportSize({ width, height: Math.max(760, height) });
   await page.waitForTimeout(200);
 }
-// Checks the tab bar is pinned to the bottom of a 360x760 panel on a long tab
+// Checks the tab bar is pinned to the bottom of a 760-tall panel on a long tab
 // and that the last card scrolls clear of it, then saves that viewport.
-async function barCheck(page: Page, file: string): Promise<void> {
-  await page.setViewportSize({ width: PANEL_WIDTH, height: 760 });
+async function barCheck(page: Page, file: string, width = 360): Promise<void> {
+  await page.setViewportSize({ width, height: 760 });
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await page.waitForTimeout(200);
   const m = await page.evaluate(() => {
@@ -660,7 +657,7 @@ async function favourShots(): Promise<void> {
 
 // Signed-in panel: a second build whose API and auth URLs point at reserved
 // .invalid hosts that Playwright answers from demo-api.ts.
-async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
+async function homeShots(want: View[], empty = false, dpr = 2, panelWidth = 360): Promise<void> {
   resetDemoEvolved();
   buildDemo();
   const now = Date.now();
@@ -694,11 +691,11 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
         tabs.query = fake;
       }
     });
-    await page.setViewportSize({ width: PANEL_WIDTH, height: 760 });
+    await page.setViewportSize({ width: panelWidth, height: 760 });
   }
   await page.goto(`chrome-extension://${id}/sidepanel.html`);
   if (want.includes("tabs")) {
-    const suffix = `${empty ? "empty" : "full"}${dpr === 1 ? "" : `@${dpr}x`}`;
+    const suffix = `${empty ? "empty" : "full"}${panelWidth === 360 ? "" : `-${panelWidth}`}${dpr === 1 ? "" : `@${dpr}x`}`;
     await page.waitForSelector("[data-tab-bar]", { timeout: 15_000 });
     await page.waitForTimeout(800);
     for (const tab of ["here", "team", "quests", "tribe"]) {
@@ -709,7 +706,7 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
         // scouting, while this den's holder is still unknown to the panel).
         await page.locator("[data-action='guard-open']").click();
         await page.waitForSelector("[data-guard-picker] [data-guard-creature]");
-        await fitToContent(page);
+        await fitToContent(page, panelWidth);
         const guardFile = path.join(out, `panel-guard-picker-${suffix}.png`);
         await page.screenshot({ path: guardFile });
         console.log("wrote", guardFile);
@@ -725,22 +722,22 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
         // O7: Battle prep fold open (presets first), then Advanced under it.
         await page.locator("[data-battle-prep] > summary").first().click();
         await page.waitForSelector("[data-action='orders-preset']");
-        await fitToContent(page);
+        await fitToContent(page, panelWidth);
         const prepFile = path.join(out, `panel-team-battle-prep-${suffix}.png`);
         await page.screenshot({ path: prepFile });
         console.log("wrote", prepFile);
         await page.locator("[data-orders-advanced] > summary").first().click();
         await page.waitForSelector("[data-orders-input]");
-        await fitToContent(page);
+        await fitToContent(page, panelWidth);
         const advFile = path.join(out, `panel-team-orders-advanced-${suffix}.png`);
         await page.screenshot({ path: advFile });
         console.log("wrote", advFile);
         await page.locator("[data-battle-prep] > summary").first().click();
       }
       if (tab !== "here") {
-        await barCheck(page, path.join(out, `panel-tab-${tab}-${suffix}-scrolled.png`));
+        await barCheck(page, path.join(out, `panel-tab-${tab}-${suffix}-scrolled.png`), panelWidth);
       }
-      await fitToContent(page);
+      await fitToContent(page, panelWidth);
       const file = path.join(out, `panel-tab-${tab}-${suffix}.png`);
       await page.screenshot({ path: file });
       console.log("wrote", file);
@@ -748,8 +745,11 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
     if (!empty) {
       await page.locator("[data-action='open-trader']").first().click();
       await page.waitForTimeout(500);
-      await fitToContent(page);
-      const file = path.join(out, `panel-tab-trader${dpr === 1 ? "" : `@${dpr}x`}.png`);
+      await fitToContent(page, panelWidth);
+      const file = path.join(
+        out,
+        `panel-tab-trader${panelWidth === 360 ? "" : `-${panelWidth}`}${dpr === 1 ? "" : `@${dpr}x`}.png`,
+      );
       await page.screenshot({ path: file });
       console.log("wrote", file);
     }
@@ -924,10 +924,11 @@ if (views.includes("evolve")) {
   await homeShots(["evolve"], false, 2);
 }
 if (views.includes("tabs")) {
-  // 360 px at 1x (what the panel really is), the populated set again at 2x.
-  await homeShots(["tabs"], false, 1);
-  await homeShots(["tabs"], true, 1);
-  await homeShots(["tabs"], false, 2);
+  // 360 px at 1x (what the panel really is), populated and empty, then the
+  // populated set at 400 px DPR 2 (task #22: the onboarding screenshot pair).
+  await homeShots(["tabs"], false, 1, 360);
+  await homeShots(["tabs"], true, 1, 360);
+  await homeShots(["tabs"], false, 2, 400);
 }
 
 /** The panel reads the active tab; stand in a real site for it (never sent). */

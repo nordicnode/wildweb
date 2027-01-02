@@ -52,11 +52,18 @@ export function energyStatus(
   return { energy, cap, nextInMs, fullInMs, text };
 }
 
-/** The next hour on the player's own clock, e.g. "3 pm" (glossary §8.3). */
+/**
+ * The next hour on the player's own clock, e.g. "3 pm" (glossary §8.3).
+ * Slots turn on the UTC hour, so in a half-hour zone (UTC+5:30 and kin)
+ * the local time carries minutes — keep them ("6:30 pm") or the player
+ * comes back half an hour early (task #22).
+ */
 export function nextHourText(now: number): string {
   const next = new Date(now + (ENCOUNTER.slotMs - (now % ENCOUNTER.slotMs)));
   const hour = next.getHours() % 12 === 0 ? 12 : next.getHours() % 12;
-  return `${hour} ${next.getHours() < 12 ? "am" : "pm"}`;
+  const minutes = next.getMinutes();
+  const clock = minutes === 0 ? `${hour}` : `${hour}:${String(minutes).padStart(2, "0")}`;
+  return `${clock} ${next.getHours() < 12 ? "am" : "pm"}`;
 }
 
 /** Text for a site with no wild creature this hour. */

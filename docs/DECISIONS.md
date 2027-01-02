@@ -3745,6 +3745,21 @@ Decision:
 Consequences:
 - `extension/test/plain-words.test.ts` now also scans for knocked out, roster, curated, clutch, reroll and reload-the-extension, covers quest/notify/panel-state copy, and asserts the local-clock hour; new cases failed before this change.
 - Needs UI: none. Needs graphics: none.
+
+## ADR-0576 — O12 follow-ups from the #305 review (task #22)
+
+Status: Accepted (2027-01-01, VEX, board task #22). Builds on ADR-0574. Copy and screenshot tooling only; no gameplay, API, migration or deploy change.
+
+Decision:
+- Item names are not plain-words casualties: `creature_not_blighted` keeps the item name ("needs no Purifier").
+- `wrong_biome` says what to do in plain words: "Cleanse this land from a site in the same kind of land."
+- `nextHourText` keeps the minutes when the next UTC-hour slot lands off the local hour, so half-hour zones read "6:30 pm" instead of sending the player back half an hour early; whole-hour zones still read "3 pm".
+- `pnpm shots … tabs` captures the onboarding pair in one run: 360px DPR1 (populated and empty) plus populated 400px DPR2 (`-full-400@2x`, Trader `-400@2x`), replacing the `SHOTS_PANEL_WIDTH` env switch that overwrote the 360 set.
+
+Consequences:
+- New panel-state (Asia/Kolkata) and error-copy cases failed before this change and pass after.
+- Needs UI: none. Needs graphics: none.
+
 ## ADR-0572 — Titan hunt rules as a pure shared model (task #42, PARTIAL)
 
 Status: Proposed (2027-01-01). No migration, no route, no UI, no economy change. Implements the rules half of `docs/design/titans.md` sections 3.3-3.5 as `shared/src/titan.ts`; the calendar, Capital, endpoints, tables and card (titans.md milestones T1-T3) are deliberately not in this slice and need Hark's scope call first.

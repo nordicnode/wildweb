@@ -8,6 +8,7 @@ import {
   energyStatus,
   knockedOutGuards,
   koWatchFrom,
+  nextHourText,
   noSpawnText,
   pulseWaitingText,
   restingCreatures,
@@ -86,6 +87,23 @@ describe("empty states", () => {
   it("says when a new spawn may appear", () => {
     expect(noSpawnText(NOW)).toContain("in 50m");
     expect(ENCOUNTER.slotMs).toBe(HOUR);
+  });
+
+  it("keeps the minutes in half-hour time zones (task #22)", () => {
+    const before = process.env.TZ;
+    try {
+      // Next slot is 13:00 UTC, which is 6:30 pm in Kolkata (UTC+5:30):
+      // dropping the minutes would send the player half an hour early.
+      process.env.TZ = "Asia/Kolkata";
+      expect(nextHourText(NOW)).toBe("6:30 pm");
+      expect(noSpawnText(NOW)).toContain("come back at 6:30 pm");
+      // A whole-hour zone still reads as a plain hour.
+      process.env.TZ = "America/Los_Angeles";
+      expect(nextHourText(NOW)).toBe("5 am");
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
   });
 
   it("detects a fully knocked-out team, but not one with a guard or a healthy creature", () => {
