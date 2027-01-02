@@ -213,7 +213,13 @@ describe("personal loot tiers in existing economies", () => {
       "You earned 6 Blightshards and 40 Shells.",
     );
     expect(
-      worldBossRewardLine({ blightshards: 20, shells: 90, egg: true, scroll: null, scrollShells: 20 }),
+      worldBossRewardLine({
+        blightshards: 20,
+        shells: 90,
+        egg: true,
+        scroll: null,
+        scrollShells: 20,
+      }),
     ).toBe("You earned 20 Blightshards, 90 Shells, an egg and 20 Shells instead of a scroll.");
     // No new currency: every reward lands in a wallet the game already has.
     expect(Object.keys(worldBossRewards(1)).sort()).toEqual([

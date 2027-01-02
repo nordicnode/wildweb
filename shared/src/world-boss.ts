@@ -303,7 +303,9 @@ export function worldBossRewardLine(rewards: {
     parts.push(`${rewards.scrollShells} Shells instead of a scroll`);
   }
   const list =
-    parts.length > 2 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join(" and ");
+    parts.length > 2
+      ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`
+      : parts.join(" and ");
   return `You earned ${list}.`;
 }
 
