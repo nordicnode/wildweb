@@ -52,6 +52,14 @@ A temporary add-on is removed when Firefox restarts; load it again the same way 
 
 Wildweb looks at the address of the tab you are on to work out its biome and badge, on your computer only. It never reads your history, forms, passwords or full page text. By default it reads the site's name and the page title; if you turn on the optional **Sharper sorting** setting in Settings it also reads page metadata on your device and discards it, never sending or storing it. The only thing it sends is the site you act on, when you press an action button such as Scout. The full privacy policy is linked from the store listing.
 
+## Playing the game
+
+- **Browse as usual.** Each site you spend a little time on is a place in one of six biomes. Open the side panel to see what lives there, scout it, and catch wild creatures.
+- **Pick a tribe and hold dens** on the sites you love. Guard them with your creatures, challenge dens held by other tribes, and watch the last battle at a den replay on its card. A creature that loses rests for 8 hours and heals at home; nothing ever dies and nothing can be stolen.
+- **Train, bond and evolve.** Creatures gain levels and bond with you as you play. Spend training points where you want them, set techniques, a held item and battle orders, and take practice fights to test your team. A grown, bonded creature can evolve along one of four paths, by weather, time of day, biome or held item.
+- **Quests, Shells and the Trader.** Daily and weekly quests pay Shells and more, with a streak bonus and a swap when a quest does not suit you. Spend Shells at the Trader, forage once a day at a site for materials, and hatch and breed eggs.
+- **Villages, seasons and the Blight.** Busy dens grow into villages on the Map that remember regular visitors. A four-week season clock ranks every tribe by Renown. Cleanse the Blight in the biomes you visit and join the strikes on its Hearts; the Chronicle and your Log tell you what happened while you were away.
+
 ## Reporting bugs
 
 Send bug reports to Mikey the way he asked you to (the alpha chat or email). A good report has:
