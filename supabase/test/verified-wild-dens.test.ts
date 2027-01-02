@@ -113,6 +113,9 @@ describe("0016 privacy guards", () => {
 describe("wild_action_hit (soft daily cap)", () => {
   it("counts per player per UTC day and keeps nothing else", async () => {
     db = await createTestDb();
+    // 0151: wild_action_days cascades from profiles, so both players exist.
+    await createProfile(db, USER_A);
+    await createProfile(db, USER_B);
     expect(await hit(db, USER_A, "2027-01-01")).toBe(1);
     expect(await hit(db, USER_A, "2027-01-01")).toBe(2);
     expect(await hit(db, USER_B, "2027-01-01")).toBe(1);
@@ -130,6 +133,7 @@ describe("wild_action_hit (soft daily cap)", () => {
 
   it("cleans up old days", async () => {
     db = await createTestDb();
+    await createProfile(db, USER_A);
     await hit(db, USER_A, "2027-01-01");
     await hit(db, USER_A, "2027-01-02");
     await hit(db, USER_A, "2027-01-03");
@@ -145,6 +149,7 @@ describe("wild_action_hit (soft daily cap)", () => {
 
   it("is not reachable by anon or authenticated clients", async () => {
     db = await createTestDb();
+    await createProfile(db, USER_A);
     for (const role of ["anon", "authenticated"]) {
       await db.exec(`set role ${role}`);
       try {

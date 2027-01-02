@@ -9,6 +9,9 @@ export interface TokenPrincipal {
    * principals keep one shape; production verifiers never fill it.
    */
   displayName: string | null;
+  /** Token issued-at (seconds), when the token carries one. DELETE /me
+   * requires a fresh token as a cheap re-auth (ADR-0585). */
+  issuedAt?: number | null;
 }
 
 export type TokenVerifier = (token: string) => Promise<TokenPrincipal | null>;
@@ -23,6 +26,7 @@ interface JwtHeader {
 interface JwtPayload {
   sub?: unknown;
   exp?: unknown;
+  iat?: unknown;
   aud?: unknown;
 }
 
@@ -71,7 +75,13 @@ function principalFromPayload(payload: unknown, nowMs: number): TokenPrincipal |
   if (aud !== undefined && aud !== "authenticated") {
     return null;
   }
-  return { userId: sub, displayName: null };
+  return {
+    userId: sub,
+    displayName: null,
+    // Only present when the token carries a numeric iat, so principals
+    // without one keep their exact old shape.
+    ...(typeof claims.iat === "number" ? { issuedAt: claims.iat } : {}),
+  };
 }
 
 export function createHs256Verifier(secret: string, now: () => number = Date.now): TokenVerifier {

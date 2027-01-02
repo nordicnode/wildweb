@@ -26,6 +26,8 @@ describe("CORS", () => {
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe(TEST_EXTENSION_ORIGIN);
     expect(res.headers.get("Access-Control-Allow-Origin")).not.toBe("*");
     expect(res.headers.get("Access-Control-Allow-Headers")).toContain("Authorization");
+    // DELETE /me (ADR-0585) must survive preflight.
+    expect(res.headers.get("Access-Control-Allow-Methods")).toContain("DELETE");
   });
 
   it("adds CORS headers for an allowed origin on a normal request", async () => {

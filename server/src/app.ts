@@ -34,6 +34,7 @@ import {
   trainerNameFromSeed,
 } from "@wildweb/shared";
 import { Hono, type MiddlewareHandler } from "hono";
+import { registerAccountRoutes } from "./account";
 import { registerActivityRoutes } from "./activity";
 import { createSupabaseVerifier, type TokenVerifier } from "./auth";
 import { registerBlightRoutes } from "./blight";
@@ -93,6 +94,7 @@ import { registerWorldBossRoutes } from "./world-boss";
 export interface AppVariables {
   requestId: string;
   userId: string | undefined;
+  tokenIssuedAt: number | null | undefined;
 }
 
 export type AppEnv = {
@@ -115,10 +117,12 @@ export interface AppDeps {
   domainResolver?: DomainResolver;
   /** Map file Cache API (ADR-0132); defaults to the Worker Cache API, tests inject one. */
   mapCache?: MapCache | null;
+  /** Supabase HTTP for account export/deletion (ADR-0585); tests inject a stub. */
+  accountFetch?: typeof fetch;
   extend?: (app: Hono<AppEnv>) => void;
 }
 
-export const ALLOWED_METHODS = "GET,POST,OPTIONS";
+export const ALLOWED_METHODS = "GET,POST,DELETE,OPTIONS";
 export const ALLOWED_HEADERS = "Authorization,Content-Type";
 
 const DEFAULT_GAME_SEED = "wildweb-dev-seed";
@@ -315,6 +319,7 @@ export function createApp(deps: AppDeps = {}) {
       return errorResponse(c, 401, "unauthorized", "Invalid or expired token");
     }
     c.set("userId", principal.userId);
+    c.set("tokenIssuedAt", principal.issuedAt ?? null);
     await next();
   };
 
@@ -1177,6 +1182,13 @@ export function createApp(deps: AppDeps = {}) {
   registerTraderRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, pulses, now });
 
   registerTitleRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+
+  registerAccountRoutes(app, {
+    requireAuth,
+    enforceRateLimit,
+    now,
+    fetchImpl: deps.accountFetch,
+  });
 
   registerBlightRoutes(app, {
     requireAuth,
