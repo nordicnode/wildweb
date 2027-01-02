@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { CHRONICLE_EMPTY, type ChronicleEntry } from "@wildweb/shared";
 import { afterEach, describe, expect, it } from "vitest";
 import { DEMO_API_URL, demoResponse } from "../shots/demo-api";
@@ -113,6 +116,27 @@ describe("About credits", () => {
     expect(hooks).toContain("trafficCredits");
     expect(hooks).toContain("eventCredits");
     expect(hooks).toContain("siteCredits");
+  });
+
+  it("states per-source licences, never a blanket BY-SA table (ADR-0702)", () => {
+    installFakeDom();
+    const text = textOf(asFake(renderAboutCredits()));
+    // Radar is CC BY-NC: it cannot be relicensed BY-SA, so the merged table
+    // must not be claimed under one licence. Each source keeps its own.
+    expect(text).not.toContain("shared under");
+    expect(text).toContain("Each source keeps its own licence");
+    expect(text).toContain("Radar parts are non-commercial only");
+    expect(text).toContain("ranks from the Tranco list (CC BY-SA 4.0)");
+    // The policy draft and store listing must match the ruling: per-source
+    // licences in the policy, no promised purchases while NC data ships.
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+    const policy = readFileSync(path.join(root, "docs/privacy-policy-draft.md"), "utf8");
+    expect(policy).not.toContain("site table is shared under");
+    expect(policy).toContain("not offered under a single licence");
+    expect(policy).toContain("no purchases are offered while Radar data is part of it");
+    const listing = readFileSync(path.join(root, "docs/store/edge-listing.md"), "utf8");
+    expect(listing).not.toContain("Cosmetic-only purchases may come later");
+    expect(listing).toContain("no purchases are offered while non-commercial data sources");
   });
 
   it("keeps the privacy link hidden while no policy URL is set", () => {

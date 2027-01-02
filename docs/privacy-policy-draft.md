@@ -78,7 +78,7 @@ The manifest requests exactly seven required permissions — `activeTab`, `tabs`
 
 There is no required `<all_urls>`, no `host_permissions`, and no content scripts in v0.1. The optional `scripting` and `<all_urls>` permissions are used only for the opt-in Sharper sorting toggle, to read page metadata on the device; page metadata is read on the device and discarded, and turning the toggle off removes both permissions.
 
-Site sorting credits (shown in the About panel): Site categories: Cloudflare Radar (CC BY-NC 4.0), UT1 blacklists by Université Toulouse Capitole (CC BY-SA 4.0), Wikidata (CC0), ranks from the Tranco list. The site table is shared under CC BY-SA 4.0.
+Site sorting credits (shown in the About panel): Site categories: Cloudflare Radar (CC BY-NC 4.0), UT1 blacklists by Université Toulouse Capitole (CC BY-SA 4.0), Wikidata (CC0), ranks from the Tranco list (CC BY-SA 4.0). Each source keeps its own licence — the Radar parts are non-commercial only. The site table mixes these sources, so it is not offered under a single licence, and no purchases are offered while Radar data is part of it (ADR-0702).
 
 World event credits (shown in the About panel): meteor shower peak dates, Source: IMO – imo.net; NOAA SWPC planetary K-index data (public domain; not endorsed by NOAA); the sky calendar and festival dates are curated in the extension.
 

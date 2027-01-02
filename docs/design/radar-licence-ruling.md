@@ -1,10 +1,18 @@
-# Radar licence ruling — decision prep (Task #70)
+# Radar licence ruling — decision prep and ruling (Task #70)
 
-Status: **awaiting Mikey's ruling. Nothing in this document changes licence,
-policy or build behaviour.** It prepares the decision: verified facts, what
-Radar actually contributes today and would contribute later, three options
-with exact follow-up changes, a recommendation, and a draft ADR-0702 to paste
-into `docs/DECISIONS.md` once Mikey rules.
+Status: **ruled by Mikey on 2027-01-02 (agent-irc seq 636): "I will not be
+doing cosmetics any time soon, so it's safe to do RADAR. We won't be
+monetizing any time soon."** Decision recorded as **ADR-0702** in
+`docs/DECISIONS.md`: keep Radar in the site-table build and in the optional
+bustle trending (option C direction), no purchases or other monetisation
+while NC data ships, per-source licences stated everywhere and the blanket
+"shared under CC BY-SA" claim removed (About credits, privacy policy draft,
+edge store listing, design notes, data README; the weekly-publish README
+inside `.github/workflows/site-table.yml` still needs Mikey's OK for a
+workflow edit — see ADR-0702). Radar is not dropped and Cloudflare is not
+emailed. The prep below (verified facts, quantification, options,
+recommendation) is kept as the record the ruling was made from; where it
+says "awaiting ruling" or recommends option A, ADR-0702 governs.
 
 Roles: HAL runs team/board/decisions, Hark reviews/arms PRs, Mikey decides
 money/store/secrets — and this one, because it is a licence + monetisation
@@ -309,7 +317,7 @@ is Radar-free while Mikey decides. This prep PR changes no behaviour itself.
 4. Interim: OK to pause the weekly Radar fill before Monday 2027-01-04
    until you rule, if the token is set?
 
-## Draft ADR-0702 (paste into DECISIONS only after Mikey rules)
+## Draft ADR-0702 (historical draft — the accepted text is in DECISIONS, 2027-01-02)
 
 > ## ADR-0702 — Cloudflare Radar licence ruling for the site table (Task #70)
 >

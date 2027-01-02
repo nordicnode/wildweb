@@ -93,7 +93,7 @@ PRIVACY FIRST
 • No ads, no analytics, no tracking, and we never sell data.
 
 CLOSED ALPHA
-This is an early test version for invited players. Expect missing features, balance changes and occasional resets. Cosmetic-only purchases may come later; Wildweb will never sell power.
+This is an early test version for invited players. Expect missing features, balance changes and occasional resets. Wildweb is free: no purchases are offered while non-commercial data sources are part of the game, and Wildweb will never sell power.
 
 Bugs and feedback: use the support contact on this page.
 ```
