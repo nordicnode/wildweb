@@ -22,7 +22,13 @@ import {
   TRIBES,
   type TribeId,
 } from "@wildweb/shared";
-import { ApiError, type ChallengeResult, type Creature, type ScoutResult } from "../api";
+import {
+  ApiError,
+  type ChallengeResult,
+  type Creature,
+  isDefiniteRefusal,
+  type ScoutResult,
+} from "../api";
 import { BIOME_ART, materialArt, pixelArt, TRIBE_ART } from "../art";
 import {
   availabilityOf,
@@ -288,9 +294,9 @@ export function startChallenge(): void {
     try {
       result = await api.challenge(site.domain, creatureIds, requestId, active, wildHint(site));
     } catch (error) {
-      // A definite refusal ends this attempt; a network error keeps the id so a
-      // retry cannot fight twice.
-      if (error instanceof ApiError && state.picker) {
+      // A definite refusal ends this attempt; an ambiguous failure (network,
+      // timeout, 5xx) keeps the id so a retry cannot fight twice (ADR-0712).
+      if (isDefiniteRefusal(error) && state.picker) {
         state.picker.requestId = null;
       }
       throw error;

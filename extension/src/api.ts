@@ -783,6 +783,23 @@ export class ApiError extends Error {
 /** Status used for a request that never reached the server (offline, DNS, CORS). */
 export const NETWORK_ERROR_STATUS = 0;
 
+/**
+ * True only when the server answered and refused before acting (ADR-0712).
+ * A network failure, a timeout or a 5xx is ambiguous: the action may already
+ * have spent Shells/energy server-side, so a retry must keep the same
+ * idempotency `requestId` and let the server replay the first result instead
+ * of charging again. Only a definite 4xx refusal ends an attempt.
+ */
+export function isDefiniteRefusal(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.code !== "network_error" &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408
+  );
+}
+
 function parseRetryAfter(value: string | null): number | null {
   if (!value) {
     return null;

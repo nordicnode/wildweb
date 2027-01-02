@@ -1,6 +1,6 @@
 // The Trader: spend Shells on held items, training, egg warmth, a new name or a title.
 import { speciesName } from "@wildweb/shared";
-import type { TradeRequest, TraderGoodView } from "../api";
+import { isDefiniteRefusal, type TradeRequest, type TraderGoodView } from "../api";
 import { newRequestId } from "../battle-replay";
 import { creatureDisplayName } from "../creature-art";
 import { eggHatchText } from "../eggs";
@@ -8,6 +8,9 @@ import { itemIcon } from "../item-icons";
 import { iconCanvas, SHELL_ICON } from "../pixel-icons";
 import {
   canAfford,
+  nextTradeAttempt,
+  type TradeAttempt,
+  tradeAttemptKey,
   tradeNotice,
   traderIntro,
   traderPriceText,
@@ -32,6 +35,14 @@ import {
 
 /** Groups the player opened with "Show all"; kept across redraws. */
 const expandedGroups = new Set<string>();
+
+/**
+ * The last Trader purchase whose answer may have been lost (ADR-0712). Kept
+ * across redraws so pressing Buy again after a network/5xx failure retries
+ * with the same requestId and the server replays it instead of charging
+ * Shells twice; cleared on success or a definite refusal.
+ */
+let pendingTrade: TradeAttempt | null = null;
 
 /** The Trader's plain-text card (ADR-0151): the Shells sink for items, training, eggs, rename and titles. */
 export function renderTrader(): HTMLElement | null {
@@ -201,7 +212,7 @@ export function renderTrader(): HTMLElement | null {
 
 export function buyFromTrader(good: TraderGoodView, row: HTMLElement): void {
   const trader = state.trader;
-  const request: TradeRequest = { sku: good.sku, requestId: newRequestId() };
+  const request: TradeRequest = { sku: good.sku, requestId: "" };
   if (state.denKey) {
     request.at = state.denKey;
   }
@@ -220,8 +231,22 @@ export function buyFromTrader(good: TraderGoodView, row: HTMLElement): void {
   } else if (good.kind === "rename") {
     request.name = row.querySelector("input")?.value ?? "";
   }
+  const attempt = nextTradeAttempt(pendingTrade, tradeAttemptKey(request), newRequestId);
+  pendingTrade = attempt;
+  request.requestId = attempt.requestId;
   void withBusy(async () => {
-    const result = await api.trade(request);
+    let result: Awaited<ReturnType<typeof api.trade>>;
+    try {
+      result = await api.trade(request);
+    } catch (error) {
+      if (isDefiniteRefusal(error) && pendingTrade === attempt) {
+        pendingTrade = null;
+      }
+      throw error;
+    }
+    if (pendingTrade === attempt) {
+      pendingTrade = null;
+    }
     state.notice = tradeNotice(result, good, trader?.warmthHours ?? 6);
     if (state.me?.profile) {
       state.me.profile.shells = result.shells;

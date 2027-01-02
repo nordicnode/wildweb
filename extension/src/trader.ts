@@ -1,4 +1,4 @@
-import type { Egg, TradeResult, TraderGoodView, TraderResponse } from "./api";
+import type { Egg, TradeRequest, TradeResult, TraderGoodView, TraderResponse } from "./api";
 import { eggRemainingMs } from "./eggs";
 
 // Trader card helpers (audit #1, ADR-0151). Pure, so they are unit-tested
@@ -143,4 +143,35 @@ export function traderShortLine(shells: number, price: number): string | null {
     return null;
   }
   return `You need ${missing} more ${missing === 1 ? "Shell" : "Shells"}.`;
+}
+
+/** One Trader purchase attempt and the idempotency key it must retry with. */
+export interface TradeAttempt {
+  key: string;
+  requestId: string;
+}
+
+/**
+ * The identity of one purchase intent (ADR-0712): same sku, target, name and
+ * Bazaar stall. A retry of the same intent reuses its `requestId` so the
+ * server replays the first purchase; any change is a new intent and must
+ * mint, or the server would replay the wrong purchase.
+ */
+export function tradeAttemptKey(request: Omit<TradeRequest, "requestId">): string {
+  return JSON.stringify([
+    request.sku,
+    request.creatureId ?? null,
+    request.eggId ?? null,
+    request.name ?? null,
+    request.at ?? null,
+  ]);
+}
+
+/** The attempt for this purchase intent, reusing a kept one for a retry. */
+export function nextTradeAttempt(
+  previous: TradeAttempt | null,
+  key: string,
+  mint: () => string,
+): TradeAttempt {
+  return previous !== null && previous.key === key ? previous : { key, requestId: mint() };
 }

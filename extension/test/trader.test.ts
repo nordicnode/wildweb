@@ -1,9 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
-import { createApiClient, type TradeResult, type TraderResponse } from "../src/api";
+import {
+  ApiError,
+  createApiClient,
+  isDefiniteRefusal,
+  NETWORK_ERROR_STATUS,
+  type TradeResult,
+  type TraderResponse,
+} from "../src/api";
 import type { AuthManager } from "../src/auth";
 import {
   canAfford,
+  nextTradeAttempt,
   titleLabel,
+  tradeAttemptKey,
   tradeNotice,
   traderIntro,
   traderPriceText,
@@ -250,5 +259,46 @@ describe("Trader card helpers (ADR-0151)", () => {
       requestId: "req-12345678",
       creatureId: "c1",
     });
+  });
+
+  it("keeps the idempotency key after an ambiguous failure, clears it on a definite refusal (task #102)", () => {
+    // A lost answer may still have spent Shells server-side: the retry must
+    // present the same requestId so the server replays instead of re-charging.
+    expect(isDefiniteRefusal(new ApiError(NETWORK_ERROR_STATUS, "network_error", "offline"))).toBe(
+      false,
+    );
+    expect(isDefiniteRefusal(new ApiError(500, "internal_error", "boom"))).toBe(false);
+    expect(isDefiniteRefusal(new ApiError(503, "world_unavailable", "down"))).toBe(false);
+    expect(isDefiniteRefusal(new ApiError(408, "request_timeout", "slow"))).toBe(false);
+    expect(isDefiniteRefusal(new Error("boom"))).toBe(false);
+    expect(isDefiniteRefusal(null)).toBe(false);
+    // The server answered and refused before spending: a fresh attempt is safe.
+    expect(isDefiniteRefusal(new ApiError(400, "bad_request", "no"))).toBe(true);
+    expect(isDefiniteRefusal(new ApiError(401, "unauthorized", "no"))).toBe(true);
+    expect(isDefiniteRefusal(new ApiError(409, "insufficient_shells", "no"))).toBe(true);
+    expect(isDefiniteRefusal(new ApiError(429, "rate_limited", "slow down"))).toBe(true);
+  });
+
+  it("reuses one Trader requestId for a retried identical purchase, mints for a new intent (task #102)", () => {
+    let minted = 0;
+    const mint = () => `req-${++minted}2345678`;
+    const key = tradeAttemptKey({ sku: "tonic", creatureId: "c1" });
+    const first = nextTradeAttempt(null, key, mint);
+    expect(first.requestId).toBe("req-12345678");
+    // Retry of the same purchase after an ambiguous failure: same id, no mint.
+    expect(nextTradeAttempt(first, key, mint)).toBe(first);
+    expect(minted).toBe(1);
+    // A different sku, target, name or Bazaar stall is a new purchase intent:
+    // reusing the id would replay the wrong purchase server-side.
+    for (const other of [
+      { sku: "item:berry-pouch" },
+      { sku: "tonic", creatureId: "c2" },
+      { sku: "tonic", creatureId: "c1", at: "bazaar-den" },
+      { sku: "rename", name: "Moss" },
+    ]) {
+      const attempt = nextTradeAttempt(first, tradeAttemptKey(other), mint);
+      expect(attempt.requestId).not.toBe(first.requestId);
+    }
+    expect(tradeAttemptKey({ sku: "tonic", creatureId: "c1" })).toBe(key);
   });
 });

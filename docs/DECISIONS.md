@@ -178,6 +178,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0573 — World boss v1, the Titan Hunt core (board task #2): `feat/world-boss` (ADR-0283) ported onto main and aligned with titans.md act 2 — one shared HP pool, Titan phases with the Bulwark shield, 3-energy strike bouts, 6-a-day cap, personal loot tiers capped at the T3 chest, KO-only recovery; `GET /world-boss` + `POST /world-boss/strike`, migration 0143 (renumbered from 0124; Hark numbering: 0140 VEX, 0141 ORI, 0142 JOLT)
 - ADR-0701 — Capitals permanent civic layer approved (task #12): 11 curated Capitals fronting existing systems, opaque `capitalId` as the only site key sent/stored/seeded (domains bundled for on-device matching + plain-text labels, ADR-0043), Hagglers' Ring dropped until player trading exists, no Swamp Capital (deliberate brand-policy choice), layered Place — Institution naming, front doors only in C1-C3 with `world.overrides` day one, no presence/holder storage; design only, no code yet (no migration)
 - ADR-0702 — Cloudflare Radar licence ruling (Task #70, Mikey 2027-01-02): keep Radar in the site table and bustle trending, no monetisation/purchases while NC data ships, per-source licences stated and the blanket CC BY-SA table claim removed from About credits, policy draft and store listing; supersedes ADR-0130's licence bullet (no migration)
+- ADR-0712 — Double-spend retry: keep the idempotency `requestId` after an ambiguous failure (network/timeout/5xx), clear it only on a definite 4xx refusal; Trader Buy retains its attempt like challenge/breed so a re-press replays server-side instead of charging Shells twice (task #102, no migration)
 
 
 - ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)
@@ -3989,3 +3990,18 @@ Consequences:
 - Firefox sidebar wording is unit-tested via `panelKind`; a real Firefox smoke test is still owed (onboarding-v2 §12).
 - Tests (red first): `extension/test/onboarding.test.ts` (new key, hello line, tribe cards/bonus, egg taps, strength/speech, auto-signup gate, pin line, starter sites), `server/test/player.test.ts` (`tribeNudge` before pick only), `extension/test/shots-demo-api.test.ts` (first-run walk). Screenshots in `docs/shots/o8-welcome/`.
 - Needs UI: none. Needs graphics: none (existing biome/tribe/egg art; arrow is CSS).
+## ADR-0712 — Double-spend retry keeps the idempotency key (task #102)
+
+Status: Proposed (2027-01-01, ORI). No migration, no server change: the server already replays a repeated `requestId` for Trader purchases (`trades` primary key `(user_id, request_id)`, ADR-0151), challenges (`battles` unique on `(attacker_id, request_id)`) and breeding (`eggs.request_id` unique per owner, ADR-0103). The gap was client-side, and no board brief for task #102 was found in `docs/HANDOFF.md`/`docs/DECISIONS.md`, so this is the smallest fix matching the existing patterns; Hark to confirm scope.
+
+Context: a spend whose answer is lost (offline, timeout, 5xx) may already have charged Shells/energy server-side. The challenge and breed pickers kept their `requestId` for a retry, but cleared it on any `ApiError` — and a network failure is an `ApiError` (`network_error`, status 0), so the retry minted a fresh id and could fight/lay twice. The Hub den card cleared unconditionally, and Trader Buy minted a fresh `requestId` on every press, so re-pressing Buy after a lost answer charged Shells twice.
+
+Decision:
+- **`isDefiniteRefusal(error)`** (`extension/src/api.ts`): true only for a 4xx `ApiError` other than 408/`network_error` — the server answered and refused before acting, so a fresh attempt is safe. Network, timeout, 5xx and non-API errors are ambiguous and keep the key.
+- **Challenge (panel + Hub) and breed** clear their kept `requestId` only on a definite refusal.
+- **Trader Buy** retains one pending attempt (`tradeAttemptKey`/`nextTradeAttempt` in `extension/src/trader.ts`): an identical re-press (same sku, target, name, Bazaar stall) reuses the `requestId` and the server answers `replayed` ("Nothing was charged twice"); any changed intent mints, so a kept id can never replay the wrong purchase. Cleared on success or a definite refusal.
+
+Consequences:
+- Retrying after a lost answer is safe for the three live idempotent spends; no price, reward or balance change, so no simulator run. Nothing player-visible changes (no screenshots).
+- Still not idempotent, for a follow-up board task if Hark wants it: server spends with no `requestId` at all (`POST /craft`, `POST /village/donate`, energy actions scout/guard/forage/catch, `POST /creatures/train`). Those need a migration (new claimed number) plus client keys, and craft/donate have no client yet.
+- Tests: `extension/test/trader.test.ts` — definite vs ambiguous classification, and attempt reuse/minting; both failed before this change.
