@@ -79,11 +79,14 @@ describe("Chrome Web Store listing draft (ADR-0601)", () => {
   it("flags the open submission questions instead of inventing answers", () => {
     const listing = readFileSync(chromePath, "utf8");
     // Pinned tester key (ADR-0026), the $5 fee / account, and the support
-    // address (board task #69) are Mikey's calls, not drafting decisions.
+    // address are Mikey's calls, not drafting decisions. Mikey decided not
+    // to publish a personal address (ADR-0602, board task #69), so the
+    // placeholder stands and no email address may appear.
     expect(listing).toMatch(/ADR-0026/);
     expect(listing).toMatch(/tester key/i);
     expect(listing).toMatch(/\$5/);
     expect(listing).toMatch(/support (email|contact)/i);
+    expect(listing).toContain("a support address Mikey reads");
     expect(listing).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.]+/);
   });
 

@@ -20,7 +20,7 @@ Before you submit, do DEPLOY.md steps 1 to 8 so sign-in works for the reviewers.
 
 - **Category**: Entertainment. (Pick from Partner Center's dropdown; if the list differs, choose the closest games or entertainment category.)
 - **Website**: optional. Leave empty unless there is a public Wildweb page (the GitHub repo is private).
-- **Support contact detail**: an email address Mikey reads (required in practice: the privacy policy sends deletion requests to it).
+- **Support contact detail**: a support address Mikey reads (placeholder, ADR-0602; Mikey decided not to publish a personal address, so fill this in once a dedicated support address exists. Required in practice: the privacy policy sends deletion requests to it).
 - **Mature content**: unticked. No mature content; players fight with KO only, never death.
 
 ## Privacy
@@ -95,7 +95,7 @@ PRIVACY FIRST
 CLOSED ALPHA
 This is an early test version for invited players. Expect missing features, balance changes and occasional resets. Wildweb is free: no purchases are offered while non-commercial data sources are part of the game, and Wildweb will never sell power.
 
-Bugs and feedback: use the support contact on this page.
+Bugs and feedback: email a support address Mikey reads.
 ```
 
 ### Search terms (max 7 terms, 30 characters each, 21 words total; this draft: 7 terms, 20 words)

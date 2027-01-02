@@ -1,4 +1,4 @@
-import { renderAboutCredits, renderPrivacyPolicy } from "../about-credits";
+import { renderAboutCredits, renderPrivacyPolicy, renderSupportContact } from "../about-credits";
 import { resetOnboarding } from "../onboarding";
 import { type Settings, updateSettings } from "../settings";
 import { removeSharperSortingPermission, requestSharperSortingPermission } from "../site-sorting";
@@ -127,6 +127,7 @@ export function renderSettings(root: HTMLElement): void {
       data: { pageMetadata: "" },
     }),
   );
+  section.append(renderSupportContact());
   section.append(renderAboutCredits());
   section.append(renderPrivacyPolicy(PRIVACY_POLICY_URL));
   section.append(

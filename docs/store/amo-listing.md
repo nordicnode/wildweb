@@ -30,7 +30,7 @@ Not collected: website content, website activity, search terms, bookmarks, locat
 - **Summary** (max 250 characters; this is 74): `The internet has gone wild. Claim dens across the web with your creatures.`
 - **Categories**: Games & Entertainment.
 - **Tags**: games, entertainment.
-- **Support email**: an address Mikey reads (the privacy policy sends deletion requests to it).
+- **Support email**: a support address Mikey reads (placeholder, ADR-0602; Mikey decided not to publish a personal address, so fill this in once a dedicated support address exists. The privacy policy sends deletion requests to it).
 - **Support website**: optional; leave empty while the repo is private.
 - **License**: All Rights Reserved (the code is private), unless Mikey chooses otherwise.
 - **Privacy policy**: required because the add-on transmits data. Paste the full text of `docs/privacy-policy-draft.md` (AMO hosts it; no public URL needed), once Mikey approves it.

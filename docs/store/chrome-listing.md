@@ -23,7 +23,7 @@ Before you submit, do DEPLOY.md steps 1 to 8 so sign-in works for the reviewers,
 - **Category**: Games. If the dashboard's category list differs at submission time, choose the closest games or entertainment category.
 - **Language**: English.
 - **Homepage URL**: optional. Leave empty unless there is a public Wildweb page (the GitHub repo is private).
-- **Support URL / support email**: a support email address Mikey reads (the privacy policy sends deletion requests to it). The exact address is still to be decided (board task #69); fill this in from that decision, never invent one here.
+- **Support URL / support email**: a support address Mikey reads (placeholder, ADR-0602, board task #69; Mikey decided not to publish a personal address, so fill this in once a dedicated support address exists — never invent one here. The privacy policy sends deletion requests to it).
 - **Mature content**: unticked. No mature content; players fight with KO only, never death.
 
 ### Detailed description
@@ -106,7 +106,7 @@ The extension sends a site's domain only when an action button is pressed. It ha
 ## Before pressing Submit for review
 
 - [ ] Mikey has the Chrome Web Store developer account ($5 one-time fee, planned March 2027) and has approved submitting.
-- [ ] Support email decided (board task #69) and entered in the dashboard and the privacy policy.
+- [ ] Support email published (a support address Mikey reads — placeholder until a dedicated address exists, ADR-0602) and entered in the dashboard and the privacy policy.
 - [ ] Pinned tester key question answered (see Package above); `EXTENSION_ORIGIN` and Supabase Redirect URLs carry the store id.
 - [ ] DEPLOY.md smoke test passes with the store id; GitHub sign-in works for an account that is not Mikey's (reviewers use their own).
 - [ ] Privacy policy is published at a public URL, carries the Limited Use affirmation, and matches this page.

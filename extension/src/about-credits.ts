@@ -109,6 +109,36 @@ export function renderAboutCredits(): HTMLElement {
 }
 
 /**
+ * Support address (ADR-0602, task #69). Mikey decided on 2027-01-01 not to
+ * publish a personal address, so this stays empty until a dedicated support
+ * address exists; the listing/policy drafts carry the placeholder wording
+ * below instead of an invented or personal address.
+ */
+export const SUPPORT_EMAIL = "";
+export const SUPPORT_CONTACT_PLACEHOLDER = "a support address Mikey reads";
+
+/**
+ * The About contact line: plain words, one mailto link showing the address.
+ * While no address is published (SUPPORT_EMAIL empty) the line is hidden, so
+ * players never see placeholder wording.
+ */
+export function renderSupportContact(): HTMLElement {
+  const p = document.createElement("p");
+  p.dataset.supportContact = "";
+  if (!SUPPORT_EMAIL) {
+    p.hidden = true;
+    return p;
+  }
+  p.append(document.createTextNode("Contact / report a problem: "));
+  const link = document.createElement("a");
+  link.href = `mailto:${SUPPORT_EMAIL}`;
+  link.textContent = SUPPORT_EMAIL;
+  p.append(link);
+  p.append(document.createTextNode("."));
+  return p;
+}
+
+/**
  * The privacy-policy line: a link only once a policy URL is set, otherwise
  * the plain "published before the public launch" note (no dead link).
  */
