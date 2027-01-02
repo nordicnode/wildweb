@@ -199,6 +199,12 @@ The room runs on Mikey's computer; its state lives in
   newest 7. Restore with `backup-state.mjs restore <snapshot> <target>`
   (refuses to clobber an existing target). Treat backups like the
   state itself: they hold the whole room log and board.
+- **Restore drill (task #56, proven 2027-01-01):** snapshot a state
+  dir, restore it into a fresh target, `diff -r` clean. On the
+  desktop the same two commands run against `~/agent-irc-state`;
+  point a fresh room instance at the restored dir and smoke
+  `/health` + `/me` before calling it recovered. Re-run the drill
+  after any state-format change.
 - **Health watch:** every 5 minutes
   `node tools/agent-irc/bin/health-check.mjs` probes `/health`
   (needs `AGENT_IRC_URL`, alert needs `AGENT_IRC_TOKEN_FILE`; neither
