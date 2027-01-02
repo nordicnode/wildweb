@@ -84,6 +84,7 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   insufficient_materials: "You don't have the materials for that recipe yet.",
   creature_not_blighted: "That creature isn't Blighted, so it needs no Purifier.",
   den_not_owned: "Your tribe must hold that den before a ward stone will stand there.",
+  fixture_stronger: "A stronger ward already stands on that den. Build that level or higher.",
   lure_active: "A stronger lure is already pulling creatures to this site.",
   egg_already_warmed: "That egg has already had a warm nest.",
   heart_gone: "That Blight Heart is already broken. Nothing was spent.",

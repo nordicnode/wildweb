@@ -54,6 +54,7 @@ import { bustleForSite, bustleText } from "../bustle";
 import { withCost } from "../cost-pips";
 import { creatureArt, creatureDisplayName } from "../creature-art";
 import { denStoryLine, guardNamesLine } from "../den-story";
+import { denUpgradeRows } from "../den-upgrades";
 import {
   applyCatchToDex,
   attemptKey,
@@ -568,6 +569,8 @@ export function renderSiteCard(energy: number): HTMLElement {
   }
   if (scout) {
     card.append(denYieldLine(site.biome, scout.strength, scout.ownerTribe));
+    const upgrades = renderDenUpgrades(scout.ownerTribe);
+    if (upgrades) card.append(upgrades);
   } else {
     card.append(
       el("p", {
@@ -941,6 +944,67 @@ export function renderSky(biomeId: SiteInfo["biome"]): HTMLElement {
     );
   }
   return row;
+}
+
+/** Build a crafted ward on this den (ADR-0577). The server decides. */
+function buildDenUpgrade(recipeId: string, name: string, level: number): void {
+  const site = state.site;
+  if (!site) return;
+  void withBusy(async () => {
+    const result = await api.craft(recipeId, site.domain, wildHint(site));
+    if (state.me?.profile) {
+      state.me.profile.materials = Object.fromEntries(
+        result.inventory.map((item) => [item.material, item.count]),
+      );
+    }
+    state.notice = `${name} built — level ${level} den upgrade standing for three days.`;
+    void refreshMe().catch(() => undefined);
+  });
+}
+
+/** Den upgrade levels for a den your tribe holds (ADR-0577). */
+function renderDenUpgrades(owner: TribeId | null): HTMLElement | null {
+  const myTribe = state.me?.profile?.tribeId ?? null;
+  if (!owner || !myTribe || owner !== myTribe) return null;
+  const box = el("div", { className: "den-upgrades", data: { denUpgrades: "" } });
+  box.append(el("h3", { text: "Den upgrades" }));
+  box.append(
+    el("p", {
+      text: "Craft a ward to raise this den's guard strength for three days. Stronger dens pay their guards more each day. One ward stands at a time.",
+      className: "tend-note",
+    }),
+  );
+  for (const row of denUpgradeRows(state.me?.profile?.materials)) {
+    const line = el("div", {
+      className: "den-upgrade-row",
+      data: { denUpgrade: String(row.level) },
+    });
+    const text = el("div", { className: "den-upgrade-body" });
+    text.append(
+      el("p", {
+        text: `Level ${row.level} · ${row.name} · +${row.strength} guard strength`,
+        className: "forage-title",
+      }),
+    );
+    text.append(
+      el("p", {
+        text: row.missingText ?? `Costs ${row.costText}.`,
+        className: "tend-note",
+        data: { denUpgradeCost: String(row.level) },
+      }),
+    );
+    line.append(text);
+    line.append(
+      actionButton(
+        `Build level ${row.level}`,
+        { action: "den-upgrade", recipe: row.recipeId },
+        () => buildDenUpgrade(row.recipeId, row.name, row.level),
+        !row.canCraft,
+      ),
+    );
+    box.append(line);
+  }
+  return box;
 }
 
 /** What this den pays each of its guards' owners a day (ADR-0155). */

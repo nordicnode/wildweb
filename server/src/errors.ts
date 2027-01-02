@@ -38,6 +38,7 @@ export type ErrorCode =
   | "daily_limit"
   | "den_cooldown"
   | "den_not_owned"
+  | "fixture_stronger"
   | "den_unowned"
   | "egg_already_warmed"
   | "egg_hatched"

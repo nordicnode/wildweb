@@ -874,6 +874,7 @@ function mapCraftEffect(result: {
   tiers?: unknown;
   expires_at?: string;
   strength?: number;
+  level?: number;
   creature_id?: string;
   blight_care_days?: number;
   egg_id?: string;
@@ -902,6 +903,7 @@ function mapCraftEffect(result: {
         ? {
             kind: "fixture",
             denKey: result.den_key,
+            level: Number(result.level ?? 1),
             strength: Number(result.strength ?? 0),
             expiresAt: result.expires_at,
           }
@@ -3726,6 +3728,7 @@ export function createSupabaseRepository(
         tiers?: unknown;
         expires_at?: string;
         strength?: number;
+        level?: number;
         creature_id?: string;
         blight_care_days?: number;
         egg_id?: string;
@@ -3736,7 +3739,20 @@ export function createSupabaseRepository(
         p_recipe: input.recipe,
         p_kind: input.kind,
         p_inputs: input.inputs.map((entry) => ({ material: entry.material, count: entry.count })),
-        p_target: input.target,
+        // craft_recipe reads snake_case target keys (migration 0047).
+        p_target: {
+          den_key: input.target.denKey,
+          biome: input.target.biome,
+          tiers: input.target.tiers,
+          minutes: input.target.minutes,
+          tribe: input.target.tribe,
+          level: input.target.level,
+          strength: input.target.strength,
+          hours: input.target.hours,
+          creature_id: input.target.creatureId,
+          egg_id: input.target.eggId,
+          care_days: input.target.careDays,
+        },
         p_now: iso(input.now),
         p_care_days: BLIGHT.careDays,
       });
@@ -3764,6 +3780,7 @@ export function createSupabaseRepository(
             })),
           };
         case "den_not_owned":
+        case "fixture_stronger":
         case "not_blighted":
         case "lure_active":
         case "egg_already_warmed":

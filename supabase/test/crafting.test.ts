@@ -20,6 +20,7 @@ type CraftAnswer = {
   tiers?: Record<string, number>;
   expires_at?: string;
   strength?: number;
+  level?: number;
   creature_id?: string;
   blight_care_days?: number;
   egg_id?: string;
@@ -212,6 +213,54 @@ describe("crafting v0 (migration 0047)", () => {
       "select strength::text as strength from public.dens where domain = 'github.com'",
     );
     expect(Number(den.rows[0]?.strength)).toBe(4);
+  });
+
+  it("upgrades fixture levels, refuses downgrades and forged strength (0149)", async () => {
+    await db.query(
+      "insert into public.dens (domain, biome, owner_tribe, strength) values ('github.com', 'caverns', 'mossborn', 0)",
+    );
+    await db.query("update public.profiles set tribe_id = 'mossborn' where id = $1", [USER]);
+    await db.query(
+      "update public.profiles set materials = jsonb_build_object('slate', 50, 'brass', 20, 'crystal', 20, 'amber', 20) where id = $1",
+      [USER],
+    );
+    const grand = await craft(
+      "fixture",
+      [
+        { material: "slate", count: 8 },
+        { material: "brass", count: 3 },
+        { material: "crystal", count: 2 },
+        { material: "amber", count: 1 },
+      ],
+      { den_key: "github.com", tribe: "mossborn", level: 3, strength: 10, hours: 72 },
+      "grand-ward",
+    );
+    expect(grand.outcome).toBe("crafted");
+    expect(grand.level).toBe(3);
+    expect(grand.strength).toBe(10);
+    const row = await db.query<{ level: number; strength: number }>(
+      "select level, strength from public.den_fixtures where den_domain = 'github.com'",
+    );
+    expect(row.rows).toEqual([{ level: 3, strength: 10 }]);
+
+    const weaker = await craft(
+      "fixture",
+      FIXTURE_INPUTS,
+      { den_key: "github.com", tribe: "mossborn", level: 1, strength: 4, hours: 72 },
+      "ward-stone",
+    );
+    expect(weaker.outcome).toBe("fixture_stronger");
+    expect(await held("slate")).toBe(42);
+
+    // Strength must match the level: level 1 cannot claim +10.
+    const forged = await craft(
+      "fixture",
+      FIXTURE_INPUTS,
+      { den_key: "github.com", tribe: "mossborn", level: 1, strength: 10, hours: 72 },
+      "ward-stone",
+    );
+    expect(forged.outcome).toBe("invalid");
+    expect(await held("slate")).toBe(42);
   });
 
   it("stops counting a fixture once the den changes hands", async () => {

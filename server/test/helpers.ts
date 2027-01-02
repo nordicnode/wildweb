@@ -16,6 +16,7 @@ import {
   type CreatureGenome,
   type CreatureProgressFields,
   type CreatureSpeciesId,
+  canPlaceDenUpgrade,
   cellBiome,
   checkTraining,
   clanGoalEggSpecies,
@@ -417,6 +418,7 @@ export class MemoryGameRepository implements GameRepository {
       ownerId: string;
       tribeId: string;
       kind: string;
+      level: number;
       strength: number;
       placedAt: number;
       expiresAt: number;
@@ -2100,6 +2102,14 @@ export class MemoryGameRepository implements GameRepository {
       if (!den || den.ownerTribe !== target.tribe) {
         return { outcome: "den_not_owned" };
       }
+      const standing = this.fixtures.get(denKey);
+      if (
+        standing &&
+        standing.tribeId === target.tribe &&
+        !canPlaceDenUpgrade(standing, target.level ?? 1, now)
+      ) {
+        return { outcome: "fixture_stronger" };
+      }
     } else if (input.kind === "purifier") {
       const creature = this.creatures.find(
         (entry) => entry.id === target.creatureId && entry.ownerId === input.userId,
@@ -2157,6 +2167,7 @@ export class MemoryGameRepository implements GameRepository {
         ownerId: input.userId,
         tribeId: target.tribe as string,
         kind: input.recipe,
+        level: target.level ?? 1,
         strength: target.strength as number,
         placedAt: now,
         expiresAt,
@@ -2164,6 +2175,7 @@ export class MemoryGameRepository implements GameRepository {
       effect = {
         kind: "fixture",
         denKey,
+        level: target.level ?? 1,
         strength: target.strength as number,
         expiresAt: new Date(expiresAt).toISOString(),
       };
