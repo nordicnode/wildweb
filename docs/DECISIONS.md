@@ -4323,4 +4323,4 @@ Decision:
 Consequences:
 - `supabase/test/season-tribe-points.test.ts` (6, red first): a tribe leading 27 days and losing every den in the last hour still wins the archive and Victor title; underdog x1.5 only in the final 72 h and only under 25%; `world_tick` banks once per hour; `season_state` ranks by points over live strength; nothing banks outside the season; table and tick closed to clients. `shared/test/season-track.test.ts` pins the points hint and leader. Village-favour's `season_state` assertion now reads banked points (favour feeds the hourly share).
 - `world_tick` is recreated from 0135 with one delta; whichever migration recreates it last must carry 0074 + 0128 + 0135 festivals + this delta.
-- Needs UI: none (season-points copy and empty state ship in this PR; screenshots 360 1x + 400 2x + Hub 1366, empty and populated, still owed (no usable local Chromium; Playwright browser download not approved)). Needs graphics: none.
+- Needs UI: none (season-points copy and empty state ship in this PR; screenshots 360 1x + 400 2x + Hub 1366, empty and populated, in docs/shots/pr-344/). Needs graphics: none.
