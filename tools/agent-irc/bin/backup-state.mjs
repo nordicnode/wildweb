@@ -3,9 +3,12 @@
 //   node bin/backup-state.mjs backup   [stateDir] [backupDir]
 //   node bin/backup-state.mjs restore  <backup> <targetDir>
 // Defaults: state ~/agent-irc-state, backups ~/agent-irc-backups.
-// Keeps the newest 7 snapshots. Never prints hosts or tokens; the
-// state dir is copied as-is, so treat backups like the state itself.
+// Keeps the newest 7 snapshots. Never prints hosts or tokens.
+// SQLite files are snapshotted with VACUUM INTO (consistent even
+// while the room is writing; -wal/-shm are never copied), other
+// files copied as-is. Treat backups like the state itself.
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -27,12 +30,32 @@ export function pruneBackups(backupDir, keep = KEEP_BACKUPS) {
   return excess;
 }
 
+const DB_RE = /\.(sqlite3?|db)$/i;
+
+function copyState(src, dest) {
+  mkdirSync(dest, { recursive: true, mode: 0o700 });
+  for (const entry of readdirSync(src, { withFileTypes: true })) {
+    if (/-wal$|-shm$/i.test(entry.name)) continue;
+    const from = join(src, entry.name);
+    const to = join(dest, entry.name);
+    if (entry.isDirectory()) copyState(from, to);
+    else if (DB_RE.test(entry.name)) {
+      const db = new DatabaseSync(from, { readOnly: true });
+      try {
+        db.exec(`VACUUM INTO '${to.replaceAll("'", "''")}'`);
+      } finally {
+        db.close();
+      }
+    } else cpSync(from, to);
+  }
+}
+
 export function backupState({ stateDir, backupDir, now = new Date(), keep = KEEP_BACKUPS }) {
   if (!existsSync(stateDir)) throw new Error(`state dir not found: ${stateDir}`);
-  mkdirSync(backupDir, { recursive: true });
+  mkdirSync(backupDir, { recursive: true, mode: 0o700 });
   const dest = join(backupDir, snapshotName(now));
   if (existsSync(dest)) throw new Error(`snapshot already exists: ${dest}`);
-  cpSync(stateDir, dest, { recursive: true });
+  copyState(stateDir, dest);
   pruneBackups(backupDir, keep);
   return dest;
 }
