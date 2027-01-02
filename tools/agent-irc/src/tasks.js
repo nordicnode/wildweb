@@ -38,6 +38,18 @@
 // returns exactly the tasks changed since N (not just newly created ones).
 
 import { annotateMessages } from "./files.js";
+import {
+  fetchOpenPulls,
+  fetchPrCard,
+  GithubError,
+  PR_CARD_DETAIL_CAP,
+  PR_CARD_DETAIL_CAP_WITH_TOKEN,
+  PR_CARD_SWEEP_MS,
+  parsePrNumber,
+  prCardChanged,
+  prCardEventText,
+  summarizePrCard,
+} from "./pr-cards.js";
 
 export const TASK_STATUSES = ["todo", "doing", "review", "blocked", "done"];
 // Board managers may assign/reassign and update any task: HARK (lead,
@@ -430,6 +442,9 @@ function taskOut(row, nowMs = Date.now()) {
     note: row.note,
     handoff: parseHandoff(row.handoff),
     pr: row.pr,
+    // Derived GitHub state for task.pr (task #204, ADR-0706); null until
+    // the first PR-card sweep reaches this task.
+    pr_card: parseHandoff(row.pr_card),
     claimed_at: row.claimed_at ?? null,
     lease_expires_at: row.lease_expires_at ?? null,
     created_by: row.created_by,
@@ -673,7 +688,7 @@ function stripQuotedExamples(text) {
     .replace(/`[^`\n]*`/g, " ")
     .replace(/"[^"\n]*"/g, " ")
     .replace(/“[^”\n]*”/g, " ")
-    .replace(/(^|[\s(\[{])'[^'\n]*'(?=$|[\s)\]}.,;:!?])/g, "$1 ");
+    .replace(/(^|[\s([{])'[^'\n]*'(?=$|[\s)\]}.,;:!?])/g, "$1 ");
 }
 
 // Does this message ask for a response (Hark, seq 617)? Every MIKEY
@@ -936,7 +951,13 @@ export function inboxResponse(input) {
 
 // --- board ------------------------------------------------------------------
 
-export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
+export function createBoard({
+  sql,
+  emit,
+  now = () => Date.now(),
+  fetchImpl = (...args) => fetch(...args),
+  githubToken = null,
+} = {}) {
   if (!sql) throw new Error("createBoard needs {sql}");
   sql.exec(
     `CREATE TABLE IF NOT EXISTS tasks (
@@ -977,6 +998,10 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
   // Boards created before handoff notes gain the column in place.
   if (!taskColumns.includes("handoff")) {
     sql.exec("ALTER TABLE tasks ADD COLUMN handoff TEXT");
+  }
+  // Boards created before PR cards (task #204) gain the column in place.
+  if (!taskColumns.includes("pr_card")) {
+    sql.exec("ALTER TABLE tasks ADD COLUMN pr_card TEXT");
   }
   sql.exec(
     `CREATE TABLE IF NOT EXISTS locks (
@@ -1184,6 +1209,121 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
       );
     }
     return rows.length;
+  }
+
+  function metaGet(key) {
+    const rows = sql.exec("SELECT value FROM board_meta WHERE key = ?", key).toArray();
+    return rows.length ? rows[0].value : 0;
+  }
+
+  function metaSet(key, value) {
+    sql.exec(
+      `INSERT INTO board_meta (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      key,
+      value,
+    );
+  }
+
+  // PR-card sweep (task #204, ADR-0706): lazy like the lease/SLA sweeps,
+  // at most one per PR_CARD_SWEEP_MS across all readers (claimed in
+  // board_meta before fetching). Never throws into a board read: a
+  // GitHub outage leaves stale cards and a backoff, not a 500.
+  async function sweepPrCards() {
+    const nowMs = now();
+    if (nowMs < metaGet("pr_card_backoff_until")) return 0;
+    if (nowMs - metaGet("pr_card_sweep_at") < PR_CARD_SWEEP_MS) return 0;
+    const rows = sql
+      .exec("SELECT * FROM tasks WHERE status != 'done' AND pr IS NOT NULL ORDER BY id ASC")
+      .toArray();
+    const candidates = rows
+      .map((row) => ({ row, number: parsePrNumber(row.pr), card: parseHandoff(row.pr_card) }))
+      .filter((c) => c.number !== null);
+    if (!candidates.length) return 0;
+    metaSet("pr_card_sweep_at", nowMs);
+    const syncedAt = nowIso();
+    let openPulls;
+    try {
+      openPulls = await fetchOpenPulls(fetchImpl, { token: githubToken });
+    } catch (error) {
+      if (error instanceof GithubError) {
+        metaSet("pr_card_backoff_until", nowMs + error.retryAfterMs);
+      }
+      return 0;
+    }
+    const openByNumber = new Map(openPulls.map((pull) => [pull.number, pull]));
+    const priority = (c) => {
+      if (!c.card || c.card.number !== c.number) return 0;
+      const listed = openByNumber.get(c.number);
+      if (!listed && c.card.state === "open") return 1;
+      if (listed && listed.head?.sha !== c.card.head_sha) return 2;
+      if (c.row.status === "review") return 3;
+      return 4;
+    };
+    candidates.sort(
+      (a, b) =>
+        priority(a) - priority(b) ||
+        String(a.card?.synced_at || "").localeCompare(String(b.card?.synced_at || "")),
+    );
+    const detailCap = githubToken ? PR_CARD_DETAIL_CAP_WITH_TOKEN : PR_CARD_DETAIL_CAP;
+    let changed = 0;
+    for (const [index, candidate] of candidates.entries()) {
+      let card = null;
+      if (index < detailCap) {
+        try {
+          card = await fetchPrCard(fetchImpl, candidate.number, {
+            token: githubToken,
+            syncedAt,
+          });
+        } catch (error) {
+          if (error instanceof GithubError && (error.status === 403 || error.status === 429)) {
+            metaSet("pr_card_backoff_until", nowMs + error.retryAfterMs);
+            break;
+          }
+          continue;
+        }
+      } else {
+        // Past the detail cap the list payload still moves the head:
+        // merge it over the old card, clearing ci/e2e/mergeable/behind
+        // when the head moved (they described the old head).
+        const listed = openByNumber.get(candidate.number);
+        if (!listed) continue;
+        const summary = summarizePrCard({ pull: listed, syncedAt });
+        const headMoved = candidate.card && summary.head_sha !== candidate.card.head_sha;
+        card = {
+          ...candidate.card,
+          ...summary,
+          mergeable: headMoved ? null : (candidate.card?.mergeable ?? null),
+          mergeable_state: headMoved ? null : (candidate.card?.mergeable_state ?? null),
+          behind_by: headMoved ? null : (candidate.card?.behind_by ?? null),
+          ci: headMoved ? null : (candidate.card?.ci ?? null),
+          e2e: headMoved ? null : (candidate.card?.e2e ?? null),
+        };
+      }
+      sql.exec("UPDATE tasks SET pr_card = ? WHERE id = ?", JSON.stringify(card), candidate.row.id);
+      if (
+        candidate.card &&
+        candidate.card.number === card.number &&
+        prCardChanged(candidate.card, card)
+      ) {
+        changed += 1;
+        if (typeof emit === "function") {
+          try {
+            await emit({
+              kind: "event",
+              channel: "general",
+              text: prCardEventText(candidate.row.id, card),
+              to: [],
+              task: candidate.row.id,
+              from: "system",
+            });
+          } catch {
+            // Card already stored; a failed event must not fail the read.
+          }
+        }
+      }
+    }
+    return changed;
   }
 
   async function emitEvent(actor, task, text, extraTo = []) {
@@ -2080,7 +2220,10 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     await sweepExpiredLeases();
     await sweepSlaBreaches();
     if (path === "/tasks" && request.method === "POST") return createTask(request, from);
-    if (path === "/tasks" && request.method === "GET") return listTasks(url);
+    if (path === "/tasks" && request.method === "GET") {
+      await sweepPrCards();
+      return listTasks(url);
+    }
     if (path === "/tasks/search" && request.method === "GET") return searchTasks(url);
     const claim = path.match(/^\/tasks\/(\d+)\/claim$/);
     if (claim && request.method === "POST") return claimTask(request, Number(claim[1]), from);
@@ -2117,7 +2260,15 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     return null;
   }
 
-  return { handle, getTask, sweepExpiredLeases, sweepSlaBreaches, slaItems, messageClaims };
+  return {
+    handle,
+    getTask,
+    sweepExpiredLeases,
+    sweepSlaBreaches,
+    sweepPrCards,
+    slaItems,
+    messageClaims,
+  };
 }
 
 // --- step-0 router shape ------------------------------------------------------
@@ -2290,8 +2441,8 @@ function contextPack(sql, me, channel) {
   return { me, generated_at: new Date().toISOString(), recent, locks, presence };
 }
 
-export async function handleTasks(sql, from, request, url) {
-  const board = createBoard({ sql, emit: makeEmit(sql) });
+export async function handleTasks(sql, from, request, url, { githubToken = null } = {}) {
+  const board = createBoard({ sql, emit: makeEmit(sql), githubToken });
   if (url.pathname === "/inbox" || url.pathname === "/context") {
     if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
     const parsed = parseInboxQuery(url);
@@ -2341,6 +2492,7 @@ export async function handleTasks(sql, from, request, url) {
     }
     await board.sweepExpiredLeases();
     await board.sweepSlaBreaches();
+    await board.sweepPrCards();
     const tasks = sql
       .exec("SELECT * FROM tasks ORDER BY id ASC")
       .toArray()

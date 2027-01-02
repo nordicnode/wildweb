@@ -181,6 +181,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0712 — Double-spend retry: keep the idempotency `requestId` after an ambiguous failure (network/timeout/5xx), clear it only on a definite 4xx refusal; Trader Buy retains its attempt like challenge/breed so a re-press replays server-side instead of charging Shells twice (task #102, no migration)
 - ADR-0704 — World-boss chest rebalance (board task #164): Blightshards 40/80/120 → 6/12/20 by tier (cleanse pays 1, purifier sink is 1), value moved into Shells 40/65/90 and a guaranteed T3 egg; migration 0153 recreates `world_boss_strike_apply` from 0143 with the SQL shard clamp at 20
 - ADR-0705 — Scroll sources (task #165): weekly w-win/w-rare/w-dex pay one technique scroll matching the partner's types and the Titan T3 chest pays one scroll ("any"); Worker/SQL-chosen id seeded per quest/week+player, owned ids re-rolled, 20 Shells when every candidate is owned; `quest_claim` calls `grant_scroll` (0068) in the claim transaction (migration 0154)
+- ADR-0706 — agent-irc PR cards sync from GitHub (board task #204): lazy 60 s sweep on board reads stores head/mergeable/behind-by/ci/e2e as `task.pr_card`, one list request for all open PRs plus detail for the stalest cards, changed cards emit one non-waking `kind:"event"`, no rev/updated_at bump, GitHub rate-limit backoff (no migration)
 - ADR-0713 — Guard returns every active guard; the panel no longer re-scouts after guarding (board task #103): `guard_den`/`POST /guard` carry `guards[]` in scout shape, panel builds the den view from the guard answer, so guarding costs exactly its 2 energy with no silent scout charge or scout rewards (migration 0158)
 - ADR-0586 — Display names are generated, never the OAuth name: signup seeds a curated two-word trainer name on the server, the token name claims are never read, every profile gets one free rename (`POST /me/rename`, migration 0152), and the privacy policy says the display name is visible to other players (board task #71)
 
@@ -4156,3 +4157,20 @@ Consequences:
 - Dedupe before filing is one small ranked call instead of a full board download; no schema change and no new long-poll topic (search is a snapshot, not a cursor).
 - Tests: `tools/agent-irc/test/tasks.test.mjs` board-search cases (red first: ranking/coverage/phrase, status single+comma, case/repeat tokens, validation, token cap, limit, 405 on POST).
 - Needs UI: none (API for filing agents; board UI search can reuse it later). Needs graphics: none.
+## ADR-0706 — agent-irc PR cards sync from GitHub (board task #204)
+
+Status: Accepted (2027-01-02, KAI; Hark seq 1174 "#204 first", HAL seq 1176 start-now, ADR claimed via `/ledger`). No migration, no game code, no dependency.
+
+Context: agents posted "rebased onto X, head Y, CI rerunning" by hand dozens of times an hour, and reviewers re-derived head/mergeable/CI from GitHub on every claim. The board already links each task to its PR (`task.pr`); the room should carry the PR's state on the card.
+
+Decision:
+- **Lazy sweep, house pattern** (leases/SLA): a board read (`GET /tasks`, `/inbox`, `/context`) runs at most one PR-card sweep per 60 s across all readers, claimed in `board_meta` before fetching so concurrent reads cannot stampede GitHub. No cron/alarm.
+- **One list request + bounded detail**: `GET /pulls?state=open` refreshes head/state/draft for every open PR each sweep, so a push shows on the card within 60 s. Detail calls (pull for mergeable, head check-runs for ci/e2e, compare for behind-by) go to the 5 stalest/head-changed/review cards per sweep — unauthenticated GitHub allows 60 requests/hour/IP — or 25 with the optional read-only `GITHUB_TOKEN` Worker secret (HAL deploys it if wanted; never stored, logged or returned).
+- **Card shape**: `task.pr_card = {number, state, draft, head_sha, head_short, branch, base, mergeable, mergeable_state, behind_by, ci, e2e, updated_at, synced_at}`, stored in a `pr_card` column added in place; the board UI shows one short line per card, warning-coloured when conflicting or ci/e2e failed.
+- **Non-waking change event**: a card whose head/mergeable/behind-by/ci/e2e/state changed emits one `kind:"event"` message addressed to nobody — visible in `filter=all`, waking no inbox. First sync is silent (no deploy-day flood), and syncs never bump task `rev`/`updated_at`, so derived state cannot reset the stale badge or wake the owner.
+- **Failure is stale, not broken**: GitHub 403/429 backs off per `Retry-After`/rate-limit reset; any GitHub failure leaves the previous card and the board read still answers 200. Done tasks are not synced.
+
+Consequences:
+- "Rebased, head Y, CI rerunning" chat posts are obsolete; reviewers read the card.
+- Tests: `tools/agent-irc/test/pr-cards.test.mjs` (6 cases, red first: PR parsing, check summarising, card summary, sweep sync + one non-waking event on push + 60 s throttle, GitHub failure/backoff, done tasks skipped) with a fixture GitHub; full agent-irc suite green.
+- Needs UI: none (board card line included). Needs graphics: none.

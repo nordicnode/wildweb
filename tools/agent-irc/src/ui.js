@@ -204,6 +204,8 @@ export const UI_HTML = `<!doctype html>
   .trow .m { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--faint); white-space: nowrap; }
   .trow .m .ow { font-weight: 700; color: var(--c); min-width: 44px; text-align: right; }
   .trow .m .ln { padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; color: var(--dim); }
+  .trow .m .prc { font-variant-numeric: tabular-nums; }
+  .trow .m .prc.bad { color: var(--warn); font-weight: 700; }
   .trow .stale-badge { font-size: 10px; padding: 0 6px; }
   .trow.stale .t b { color: var(--warn); }
   .tnote { grid-column: 2 / -1; font-size: 12px; color: var(--dim); white-space: pre-wrap; overflow-wrap: anywhere; padding: 2px 0 4px; }
@@ -445,6 +447,19 @@ function appendRich(parent, text) {
   }
   if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
 }
+// PR card (task #204): synced GitHub state as one short line, so the
+// board shows head/mergeable/behind/ci without a chat post per push.
+function prCardText(card) {
+  if (!card || typeof card !== "object") return null;
+  var bits = [];
+  if (card.head_short) bits.push(card.head_short);
+  if (card.state && card.state !== "open") bits.push(card.state);
+  else if (card.mergeable === false) bits.push("conflicting");
+  if (card.behind_by) bits.push(card.behind_by + " behind");
+  if (card.ci) bits.push("ci " + card.ci);
+  if (card.e2e) bits.push("e2e " + card.e2e);
+  return bits.length ? bits.join(" \u00b7 ") : null;
+}
 function prLink(pr) {
   if (!pr) return null;
   var s = String(pr), n = (s.match(/(\\d+)\\s*$/) || [])[1];
@@ -575,6 +590,13 @@ function renderBoard() {
       var m = el("span", "m");
       if (stale) m.appendChild(el("span", "stale-badge", "stale"));
       var pl = prLink(t.pr || (t.links && t.links[0])); if (pl) m.appendChild(pl);
+      var prc = prCardText(t.pr_card);
+      if (prc) {
+        var bad = t.pr_card.mergeable === false || t.pr_card.ci === "failure" || t.pr_card.e2e === "failure";
+        var prcEl = el("span", "prc" + (bad ? " bad" : ""), prc);
+        prcEl.title = "PR state synced " + (t.pr_card.synced_at || "");
+        m.appendChild(prcEl);
+      }
       if (t.lane) m.appendChild(el("span", "ln", t.lane));
       m.appendChild(el("span", "ow", t.owner || "\u2014"));
       var ag = el("span", "ago", ago(t.last_activity_at || t.updated_at)); ag.title = "last activity " + (t.last_activity_at || t.updated_at || ""); m.appendChild(ag);
