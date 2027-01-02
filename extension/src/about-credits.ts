@@ -1,10 +1,12 @@
-// About-panel credits (plain text, licence links) and the privacy-policy
-// line. Pure DOM so the wording and links are unit-testable without the panel
-// shell. The five sources Mikey asked to credit: Cloudflare Radar, UT1
-// blacklists, Wikidata, IMO meteor data and NOAA SWPC. Creative Commons
-// links go to the canonical licence pages; IMO links to imo.net (the address
-// the repo already credits) and NOAA SWPC to its public planetary K-index
-// page (the data the game reads, fetched server-side only).
+// About-panel credits (plain text, source and licence links) and the
+// privacy-policy line. Pure DOM so the wording and links are unit-testable
+// without the panel shell. The five sources Mikey asked to credit:
+// Cloudflare Radar, UT1 blacklists, Wikidata, IMO meteor data and NOAA
+// SWPC. Each source name links to the source itself (the addresses the
+// repo already credits in its data notes), and each licence name links to
+// the canonical Creative Commons page beside the source it belongs to.
+// IMO links to imo.net and NOAA SWPC to its public planetary K-index page
+// (the data the game reads, fetched server-side only).
 
 export interface CreditLink {
   text: string;
@@ -33,6 +35,22 @@ const CC_BY_NC = cc("by-nc", "CC BY-NC 4.0");
 const CC_BY_SA = cc("by-sa", "CC BY-SA 4.0");
 const CC0 = cc("cc0", "CC0");
 
+const RADAR: CreditLink = {
+  text: "Cloudflare Radar",
+  href: "https://radar.cloudflare.com/about",
+  slug: "radar",
+};
+const UT1: CreditLink = {
+  text: "UT1 blacklists",
+  href: "https://dsi.ut-capitole.fr/blacklists/",
+  slug: "ut1",
+};
+const WIKIDATA: CreditLink = {
+  text: "Wikidata",
+  href: "https://www.wikidata.org/",
+  slug: "wikidata",
+};
+
 export const ABOUT_CREDIT_LINES: readonly CreditLine[] = [
   {
     hook: "trafficCredits",
@@ -41,7 +59,9 @@ export const ABOUT_CREDIT_LINES: readonly CreditLine[] = [
       CC_BY_SA,
       "), Wikimedia pageviews (",
       CC0,
-      "), and optionally Cloudflare Radar (",
+      "), and optionally ",
+      RADAR,
+      " (",
       CC_BY_NC,
       "). Your own browsing is never part of it.",
     ],
@@ -63,11 +83,17 @@ export const ABOUT_CREDIT_LINES: readonly CreditLine[] = [
   {
     hook: "siteCredits",
     parts: [
-      "Site categories: Cloudflare Radar (",
+      "Site categories: ",
+      RADAR,
+      " (",
       CC_BY_NC,
-      "), UT1 blacklists by Université Toulouse Capitole (",
+      "), ",
+      UT1,
+      " by Université Toulouse Capitole (",
       CC_BY_SA,
-      "), Wikidata (",
+      "), ",
+      WIKIDATA,
+      " (",
       CC0,
       "), ranks from the Tranco list (",
       CC_BY_SA,

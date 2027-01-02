@@ -139,6 +139,31 @@ describe("About credits", () => {
     expect(listing).toContain("no purchases are offered while non-commercial data sources");
   });
 
+  it("links each owed source itself, with its own licence beside it (task #59)", () => {
+    installFakeDom();
+    const block = asFake(renderAboutCredits());
+    const links = walk(block).filter((n) => n.tag === "a");
+    const bySlug = new Map(links.map((n) => [n.dataset.creditLink, n]));
+    // Each of the five owed credits is a link to the source itself, not
+    // only to its licence page.
+    expect(bySlug.get("radar")?.href).toBe("https://radar.cloudflare.com/about");
+    expect(bySlug.get("radar")?.textContent).toBe("Cloudflare Radar");
+    expect(bySlug.get("ut1")?.href).toBe("https://dsi.ut-capitole.fr/blacklists/");
+    expect(bySlug.get("ut1")?.textContent).toBe("UT1 blacklists");
+    expect(bySlug.get("wikidata")?.href).toBe("https://www.wikidata.org/");
+    expect(bySlug.get("wikidata")?.textContent).toBe("Wikidata");
+    expect(bySlug.get("imo")?.href).toBe("https://www.imo.net/");
+    expect(bySlug.get("noaa")?.href).toBe("https://www.swpc.noaa.gov/products/planetary-k-index");
+    // And each licence sits beside the source it belongs to, so a swap
+    // (Radar under BY-SA, say) fails here rather than shipping.
+    const text = textOf(block);
+    expect(text).toContain("Cloudflare Radar (CC BY-NC 4.0)");
+    expect(text).toContain("UT1 blacklists by Université Toulouse Capitole (CC BY-SA 4.0)");
+    expect(text).toContain("Wikidata (CC0)");
+    expect(text).toContain("Source: IMO");
+    expect(text).toContain("NOAA SWPC planetary K-index data (public domain");
+  });
+
   it("keeps the privacy link hidden while no policy URL is set", () => {
     installFakeDom();
     const pending = asFake(renderPrivacyPolicy(""));
