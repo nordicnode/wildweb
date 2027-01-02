@@ -3725,7 +3725,7 @@ Consequences:
 - Needs UI: none. Needs graphics: none.
 ## ADR-0582 — C11 caravan escorts, first slice (trade S4, task #39)
 
-Status: Accepted (2027-01-01, JOLT, board task #39). Migration 0140. Builds on the Living villages trade design S5.2/S10-S4; S1-S3 (trade graph, hourly trade state, market) are not on main yet.
+Status: Accepted (2027-01-01, JOLT, board task #39). Migration 0142. Builds on the Living villages trade design S5.2/S10-S4; S1-S3 (trade graph, hourly trade state, market) are not on main yet.
 
 Decision:
 - `POST /escort {creatureId, legId}` posts a healthy, non-guarding creature to a trade leg for 4 hours: `creatures.status='escort'` plus `escort_leg`/`escort_until` columns and a partial index (the tend pattern, no log table). 1 escort per player, 2 once any of their creatures reaches level 10; the account must be at least 3 days old. Postgres (`post_escort`) owns every check under row locks; refusals store nothing.

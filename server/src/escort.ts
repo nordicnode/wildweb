@@ -6,7 +6,7 @@ import type { GameRepository } from "./repository";
 
 // Caravan escorts (Living villages trade S4, ADR-0582). POST /escort posts a
 // healthy, non-guarding creature to a trade leg for 4 hours. Postgres
-// (post_escort / settle_escorts, migration 0140) owns every stored check
+// (post_escort / settle_escorts, migration 0142) owns every stored check
 // under row locks; the Worker validates shape, passes the shared numbers and
 // rate-limits. Pay happens on the hourly settle step, never on a claim.
 //

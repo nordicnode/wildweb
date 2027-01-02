@@ -132,7 +132,7 @@ export interface CreatureRecord {
   /** The prior form kept on record when it evolved (ADR-0176). */
   evolvedFrom?: Record<string, unknown> | null;
   evolvedAt?: string | null;
-  /** Caravan escort post (trade S4, ADR-0582, migration 0140). */
+  /** Caravan escort post (trade S4, ADR-0582, migration 0142). */
   escortLeg?: number | null;
   escortUntil?: string | null;
 }
