@@ -148,6 +148,8 @@ export interface UiState {
   picker: { selected: string[]; active: string[] | null; requestId: string | null } | null;
   /** Open breeding picker (ADR-0103); the request id is kept the same way. */
   breedPick: { selected: string[]; requestId: string | null } | null;
+  /** Whether the Here tab's Guard creature picker is open (O7). */
+  guardPick: boolean;
   /** Battle being replayed (or finished, showing the outcome). */
   battle: { result: ChallengeResult; replay: Replay; frame: number; done: boolean } | null;
   /** This hour's World Pulse (ADR-0034), or null until fetched. */
@@ -184,8 +186,6 @@ export interface UiState {
   inventory: InventoryItem[] | null;
   /** The Trader's goods and prices from GET /trader (ADR-0151); null until loaded. */
   trader: TraderResponse | null;
-  /** Creature whose text orders editor is open (ADR-0117). */
-  ordersEdit: string | null;
   /** Creature whose nickname editor is open (ADR-0175, ADR-0560). */
   nicknameEdit: string | null;
   /** Local sparring result for the current site (ADR-0117); never sent to the server. */
@@ -221,6 +221,7 @@ export const state: UiState = {
   snapshotOwner: null,
   picker: null,
   breedPick: null,
+  guardPick: false,
   battle: null,
   pulse: null,
   bustleRegions: null,
@@ -235,7 +236,6 @@ export const state: UiState = {
   itemEdit: null,
   inventory: null,
   trader: null,
-  ordersEdit: null,
   nicknameEdit: null,
   spar: null,
   clanPanel: null,
@@ -285,6 +285,7 @@ export function handleError(error: unknown, retry: (() => void) | null = null): 
     state.quests = null;
     state.chronicle = { status: "signed-out" };
     state.breedPick = null;
+    state.guardPick = false;
     state.clanPanel = null;
     state.bustleSites = null;
     state.retry = null;

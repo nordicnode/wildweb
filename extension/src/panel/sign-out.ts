@@ -17,9 +17,9 @@ export function signOut(): void {
     state.quests = null;
     state.chronicle = { status: "signed-out" };
     state.breedPick = null;
+    state.guardPick = false;
     state.loadoutEdit = null;
     state.itemEdit = null;
-    state.ordersEdit = null;
     state.spar = null;
     state.clanPanel = null;
     state.step = "signed-out";

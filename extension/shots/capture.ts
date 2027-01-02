@@ -424,18 +424,21 @@ if (views.includes("intro") || views.includes("panel")) {
 // Signed-in builds: a second build whose API and auth URLs point at reserved
 // .invalid hosts that Playwright answers from demo-api.ts.
 let demoBuilt = false;
+// Panel width for the tabs view (default 360, the real side panel; set
+// SHOTS_PANEL_WIDTH=400 for the 400px set).
+const PANEL_WIDTH = Number(process.env.SHOTS_PANEL_WIDTH ?? 360) || 360;
 // Grows the viewport to the page so the fixed tab bar sits at the real bottom
 // of a full-length screenshot instead of floating over the middle.
 async function fitToContent(page: Page): Promise<void> {
-  await page.setViewportSize({ width: 360, height: 760 });
+  await page.setViewportSize({ width: PANEL_WIDTH, height: 760 });
   const height = await page.evaluate(() => document.documentElement.scrollHeight);
-  await page.setViewportSize({ width: 360, height: Math.max(760, height) });
+  await page.setViewportSize({ width: PANEL_WIDTH, height: Math.max(760, height) });
   await page.waitForTimeout(200);
 }
 // Checks the tab bar is pinned to the bottom of a 360x760 panel on a long tab
 // and that the last card scrolls clear of it, then saves that viewport.
 async function barCheck(page: Page, file: string): Promise<void> {
-  await page.setViewportSize({ width: 360, height: 760 });
+  await page.setViewportSize({ width: PANEL_WIDTH, height: 760 });
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await page.waitForTimeout(200);
   const m = await page.evaluate(() => {
@@ -661,7 +664,7 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
         tabs.query = fake;
       }
     });
-    await page.setViewportSize({ width: 360, height: 760 });
+    await page.setViewportSize({ width: PANEL_WIDTH, height: 760 });
   }
   await page.goto(`chrome-extension://${id}/sidepanel.html`);
   if (want.includes("tabs")) {
@@ -672,11 +675,37 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
       await page.locator(`[data-tab-bar] [data-tab='${tab}']`).click();
       await page.waitForTimeout(500);
       if (tab === "here" && !empty) {
+        // O7: the single Guard button opens the creature picker (before
+        // scouting, while this den's holder is still unknown to the panel).
+        await page.locator("[data-action='guard-open']").click();
+        await page.waitForSelector("[data-guard-picker] [data-guard-creature]");
+        await fitToContent(page);
+        const guardFile = path.join(out, `panel-guard-picker-${suffix}.png`);
+        await page.screenshot({ path: guardFile });
+        console.log("wrote", guardFile);
+        await page.locator("[data-action='guard-cancel']").click();
+        await page.waitForSelector("[data-action='guard-open']");
         // Populated Here: scout (den yield line) and forage (visible feedback).
         await page.locator("[data-action='scout']").click();
         await page.waitForSelector("[data-den-yield]:not([data-den-yield='unknown'])");
         await page.locator("[data-action='forage']").click();
         await page.waitForSelector("[data-forage-text='done']");
+      }
+      if (tab === "team" && !empty) {
+        // O7: Battle prep fold open (presets first), then Advanced under it.
+        await page.locator("[data-battle-prep] > summary").first().click();
+        await page.waitForSelector("[data-action='orders-preset']");
+        await fitToContent(page);
+        const prepFile = path.join(out, `panel-team-battle-prep-${suffix}.png`);
+        await page.screenshot({ path: prepFile });
+        console.log("wrote", prepFile);
+        await page.locator("[data-orders-advanced] > summary").first().click();
+        await page.waitForSelector("[data-orders-input]");
+        await fitToContent(page);
+        const advFile = path.join(out, `panel-team-orders-advanced-${suffix}.png`);
+        await page.screenshot({ path: advFile });
+        console.log("wrote", advFile);
+        await page.locator("[data-battle-prep] > summary").first().click();
       }
       if (tab !== "here") {
         await barCheck(page, path.join(out, `panel-tab-${tab}-${suffix}-scrolled.png`));
