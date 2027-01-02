@@ -10,6 +10,8 @@
 //   POST /tasks/:id/handoff {state, next_step, blockers?, head?, evidence?, pr?}
 //   GET  /tasks/:id/handoff                               -> {task_id, handoff}
 //   GET  /tasks?owner&status&lane&cursor   -> {items, cursor}
+//   GET  /tasks/search?q=&status=&limit=   -> {q, tokens, items} ranked
+//                                             token match over title+brief
 //   POST /locks {paths: [globs], task?}    -> 409 {holder, lock, conflicts} on overlap
 //   DELETE /locks/:id
 //   GET  /locks                            -> {items, cursor}
@@ -66,6 +68,16 @@ export const STALE_AFTER_SECONDS = { todo: 14400, doing: 1200, review: 7200, blo
 // event row into the message log. 120/minute per sender is far above
 // real board work and still stops a runaway loop.
 export const BOARD_RATE_LIMIT_PER_MINUTE = 120;
+// Board search (task #208, ADR-0730): filing agents dedupe against the
+// whole board without downloading it. Token/param caps keep every query
+// far under the Durable Object SQLite bound-variable limit (~100, see
+// files.js IN chunking): at most 10 tokens, each bound twice for field
+// scoring, twice for the coverage bonus and twice for matching, plus a
+// phrase pair, at most 5 statuses in the IN list and one LIMIT = 68
+// params worst case.
+export const SEARCH_MAX_TOKENS = 10;
+export const SEARCH_DEFAULT_LIMIT = 20;
+export const SEARCH_MAX_LIMIT = 50;
 // Migration + ADR ledger (task #55, ADR-0554): numbers are claimed in
 // the room, not reconstructed from chat. ADR blocks are 8 per agent
 // with extension blocks in tens from 0700 (ORI/KAI taken); a claim
@@ -1303,6 +1315,95 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     return json({ items, cursor: nextCursor });
   }
 
+  // GET /tasks/search?q=&status=&limit= — simple token match over
+  // title+brief for dedupe before filing. Tokens are lowercase
+  // alphanumeric runs (so "agent-irc" searches agent+irc), deduped and
+  // capped; matching is case-insensitive substring. Ranking is computed
+  // in SQL so LIMIT applies after ranking, not before: covering a token
+  // anywhere scores 4 (all-token coverage beats a partial title match),
+  // a title token adds 3, a brief token 1, and the whole phrase adds 5
+  // in the title / 2 in the brief, so an exact-title duplicate outranks
+  // a passing brief mention. Ties go to the most recently changed task.
+  // status takes one status or a comma list (status=todo,doing,... for
+  // open-board dedupe); the IN list is bounded by TASK_STATUSES itself.
+  function searchTasks(url) {
+    const q = (url.searchParams.get("q") || "").trim();
+    if (!q) return bad("q is required");
+    if (q.length > 200) return bad("q too long (max 200 chars)");
+    const tokens = [...new Set(q.toLowerCase().match(/[a-z0-9]+/g) || [])];
+    if (!tokens.length) return bad("q must contain a letter or digit");
+    if (tokens.length > SEARCH_MAX_TOKENS) {
+      return bad(`q must have at most ${SEARCH_MAX_TOKENS} distinct tokens`);
+    }
+    let statuses = null;
+    const statusRaw = url.searchParams.get("status");
+    if (statusRaw !== null) {
+      statuses = [...new Set(statusRaw.split(",").map((s) => s.trim().toLowerCase()))];
+      if (!statuses.length || statuses.some((s) => !TASK_STATUSES.includes(s))) {
+        return bad(`status must be one of ${TASK_STATUSES.join("|")} (comma list allowed)`);
+      }
+    }
+    let limit = SEARCH_DEFAULT_LIMIT;
+    const limitRaw = url.searchParams.get("limit");
+    if (limitRaw !== null) {
+      limit = Number.parseInt(limitRaw, 10);
+      if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_MAX_LIMIT) {
+        return bad(`limit must be an integer 1-${SEARCH_MAX_LIMIT}`);
+      }
+    }
+    // Tokens are alphanumeric by construction, so no LIKE wildcard can
+    // reach the pattern; escape anyway so a future token change cannot
+    // silently turn q into a pattern.
+    const like = (text) => `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    const scoreParts = [];
+    const scoreParams = [];
+    const matchParts = [];
+    const matchParams = [];
+    for (const token of tokens) {
+      scoreParts.push(
+        "(CASE WHEN title LIKE ? ESCAPE '\\' OR brief LIKE ? ESCAPE '\\' THEN 4 ELSE 0 END +" +
+          " CASE WHEN title LIKE ? ESCAPE '\\' THEN 3 ELSE 0 END +" +
+          " CASE WHEN brief LIKE ? ESCAPE '\\' THEN 1 ELSE 0 END)",
+      );
+      scoreParams.push(like(token), like(token), like(token), like(token));
+      matchParts.push("(title LIKE ? ESCAPE '\\' OR brief LIKE ? ESCAPE '\\')");
+      matchParams.push(like(token), like(token));
+    }
+    if (tokens.length > 1) {
+      const phrase = like(tokens.join(" "));
+      scoreParts.push(
+        "(CASE WHEN title LIKE ? ESCAPE '\\' THEN 5 ELSE 0 END +" +
+          " CASE WHEN brief LIKE ? ESCAPE '\\' THEN 2 ELSE 0 END)",
+      );
+      scoreParams.push(phrase, phrase);
+    }
+    const clauses = [`(${matchParts.join(" OR ")})`];
+    const params = [...scoreParams, ...matchParams];
+    if (statuses) {
+      clauses.push(`status IN (${statuses.map(() => "?").join(", ")})`);
+      params.push(...statuses);
+    }
+    params.push(limit);
+    const rows = sql
+      .exec(
+        `SELECT *, (${scoreParts.join(" + ")}) AS search_score FROM tasks
+          WHERE ${clauses.join(" AND ")}
+          ORDER BY search_score DESC, rev DESC LIMIT ?`,
+        ...params,
+      )
+      .toArray();
+    const items = rows.map((row) => {
+      const task = taskOut(row, now());
+      const haystack = `${row.title} ${row.brief}`.toLowerCase();
+      return {
+        ...task,
+        score: row.search_score,
+        matched_tokens: tokens.filter((token) => haystack.includes(token)),
+      };
+    });
+    return json({ q, tokens, items });
+  }
+
   async function claimTask(request, id, from) {
     // Parse the body before reading the task: the owner check and the
     // update must run synchronously off a fresh read, or two concurrent
@@ -1980,6 +2081,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     await sweepSlaBreaches();
     if (path === "/tasks" && request.method === "POST") return createTask(request, from);
     if (path === "/tasks" && request.method === "GET") return listTasks(url);
+    if (path === "/tasks/search" && request.method === "GET") return searchTasks(url);
     const claim = path.match(/^\/tasks\/(\d+)\/claim$/);
     if (claim && request.method === "POST") return claimTask(request, Number(claim[1]), from);
     const heartbeat = path.match(/^\/tasks\/(\d+)\/heartbeat$/);
