@@ -92,6 +92,37 @@ export function layoutDens(
     .filter((c) => c.x >= rect.x0 && c.x <= rect.x1 && c.y >= rect.y0 && c.y <= rect.y1);
 }
 
+/**
+ * Per-chunk memo for the Close den layout (task #144, ADR-0579). Panning runs
+ * updateChunks() every frame and asked closeDens() for every inner+ring chunk
+ * twice (terrain and roads); each call re-ran layoutDens over the chunk plus
+ * its spur reach. A chunk's dens only change when the data does, so lay each
+ * chunk out once per (source, source.version) and serve every later frame and
+ * layer from the cache. Oldest chunks evict past the cap.
+ */
+export function chunkDenMemo<T>(
+  cap = 512,
+): (source: { readonly version: number } | null, cx: number, cy: number, compute: () => T) => T {
+  let heldSource: { readonly version: number } | null | undefined;
+  let heldVersion = -1;
+  const cache = new Map<string, T>();
+  return (source, cx, cy, compute) => {
+    const version = source?.version ?? -1;
+    if (source !== heldSource || version !== heldVersion) {
+      cache.clear();
+      heldSource = source;
+      heldVersion = version;
+    }
+    const key = `${cx},${cy}`;
+    const hit = cache.get(key);
+    if (hit !== undefined) return hit;
+    const value = compute();
+    cache.set(key, value);
+    if (cache.size > cap) cache.delete(cache.keys().next().value as string);
+    return value;
+  };
+}
+
 function layoutAll(
   features: AtlasFeatures,
   source: MapDataSource,

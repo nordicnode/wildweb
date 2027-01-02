@@ -3953,3 +3953,18 @@ Decision:
 Consequences:
 - The weather forecast chain survives C10, festivals crowd squares through one shared rule, and clients get the day's schedule without digging in pulse internals.
 - **Needs UI (Hark)**: site-card line from `villageEventLine`; **Needs graphics (Hark)**: festival lanterns and square crowds using `villageEventCrowd` once C6 walkers land.
+
+## ADR-0579 — Close pan: memoise den layout per chunk per data version (task #144)
+
+Status: Accepted (2027-01-01, VEX). No migration, no server change, no visual change: the same dens in the same order feed the same chunk keys and paints.
+
+Context: `updateChunks()` runs every animation frame while panning and called `closeDens()` for every inner+ring Close chunk twice — once for terrain, once for roads. Each call re-ran `layoutDens` over the chunk plus its 27-tile spur reach (getRegion, lairSpot/blockedSpot per den, O(n²) clash), ~2 ms a call in Hark's bench, so a Close pan frame could spend 60–120 ms re-laying out dens that had not changed.
+
+Decision:
+- **`chunkDenMemo` (`extension/src/hub/atlas/den-layout.ts`)**: a small per-chunk memo keyed by (cx, cy), invalidated wholesale when the data source object or its `version` changes (the same invalidation `placeOf` already uses), capped at 512 chunks with oldest-first eviction.
+- **`closeDens` (`extension/src/hub/atlas-view.ts`)** computes through the memo, so terrain and roads share one layout per chunk and every later pan frame is a cache hit. A chunk still lays out once when it first enters the ring and once after each data change.
+
+Consequences:
+- Bench (vitest harness, 900 dens, 7×7 chunks × terrain+roads = 98 calls/frame, 10 frames): unmemoised 5,779 ms; memoised 142 ms total (49 layouts on the first frame, ~0 after). First entry into a dense area still pays one layout per new chunk; steady-state panning pays none.
+- Tests: `extension/test/close-pan-perf.test.ts` (4 cases, red before: helper absent on main) — once per version across layers/frames, distinct chunks separate, source swap/version bump recompute, cap eviction. `here-pin` unchanged green.
+- Needs UI: none. Needs graphics: none.
