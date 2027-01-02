@@ -43,12 +43,13 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   // Hark numbering ruling: 0140 VEX, 0142 JOLT are claimed by other crews
   // (0141 den stories landed with #311); world boss v1 uses 0143 (ADR-0573).
   129, 130, 131, 136, 140, 142,
-  // 0144-0156 are claimed by in-flight branches (0144 ORI #342/#266, 0145-0147
+  // 0144-0156 are claimed by in-flight branches (0144 #266, 0145-0147
   // #266, 0148 JOLT #319, 0149 VEX #322, 0150 VEX #330, 0151 JOLT #334, 0152
   // JOLT #336, 0155 FERN #162 reserved, 0156 JOLT #344); the boss chest
   // rebalance uses 0153 (ADR-0704, task #164), scroll sources use 0154
-  // (ADR-0705, task #165, this PR), and the Training Weights refund uses
-  // 0157 (ADR-0703, task #161, HAL seq 904).
+  // (ADR-0705, task #165, landed #341), the Training Weights refund uses
+  // 0157 (ADR-0703, task #161, HAL seq 904), and guard-returns-guards uses
+  // 0158 (ADR-0713, HAL-assigned, this PR). Remove each gap as its PR lands.
   144, 145, 146, 147, 148, 149, 150, 151, 152, 155, 156,
 ];
 

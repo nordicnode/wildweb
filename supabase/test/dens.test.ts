@@ -37,6 +37,7 @@ async function seedCreature(db: PGlite, userId: string): Promise<string> {
 
 type GuardResult = {
   outcome: string;
+  guards?: Array<{ creature_id: string; player_id: string }>;
   den?: { domain: string; owner_tribe: string | null; strength: number };
   energy?: number;
 };
@@ -82,6 +83,18 @@ describe("dens, guards and scout eggs (0003)", () => {
       "select count(*)::int as count from public.den_guards where den_domain = 'youtube.com'",
     );
     expect(guards.rows[0]?.count).toBe(1);
+  });
+
+  it("returns every active guard so no re-scout is needed (0158, ADR-0713)", async () => {
+    const mate = await seedPlayer(db, USER_B, "mossborn");
+    const mine = await seedPlayer(db, USER_A, "mossborn");
+    expect((await guard(db, USER_B, mate)).outcome).toBe("guarded");
+
+    const result = await guard(db, USER_A, mine);
+    expect(result.outcome).toBe("guarded");
+    expect(result.energy).toBe(10);
+    expect(result.guards?.map((g) => g.creature_id).sort()).toEqual([mate, mine].sort());
+    expect(result.guards?.map((g) => g.player_id).sort()).toEqual([USER_A, USER_B].sort());
   });
 
   it("caps a player at 3 posts and does not spend energy on failures", async () => {

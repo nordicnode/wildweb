@@ -703,18 +703,33 @@ export function createApp(deps: AppDeps = {}) {
       logAwardFailure(userId),
     );
     const bondChange = bondChanges.find((change) => change.creatureId === result.guard.creatureId);
+    // Den story (ADR-0710): same best-effort names + flip fields scout sends,
+    // so guarding does not blank the "Guarded by ..." / story lines.
+    const guardNames = await repository
+      .getDisplayNames(result.guards.map((guard) => guard.playerId))
+      .catch(() => new Map<string, string>());
     return c.json({
       domain: result.den.domain,
       denKey: result.den.domain,
       biome: result.den.biome,
       ownerTribe: result.den.ownerTribe,
       strength: result.den.strength,
+      flipCount: result.den.flipCount ?? 0,
+      flippedAt: result.den.flippedAt ?? null,
       guard: {
         creatureId: result.guard.creatureId,
         playerId: result.guard.playerId,
+        playerName: guardNames.get(result.guard.playerId) ?? null,
         speciesId: result.guard.speciesId,
         postedAt: result.guard.postedAt,
       },
+      guards: result.guards.map((guard) => ({
+        creatureId: guard.creatureId,
+        playerId: guard.playerId,
+        playerName: guardNames.get(guard.playerId) ?? null,
+        speciesId: guard.speciesId,
+        postedAt: guard.postedAt,
+      })),
       refreshed: result.outcome === "refreshed",
       energy: result.energy,
       energyUpdatedAt: result.energyUpdatedAt,

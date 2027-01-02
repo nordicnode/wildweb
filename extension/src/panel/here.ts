@@ -63,7 +63,7 @@ import {
   encounterView,
   firstCatchLine,
 } from "../encounter";
-import { guardChoices } from "../flow";
+import { guardChoices, scoutAfterGuard } from "../flow";
 import { recordDenVisit } from "../fog";
 import { renderHerdLine } from "../herd-line";
 import { matchupLineWithAlso } from "../matchup-line";
@@ -227,7 +227,9 @@ export function guardSite(creature: Creature): void {
       }).catch(() => undefined);
     }
     await refreshMe();
-    state.scout = await api.scout(site.domain).catch(() => state.scout);
+    // No re-scout: that charged scout energy on top of guard (ADR-0713).
+    state.scout = scoutAfterGuard(state.scout, result);
+    state.snapshotOwner = result.ownerTribe;
     await updateBadge(true).catch(() => undefined);
     void loadQuests();
   });

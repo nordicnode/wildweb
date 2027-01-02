@@ -181,6 +181,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0712 — Double-spend retry: keep the idempotency `requestId` after an ambiguous failure (network/timeout/5xx), clear it only on a definite 4xx refusal; Trader Buy retains its attempt like challenge/breed so a re-press replays server-side instead of charging Shells twice (task #102, no migration)
 - ADR-0704 — World-boss chest rebalance (board task #164): Blightshards 40/80/120 → 6/12/20 by tier (cleanse pays 1, purifier sink is 1), value moved into Shells 40/65/90 and a guaranteed T3 egg; migration 0153 recreates `world_boss_strike_apply` from 0143 with the SQL shard clamp at 20
 - ADR-0705 — Scroll sources (task #165): weekly w-win/w-rare/w-dex pay one technique scroll matching the partner's types and the Titan T3 chest pays one scroll ("any"); Worker/SQL-chosen id seeded per quest/week+player, owned ids re-rolled, 20 Shells when every candidate is owned; `quest_claim` calls `grant_scroll` (0068) in the claim transaction (migration 0154)
+- ADR-0713 — Guard returns every active guard; the panel no longer re-scouts after guarding (board task #103): `guard_den`/`POST /guard` carry `guards[]` in scout shape, panel builds the den view from the guard answer, so guarding costs exactly its 2 energy with no silent scout charge or scout rewards (migration 0158)
 
 
 - ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)
@@ -4075,3 +4076,19 @@ Consequences:
 - Scrolls are earnable at roughly one a week from quests (when those weeklies are drawn and claimed) plus one per Titan T3 chest; the shelf fills without duplicates and never pays a scroll the partner cannot learn from quests.
 - Deploy order matters once: 0153, then 0154, then the Worker. Rollback is Worker-only (old Worker pays no scroll; granted scrolls stay, they are reusable and harmless).
 - Merge order resolved: PR #340 (0153, ADR-0704) landed first, so this PR (second) recreates `world_boss_strike_apply` from 0153 carrying both deltas (chest rebalance + T3 scroll, shard clamp stays 20) in shared/server/SQL, and 0153/0154 are both out of `KNOWN_MIGRATION_GAPS`. The T3 scroll change stays delimited (`scroll sources (ADR-0705)` markers).
+## ADR-0713 — Guard returns every active guard; no re-scout after guarding (board task #103)
+
+Status: Accepted (2027-01-01, ORI). Migration 0158 (renumbered from 0144, which clashed with open PR #266; 0155 is reserved for FERN #162, so HAL assigned 0158). No new dependency, permission, cron, currency or art.
+
+Context: `guardSite` in the side panel called `api.scout` right after a successful guard just to refresh the den card. That silently charged scout energy (1) on top of guard (2) — a player with exactly 2 energy guarded and the refresh failed unnoticed — and it also rolled scout side effects (egg chance, scout quest/clan credit, partner XP, Renown, village favour) for an action the player never took. The challenge flow already avoided this by patching the scout view from the battle answer; guard had no equivalent because `POST /guard` returned only the player's own post.
+
+Decision:
+- **Server-authoritative guards list**: `guard_den` (migration 0158, the 0041 body plus one aggregate) returns `guards`, every active (unexpired) guard at the den after the post, in the same shape `scout_den` returns. `GuardDenResult`, the memory mirror and `POST /guard` carry it through as `guards[]` alongside the existing single `guard`.
+- **Panel builds the view from the guard answer**: `scoutAfterGuard(prev, result)` in `extension/src/flow.ts` turns the guard response into the den view; `guardSite` no longer calls scout. Guarding now costs exactly `ACTION_COSTS.guard`. `POST /guard` also carries the den story (ADR-0710: guard `playerName`s via the same best-effort `getDisplayNames` lookup as scout, plus `flipCount`/`flippedAt` from the den record), and `scoutAfterGuard` carries them through with last-scout fallbacks, so the "Guarded by ..." and story lines survive guarding.
+- **Rollout tolerance both ways**: a Worker ahead of migration 0158 falls back to `[guard]`; a panel ahead of the server (no `guards` in the answer) merges the new post into the last scout of the same den. Either fallback can undercount teammates until both sides are current — deploy order is migration, then Worker, then extension as usual.
+
+Consequences:
+- No more hidden energy charge or free scout rewards from guarding; scout quest/XP/egg progress now only comes from scouting.
+- Tests (red first): server `dens.test.ts` guard returns both teammates' guards at energy 10; extension `flow.test.ts` `scoutAfterGuard` from the answer and the older-server merge; supabase `dens.test.ts` PGlite `guard_den` returns both guards. Touched suites green; server+extension typecheck green.
+- Gaps: the den view after guarding is as fresh as the guard answer (other guards expiring or posting afterwards still need a scout, as before); no favour line is shown after guarding (scout-only credit, unchanged).
+- Needs UI: none (same card, same copy). Needs graphics: none.
