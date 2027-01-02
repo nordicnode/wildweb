@@ -222,19 +222,26 @@ export function renderSignedOut(section: HTMLElement): void {
       data: { status: "" },
     }),
   );
-  const providers: Array<{ provider: OAuthProvider; label: string }> = [
-    { provider: "google", label: "Sign in with Google" },
-    { provider: "github", label: "Sign in with GitHub" },
-  ];
-  for (const { provider, label } of providers) {
+  // Only the providers live in this build get a button (task #87): offering
+  // one that is off, or still in Google Testing, is a dead end.
+  const labels: Record<OAuthProvider, string> = {
+    google: "Sign in with Google",
+    github: "Sign in with GitHub",
+  };
+  for (const provider of config.authProviders) {
     section.append(
-      actionButton(label, { signin: provider }, () => signIn(provider), !signInConfigured),
+      actionButton(
+        labels[provider],
+        { signin: provider },
+        () => signIn(provider),
+        !signInConfigured,
+      ),
     );
   }
   if (!signInConfigured) {
     section.append(
       el("p", {
-        text: "Set VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and VITE_API_URL when building the extension.",
+        text: "Set VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, VITE_API_URL and VITE_AUTH_PROVIDERS (google, github, or both) when building the extension.",
         data: { note: "unconfigured" },
       }),
     );

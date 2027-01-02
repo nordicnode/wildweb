@@ -104,6 +104,7 @@ Copy `.env.example` to `.env` (or `server/.dev.vars` for local `wrangler dev`) a
 | `VITE_SUPABASE_ANON_KEY` | Extension build: Supabase anon key for auth token requests (never the service-role key) |
 | `VITE_API_URL` | Extension build: Worker base URL the side panel calls |
 | `VITE_TURNSTILE_SITE_KEY` | Extension build: Turnstile site key rendered on the Worker's `/turnstile` bridge page |
+| `VITE_AUTH_PROVIDERS` | Extension build: live sign-in providers, comma-separated (`google`, `github`, or both; empty means both). Only listed providers get a button |
 | `CLOUDFLARE_ACCOUNT_ID` | Wrangler deploys |
 | `CLOUDFLARE_API_TOKEN` | Wrangler deploys |
 | `WILDWEB_CHROME_EXTENSION_KEY` | `pnpm package:extension`: public key that pins the Chrome tester zip's extension id (from `pnpm extension:key`; not bundled) |
@@ -124,17 +125,18 @@ Per-account rate limiting (60 actions per minute) is a Postgres fixed-window cou
 
 ## Extension sign-in configuration
 
-The side panel signs in with Supabase Auth (Google/GitHub OAuth with PKCE) and calls the Worker API. All four `VITE_*` values are substituted at build time and are the extension's only server and Supabase settings (no runtime configuration). For tester and store builds put them in `.env.production` and run `pnpm package:extension` ([docs/DEPLOY.md](DEPLOY.md)); for a one-off build:
+The side panel signs in with Supabase Auth (Google/GitHub OAuth with PKCE) and calls the Worker API. All five `VITE_*` values are substituted at build time and are the extension's only server and Supabase settings (no runtime configuration). For tester and store builds put them in `.env.production` and run `pnpm package:extension` ([docs/DEPLOY.md](DEPLOY.md)); for a one-off build:
 
 ```bash
 VITE_SUPABASE_URL=https://<project>.supabase.co \
 VITE_SUPABASE_ANON_KEY=<anon-key> \
 VITE_API_URL=https://<worker-host> \
 VITE_TURNSTILE_SITE_KEY=<turnstile-site-key> \
+VITE_AUTH_PROVIDERS=github \
 pnpm --filter @wildweb/extension build
 ```
 
-With the first three unset, the panel shows disabled sign-in buttons and "sign-in is not configured" and makes no network request. Two extra setup steps are outside this repo:
+`VITE_AUTH_PROVIDERS` lists the providers that are live (`google`, `github`, or both; empty means both), and only listed providers get a sign-in button — list a provider only once it is on in Supabase and open to your players. With the first three unset, the panel shows disabled sign-in buttons and "sign-in is not configured" and makes no network request. Two extra setup steps are outside this repo:
 
 - Add `https://<extension-id>.chromiumapp.org/*` (the extension id is shown on `chrome://extensions`) to the Supabase Auth redirect URL allow-list. The extension uses the flows `chrome.identity.getRedirectURL("oauth")` and `chrome.identity.getRedirectURL("turnstile")`.
 - Set the Worker `EXTENSION_ORIGIN` to `chrome-extension://<extension-id>` (comma-separate several ids) so CORS allows the side panel. `GET /turnstile` serves the Turnstile verification page opened by `chrome.identity.launchWebAuthFlow`; it has no CORS dependency.

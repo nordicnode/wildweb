@@ -419,8 +419,11 @@ https://<ref>.supabase.co/auth/v1/callback
    VITE_SUPABASE_ANON_KEY=<SUPABASE_PUBLIC_KEY>          # sb_publishable_... or legacy anon, never the secret key
    VITE_API_URL=https://wildweb-server.<subdomain>.workers.dev
    VITE_TURNSTILE_SITE_KEY=<TURNSTILE_SITE_KEY>
+   VITE_AUTH_PROVIDERS=github
    WILDWEB_CHROME_EXTENSION_KEY=<the MIIB... line from step 4>
    ```
+
+   `VITE_AUTH_PROVIDERS` lists the sign-in providers that are live (`google`, `github`, or both; empty means both). List only providers that are on in Supabase — and, for Google, open to your players rather than still in Testing — because only listed providers get a sign-in button, and a listed provider that is off dead-ends sign-in.
 
    These are the only settings the extension has. The server URL and Supabase settings come only from these build-time values; nothing is typed in by players or fetched at runtime.
 2. 🤖 ⌨️ Build and package:

@@ -191,6 +191,19 @@ export function friendlyError(error: unknown): FriendlyError {
     return { text: "That didn't work. Try again in a moment.", kind: "server", retry: true };
   }
   if (error instanceof AuthError) {
+    if (error.provider && error.failure) {
+      // Task #87: a closed or denied popup usually means that provider is
+      // not open to this player yet. Name the other button, never the raw
+      // provider error.
+      const name = (provider: string) => (provider === "google" ? "Google" : "GitHub");
+      return {
+        text: error.fallback
+          ? `${name(error.provider)} sign-in isn't open to you yet. Try ${name(error.fallback)}.`
+          : `${name(error.provider)} sign-in isn't open to you yet. Try again later.`,
+        kind: "auth",
+        retry: false,
+      };
+    }
     if (/verification/i.test(error.message)) {
       return {
         text: "The human check was cancelled. Try again when you're ready.",

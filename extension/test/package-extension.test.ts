@@ -237,6 +237,20 @@ describe("build env checks", () => {
     expect(check.problems).toEqual([]);
   });
 
+  it("carries VITE_AUTH_PROVIDERS through, optional but validated (task #87)", () => {
+    const githubOnly = checkBuildEnv({ ...CONFIGURED_ENV, VITE_AUTH_PROVIDERS: "github" });
+    expect(githubOnly.configured).toBe(true);
+    expect(githubOnly.env.VITE_AUTH_PROVIDERS).toBe("github");
+
+    const unset = checkBuildEnv(CONFIGURED_ENV);
+    expect(unset.configured).toBe(true);
+    expect(unset.env.VITE_AUTH_PROVIDERS).toBe("");
+
+    const typo = checkBuildEnv({ ...CONFIGURED_ENV, VITE_AUTH_PROVIDERS: "githb" });
+    expect(typo.configured).toBe(false);
+    expect(typo.problems.join("\n")).toMatch(/VITE_AUTH_PROVIDERS/);
+  });
+
   it("flags missing values and plain http", () => {
     const check = checkBuildEnv({ ...CONFIGURED_ENV, VITE_API_URL: "http://127.0.0.1:8787" });
     expect(check.configured).toBe(false);
