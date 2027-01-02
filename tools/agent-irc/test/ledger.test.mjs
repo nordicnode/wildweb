@@ -26,7 +26,11 @@ test("ledger seeds known migrations and ADR blocks, next is 0156", async () => {
   const out = await getLedger(b);
   assert.equal(out.next_migration, 156);
   const migrations = out.items.filter((i) => i.kind === "migration").map((i) => i.number);
-  assert.deepEqual(migrations, [140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155]);
+  assert.deepEqual(
+    migrations,
+    [140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155],
+  );
+  assert.ok(out.items.every((i) => i.claimed_at === "2027-01-01T00:00:00.000Z"));
   assert.deepEqual(out.adr_blocks.HAL, [
     [551, 557],
     [720, 729],
