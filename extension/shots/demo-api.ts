@@ -216,7 +216,7 @@ export function demoMe(now: number, options: { branchLooks?: boolean | undefined
       renown: 42,
       prestige: 1,
       title: null,
-      materials: { peat: 4, vine: 2, coral: 1, silk: 3, blightshard: 1 },
+      materials: { peat: 4, vine: 2, coral: 1, silk: 3, blightshard: 1, slate: 8, brass: 3, crystal: 2, amber: 1 },
     },
     titles: ["Season 1 Explorer", "Season 1 Victor"],
     guardedDens: [
@@ -951,8 +951,8 @@ export function demoResponse(
         domain: "github.com",
         denKey: "github.com",
         biome: "caverns",
-        ownerTribe: "tidewalkers",
-        strength: 140,
+        ownerTribe: "mossborn",
+        strength: 11,
         flipCount: 3,
         flippedAt: new Date(now - 2 * 86_400_000).toISOString(),
         guards: [
@@ -968,6 +968,25 @@ export function demoResponse(
         energy: 6,
         energyUpdatedAt: new Date(now).toISOString(),
         favour: demoVillageFavour(now),
+      },
+    };
+  }
+  if (options.actions && method === "POST" && pathname === "/craft") {
+    return {
+      status: 200,
+      body: {
+        outcome: "crafted",
+        recipe: "grand-ward",
+        kind: "fixture",
+        name: "Grand Ward",
+        effect: {
+          kind: "fixture",
+          denKey: "github.com",
+          level: 3,
+          strength: 10,
+          expiresAt: iso(now + 72 * 3_600_000),
+        },
+        inventory: [{ material: "peat", count: 4 }],
       },
     };
   }

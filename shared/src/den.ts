@@ -82,3 +82,71 @@ export function denTierAt(strength: number): DenTier {
 export function isDenTier(value: unknown): value is DenTier {
   return value === 0 || value === 1 || value === 2 || value === 3;
 }
+
+// Den upgrades (ADR-0577, task #13): crafted fixtures have levels. One
+// fixture stands on a den at a time, its strength fades over 72 hours like a
+// guard post, and the hard cap below bounds what any den can add to daily
+// yield (through the strength tier) and to weekly biome control.
+export type DenUpgradeLevel = 1 | 2 | 3;
+
+export interface DenUpgrade {
+  level: DenUpgradeLevel;
+  /** Extra guard strength at full fade. */
+  strength: number;
+  /** Hours the strength takes to fade to nothing. */
+  hours: number;
+}
+
+export const DEN_UPGRADES: readonly DenUpgrade[] = [
+  { level: 1, strength: 4, hours: 72 },
+  { level: 2, strength: 7, hours: 72 },
+  { level: 3, strength: 10, hours: 72 },
+];
+
+/** Most strength one den fixture can ever add (ADR-0577). */
+export const DEN_UPGRADE_MAX_STRENGTH = 10;
+
+export function denUpgradeAt(level: number): DenUpgrade | undefined {
+  return DEN_UPGRADES.find((upgrade) => upgrade.level === level);
+}
+
+export function isDenUpgradeLevel(value: unknown): value is DenUpgradeLevel {
+  return value === 1 || value === 2 || value === 3;
+}
+
+/** A fixture's strength at `now`: capped, fading linearly over its life. */
+export function fixtureStrengthAt(level: number, placedAt: number, now: number): number {
+  if (!Number.isFinite(level) || level < 1) {
+    return 0;
+  }
+  const upgrade = denUpgradeAt(Math.min(3, Math.floor(level)));
+  if (!upgrade) {
+    return 0;
+  }
+  const strength = Math.min(DEN_UPGRADE_MAX_STRENGTH, upgrade.strength);
+  const elapsed = now - placedAt;
+  if (elapsed <= 0) {
+    return strength;
+  }
+  const remaining = 1 - elapsed / (upgrade.hours * 3_600_000);
+  return remaining <= 0 ? 0 : strength * remaining;
+}
+
+/**
+ * Whether a fixture of `level` may be placed over `standing`: upgrading or
+ * refreshing the same level is fine, downgrading a standing fixture is not
+ * (a tribemate cannot grief a Grand Ward away with a cheap Ward Stone).
+ */
+export function canPlaceDenUpgrade(
+  standing: { level: number; expiresAt: number } | null,
+  level: number,
+  now: number,
+): boolean {
+  if (!isDenUpgradeLevel(level)) {
+    return false;
+  }
+  if (!standing || standing.expiresAt <= now) {
+    return true;
+  }
+  return level >= standing.level;
+}

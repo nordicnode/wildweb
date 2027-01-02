@@ -49,7 +49,7 @@ describe("recipes data", () => {
       expect(effect.tiers.common ?? 1).toBe(1);
     }
     const fixture = recipeById("ward-stone");
-    expect(fixture?.effect).toEqual({ strength: 4, hours: 72 });
+    expect(fixture?.effect).toEqual({ level: 1, strength: 4, hours: 72 });
     expect(recipeById("purifier")?.effect).toEqual({ careDays: 2 });
     expect(recipeById("warm-nest")?.effect).toEqual({ hours: 6 });
   });

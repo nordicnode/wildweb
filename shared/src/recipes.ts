@@ -1,4 +1,5 @@
 import recipesJson from "../../data/recipes.json";
+import { DEN_UPGRADE_MAX_STRENGTH, type DenUpgradeLevel, denUpgradeAt } from "./den";
 import { RARITY_TIERS, type RarityTier } from "./encounter";
 import { isKnownMaterialId } from "./materials";
 
@@ -23,6 +24,8 @@ export interface LureEffect {
 }
 
 export interface FixtureEffect {
+  /** Den upgrade level (ADR-0577): 1 Ward Stone, 2 Reinforced, 3 Grand. */
+  level: DenUpgradeLevel;
   /** Extra guard strength while the fixture stands. */
   strength: number;
   /** How long the strength takes to fade to nothing. */
@@ -101,12 +104,16 @@ function parseEffect(kind: RecipeKind, raw: unknown, id: string): RecipeEffect {
       return { minutes, tiers };
     }
     case "fixture": {
-      const strength = intIn(raw.strength, 1, 10);
+      const level = intIn(raw.level, 1, 3);
+      const strength = intIn(raw.strength, 1, DEN_UPGRADE_MAX_STRENGTH);
       const hours = intIn(raw.hours, 1, 168);
-      if (strength === null || hours === null) {
-        fail(`${id}.effect needs strength 1..10 and hours 1..168`);
+      if (level === null || strength === null || hours === null) {
+        fail(`${id}.effect needs level 1..3, strength 1..10 and hours 1..168`);
       }
-      return { strength, hours };
+      if (denUpgradeAt(level)?.strength !== strength) {
+        fail(`${id}.effect strength must match its den upgrade level`);
+      }
+      return { level: level as DenUpgradeLevel, strength, hours };
     }
     case "purifier": {
       const careDays = intIn(raw.careDays, 1, 7);

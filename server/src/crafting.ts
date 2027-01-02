@@ -14,7 +14,7 @@ import { type DenTargets, denTargetError } from "./wild-sites";
 
 export type CraftEffect =
   | { kind: "lure"; denKey: string; tiers: Record<string, number>; expiresAt: string }
-  | { kind: "fixture"; denKey: string; strength: number; expiresAt: string }
+  | { kind: "fixture"; denKey: string; level: number; strength: number; expiresAt: string }
   | { kind: "purifier"; creatureId: string; blightCareDays: number }
   | { kind: "incubator"; eggId: string; hatchAt: string };
 
@@ -24,6 +24,7 @@ export interface CraftTarget {
   tiers?: Record<string, number>;
   minutes?: number;
   tribe?: string;
+  level?: number;
   strength?: number;
   hours?: number;
   creatureId?: string;
@@ -46,6 +47,7 @@ export type CraftResult =
   | {
       outcome:
         | "den_not_owned"
+        | "fixture_stronger"
         | "not_blighted"
         | "lure_active"
         | "egg_already_warmed"
@@ -122,6 +124,7 @@ export function registerCraftRoutes(app: Hono<AppEnv>, ctx: CraftRouteContext): 
         target.tiers = { ...recipe.effect.tiers };
         target.minutes = recipe.effect.minutes;
       } else {
+        target.level = recipe.effect.level;
         target.strength = recipe.effect.strength;
         target.hours = recipe.effect.hours;
         const profile = await repository.getProfile(userId);
@@ -182,6 +185,13 @@ export function registerCraftRoutes(app: Hono<AppEnv>, ctx: CraftRouteContext): 
         return errorResponse(c, 409, "profile_required", "Complete signup first");
       case "den_not_owned":
         return errorResponse(c, 409, "den_not_owned", "Your tribe must hold that den");
+      case "fixture_stronger":
+        return errorResponse(
+          c,
+          409,
+          "fixture_stronger",
+          "A stronger ward already stands on that den",
+        );
       case "not_blighted":
         return errorResponse(
           c,

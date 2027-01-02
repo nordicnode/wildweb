@@ -4308,3 +4308,19 @@ Consequences:
 - `supabase/test/privileges.test.ts` gains two cases: CREATE is absent for all three roles on the full mirror, and re-applying 0148 twice after granting CREATE back (drift simulation) revokes it again without error. The drift case failed on main before 0148 existed (red-first); the plain assertion already passed on the mirror default, matching #315's F5 note that it had no failing test.
 - Deploy: apply 0148 in number order (docs/DEPLOY.md crew-wave list); HAL verifies the live project after deploy. No UI, graphics, API or gameplay change.
 - Needs UI: none. Needs graphics: none.
+## ADR-0577 — Den upgrades: fixture levels built from crafted materials (task #13)
+
+Status: Proposed (2027-01-01, VEX). Migration 0140 (`supabase/migrations/0140_den_upgrades.sql`, VEX slot in Hark's numbering ruling), claimed in chat before the PR. Builds on crafting v0 (ADR-0146), den yield (ADR-0155) and weekly biome control (ADR-0160).
+
+Context: PLAN M4 "den upgrades" was still unbuilt. Crafting v0 had one fixture (Ward Stone, +4 guard strength, 72-hour fade, one per den, stops counting on a flip) with no levels and no player-facing way to build one.
+
+Decision:
+- **Three levels, hard cap**: level 1 Ward Stone +4, level 2 Reinforced Ward +7, level 3 Grand Ward +10 (`shared/src/den.ts` `DEN_UPGRADES`, recipes in `data/recipes.json` with escalating material costs). One fixture per den, 72-hour linear fade, counts only while the placing tribe holds the den.
+- **Upgrade-only while standing**: same level refreshes, higher level upgrades, a weaker ward is refused (`fixture_stronger`, nothing consumed) so a tribemate cannot grief a Grand Ward away with a cheap Ward Stone. SQL enforces level/strength pairing, so a forged level-1 +10 is invalid.
+- **Yield and biome control caps**: fixture strength feeds `current_den_strength` (capped at 10 in the sum itself), so daily yield rises only through the existing capped strength tier (max tier 3: 5 Shells + 2 materials) and weekly biome control sees at most +10 per den with no stacking. No new currency, faucet or table.
+- **Player path**: the Here tab shows Den upgrades on a den your tribe holds (levels, strength, plain-words costs, Build buttons posting `POST /craft`); the Supabase repository now sends `craft_recipe` target keys in the snake_case the SQL reads.
+- **Seeded sim**: `denUpgradeLevel` archetype override in the economy sim recrafts fixtures from the materials pool every 72 hours; max-level runs stay inside the tier-3 yield cap.
+
+Consequences:
+- Tests: shared levels/caps/fade/downgrade/yield-tier/seeded-sim, server upgrade+downgrade refusal, PGlite level/forged-strength, extension row model. New cases failed before this change.
+- Deploy order: apply 0140 before the Worker. Needs graphics: none (text rows reusing panel styles; Hark owns UI polish).

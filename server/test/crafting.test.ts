@@ -223,6 +223,42 @@ describe("POST /craft (ADR-0146)", () => {
     expect(await ctx.repository.listMaterials(USER)).toEqual(before);
   });
 
+  it("upgrades a den fixture by level and refuses a downgrade (ADR-0577)", async () => {
+    const ctx = setup();
+    await ctx.repository.createProfileIfMissing(USER, "Ada");
+    await ctx.repository.pickTribe(USER, "mossborn");
+    const denKey = DEN_OF.swamp;
+    ctx.repository.dens.set(denKey, {
+      domain: denKey,
+      biome: "swamp",
+      ownerTribe: "mossborn",
+      strength: 0,
+      updatedAt: T0_ISO,
+    });
+    await giveMaterials(ctx.repository, ["slate", "brass", "crystal", "amber"], 20);
+    const grand = await ctx.craft({ recipe: "grand-ward", denKey });
+    expect(grand.status).toBe(200);
+    const body = (await grand.json()) as CraftBody;
+    expect(body.effect).toMatchObject({ kind: "fixture", denKey, level: 3, strength: 10 });
+    expect(ctx.repository.fixtures.get(denKey)).toMatchObject({ level: 3, strength: 10 });
+
+    // A weaker ward cannot replace the standing Grand Ward, costing nothing.
+    const before = await ctx.repository.listMaterials(USER);
+    const weaker = await ctx.craft({ recipe: "ward-stone", denKey });
+    expect(weaker.status).toBe(409);
+    expect(((await weaker.json()) as CraftBody).error?.code).toBe("fixture_stronger");
+    expect(await ctx.repository.listMaterials(USER)).toEqual(before);
+    expect(ctx.repository.fixtures.get(denKey)?.level).toBe(3);
+
+    // Same level refreshes; after it fades a level 1 ward stands again.
+    const refresh = await ctx.craft({ recipe: "grand-ward", denKey });
+    expect(refresh.status).toBe(200);
+    ctx.setNow(START + 73 * 3_600_000);
+    const again = await ctx.craft({ recipe: "ward-stone", denKey });
+    expect(again.status).toBe(200);
+    expect(ctx.repository.fixtures.get(denKey)).toMatchObject({ level: 1, strength: 4 });
+  });
+
   it("needs a tribe before placing a fixture", async () => {
     const ctx = setup();
     await ctx.repository.createProfileIfMissing(USER, "Ada");

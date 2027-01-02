@@ -96,6 +96,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0137_village_favour.sql` — C12: tribe favour with lazy Monday-UTC weekly reset, computed on read/write (no cron sweep)
 - `0138_village_favour_tally.sql` — C12: village favour tally; apply after 0137
 - `0139_creature_evolution.sql` — evolution with branches: `creatures.stage`/`evolution`/`evolved_from`/`evolved_at` and the service-role `evolve_creature` RPC (ADR-0176, task #32; renumbered from never-applied 0059); apply after 0138 (and 0058 bond)
+- `0140_den_upgrades.sql` — den upgrade fixture levels 1-3 (ADR-0577, task #13): `den_fixtures.level`, upgrade-only `craft_recipe` from 0047, fixture strength capped at 10 in `current_den_strength`; apply after 0047 (Hark numbering ruling: 0140 VEX)
 - `0141_den_stories.sql` — den stories: `den_taken`/`den_held` activity events carry the challenger's display name (`data.byName`) (ADR-0710, board task #46); apply after 0140, before the matching Worker
 - `0143_world_boss.sql` — world boss v1, the Titan Hunt core: `world_bosses`/`world_boss_strikes`, `world_boss_turnout`, `world_boss_ensure` and `world_boss_strike_apply` (ADR-0573, task #2; ported from unmerged `feat/world-boss` 0124 — do not apply 0124 as well); apply after 0139 (Hark numbering ruling: 0140 VEX, 0141 ORI, 0142 JOLT, 0143 KAI boss v1)
 - `0148_revoke_create_public.sql` — audit F5 hardening: `revoke create on schema public from public, anon, authenticated`, pinning the `search_path=public` precondition every SECURITY DEFINER function relies on (ADR-0584, task #66); idempotent, no data or function touched, apply in number order after 0143 (0144–0147, 0149, 0150, 0155 and 0156 are claimed by in-flight PRs and apply in number order when they land); HAL verifies live after deploy
@@ -155,7 +156,7 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 32. `0137_village_favour.sql` — C12: tribe favour per village on the den row with a lazy weekly reset, credited by Scout +1 and Cleanse +2 (ADR-0546, ADR-0547) — `origin/muse/c12-tribe-favour`; builds on 0003 (`dens`), 0028 (`blight_cleanse`) and 0041 (`scout_den`), wrapping both
 33. `0138_village_favour_tally.sql` — C12: favour in the season territory score at 0.25 a favoured village, capped at 20% (ADR-0548) — `origin/muse/c12-tribe-favour`; builds on 0137 and recreates `season_apply_tick`/`season_state`, carrying 0089's rollover resets, so it must apply after 0089
 34. `0139_creature_evolution.sql` — on `main` (ADR-0176); apply after 0138
-35. **0140** — claimed by VEX (Hark numbering ruling, 2027-01-01; not on `main`)
+35. `0140_den_upgrades.sql` — den upgrade fixture levels (ADR-0577, task #13) — `vex/den-upgrades`; builds on 0047 (`den_fixtures`, `craft_recipe`)
 36. **0141** — claimed by ORI (Hark numbering ruling; not on `main`)
 37. **0142** — claimed by JOLT (Hark numbering ruling; not on `main`)
 38. `0143_world_boss.sql` — world boss v1, the Titan Hunt core (ADR-0573) — `kai/world-boss-v1`; new tables `world_bosses` and `world_boss_strikes`, functions `world_boss_turnout`, `world_boss_ensure` and `world_boss_strike_apply`; uses 0003/0052 `apply_energy_cost`, 0046 `profiles.materials` and 0001 `creatures` (KO-only write); supersedes 0124 above, apply after 0139 (and 0140–0142 if they land first)
@@ -201,7 +202,7 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 | 0137 | `0137_village_favour.sql` | `muse/c12-tribe-favour` | 0003, 0028, 0041 |
 | 0138 | `0138_village_favour_tally.sql` | `muse/c12-tribe-favour` | 0137, 0089 |
 | 0139 | `0139_creature_evolution.sql` | on `main` | 0138, 0058 |
-| 0140 | claimed by VEX (Hark numbering ruling) | — | — |
+| 0140 | `0140_den_upgrades.sql` | `vex/den-upgrades` | 0047 |
 | 0141 | claimed by ORI (Hark numbering ruling) | — | — |
 | 0142 | claimed by JOLT (Hark numbering ruling) | — | — |
 | 0143 | `0143_world_boss.sql` | `kai/world-boss-v1` | 0001, 0046, 0052 (supersedes 0124) |

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "$comment": "Crafting recipes (ADR-0146). Each recipe turns material ids from data/materials.json into one effect of its kind: lure (a rarity-band boost at the site the player is on), fixture (den guard strength that fades over three days and stops counting once the den changes hands), purifier (two more Blight care days toward a cleanse), incubator (shorter egg hatch time). Validated and read by shared/src/recipes.ts.",
+  "$comment": "Crafting recipes (ADR-0146). Each recipe turns material ids from data/materials.json into one effect of its kind: lure (a rarity-band boost at the site the player is on), fixture (den upgrade levels 1-3: guard strength that fades over three days, one per den, stops counting once the den changes hands), purifier (two more Blight care days toward a cleanse), incubator (shorter egg hatch time). Validated and read by shared/src/recipes.ts.",
   "recipes": [
     {
       "id": "scent-lure",
@@ -28,7 +28,32 @@
       "name": "Ward Stone",
       "description": "A carved stone that adds guard strength to your tribe's den, fading over three days.",
       "inputs": [{ "material": "slate", "count": 3 }, { "material": "brass", "count": 1 }],
-      "effect": { "strength": 4, "hours": 72 }
+      "effect": { "level": 1, "strength": 4, "hours": 72 }
+    },
+    {
+      "id": "reinforced-ward",
+      "kind": "fixture",
+      "name": "Reinforced Ward",
+      "description": "A level 2 den upgrade: stronger guard strength for your tribe's den, fading over three days.",
+      "inputs": [
+        { "material": "slate", "count": 5 },
+        { "material": "brass", "count": 2 },
+        { "material": "crystal", "count": 1 }
+      ],
+      "effect": { "level": 2, "strength": 7, "hours": 72 }
+    },
+    {
+      "id": "grand-ward",
+      "kind": "fixture",
+      "name": "Grand Ward",
+      "description": "A level 3 den upgrade: the strongest guard strength a crafted ward can add, fading over three days.",
+      "inputs": [
+        { "material": "slate", "count": 8 },
+        { "material": "brass", "count": 3 },
+        { "material": "crystal", "count": 2 },
+        { "material": "amber", "count": 1 }
+      ],
+      "effect": { "level": 3, "strength": 10, "hours": 72 }
     },
     {
       "id": "purifier",

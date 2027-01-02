@@ -1,9 +1,10 @@
 import { ACTION_COSTS, ENERGY } from "../constants";
 import { CREATURE_STATS, levelForXp, XP_AWARDS } from "../creature-stats";
-import { type DenTier, denStrengthAt, denTierAt } from "../den";
+import { type DenTier, denStrengthAt, denTierAt, fixtureStrengthAt } from "../den";
 import { ENCOUNTER } from "../encounter";
 import { BLIGHT_SHARDS, DEN_BIOME_MATERIAL, DEN_HELD_AWARD, DEN_YIELD, FORAGE } from "../materials";
 import { QUEST, QUEST_POOL, type QuestTemplate } from "../quests";
+import { recipesOfKind } from "../recipes";
 import { createRng, type Rng } from "../rng";
 import { RENOWN_AWARDS, SEASON_RULES } from "../seasons";
 import { TRADER, type TraderGood, traderGoods, traderPrice } from "../trader";
@@ -70,6 +71,8 @@ export interface SimArchetype {
   worldBossTier: 0 | 1 | 2 | 3;
   /** Purifiers crafted per day (the only Blightshard sink, 1 shard each). */
   purifiersPerDay: number;
+  /** Den upgrade fixture level kept on each den (ADR-0577); 0 = none. */
+  denUpgradeLevel: 0 | 1 | 2 | 3;
 }
 
 export const SIM_ARCHETYPES: Readonly<Record<ArchetypeId, SimArchetype>> = {
@@ -94,6 +97,7 @@ export const SIM_ARCHETYPES: Readonly<Record<ArchetypeId, SimArchetype>> = {
     villageDonationsPerDay: 0,
     worldBossTier: 1,
     purifiersPerDay: 0,
+    denUpgradeLevel: 0,
   },
   regular: {
     id: "regular",
@@ -116,6 +120,7 @@ export const SIM_ARCHETYPES: Readonly<Record<ArchetypeId, SimArchetype>> = {
     villageDonationsPerDay: 10,
     worldBossTier: 2,
     purifiersPerDay: 0.25,
+    denUpgradeLevel: 0,
   },
   grinder: {
     id: "grinder",
@@ -138,6 +143,7 @@ export const SIM_ARCHETYPES: Readonly<Record<ArchetypeId, SimArchetype>> = {
     villageDonationsPerDay: 50,
     worldBossTier: 3,
     purifiersPerDay: 1,
+    denUpgradeLevel: 0,
   },
 };
 
@@ -257,6 +263,8 @@ export interface EconomySummary {
     filledOnDay: number | null;
   };
   denYield: { shells: number; material: number; dens: number; averageTier: number };
+  /** Den upgrade fixtures crafted in the run (ADR-0577). */
+  denUpgrades: { level: number; crafted: number; materialsSpent: number };
   renown: { total: number; perActiveDay: number; maxDay: number; cappedDays: number };
   village: { requestShells: number; materialSpent: number; donations: number };
   trader: {
@@ -389,6 +397,13 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
   let renownMaxDay = 0;
   let renownCappedDays = 0;
   let denTierSum = 0;
+  const fixturePlacedAtMs: Array<number | null> = dens.map(() => null);
+  let fixturesCrafted = 0;
+  let fixtureMaterialsSpent = 0;
+  const fixtureRecipe = recipesOfKind("fixture").find(
+    (recipe) => recipe.kind === "fixture" && recipe.effect.level === archetype.denUpgradeLevel,
+  );
+  const fixtureCost = fixtureRecipe?.inputs.reduce((sum, input) => sum + input.count, 0) ?? 0;
   let denTierDays = 0;
   let activeDays = 0;
   let marketDays = 0;
@@ -572,7 +587,7 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
 
     // Den yield: den_yield_tick runs once per UTC day.
     const endMs = (day * DAY_MINUTES + DAY_MINUTES - 1) * MINUTE_MS;
-    for (const slots of dens) {
+    for (const [denIndex, slots] of dens.entries()) {
       const posts = slots.map((slot) => ({
         guardStat: slot.guardStat,
         postedAt: slot.postedAtMin * MINUTE_MS,
@@ -581,7 +596,26 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       if (!live) {
         continue;
       }
-      const strength = denStrengthAt(posts, endMs);
+      // Den upgrade fixture (ADR-0577): recrafted when it fades out, paid
+      // from the materials pool; one per den, strength capped by level.
+      if (archetype.denUpgradeLevel > 0 && fixtureCost > 0) {
+        const placedAt = fixturePlacedAtMs[denIndex] ?? null;
+        if (
+          (placedAt === null || endMs - placedAt >= 72 * 60 * MINUTE_MS) &&
+          materials >= fixtureCost
+        ) {
+          materials -= fixtureCost;
+          fixtureMaterialsSpent += fixtureCost;
+          fixturesCrafted += 1;
+          fixturePlacedAtMs[denIndex] = endMs;
+        }
+      }
+      const fixturePlacedAt = fixturePlacedAtMs[denIndex] ?? null;
+      const strength =
+        denStrengthAt(posts, endMs) +
+        (fixturePlacedAt === null
+          ? 0
+          : fixtureStrengthAt(archetype.denUpgradeLevel, fixturePlacedAt, endMs));
       const tier: DenTier = denTierAt(strength);
       const pay = DEN_YIELD[tier];
       const biome = biomeIds[rng.nextInt(0, biomeIds.length)] as keyof typeof DEN_BIOME_MATERIAL;
@@ -873,6 +907,11 @@ export function simulateEconomy(options: EconomySimOptions = {}): EconomySummary
       material: denMaterial,
       dens: archetype.dens,
       averageTier: denTierDays > 0 ? denTierSum / denTierDays : 0,
+    },
+    denUpgrades: {
+      level: archetype.denUpgradeLevel,
+      crafted: fixturesCrafted,
+      materialsSpent: fixtureMaterialsSpent,
     },
     renown: {
       total: renownTotal,
