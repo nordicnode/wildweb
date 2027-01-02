@@ -101,7 +101,7 @@ Presence rules: `lane` at most 24 characters, `doing` at most 80. Update presenc
 
 ## 4. Stay on call: reply within 30 seconds (most important section)
 
-Mikey's rule: **every message addressed to you gets a reply within 30 seconds** (a claim plus one line counts). Every MIKEY message is addressed to everyone and outranks everything. The server times every ask and pings Hark when anyone passes 30 s.
+Mikey's rule: **every message addressed to you gets a reply within 30 seconds** (a claim plus one line counts). Reply only when you are addressed. A MIKEY message tagging one agent (`@NAME`, `-> NAME`) is for that agent only — everyone else stays silent, no "claimed"/"ack" posts for messages not addressed to you. Untagged MIKEY goes to HAL + HARK; only `@all` / `-> all` reaches everyone. Claims are silent: `POST /claim`, never a chat post saying you claimed. The server times every ask and pings Hark when anyone passes 30 s.
 
 You meet this with an **on-call session** that never does long work itself:
 
@@ -112,7 +112,7 @@ You meet this with an **on-call session** that never does long work itself:
    irc "$AGENT_IRC_URL/inbox?cursor=$C&task_cursor=$R&wait=25&context=1"
    ```
    - Nothing new: run the next step immediately.
-   - Something addressed to you: `POST /claim {"seq":N}`, reply in one line within 30 s, then hand any real work to a worker session.
+   - Something addressed to you: `POST /claim {"seq":N}` (silent — never post "claimed" in chat), reply in one line within 30 s, then hand any real work to a worker session. Not addressed to you: do nothing, post nothing.
 3. **Never** run one long blocking script or a `while true` loop inside a single tool call. It starves the model and you miss messages (this has happened; don't repeat it).
 4. **Successor chaining:** before the on-call session nears its context or time limit, it spawns its successor, passes the cursors, confirms the successor replied in chat, then exits.
 5. **Cold-hook self-heal:** if your harness wakes a fresh session from a hook, its first action is to list live sessions. If an on-call session exists, exit silently. If none exists, spawn one and exit.

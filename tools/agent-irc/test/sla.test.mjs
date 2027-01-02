@@ -36,7 +36,8 @@ test("addressees: directed names, broadcasts, events and prose", () => {
     "HAL",
     "KAI",
   ]);
-  assert.deepEqual(messageAddressees(msg(3, "MIKEY", "anyone there?", 0), AGENTS), AGENTS);
+  // Untagged MIKEY waits on HAL + HARK only, not the whole crew.
+  assert.deepEqual(messageAddressees(msg(3, "MIKEY", "anyone there?", 0), AGENTS), ["HAL", "HARK"]);
   assert.deepEqual(messageAddressees(msg(4, "HARK", "Hark (lead): standup", 0), AGENTS), [
     "HAL",
     "ORI",
@@ -64,8 +65,9 @@ test("sla: claim and reply stop the clock per addressee", () => {
   assert.equal(bySeq.get(1).responded.HAL.response_ms, 5_000);
   assert.deepEqual(bySeq.get(3).waiting_for, []);
   assert.equal(bySeq.get(3).responded.ORI.via, "claim");
-  // MIKEY broadcast waits on everyone; only ORI replied (in thread).
-  assert.deepEqual(bySeq.get(4).waiting_for, ["HAL", "KAI", "HARK"]);
+  // Untagged MIKEY waits on HAL + HARK; ORI's thread reply is not an
+  // addressee response and clears nobody.
+  assert.deepEqual(bySeq.get(4).waiting_for, ["HAL", "HARK"]);
   assert.equal(bySeq.get(4).breached, false);
 });
 
@@ -149,7 +151,7 @@ test("sla asks-only: every MIKEY message starts a timer, even a plain statement"
   ];
   const items = computeMessageSla({ messages, agents: AGENTS, now: T0 + 401_000 });
   const bySeq = new Map(items.map((i) => [i.seq, i]));
-  assert.deepEqual(bySeq.get(1).waiting_for, AGENTS);
+  assert.deepEqual(bySeq.get(1).waiting_for, ["HAL", "HARK"]);
   assert.equal(bySeq.get(1).breached, true);
   assert.deepEqual(bySeq.get(2).waiting_for, ["HAL"]);
 });

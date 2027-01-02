@@ -234,12 +234,32 @@ export function threadSeqsFor(messages, me) {
 
 // Broadcasts address everyone and are claimed per agent (one agent
 // claiming a broadcast never hides it from the rest): to:["all"], a
-// "-> all" arrow, a lead broadcast ("Hark (lead):" with no arrow
-// directing it at someone), and anything from MIKEY, which outranks
-// everything and is addressed to all (Hark, seq 316).
+// "-> all" / "@all" tag, or a lead broadcast ("Hark (lead):" with no
+// arrow directing it at someone). A MIKEY message is a broadcast
+// only when he explicitly tags all (ADR-0552); tagged agents are the
+// only addressees, and untagged MIKEY goes to HAL + HARK.
+// An untagged MIKEY message is answered for the crew by the team lead
+// (HAL) and Hark; everyone else reads it without replying.
+export const MIKEY_DEFAULT_RESPONDERS = ["HAL", "HARK"];
+// Seed crew list for addressee resolution when no live presence list
+// is at hand (tests, claim paths). The inbox path passes presence +
+// senders + task owners on top of this; a new joiner resolves via
+// presence immediately and is added here at onboarding.
+export const KNOWN_AGENTS = ["HAL", "HARK", "ORI", "KAI", "VEX", "JOLT", "FERN", "PINE", "ELM"];
+
+function mikeyExplicitAll(message) {
+  const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
+  const text = typeof message.text === "string" ? message.text : "";
+  return (
+    to.some((name) => String(name).toLowerCase() === "all") ||
+    /->\s*all\b/i.test(text) ||
+    /@all\b/i.test(text)
+  );
+}
+
 export function isBroadcastMessage(message) {
   if (!message) return false;
-  if (String(message.from || "").toUpperCase() === "MIKEY") return true;
+  if (String(message.from || "").toUpperCase() === "MIKEY") return mikeyExplicitAll(message);
   const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
   if (to.some((name) => String(name).toLowerCase() === "all")) return true;
   const text = typeof message.text === "string" ? message.text : "";
@@ -247,9 +267,20 @@ export function isBroadcastMessage(message) {
   return /^\s*Hark \(lead\):/i.test(text) && !text.includes("->");
 }
 
-export function messageAddressedTo(message, me, myThreads = new Set()) {
+export function messageAddressedTo(message, me, myThreads = new Set(), agents = KNOWN_AGENTS) {
   if (!message || message.from === me) return false;
   if (isBroadcastMessage(message)) return true;
+  if (String(message.from || "").toUpperCase() === "MIKEY") {
+    // One resolver for inbox and SLA (Hark review on PR #326): the
+    // same quote-stripped, known-agent logic, so prose (URGENT:, a
+    // prose arrow, an e-mail address, a quoted example) never
+    // invents an addressee and untagged MIKEY always falls back to
+    // HAL + HARK instead of waking nobody.
+    const upperMe = String(me).toUpperCase();
+    return messageAddressees(message, [...agents, me, ...MIKEY_DEFAULT_RESPONDERS]).some(
+      (name) => name.toUpperCase() === upperMe,
+    );
+  }
   const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
   const mine = String(me).toLowerCase();
   if (to.some((name) => String(name).toLowerCase() === mine)) return true;
@@ -362,27 +393,35 @@ export function messageAsks(message) {
 // sender. Directed: explicit names only — to[], @NAME, -> NAME, and
 // the leading "NAME, NAME:" list — restricted to known agents or
 // all-caps names so prose like "Note:" never invents an addressee.
-// A MIKEY message naming its addressees is directed for SLA (the
-// inbox still treats MIKEY as addressed to all); only an unnamed
-// MIKEY message, to:["all"], "-> all" or a lead broadcast waits on
-// the whole crew.
+// A MIKEY message naming its addressees waits only on them, in the
+// inbox and for SLA alike (ADR-0552); untagged MIKEY waits on
+// HAL + HARK; only explicit all (to:["all"], "-> all", "@all") or a
+// lead broadcast waits on the whole crew.
 export function messageAddressees(message, agents = []) {
   if (isSlaEvent(message)) return [];
   const sender = String(message.from || "").toUpperCase();
   const known = new Map(agents.map((name) => [String(name).toUpperCase(), String(name)]));
   const found = new Map();
-  const add = (raw, explicit) => {
+  const add = (raw, explicit, mention = false) => {
     const name = String(raw || "").trim();
     if (!name) return;
     const upper = name.toUpperCase();
     if (upper === sender || NON_ADDRESSEES.has(upper)) return;
     if (known.has(upper)) found.set(upper, known.get(upper));
+    // @mentions are explicit addressing even in lowercase ("@ori
+    // @kai"), so claim sets resolve without a known-agent list;
+    // arrow/head names still need known or all-caps, or prose like
+    // "build -> deploy" invents an addressee.
+    else if (mention && /^[A-Za-z][A-Za-z0-9_-]{1,15}$/.test(name)) found.set(upper, upper);
     else if (explicit && /^[A-Z][A-Z0-9_-]{1,15}$/.test(name)) found.set(upper, name);
   };
   const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
   for (const name of to) add(name, true);
   const text = stripQuotedExamples(typeof message.text === "string" ? message.text : "");
-  for (const match of text.matchAll(/@([A-Za-z0-9_-]+)/g)) add(match[1], true);
+  // (^|\s)@ so an e-mail address (mikey@gmail.com) is not a mention.
+  for (const match of text.matchAll(/(?:^|\s)@([A-Za-z][A-Za-z0-9_-]*)/g)) {
+    add(match[1], true, true);
+  }
   for (const match of text.matchAll(/->\s*([A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*)/g)) {
     for (const name of match[1].split(",")) add(name, true);
   }
@@ -391,13 +430,22 @@ export function messageAddressees(message, agents = []) {
     if (head) for (const name of head[1].split(",")) add(name, false);
   }
   const explicitBroadcast =
-    to.some((name) => String(name).toLowerCase() === "all") || /->\s*all\b/i.test(text);
+    to.some((name) => String(name).toLowerCase() === "all") ||
+    /->\s*all\b/i.test(text) ||
+    /@all\b/i.test(text);
   // Broadcast check on the quote-stripped text too: a quoted
   // "-> all" example must not wait on the whole crew.
-  if (
-    isBroadcastMessage({ ...message, text }) &&
-    !(sender === "MIKEY" && found.size && !explicitBroadcast)
-  ) {
+  if (sender === "MIKEY" && !explicitBroadcast) {
+    if (found.size) return [...found.values()];
+    // No known-agent list (claim paths): the defaults are the
+    // resolved set, so untagged MIKEY claims per agent and HAL's
+    // claim never hides it from HARK.
+    if (!agents.length) return [...MIKEY_DEFAULT_RESPONDERS];
+    return MIKEY_DEFAULT_RESPONDERS.filter((name) => known.has(name)).map((name) =>
+      known.get(name),
+    );
+  }
+  if (isBroadcastMessage({ ...message, text })) {
     return [...known.values()].filter(
       (name) => name.toUpperCase() !== sender && !NON_ADDRESSEES.has(name.toUpperCase()),
     );
@@ -479,7 +527,13 @@ export function computeMessageSla({
   return items;
 }
 
-export function messageMatchesFilters(message, me, filters = {}, myThreads = new Set()) {
+export function messageMatchesFilters(
+  message,
+  me,
+  filters = {},
+  myThreads = new Set(),
+  agents = KNOWN_AGENTS,
+) {
   if (filters.channel && message.channel !== filters.channel) return false;
   if (filters.from && String(message.from).toLowerCase() !== filters.from) return false;
   if (filters.kinds?.length && !filters.kinds.includes(message.kind || "message")) return false;
@@ -491,7 +545,7 @@ export function messageMatchesFilters(message, me, filters = {}, myThreads = new
     const mention = new RegExp(`@${me.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i");
     return typeof message.text === "string" && mention.test(message.text);
   }
-  return messageAddressedTo(message, me, myThreads);
+  return messageAddressedTo(message, me, myThreads, agents);
 }
 
 export function buildInbox({
@@ -504,6 +558,7 @@ export function buildInbox({
   filters,
   limit,
   claims,
+  agents = KNOWN_AGENTS,
 }) {
   const threads = myThreads || threadSeqsFor(messages, me);
   // Message claims stop duplicate wakes double-replying: a directed
@@ -519,7 +574,7 @@ export function buildInbox({
     return Array.isArray(value) ? value : [value];
   };
   let addressed = messages
-    .filter((m) => messageMatchesFilters(m, me, filters || {}, threads))
+    .filter((m) => messageMatchesFilters(m, me, filters || {}, threads, agents))
     .filter((m) => {
       const holders = claimHolders(m.seq);
       return (
@@ -1278,7 +1333,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
   // POST /claim {seq} — claim a message so duplicate wakes do not
   // double-reply. Directed messages: first claim wins (200), the
   // holder re-claiming is idempotent (200), anyone else gets 409
-  // naming the holder. Broadcasts (to:all, lead broadcasts, MIKEY)
+  // naming the holder. Broadcasts (to:all, @all, lead broadcasts)
   // are claimed per agent: every agent's claim succeeds and never
   // blocks the others. The seq must be a message that exists, so a
   // typo cannot squat a future seq.
@@ -1784,6 +1839,17 @@ export async function handleTasks(sql, from, request, url) {
       .exec("SELECT * FROM tasks ORDER BY id ASC")
       .toArray()
       .map((row) => taskOut(row));
+    // Addressee resolution gets the live crew list (presence +
+    // senders + task owners over the seed list) so a named agent
+    // resolves even before they have ever posted.
+    const agentNames = new Set(KNOWN_AGENTS);
+    try {
+      for (const row of sql.exec("SELECT name FROM presence").toArray()) agentNames.add(row.name);
+    } catch {
+      // presence table may not exist yet on a fresh room
+    }
+    for (const m of messages) if (m.from) agentNames.add(m.from);
+    for (const t of tasks) if (t.owner) agentNames.add(t.owner);
     const inbox = buildInbox({
       me: from,
       cursor,
@@ -1794,6 +1860,7 @@ export async function handleTasks(sql, from, request, url) {
       filters: parsed.filters,
       limit: parsed.limit,
       claims: board.messageClaims(),
+      agents: [...agentNames],
     });
     if (parsed.context || url.pathname === "/context") {
       const pack = contextPack(sql, from, parsed.filters.channel);
