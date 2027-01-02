@@ -2045,3 +2045,147 @@ button[data-action="evolve-continue"] {
   font-size: 0.85rem;
   color: var(--accent-hi, var(--accent));
 }
+
+/* Welcome page (O8, ADR-0711): hub.html#welcome on first install. */
+.welcome-panel {
+  padding: 0 24px 40px;
+}
+.welcome-page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding-top: 36px;
+  text-align: center;
+}
+.welcome-emblem {
+  display: flex;
+  justify-content: center;
+}
+.welcome-emblem .pixel-art {
+  max-width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+.welcome-line {
+  font:
+    bold 30px Silkscreen,
+    monospace;
+  color: #fff3d6;
+  margin: 18px 0 6px;
+}
+.welcome-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-top: 22px;
+}
+/* Code-drawn pixel arrow pointing up at the extensions button. */
+.welcome-arrow {
+  flex: none;
+  width: 18px;
+  height: 30px;
+  background: var(--accent);
+  clip-path: polygon(50% 0, 100% 40%, 68% 40%, 68% 100%, 32% 100%, 32% 40%, 0 40%);
+  animation: welcome-arrow-bob 0.9s steps(2) infinite;
+}
+@keyframes welcome-arrow-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+.welcome-pin-line {
+  font:
+    bold 20px Silkscreen,
+    monospace;
+  color: var(--accent);
+  margin: 0;
+  text-align: left;
+}
+.welcome-note {
+  color: var(--muted);
+  font-size: 18px;
+  max-width: 560px;
+  margin: 12px auto 0;
+}
+.welcome-sites-title {
+  font:
+    bold 18px Silkscreen,
+    monospace;
+  color: #fff3d6;
+  margin: 34px 0 12px;
+}
+.welcome-sites {
+  display: flex;
+  gap: 14px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.welcome-site {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 240px;
+  padding: 10px;
+  background: var(--panel);
+  border: 2px solid var(--edge);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  text-decoration: none;
+  text-align: left;
+}
+.welcome-site:hover,
+.welcome-site:focus-visible {
+  border-color: var(--accent);
+}
+.welcome-site .art-biome {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 1;
+  object-fit: cover;
+  border: 2px solid var(--edge);
+  image-rendering: pixelated;
+}
+.welcome-site-name {
+  font:
+    bold 16px Silkscreen,
+    monospace;
+  color: #fff3d6;
+}
+.welcome-site-line {
+  color: var(--muted);
+  font-size: 16px;
+}
+.welcome-map-link {
+  display: inline-block;
+  margin-top: 30px;
+  font:
+    15px Silkscreen,
+    monospace;
+  color: var(--ink);
+  background: #1c2544;
+  border: 2px solid var(--edge);
+  padding: 7px 16px;
+  text-decoration: none;
+}
+.welcome-map-link:hover,
+.welcome-map-link:focus-visible {
+  border-color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .welcome-arrow {
+    animation: none;
+  }
+}
+@media (max-width: 480px) {
+  .welcome-line {
+    font-size: 22px;
+  }
+  .welcome-site {
+    width: 100%;
+    max-width: 320px;
+  }
+}

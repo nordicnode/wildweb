@@ -298,17 +298,24 @@ describe("extension sources", () => {
     for (const file of sources) {
       const text = readFileSync(path.join(srcDir, file), "utf8");
       // Narrow allow-list: about-credits.ts alone may hard-code the public
-      // credit/licence pages it links to (Creative Commons, IMO, NOAA SWPC).
-      // These are attribution links shown to players, not service endpoints;
+      // credit/licence pages it links to (Creative Commons, IMO, NOAA SWPC),
+      // and onboarding.ts alone the three public "pick a site to start"
+      // links (Wikipedia, BBC News, YouTube) a new player may choose to
+      // open. These are player-facing links, not service endpoints;
       // stripping only those known hosts keeps the guard intact for any
-      // other URL in that file and for every other source file.
+      // other URL in those files and for every other source file.
       const scannable =
         file === "about-credits.ts"
           ? text.replace(
               /https:\/\/(?:creativecommons\.org|www\.imo\.net|www\.swpc\.noaa\.gov)\//g,
               "",
             )
-          : text;
+          : file === "onboarding.ts"
+            ? text.replace(
+                /https:\/\/(?:en\.wikipedia\.org|www\.bbc\.com|www\.youtube\.com)\//g,
+                "",
+              )
+            : text;
       expect(scannable, file).not.toMatch(/["'`]https?:\/\/[^"'`]/);
       expect(text, file).not.toMatch(/supabase\.co|workers\.dev/);
     }

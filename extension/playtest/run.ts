@@ -135,7 +135,7 @@ function veteranSeed(): Record<string, unknown> {
   return {
     "wildweb.denSnapshot": { fetchedAt: Date.now(), owners, tiers },
     "wildweb.fog": { v: 2, cols, rows, cells: Buffer.from(bits).toString("base64") },
-    "wildweb.onboarding": { version: 99, seenAt: Date.now() },
+    "wildweb.welcome.v2": { version: 99, seenAt: Date.now() },
     "wildweb.roster": roster,
   };
 }
@@ -299,46 +299,38 @@ async function playIn(ctx: BrowserContext, p: Profile): Promise<void> {
   await panel.setViewportSize({ width: 400, height: 720 });
   await step(panel, "panel-open", "Open the side panel page", async () => {
     await panel.goto(`chrome-extension://${extId}/sidepanel.html`);
-    await panel.waitForSelector(p.api ? "[data-tab-bar]" : "[data-onboarding], [data-open-hub]", {
+    await panel.waitForSelector(p.api ? "[data-tab-bar]" : "[data-hello], [data-open-hub]", {
       timeout: 20_000,
     });
     await panel.waitForTimeout(600);
   });
   if (!quick && p.name === "fresh") {
-    for (let i = 0; i < 8; i++) {
-      const next = panel.locator(
-        "[data-onboarding-action='next'], [data-onboarding-action='done']",
-      );
-      if ((await next.count()) === 0) break;
-      await step(panel, `panel-intro-${i + 1}`, "Side-panel intro: next", async () => {
-        await next.first().click();
+    // O8 hello card: Start leads straight to sign-in.
+    const start = panel.locator("[data-action='hello-start']");
+    if ((await start.count()) > 0) {
+      await step(panel, "panel-hello", "Side-panel hello card: Start", async () => {
+        await start.first().click();
         await panel.waitForTimeout(300);
       });
     }
   } else {
-    const done = panel.locator("[data-onboarding-action='done'], [data-onboarding-action='skip']");
-    if (await done.count())
-      await done
+    const start = panel.locator("[data-action='hello-start']");
+    if (await start.count())
+      await start
         .first()
         .click()
         .catch(() => undefined);
   }
-  await step(panel, "panel-help", "Side panel: ? (how to play)", async () => {
+  await step(panel, "panel-help", "Side panel: Guide (hello card again)", async () => {
     await panel.locator("[data-action='help']").first().click();
     await panel.waitForTimeout(400);
   });
-  const close = panel.locator(
-    "[data-onboarding-action='done'], [data-onboarding-action='skip'], [data-onboarding-action='close']",
-  );
-  for (let i = 0; i < 8 && (await panel.locator("[data-onboarding]").count()); i++) {
-    const next = panel.locator(
-      "[data-onboarding-action='next'], [data-onboarding-action='done'], [data-onboarding-action='skip']",
-    );
-    if ((await close.count()) > 0) await close.first().click();
-    else if ((await next.count()) > 0) await next.first().click();
-    else break;
-    await panel.waitForTimeout(150);
-  }
+  const close = panel.locator("[data-action='hello-start']");
+  if ((await close.count()) > 0)
+    await close
+      .first()
+      .click()
+      .catch(() => undefined);
   await step(panel, "panel-settings", "Side panel: Settings", async () => {
     await panel.locator("[data-action='settings']").first().click();
     await panel.waitForTimeout(300);

@@ -82,6 +82,7 @@ function query<T extends HTMLElement>(selector: string): T {
 }
 
 let activeTab: Tab = "map";
+let mapStarted = false;
 let lastPulse: WorldPulse | null = null;
 
 function isTab(value: string): value is Tab {
@@ -104,6 +105,13 @@ function selectTab(tab: Tab): void {
     button.setAttribute("aria-selected", String(name === tab));
     button.tabIndex = name === tab ? 0 : -1;
     query(`[data-panel='${name}']`).hidden = name !== tab;
+  }
+  // Picking a tab leaves the welcome page (O8) for good this visit; the
+  // atlas starts then if the welcome page held it back.
+  query("[data-welcome-host]").hidden = true;
+  if (!mapStarted) {
+    mapStarted = true;
+    void startMap();
   }
   // Tabs are linkable (hub.html#dex); other hashes (#here, #welcome) are left alone.
   const hash = location.hash.slice(1);
@@ -1081,8 +1089,19 @@ function init(): void {
   renderLegend();
   renderFeaturedSites(null);
   const start = location.hash.slice(1);
-  selectTab(isTab(start) ? start : "map");
-  void startMap();
+  if (start === "welcome") {
+    // First run (O8): the welcome page instead of the map; the atlas does
+    // not start until a tab is picked, so install opens light.
+    for (const name of TABS) {
+      query(`[data-panel='${name}']`).hidden = true;
+      query(`[data-tab='${name}']`).setAttribute("aria-selected", "false");
+    }
+    const host = query("[data-welcome-host]");
+    host.hidden = false;
+    void import("./welcome").then(({ renderWelcome }) => renderWelcome(host));
+  } else {
+    selectTab(isTab(start) ? start : "map");
+  }
   void renderRoster();
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && ROSTER_KEY in changes) {

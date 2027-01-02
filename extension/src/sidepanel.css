@@ -588,17 +588,6 @@ li::marker {
   text-shadow: none;
 }
 
-.onboarding-logo {
-  display: flex;
-  justify-content: center;
-  margin: 0 0 10px;
-}
-
-.onboarding-logo .pixel-art {
-  max-width: 100%;
-  height: auto;
-}
-
 .about-logo {
   margin: 2px 0 8px;
   line-height: 0;
@@ -623,76 +612,6 @@ li::marker {
 
 .message button {
   margin: 0;
-}
-
-.onboarding {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(6, 11, 25, 0.78);
-}
-
-.onboarding-card {
-  background: var(--panel);
-  color: var(--ink);
-  border: 2px solid var(--accent);
-  box-shadow: var(--frame);
-  /* 320 px of content plus padding and frame (border-box, ADR-0053). */
-  max-width: 352px;
-  width: 100%;
-  padding: 12px 14px;
-  animation: pixel-pop 0.3s steps(3);
-}
-
-.onboarding-art {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-  min-height: 64px;
-}
-
-.onboarding-art.art-row-biome .pixel-art {
-  /* Flex items default to min-width: auto, so wide banners overflowed the card. */
-  flex: 1 1 0;
-  min-width: 0;
-  width: 100%;
-  height: auto;
-  border: 2px solid var(--edge);
-}
-
-.onboarding-art.art-row-creature .pixel-art {
-  animation: encounter-idle 1.6s steps(2) infinite;
-}
-
-.onboarding-dots {
-  display: flex;
-  justify-content: center;
-  gap: 6px;
-  margin: 8px 0;
-}
-
-.onboarding-dots .dot {
-  width: 8px;
-  height: 8px;
-  background: var(--edge-hi);
-}
-
-.onboarding-dots .dot.is-current {
-  background: var(--accent);
-}
-
-.onboarding-nav {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-}
-
-.onboarding-nav [data-onboarding-action="skip"] {
-  margin-right: auto;
 }
 
 .energy-line {
@@ -2259,4 +2178,148 @@ button[data-action="evolve-continue"] {
   cursor: pointer;
   font-size: 0.85rem;
   color: var(--accent-hi, var(--accent));
+}
+
+/* Welcome flow (O8, ADR-0711): hello card, tribe cards, tap-to-hatch egg,
+   starter speech bubble. Inline cards, never a modal. */
+.hello-card {
+  animation: pixel-pop 0.3s steps(3);
+}
+.hello-logo {
+  display: flex;
+  justify-content: center;
+  padding: 6px 0 2px;
+}
+.hello-logo .pixel-art {
+  max-width: 100%;
+  height: auto;
+}
+.hello-line {
+  font:
+    bold 16px Silkscreen,
+    monospace;
+  color: #fff3d6;
+  margin: 4px 0 0;
+}
+.hello-card [data-action="hello-start"] {
+  align-self: flex-start;
+  font-size: 15px;
+  padding: 8px 22px;
+}
+.tribe-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0;
+}
+.tribe-card {
+  margin: 0;
+  border-width: 2px;
+}
+.tribe-card.is-underdog {
+  box-shadow:
+    var(--frame),
+    0 0 0 2px var(--accent);
+}
+.tribe-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.tribe-card-head h3 {
+  margin: 0;
+  font:
+    bold 17px Silkscreen,
+    monospace;
+  color: #fff3d6;
+}
+.tribe-card-head .art-tribe {
+  border-bottom: 3px solid transparent;
+  padding-bottom: 2px;
+}
+.tribe-members {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.tribe-bonus {
+  color: var(--accent-hi, var(--accent));
+  margin: 0;
+}
+.tribe-card [data-tribe] {
+  align-self: flex-start;
+}
+.egg-tap {
+  display: block;
+  margin: 12px auto 4px;
+  padding: 14px 22px;
+  background: var(--panel-hi, var(--panel));
+  border: 2px solid var(--edge);
+  box-shadow: var(--frame);
+  cursor: pointer;
+}
+.egg-tap .art-icon {
+  display: block;
+  image-rendering: pixelated;
+}
+.egg-tap.is-whole .art-icon {
+  animation: egg-wobble 2.4s steps(1, end) infinite;
+}
+.egg-tap.is-cracked .art-icon,
+.egg-tap.is-splitting .art-icon {
+  animation: egg-shake 0.32s steps(1, end) 3;
+  filter: drop-shadow(0 0 6px rgba(255, 226, 122, 0.8));
+}
+.egg-tap.is-ready .art-icon {
+  animation: egg-shake 0.16s steps(1, end) infinite;
+  filter: drop-shadow(0 0 10px rgba(255, 226, 122, 0.95));
+}
+.egg-hint {
+  text-align: center;
+  color: var(--muted);
+  margin: 4px 0 10px;
+}
+.reveal-card {
+  text-align: center;
+  padding: 12px 10px;
+}
+.reveal-card .art-creature {
+  margin: 0 auto;
+}
+.reveal-card .type-chips {
+  display: flex;
+}
+.reveal-strength {
+  color: #fff3d6;
+  font-size: 17px;
+  margin: 8px 0;
+}
+.speech-bubble {
+  position: relative;
+  max-width: 300px;
+  margin: 14px auto;
+  padding: 10px 14px;
+  background: #fff3d6;
+  color: #1a1626;
+  border: 2px solid #1a1626;
+  box-shadow: 3px 3px 0 #060b19;
+  text-align: left;
+}
+.speech-bubble::before {
+  content: "";
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  width: 14px;
+  height: 14px;
+  margin-left: -9px;
+  background: #fff3d6;
+  border-top: 2px solid #1a1626;
+  border-left: 2px solid #1a1626;
+  transform: rotate(45deg);
+}
+.speech-bubble p {
+  margin: 0;
+  font-size: 17px;
 }

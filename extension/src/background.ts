@@ -355,12 +355,19 @@ chrome.notifications.onClicked.addListener((id) => {
   void openRetake(id);
 });
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener((details) => {
   void enablePanelOnActionClick(panelHost).catch(() => undefined);
   void setPlaceholderBadge();
   void ensureHeartbeatAlarm();
   void ensureDenSnapshotAlarm();
   void showPlaceholderNotification();
+  // First install only (O8): one welcome page, no new permission. Updates
+  // never reopen it; the notification stays as a backup either way.
+  if (details.reason === "install") {
+    void chrome.tabs
+      .create({ url: chrome.runtime.getURL("hub.html#welcome") })
+      .catch(() => undefined);
+  }
 });
 
 chrome.runtime.onStartup.addListener(() => {

@@ -235,6 +235,40 @@ describe("GET /me", () => {
     expect(body.profile.firstCatchAt).toBeNull();
     expect(body.firstWildReady).toBe(true);
   });
+
+  it("carries the tribe nudge before the pick, so the bonus shows first (O8)", async () => {
+    const { app, env, repository } = setup();
+    for (const [id, tribe] of [
+      ["fixture-1", "mossborn"],
+      ["fixture-2", "mossborn"],
+      ["fixture-3", "tidewalkers"],
+    ] as const) {
+      await repository.createProfileIfMissing(id, "Fixture");
+      await repository.pickTribe(id, tribe);
+    }
+    await signup(app, env);
+    const before = (await (await request(app, env, "/me")).json()) as {
+      tribeNudge?: {
+        smallestTribe: string;
+        counts: Record<string, number>;
+        standings: Array<{ tribe: string; underdog: boolean }>;
+      };
+    };
+    expect(before.tribeNudge).toEqual({
+      smallestTribe: "emberclaw",
+      counts: { mossborn: 2, emberclaw: 0, tidewalkers: 1 },
+      standings: [],
+    });
+    await request(app, env, "/me/tribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ tribeId: "emberclaw" }),
+    });
+    const after = (await (await request(app, env, "/me")).json()) as {
+      tribeNudge?: unknown;
+    };
+    expect(after.tribeNudge).toBeUndefined();
+  });
 });
 
 describe("POST /me/tribe", () => {

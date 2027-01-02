@@ -381,6 +381,17 @@ export function createApp(deps: AppDeps = {}) {
     // shape of a player with no lure is unchanged.
     const lures = profile ? await repository.listLures(nowMs) : [];
     const titles = profile ? await repository.listTitles(userId) : [];
+    // Before the tribe pick the counts and den standings ride along, so the
+    // tribe cards can show the underdog bonus first (onboarding O8,
+    // ADR-0160: under a quarter of held den strength, not fewest members).
+    // Server-derived; the pick itself still re-checks everything.
+    const tribeCounts = profile && !profile.tribeId ? await repository.getTribeCounts() : null;
+    const tribeStandings = tribeCounts
+      ? (await control.current(repository, nowMs)).tribes.map((s) => ({
+          tribe: s.tribe,
+          underdog: s.underdog,
+        }))
+      : null;
     // How many of each species the player owns: the client says why a creature
     // cannot be released before the player taps (ADR-0167).
     const speciesCounts = new Map<string, number>();
@@ -421,6 +432,15 @@ export function createApp(deps: AppDeps = {}) {
       clan: clanView.clan ? presentClan(clanView.clan) : null,
       clanCooldownUntil: clanView.cooldownUntil,
       ...(titles.length > 0 ? { titles } : {}),
+      ...(tribeCounts
+        ? {
+            tribeNudge: {
+              smallestTribe: smallestTribe(tribeCounts),
+              counts: tribeCounts,
+              standings: tribeStandings ?? [],
+            },
+          }
+        : {}),
       guardedDens: guardedDens.map((den) => ({
         domain: den.domain,
         biome: den.biome,
