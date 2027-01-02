@@ -4,9 +4,11 @@
 // real panel code renders a real signed-in player and nothing reaches the
 // network. Pure data: no DOM, no Playwright, unit-tested in
 // extension/test/shots-demo-api.test.ts.
+import { knownFor, parseLoadout } from "../../shared/src/battle/v2/loadout.ts";
 import { clanGoalView, clanWarbandGoalView } from "../../shared/src/clans.ts";
 import { founderGenome } from "../../shared/src/creature-genome.ts";
 import { DEX_SPECIES_IDS } from "../../shared/src/creature-species.ts";
+import { levelForXp } from "../../shared/src/creature-stats.ts";
 import {
   biomeTitleProgress,
   seenNotCaughtHint,
@@ -914,6 +916,30 @@ export function demoResponse(
   if (options.actions && method === "POST" && pathname === "/creatures/nickname") {
     const me = demoMe(now) as { creatures: unknown[] };
     return { status: 200, body: { creature: me.creatures[0] } };
+  }
+  if (options.actions && method === "POST" && pathname === "/creatures/loadout") {
+    // Moves picker save (task #125): like the real route, only moves this
+    // creature knows can be saved; anything else is refused.
+    const body = (options.body ?? {}) as { creatureId?: string; loadout?: unknown };
+    const me = demoMe(now) as { creatures: Array<Record<string, unknown>> };
+    const creature = me.creatures.find((c) => c.id === body.creatureId);
+    if (!creature) {
+      return { status: 404, body: { error: "not_found", message: "No such creature." } };
+    }
+    const known = knownFor({
+      speciesId: String(creature.speciesId),
+      level: levelForXp(Number(creature.xp ?? 0)),
+      genome: (creature.genome as never) ?? null,
+      taught: Array.isArray(creature.taught) ? creature.taught : [],
+    });
+    const parsed = parseLoadout(body.loadout, known);
+    if (!parsed.ok) {
+      return {
+        status: 400,
+        body: { error: "invalid_loadout", message: "Pick moves this creature knows." },
+      };
+    }
+    return { status: 200, body: { creature: { ...creature, loadout: parsed.loadout } } };
   }
   if (options.actions && method === "POST" && pathname === "/evolve") {
     // Task #33 demo: { creatureId, branch } only, like the real contract.

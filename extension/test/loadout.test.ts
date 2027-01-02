@@ -4,64 +4,76 @@ import { ApiError, createApiClient, type MeResponse } from "../src/api";
 import type { AuthManager } from "../src/auth";
 import { friendlyError } from "../src/error-copy";
 import {
+  creatureKnownMoveIds,
   creatureLoadout,
-  formatLoadoutInput,
   formatLoadoutText,
   knownTechniqueNames,
-  parseLoadoutText,
+  moveEffectLine,
+  movePickerOptions,
+  staminaPips,
   teachableScrolls,
-  techniqueCatalogueLines,
+  toggleMovePick,
+  validateMovePick,
 } from "../src/loadout";
 import { jsonResponse } from "./fakes";
 
-describe("plain-text loadout editor (ADR-0113)", () => {
-  it("parses technique ids separated by commas, newlines or spaces", () => {
-    expect(parseLoadoutText("sludge-spit, mudslap")).toEqual({
-      ok: true,
-      loadout: ["sludge-spit", "mudslap"],
+describe("moves picker (task #125)", () => {
+  it("offers only the moves this creature knows, never the whole catalogue", () => {
+    // Server-sent known list wins and is cleaned of repeats and unknowns.
+    expect(
+      creatureKnownMoveIds({
+        speciesId: "bognewt",
+        known: ["mudslap", "mudslap", "not-a-move", "tackle"],
+      }),
+    ).toEqual(["mudslap", "tackle"]);
+    // Older servers: learnset at its level, parts and taught scrolls.
+    const computed = creatureKnownMoveIds({ speciesId: "bognewt", xp: 0, taught: ["zap"] });
+    expect(computed).toContain("tackle");
+    expect(computed).toContain("sludge-spit");
+    expect(computed).toContain("zap");
+    expect(computed).not.toContain("mudslap");
+    const options = movePickerOptions({ speciesId: "bognewt", known: ["sludge-spit"] }, []);
+    expect(options).toHaveLength(1);
+    expect(options[0]).toMatchObject({
+      id: "sludge-spit",
+      name: "Sludge Spit",
+      typeName: "Mire",
+      stamina: 6,
+      selected: false,
     });
-    expect(parseLoadoutText("zap\nping\nmudslap\nsludge-spit")).toEqual({
-      ok: true,
-      loadout: ["zap", "ping", "mudslap", "sludge-spit"],
-    });
-    expect(parseLoadoutText("zap ping mudslap")).toEqual({
-      ok: true,
-      loadout: ["zap", "ping", "mudslap"],
-    });
-    expect(parseLoadoutText("  Sludge Spit ,  MUDSLAP  ")).toEqual({
-      ok: true,
-      loadout: ["sludge-spit", "mudslap"],
-    });
-    expect(parseLoadoutText("Sludge Spit")).toEqual({
-      ok: true,
-      loadout: ["sludge-spit"],
-    });
+    expect(options[0]?.effect).toContain("40 power");
+    expect(options[0]?.effect.toLowerCase()).toContain("poison");
+    // No raw id or STA shorthand in anything a player reads.
+    const visible = options.map((o) => `${o.name} ${o.typeName} ${o.effect}`).join(" ");
+    expect(visible).not.toContain("sludge-spit");
+    expect(visible).not.toContain("STA");
   });
 
-  it("explains bad loadouts instead of guessing", () => {
-    expect(parseLoadoutText("")).toEqual({
+  it("taps add and remove, capped at four, and unknown moves cannot be picked", () => {
+    const known = ["tackle", "sludge-spit", "mudslap", "mirefield", "leech-mire"];
+    expect(toggleMovePick([], "tackle", known)).toEqual(["tackle"]);
+    expect(toggleMovePick(["tackle"], "tackle", known)).toEqual([]);
+    expect(toggleMovePick(["tackle"], "zap", known)).toBeNull();
+    const full = known.slice(0, 4);
+    expect(toggleMovePick(full, "leech-mire", known)).toBeNull();
+    expect(toggleMovePick(full, "tackle", known)).toEqual(full.slice(1));
+    expect(validateMovePick([], known)).toEqual({
       ok: false,
-      error: "Type 1 to 4 technique ids or names, separated by commas.",
+      error: "Pick at least one move.",
     });
-    expect(parseLoadoutText(" , ")).toMatchObject({ ok: false });
-    expect(parseLoadoutText("zap, ping, mudslap, sludge-spit, bog-surge")).toEqual({
-      ok: false,
-      error: "A loadout holds at most 4 techniques.",
-    });
-    expect(parseLoadoutText("zap, zap")).toEqual({
-      ok: false,
-      error: "Each technique can only be equipped once.",
-    });
-    expect(parseLoadoutText("zap, fireball")).toEqual({
-      ok: false,
-      error: "Unknown technique: fireball.",
-    });
+    expect(validateMovePick(["zap"], known).ok).toBe(false);
+    expect(validateMovePick(full, known)).toEqual({ ok: true, loadout: full });
   });
 
-  it("formats a loadout as names and as input ids", () => {
+  it("says each move in plain words with stamina pips", () => {
+    expect(moveEffectLine("sludge-spit")).toContain("40 power");
+    expect(moveEffectLine("second-wind")?.toLowerCase()).toContain("stamina back");
+    expect(moveEffectLine("not-a-move")).toBeNull();
+    expect(staminaPips(0)).toBe(0);
+    expect(staminaPips(6)).toBeGreaterThan(0);
+    expect(staminaPips(22)).toBeLessThanOrEqual(6);
     expect(formatLoadoutText(["sludge-spit", "mudslap"])).toBe("Sludge Spit, Mudslap");
-    expect(formatLoadoutText(["mystery-move"])).toBe("mystery-move");
-    expect(formatLoadoutInput(["sludge-spit", "mudslap"])).toBe("sludge-spit, mudslap");
+    expect(formatLoadoutText(["mystery-move"])).toBe("None yet");
   });
 
   it("uses the creature's saved loadout when it knows it, else its own level default", () => {
@@ -74,7 +86,6 @@ describe("plain-text loadout editor (ADR-0113)", () => {
     expect(creatureLoadout({ speciesId: "reef-puffer", loadout: [] })).toEqual(
       defaultLoadout("reef-puffer", undefined, 1),
     );
-    // Something it has not learned is dropped, never fought with (ADR-0195).
     expect(creatureLoadout({ speciesId: "bognewt", loadout: ["mudslap", "nope"] })).toEqual(
       defaultLoadout("bognewt", undefined, 1),
     );
@@ -95,14 +106,6 @@ describe("plain-text loadout editor (ADR-0113)", () => {
       ]),
     ).toEqual([{ id: "scroll-mudslap", technique: "mudslap", name: "Mudslap" }]);
     expect(teachableScrolls({ speciesId: "bognewt" }, [])).toEqual([]);
-  });
-
-  it("lists the launch technique catalogue as plain text", () => {
-    const lines = techniqueCatalogueLines();
-    expect(lines).toHaveLength(80);
-    expect(lines[0]).toBe("Sludge Spit (sludge-spit) · mire special · 6 STA");
-    expect(lines[39]).toBe("Drizzle Call (drizzle-call) · tide status · 12 STA");
-    expect(lines[79]).toBe("Second Wind (second-wind) · plain status · 0 STA");
   });
 });
 

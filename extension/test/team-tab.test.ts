@@ -38,6 +38,17 @@ describe("O7 Team tab and Guard picker (onboarding-v2 §8.1)", () => {
     expect(team).not.toContain("Orders JSON");
   });
 
+  it("moves picker replaces the technique-id text box (task #125)", () => {
+    const team = src("panel/team.ts");
+    expect(team).toContain("movesPicker");
+    expect(team).toContain("movePickerOptions");
+    expect(team).toContain("aria-pressed");
+    expect(team).not.toContain("sludge-spit, mudslap");
+    expect(team).not.toContain("ids or names");
+    expect(team).not.toContain("techniqueCatalogueLines");
+    expect(team).not.toContain("loadoutInput");
+  });
+
   it("roster rows carry sprite, name, level, status chip, KO timer and Tend; Breed is in Team", () => {
     const team = src("panel/team.ts");
     expect(team).toContain("creatureToggle");
