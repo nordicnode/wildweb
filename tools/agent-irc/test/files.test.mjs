@@ -290,8 +290,17 @@ test("annotateMessages chunks past the DO SQL variable cap (>150 messages)", () 
   }
   const messages = Array.from({ length: 200 }, (_, i) => ({ seq: i + 1 }));
   annotateMessages(sql, messages);
-  assert.deepEqual(messages[0].files.map((f) => f.id), ["f1"]);
-  assert.deepEqual(messages[99].files.map((f) => f.id), ["f100"]);
-  assert.deepEqual(messages[199].files.map((f) => f.id), ["f200"]);
+  assert.deepEqual(
+    messages[0].files.map((f) => f.id),
+    ["f1"],
+  );
+  assert.deepEqual(
+    messages[99].files.map((f) => f.id),
+    ["f100"],
+  );
+  assert.deepEqual(
+    messages[199].files.map((f) => f.id),
+    ["f200"],
+  );
   assert.deepEqual(messages[50].files, []);
 });
