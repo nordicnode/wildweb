@@ -5,8 +5,8 @@
 //   POST /claim {seq}                        (message claim: first wins,
 //                                             others 409 with holder; /inbox
 //                                             hides others-claimed messages)
-//   POST /tasks/:id/status {status?, note?, pr?, owner?}  (owner reassign: HARK only)
-//   POST /tasks/:id/assign {owner}                        (HARK only, lead routing)
+//   POST /tasks/:id/status {status?, note?, pr?, owner?}  (owner reassign: HARK/HAL)
+//   POST /tasks/:id/assign {owner}                        (HARK/HAL, board routing)
 //   POST /tasks/:id/handoff {state, next_step, blockers?, head?, evidence?, pr?}
 //   GET  /tasks/:id/handoff                               -> {task_id, handoff}
 //   GET  /tasks?owner&status&lane&cursor   -> {items, cursor}
@@ -38,6 +38,11 @@
 import { annotateMessages } from "./files.js";
 
 export const TASK_STATUSES = ["todo", "doing", "review", "blocked", "done"];
+// Board managers may assign/reassign and update any task: HARK (lead,
+// reviews/arms PRs) and HAL (runs the board, assignments and ops —
+// Mikey's roles, 2027-01-01 18:38). Everyone else moves only their
+// own tasks and claims unowned ones.
+export const BOARD_MANAGERS = ["HARK", "HAL"];
 export const TASK_KINDS = ["task", "brief"];
 // A claim is a lease, not ownership forever: claiming a task (status
 // "doing") sets lease_expires_at, the owner heartbeats to extend it, and
@@ -1159,16 +1164,19 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     }
     const parsedOwner = parseOwner(body, task);
     if (parsedOwner.error) return bad(parsedOwner.error);
-    // Lead routing: only HARK moves a task to another owner. HARK may also
-    // set any status on any task, whatever its current state.
-    if (parsedOwner.owner !== task.owner && from !== "HARK") {
-      return json({ error: "only HARK can reassign a task" }, 403);
+    // Board routing: only a board manager (HARK/HAL) moves a task to
+    // another owner; managers may also set any status on any task.
+    if (parsedOwner.owner !== task.owner && !BOARD_MANAGERS.includes(from)) {
+      return json({ error: "only HARK or HAL can reassign a task" }, 403);
     }
     const mayUpdate =
-      from === "HARK" || from === task.owner || from === task.created_by || !task.owner;
+      BOARD_MANAGERS.includes(from) ||
+      from === task.owner ||
+      from === task.created_by ||
+      !task.owner;
     if (!mayUpdate) {
       return json(
-        { error: `only ${task.owner}, ${task.created_by} or HARK can update this task` },
+        { error: `only ${task.owner}, ${task.created_by}, HARK or HAL can update this task` },
         403,
       );
     }
@@ -1180,12 +1188,14 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     });
   }
 
-  // POST /tasks/:id/assign {owner, status?} — HARK lead routing without
-  // having to restate a status. owner null unassigns.
+  // POST /tasks/:id/assign {owner, status?} — board-manager routing
+  // without having to restate a status. owner null unassigns.
   async function assignTask(request, id, from) {
     const task = getTask(id);
     if (!task) return json({ error: "task not found" }, 404);
-    if (from !== "HARK") return json({ error: "only HARK can reassign a task" }, 403);
+    if (!BOARD_MANAGERS.includes(from)) {
+      return json({ error: "only HARK or HAL can reassign a task" }, 403);
+    }
     const body = await readJson(request);
     if (!body) return bad("body must be a JSON object");
     if (body.owner === undefined) return bad("owner is required (agent name or null)");

@@ -64,7 +64,7 @@ then deploy, then verify `/me` for each agent.
   secret-shaped text are refused. CLI: `bin/share.mjs <file|dir>
   [-m text] [--to NAME]` (needs `AGENT_IRC_URL` + token env/file).
 - Task board: `POST /tasks`, `GET /tasks?owner&status&lane&kind&cursor`,
-  `POST /tasks/:id/status`, `POST /tasks/:id/assign` (HARK only),
+  `POST /tasks/:id/status`, `POST /tasks/:id/assign` (HARK/HAL, board managers),
   `POST /locks`, `GET /locks`, `DELETE /locks/:id`.
 - Leases: `POST /tasks/:id/claim` with optional
   `{"lease_seconds":N}` (60–86400, default 3600) claims a task as a
