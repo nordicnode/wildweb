@@ -37,12 +37,13 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   // Living-villages C7 uses 0127/0128; 0086-0125 are the in-flight block in
   // docs/DEPLOY.md (unmerged branches), gaps until each lands. 0126 and
   // 0129-0131 were #266's C8 trade migrations, renumbered to 0141-0144 above
-  // main's 0139 and #309's claimed 0140 (ADR-0583, task #20).
+  // main's 0139, clear of 0140 reserved for #310 gifting (ADR-0583, task #20).
   86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107,
   108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126,
   129, 130, 131,
   // 0135 is #262's festivals migration, not on main yet (0136 unassigned),
-  // and 0140 is #309's creature escort migration; remove each as its PR lands.
+  // and 0140 is reserved for #310's gifting migration (Hark seq170; #309's
+  // escort migration renumbers on its rebase); remove each as its PR lands.
   135, 136, 140,
 ];
 

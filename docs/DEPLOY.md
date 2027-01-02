@@ -95,7 +95,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0137_village_favour.sql` — C12: tribe favour with lazy Monday-UTC weekly reset, computed on read/write (no cron sweep)
 - `0138_village_favour_tally.sql` — C12: village favour tally; apply after 0137
 - `0139_creature_evolution.sql` — evolution with branches: `creatures.stage`/`evolution`/`evolved_from`/`evolved_at` and the service-role `evolve_creature` RPC (ADR-0176, task #32; renumbered from never-applied 0059); apply after 0138 (and 0058 bond)
-- `0141_trade_states.sql` — living villages trade S2: the hourly `trade_states` record and `trade_tallies` counts (ADR-0525; renumbered from 0126, ADR-0583); apply after 0139 (and after 0140 if #309 lands first)
+- `0141_trade_states.sql` — living villages trade S2: the hourly `trade_states` record and `trade_tallies` counts (ADR-0525; renumbered from 0126, ADR-0583); apply after 0139 (and after 0140, reserved for #310 gifting, if it lands first)
 - `0142_market_day.sql` — living villages trade S3: `profiles.market_day` counters and the 7-day `trades_prune` (ADR-0534; renumbered from 0129, ADR-0583); apply after 0141
 - `0143_market_trade.sql` — living villages trade S3: `market_trade`, one idempotent market batch with the sell cap, buy limit and delivery tallies (ADR-0534; renumbered from 0130, ADR-0583); apply after 0142
 - `0144_trade_buy_request_ids.sql` — audit WILA-43: `trade_buy` refuses a request id already used by a market batch instead of replaying it (ADR-0534; renumbered from 0131, ADR-0583); apply after 0143, recreates `trade_buy` from main's latest definition (0078)
