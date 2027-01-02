@@ -68,6 +68,7 @@ const ALL_VIEWS = [
   "blight",
   "battle",
   "favour",
+  "narrow",
   "evolve",
 ] as const;
 // Close (Den-level) view centred on one spot per biome, no den card open.
@@ -515,19 +516,26 @@ async function battleShotSet(
   dpr: number,
   reducedMotion = false,
   favourOnly = false,
+  // Task #124: picker + replay open together, card measured inside the
+  // viewport. `fresh` is a signed-out profile with no fog or roster seeded.
+  narrow?: { fresh: boolean },
 ): Promise<void> {
   const now = Date.now();
   const { ctx, id } = await launch(
     {
       "wildweb.denSnapshot": { fetchedAt: now, owners, tiers },
-      "wildweb.fog": fog,
+      ...(narrow?.fresh ? {} : { "wildweb.fog": fog }),
       "wildweb.welcome.v2": { version: 99, seenAt: now },
     },
     dpr,
     demoPath,
-    { "wildweb.auth.accessToken": "demo-token", "wildweb.auth.expiresAt": now + 86_400_000 },
+    narrow?.fresh
+      ? {}
+      : { "wildweb.auth.accessToken": "demo-token", "wildweb.auth.expiresAt": now + 86_400_000 },
   );
-  await routeDemoApi(ctx);
+  // Narrow veteran scouts first (the demo Scout answer names the holding
+  // tribe, which is what makes the den challengeable), so it needs actions.
+  await routeDemoApi(ctx, narrow && !narrow.fresh ? { actions: true } : {});
   const page = await ctx.newPage();
   await page.setViewportSize(viewport);
   if (reducedMotion) await page.emulateMedia({ reducedMotion: "reduce" });
@@ -551,12 +559,14 @@ async function battleShotSet(
     { timeout: 90_000, polling: 250 },
   );
   const targets = await page.evaluate(
-    ({ vp, favour }) => {
+    ({ vp, favour, challengeable }) => {
       const ms = (window as unknown as ShotWindow).wildwebMap
         .markersOnScreen()
         // A curated site's landmark (youtube.com here) or any den well inside
-        // the map. The favour row needs a curated (actionable) den.
+        // the map. The favour row needs a curated (actionable) den; the
+        // narrow picker needs one the demo tribe (Mossborn) can challenge.
         .filter((m) => m.id.startsWith("lm:") || (!favour && m.id.startsWith("den:")))
+        .filter((m) => !challengeable || challengeable.includes(m.id.slice(3)))
         .filter((m) => m.x > 40 && m.x < vp.width - 100 && m.y > 160 && m.y < vp.height - 320);
       ms.sort(
         (a, b) =>
@@ -565,7 +575,16 @@ async function battleShotSet(
       );
       return ms.slice(0, 6);
     },
-    { vp: viewport, favour: favourOnly },
+    {
+      vp: viewport,
+      favour: favourOnly || narrow !== undefined,
+      challengeable:
+        narrow && !narrow.fresh
+          ? Object.entries(owners)
+              .filter(([, tribe]) => tribe !== "mossborn")
+              .map(([site]) => site)
+          : null,
+    },
   );
   const box = await page.locator("[data-map-host] canvas").first().boundingBox();
   // At narrow widths the first marker can sit under the Hub chrome; try the
@@ -584,7 +603,60 @@ async function battleShotSet(
     if (opened) break;
   }
   await page.waitForTimeout(300);
-  if (favourOnly) {
+  if (narrow?.fresh) {
+    // Fresh signed-out profile: the card explains itself and stays put.
+    await page.waitForSelector("[data-signin-note]", { timeout: 15_000 });
+    await page.waitForTimeout(300);
+  } else if (narrow) {
+    // Task #124 pass bar: formation picker and battle replay open together
+    // inside the one card, at its tallest. Scout first: its answer names
+    // the holding tribe, and the strength/guard rows make the card taller.
+    await page.waitForFunction(
+      () => !document.querySelector<HTMLButtonElement>("[data-card-action='scout']")?.disabled,
+      null,
+      { timeout: 15_000 },
+    );
+    await page.evaluate(() =>
+      document.querySelector<HTMLButtonElement>("[data-card-action='scout']")?.click(),
+    );
+    await page.waitForFunction(
+      () => document.querySelector("[data-den-card]")?.textContent?.includes("Den strength"),
+      null,
+      { timeout: 15_000 },
+    );
+    await page.waitForFunction(
+      () => !document.querySelector<HTMLButtonElement>("[data-card-action='challenge']")?.disabled,
+      null,
+      { timeout: 15_000 },
+    );
+    await page.evaluate(() =>
+      document.querySelector<HTMLButtonElement>("[data-card-action='challenge']")?.click(),
+    );
+    try {
+      await page.waitForSelector(".den-card .picker li", { timeout: 15_000 });
+    } catch (error) {
+      const state = await page.evaluate(() => ({
+        card: document.querySelector("[data-den-card]")?.outerHTML.slice(0, 1200),
+        buttons: [...document.querySelectorAll("[data-card-action]")].map((b) => [
+          b.getAttribute("data-card-action"),
+          (b as HTMLButtonElement).disabled,
+          b.textContent,
+        ]),
+      }));
+      console.log("narrow picker debug", label, JSON.stringify(state));
+      await page.screenshot({ path: path.join(out, `hub-den-narrow-${label}-debug.png`) });
+      throw error;
+    }
+    await page.waitForFunction(
+      () =>
+        !document.querySelector<HTMLButtonElement>("[data-card-action='last-battle']")?.disabled,
+      null,
+      { timeout: 15_000 },
+    );
+    await page.evaluate(() =>
+      document.querySelector<HTMLButtonElement>("[data-card-action='last-battle']")?.click(),
+    );
+  } else if (favourOnly) {
     // Village favour line on the den card (task #30): the row loads from the
     // demo /village/favour once the card opens.
     await page.waitForSelector("[data-village-favour]", { timeout: 15_000 });
@@ -597,7 +669,8 @@ async function battleShotSet(
   // On a build without the replay (before shots from main) the card shows the
   // text log instead; either way the shown battle is what gets captured.
   try {
-    if (!favourOnly) await page.waitForSelector("[data-last-battle='shown']", { timeout: 15_000 });
+    if (!favourOnly && !narrow?.fresh)
+      await page.waitForSelector("[data-last-battle='shown']", { timeout: 15_000 });
   } catch (error) {
     const state = await page.evaluate(() => ({
       card: document.querySelector("[data-den-card]")?.outerHTML.slice(0, 600),
@@ -613,7 +686,11 @@ async function battleShotSet(
   }
   const card = page.locator("[data-den-card]");
   const shoot = async (suffix: string) => {
-    const stem = favourOnly ? `hub-den-favour-${label}` : `hub-den-battle-${label}-${suffix}`;
+    const stem = narrow
+      ? `hub-den-narrow-${label}`
+      : favourOnly
+        ? `hub-den-favour-${label}`
+        : `hub-den-battle-${label}-${suffix}`;
     const full = path.join(out, `${stem}.png`);
     await page.screenshot({ path: full });
     console.log("wrote", full);
@@ -625,7 +702,42 @@ async function battleShotSet(
       console.log("wrote", clipped);
     }
   };
-  if (favourOnly) {
+  if (narrow) {
+    if (!narrow.fresh) {
+      await page.evaluate(() =>
+        document.querySelector<HTMLButtonElement>("[data-replay-action='skip']")?.click(),
+      );
+    }
+    await page.waitForTimeout(300);
+    // The card must sit fully inside the viewport (12px map margin), sheet
+    // below 560px, and scroll internally when its content is taller.
+    const m = await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>("[data-den-card]");
+      const r = el?.getBoundingClientRect();
+      return {
+        x: r?.x ?? -1,
+        y: r?.y ?? -1,
+        width: r?.width ?? 0,
+        height: r?.height ?? 0,
+        sheet: el?.dataset.cardSheet ?? null,
+        scrollHeight: el?.scrollHeight ?? 0,
+        clientHeight: el?.clientHeight ?? 0,
+        overflowY: el ? getComputedStyle(el).overflowY : "",
+        innerWidth,
+        innerHeight,
+      };
+    });
+    const inside =
+      m.x >= 11 &&
+      m.y >= 0 &&
+      m.x + m.width <= m.innerWidth - 11 &&
+      m.y + m.height <= m.innerHeight - 11 &&
+      m.sheet === String(viewport.width < 560) &&
+      (m.scrollHeight <= m.clientHeight + 1 || m.overflowY === "auto");
+    console.log(inside ? "narrow ok" : "NARROW BROKEN", label, JSON.stringify(m));
+    if (!inside) errors.push(`den card narrow ${label}: ${JSON.stringify(m)}`);
+    await shoot("narrow");
+  } else if (favourOnly) {
     await shoot("favour");
   } else if (reducedMotion) {
     await page.waitForTimeout(600);
@@ -656,6 +768,26 @@ async function favourShots(): Promise<void> {
   await battleShotSet("hub1366", { width: 1366, height: 768 }, 1, false, true);
   await battleShotSet("360", { width: 360, height: 760 }, 1, false, true);
   await battleShotSet("400", { width: 400, height: 760 }, 2, false, true);
+}
+
+/**
+ * Den card at narrow widths (task #124): veteran profile with the formation
+ * picker and battle replay open together at Hub 1366, 560 (clamped beside
+ * the den), 360 DPR1 and 400 DPR2 (bottom sheet), plus a fresh signed-out
+ * profile at Hub 1366, 360 and 400. Each set asserts the card is fully
+ * inside the viewport and scrolls internally when tall.
+ */
+async function narrowShots(): Promise<void> {
+  buildDemo();
+  await battleShotSet("hub1366", { width: 1366, height: 768 }, 1, false, false, { fresh: false });
+  await battleShotSet("560", { width: 560, height: 760 }, 1, false, false, { fresh: false });
+  await battleShotSet("360", { width: 360, height: 760 }, 1, false, false, { fresh: false });
+  await battleShotSet("400", { width: 400, height: 760 }, 2, false, false, { fresh: false });
+  await battleShotSet("fresh-hub1366", { width: 1366, height: 768 }, 1, false, false, {
+    fresh: true,
+  });
+  await battleShotSet("fresh-360", { width: 360, height: 760 }, 1, false, false, { fresh: true });
+  await battleShotSet("fresh-400", { width: 400, height: 760 }, 2, false, false, { fresh: true });
 }
 
 // Signed-in panel: a second build whose API and auth URLs point at reserved
@@ -1079,6 +1211,9 @@ if (views.includes("battle")) {
 }
 if (views.includes("favour")) {
   await favourShots();
+}
+if (views.includes("narrow")) {
+  await narrowShots();
 }
 if (errors.length > 0) {
   console.log("page errors:", JSON.stringify(errors));
