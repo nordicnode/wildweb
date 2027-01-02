@@ -80,6 +80,10 @@ export class Room {
     ) {
       this.waiters.notify("tasks");
       this.waiters.notify("messages");
+      // Presence capacity/wip derives from doing tasks (#207), so a
+      // claim/status change can flip idle<->busy with no heartbeat.
+      // Signature compare still suppresses unchanged presence lists.
+      this.waiters.notify("presence");
     }
     // POST /presence notifies inside handlePresence.
   }
