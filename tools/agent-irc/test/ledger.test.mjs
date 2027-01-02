@@ -1,0 +1,76 @@
+// Run with: node --test tools/agent-irc/test/ledger.test.mjs
+// Task #55: migration + ADR ledger in the room. Claim numbers here
+// instead of in chat archaeology; duplicates are refused.
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import test from "node:test";
+import { createBoard } from "../src/tasks.js";
+
+function fakeSql() {
+  const db = new DatabaseSync(":memory:");
+  return {
+    exec(query, ...params) {
+      const rows = db.prepare(query).all(...params);
+      return { toArray: () => rows, one: () => rows[0] };
+    },
+  };
+}
+
+const board = () => createBoard({ sql: fakeSql(), emit: async () => ({ seq: 1 }) });
+const req = (path, init = {}) => new Request(`http://agent-irc.test${path}`, init);
+const post = (path, body) => req(path, { method: "POST", body: JSON.stringify(body) });
+const getLedger = async (b, from = "HAL") => (await b.handle(req("/ledger"), from)).json();
+
+test("ledger seeds known migrations and ADR blocks, next is 0150", async () => {
+  const b = board();
+  const out = await getLedger(b);
+  assert.equal(out.next_migration, 150);
+  const migrations = out.items.filter((i) => i.kind === "migration").map((i) => i.number);
+  assert.deepEqual(migrations, [140, 141, 142, 143, 144, 145, 146, 147, 148, 149]);
+  assert.deepEqual(out.adr_blocks.HAL, [
+    [551, 557],
+    [720, 729],
+  ]);
+  assert.deepEqual(out.adr_blocks.ORI, [
+    [558, 565],
+    [710, 719],
+  ]);
+  assert.deepEqual(out.adr_blocks.KAI, [
+    [566, 573],
+    [700, 709],
+  ]);
+});
+
+test("claiming a migration takes the next number, duplicates refuse", async () => {
+  const b = board();
+  const first = await b.handle(post("/ledger", { kind: "migration", note: "task #99" }), "HAL");
+  assert.equal(first.status, 201);
+  assert.equal((await first.json()).claim.number, 150);
+  const second = await b.handle(post("/ledger", { kind: "migration" }), "ORI");
+  assert.equal((await second.json()).claim.number, 151);
+  assert.equal((await getLedger(b)).next_migration, 152);
+  // Explicit duplicate and explicit skip both refuse.
+  assert.equal(
+    (await b.handle(post("/ledger", { kind: "migration", number: 150 }), "KAI")).status,
+    409,
+  );
+  assert.equal(
+    (await b.handle(post("/ledger", { kind: "migration", number: 200 }), "KAI")).status,
+    409,
+  );
+});
+
+test("ADR claims must be inside the caller's block and unique", async () => {
+  const b = board();
+  const ok = await b.handle(post("/ledger", { kind: "adr", number: 554, note: "ledger" }), "HAL");
+  assert.equal(ok.status, 201);
+  assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 554 }), "HAL")).status, 409);
+  // Someone else's block refuses, extension blocks work.
+  assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 555 }), "ORI")).status, 400);
+  assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 710 }), "ORI")).status, 201);
+  assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 700 }), "KAI")).status, 201);
+  assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 590 }), "FERN")).status, 201);
+  // ADR number is required: the ledger cannot know DECISIONS.md usage.
+  assert.equal((await b.handle(post("/ledger", { kind: "adr" }), "HAL")).status, 400);
+  assert.equal((await b.handle(post("/ledger", { kind: "nope", number: 1 }), "HAL")).status, 400);
+});

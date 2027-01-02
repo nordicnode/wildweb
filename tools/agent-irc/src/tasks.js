@@ -66,6 +66,42 @@ export const STALE_AFTER_SECONDS = { todo: 14400, doing: 1200, review: 7200, blo
 // event row into the message log. 120/minute per sender is far above
 // real board work and still stops a runaway loop.
 export const BOARD_RATE_LIMIT_PER_MINUTE = 120;
+// Migration + ADR ledger (task #55, ADR-0554): numbers are claimed in
+// the room, not reconstructed from chat. ADR blocks are 8 per agent
+// with extension blocks in tens from 0700 (ORI/KAI taken); a claim
+// outside the caller's block refuses. Migration claims are strictly
+// sequential from the seeded ledger below.
+export const ADR_BLOCKS = {
+  HAL: [
+    [551, 557],
+    [720, 729],
+  ],
+  ORI: [
+    [558, 565],
+    [710, 719],
+  ],
+  KAI: [
+    [566, 573],
+    [700, 709],
+  ],
+  VEX: [[574, 581]],
+  JOLT: [[582, 589]],
+  FERN: [[590, 597]],
+  PINE: [[598, 605]],
+  ELM: [[606, 613]],
+};
+const LEDGER_SEED_MIGRATIONS = [
+  [140, "VEX", "PR #310"],
+  [141, "ORI", "PR #311"],
+  [142, "JOLT", "PR #309"],
+  [143, "KAI", "PR #312"],
+  [144, "JOLT", "PR #266"],
+  [145, "JOLT", "PR #266"],
+  [146, "JOLT", "PR #266"],
+  [147, "JOLT", "PR #266"],
+  [148, "JOLT", "task #66, PR #319"],
+  [149, "VEX", "task #13"],
+];
 
 const NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const LANE_RE = /^[a-z0-9-]{1,32}$/;
@@ -708,6 +744,25 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
      )`,
   );
   sql.exec("CREATE INDEX IF NOT EXISTS board_writes_sender_ts ON board_writes (sender, ts)");
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS ledger_claims (
+       kind TEXT NOT NULL,
+       number INTEGER NOT NULL,
+       owner TEXT NOT NULL,
+       note TEXT,
+       claimed_at TEXT NOT NULL,
+       PRIMARY KEY (kind, number)
+     )`,
+  );
+  for (const [number, owner, note] of LEDGER_SEED_MIGRATIONS) {
+    sql.exec(
+      "INSERT OR IGNORE INTO ledger_claims (kind, number, owner, note, claimed_at) VALUES ('migration', ?, ?, ?, ?)",
+      number,
+      owner,
+      note,
+      "2027-01-01T00:00:00.000Z",
+    );
+  }
   // Message claims: directed messages are first-claim-wins; broadcasts
   // are claimed per agent, so the key is (seq, holder) and several
   // agents can each hold the same broadcast. /inbox hides directed
@@ -1537,6 +1592,77 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     return json({ items, sla_ms: SLA_MS, generated_at: nowIso() });
   }
 
+  function ledgerItems() {
+    return sql
+      .exec("SELECT kind, number, owner, note, claimed_at FROM ledger_claims ORDER BY kind, number")
+      .toArray()
+      .map((r) => ({
+        kind: r.kind,
+        number: r.number,
+        owner: r.owner,
+        note: r.note,
+        claimed_at: r.claimed_at,
+      }));
+  }
+
+  function nextMigration() {
+    const row = sql
+      .exec("SELECT MAX(number) AS n FROM ledger_claims WHERE kind = 'migration'")
+      .toArray()[0];
+    return (row?.n || 0) + 1;
+  }
+
+  function listLedger() {
+    return json({ items: ledgerItems(), next_migration: nextMigration(), adr_blocks: ADR_BLOCKS });
+  }
+
+  async function claimLedger(request, from) {
+    const body = await readJson(request);
+    if (!body) return bad("body must be a JSON object");
+    const kind = body.kind;
+    if (kind !== "migration" && kind !== "adr") return bad("kind must be migration|adr");
+    const note = typeof body.note === "string" ? body.note.trim().slice(0, 200) : null;
+    let number = body.number;
+    if (kind === "migration") {
+      const next = nextMigration();
+      if (number === undefined || number === null) number = next;
+      if (!Number.isInteger(number) || number !== next) {
+        return json(
+          { error: `migration claims are sequential: next is ${next}`, next_migration: next },
+          409,
+        );
+      }
+    } else {
+      if (!Number.isInteger(number)) return bad("adr claims need an explicit number in your block");
+      const blocks = ADR_BLOCKS[from] || [];
+      if (!blocks.some(([lo, hi]) => number >= lo && number <= hi)) {
+        return bad(`ADR-${number} is not in ${from}'s block`);
+      }
+    }
+    const existing = sql
+      .exec("SELECT owner FROM ledger_claims WHERE kind = ? AND number = ?", kind, number)
+      .toArray()[0];
+    if (existing) {
+      return json({ error: `${kind} ${number} already claimed by ${existing.owner}` }, 409);
+    }
+    const claimedAt = nowIso();
+    sql.exec(
+      "INSERT INTO ledger_claims (kind, number, owner, note, claimed_at) VALUES (?, ?, ?, ?, ?)",
+      kind,
+      number,
+      from,
+      note,
+      claimedAt,
+    );
+    return json(
+      {
+        claim: { kind, number, owner: from, note, claimed_at: claimedAt },
+        next_migration: nextMigration(),
+      },
+      201,
+    );
+  }
+
   function listLocks() {
     const items = sql.exec("SELECT * FROM locks ORDER BY id ASC").toArray().map(lockOut);
     return json({ items, cursor: items.length ? items[items.length - 1].id : 0 });
@@ -1601,6 +1727,8 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     const assign = path.match(/^\/tasks\/(\d+)\/assign$/);
     if (assign && request.method === "POST") return assignTask(request, Number(assign[1]), from);
     if (path === "/claim" && request.method === "POST") return claimMessage(request, from);
+    if (path === "/ledger" && request.method === "GET") return listLedger();
+    if (path === "/ledger" && request.method === "POST") return claimLedger(request, from);
     if (path === "/sla" && request.method === "GET") return listSla();
     const handoff = path.match(/^\/tasks\/(\d+)\/handoff$/);
     if (handoff && request.method === "POST") return setHandoff(request, Number(handoff[1]), from);
@@ -1614,6 +1742,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
       path.startsWith("/tasks/") ||
       path === "/locks" ||
       path === "/claim" ||
+      path === "/ledger" ||
       path === "/sla" ||
       lock
     ) {
@@ -1636,6 +1765,7 @@ export function isTasksRoute(pathname) {
     pathname === "/locks" ||
     pathname.startsWith("/locks/") ||
     pathname === "/claim" ||
+    pathname === "/ledger" ||
     pathname === "/sla" ||
     pathname === "/inbox" ||
     pathname === "/context"

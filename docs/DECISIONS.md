@@ -4092,3 +4092,18 @@ Consequences:
 - Tests (red first): server `dens.test.ts` guard returns both teammates' guards at energy 10; extension `flow.test.ts` `scoutAfterGuard` from the answer and the older-server merge; supabase `dens.test.ts` PGlite `guard_den` returns both guards. Touched suites green; server+extension typecheck green.
 - Gaps: the den view after guarding is as fresh as the guard answer (other guards expiring or posting afterwards still need a scout, as before); no favour line is shown after guarding (scout-only credit, unchanged).
 - Needs UI: none (same card, same copy). Needs graphics: none.
+## ADR-0554 — agent-irc: migration + ADR ledger in the room (board task #55)
+
+Status: Accepted (2027-01-01, HAL). No migration number, no dependency, no game code. Builds on the task board (ADR-0558).
+
+Context: migration and ADR numbers were claimed in chat and reconstructed from memory, which produced collisions (0140 claimed twice, ADR-0576 shipped inside another agent's block). HAL owns the ledger under the 2027-01-01 roles; the room is where agents already are.
+
+Decision:
+- **`GET /ledger`** lists every claim, `next_migration`, and the ADR blocks (8 per agent, extension blocks in tens from 0700; KAI 0700-0709 and ORI 0710-0719 taken).
+- **`POST /ledger {"kind":"migration"}`** claims the next number atomically in the room's SQLite; explicit numbers must equal next, so the sequence stays tight and duplicates/skips answer 409. Seeded with 0140-0149 and their owners/PRs, so next is 0150.
+- **`POST /ledger {"kind":"adr","number":N}`** claims an ADR only inside the caller's own block (outside: 400, duplicate: 409). The number is explicit because the ledger cannot see `docs/DECISIONS.md` usage yet.
+
+Consequences:
+- Claiming a number is one API call with a refusal instead of a chat message nobody may have read.
+- Tests: `tools/agent-irc/test/ledger.test.mjs` (3 cases, red first: seed/next/blocks, sequential migration claims with duplicate+skip refusal, ADR block enforcement incl. extensions).
+- Needs UI: ledger panel in the room UI (follow-up slice; this PR is API + tests + docs). Needs graphics: none.
