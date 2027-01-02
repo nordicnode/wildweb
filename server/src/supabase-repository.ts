@@ -188,6 +188,7 @@ interface DbProfile {
   trail_skipped_at?: string | null;
   trail_show_everything?: boolean;
   first_catch_at?: string | null;
+  free_rename_used?: boolean;
 }
 
 interface DbTrail {
@@ -952,6 +953,7 @@ function mapProfile(row: DbProfile): ProfileRecord {
         }
       : {}),
     ...(row.first_catch_at !== undefined ? { firstCatchAt: row.first_catch_at } : {}),
+    ...(row.free_rename_used !== undefined ? { freeRenameAvailable: !row.free_rename_used } : {}),
   };
 }
 
@@ -1352,6 +1354,25 @@ export function createSupabaseRepository(
         p_display_name: displayName,
       });
       return mapProfile(result.profile);
+    },
+
+    async freeRename(userId, displayName) {
+      const result = await rpc<{ outcome: string; profile?: DbProfile }>("free_rename", {
+        p_user_id: userId,
+        p_name: displayName,
+      });
+      if (result.outcome === "renamed" && result.profile) {
+        return { outcome: "renamed", profile: mapProfile(result.profile) };
+      }
+      switch (result.outcome) {
+        case "profile_missing":
+        case "free_rename_used":
+        case "trainer_name_taken":
+        case "invalid_trainer_name":
+          return { outcome: result.outcome };
+        default:
+          return { outcome: "invalid_trainer_name" };
+      }
     },
 
     async pickTribe(userId, tribeId) {

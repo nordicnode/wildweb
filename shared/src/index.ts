@@ -55,6 +55,7 @@ export * from "./tend";
 export * from "./titan";
 export * from "./titles";
 export * from "./trader";
+export * from "./trainer-name";
 export * from "./tribes";
 export * from "./type-chart";
 export * from "./types";

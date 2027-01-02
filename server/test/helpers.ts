@@ -25,6 +25,7 @@ import {
   clanSizeBracket,
   clanWarbandGoal,
   clanWeeklyGoal,
+  cleanTrainerName,
   controlWeekStart as controlWeek,
   DEN_SNAPSHOT_LIMIT,
   decodeBlightGrid,
@@ -189,6 +190,7 @@ import type {
   EventMaterialRecord,
   EventRewardGrantInput,
   EventRewardGrantResult,
+  FreeRenameResult,
   GameRepository,
   GuardDenInput,
   GuardDenResult,
@@ -1487,9 +1489,23 @@ export class MemoryGameRepository implements GameRepository {
       return existing;
     }
     const created = this.timestamp();
+    // Mirror migration 0152 signup_profile: never store a second copy of a
+    // taken name; suffix " 2", " 3", ... until it is free (case-insensitive).
+    let name = displayName.trim() || "Trainer";
+    const taken = new Set(
+      [...this.profiles.values()].map((other) => other.displayName.toLowerCase()),
+    );
+    if (taken.has(name.toLowerCase())) {
+      let n = 2;
+      while (taken.has(`${name} ${n}`.toLowerCase())) {
+        n++;
+      }
+      name = `${name} ${n}`;
+    }
     const profile: ProfileRecord = {
       id: userId,
-      displayName: displayName.trim() || "Trainer",
+      displayName: name,
+      freeRenameAvailable: true,
       tribeId: null,
       tribePickedAt: null,
       energy: 12,
@@ -1505,6 +1521,28 @@ export class MemoryGameRepository implements GameRepository {
     this.profiles.set(userId, profile);
     this.inventory.set(userId, new Map([[STARTER_ITEM_ID, 1]]));
     return profile;
+  }
+
+  async freeRename(userId: string, displayName: string): Promise<FreeRenameResult> {
+    const profile = this.profiles.get(userId);
+    if (!profile) {
+      return { outcome: "profile_missing" };
+    }
+    if (profile.freeRenameAvailable === false) {
+      return { outcome: "free_rename_used" };
+    }
+    const name = cleanTrainerName(displayName);
+    if (name === null) {
+      return { outcome: "invalid_trainer_name" };
+    }
+    for (const [id, other] of this.profiles) {
+      if (id !== userId && other.displayName.toLowerCase() === name.toLowerCase()) {
+        return { outcome: "trainer_name_taken" };
+      }
+    }
+    profile.displayName = name;
+    profile.freeRenameAvailable = false;
+    return { outcome: "renamed", profile };
   }
 
   async pickTribe(userId: string, tribeId: TribeId): Promise<PickTribeResult> {

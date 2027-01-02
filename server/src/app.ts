@@ -3,6 +3,7 @@ import {
   BIOMES,
   CREATURE_STATS,
   canTeach,
+  cleanTrainerName,
   createRng,
   effectiveOrders,
   firstWildReady,
@@ -26,9 +27,11 @@ import {
   STAT7_KEYS,
   speciesTypes,
   starterSeed,
+  TRADER,
   TRIBE_IDS,
   TRIBES,
   type TribeId,
+  trainerNameFromSeed,
 } from "@wildweb/shared";
 import { Hono, type MiddlewareHandler } from "hono";
 import { registerActivityRoutes } from "./activity";
@@ -90,7 +93,6 @@ import { registerWorldBossRoutes } from "./world-boss";
 export interface AppVariables {
   requestId: string;
   userId: string | undefined;
-  displayName: string | null | undefined;
 }
 
 export type AppEnv = {
@@ -119,7 +121,6 @@ export interface AppDeps {
 export const ALLOWED_METHODS = "GET,POST,OPTIONS";
 export const ALLOWED_HEADERS = "Authorization,Content-Type";
 
-const DEFAULT_DISPLAY_NAME = "Trainer";
 const DEFAULT_GAME_SEED = "wildweb-dev-seed";
 
 function bearerToken(header: string | undefined): string | null {
@@ -314,7 +315,6 @@ export function createApp(deps: AppDeps = {}) {
       return errorResponse(c, 401, "unauthorized", "Invalid or expired token");
     }
     c.set("userId", principal.userId);
-    c.set("displayName", principal.displayName);
     await next();
   };
 
@@ -476,9 +476,61 @@ export function createApp(deps: AppDeps = {}) {
     if (!repository) {
       return errorResponse(c, 500, "internal_error", "Repository unavailable");
     }
-    const displayName = c.get("displayName") ?? DEFAULT_DISPLAY_NAME;
-    const profile = await repository.createProfileIfMissing(userId, displayName);
+    // The display name is public (clan rosters, season top-10), so it is
+    // never the Google/GitHub sign-in name: seed a generated trainer name
+    // from curated words, picked on the server from the account id (board
+    // task #71, ADR-0586). The player may change it once for free below.
+    const profile = await repository.createProfileIfMissing(userId, trainerNameFromSeed(userId));
     return c.json({ profile });
+  });
+
+  // One free rename (board task #71, ADR-0586): offered at onboarding so the
+  // generated name is a starting point, not a label. Postgres owns the
+  // once-only flag (migration 0152); later renames are a Trader purchase.
+  app.post("/me/rename", requireAuth, enforceRateLimit, async (c) => {
+    const userId = c.get("userId") as string;
+    const body = await readJsonObject(c);
+    const name = cleanTrainerName(body?.name);
+    if (name === null) {
+      return errorResponse(
+        c,
+        400,
+        "invalid_trainer_name",
+        `Pick a name of 1 to ${TRADER.renameMaxLength} characters`,
+      );
+    }
+    const repository = resolveRepository(c.env);
+    if (!repository) {
+      return errorResponse(c, 500, "internal_error", "Repository unavailable");
+    }
+    const result = await repository.freeRename(userId, name);
+    switch (result.outcome) {
+      case "renamed":
+        return c.json({ profile: result.profile });
+      case "profile_missing":
+        return errorResponse(c, 409, "profile_required", "Complete signup first");
+      case "free_rename_used":
+        return errorResponse(
+          c,
+          409,
+          "free_rename_used",
+          "You have used your free rename. The Trader can rename you again.",
+        );
+      case "trainer_name_taken":
+        return errorResponse(
+          c,
+          409,
+          "trainer_name_taken",
+          "Another trainer already uses that name",
+        );
+      case "invalid_trainer_name":
+        return errorResponse(
+          c,
+          400,
+          "invalid_trainer_name",
+          `Pick a name of 1 to ${TRADER.renameMaxLength} characters`,
+        );
+    }
   });
 
   app.post("/me/tribe", requireAuth, enforceRateLimit, async (c) => {
