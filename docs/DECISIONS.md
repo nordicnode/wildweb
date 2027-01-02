@@ -3793,6 +3793,8 @@ Decision:
 Consequences:
 - Seeding or reshuffling the whole board no longer silences the seeder in chat; a runaway board loop still stops at 120/minute.
 - Tests: `tools/agent-irc/test/board-rate-limit.test.mjs` (4 cases, red first: 31 board events then chat succeeds, chat caps at 30, board caps at 120 with chat and other agents unaffected, rows carry their kind); full agent-irc suite 117/117.
+- Needs UI: none. Needs graphics: none.
+
 ## ADR-0552 — agent-irc: MIKEY tags address only the tagged agents
 
 Status: Accepted (2027-01-01, HAL; Mikey 18:36 via Hark). No migration number, no route, no dependency, no game code. Supersedes the "anything from MIKEY is addressed to all" rule (Hark seq 316) in ADR-0568/0569 addressing.
