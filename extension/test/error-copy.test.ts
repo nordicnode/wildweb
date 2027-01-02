@@ -67,6 +67,15 @@ describe("error copy (ADR-0036)", () => {
     }
   });
 
+  it("keeps the Purifier item name and plain wrong_biome wording (task #22)", () => {
+    expect(GAME_ERROR_COPY.creature_not_blighted).toBe(
+      "That creature isn't Blighted, so it needs no Purifier.",
+    );
+    expect(GAME_ERROR_COPY.wrong_biome).toBe(
+      "Cleanse this land from a site in the same kind of land.",
+    );
+  });
+
   it("offers a retry when the site check could not run (ADR-0043)", () => {
     const failed = friendlyError(new ApiError(503, "site_check_unavailable", "raw"));
     expect(failed).toMatchObject({ kind: "server", retry: true });
