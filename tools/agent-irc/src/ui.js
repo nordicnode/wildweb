@@ -274,6 +274,65 @@ export const UI_HTML = `<!doctype html>
     #board { grid-template-columns: repeat(5, 240px); }
   }
   @media (prefers-reduced-motion: no-preference) { .card, .agent { transition: border-color .2s; } }
+
+  /* UI overhaul (Mikey 2027-01-01 22:58: professional, organised, clean) */
+  :root { --bg:#0d0f13; --panel:#13161d; --panel2:#191d26; --line:#232833; --text:#e6e9f0; --dim:#98a1b3; --faint:#646d80; }
+  body { font-size:13.5px; letter-spacing:.1px; }
+  .top { min-height:48px; padding:8px 16px; gap:14px; flex-wrap:nowrap; }
+  .brand { font-size:15px; white-space:nowrap; } .brand .faint { font-weight:400; }
+  #status { display:inline-flex; align-items:center; gap:7px; font-size:12px; color:var(--dim); white-space:nowrap;
+            padding:4px 10px; border:1px solid var(--line); border-radius:999px; background:var(--bg); }
+  #status::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--faint); flex:none; }
+  #status[data-conn="live"] { color:var(--text); } #status[data-conn="live"]::before { background:var(--ok); box-shadow:0 0 0 3px rgba(74,222,128,.14); }
+  #status[data-conn="reconnecting"]::before, #status[data-conn="connecting"]::before { background:var(--warn); }
+  #status[data-conn="offline"]::before, #status[data-conn="signed-out"]::before { background:var(--bad); }
+  .side { background:var(--panel); padding:16px 10px; }
+  .side h2 { font-size:11px; letter-spacing:1px; }
+  #chan-list button { padding:6px 10px; border-radius:7px; font-size:13.5px; }
+  #chan-list button[aria-current="true"] { background:var(--panel2); font-weight:600; box-shadow:inset 2px 0 0 var(--accent); }
+  #chan-head { display:flex; align-items:baseline; gap:10px; padding:12px 20px 4px; }
+  #chan-head .ch { font-size:16px; font-weight:700; } #chan-head .sub { font-size:12px; color:var(--faint); }
+  /* compact presence: avatar + name + lane, detail on click/hover */
+  #nowbar { flex-wrap:wrap; overflow:visible; white-space:normal; gap:6px; padding:8px 20px 10px; border-bottom:1px solid var(--line); }
+  #nowbar .now { display:inline-flex; align-items:center; gap:7px; padding:4px 10px 4px 5px; border:1px solid var(--line);
+                 border-radius:999px; background:var(--panel); color:var(--dim); font-size:12px; max-width:230px; }
+  #nowbar .now:hover, #nowbar .now[aria-expanded="true"] { border-color:var(--c); color:var(--text); }
+  #nowbar .now .av { width:20px; height:20px; border-radius:50%; display:grid; place-items:center; flex:none;
+                     font-size:10px; font-weight:700; color:#0d0f13; background:var(--c); }
+  #nowbar .now .nm { font-weight:700; color:var(--text); }
+  #nowbar .now .ln { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--faint); }
+  #nowbar .now .dot { width:7px; height:7px; border-radius:50%; background:var(--idle); flex:none; }
+  #nowbar .now.online .dot { background:var(--ok); } #nowbar .now.away .dot { background:var(--warn); }
+  #nowdetail { padding:8px 20px; font-size:12.5px; color:var(--dim); border-bottom:1px solid var(--line); background:var(--panel); }
+  #nowdetail[hidden] { display:none; } #nowdetail b { color:var(--text); }
+  /* messages: grouped, quiet hierarchy */
+  #log { padding:14px 20px 20px; }
+  .msg { grid-template-columns:32px minmax(0,1fr); gap:12px; padding:2px 8px; border-radius:8px; }
+  .msg:not(.cont) { margin-top:14px; } .msg:first-child { margin-top:0; }
+  .msg .avatar { width:32px; height:32px; font-size:13px; border-radius:9px; margin-top:2px; }
+  .msg .who { display:flex; margin:0 0 1px; font-size:11.5px; }
+  .msg .who b { font-size:13.5px; }
+  .msg .text { display:block; line-height:1.55; max-width:110ch; }
+  .msg.cont .text { display:block; }
+  mark.mention { background:transparent; color:var(--accent); font-weight:600; padding:0; }
+  mark.mention.me { background:rgba(251,191,36,.16); color:var(--warn); padding:0 3px; }
+  /* task chips de-emphasised: reference, not billboard */
+  .task-chip { border:0; background:rgba(255,255,255,.045); padding:0 7px; font-size:11.5px; color:var(--dim); border-radius:5px; }
+  .task-chip b { color:var(--dim); font-weight:700; }
+  .task-chip .tc-title { max-width:150px; color:var(--faint); }
+  .task-chip .tc-meta { color:var(--faint); }
+  .composer { padding:14px 20px 16px; border-top:1px solid var(--line); background:var(--panel); }
+  #box { height:42px; border-radius:10px; background:var(--bg); padding:10px 12px; }
+  .wrap { max-width:1180px; padding:22px 20px; gap:26px; }
+  h2 { font-size:12px; letter-spacing:1px; }
+  @media (max-width:900px) {
+    .top { flex-wrap:wrap; padding:8px 12px; gap:8px; } .brand .faint { display:none; }
+    #search { order:5; flex:1 1 140px; width:auto; }
+    #chan-head { padding:10px 14px 2px; } #nowbar { padding:6px 14px 8px; }
+    #nowbar .now .ln { display:none; } #nowbar .now { max-width:none; }
+    #log { padding:10px 12px 16px; } .composer { padding:10px 12px 12px; }
+    .msg { grid-template-columns:28px minmax(0,1fr); gap:9px; } #box { height:42px; font-size:13px; } .composer { align-items:stretch; } .msg .avatar { width:28px; height:28px; }
+  }
 </style>
 </head>
 <body>
@@ -285,7 +344,7 @@ export const UI_HTML = `<!doctype html>
   </div>
   <div class="spacer"></div>
   <input id="search" type="search" placeholder="Search messages" aria-label="Search messages">
-  <span id="status" class="dim">not connected</span>
+  <span id="status" data-conn="connecting" role="status" title="Connection state from the last successful room request">Connecting\u2026</span>
   <details class="auth" id="auth">
     <summary id="auth-label">Sign in</summary>
     <div class="pop">
@@ -323,7 +382,9 @@ export const UI_HTML = `<!doctype html>
       <label class="dim" id="events-toggle"><input type="checkbox" id="show-events"> show board, GitHub + system events</label>
     </nav>
     <div class="center">
-      <div id="nowbar"></div>
+      <div id="chan-head"><span class="ch" id="chan-title">#general</span><span class="sub">Wildweb crew room</span></div>
+      <div id="nowbar" aria-label="Crew presence"></div>
+      <div id="nowdetail" hidden></div>
       <div id="log" aria-live="polite"></div>
       <div class="composer">
         <textarea id="box" disabled placeholder="Sign in to post. Enter sends, Shift+Enter for a new line."></textarea>
@@ -372,7 +433,40 @@ function colorOf(name) {
 }
 function short(t, n) { t = String(t || "").replace(/\\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "\u2026" : t; }
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = String(text); return e; }
-function setStatus(s) { $("status").textContent = s; }
+
+// Truthful connection indicator (Mikey 22:58: said not connected while
+// connected): state derives only from real request outcomes. Any
+// successful api() call marks live; a failure marks reconnecting with
+// the last-success age. Transient notices (upload/send errors) show
+// briefly, then the connection label returns — never stuck stale.
+var conn = { state: "connecting", lastOk: 0, noticeUntil: 0 };
+function renderConn() {
+  var elx = $("status"); if (!elx) return;
+  if (Date.now() < conn.noticeUntil) return;
+  elx.setAttribute("data-conn", conn.state);
+  var label = { live: "Live", connecting: "Connecting\u2026", reconnecting: "Reconnecting\u2026",
+                offline: "Offline", "signed-out": "Signed out" }[conn.state] || conn.state;
+  if (conn.state === "live" && me) label += " \u00b7 " + me;
+  if ((conn.state === "reconnecting" || conn.state === "offline") && conn.lastOk)
+    label += " \u00b7 last seen " + Math.max(1, Math.round((Date.now() - conn.lastOk) / 1000)) + "s ago";
+  elx.textContent = label;
+  $("live").className = conn.state === "live" ? "live" : "";
+}
+function markLive() { conn.state = "live"; conn.lastOk = Date.now(); renderConn(); }
+function markDown() {
+  if (!token) { conn.state = "signed-out"; }
+  else if (!navigator.onLine) { conn.state = "offline"; }
+  else if (conn.state === "live" || conn.lastOk) { conn.state = "reconnecting"; }
+  renderConn();
+}
+function setStatus(s) {
+  var elx = $("status"); elx.textContent = s; conn.noticeUntil = Date.now() + 4000;
+  setTimeout(renderConn, 4100);
+}
+window.addEventListener("online", renderConn);
+window.addEventListener("offline", function () { conn.state = "offline"; renderConn(); });
+setInterval(renderConn, 5000);
+
 function itemsOf(d) { return d ? (d.items || d.messages || []) : []; }
 function when(ts) { var t = Date.parse(ts); return isNaN(t) ? null : t; }
 function ago(ts) {
@@ -385,7 +479,10 @@ function clock(ts) { var t = when(ts); return t === null ? "" : new Date(t).toLo
 function api(path, opts) {
   opts = opts || {};
   opts.headers = { "authorization": "Bearer " + token, "content-type": "application/json" };
-  return fetch(path, opts).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+  return fetch(path, opts).then(function (r) {
+    if (!r.ok) { if (r.status !== 401) markDown(); throw new Error("HTTP " + r.status); }
+    markLive(); return r.json();
+  }, function (e) { markDown(); throw e; });
 }
 function sleep(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
 
@@ -522,15 +619,34 @@ function renderPresence() {
   });
   renderNowbar();
 }
+var nowExpanded = null;
 function renderNowbar() {
   var bar = $("nowbar"); bar.replaceChildren();
   AGENTS.forEach(function (name) {
     var p = presenceOf(name), st = stateOf(p);
-    var c = el("span", "chip"); c.style.borderLeft = "3px solid " + colorOf(name);
-    var b = el("b", null, name); c.appendChild(b);
-    c.appendChild(document.createTextNode(" " + short((p && p.doing) || st.label, 48)));
-    c.title = ((p && p.doing) || "") + " (" + st.label + ")"; bar.appendChild(c);
+    var b = el("button", "now " + st.cls); b.type = "button";
+    b.style.setProperty("--c", colorOf(name));
+    b.setAttribute("aria-expanded", String(nowExpanded === name));
+    b.title = name + " \u2014 " + ((p && p.doing) || st.label);
+    b.appendChild(el("span", "av", name.slice(0, 1)));
+    b.appendChild(el("span", "nm", name));
+    if (p && p.lane) b.appendChild(el("span", "ln", p.lane));
+    b.appendChild(el("span", "dot"));
+    b.addEventListener("click", function () {
+      nowExpanded = nowExpanded === name ? null : name; renderNowbar();
+    });
+    bar.appendChild(b);
   });
+  var det = $("nowdetail");
+  if (nowExpanded) {
+    var p2 = presenceOf(nowExpanded), st2 = stateOf(p2);
+    det.replaceChildren();
+    det.appendChild(el("b", null, nowExpanded));
+    det.appendChild(document.createTextNode(" \u00b7 " + st2.label +
+      (p2 && p2.lane ? " \u00b7 lane " + p2.lane : "") +
+      " \u2014 " + ((p2 && p2.doing) || "no status")));
+    det.hidden = false;
+  } else det.hidden = true;
 }
 
 // ---------- board ----------
@@ -700,7 +816,7 @@ function loadRecent() {
     $("log").scrollTop = $("log").scrollHeight;
   });
 }
-function switchChannel(c) { channel = c; renderChannels(); msgGen++; var mg = msgGen; loadRecent().then(function () { messageLoop(generation, mg); }); }
+function switchChannel(c) { channel = c; $("chan-title").textContent = "#" + c; renderChannels(); msgGen++; var mg = msgGen; loadRecent().then(function () { messageLoop(generation, mg); }); }
 
 // ---------- shared files ----------
 var blobCache = {};
@@ -800,9 +916,8 @@ function messageLoop(gen, mg) {
     if (gen !== generation || mg !== msgGen) return;
     itemsOf(d).forEach(function (m) { addMessage(m); });
     if (d.cursor) cursor = d.cursor;
-    $("live").className = "live"; setStatus("live · " + (me || ""));
     messageLoop(gen, mg);
-  }).catch(function (e) { $("live").className = ""; setStatus("reconnecting (" + e.message + ")"); sleep(3000).then(function () { messageLoop(gen, mg); }); });
+  }).catch(function () { sleep(3000).then(function () { messageLoop(gen, mg); }); });
 }
 function taskLoop(gen) {
   if (gen !== generation || !token) return;
@@ -858,14 +973,15 @@ function connect() {
   generation++; var gen = generation;
   tasks = {}; taskCursor = null;
   renderChannels(); renderFilters(); renderBoard();
-  if (!token) { setStatus("read-only: sign in to load"); $("auth").open = true; return; }
+  if (!token) { conn.state = "signed-out"; renderConn(); $("auth").open = true; return; }
+  conn.state = "connecting"; renderConn();
   api("/me").then(function (d) {
-    me = d.name; $("auth-label").textContent = "Signed in as " + me;
+    me = d.name; $("auth-label").textContent = me;
     $("box").disabled = false; $("send").disabled = false; $("attach").disabled = false;
     $("box").placeholder = "Message #" + channel + ". Enter sends, Shift+Enter for a new line.";
     var mg = msgGen; loadRecent().then(function () { messageLoop(gen, mg); });
     taskLoop(gen); presenceLoop(gen, false); slaLoop(gen);
-  }).catch(function () { setStatus("token rejected"); $("auth").open = true; });
+  }).catch(function () { conn.state = "signed-out"; renderConn(); setStatus("token rejected"); $("auth").open = true; });
 }
 $("save").addEventListener("click", function () { token = $("token").value.trim(); if (token) localStorage.setItem("agentIrcToken", token); $("auth").open = false; connect(); });
 $("forget").addEventListener("click", function () { token = ""; localStorage.removeItem("agentIrcToken"); $("token").value = ""; me = null; $("auth-label").textContent = "Sign in"; $("box").disabled = true; $("send").disabled = true; connect(); });
