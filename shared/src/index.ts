@@ -52,6 +52,7 @@ export * from "./species-stats-rules";
 export * from "./starter";
 export * from "./stats-bridge";
 export * from "./tend";
+export * from "./titan";
 export * from "./titles";
 export * from "./trader";
 export * from "./tribes";

@@ -174,6 +174,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0270 — Extension JS budget: measure the 1.6 MB bundle and stop bundling Pixi's WebGPU renderer (the map runs on WebGL), freeing ~60 kB under the 1.62 MB cap; budget stays 1.62 MB (build-only, no migration)
 - ADR-0440 — Panel first-render budget (backlog B-29): a test bounds each page's first-paint JS by following static imports (side panel 602 kB, Hub 553 kB, worker 499 kB on 87f60c2) and keeps the lazy Hub map out of first paint (no migration)
 - ADR-0566 — Side-panel first-paint diet: the Team, Quests and Tribe tabs, the Trader page and the Settings/About page load on first open (lazy chunks via panel/lazy.ts), so side-panel first paint drops 674,449 → 621,625 bytes, at least 25,000 under the 680,000 cap with room for the Chronicle card (no migration)
+- ADR-0572 — Titan hunt rules as a pure shared model: turnout-scaled shared HP pool, phases, contribution modifiers, daily cap, participation grace and personal loot tiers from docs/design/titans.md 3.3-3.5 (`shared/src/titan.ts`); PARTIAL foundation, no calendar/endpoint/migration/UI yet (no migration)
 
 
 - ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)
@@ -3723,3 +3724,18 @@ Decision:
 Consequences:
 - `extension/test/plain-words.test.ts` now also scans for knocked out, roster, curated, clutch, reroll and reload-the-extension, covers quest/notify/panel-state copy, and asserts the local-clock hour; new cases failed before this change.
 - Needs UI: none. Needs graphics: none.
+## ADR-0572 — Titan hunt rules as a pure shared model (task #42, PARTIAL)
+
+Status: Proposed (2027-01-01). No migration, no route, no UI, no economy change. Implements the rules half of `docs/design/titans.md` sections 3.3-3.5 as `shared/src/titan.ts`; the calendar, Capital, endpoints, tables and card (titans.md milestones T1-T3) are deliberately not in this slice and need Hark's scope call first.
+
+Context: task #42 ("boss") arrived with no board brief. Two boss designs exist: titans.md (Capitals & Titans: a weekly Titan Hunt with one shared HP pool and personal loot) and the unmerged `origin/feat/world-boss` branch (ADR-0283 on that branch, migration 0124: a Heart-aligned boss on the last day of the Blight week, fixed 1,500 HP, paid in Blightshards/Shells). Per HAL's ruling the world-boss branch is reference only and is not revived wholesale without Hark's say-so, so this slice builds the smallest landable piece of titans.md fresh from main and flags the design choice for Hark. Nothing boss-like is live on main beyond the Titanborn variant and a `titan` battle mode id.
+
+Decision:
+- **Pure shared rules** (`shared/src/titan.ts`, exported from the shared index like `heart-strike.ts`): `titanHpMax` (turnout scaling `activePlayers7d x 4 x medianBoutDamage x 0.65`, ±15% after an early kill or a survival, −15% when Calm, 0 when turnout data is missing so the server never spawns a Titan it cannot size), `titanPhase` (Awakening above 60%, Bulwark to 25%, Frenzy below, defeated at 0) with plain-words phase lines, `titanContribution` (full damage from the Titan's biome, 60% Far Echo, quarter damage through the Bulwark shield until the Ward meter fills, +20% squad, +25% Surge Hour, a landed hit chips at least 1), `applyTitanDamage` (clamped shared pool, dealt/overkill/phase change), `titanActionAllowed` (6 Titan actions a day for every account), `titanParticipationCounts` (Hunt window plus 10 minutes after the kill) and `titanLootTier`/`titanReward` (personal tiers counted in actions — T1 at 1, T2 at 4, T3 at 10; accounts under 3 days earn T1 only; a kill pays the full chest and T2+ rolls the Titan-touched egg, guaranteed at T3 after 3 events without one; a survival pays half the T1 chest).
+- **Server-authoritative by construction**: the model decides nothing on the client; the future Worker slice runs the bout, applies these numbers and owns HP, energy, caps and timers. Chest contents are not invented here — `titanReward` returns a tier and a chest fraction for the server/economy slice to price.
+- **Privacy**: reach is a `biome`/`far` flag derived on-device. No site, domain or URL enters the model or would be sent by a strike (ADR-0043). KO-only as everywhere; loot is never taken back.
+
+Consequences:
+- PARTIAL: no live path calls this yet. Missing wiring, in titans.md order: T1 tables (`world_events`, `titan_contrib`, `titan_claims`), `POST /titans/:id/strike` + claim, the `world` snapshot block and the Titan card; then T2 generator/Capitals config and T3 calendar automation, support roles, squad bouts and boards. Hark to confirm titans.md over feat/world-boss (or merge the two) before T1 is built.
+- Tests: `shared/test/titan.test.ts` (17 cases, red before, green after) pins the HP formula and adjustments, phase thresholds, every contribution modifier, pool clamping, the daily cap, the kill-grace window, loot tiers, the new-account cap, chest fractions and egg pity.
+- Needs UI: Titan card (sprite placeholder, HP bar, phase line, actions left) once T1 lands. Needs graphics: Titan sprite/parts (T2).
