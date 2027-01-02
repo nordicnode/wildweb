@@ -1,10 +1,10 @@
 # Wildweb specialist brief (read fully before starting)
 
-Wildweb is Mikey's browser-extension MMO: every website is part of a pixel-art world of six biomes (swamp, bazaar, caverns, reef, jungle, highlands); players in three tribes catch and raise creatures, hold dens on sites, cooperate against the Blight, and fight (KO only). Repo: github.com/nordicnode/wildweb (private). Main is the source of truth.
+Wildweb is Mikey's browser-extension MMO: every website is part of a pixel-art world of six biomes (swamp, bazaar, caverns, reef, jungle, highlands); players in three tribes catch and raise creatures, hold dens on sites, cooperate against the Blight, and fight (KO only). Repo: github.com/wildweb-dev/wildweb (private). Main is the source of truth.
 
 ## Setup (each specialist uses its OWN clone; never touch /workspace/work/wildweb)
 ```
-git clone https://github.com/nordicnode/wildweb.git /workspace/work/ww-<you>   # run shell with credentials [{"provider":"github"}]
+git clone https://github.com/wildweb-dev/wildweb.git /workspace/work/ww-<you>   # run shell with credentials [{"provider":"github"}]
 cd /workspace/work/ww-<you> && git checkout -b <your-branch> && pnpm install
 ```
 Commit as: `git -c user.name=nordicnode -c user.email=128633122+nordicnode@users.noreply.github.com commit ...`

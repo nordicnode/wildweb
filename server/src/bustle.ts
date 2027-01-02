@@ -31,7 +31,7 @@ export const WIKIMEDIA_TOP_BASE =
   "https://wikimedia.org/api/rest_v1/metrics/pageviews/top/en.wikipedia/all-access/";
 export const RADAR_TRENDING_URL =
   "https://api.cloudflare.com/client/v4/radar/ranking/top?name=trending&limit=100";
-export const BUSTLE_USER_AGENT = "Wildweb/0.1 (+https://github.com/nordicnode/wildweb)";
+export const BUSTLE_USER_AGENT = "Wildweb/0.1 (+https://github.com/wildweb-dev/wildweb)";
 
 export const BUSTLE_SITES_CACHE_CONTROL = "public, max-age=86400, stale-while-revalidate=3600";
 

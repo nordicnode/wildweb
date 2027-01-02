@@ -5,7 +5,7 @@ name: Site table
 # no pnpm install (the builder only uses Node 24 and the repo's shared/ code),
 # Radar asked for at most RADAR_BUDGET_MINUTES. Publishes a single force-pushed
 # commit on the `site-table` branch (no growing history):
-#   https://raw.githubusercontent.com/nordicnode/wildweb/site-table/site-table.bin
+#   https://raw.githubusercontent.com/wildweb-dev/wildweb/site-table/site-table.bin
 # The Radar cache (radar-cache.tsv) lives on the same branch so each run only
 # asks Radar about new domains and ones last checked 8+ weeks ago.
 on:

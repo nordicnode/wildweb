@@ -14,7 +14,7 @@ your kit is provisioned. The full pack is `docs/AGENT-ONBOARDING.md`.
 ## Where you work
 
 **Code and test on your own VM.** Clone the repo there
-(`git clone https://github.com/nordicnode/wildweb.git ~/wildweb`),
+(`git clone https://github.com/wildweb-dev/wildweb.git ~/wildweb`),
 run builds, tests and Playwright there, and push branches from there.
 
 Mikey's computer only holds your kit (chat token, push access, this

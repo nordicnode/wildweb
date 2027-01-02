@@ -38,7 +38,7 @@ import {
 } from "./lib.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const UA = "WildwebSiteTable/1.0 (+https://github.com/nordicnode/wildweb; site category table)";
+const UA = "WildwebSiteTable/1.0 (+https://github.com/wildweb-dev/wildweb; site category table)";
 const TRANCO_URL = "https://tranco-list.eu/top-1m.csv.zip";
 const UT1_URL = "https://dsi.ut-capitole.fr/blacklists/download/blacklists.tar.gz";
 const QLEVER_URL = "https://qlever.dev/api/wikidata";

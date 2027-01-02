@@ -117,7 +117,7 @@ test("unknown 2+ digit #N renders a PR link inside a task-ref placeholder", () =
   assert.equal(ref.getAttribute("data-task-id"), "333");
   const a = linkOf(ref);
   assert.ok(a, "expected a PR link");
-  assert.equal(a.getAttribute("href"), "https://github.com/nordicnode/wildweb/pull/333");
+  assert.equal(a.getAttribute("href"), "https://github.com/wildweb-dev/wildweb/pull/333");
   assert.equal(a.textContent, "#333");
   assert.equal(chipOf(ref), undefined);
 });

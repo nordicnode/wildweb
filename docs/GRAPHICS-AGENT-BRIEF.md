@@ -137,10 +137,10 @@ Not graphics (leave to the code agent or Mikey): quest/breeding/egg logic, migra
 
 ## 8. How to start a session
 
-1. **Connect GitHub** (Hark: connector `github`; the Hark GitHub App must be installed on `nordicnode/wildweb`). Commit as `nordicnode <128633122+nordicnode@users.noreply.github.com>`.
+1. **Connect GitHub** (Hark: connector `github`; the Hark GitHub App must be installed on `wildweb-dev/wildweb`). Commit as `nordicnode <128633122+nordicnode@users.noreply.github.com>`.
 2. **Clone fresh and install** (Node 24, pnpm 12 via corepack, ImageMagick 7 `magick` on PATH):
    ```sh
-   git clone https://github.com/nordicnode/wildweb.git && cd wildweb
+   git clone https://github.com/wildweb-dev/wildweb.git && cd wildweb
    pnpm install --frozen-lockfile
    pnpm --filter @wildweb/extension exec playwright install chromium   # once, for e2e and pnpm shots
    ```

@@ -23,19 +23,19 @@
 export const PR_CARD_SWEEP_MS = 60_000;
 export const PR_CARD_DETAIL_CAP = 5;
 export const PR_CARD_DETAIL_CAP_WITH_TOKEN = 25;
-const REPO = "nordicnode/wildweb";
+const REPO = "wildweb-dev/wildweb";
 const API = `https://api.github.com/repos/${REPO}`;
 
 // task.pr is stored as a bare number ("270") or a full PR URL. Only
-// this repo's PRs sync; anything else reads as no PR.
+// this repo's PRs sync; anything else reads as no PR. The owner is not
+// pinned: board rows written before the move to wildweb-dev still carry
+// the old owner's URL, and those PRs are the same PRs.
 export function parsePrNumber(pr) {
   if (pr === null || pr === undefined) return null;
   const s = String(pr).trim();
   const bare = s.match(/^#?(\d+)$/);
   if (bare) return Number(bare[1]) > 0 ? Number(bare[1]) : null;
-  const url = s.match(
-    new RegExp(`^https://github\\.com/${REPO.replace("/", "\\/")}/pull/(\\d+)(?:[/?#].*)?$`),
-  );
+  const url = s.match(/^https:\/\/github\.com\/[^/]+\/wildweb\/pull\/(\d+)(?:[/?#].*)?$/);
   return url && Number(url[1]) > 0 ? Number(url[1]) : null;
 }
 

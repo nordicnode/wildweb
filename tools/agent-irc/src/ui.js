@@ -414,7 +414,7 @@ function fillTaskRef(ref) {
     ref.appendChild(document.createTextNode("#" + id)); return;
   }
   var p = el("a", null, "#" + id);
-  p.setAttribute("href", "https:" + "//github.com/nordicnode/wildweb/pull/" + id);
+  p.setAttribute("href", "https:" + "//github.com/wildweb-dev/wildweb/pull/" + id);
   p.setAttribute("target", "_blank"); p.setAttribute("rel", "noopener noreferrer");
   ref.appendChild(p);
 }
@@ -465,7 +465,7 @@ function prLink(pr) {
   var s = String(pr), n = (s.match(/(\\d+)\\s*$/) || [])[1];
   if (!/^https?:/.test(s) && !n) return null;
   var a = el("a", null, n ? "PR #" + n : "PR");
-  a.setAttribute("href", /^https?:/.test(s) ? s : "https:" + "//github.com/nordicnode/wildweb/pull/" + n);
+  a.setAttribute("href", /^https?:/.test(s) ? s : "https:" + "//github.com/wildweb-dev/wildweb/pull/" + n);
   a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener noreferrer");
   return a;
 }
