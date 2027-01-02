@@ -184,6 +184,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0706 — agent-irc PR cards sync from GitHub (board task #204): lazy 60 s sweep on board reads stores head/mergeable/behind-by/ci/e2e as `task.pr_card`, one list request for all open PRs plus detail for the stalest cards, changed cards emit one non-waking `kind:"event"`, no rev/updated_at bump, GitHub rate-limit backoff (no migration)
 - ADR-0713 — Guard returns every active guard; the panel no longer re-scouts after guarding (board task #103): `guard_den`/`POST /guard` carry `guards[]` in scout shape, panel builds the den view from the guard answer, so guarding costs exactly its 2 energy with no silent scout charge or scout rewards (migration 0158)
 - ADR-0586 — Display names are generated, never the OAuth name: signup seeds a curated two-word trainer name on the server, the token name claims are never read, every profile gets one free rename (`POST /me/rename`, migration 0152), and the privacy policy says the display name is visible to other players (board task #71)
+- ADR-0600 — First-paint budget check after the 2027-01-01 merges (task #52): side panel 598,189/680,000, Hub 343,899/590,000, worker 144,828/535,000, total JS 1,531,503/1,730,000 on main f00fd19; no cap exceeded, no module moved, and build-safety now guards evolution-view/gifting chunks out of every first-paint set (den-story in side-panel only, re-measured 610,580/401,055/145,389 on main 91d28cc) (no migration)
 
 
 - ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)
@@ -4190,3 +4191,30 @@ Consequences:
 - A daily catch quest now sends players where the common creature is plentiful today, and never into a biome already thinned to Scarce while another biome will do — quest pressure and abundance pull the same way, and the halved-reward trap is avoided at the source.
 - Tests (red first): `shared/test/quests.test.ts` scarce/abundant swap for catch-biome, catch-type and catch-weather steering, no-Abundant and all-Scarce fallbacks, neutral abundance equals the old set, non-catch quests unsteered (3 failed before, 29 passed after); `server/test/quests.test.ts` day-start pulse steers GET /quests to the Abundant biome and later abundance movement never swaps the set (failed before with the Scarce biome, 24 passed after).
 - Needs UI: none — quest title/hint copy is unchanged and the existing Abundant/Scarce spawn tags already show the player why. Needs graphics: none.
+
+## ADR-0600 — First-paint budget check after the 2027-01-01 merges: every cap passes, new modules stay lazy (task #52)
+
+Status: Accepted (2027-01-01, PINE, board task #52). No migration, no route, no UI/CSS/art change, no player-visible behaviour change. One guard added to `extension/test/build-safety.test.ts`.
+
+Context: ADR-0440 bounds each page's first-paint JS (the entry plus its static imports; dynamic `import()` stays out) at side panel 680,000, Hub 590,000 and service worker 535,000 bytes, with the total extension JS under 1,730,000. After today's merges (evolution UI #304, Team tab O7 #306, plain-words O12 #305, Titan hunt model #308) the board asked for a fresh measurement with the `firstPaint` helper in `build-safety.test.ts`, and a lazy-load of the heaviest new module (evolution-view, den-story, gifting) if any cap was exceeded.
+
+Measured on main `f00fd19` (`pnpm --filter @wildweb/extension build`, then the `firstPaint` closure sums):
+
+| Page | Measured | Cap | Headroom |
+|---|---|---|---|
+| Side panel | 598,189 | 680,000 | 81,811 |
+| Hub | 343,899 | 590,000 | 246,101 |
+| Service worker | 144,828 | 535,000 | 390,172 |
+| Total extension JS | 1,531,503 | 1,730,000 | 198,497 |
+
+The side panel also stays under ADR-0566's tighter 655,000 gate. The heaviest new module, `evolution-view`, already ships as its own 9,889-byte chunk loaded with the lazy Team tabs (panel and Hub), outside every first-paint set; den-story and gifting are not on main yet.
+
+Decision:
+- **No module moves and no cap changes**: nothing exceeded its budget, so lazy-loading anything else would be churn. The caps stay as ADR-0440 set them; this measurement is the record that they still hold after today's merges.
+- **Guard the named modules**: `build-safety.test.ts` now asserts an `evolution-view-*` chunk is built and that no `evolution-view-*` or `gifting-*` chunk appears in the side-panel, Hub or worker first-paint closure, so when gifting lands it must arrive lazy or the test fails. The guard was proven red by pointing it at the `fog-*` chunk (in every first-paint set) and watching it fail, then restoring it.
+- **Rebase re-measure (main `91d28cc`)**: den stories (#311) landed after the first measurement and the side panel's first-paint "here" card reads `den-story` directly, so its 8,839-byte chunk sits in the side-panel closure by design and the guard bars it only from the Hub and worker closures. Re-measured: side panel 610,580/680,000, Hub 401,055/590,000, worker 145,389/535,000, total JS 1,548,284/1,730,000 — every cap still passes, so still no module moves.
+
+Consequences:
+- First paint is not the constraint on the next panel or Hub feature; the total-JS cap (198,497 bytes of headroom) binds first.
+- No server, economy or privacy surface touched: nothing about a player's sites is read, sent or stored (ADR-0043), and the server stays authoritative for every outcome.
+- Needs UI: none. Needs graphics: none.
