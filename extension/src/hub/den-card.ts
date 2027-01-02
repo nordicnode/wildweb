@@ -138,6 +138,60 @@ export function lastBattleView(result: DenBattleResult): LastBattleView | null {
   };
 }
 
+export interface DenCardPlacement {
+  left: number;
+  top: number;
+  /** Card width in px; mirrors the hub.css width rules. */
+  width: number;
+  /** Tallest the card may grow before it scrolls; mirrors hub.css. */
+  maxHeight: number;
+  /** True when the card sits left of the den (tail on its right). */
+  flip: boolean;
+  /** True below 560px: the card docks to the bottom as a sheet. */
+  sheet: boolean;
+}
+
+/**
+ * Where the den card sits for a den tapped at (x, y) on a map of `bounds`
+ * (task #124, ADR-0610). Pure, so it is unit tested. The card is 360px wide
+ * at most and always clamped inside the map with a 12px margin; below 560px
+ * it docks to the bottom as a sheet spanning the map width. A card taller
+ * than the map (formation picker + battle replay) is capped by maxHeight
+ * and scrolls (hub.css), so its top is placed for the capped height.
+ */
+export function denCardPlacement(
+  x: number,
+  y: number,
+  bounds: { width: number; height: number },
+  cardHeight: number,
+): DenCardPlacement {
+  const margin = 12;
+  const sheet = bounds.width < 560;
+  const width = sheet
+    ? Math.max(0, bounds.width - 2 * margin)
+    : Math.min(360, Math.max(0, bounds.width - 2 * margin));
+  const maxHeight = Math.max(0, bounds.height - 72);
+  const shown = Math.min(Math.max(0, cardHeight), maxHeight);
+  if (sheet) {
+    return {
+      left: margin,
+      top: Math.max(0, bounds.height - margin - shown),
+      width,
+      maxHeight,
+      flip: false,
+      sheet,
+    };
+  }
+  const flip = x + 40 + width > bounds.width - 90;
+  const left = Math.min(
+    Math.max(flip ? x - width - 40 : x + 40, margin),
+    Math.max(margin, bounds.width - margin - width),
+  );
+  const lowestTop = Math.max(0, bounds.height - margin - shown);
+  const top = Math.min(Math.max(y - 130, Math.min(60, lowestTop)), lowestTop);
+  return { left, top, width, maxHeight, flip, sheet };
+}
+
 type BattleState =
   | { status: "idle" }
   | { status: "loading" }
@@ -177,9 +231,35 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
     requestId: string | null;
     myTribe: TribeId | null;
   } | null = null;
+  // Last map point the card was placed at, so a re-render that grows the
+  // card (picker, replay) re-docks it instead of running off the bottom.
+  let placed: { x: number; y: number; bounds: { width: number; height: number } } | null = null;
+
+  function applyPlace(): void {
+    if (root.hidden || !placed) return;
+    const { x, y, bounds } = placed;
+    // Sheet width changes the card's height, so set the class before
+    // measuring; the placement itself is the pure denCardPlacement.
+    root.classList.toggle("sheet", bounds.width < 560);
+    const p = denCardPlacement(x, y, bounds, root.offsetHeight);
+    root.classList.toggle("flip", p.flip);
+    root.dataset.cardSheet = String(p.sheet);
+    root.style.left = `${Math.round(p.left)}px`;
+    root.style.top = `${Math.round(p.top)}px`;
+  }
+
+  // Content can grow after placement without a re-render (the signed-out
+  // note appends async; fonts and the replay canvas settle late). A short
+  // bottom sheet docked for its old height would then hang off the bottom,
+  // so any size change re-places. applyPlace only moves the card, so this
+  // cannot loop.
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(() => applyPlace()).observe(root);
+  }
 
   function close(): void {
     current = null;
+    placed = null;
     favourView = null;
     favourLoad++;
     battle = { status: "idle" };
@@ -497,6 +577,7 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
       body.append(err);
     }
     root.append(hero, body, el("span", "tail"));
+    applyPlace();
   }
 
   return {
@@ -513,14 +594,15 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
       void loadFavour(current.view);
     },
     close,
-    /** Places the card beside a screen point, flipping to the left near the right edge. */
+    /**
+     * Places the card beside a screen point, flipping to the left near the
+     * right edge and clamping inside the map; below 560px it docks as a
+     * bottom sheet (task #124, denCardPlacement).
+     */
     place(x: number, y: number, bounds: { width: number; height: number }): void {
       if (root.hidden) return;
-      const w = 360;
-      const flip = x + 40 + w > bounds.width - 90;
-      root.classList.toggle("flip", flip);
-      root.style.left = `${Math.round(flip ? x - w - 40 : x + 40)}px`;
-      root.style.top = `${Math.round(Math.max(60, Math.min(bounds.height - root.offsetHeight - 12, y - 130)))}px`;
+      placed = { x, y, bounds };
+      applyPlace();
     },
     selection: () => current?.sel ?? null,
   };

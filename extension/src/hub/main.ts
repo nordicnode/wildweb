@@ -408,7 +408,12 @@ async function startMap(): Promise<void> {
   function openDenCard(sel: AtlasSelection, hereDomain: string | null = null): void {
     pendingSelection = sel;
     void denCard().then((it) => {
-      if (pendingSelection === sel) it.open(sel, hereDomain);
+      if (pendingSelection !== sel) return;
+      it.open(sel, hereDomain);
+      // The card loads async, after the select's onCamera already ran, so
+      // place it now (task #124): without this it sat unplaced at the map's
+      // top-left corner until the next camera move.
+      onCamera();
     });
   }
   function closeDenCard(): void {
