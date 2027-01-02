@@ -4,7 +4,12 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { parsePrNumber, summarizeChecks, summarizePrCard } from "../src/pr-cards.js";
+import {
+  parsePrNumber,
+  prCardSweepPlan,
+  summarizeChecks,
+  summarizePrCard,
+} from "../src/pr-cards.js";
 import { createBoard } from "../src/tasks.js";
 
 function fakeSql() {
@@ -50,8 +55,11 @@ function githubFixture(state) {
     });
     if (state.fail) return reply({ message: "rate limited" }, 403, { "retry-after": "120" });
     const u = String(url);
-    if (u.includes("/pulls?")) return reply([pullFixture(state.head)]);
-    if (u.includes("/pulls/270")) return reply(pullFixture(state.head, state.pull));
+    if (u.includes("/pulls?")) {
+      return reply((state.numbers || [270]).map((n) => pullFixture(state.head, { number: n })));
+    }
+    const detail = u.match(/\/pulls\/(\d+)$/);
+    if (detail) return reply(pullFixture(state.head, { ...state.pull, number: Number(detail[1]) }));
     if (u.includes("/check-runs")) {
       return reply({
         check_runs: [
@@ -66,7 +74,7 @@ function githubFixture(state) {
   return { fetchImpl, calls };
 }
 
-async function boardWithPr(state, nowRef) {
+async function boardWithPr(state, nowRef, { token = "test-token" } = {}) {
   const events = [];
   const gh = githubFixture(state);
   const b = createBoard({
@@ -77,6 +85,7 @@ async function boardWithPr(state, nowRef) {
     },
     now: () => nowRef.ms,
     fetchImpl: gh.fetchImpl,
+    githubToken: token,
   });
   const created = await b.handle(
     post("/tasks", { title: "Example", lane: "wildweb", brief: "x", owner: "KAI" }),
@@ -203,4 +212,55 @@ test("done tasks are not synced", async () => {
   await b.handle(post(`/tasks/${taskId}/status`, { status: "done" }), "KAI");
   await b.handle(req("/tasks"), "KAI");
   assert.equal(gh.calls.length, 0);
+});
+
+test("sweep plan fits the unauthenticated 60/hour GitHub budget", () => {
+  const unauth = prCardSweepPlan(false);
+  assert.ok(unauth.maxRequestsPerHour <= 60, `unauth plan spends ${unauth.maxRequestsPerHour}/hr`);
+  const authed = prCardSweepPlan(true);
+  assert.equal(authed.sweepMs, 60_000);
+  assert.ok(authed.detailCap > unauth.detailCap);
+});
+
+test("detail sync rotates: list-only merges never bump synced_at", async () => {
+  // No token: detail cap 1 per 5-min sweep, three PR cards. Every card
+  // must reach detail (ci filled) within three sweeps; before the fix
+  // the list merge bumped every synced_at, the stalest sort tied, and
+  // the same first card won detail forever.
+  const state = {
+    head: HEAD1,
+    ci: "success",
+    e2eStatus: "completed",
+    e2e: "success",
+    behind: 0,
+    numbers: [270, 271, 272],
+  };
+  const nowRef = { ms: Date.parse("2027-01-02T05:02:00Z") };
+  const { b, taskId } = await boardWithPr(state, nowRef, { token: null });
+  const ids = [taskId];
+  for (const pr of ["271", "272"]) {
+    const created = await b.handle(
+      post("/tasks", { title: `Example ${pr}`, lane: "wildweb", brief: "x", owner: "KAI" }),
+      "HAL",
+    );
+    const task = (await created.json()).task;
+    await b.handle(post(`/tasks/${task.id}/status`, { status: "review", pr }), "KAI");
+    ids.push(task.id);
+  }
+  const cards = async () => {
+    const items = (await (await b.handle(req("/tasks"), "KAI")).json()).items;
+    return ids.map((id) => items.find((t) => t.id === id).pr_card);
+  };
+  let seen = await cards();
+  assert.equal(seen.filter((c) => c.ci === "success").length, 1, "one detail card per sweep");
+  assert.ok(
+    seen.filter((c) => c.ci === null).every((c) => c.synced_at === null),
+    "list-only merge leaves synced_at untouched",
+  );
+  nowRef.ms += 301_000;
+  seen = await cards();
+  assert.equal(seen.filter((c) => c.ci === "success").length, 2, "second sweep details next card");
+  nowRef.ms += 301_000;
+  seen = await cards();
+  assert.equal(seen.filter((c) => c.ci === "success").length, 3, "third sweep details last card");
 });
