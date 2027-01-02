@@ -3,7 +3,14 @@
 // It shows a site's domain only when the device already knows it (a curated
 // site, or the player's own current tab: "only you see this").
 import { ACTION_COSTS, BIOMES, type BiomeId, TRIBES, type TribeId } from "@wildweb/shared";
-import type { ApiClient, ChallengeResult, Creature, DenBattleResult, ScoutResult } from "../api";
+import {
+  type ApiClient,
+  type ChallengeResult,
+  type Creature,
+  type DenBattleResult,
+  isDefiniteRefusal,
+  type ScoutResult,
+} from "../api";
 import { BIOME_ART, pixelArt, TRIBE_ART } from "../art";
 import {
   battleTextLines,
@@ -267,7 +274,9 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
       deps.onChanged();
     } catch (error) {
       message = friendlyError(error).text;
-      if (picker) picker.requestId = null;
+      // Only a definite refusal ends the attempt; an ambiguous failure keeps
+      // the id so a retry replays instead of fighting twice (ADR-0712).
+      if (picker && isDefiniteRefusal(error)) picker.requestId = null;
     }
     busy = false;
     render();

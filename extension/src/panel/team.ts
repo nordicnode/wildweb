@@ -9,7 +9,7 @@ import {
   type Stat7Key,
   TEND,
 } from "@wildweb/shared";
-import { ApiError, type BreedResult, type Creature } from "../api";
+import { type BreedResult, type Creature, isDefiniteRefusal } from "../api";
 import { materialArt, pixelArt } from "../art";
 import { availabilityOf, newRequestId } from "../battle-replay";
 import { nicknameRowState, renderBondRow } from "../bond-view";
@@ -118,9 +118,9 @@ export function startBreed(): void {
     try {
       result = await api.breed(parentA, parentB, requestId);
     } catch (error) {
-      // A definite refusal ends this attempt; a network error keeps the id so a
-      // retry cannot lay a second egg.
-      if (error instanceof ApiError && state.breedPick) {
+      // A definite refusal ends this attempt; an ambiguous failure (network,
+      // timeout, 5xx) keeps the id so a retry cannot lay a second egg (ADR-0712).
+      if (isDefiniteRefusal(error) && state.breedPick) {
         state.breedPick.requestId = null;
       }
       throw error;
