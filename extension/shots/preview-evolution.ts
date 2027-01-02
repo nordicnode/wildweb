@@ -4,7 +4,9 @@
 // item (gilded). Rows per species: 1x, then 4x. Same pixels the game draws
 // (composeCreature + evolvedSpritePixels), never a mockup.
 //
-//   node --import ./scripts/art/ts-hooks.mjs extension/shots/preview-evolution.ts <out.png>
+//   node --import ./scripts/art/ts-hooks.mjs extension/shots/preview-evolution.ts <out.png> [close.png]
+// The optional second sheet is the Close-view crop: the same forms at
+// wild-creature map size (24px, half the 48px sprite) over 48px.
 import { writeFileSync } from "node:fs";
 import { deflateSync } from "node:zlib";
 import { composeCreature, founderGenome } from "../../shared/src/index.ts";
@@ -50,6 +52,7 @@ function blit(sprite: Uint8ClampedArray, ox: number, oy: number, scale: number):
 }
 
 let oy = pad;
+const sheets: Uint8ClampedArray[][] = [];
 for (const speciesId of species) {
   const base = composeCreature(founderGenome(speciesId), atlas);
   const sprites = branches.map((branch) => {
@@ -58,6 +61,7 @@ for (const speciesId of species) {
     if (!look) throw new Error(`no look for ${branch}`);
     return evolvedSpritePixels(base, look);
   });
+  sheets.push(sprites);
   for (const scale of [1, 4]) {
     sprites.forEach((sprite, i) => {
       blit(sprite, pad + i * cell + (4 - scale) * 24, oy, scale);
@@ -82,22 +86,58 @@ function chunk(type: string, data: Uint8Array): Buffer {
   crc.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type, "ascii"), data])), 0);
   return Buffer.concat([head, data, crc]);
 }
-const raw = Buffer.alloc(height * (width * 4 + 1));
-for (let y = 0; y < height; y++) {
-  raw.set(rgba.subarray(y * width * 4, (y + 1) * width * 4), y * (width * 4 + 1) + 1);
+function writePng(path: string, buf: Uint8Array, w: number, h: number): void {
+  const raw = Buffer.alloc(h * (w * 4 + 1));
+  for (let y = 0; y < h; y++)
+    raw.set(buf.subarray(y * w * 4, (y + 1) * w * 4), y * (w * 4 + 1) + 1);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 6;
+  writeFileSync(
+    path,
+    Buffer.concat([
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      chunk("IHDR", ihdr),
+      chunk("IDAT", deflateSync(raw)),
+      chunk("IEND", Buffer.alloc(0)),
+    ]),
+  );
+  console.log("wrote", path, `${w}x${h}`);
 }
-const ihdr = Buffer.alloc(13);
-ihdr.writeUInt32BE(width, 0);
-ihdr.writeUInt32BE(height, 4);
-ihdr[8] = 8;
-ihdr[9] = 6;
-writeFileSync(
-  out,
-  Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk("IHDR", ihdr),
-    chunk("IDAT", deflateSync(raw)),
-    chunk("IEND", Buffer.alloc(0)),
-  ]),
-);
-console.log("wrote", out, `${width}x${height}`);
+writePng(out, rgba, width, height);
+
+// Close-view crop: wild creatures draw at half size (24px) on the map,
+// so each form is shown at 24px (nearest-neighbour, every second
+// pixel) over its 48px sprite, same columns and rows as the sheet.
+const closeOut = process.argv[3];
+if (closeOut) {
+  const closeCell = 48 + pad;
+  const closeW = pad + branches.length * closeCell;
+  const closeH = pad + species.length * (24 + pad + 48 + pad);
+  const close = new Uint8Array(closeW * closeH * 4);
+  for (let i = 0; i < closeW * closeH; i++) close.set([0x14, 0x1b, 0x31, 255], i * 4);
+  let cy = pad;
+  for (const sprites of sheets) {
+    sprites.forEach((sprite, i) => {
+      const ox = pad + i * closeCell;
+      for (let y = 0; y < 24; y++) {
+        for (let x = 0; x < 24; x++) {
+          const si = (y * 2 * 48 + x * 2) * 4;
+          if ((sprite[si + 3] ?? 0) < 128) continue;
+          close.set(sprite.subarray(si, si + 4), ((cy + y) * closeW + ox + 12 + x) * 4);
+        }
+      }
+      for (let y = 0; y < 48; y++) {
+        for (let x = 0; x < 48; x++) {
+          const si = (y * 48 + x) * 4;
+          if ((sprite[si + 3] ?? 0) < 128) continue;
+          close.set(sprite.subarray(si, si + 4), ((cy + 24 + pad + y) * closeW + ox + x) * 4);
+        }
+      }
+    });
+    cy += 24 + pad + 48 + pad;
+  }
+  writePng(closeOut, close, closeW, closeH);
+}
