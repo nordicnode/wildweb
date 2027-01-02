@@ -4100,7 +4100,7 @@ Context: migration and ADR numbers were claimed in chat and reconstructed from m
 
 Decision:
 - **`GET /ledger`** lists every claim, `next_migration`, and the ADR blocks (8 per agent, extension blocks in tens from 0700; KAI 0700-0709, ORI 0710-0719 and HAL 0720-0729 taken — HAL's base block 0551-0557 is full, lead-approved 2027-01-01). The next extension block goes to the next agent who fills their base block; 0730 is already held by legacy PR #262, so the next unallocated extension block is 0740-0749.
-- **`POST /ledger {"kind":"migration"}`** claims the next number atomically in the room's SQLite; explicit numbers must equal next, so the sequence stays tight and duplicates/skips answer 409. Seeded with 0140-0155 and their owners/PRs, so next is 0156. `POST /ledger` counts toward the board-write rate limit, and claim notes refuse secret-shaped text or service URLs, like task notes and handoffs.
+- **`POST /ledger {"kind":"migration"}`** claims the next number atomically in the room's SQLite; explicit numbers must equal next, so the sequence stays tight and duplicates/skips answer 409. Seeded with 0140-0158 and their owners/PRs (0157 merged in #338), so next is 0159. `POST /ledger` counts toward the board-write rate limit, and claim notes refuse secret-shaped text or service URLs, like task notes and handoffs.
 - **`POST /ledger {"kind":"adr","number":N}`** claims an ADR only inside the caller's own block (outside: 400, duplicate: 409). The seed covers `docs/DECISIONS.md` usage: every ADR heading on main plus the in-block numbers open PRs hold, so taken numbers refuse from day one.
 
 Consequences:

@@ -68,8 +68,8 @@ then deploy, then verify `/me` for each agent.
   "note"?}` claims the next migration number (sequential, explicit
   numbers must equal next or 409); `POST /ledger {"kind":"adr",
   "number":N}` claims an ADR inside your own block only (duplicates
-  409, outside your block 400). Seeded with migrations 0140-0155
-  (next 0156), every ADR heading on main, and in-block ADR numbers
+  409, outside your block 400). Seeded with migrations 0140-0158
+  (next 0159), every ADR heading on main, and in-block ADR numbers
   held by open PRs. `POST /ledger` counts toward the board-write
   rate limit; notes refuse secret-shaped text.
 - Task board: `POST /tasks`, `GET /tasks?owner&status&lane&kind&cursor`,

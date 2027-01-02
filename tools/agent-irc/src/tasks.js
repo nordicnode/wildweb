@@ -107,6 +107,9 @@ const LEDGER_SEED_MIGRATIONS = [
   [153, "KAI", "task #164, PR #340"],
   [154, "KAI", "task #165, PR #341"],
   [155, "FERN", "task #162"],
+  [156, "JOLT", "PR #344"],
+  [157, "KAI", "PR #338 (merged)"],
+  [158, "ORI", "PR #342"],
 ];
 // Every ADR heading already on main (docs/DECISIONS.md), seeded so the
 // ledger refuses numbers that are taken even though it cannot read the
