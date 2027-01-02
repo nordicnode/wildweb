@@ -62,15 +62,39 @@ test("claiming a migration takes the next number, duplicates refuse", async () =
 
 test("ADR claims must be inside the caller's block and unique", async () => {
   const b = board();
-  const ok = await b.handle(post("/ledger", { kind: "adr", number: 554, note: "ledger" }), "HAL");
-  assert.equal(ok.status, 201);
+  // Seeded numbers refuse: 0553 is on main, 0554 is this PR, 0710/0700
+  // are held by open PRs.
+  assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 553 }), "HAL")).status, 409);
   assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 554 }), "HAL")).status, 409);
+  assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 710 }), "ORI")).status, 409);
+  assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 700 }), "KAI")).status, 409);
+  const ok = await b.handle(post("/ledger", { kind: "adr", number: 721, note: "ledger" }), "HAL");
+  assert.equal(ok.status, 201);
+  assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 721 }), "HAL")).status, 409);
   // Someone else's block refuses, extension blocks work.
   assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 555 }), "ORI")).status, 400);
-  assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 710 }), "ORI")).status, 201);
-  assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 700 }), "KAI")).status, 201);
+  assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 712 }), "ORI")).status, 201);
+  assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 706 }), "KAI")).status, 201);
   assert.equal((await b.handle(post("/ledger", { kind: "adr", number: 590 }), "FERN")).status, 201);
-  // ADR number is required: the ledger cannot know DECISIONS.md usage.
+  // ADR number is required; the seed covers DECISIONS.md usage.
   assert.equal((await b.handle(post("/ledger", { kind: "adr" }), "HAL")).status, 400);
   assert.equal((await b.handle(post("/ledger", { kind: "nope", number: 1 }), "HAL")).status, 400);
+});
+
+test("ledger notes refuse secret-shaped text", async () => {
+  const b = board();
+  const res = await b.handle(
+    post("/ledger", { kind: "adr", number: 722, note: "see https://x.workers.dev" }),
+    "HAL",
+  );
+  assert.equal(res.status, 400);
+});
+
+test("POST /ledger counts as a board write for the rate limit", async () => {
+  const b = board();
+  let last;
+  for (let i = 0; i < 121; i++) {
+    last = await b.handle(post("/ledger", { kind: "adr", number: 553 }), "HAL");
+  }
+  assert.equal(last.status, 429);
 });
