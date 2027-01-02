@@ -100,7 +100,13 @@ const LEDGER_SEED_MIGRATIONS = [
   [146, "JOLT", "PR #266"],
   [147, "JOLT", "PR #266"],
   [148, "JOLT", "task #66, PR #319"],
-  [149, "VEX", "task #13"],
+  [149, "VEX", "task #13, PR #322"],
+  [150, "TBC", "claimed in chat, holder to confirm"],
+  [151, "TBC", "claimed in chat, holder to confirm"],
+  [152, "TBC", "claimed in chat, holder to confirm"],
+  [153, "KAI", "task #164, PR #340"],
+  [154, "KAI", "task #165, PR #341"],
+  [155, "FERN", "task #162"],
 ];
 
 const NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
