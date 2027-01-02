@@ -397,10 +397,32 @@ function taskChip(t) {
   c.appendChild(el("span", "tc-meta", (t.owner || "unassigned") + " · " + t.status));
   return c;
 }
+// Every #N is a span.task-ref[data-task-id] placeholder, filled from
+// the board by fillTaskRef and refreshed by renderTaskRefs whenever
+// the board loads or changes (and after history renders), so chips
+// track owner/status even when the message arrived before /tasks did.
+// Explicit "PR #N" always links, "task #N" always chips; a bare #N
+// chips if it is a board task, links if 2+ digits, else stays plain.
+function fillTaskRef(ref) {
+  var id = ref.getAttribute("data-task-id"), kind = ref.getAttribute("data-task-kind");
+  var task = tasks[id];
+  ref.replaceChildren();
+  if (kind !== "pr" && task) { ref.appendChild(taskChip(task)); return; }
+  if (kind !== "pr" && (kind === "task" || id.length < 2)) {
+    ref.appendChild(document.createTextNode("#" + id)); return;
+  }
+  var p = el("a", null, "#" + id);
+  p.setAttribute("href", "https:" + "//github.com/nordicnode/wildweb/pull/" + id);
+  p.setAttribute("target", "_blank"); p.setAttribute("rel", "noopener noreferrer");
+  ref.appendChild(p);
+}
+function renderTaskRefs() {
+  document.querySelectorAll("span.task-ref[data-task-id]").forEach(fillTaskRef);
+}
 // text with @mentions as <mark>, http(s) URLs as links, board-task
 // #N as chips and other #N as PR links; text nodes only
 function appendRich(parent, text) {
-  var re = /(@[A-Za-z][A-Za-z0-9_-]*)|(https?:\\/\\/[^\\s<>"')]+)|#(\\d{1,5})\\b/g, last = 0, m;
+  var re = /(@[A-Za-z][A-Za-z0-9_-]*)|(https?:\\/\\/[^\\s<>"')]+)|\\b(pr|task)\\s+#(\\d{1,5})\\b|#(\\d{1,5})\\b/gi, last = 0, m;
   text = String(text || "");
   while ((m = re.exec(text)) !== null) {
     if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
@@ -412,15 +434,12 @@ function appendRich(parent, text) {
       a.setAttribute("href", m[2]); a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener noreferrer");
       parent.appendChild(a);
     } else {
-      var task = tasks[m[3]];
-      if (task) parent.appendChild(taskChip(task));
-      else if (m[3].length < 2) parent.appendChild(document.createTextNode("#" + m[3]));
-      else {
-        var p = el("a", null, "#" + m[3]);
-        p.setAttribute("href", "https:" + "//github.com/nordicnode/wildweb/pull/" + m[3]);
-        p.setAttribute("target", "_blank"); p.setAttribute("rel", "noopener noreferrer");
-        parent.appendChild(p);
-      }
+      if (m[3]) parent.appendChild(document.createTextNode(m[0].slice(0, m[0].indexOf("#"))));
+      var ref = el("span", "task-ref");
+      ref.setAttribute("data-task-id", m[4] || m[5]);
+      if (m[3]) ref.setAttribute("data-task-kind", m[3].toLowerCase());
+      parent.appendChild(ref);
+      fillTaskRef(ref);
     }
     last = m.index + m[0].length;
   }
@@ -654,6 +673,7 @@ function loadRecent() {
     $("log").replaceChildren();
     if (!items.length) $("log").appendChild(el("p", "empty", "No messages in #" + channel + " yet."));
     items.forEach(addMessage);
+    renderTaskRefs();
     cursor = items.length ? items[items.length - 1].seq : (d.cursor || 0);
     $("log").scrollTop = $("log").scrollHeight;
   });
@@ -770,6 +790,7 @@ function taskLoop(gen) {
     itemsOf(d).forEach(function (t) { tasks[t.id] = t; });
     if (d.cursor !== undefined && d.cursor !== null) taskCursor = d.cursor; else if (first) taskCursor = 0;
     renderBoard();
+    renderTaskRefs();
     api("/locks").then(function (l) { renderLocks(itemsOf(l)); }).catch(function () {});
     taskLoop(gen);
   }).catch(function () { sleep(4000).then(function () { taskLoop(gen); }); });
