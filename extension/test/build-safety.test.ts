@@ -1,8 +1,7 @@
-import { execSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 const extensionRoot = fileURLToPath(new URL("..", import.meta.url));
 const distDir = path.join(extensionRoot, "dist");
@@ -39,9 +38,8 @@ function firstPaint(entry: string): { total: number; files: string[] } {
   return { total, files };
 }
 
-beforeAll(() => {
-  execSync("pnpm build", { cwd: extensionRoot, stdio: "pipe" });
-}, 60_000);
+// extension/dist is built once for the whole run by test/global-build.ts
+// (three suites building in parallel collided on vite's project lock).
 
 describe("built extension output", () => {
   it("contains the side panel and service worker bundles", () => {
