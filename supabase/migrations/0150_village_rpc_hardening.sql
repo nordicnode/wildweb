@@ -14,7 +14,10 @@
 -- F4: the village_claim reward floor is 12, matching the documented
 -- 12-18 Shell band (was 10).
 --
--- Both functions are recreated from their latest definitions on main
+-- village_actor_counts (0127) is also recreated with the F1 key-shape
+-- filter (see the end of this file) so synthetic egg keys cannot abort
+-- world_tick against the new table check.
+-- Both RPCs are recreated from their latest definitions on main
 -- (village_claim 0132, village_donate 0133) with only the guards above
 -- changed. Idempotent: safe to re-apply. Deploy order: apply 0150 any time
 -- after 0132/0133; no Worker change needed (callers already pass a curated
@@ -278,4 +281,46 @@ grant execute on function public.village_claim(
 revoke execute on function public.village_donate(uuid, date, text, int, timestamptz, text)
   from public, anon, authenticated;
 grant execute on function public.village_donate(uuid, date, text, int, timestamptz, text)
+  to service_role;
+
+-- F1 follow-through: village_actor_counts (0127) feeds village_tick, which
+-- upserts every counted key into villages. Synthetic egg keys such as
+-- 'blight:heart:<id>' (and 'world-boss:<week>', 'quest:<id>') are not
+-- villages; with the table check above, counting one would abort the whole
+-- hourly world_tick. Recreate it from 0127 with the same curated-key shape
+-- filter, so non-village keys are skipped instead of stored or fatal.
+create or replace function public.village_actor_counts(p_from timestamptz, p_to timestamptz)
+returns table (key text, players int)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select a.key, count(distinct a.player_id)::int
+    from (
+      select owner_id as player_id, den_key as key
+        from public.material_forages
+       where foraged_at >= p_from and foraged_at < p_to
+      union all
+      select player_id, den_domain
+        from public.den_guards
+       where posted_at >= p_from and posted_at < p_to
+      union all
+      select owner_id, domain
+        from public.eggs
+       where found_at >= p_from and found_at < p_to
+      union all
+      select attacker_id, den_domain
+        from public.battles
+       where created_at >= p_from and created_at < p_to
+    ) a
+   where a.key is not null
+     and char_length(a.key) between 1 and 200
+     and a.key ~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$'
+   group by a.key;
+$$;
+
+revoke execute on function public.village_actor_counts(timestamptz, timestamptz)
+  from public, anon, authenticated;
+grant execute on function public.village_actor_counts(timestamptz, timestamptz)
   to service_role;

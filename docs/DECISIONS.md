@@ -4316,6 +4316,7 @@ Decision:
 - F2: `p_utc_day` is bound to the UTC date of `p_now` with one day of grace either side in both RPCs, so daily caps cannot be day-shifted.
 - F3: `p_bonus_material` must be in the forage material catalogue (`MATERIAL_IDS`); anything else is refused as `invalid` before any spend instead of minting an arbitrary slug.
 - F4: the `village_claim` reward floor is 12, matching the documented 12-18 Shell band.
+- F1 follow-through: `village_actor_counts` (0127) applies the same curated-key shape filter, so synthetic egg keys (`blight:heart:<id>`, `world-boss:<week>`) are skipped by `village_tick` instead of aborting `world_tick` against the new table check.
 
 Consequences:
 - `supabase/test/village-rpc-hardening.test.ts` flips the #315 findings to plain tests (5 failed before 0150, green after), plus grace-day, valid-key/material and 0150 idempotency cases. No Worker change: callers already pass a curated key, the current UTC day, a catalogue bonus and 12-18 Shells. Deploy: apply 0150 after 0132/0133, any time.

@@ -133,6 +133,26 @@ describe("village RPC hardening (0150)", () => {
     expect(result.reward_shells as number).toBeLessThanOrEqual(18);
   });
 
+  it("F1: village_tick skips synthetic egg keys instead of aborting world_tick", async () => {
+    // Blight/world-boss/quest eggs carry synthetic domains, not villages.
+    // village_actor_counts must filter them out, or village_tick upserts
+    // one into villages and the F1 table check aborts the hourly tick.
+    await db.query(
+      `insert into public.eggs (owner_id, species_id, domain, found_at) values
+         ($1, 'bognewt', 'blight:heart:1', '2027-01-04T11:30:00.000Z'),
+         ($1, 'bognewt', 'example.com', '2027-01-04T11:30:00.000Z')`,
+      [USER],
+    );
+    const counts = await db.query<{ key: string; players: number }>(
+      `select key, players from public.village_actor_counts(
+         '2027-01-04T11:00:00.000Z'::timestamptz, '2027-01-04T12:00:00.000Z'::timestamptz)`,
+    );
+    expect(counts.rows).toEqual([{ key: "example.com", players: 1 }]);
+    await db.query("select public.world_tick($1::timestamptz)", [NOW]);
+    const rows = await db.query<{ key: string }>("select key from public.villages order by key");
+    expect(rows.rows).toEqual([{ key: "example.com" }]);
+  });
+
   it("migration 0150 is idempotent: applying it again changes nothing", async () => {
     const dir = fileURLToPath(new URL("../migrations/", import.meta.url));
     const sql = await readFile(join(dir, "0150_village_rpc_hardening.sql"), "utf8");
