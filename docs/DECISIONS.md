@@ -4092,3 +4092,16 @@ Consequences:
 - Tests (red first): server `dens.test.ts` guard returns both teammates' guards at energy 10; extension `flow.test.ts` `scoutAfterGuard` from the answer and the older-server merge; supabase `dens.test.ts` PGlite `guard_den` returns both guards. Touched suites green; server+extension typecheck green.
 - Gaps: the den view after guarding is as fresh as the guard answer (other guards expiring or posting afterwards still need a scout, as before); no favour line is shown after guarding (scout-only credit, unchanged).
 - Needs UI: none (same card, same copy). Needs graphics: none.
+## ADR-0604 — About credits link each source itself, licence pinned beside it (task #59)
+
+Status: Accepted (2027-01-01, PINE, board task #59). No gameplay, API, migration or deploy.
+
+Context: the five owed About credits (Cloudflare Radar CC BY-NC, UT1 CC BY-SA, Wikidata CC0, IMO, NOAA) already render in Settings > About (`extension/src/about-credits.ts`, PR #268), but Radar, UT1 and Wikidata linked only to their licence pages, and the test asserted names and licences separately — a licence swapped between sources would have shipped.
+
+Decision:
+- Each source name is itself a link to the source (Radar's about page, the UT1 blacklists page, Wikidata, imo.net, NOAA SWPC's planetary K-index page — the addresses the repo already credits in its data notes), with its licence link beside it in the same sentence. Wording is unchanged.
+- The test pins each source link and each exact "source (licence)" pairing, so a swap fails. The hard-coded-URL guard's narrow allow-list grows by exactly the three new credit hosts, in `about-credits.ts` only.
+
+Consequences:
+- Attribution is one tap from the credit line, and the pairing is regression-proof. No player domains are stored or sent (ADR-0043); these are public attribution links only.
+- Needs UI: Settings > About credits links. Needs graphics: About screenshots scrolled to the credits at 360 1x + 400 2x still owed — Playwright Chromium is not installed on the build VM and its download needs Mikey's approval, so Hark to capture.
