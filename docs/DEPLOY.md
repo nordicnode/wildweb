@@ -156,13 +156,15 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 32. `0137_village_favour.sql` — C12: tribe favour per village on the den row with a lazy weekly reset, credited by Scout +1 and Cleanse +2 (ADR-0546, ADR-0547) — `origin/muse/c12-tribe-favour`; builds on 0003 (`dens`), 0028 (`blight_cleanse`) and 0041 (`scout_den`), wrapping both
 33. `0138_village_favour_tally.sql` — C12: favour in the season territory score at 0.25 a favoured village, capped at 20% (ADR-0548) — `origin/muse/c12-tribe-favour`; builds on 0137 and recreates `season_apply_tick`/`season_state`, carrying 0089's rollover resets, so it must apply after 0089
 34. `0139_creature_evolution.sql` — on `main` (ADR-0176); apply after 0138
-35. `0149_den_upgrades.sql` — den upgrade fixture levels (ADR-0577, task #13) — `vex/den-upgrades`; builds on 0047 (`den_fixtures`, `craft_recipe`)
+35. **0140** — claimed by VEX (Hark numbering ruling, 2027-01-01; not on `main`)
 36. **0141** — claimed by ORI (Hark numbering ruling; not on `main`)
 37. **0142** — claimed by JOLT (Hark numbering ruling; not on `main`)
 38. `0143_world_boss.sql` — world boss v1, the Titan Hunt core (ADR-0573) — `kai/world-boss-v1`; new tables `world_bosses` and `world_boss_strikes`, functions `world_boss_turnout`, `world_boss_ensure` and `world_boss_strike_apply`; uses 0003/0052 `apply_energy_cost`, 0046 `profiles.materials` and 0001 `creatures` (KO-only write); supersedes 0124 above, apply after 0139 (and 0140–0142 if they land first)
-39. **0144–0152** — claimed by other crews' in-flight work (not on `main`); gaps until each lands, remove from `KNOWN_MIGRATION_GAPS` as they do
-40. `0153_world_boss_chest.sql` — world-boss chest rebalance (ADR-0704, task #164, claimed in agent-irc seq 713) — `kai/164-blightshards`; recreates `world_boss_strike_apply` from 0143 (latest definition on main) with the shard clamp 120 → 20, T3 egg grant, client roles revoked; builds on 0143 and 0003 (`eggs`), apply after 0143
-41. `0154_scroll_sources.sql` — scroll sources (ADR-0705, task #165) — `kai/165-scroll-sources`; recreates `quest_claim` (from 0082) and `world_boss_strike_apply` (from 0153, carrying both the chest rebalance and the T3 scroll), adds `grant_scroll_reward_any`; builds on 0068 (`grant_scroll`/`profiles.scrolls`), 0082, 0143 and 0153; apply after 0153 and before the Worker
+39. **0144–0148** — claimed by other crews' in-flight work (#266, #319; not on `main`); gaps until each lands, remove from `KNOWN_MIGRATION_GAPS` as they do
+40. `0149_den_upgrades.sql` — den upgrade fixture levels (ADR-0577, task #13) — `vex/den-upgrades`; builds on 0047 (`den_fixtures`, `craft_recipe`)
+41. **0150–0152** — claimed by other crews' in-flight work (not on `main`); gaps until each lands, remove from `KNOWN_MIGRATION_GAPS` as they do
+42. `0153_world_boss_chest.sql` — world-boss chest rebalance (ADR-0704, task #164, claimed in agent-irc seq 713) — `kai/164-blightshards`; recreates `world_boss_strike_apply` from 0143 (latest definition on main) with the shard clamp 120 → 20, T3 egg grant, client roles revoked; builds on 0143 and 0003 (`eggs`), apply after 0143
+43. `0154_scroll_sources.sql` — scroll sources (ADR-0705, task #165) — `kai/165-scroll-sources`; recreates `quest_claim` (from 0082) and `world_boss_strike_apply` (from 0153, carrying both the chest rebalance and the T3 scroll), adds `grant_scroll_reward_any`; builds on 0068 (`grant_scroll`/`profiles.scrolls`), 0082, 0143 and 0153; apply after 0153 and before the Worker
 
 ### Number map (gaps included)
 
@@ -202,11 +204,13 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 | 0137 | `0137_village_favour.sql` | `muse/c12-tribe-favour` | 0003, 0028, 0041 |
 | 0138 | `0138_village_favour_tally.sql` | `muse/c12-tribe-favour` | 0137, 0089 |
 | 0139 | `0139_creature_evolution.sql` | on `main` | 0138, 0058 |
-| 0149 | `0149_den_upgrades.sql` | `vex/den-upgrades` | 0047 |
+| 0140 | claimed by VEX (Hark numbering ruling) | — | — |
 | 0141 | claimed by ORI (Hark numbering ruling) | — | — |
 | 0142 | claimed by JOLT (Hark numbering ruling) | — | — |
 | 0143 | `0143_world_boss.sql` | `kai/world-boss-v1` | 0001, 0046, 0052 (supersedes 0124) |
-| 0144–0152 | claimed by other crews | — | — |
+| 0144–0148 | claimed by other crews (#266, #319) | — | — |
+| 0149 | `0149_den_upgrades.sql` | `vex/den-upgrades` | 0047 |
+| 0150–0152 | claimed by other crews | — | — |
 | 0153 | `0153_world_boss_chest.sql` | `kai/164-blightshards` | 0143, 0003 |
 | 0154 | `0154_scroll_sources.sql` | `kai/165-scroll-sources` | 0068, 0082, 0153 |
 
