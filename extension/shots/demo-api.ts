@@ -5,9 +5,10 @@
 // network. Pure data: no DOM, no Playwright, unit-tested in
 // extension/test/shots-demo-api.test.ts.
 import { clanGoalView, clanWarbandGoalView } from "../../shared/src/clans.ts";
-import { randomGenome } from "../../shared/src/creature-genome.ts";
+import { founderGenome } from "../../shared/src/creature-genome.ts";
 import { DEX_SPECIES_IDS } from "../../shared/src/creature-species.ts";
 import { biomeTitleProgress, whereToFindText } from "../../shared/src/dex-hints.ts";
+import { evolutionBranches, findEvolutionBranch } from "../../shared/src/evolution.ts";
 import {
   closeTileOfCell,
   denCell,
@@ -22,6 +23,7 @@ import {
 import { generateQuests, questDay, questWeek } from "../../shared/src/quests.ts";
 import { traderGoods, traderPrice } from "../../shared/src/trader.ts";
 import type { BiomeId } from "../../shared/src/types.ts";
+import { weatherBlock } from "../../shared/src/world/weather.ts";
 import { hashString, WORLD_BIOMES } from "../../shared/src/worldmap.ts";
 
 export const DEMO_API_URL = "https://api.wildweb-demo.invalid";
@@ -37,7 +39,14 @@ function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-export function demoMe(now: number): unknown {
+/** Creatures evolved through the demo /evolve, remembered for later /me. */
+const demoEvolved = new Map<string, string>();
+
+export function resetDemoEvolved(): void {
+  demoEvolved.clear();
+}
+
+export function demoMe(now: number, options: { branchLooks?: boolean | undefined } = {}): unknown {
   const hour = 3_600_000;
   const day = 24 * hour;
   const base = {
@@ -51,12 +60,7 @@ export function demoMe(now: number): unknown {
     cleansed: false,
     blightCareDays: 0,
   };
-  const creature = (
-    id: string,
-    speciesId: string,
-    seed: string,
-    extra: Record<string, unknown> = {},
-  ) => ({
+  const creature = (id: string, speciesId: string, extra: Record<string, unknown> = {}) => ({
     ...base,
     id,
     speciesId,
@@ -64,13 +68,17 @@ export function demoMe(now: number): unknown {
     care: 3,
     status: "home",
     createdAt: iso(now - 9 * day),
-    genome: randomGenome(seed),
+    // A genome of this species (genome.body === speciesId, as the server
+    // guarantees): a random genome drew a serpent for the Highland Ibex and
+    // every screenshot paired the wrong art with the name (PR #304 review).
+    genome: founderGenome(speciesId),
     genes: "3a7c19e",
     temperament: "fierce",
     xp: 420,
     tp: { bite: 2, wits: 1 },
     tpUnspent: 1,
     ...extra,
+    ...(demoEvolved.has(id) ? { stage: 1, evolution: demoEvolved.get(id) } : {}),
   });
   return {
     userId: PLAYER,
@@ -96,7 +104,7 @@ export function demoMe(now: number): unknown {
       { domain: "demo-den-2", biome: "jungle", ownerTribe: "mossborn", tier: 1 },
     ],
     creatures: [
-      creature("c-starter", "bognewt", "shots:0", {
+      creature("c-starter", "bognewt", {
         bond: 34,
         bondTier: 2,
         nickname: "Pip",
@@ -106,7 +114,7 @@ export function demoMe(now: number): unknown {
         blightCareDays: 7,
         heldItem: "berry-pouch",
       }),
-      creature("c-moth", "glowmoth", "shots:3", {
+      creature("c-moth", "glowmoth", {
         bond: 8,
         bondTier: 0,
         nickname: null,
@@ -114,14 +122,39 @@ export function demoMe(now: number): unknown {
         blightCareDays: 3,
         careDay: iso(now - 2 * hour).slice(0, 10),
       }),
-      creature("c-ibex", "highland-ibex", "shots:7", {
+      creature("c-ibex", "highland-ibex", {
         bond: 67,
         bondTier: 3,
         nickname: null,
         cleansed: true,
         blightCareDays: 7,
+        // Evolution-ready (task #33): level 24+, bond 60+, holding the item
+        // its item branch asks for, so the picker shows a ready path.
+        xp: 7000,
+        heldItem:
+          evolutionBranches("highland-ibex").find((branch) => branch.kind === "item")?.value ??
+          null,
+        stage: 0,
+        evolution: null,
       }),
-      creature("c-puffer", "reef-puffer", "shots:9", {
+      // Branch-look copies for the evolve shots (PR #304 review): the same
+      // ibex already evolved down its weather, phase and biome paths, so all
+      // four stage-1 looks can be shot beside the item path the flow walks.
+      ...(options.branchLooks
+        ? evolutionBranches("highland-ibex")
+            .filter((branch) => branch.kind !== "item")
+            .map((branch) =>
+              creature(`c-ibex-${branch.kind}`, "highland-ibex", {
+                bond: 67,
+                bondTier: 3,
+                nickname: null,
+                xp: 7000,
+                stage: 1,
+                evolution: branch.key,
+              }),
+            )
+        : []),
+      creature("c-puffer", "reef-puffer", {
         bond: 90,
         bondTier: 4,
         nickname: "Bubbles",
@@ -704,7 +737,7 @@ export function demoResponse(
   method: string,
   url: string,
   now: number,
-  options: { empty?: boolean; actions?: boolean } = {},
+  options: { empty?: boolean; actions?: boolean; branchLooks?: boolean; body?: unknown } = {},
 ): DemoResponse {
   const parsed = new URL(url);
   const { pathname } = parsed;
@@ -745,6 +778,25 @@ export function demoResponse(
   if (options.actions && method === "POST" && pathname === "/creatures/nickname") {
     const me = demoMe(now) as { creatures: unknown[] };
     return { status: 200, body: { creature: me.creatures[0] } };
+  }
+  if (options.actions && method === "POST" && pathname === "/evolve") {
+    // Task #33 demo: { creatureId, branch } only, like the real contract.
+    const body = (options.body ?? {}) as { creatureId?: string; branch?: string };
+    const me = demoMe(now) as { creatures: Array<Record<string, unknown>> };
+    const creature = me.creatures.find((c) => c.id === body.creatureId) ?? me.creatures[0];
+    const branch = findEvolutionBranch(creature?.speciesId as never, body.branch ?? "");
+    if (!creature || !branch) {
+      return { status: 400, body: { error: "invalid_branch", message: "No such form." } };
+    }
+    demoEvolved.set(String(creature.id), branch.key);
+    return {
+      status: 200,
+      body: {
+        outcome: "evolved",
+        creature: { ...creature, stage: 1, evolution: branch.key },
+        branch,
+      },
+    };
   }
   if (options.actions && method === "POST" && pathname === "/me/hatch") {
     const me = demoMe(now) as { creatures: Array<Record<string, unknown>> };
@@ -805,7 +857,29 @@ export function demoResponse(
   }
   if (method === "GET" && pathname === "/tribes/control")
     return { status: 200, body: demoControl() };
-  if (method === "GET" && pathname === "/me") return { status: 200, body: demoMe(now) };
+  if (method === "GET" && pathname === "/world") {
+    // A parseable World Pulse for this hour, so weather/phase previews and
+    // the sky lines render as they do live (task #33).
+    const hour = Math.floor(now / 3_600_000);
+    const seed = "0123456789abcdef0123456789abcdef";
+    return {
+      status: 200,
+      body: {
+        pulse: {
+          hour,
+          seed,
+          state: {
+            v: 1,
+            weather: { block: weatherBlock(hour), seed, prev: seed },
+            day: { index: Math.floor(hour / 24), seed },
+            activity: { attempts: 0, catches: 0 },
+          },
+        },
+      },
+    };
+  }
+  if (method === "GET" && pathname === "/me")
+    return { status: 200, body: demoMe(now, { branchLooks: options.branchLooks }) };
   if (method === "GET" && pathname === "/quests") return { status: 200, body: demoQuests(now) };
   if (method === "GET" && pathname === "/activity") return { status: 200, body: demoActivity(now) };
   if (method === "GET" && pathname === "/chronicle") {

@@ -330,6 +330,42 @@ export function renderReveal(root: HTMLElement): void {
   root.append(section);
 }
 
+/** The evolution reveal (task #33), in the hatch reveal's shape. Inline here
+ * so the evolution card's code stays in the lazy Team chunk, off first paint. */
+export function renderEvolveReveal(root: HTMLElement): void {
+  const reveal = state.evolveReveal;
+  if (!reveal) {
+    return;
+  }
+  const section = el("section", {
+    className: "evolution-reveal",
+    data: { evolutionReveal: "" },
+  });
+  const stage = el("div", { className: "evolution-reveal-art" });
+  const before = el("span", { className: "evolution-reveal-before" });
+  before.append(creatureArt({ ...reveal.creature, stage: 0, evolution: null }, 3));
+  const after = el("span", { className: "evolution-reveal-after" });
+  after.append(creatureArt(reveal.creature, 3));
+  stage.append(before, after);
+  section.append(stage);
+  section.append(el("h2", { text: `${reveal.fromName} evolved into ${reveal.branchName}!` }));
+  section.append(
+    el("p", {
+      text: reveal.signatureName
+        ? `Every stat grows by a tenth, and ${reveal.branchName} brings ${reveal.signatureName}. Bond, moves and memories carry over.`
+        : "Every stat grows by a tenth. Bond, moves and memories carry over.",
+    }),
+  );
+  section.append(
+    actionButton("Keep going", { action: "evolve-continue" }, () => {
+      state.evolveReveal = null;
+      state.tab = "team";
+      render();
+    }),
+  );
+  root.append(section);
+}
+
 // Opens the full-page Hub (world map and more) in a new tab (ADR-0028).
 export function openHub(): Promise<chrome.tabs.Tab> {
   return chrome.tabs.create({ url: chrome.runtime.getURL("hub.html") });
@@ -506,7 +542,8 @@ function renderPanel(): void {
   if (state.onboarding.open) {
     renderOnboarding(root);
   }
-  const tabs = state.step === "home" && Boolean(state.me?.profile) && !state.reveal;
+  const tabs =
+    state.step === "home" && Boolean(state.me?.profile) && !state.reveal && !state.evolveReveal;
   root.classList.toggle("has-tabs", tabs);
   if (state.view === "settings") {
     settingsView.renderInto(root, ({ renderSettings }) => renderSettings(root));
@@ -552,6 +589,10 @@ function renderPanel(): void {
   }
   if (state.reveal) {
     renderReveal(root);
+    return;
+  }
+  if (state.evolveReveal) {
+    renderEvolveReveal(root);
     return;
   }
   if (state.battle) {

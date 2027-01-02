@@ -2108,3 +2108,155 @@ button:disabled .cost-pips .pip {
   flex: 1 1 140px;
   min-width: 0;
 }
+
+/* Evolution card (task #33, ADR-0565): prompt, branch picker, confirm and
+   reveal in the panel's existing tokens; square frames, no new colours. */
+.evolution-card {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 2px solid var(--edge);
+  background: var(--panel);
+  text-align: left;
+}
+.evolution-title {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+.evolution-prompt {
+  margin: 4px 0;
+  padding: 6px 8px;
+  border: 2px solid var(--accent-lo, var(--accent));
+  color: var(--accent-hi, var(--accent));
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.evolution-note,
+.evolution-evolved,
+.evolution-error {
+  margin: 4px 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.evolution-error {
+  color: var(--bad, var(--accent));
+}
+.evolution-branches {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.evolution-branch {
+  padding: 6px 8px;
+  border: 2px solid var(--edge);
+  background: var(--panel-hi, var(--panel));
+}
+.evolution-branch.is-ready {
+  border-color: var(--accent);
+}
+.evolution-branch.is-maybe {
+  border-color: var(--edge-hi, var(--edge));
+}
+.evolution-branch-name {
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+.evolution-condition,
+.evolution-gates,
+.evolution-reason {
+  margin: 2px 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.evolution-gates {
+  color: var(--muted);
+}
+.evolution-branch.is-ready .evolution-reason {
+  color: var(--good, var(--accent));
+}
+.evolution-action {
+  margin-top: 4px;
+}
+button[data-action="evolve-confirm"],
+button[data-action="evolve-continue"] {
+  background: var(--accent);
+  border-color: var(--accent-hi, var(--accent));
+  color: #1b1208;
+}
+.evolution-confirm {
+  margin-top: 8px;
+  padding: 8px;
+  border: 2px solid var(--accent);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.evolution-confirm-text {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.evolution-reveal {
+  text-align: center;
+  padding: 16px 8px;
+}
+/* Before -> after: the old form holds, then fades as the evolved form lands
+   over it (the stage-1 look itself is drawn in creature-art.ts). */
+.evolution-reveal-art {
+  display: grid;
+  justify-items: center;
+  line-height: 0;
+}
+.evolution-reveal-before,
+.evolution-reveal-after {
+  grid-area: 1 / 1;
+}
+.evolution-reveal-before {
+  animation: evolution-reveal-before 1400ms steps(6, end) forwards;
+}
+.evolution-reveal-after {
+  animation: evolution-reveal-after 1400ms steps(6, end) forwards;
+}
+@keyframes evolution-reveal-before {
+  0%,
+  35% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  65%,
+  100% {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+}
+@keyframes evolution-reveal-after {
+  0%,
+  35% {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  75% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .evolution-reveal-before {
+    display: none;
+  }
+  .evolution-reveal-after {
+    animation: none;
+  }
+}
+.evolution-fold-summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--accent-hi, var(--accent));
+}

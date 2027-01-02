@@ -117,6 +117,9 @@ export const GAME_ERROR_COPY: Readonly<Record<string, string>> = {
   quest_claimed: "That quest is already claimed.",
   quest_reroll_used: "You already rerolled a quest today. More tomorrow.",
   quest_not_found: "That quest is no longer available. Reopen the panel.",
+  evolution_unmet: "That form isn't open yet. Its path line says what it still needs.",
+  already_evolved: "That creature has already evolved — reopen to see its new form.",
+  invalid_branch: "That form isn't one this creature can take.",
 };
 
 function waitText(seconds: number | null): string {

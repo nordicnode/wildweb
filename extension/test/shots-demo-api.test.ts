@@ -7,7 +7,7 @@ import {
   parseMapWorldFile,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
-import { DEMO_API_URL, demoControl, demoResponse } from "../shots/demo-api";
+import { DEMO_API_URL, demoControl, demoMe, demoResponse } from "../shots/demo-api";
 
 // The veteran demo API's map files (#247): the Hub reads /map/v1/* through the
 // same shared parsers as the real Worker files, so the fixtures must parse,
@@ -105,5 +105,17 @@ describe("shots demo API map files (#247)", () => {
   it("is deterministic and still 404s what it does not fake", () => {
     expect(get("/map/v1/world")).toEqual(get("/map/v1/world"));
     expect(get("/map/v1/nope").status).toBe(404);
+  });
+});
+
+describe("shots demo creatures (Hark blocker, PR #304)", () => {
+  it("pairs every demo species with a genome of that species", () => {
+    const me = demoMe(NOW) as {
+      creatures: Array<{ id: string; speciesId: string; genome: { body: string } }>;
+    };
+    expect(me.creatures.length).toBeGreaterThan(0);
+    for (const creature of me.creatures) {
+      expect(creature.genome.body, creature.id).toBe(creature.speciesId);
+    }
   });
 });
