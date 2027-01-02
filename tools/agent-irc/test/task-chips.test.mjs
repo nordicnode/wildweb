@@ -19,16 +19,33 @@ class FakeEl {
     this.title = "";
     this._text = "";
   }
-  set textContent(v) { this._text = String(v); this.children = []; }
+  set textContent(v) {
+    this._text = String(v);
+    this.children = [];
+  }
   get textContent() {
     return this._text + this.children.map((c) => c.textContent).join("");
   }
-  appendChild(c) { this.children.push(c); return c; }
-  replaceChildren(...nodes) { this._text = ""; this.children = nodes; }
-  setAttribute(k, v) { this.attributes[k] = String(v); }
-  getAttribute(k) { return k in this.attributes ? this.attributes[k] : null; }
+  appendChild(c) {
+    this.children.push(c);
+    return c;
+  }
+  replaceChildren(...nodes) {
+    this._text = "";
+    this.children = nodes;
+  }
+  setAttribute(k, v) {
+    this.attributes[k] = String(v);
+  }
+  getAttribute(k) {
+    return k in this.attributes ? this.attributes[k] : null;
+  }
   walk(out = []) {
-    for (const c of this.children) if (c instanceof FakeEl) { out.push(c); c.walk(out); }
+    for (const c of this.children)
+      if (c instanceof FakeEl) {
+        out.push(c);
+        c.walk(out);
+      }
     return out;
   }
 }
@@ -43,10 +60,14 @@ function makeHarness() {
       const m = sel.match(/^(?:([a-z]+))?\.([\w-]+)(?:\[([\w-]+)\])?$/i);
       assert.ok(m, `fake DOM cannot parse selector ${sel}`);
       const [, tag, cls, attr] = m;
-      return body.walk().filter((e) =>
-        (!tag || e.tagName === tag.toUpperCase()) &&
-        e.className.split(/\s+/).includes(cls) &&
-        (!attr || e.getAttribute(attr) !== null));
+      return body
+        .walk()
+        .filter(
+          (e) =>
+            (!tag || e.tagName === tag.toUpperCase()) &&
+            e.className.split(/\s+/).includes(cls) &&
+            (!attr || e.getAttribute(attr) !== null),
+        );
     },
   };
   // Pull the inline script's functions out of the served HTML and run
@@ -64,7 +85,8 @@ function makeHarness() {
   };
   const state = { tasks: {}, me: null };
   const factory = new Function(
-    "document", "state",
+    "document",
+    "state",
     `var tasks = state.tasks, me = state.me;
      ${["short", "el", "taskChip", "fillTaskRef", "renderTaskRefs", "appendRich"].map(extract).join("\n")}
      return { appendRich, renderTaskRefs,
