@@ -100,11 +100,11 @@ describe("world_tick village festivals (0135, ADR-0543)", () => {
     await db.query(
       `insert into public.villages
          (key, prosperity, fort, stage, pending_d, updated_hour, changed_hour)
-       values ('festival-test-village', 240, 0, 0, 20, 0, 0)`,
+       values ('festival.example.com', 240, 0, 0, 20, 0, 0)`,
     );
     const pulse = await tick(db, START);
     const rows = await db.query<{ prosperity: number; stage: number; pending_d: number }>(
-      "select prosperity, stage, pending_d from public.villages where key = 'festival-test-village'",
+      "select prosperity, stage, pending_d from public.villages where key = 'festival.example.com'",
     );
     expect(rows.rows[0]).toEqual({ prosperity: 255, stage: 1, pending_d: 0 });
     expect(pulse.state.villages?.some(([, stage]) => stage === 1)).toBe(true);
