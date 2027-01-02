@@ -7,8 +7,8 @@ import { QUEST, QUEST_POOL, type QuestTemplate } from "../quests";
 import { createRng, type Rng } from "../rng";
 import { RENOWN_AWARDS, SEASON_RULES } from "../seasons";
 import { TRADER, type TraderGood, traderGoods, traderPrice } from "../trader";
-import { VILLAGE_REQUEST_CAPS } from "../village-requests";
 import { VILLAGE_EVENTS } from "../village-events";
+import { VILLAGE_REQUEST_CAPS } from "../village-requests";
 import { BLIGHT } from "../world/blight";
 
 // Seeded economy simulator (ADR-0230). It drives the real constants — energy

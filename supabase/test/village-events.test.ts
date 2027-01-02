@@ -14,6 +14,7 @@ interface Pulse {
   hour: number;
   state: {
     festivals?: string[];
+    villages?: [string, number, number][];
     weather?: { block: number; seed: string; prev: string };
   };
 }
@@ -89,6 +90,24 @@ describe("world_tick village festivals (0135, ADR-0543)", () => {
     }
     const pulse = await tick(db, START);
     expect(pulse.state.festivals).toEqual(["swamp", "bazaar", "caverns"]);
+  });
+
+  it("still runs village_tick: prosperity crosses a stage on tick (0128 kept)", async () => {
+    // Regression guard for the world_tick stack (0074 -> 0128 -> 0135): if a
+    // rebuild drops the village_tick() call, prosperity never moves and this
+    // village stays stage 0. 240 + 20 pending donations - ceil(240/48) decay
+    // = 255, over the 250 stage-1 threshold.
+    await db.query(
+      `insert into public.villages
+         (key, prosperity, fort, stage, pending_d, updated_hour, changed_hour)
+       values ('festival-test-village', 240, 0, 0, 20, 0, 0)`,
+    );
+    const pulse = await tick(db, START);
+    const rows = await db.query<{ prosperity: number; stage: number; pending_d: number }>(
+      "select prosperity, stage, pending_d from public.villages where key = 'festival-test-village'",
+    );
+    expect(rows.rows[0]).toEqual({ prosperity: 255, stage: 1, pending_d: 0 });
+    expect(pulse.state.villages?.some(([, stage]) => stage === 1)).toBe(true);
   });
 
   it("keeps 0074's chained weather-block seed (ADR-0220, ADR-0554)", async () => {
