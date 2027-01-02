@@ -40,9 +40,10 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126,
   // 0129-0131 are #266's market migrations, not on main yet (0136
   // unassigned); 0135 festivals landed with #262. Remove each as its PR lands.
-  // Hark numbering ruling: 0140 VEX, 0142 JOLT are claimed by other crews
+  // Hark numbering ruling: 0142 JOLT is claimed by another crew (0140
+  // gifting is VEX #310, this PR);
   // (0141 den stories landed with #311); world boss v1 uses 0143 (ADR-0573).
-  129, 130, 131, 136, 140, 142,
+  129, 130, 131, 136, 142,
   // 0144-0147, 0149, 0150, 0155 and 0156 are claimed by in-flight branches
   // (0144 #266, 0145-0147 #266, 0149 VEX #322, 0150 VEX #330, 0155 FERN
   // #162 reserved, 0156 JOLT #344); 0148 is this PR (JOLT #319, ADR-0584),

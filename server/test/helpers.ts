@@ -251,6 +251,7 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
 import type { BondAward, BondChange } from "../src/bond";
 import type { ActiveLureRecord, CraftEffect, CraftInput, CraftResult } from "../src/crafting";
 import type { EvolveCreatureInput, EvolveCreatureResult } from "../src/evolution";
+import type { GiftInput, GiftResult } from "../src/gifting";
 import type {
   ForageInput,
   ForageResult,
@@ -389,6 +390,7 @@ export class MemoryGameRepository implements GameRepository {
   /** Materials (ADR-0145): held counts and the once-a-day-per-site forages. */
   readonly materialInventory = new Map<string, Map<string, number>>();
   readonly materialForages = new Map<string, Set<string>>();
+  readonly materialGifts: Array<{ senderId: string; day: string }> = [];
   /** Village claims and donations (ADR-0537/0538): bucket16 rows, no den key. */
   readonly villageClaims: Array<{
     playerId: string;
@@ -2292,6 +2294,47 @@ export class MemoryGameRepository implements GameRepository {
       .filter(([, count]) => count > 0)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
       .map(([material, count]) => ({ material, count }));
+  }
+
+  /** Mirrors 0140 gift_material: clanmate, age, daily ledger, atomic move. */
+  async giftMaterial(input: GiftInput): Promise<GiftResult> {
+    const sender = this.profiles.get(input.userId);
+    if (!sender) return { outcome: "profile_missing" };
+    const recipient = this.profiles.get(input.recipientId);
+    if (!recipient) return { outcome: "recipient_missing" };
+    if (input.recipientId === input.userId) return { outcome: "self_gift" };
+    if (input.count < 1) return { outcome: "invalid" };
+    if (input.count > input.maxCount) return { outcome: "too_big" };
+    const senderClan = this.clanMembers.get(input.userId)?.clanId;
+    if (!senderClan || senderClan !== this.clanMembers.get(input.recipientId)?.clanId) {
+      return { outcome: "not_clanmate" };
+    }
+    const minCreated = input.now - input.minAccountAgeDays * 86_400_000;
+    if (Date.parse(sender.createdAt) > minCreated || Date.parse(recipient.createdAt) > minCreated) {
+      return { outcome: "account_too_new" };
+    }
+    const today = this.materialGifts.filter(
+      (g) => g.senderId === input.userId && g.day === input.day,
+    ).length;
+    if (today >= input.dailyCap) return { outcome: "daily_cap" };
+    const held = this.materialInventory.get(input.userId) ?? new Map<string, number>();
+    this.materialInventory.set(input.userId, held);
+    const balance = held.get(input.material) ?? 0;
+    if (balance < input.count) return { outcome: "insufficient" };
+    const theirs = this.materialInventory.get(input.recipientId) ?? new Map<string, number>();
+    this.materialInventory.set(input.recipientId, theirs);
+    if ((theirs.get(input.material) ?? 0) + input.count > 1000) {
+      return { outcome: "recipient_full" };
+    }
+    held.set(input.material, balance - input.count);
+    theirs.set(input.material, (theirs.get(input.material) ?? 0) + input.count);
+    this.materialGifts.push({ senderId: input.userId, day: input.day });
+    return {
+      outcome: "gifted",
+      material: input.material,
+      count: input.count,
+      balance: balance - input.count,
+    };
   }
 
   /** Mirrors 0132 village_claim: caps, material spend and payout in one call. */

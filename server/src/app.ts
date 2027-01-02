@@ -56,6 +56,7 @@ import { registerEggRoutes } from "./eggs";
 import { registerEncounterRoutes } from "./encounters";
 import { errorResponse } from "./errors";
 import { registerEvolutionRoutes } from "./evolution";
+import { registerGiftRoutes } from "./gifting";
 import { registerHeartStrikeRoutes } from "./heart-strike";
 import { createJsonLogger, type Logger } from "./logging";
 import { defaultMapCache, type MapCache, registerMapRoutes } from "./map";
@@ -1170,6 +1171,7 @@ export function createApp(deps: AppDeps = {}) {
   registerBondRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
   registerEvolutionRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, pulses, now });
   registerEggRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+  registerGiftRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, logger, now });
   registerReleaseRoutes(app, {
     requireAuth,
     enforceRateLimit,

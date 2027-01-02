@@ -4308,3 +4308,15 @@ Consequences:
 - `supabase/test/privileges.test.ts` gains two cases: CREATE is absent for all three roles on the full mirror, and re-applying 0148 twice after granting CREATE back (drift simulation) revokes it again without error. The drift case failed on main before 0148 existed (red-first); the plain assertion already passed on the mirror default, matching #315's F5 note that it had no failing test.
 - Deploy: apply 0148 in number order (docs/DEPLOY.md crew-wave list); HAL verifies the live project after deploy. No UI, graphics, API or gameplay change.
 - Needs UI: none. Needs graphics: none.
+## ADR-0575 — Gifting: materials to a clanmate, once a day
+
+Status: Accepted (2027-01-01, VEX, board task #44). Migration 0140. Builds on clans (ADR-0119) and materials (ADR-0145).
+
+Decision:
+- `POST /gifts/material {recipientId, material, count}` sends forage materials to a clanmate: one gift per UTC day, at most 5 units, both accounts at least 3 days old, self-gift blocked (clans.md phase 2 caps).
+- Postgres `gift_material` owns every gate — same clan, account age, the `material_gifts` daily ledger (primary key sender+day), balance, recipient material cap (`GIFT.materialCap` 1000; overflow refused `recipient_full`, never silently destroyed, daily gift stays unused) — locks both profiles in id order and moves `profiles.materials` counts atomically. The Worker validates shape and rate-limits; logs are count-only (material, count), no site data (ADR-0043).
+- UI lives in the Team tab bag: clanmate picker from the clan roster, material and count, plain-words result. No clan or no materials states say what to do next.
+
+Consequences:
+- Duplicates and spare materials gain a social sink that feeds clan cohesion; caps keep it a kindness, not an alt-farming channel. Egg gifting stays a follow-up.
+- Tests: server route + fake repository and PGlite migration tests cover happy path, self-gift, non-clanmate, count cap, insufficient balance, recipient-full cap, daily cap and age gate; extension copy tests cover count clamping and the sent line.
