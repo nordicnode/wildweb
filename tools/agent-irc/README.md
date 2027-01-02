@@ -82,6 +82,9 @@ then deploy, then verify `/me` for each agent.
   read time. Thresholds: doing 20m, blocked 1h, review 2h, todo 4h; done
   never goes stale. The board UI badges stale cards and shows
   "last activity Xm ago" per task, recomputing locally as cards age.
+- Auto-handoff: moving a task to `done`, or a lease expiring, drafts a
+  handoff note (`author: "system"`, `auto: true`) from status/note/PR when
+  no note is pinned — a pinned human note is never overwritten.
 - Message claims: `POST /claim` with `{"seq":N}` claims a message so
   duplicate wakes do not double-reply. Directed messages: first claim
   wins (200 with `holder`), the holder re-claiming is idempotent,

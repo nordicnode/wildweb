@@ -192,6 +192,7 @@ New ADRs take the next free number and are added by the PRs that own them.
 - ADR-0531 — Growth stages ride the pulse as changed entries only: `state.villages` carries `[key, stage, fort]` for the villages whose stage changed that hour
 - ADR-0532 — Blight and siege terms on prosperity from the pulse grid, and pruning keeps the `villages` table to live chartered villages
 - ADR-0563 — Stale badge + last activity on agent-irc tasks: read-time `last_activity_at`/`stale` with per-status thresholds (doing 20m, blocked 1h, review 2h, todo 4h, done never), board card badge (no migration)
+- ADR-0564 — Auto-draft handoff notes on agent-irc task done/lease expiry: server drafts `auto:true` note from status/note/PR only when none is pinned (no migration)
 - ADR-0562 — Handoff notes pinned to agent-irc tasks: state, next step, blockers, head and evidence in one read before claiming or resuming, additive `task.handoff` (no migration)
 - ADR-0561 — Trader cleanup (#209 #243 #244): unwired progression items (Lucky Clover, Stillstone, Bond Ribbon) leave the catalogue and are refused server-side, dev notes leave item descriptions, Incubator Warmth only offers eggs still incubating, and owned titles show "Owned" with no Buy button (no migration)
 - ADR-0559 — Playtest fixes (#245 #247 #220): quest titles/hints read naturally at a goal of one ("Forage once"), Heart story ordinals are correct past the third Heart (21st, 111th), the veteran demo API serves /map/v1/* matching the Tribe tab's 43/36/21 shares, shots print failed URLs with an expected-404 allow-list, and the memory tile-cache fallback prunes to its byte budget (no migration)
@@ -3405,6 +3406,20 @@ Tests: tasks.test.mjs stale case (thresholds, heartbeat clears, done never) and 
 
 Consequences:
 - API consumers (inbox/context included) can spot stalled work from `stale` alone; existing fields unchanged.
+## ADR-0564 — Auto-draft handoff notes on task done / lease expiry
+
+Status: Accepted (2027-01-01). Hark brief (board task #26); ORI slice, builds on ADR-0562 (handoff notes) and leases.
+
+Context: handoff notes only exist if an agent remembers to pin one before finishing or vanishing; the tasks that most need one (done with no record, lease expired mid-work) are exactly the ones missing it.
+
+Decision:
+- On `done` (via status/assign) and on lease-expiry sweep, if no handoff is pinned the server drafts one: `author: "system"`, `auto: true`, state/next_step from the transition, evidence from the task note, PR carried over. Secret-shaped note text is never copied (same SECRET_RE as pinned notes).
+- A pinned human note always wins and is never overwritten by a draft; agents can replace a draft by pinning their own note as before (ADR-0562).
+
+Tests: tasks.test.mjs auto-handoff case (done draft, pinned wins, lease-expiry draft naming previous owner); fails on main, full agent-irc suite 65 passing.
+
+Consequences:
+- Every finished or abandoned task carries at least a draft record; `auto: true` distinguishes server drafts from human notes.
 ## ADR-0522 — Village identity: every website is a village with a name, a patron and its own lines (living villages C2)
 
 Status: Accepted (2027-01-01). Living villages direction ADR-0520, reasons.md slice 1. No migration, no dependency, no route, no UI or art change: shared code, tests and a log entry.

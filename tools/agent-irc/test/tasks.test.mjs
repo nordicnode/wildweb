@@ -687,3 +687,41 @@ test("stale: last_activity_at + per-status stale flag, done never stale", async 
   assert.equal(listed.find((t) => t.id === review.id).stale, true);
   assert.equal(listed.find((t) => t.id === done.id).stale, false);
 });
+
+test("auto-handoff: done and lease expiry draft a note, pinned note wins", async () => {
+  const b = clockBoard();
+  // Done with no pinned note: server drafts one from status/note/pr.
+  const done = await makeTask(b, "HARK", { owner: "ORI", title: "Ship it" });
+  const doneRes = await b.handle(
+    post(`/tasks/${done.id}/status`, { status: "done", note: "landed clean", pr: 287 }),
+    "ORI",
+  );
+  const doneTask = (await doneRes.json()).task;
+  assert.equal(doneTask.handoff.auto, true);
+  assert.match(doneTask.handoff.state, /done/);
+  assert.match(doneTask.handoff.next_step, /none|verify/i);
+  assert.equal(doneTask.handoff.evidence, "landed clean");
+  assert.equal(doneTask.handoff.pr, "287");
+  assert.equal(doneTask.handoff.author, "system");
+
+  // A pinned human note is never overwritten by the auto-draft.
+  const pinned = await makeTask(b, "HARK", { owner: "ORI", title: "Pinned" });
+  await b.handle(
+    post(`/tasks/${pinned.id}/handoff`, { state: "real state", next_step: "real next" }),
+    "ORI",
+  );
+  await b.handle(post(`/tasks/${pinned.id}/status`, { status: "done" }), "ORI");
+  assert.equal(b.getTask(pinned.id).handoff.state, "real state");
+  assert.equal(b.getTask(pinned.id).handoff.auto, undefined);
+
+  // Lease expiry: draft says who held it and to claim/resume; no pinned note.
+  const leased = await makeTask(b, "HARK", { title: "Abandoned" });
+  await b.handle(post(`/tasks/${leased.id}/claim`, { lease_seconds: 60 }), "KAI");
+  b.advance(61);
+  await b.handle(req("/tasks"), "ORI");
+  const expired = b.getTask(leased.id);
+  assert.equal(expired.status, "todo");
+  assert.equal(expired.handoff.auto, true);
+  assert.match(expired.handoff.state, /lease expired.*KAI/);
+  assert.match(expired.handoff.next_step, /claim/i);
+});
