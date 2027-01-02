@@ -20,8 +20,12 @@ import {
   rollCaughtStats,
   rollWorldSpawn,
   scaleCatchXp,
+  seasonAt,
   slotStartMs,
   validateGenome,
+  villageEventCatchFactor,
+  villageEventForPulse,
+  villageSizeForDenKey,
   weatherAt,
   whereToFindText,
   wildGenomeSeed,
@@ -172,10 +176,19 @@ export function registerEncounterRoutes(app: Hono<AppEnv>, ctx: EncounterRouteCo
     const control = ctx.control ? await ctx.control.current(repository, nowMs) : null;
     const profile = control ? await repository.getProfile(userId) : null;
     const controlFactor = catchChanceFactor(control, profile?.tribeId ?? null, den.biome);
+    // Patron's day (C10, ADR-0543/0544): the village's patron is 20% easier to catch.
+    const villageEvent = villageEventForPulse(pulse, {
+      denKey: den.key,
+      biome: den.biome,
+      size: villageSizeForDenKey(den.key),
+      season: seasonAt(nowMs).number,
+    });
+    const eventFactor = villageEventCatchFactor(villageEvent, spawn.speciesId);
     const guaranteed = spawn.firstWild === true;
     // The first wild creature is always caught (ADR-0127); every other catch keeps its odds.
     const caught =
-      guaranteed || rollCatch(seed, spawn.rarity, blightFactor * factor * controlFactor);
+      guaranteed ||
+      rollCatch(seed, spawn.rarity, blightFactor * factor * controlFactor * eventFactor);
     // Eclipse weather (E1, ADR-0122): a caught wild creature can be Titanborn.
     // The roll uses the secret catch seed; the client never knows it.
     let genome = spawn.genome;

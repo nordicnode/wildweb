@@ -6,6 +6,8 @@
 // the Worker from the stored pulse when a player claims something. Future seeds
 // do not exist yet, so nobody can compute a future hour's weather or spawns.
 
+import type { BiomeId } from "../types";
+import { parsePulseFestivals } from "../village-events";
 import { type PulseAbundance, parsePulseAbundance } from "./abundance";
 import { type PulseBlight, parsePulseBlight } from "./blight";
 import { parsePulseEvents, type WorldEventRecord } from "./events";
@@ -33,6 +35,8 @@ export interface PulseState {
   migrations?: PulseMigration[];
   /** Village stage changes this hour (C7, ADR-0531). Absent when none changed. */
   villages?: PulseVillage[];
+  /** Regions whose bustle is a festival today (C10, ADR-0543). Absent when none. */
+  festivals?: BiomeId[];
 }
 
 export interface WorldPulse {
@@ -117,6 +121,10 @@ export function parsePulse(value: unknown): WorldPulse | null {
   const villages = parsePulseVillages(state.villages);
   if (villages && villages.length > 0) {
     parsed.state.villages = villages;
+  }
+  const festivals = parsePulseFestivals(state.festivals);
+  if (festivals && festivals.length > 0) {
+    parsed.state.festivals = festivals;
   }
   return parsed;
 }

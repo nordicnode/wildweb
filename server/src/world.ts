@@ -98,6 +98,20 @@ export function registerWorldRoutes(app: Hono<AppEnv>, ctx: WorldRouteContext): 
     }
     const regions = await safeWorldRegions(repository);
     c.header("Cache-Control", `public, max-age=${pulseMaxAgeSeconds(nowMs)}`);
-    return c.json({ now: nowMs, pulse, nextPulseAt: (pulse.hour + 1) * HOUR_MS, regions });
+    // Village events (C10, ADR-0721): the day's schedule inputs, server-derived
+    // from the stored pulse. Market day and patron's day are per-village and
+    // derived from the village seed (shared villageEventForPulse); the client
+    // never decides the schedule, it only reads today's festival regions here.
+    const villageEvents = {
+      day: pulse.state.day.index,
+      festivals: pulse.state.festivals ?? [],
+    };
+    return c.json({
+      now: nowMs,
+      pulse,
+      nextPulseAt: (pulse.hour + 1) * HOUR_MS,
+      regions,
+      villageEvents,
+    });
   });
 }

@@ -93,6 +93,7 @@ import {
   type VillageFavour,
   villageWeek,
   WARDEN,
+  WORLD_BIOMES,
   WORLD_BOSS,
   type WorldEventRecord,
   type WorldPulse,
@@ -560,8 +561,7 @@ export class MemoryGameRepository implements GameRepository {
     }
     const prevHour = hours.length > 0 ? Math.max(...hours) : null;
     const prev = prevHour === null ? null : (this.pulses.get(prevHour) ?? null);
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-    const seed = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const seed = (hour + 1).toString(16).padStart(32, "0");
     const block = weatherBlock(hour);
     const day = Math.floor(hour / 24);
     const pulse: WorldPulse = {
@@ -584,6 +584,13 @@ export class MemoryGameRepository implements GameRepository {
       .sort((a, b) => a.startsAt - b.startsAt || a.id.localeCompare(b.id));
     if (activeEvents.length > 0) {
       pulse.state.events = activeEvents;
+    }
+    const dayRows = this.bustleRegionDays.get(day) ?? [];
+    const festivals = WORLD_BIOMES.filter((biome) =>
+      dayRows.some((row) => row.biome === biome && row.festival),
+    );
+    if (festivals.length > 0) {
+      pulse.state.festivals = festivals;
     }
     this.clanTick(now);
     this.pulses.set(hour, pulse);
