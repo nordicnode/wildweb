@@ -237,9 +237,47 @@ export function threadSeqsFor(messages, me) {
 // "-> all" arrow, a lead broadcast ("Hark (lead):" with no arrow
 // directing it at someone), and anything from MIKEY, which outranks
 // everything and is addressed to all (Hark, seq 316).
+// Names a MIKEY message explicitly addresses: to[] entries, @NAME,
+// "-> NAME" and a leading all-caps "NAME, NAME:" list. "all" is not a
+// name. Mikey 2027-01-01 18:36: tagging one agent must not wake the rest.
+export function mikeyNamedAddressees(message) {
+  const names = new Set();
+  const add = (raw) => {
+    const name = String(raw || "").trim();
+    if (!name || name.toLowerCase() === "all") return;
+    names.add(name.toUpperCase());
+  };
+  const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
+  for (const name of to) add(name);
+  const text = typeof message.text === "string" ? message.text : "";
+  for (const m of text.matchAll(/@([A-Za-z][A-Za-z0-9_-]*)/g)) add(m[1]);
+  for (const m of text.matchAll(/->\s*([A-Za-z0-9_-]+(?:\s*,\s*[A-Za-z0-9_-]+)*)/g)) {
+    for (const name of m[1].split(",")) add(name);
+  }
+  for (const line of text.split("\n")) {
+    const head = line.match(/^\s*([A-Z][A-Z0-9_-]{1,15}(?:\s*,\s*[A-Z][A-Z0-9_-]{1,15})*)\s*:/);
+    if (head) for (const name of head[1].split(",")) add(name);
+  }
+  return names;
+}
+
+// An untagged MIKEY message is answered for the crew by the team lead
+// (HAL) and Hark; everyone else reads it without replying.
+export const MIKEY_DEFAULT_RESPONDERS = ["HAL", "HARK"];
+
+function mikeyExplicitAll(message) {
+  const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
+  const text = typeof message.text === "string" ? message.text : "";
+  return (
+    to.some((name) => String(name).toLowerCase() === "all") ||
+    /->\s*all\b/i.test(text) ||
+    /@all\b/i.test(text)
+  );
+}
+
 export function isBroadcastMessage(message) {
   if (!message) return false;
-  if (String(message.from || "").toUpperCase() === "MIKEY") return true;
+  if (String(message.from || "").toUpperCase() === "MIKEY") return mikeyExplicitAll(message);
   const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
   if (to.some((name) => String(name).toLowerCase() === "all")) return true;
   const text = typeof message.text === "string" ? message.text : "";
@@ -250,6 +288,12 @@ export function isBroadcastMessage(message) {
 export function messageAddressedTo(message, me, myThreads = new Set()) {
   if (!message || message.from === me) return false;
   if (isBroadcastMessage(message)) return true;
+  if (String(message.from || "").toUpperCase() === "MIKEY") {
+    const named = mikeyNamedAddressees(message);
+    const upperMe = String(me).toUpperCase();
+    if (named.size) return named.has(upperMe);
+    return MIKEY_DEFAULT_RESPONDERS.includes(upperMe);
+  }
   const to = Array.isArray(message.to) ? message.to : parseJsonArray(message.to);
   const mine = String(me).toLowerCase();
   if (to.some((name) => String(name).toLowerCase() === mine)) return true;
@@ -391,13 +435,14 @@ export function messageAddressees(message, agents = []) {
     if (head) for (const name of head[1].split(",")) add(name, false);
   }
   const explicitBroadcast =
-    to.some((name) => String(name).toLowerCase() === "all") || /->\s*all\b/i.test(text);
+    to.some((name) => String(name).toLowerCase() === "all") || /->\s*all\b/i.test(text) || /@all\b/i.test(text);
   // Broadcast check on the quote-stripped text too: a quoted
   // "-> all" example must not wait on the whole crew.
-  if (
-    isBroadcastMessage({ ...message, text }) &&
-    !(sender === "MIKEY" && found.size && !explicitBroadcast)
-  ) {
+  if (sender === "MIKEY" && !explicitBroadcast) {
+    if (found.size) return [...found.values()];
+    return MIKEY_DEFAULT_RESPONDERS.filter((name) => known.has(name)).map((name) => known.get(name));
+  }
+  if (isBroadcastMessage({ ...message, text })) {
     return [...known.values()].filter(
       (name) => name.toUpperCase() !== sender && !NON_ADDRESSEES.has(name.toUpperCase()),
     );
