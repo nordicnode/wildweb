@@ -185,8 +185,8 @@ export interface UiState {
   shownEnergy: number | null;
   /** Creature just tended, for its pulse animation. */
   tended: string | null;
-  /** Creature whose plain-text loadout editor is open (ADR-0113). */
-  loadoutEdit: string | null;
+  /** Open moves picker (task #125): creature and its unsaved picked moves. */
+  loadoutEdit: { creatureId: string; draft: string[] } | null;
   /** Creature whose plain-text held item editor is open (ADR-0116). */
   itemEdit: string | null;
   /** Owned held items from GET /inventory (ADR-0150); null until loaded or on an older server. */

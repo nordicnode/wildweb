@@ -35,15 +35,17 @@ import { inventorySummary, ownedItemLines } from "../inventory";
 import { itemIcon } from "../item-icons";
 import {
   creatureItem,
+  creatureKnownMoveIds,
   creatureLoadout,
   formatItemInput,
   formatItemText,
-  formatLoadoutInput,
   formatLoadoutText,
   itemCatalogueLines,
+  MOVE_PICK_MAX,
+  movePickerOptions,
   parseItemText,
-  parseLoadoutText,
-  techniqueCatalogueLines,
+  toggleMovePick,
+  validateMovePick,
 } from "../loadout";
 import {
   creatureOrderSlots,
@@ -70,7 +72,7 @@ import {
 import { writeRoster } from "../roster";
 import { renderStatPanel, statPanelModel } from "../stat-panel";
 import { trainSpotModel } from "../train-spot";
-import { creatureTypeChips, renderTypeChips } from "../type-chips";
+import { creatureTypeChips, renderTypeChips, typeChipViews } from "../type-chips";
 import {
   actionButton,
   api,
@@ -167,29 +169,48 @@ export function trainCreature(creature: Creature, stat: Stat7Key): void {
   });
 }
 
-export function saveLoadout(creature: Creature, text: string): void {
-  const parsed = parseLoadoutText(text);
-  if (!parsed.ok) {
-    state.message = parsed.error;
+export function saveLoadout(creature: Creature, draft: readonly string[]): void {
+  const checked = validateMovePick(draft, creatureKnownMoveIds(creature));
+  if (!checked.ok) {
+    state.message = checked.error;
     render();
     return;
   }
   void withBusy(async () => {
-    const { creature: updated } = await api.setLoadout(creature.id, parsed.loadout);
+    const { creature: updated } = await api.setLoadout(creature.id, checked.loadout);
     if (state.me) {
       state.me = {
         ...state.me,
         creatures: state.me.creatures.map((c) =>
           c.id === updated.id
-            ? { ...c, ...updated, loadout: updated.loadout ?? parsed.loadout }
+            ? { ...c, ...updated, loadout: updated.loadout ?? checked.loadout }
             : c,
         ),
       };
     }
     state.loadoutEdit = null;
-    state.notice = `Loadout saved for ${creatureDisplayName(creature)}.`;
+    state.notice = `Moves saved for ${creatureDisplayName(creature)}.`;
     void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
   });
+}
+
+/** Tap a known move in the picker to add it, or tap again to take it out. */
+export function toggleLoadoutMove(creature: Creature, moveId: string): void {
+  const edit = state.loadoutEdit;
+  if (!edit || edit.creatureId !== creature.id) return;
+  const next = toggleMovePick(edit.draft, moveId, creatureKnownMoveIds(creature));
+  if (next === null) {
+    state.message = `Four moves are ready. Tap one to take it out before adding another.`;
+    render();
+    return;
+  }
+  state.message = null;
+  state.loadoutEdit = { creatureId: creature.id, draft: next };
+  render();
+  // Keep keyboard focus on the move just tapped after the redraw.
+  document
+    .querySelector<HTMLElement>(`[data-move-pick="${moveId}"]`)
+    ?.focus({ preventScroll: true });
 }
 
 export function saveItem(creature: Creature, text: string): void {
@@ -645,44 +666,112 @@ function creatureDetail(
     "battle-prep",
   );
   prep.dataset.battlePrep = creature.id;
-  // Plain-text loadout editor (ADR-0113): 1-4 techniques from the launch set.
+  // Moves picker (task #125): four ready places plus the moves this creature
+  // knows. Tap (or Tab + Enter/Space) to add or remove; no ids are shown and
+  // a move it has not learned is never offered. Save goes to the server,
+  // which checks the pick again against what the creature knows.
   const loadoutIds = creatureLoadout(creature);
-  const loadoutRow = el("div", { className: "pick-row", data: { loadout: creature.id } });
+  const loadoutRow = el("div", { className: "moves-row", data: { loadout: creature.id } });
   loadoutRow.append(
-    el("p", { text: `Loadout: ${formatLoadoutText(loadoutIds)}`, className: "tend-note" }),
+    el("p", { text: `Moves: ${formatLoadoutText(loadoutIds)}`, className: "tend-note" }),
   );
-  if (state.loadoutEdit === creature.id) {
-    const input = document.createElement("input");
-    input.type = "text";
-    input.value = formatLoadoutInput(loadoutIds);
-    input.placeholder = "sludge-spit, mudslap, ...";
-    input.setAttribute("aria-label", "Loadout techniques (ids or names)");
-    input.dataset.loadoutInput = creature.id;
-    input.disabled = state.busy;
-    loadoutRow.append(
-      input,
-      actionButton("Save loadout", { action: "loadout-save", creature: creature.id }, () =>
-        saveLoadout(creature, input.value),
+  const edit = state.loadoutEdit?.creatureId === creature.id ? state.loadoutEdit : null;
+  if (edit) {
+    const picker = el("div", { className: "moves-picker" });
+    picker.dataset.movesPicker = creature.id;
+    picker.append(
+      el("p", {
+        text: "Tap moves to get them ready. Pick up to 4.",
+        className: "tend-note",
+      }),
+    );
+    const ready = el("ol", { className: "moves-ready" });
+    ready.setAttribute("aria-label", "Moves ready");
+    for (let place = 0; place < MOVE_PICK_MAX; place++) {
+      const pickedId = edit.draft[place];
+      const item = el("li", {
+        className: pickedId ? "moves-ready-place is-filled" : "moves-ready-place",
+        data: { movesReady: String(place + 1) },
+      });
+      item.textContent = pickedId ? formatLoadoutText([pickedId]) : "Empty";
+      ready.append(item);
+    }
+    picker.append(ready);
+    const options = movePickerOptions(creature, edit.draft);
+    if (options.length === 0) {
+      picker.append(
+        el("p", {
+          text: "This creature has not learned any moves yet. Level it up or teach it with a scroll.",
+          className: "tend-note",
+        }),
+      );
+    }
+    const list = el("div", { className: "moves-list" });
+    list.setAttribute("role", "group");
+    list.setAttribute("aria-label", "Moves this creature knows");
+    for (const option of options) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = option.selected ? "move-pick is-picked" : "move-pick";
+      button.dataset.action = "move-pick";
+      button.dataset.movePick = option.id;
+      button.dataset.creature = creature.id;
+      button.setAttribute("aria-pressed", option.selected ? "true" : "false");
+      button.setAttribute(
+        "aria-label",
+        `${option.selected ? "Take out" : "Add"} ${option.name}, ${option.typeName}, costs ${option.stamina} stamina. ${option.effect}`,
+      );
+      button.disabled = state.busy;
+      const head = el("span", { className: "move-pick-head" });
+      head.append(
+        el("strong", { text: option.name, className: "move-pick-name" }),
+        renderTypeChips(typeChipViews([option.type])),
+      );
+      const cost = el("span", { className: "move-pick-cost" });
+      const pips = el("span", { className: "cost-pips", data: { costPips: String(option.pips) } });
+      pips.setAttribute("aria-hidden", "true");
+      for (let i = 0; i < option.pips; i++) pips.append(el("span", { className: "pip" }));
+      cost.append(
+        pips,
+        el("span", {
+          text: option.stamina === 0 ? "Free" : `${option.stamina} stamina`,
+          className: "move-pick-stamina",
+        }),
+      );
+      button.append(
+        head,
+        cost,
+        el("span", { text: option.effect, className: "move-pick-effect" }),
+        el("span", {
+          text: option.selected ? "Ready — tap to take out" : "Tap to add",
+          className: "move-pick-state",
+        }),
+      );
+      button.addEventListener("click", () => toggleLoadoutMove(creature, option.id));
+      list.append(button);
+    }
+    picker.append(list);
+    const actions = el("div", { className: "moves-actions" });
+    actions.append(
+      actionButton(
+        "Save moves",
+        { action: "loadout-save", creature: creature.id },
+        () => saveLoadout(creature, edit.draft),
+        edit.draft.length === 0,
       ),
       actionButton("Cancel", { action: "loadout-cancel" }, () => {
         state.loadoutEdit = null;
+        state.message = null;
         render();
       }),
     );
-    const catalogue = document.createElement("details");
-    catalogue.className = "dex";
-    const lines = techniqueCatalogueLines();
-    catalogue.append(el("summary", { text: `Techniques (${lines.length})` }));
-    const list = el("ul", { className: "rest-list" });
-    for (const line of lines) {
-      list.append(el("li", { text: line }));
-    }
-    catalogue.append(list);
-    loadoutRow.append(catalogue);
+    picker.append(actions);
+    loadoutRow.append(picker);
   } else {
     loadoutRow.append(
-      actionButton("Edit loadout", { action: "loadout-edit", creature: creature.id }, () => {
-        state.loadoutEdit = creature.id;
+      actionButton("Choose moves", { action: "loadout-edit", creature: creature.id }, () => {
+        state.loadoutEdit = { creatureId: creature.id, draft: [...loadoutIds] };
+        state.message = null;
         render();
       }),
     );

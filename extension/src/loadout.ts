@@ -4,91 +4,217 @@ import {
   ITEMS,
   isItemId,
   isTechniqueId,
+  knownFor,
   levelForXp,
   loadoutFor,
   scrollsToLearn,
   speciesTypes,
-  TECHNIQUES,
+  type Technique,
+  type TechniqueEffect,
+  typeDisplay,
 } from "@wildweb/shared";
 import type { Creature } from "./api";
 
-// Loadout editor helpers (ADR-0113): plain-text technique loadouts. Pure, so
-// they are unit-tested without a DOM.
+// Moves picker helpers (task #125, ADR-0113/0195): tap-to-pick from the moves
+// this creature knows. Pure, so they are unit-tested without a DOM. The
+// server stays in charge: it re-checks every saved move against what the
+// creature knows, so the picker only ever offers known moves and a save can
+// never equip one it has not learned. No move id is ever shown to a player.
 
-export type LoadoutTextParse = { ok: true; loadout: string[] } | { ok: false; error: string };
+export const MOVE_PICK_MAX = 4;
 
-function resolveTechnique(token: string): string | null {
-  const lower = token.trim().toLowerCase();
-  if (lower.length === 0) {
-    return null;
+type KnownCreature = Pick<Creature, "speciesId" | "xp" | "known" | "genome" | "taught">;
+
+/**
+ * The moves this creature knows: the server's own list when it sent one,
+ * else the same shared rule the server uses (learnset at its level, the
+ * moves its parts unlock, and scrolls it was taught).
+ */
+export function creatureKnownMoveIds(creature: KnownCreature): string[] {
+  if (creature.known !== undefined) {
+    const out: string[] = [];
+    for (const id of creature.known) {
+      if (isTechniqueId(id) && !out.includes(id)) out.push(id);
+    }
+    return out;
   }
-  if (isTechniqueId(lower)) {
-    return lower;
+  return knownFor({
+    speciesId: creature.speciesId,
+    level: levelForXp(creature.xp ?? 0),
+    genome: creature.genome ?? null,
+    taught: creature.taught ?? [],
+  });
+}
+
+function words(id: string): string {
+  return id
+    .split("-")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function effectWords(effect: TechniqueEffect): string {
+  switch (effect.kind) {
+    case "status": {
+      const who =
+        effect.target === "self"
+          ? "itself"
+          : effect.target === "allies"
+            ? "its team"
+            : effect.target === "foes"
+              ? "the other team"
+              : "the target";
+      if (effect.chance !== undefined && effect.chance < 100) {
+        return `${effect.chance}% chance to leave ${who} ${effect.status}`;
+      }
+      return `Leaves ${who} ${effect.status}`;
+    }
+    case "stage": {
+      const who =
+        effect.target === "self"
+          ? "its own"
+          : effect.target === "allies"
+            ? "its team's"
+            : "the target's";
+      return `${effect.delta > 0 ? "Raises" : "Lowers"} ${who} ${words(effect.stat)}`;
+    }
+    case "terrain":
+      return `Turns the ground to ${words(effect.set)} for ${effect.turns} turns`;
+    case "weather":
+      return `Calls ${words(effect.set)} weather for ${effect.turns} turns`;
+    case "buff":
+      return `Charges up its next ${effect.type ? `${typeDisplay(effect.type).name} ` : ""}move by ${effect.pct}%`;
+    case "drain":
+      return `Heals for ${effect.pct}% of the damage done`;
+    case "high-crit":
+      return "Often lands a heavy hit";
+    case "recoil":
+      return "Hurts the user a little too";
+    case "steal-stage":
+      return "Steals the target's raised stats";
+    case "veil":
+      return `Puts up ${words(effect.name)} for ${effect.turns} turns`;
+    case "hazard":
+      return `Scatters ${words(effect.name)} on the other side`;
+    case "heal":
+      return `Heals ${effect.pct}% of its health`;
+    case "cleanse":
+      return effect.all ? "Clears every bad effect" : "Clears a bad effect";
+    case "multi-hit":
+      return `Hits ${effect.hits} times`;
+    case "conditional-power":
+      return `Hits ${effect.pct}% harder at the right moment`;
+    case "break":
+      return "Breaks through guarding and dodging";
+    case "brace":
+      return "Braces against the next hit";
+    case "cover":
+      return "Steps in to cover its team";
+    case "taunt":
+      return `Draws attacks to itself for ${effect.turns} turns`;
+    case "reset-field":
+      return "Clears weather, ground and walls";
+    case "restore-stamina":
+      return `Gets ${effect.pct}% of its stamina back`;
   }
-  const spaced = lower.replaceAll("-", " ");
-  const match = TECHNIQUES.find(
-    (tech) => tech.name.toLowerCase() === lower || tech.name.toLowerCase() === spaced,
-  );
-  return match ? match.id : null;
+}
+
+/** One plain-words line for a move ("40 power · 20% chance to leave the target poisoned"). */
+export function moveEffectLine(id: string): string | null {
+  const tech = getTechnique(id);
+  if (!tech) return null;
+  const parts: string[] = [];
+  if (tech.power > 0) parts.push(`${tech.power} power`);
+  for (const effect of tech.effects) parts.push(effectWords(effect));
+  if (parts.length === 0) parts.push("A steady move with no extra effect");
+  return parts.join(" · ");
+}
+
+/** Stamina cost as pips: one pip per 4 stamina, at most 6, none when free. */
+export function staminaPips(stamina: number): number {
+  if (stamina <= 0) return 0;
+  return Math.min(6, Math.ceil(stamina / 4));
+}
+
+export interface MovePickerOption {
+  id: string;
+  name: string;
+  /** Move type, for the type chip. */
+  type: Technique["type"];
+  typeName: string;
+  stamina: number;
+  pips: number;
+  effect: string;
+  selected: boolean;
+}
+
+/** The picker's rows: only this creature's known moves, in known order. */
+export function movePickerOptions(
+  creature: KnownCreature,
+  draft: readonly string[],
+): MovePickerOption[] {
+  const options: MovePickerOption[] = [];
+  for (const id of creatureKnownMoveIds(creature)) {
+    const tech = getTechnique(id);
+    if (!tech) continue;
+    options.push({
+      id: tech.id,
+      name: tech.name,
+      type: tech.type,
+      typeName: typeDisplay(tech.type).name,
+      stamina: tech.stamina,
+      pips: staminaPips(tech.stamina),
+      effect: moveEffectLine(tech.id) ?? "",
+      selected: draft.includes(tech.id),
+    });
+  }
+  return options;
 }
 
 /**
- * Parses the text editor's value: technique ids or names separated by commas
- * or newlines (whitespace-separated ids work too). Returns 1-4 different ids.
+ * Tap a move to add or remove it. Null when the tap cannot be taken: a move
+ * this creature does not know, or a fifth move when four are already picked.
  */
-export function parseLoadoutText(text: string): LoadoutTextParse {
-  const segments = text
-    .split(/[,\n]+/)
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0);
-  const tokens: string[] = [];
-  for (const segment of segments) {
-    const resolved = resolveTechnique(segment);
-    if (resolved !== null) {
-      tokens.push(resolved);
-      continue;
-    }
-    const words = segment.split(/\s+/).filter((word) => word.length > 0);
-    if (words.length > 1 && words.every((word) => resolveTechnique(word) !== null)) {
-      for (const word of words) {
-        tokens.push(resolveTechnique(word) as string);
-      }
-      continue;
-    }
-    return { ok: false, error: `Unknown technique: ${segment}.` };
-  }
-  if (tokens.length < 1) {
-    return { ok: false, error: "Type 1 to 4 technique ids or names, separated by commas." };
-  }
-  if (tokens.length > 4) {
-    return { ok: false, error: "A loadout holds at most 4 techniques." };
-  }
-  if (new Set(tokens).size !== tokens.length) {
-    return { ok: false, error: "Each technique can only be equipped once." };
-  }
-  return { ok: true, loadout: tokens };
+export function toggleMovePick(
+  draft: readonly string[],
+  id: string,
+  known: readonly string[],
+): string[] | null {
+  if (draft.includes(id)) return draft.filter((entry) => entry !== id);
+  if (!known.includes(id) || draft.length >= MOVE_PICK_MAX) return null;
+  return [...draft, id];
 }
 
-/** Names of the equipped techniques for the card line ("Sludge Spit, Mudslap"). */
+export type MovePickCheck = { ok: true; loadout: string[] } | { ok: false; error: string };
+
+/** Plain-words check before saving: 1 to 4 different moves it knows. */
+export function validateMovePick(
+  draft: readonly string[],
+  known: readonly string[],
+): MovePickCheck {
+  if (draft.length < 1) return { ok: false, error: "Pick at least one move." };
+  if (draft.length > MOVE_PICK_MAX) {
+    return { ok: false, error: "Pick up to 4 moves. Tap one to take it out first." };
+  }
+  if (new Set(draft).size !== draft.length || draft.some((id) => !known.includes(id))) {
+    return { ok: false, error: "Pick moves this creature knows." };
+  }
+  return { ok: true, loadout: [...draft] };
+}
+
+/** Names of the equipped moves for the card line ("Sludge Spit, Mudslap"). */
 export function formatLoadoutText(ids: readonly string[]): string {
-  return ids.map((id) => getTechnique(id)?.name ?? id).join(", ");
-}
-
-/** Ids joined for the text input ("sludge-spit, mudslap"). */
-export function formatLoadoutInput(ids: readonly string[]): string {
-  return ids.join(", ");
+  const names: string[] = [];
+  for (const id of ids) {
+    const tech = getTechnique(id);
+    if (tech && !names.includes(tech.name)) names.push(tech.name);
+  }
+  return names.length > 0 ? names.join(", ") : "None yet";
 }
 
 /** Technique names for a known list, or "None yet" when empty. */
 export function knownTechniqueNames(known: readonly string[] | undefined): string {
-  const names: string[] = [];
-  for (const id of known ?? []) {
-    const tech = getTechnique(id);
-    if (tech && !names.includes(tech.name)) {
-      names.push(tech.name);
-    }
-  }
-  return names.length > 0 ? names.join(", ") : "None yet";
+  return formatLoadoutText(known ?? []);
 }
 
 /** Owned scrolls that can teach this creature a technique it does not know yet. */
@@ -111,13 +237,6 @@ export function creatureLoadout(
       taught: creature.taught ?? [],
     },
     creature.loadout ?? null,
-  );
-}
-
-/** Catalogue lines for the editor's expandable list: "Sludge Spit (sludge-spit) · Mire special · 6 STA". */
-export function techniqueCatalogueLines(): string[] {
-  return TECHNIQUES.map(
-    (tech) => `${tech.name} (${tech.id}) · ${tech.type} ${tech.class} · ${tech.stamina} STA`,
   );
 }
 

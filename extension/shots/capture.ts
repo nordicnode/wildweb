@@ -69,6 +69,7 @@ const ALL_VIEWS = [
   "battle",
   "favour",
   "evolve",
+  "moves",
 ] as const;
 // Close (Den-level) view centred on one spot per biome, no den card open.
 const CLOSE_SPOTS: Record<string, [number, number]> = {
@@ -672,7 +673,7 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
   );
   await routeDemoApi(ctx, {
     empty,
-    actions: (want.includes("tabs") || want.includes("evolve")) && !empty,
+    actions: (want.includes("tabs") || want.includes("evolve") || want.includes("moves")) && !empty,
     branchLooks: want.includes("evolve") && !empty,
   });
   const page = await ctx.newPage();
@@ -868,6 +869,71 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
     console.log("wrote", file);
     console.log("evolve flow ok", suffix);
   }
+  if (want.includes("moves")) {
+    // Moves picker (task #125): Battle prep on the starter, tap-to-pick known
+    // moves only, keyboard toggle, then Save against the demo route (which
+    // refuses unknown moves like the real one). No id text box anywhere.
+    const suffix = dpr === 1 ? "-360" : "-400@2x";
+    const width = dpr === 1 ? 360 : 400;
+    await page.setViewportSize({ width, height: 760 });
+    await page.locator("[data-tab-bar] [data-tab='team']").click();
+    const starterToggle = page.locator("[data-creature-toggle='c-starter']");
+    if ((await starterToggle.getAttribute("aria-expanded")) !== "true") {
+      await starterToggle.click();
+    }
+    await page.locator("[data-creature='c-starter'] [data-battle-prep] > summary").click();
+    await page.locator("[data-creature='c-starter'] [data-action='loadout-edit']").click();
+    const picker = page.locator("[data-creature='c-starter'] [data-moves-picker]");
+    await picker.waitFor({ timeout: 15_000 });
+    const pickerText = (await picker.innerText()).toLowerCase();
+    if (pickerText.includes("sludge-spit") || /\bsta\b/.test(pickerText)) {
+      throw new Error(`moves picker shows raw ids or STA: ${pickerText}`);
+    }
+    if ((await picker.locator("input").count()) !== 0) {
+      throw new Error("moves picker still has a text box");
+    }
+    if ((await picker.locator("[data-moves-ready]").count()) !== 4) {
+      throw new Error("moves picker does not show four ready places");
+    }
+    // Keyboard: focus the first unpicked known move and press Enter to add
+    // it (or take one out first when four are already ready).
+    const readyCount = await picker.locator("[data-move-pick][aria-pressed='true']").count();
+    if (readyCount >= 4) {
+      // All four ready: keyboard-take one out, then put it back.
+      await picker.locator("[data-move-pick][aria-pressed='true']").first().focus();
+      await page.keyboard.press("Enter");
+      await page.waitForTimeout(300);
+    }
+    await picker.locator("[data-move-pick][aria-pressed='false']").first().focus();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(300);
+    // Grow the viewport so the whole picker (Save included) is in frame
+    // clear of the fixed tab bar, as the evolve shots do.
+    const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width, height: Math.max(760, pageHeight) });
+    await picker.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    let file = path.join(out, `panel-moves-picker${suffix}.png`);
+    await picker.screenshot({ path: file });
+    console.log("wrote", file);
+    if (dpr === 1) {
+      const hub = await ctx.newPage();
+      await hub.setViewportSize({ width: 1366, height: 768 });
+      watch(hub);
+      await hub.goto(`chrome-extension://${id}/hub.html#team`);
+      await hub.waitForSelector("[data-team-host]", { timeout: 15_000 });
+      await hub.waitForTimeout(800);
+      file = path.join(out, "hub-moves-team-1366.png");
+      await hub.screenshot({ path: file });
+      console.log("wrote", file);
+      await hub.close();
+    }
+    await page.locator("[data-creature='c-starter'] [data-action='loadout-save']").click();
+    await page.waitForSelector("[data-creature='c-starter'] [data-action='loadout-edit']", {
+      timeout: 15_000,
+    });
+    console.log("moves save ok", suffix);
+  }
   if (want.includes("dex")) {
     // The Map's Dex tab against the demo /me/dex (4 caught, 5 seen of 50).
     const hub = await ctx.newPage();
@@ -911,12 +977,19 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
 }
 
 if (views.includes("home") || views.includes("breed") || views.includes("trader")) {
-  await homeShots(views.filter((v) => v !== "tabs" && v !== "evolve" && v !== "dex"));
+  await homeShots(
+    views.filter((v) => v !== "tabs" && v !== "evolve" && v !== "dex" && v !== "moves"),
+  );
 }
 if (views.includes("dex")) {
   // Hub 1366x768 plus the seen detail at 360px DPR1 and 400px DPR2 (#37).
   await homeShots(["dex"], false, 1);
   await homeShots(["dex"], false, 2);
+}
+if (views.includes("moves")) {
+  // 360 px DPR 1 and 400 px DPR 2, plus the Hub Team tab at 1366x768.
+  await homeShots(["moves"], false, 1);
+  await homeShots(["moves"], false, 2);
 }
 if (views.includes("evolve")) {
   // 360 px DPR 1 and 400 px DPR 2, the panel sizes the picker must fit.

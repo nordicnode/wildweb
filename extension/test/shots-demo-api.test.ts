@@ -156,3 +156,21 @@ describe("shots demo first run (O8 welcome flow)", () => {
     resetDemoFirstRun();
   });
 });
+
+describe("shots demo moves save (task #125)", () => {
+  it("saves only moves the demo creature knows, like the real route", () => {
+    const save = (loadout: string[]) =>
+      demoResponse("POST", `${DEMO_API_URL}/creatures/loadout`, NOW, {
+        actions: true,
+        body: { creatureId: "c-starter", loadout },
+      });
+    const ok = save(["tackle", "sludge-spit"]);
+    expect(ok.status).toBe(200);
+    expect((ok.body as { creature: { loadout: string[] } }).creature.loadout).toEqual([
+      "tackle",
+      "sludge-spit",
+    ]);
+    expect(save(["zap"]).status).toBe(400);
+    expect(save([]).status).toBe(400);
+  });
+});

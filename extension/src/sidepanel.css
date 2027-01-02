@@ -449,6 +449,103 @@ li::marker {
   color: var(--accent-hi);
 }
 
+/* Moves picker (task #125): four ready places, then known moves to tap. */
+.moves-row {
+  margin: 4px 0;
+}
+
+.moves-picker {
+  margin: 6px 0;
+}
+
+.moves-ready {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.moves-ready-place {
+  padding: 6px 8px;
+  border: 2px dashed var(--edge-hi);
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.moves-ready-place.is-filled {
+  border-style: solid;
+  border-color: var(--accent);
+  color: var(--ink);
+  background: var(--panel-hi);
+}
+
+.moves-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+button.move-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  font-family: inherit;
+  text-align: left;
+}
+
+button.move-pick.is-picked {
+  border-color: var(--accent);
+  background: #26315a;
+  box-shadow:
+    inset 0 0 0 1px var(--accent),
+    2px 2px 0 #060b19;
+}
+
+.move-pick-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.move-pick-name {
+  font-size: 0.95rem;
+}
+
+.move-pick-head .type-chips {
+  margin: 0;
+}
+
+.move-pick-cost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.move-pick-effect {
+  font-size: 0.85rem;
+}
+
+.move-pick-state {
+  color: var(--accent-hi);
+  font-size: 0.8rem;
+}
+
+.moves-actions {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
 /* O7 Guard picker rows: sprite, name over level/status, Guard button right. */
 .guard-row .guard-label {
   flex: 1;
