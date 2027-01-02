@@ -317,7 +317,7 @@ describe("village events: patron's day catch (ADR-0544)", () => {
   });
 });
 
-describe("village events: GET /world schedule field (ADR-0730)", () => {
+describe("village events: GET /world schedule field (ADR-0721)", () => {
   it("publishes villageEvents {day, festivals} derived from the stored pulse", async () => {
     const nowMs = Date.UTC(2027, 0, 4, 12, 10);
     const ctx = setup(nowMs, undefined, ["reef", "swamp"]);

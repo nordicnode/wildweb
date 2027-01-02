@@ -110,7 +110,7 @@ describe("world_tick village festivals (0135, ADR-0543)", () => {
     expect(pulse.state.villages?.some(([, stage]) => stage === 1)).toBe(true);
   });
 
-  it("keeps 0074's chained weather-block seed (ADR-0220, ADR-0730)", async () => {
+  it("keeps 0074's chained weather-block seed (ADR-0220, ADR-0721)", async () => {
     // Tick in one 3-hour block, then the next block: the new block's seed must
     // be md5('wildweb:wxblock:v1:' || previous seed), not a fresh random seed.
     const first = await tick(db, START);
