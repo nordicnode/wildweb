@@ -298,7 +298,7 @@ export function demoMe(now: number, options: { branchLooks?: boolean | undefined
       bracket: "small",
       rank: "member",
       warband: 2,
-      joinedAt: iso(now - 8 * day),
+      joinedAt: iso(now - 8 * 86_400_000),
       weekPoints: 34,
       totalPoints: 210,
       goal: clanGoalView({
@@ -1023,6 +1023,36 @@ export function demoResponse(
   }
   if (method === "GET" && pathname === "/me")
     return { status: 200, body: demoMe(now, { branchLooks: options.branchLooks }) };
+  if (method === "GET" && pathname === "/clans/demo-clan/roster") {
+    const member = (playerId: string, displayName: string) => ({
+      playerId,
+      displayName,
+      rank: "member",
+      warband: 2,
+      joinedAt: iso(now - 8 * 86_400_000),
+      weekPoints: 12,
+      active: true,
+    });
+    return {
+      status: 200,
+      body: {
+        page: 1,
+        pageSize: 50,
+        total: 3,
+        members: [
+          member(PLAYER, "You"),
+          member("demo-mate-1", "Fern"),
+          member("demo-mate-2", "Wren"),
+        ],
+      },
+    };
+  }
+  if (method === "POST" && pathname === "/gifts/material") {
+    return {
+      status: 200,
+      body: { outcome: "gifted", material: "peat", name: "Peat", count: 1, balance: 3 },
+    };
+  }
   if (method === "GET" && pathname === "/quests") return { status: 200, body: demoQuests(now) };
   if (method === "GET" && pathname === "/activity") return { status: 200, body: demoActivity(now) };
   if (method === "GET" && pathname === "/chronicle") {

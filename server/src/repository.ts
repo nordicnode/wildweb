@@ -35,6 +35,7 @@ import type { BustleRepository } from "./bustle";
 import type { ClanRepository } from "./clans";
 import type { CraftRepository } from "./crafting";
 import type { EvolutionRepository } from "./evolution";
+import type { GiftRepository } from "./gifting";
 import type { HeartStrikeRepository } from "./heart-strike";
 import type { MaterialsRepository } from "./materials";
 import type { QuestRepository } from "./quests";
@@ -391,6 +392,7 @@ export interface GameRepository
     WorldEventsRepository,
     TendRepository,
     MaterialsRepository,
+    GiftRepository,
     VillageRepository,
     CraftRepository,
     BondRepository,

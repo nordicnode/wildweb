@@ -31,6 +31,7 @@ export * from "./domains";
 export * from "./encounter";
 export * from "./energy";
 export * from "./evolution";
+export * from "./gifting";
 export * from "./heart-strike";
 export * from "./inventory";
 export * from "./map-scale";

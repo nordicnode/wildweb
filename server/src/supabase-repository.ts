@@ -103,6 +103,7 @@ import type {
 import type { ServerEnv } from "./config";
 import type { ActiveLureRecord, CraftEffect, CraftResult } from "./crafting";
 import type { EvolveCreatureResult } from "./evolution";
+import type { GiftResult } from "./gifting";
 import type {
   ApplyHeartStrikeInput,
   ApplyHeartStrikeResult,
@@ -3560,6 +3561,29 @@ export function createSupabaseRepository(
         return { outcome: "granted", material, count: Number(result.count ?? 0) };
       }
       return { outcome: result.outcome === "profile_missing" ? "profile_missing" : "invalid" };
+    },
+
+    async giftMaterial(input): Promise<GiftResult> {
+      const result = await rpc<{ outcome: string; balance?: number }>("gift_material", {
+        p_user_id: input.userId,
+        p_recipient_id: input.recipientId,
+        p_material: input.material,
+        p_count: input.count,
+        p_day: input.day,
+        p_daily_cap: input.dailyCap,
+        p_max_count: input.maxCount,
+        p_min_account_age_days: input.minAccountAgeDays,
+        p_now: iso(input.now),
+      });
+      if (result.outcome === "gifted") {
+        return {
+          outcome: "gifted",
+          material: input.material,
+          count: input.count,
+          balance: Number(result.balance ?? 0),
+        };
+      }
+      return { outcome: result.outcome as Exclude<GiftResult["outcome"], "gifted"> };
     },
 
     async villageClaim(input): Promise<VillageClaimResult> {

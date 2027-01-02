@@ -4,6 +4,7 @@ import {
   DEN_YIELD,
   ENCOUNTER,
   formatKoRemaining,
+  isMaterialId,
   materialName,
   parseNickname,
   type Stat7Key,
@@ -31,6 +32,7 @@ import {
   evolutionTitle,
   renderEvolutionCard,
 } from "../evolution-view";
+import { GIFT_HINT, giftCount, giftNotice } from "../gifting";
 import { inventorySummary, ownedItemLines } from "../inventory";
 import { itemIcon } from "../item-icons";
 import {
@@ -906,6 +908,116 @@ export function renderCreatureRow(creature: Creature, now: number): HTMLElement 
   return card;
 }
 
+/** Clan roster cache for the gift picker, keyed by clan id (ADR-0575). */
+let giftRoster: { clanId: string; members: { playerId: string; displayName: string }[] } | null =
+  null;
+
+/** Send materials to a clanmate from the bag: one gift a day, up to five. */
+function renderGiftForm(allMaterials: [string, number][]): HTMLElement {
+  const materials = allMaterials.filter(([id]) => isMaterialId(id));
+  const wrap = el("div", { className: "gift-form", data: { giftForm: "" } });
+  wrap.append(el("h3", { text: "Gift materials" }));
+  const clan = state.me?.clan;
+  if (!clan) {
+    wrap.append(
+      el("p", {
+        text: "Join a clan to gift materials to clanmates.",
+        className: "tend-note",
+        data: { giftNoClan: "" },
+      }),
+    );
+    return wrap;
+  }
+  if (materials.length === 0) {
+    wrap.append(el("p", { text: GIFT_HINT, className: "tend-note" }));
+    return wrap;
+  }
+  wrap.append(el("p", { text: GIFT_HINT, className: "tend-note" }));
+  const mateSelect = document.createElement("select");
+  mateSelect.setAttribute("aria-label", "Clanmate to gift");
+  mateSelect.dataset.giftMate = "";
+  const loading = document.createElement("option");
+  loading.textContent = "Loading clanmates…";
+  mateSelect.append(loading);
+  const materialSelect = document.createElement("select");
+  materialSelect.setAttribute("aria-label", "Material to gift");
+  materialSelect.dataset.giftMaterial = "";
+  for (const [id, count] of materials) {
+    const option = document.createElement("option");
+    option.value = id;
+    option.textContent = `${materialName(id)} ×${count}`;
+    materialSelect.append(option);
+  }
+  const countInput = document.createElement("input");
+  countInput.type = "number";
+  countInput.min = "1";
+  countInput.max = "5";
+  countInput.value = "1";
+  countInput.setAttribute("aria-label", "How many to gift");
+  countInput.dataset.giftCount = "";
+  const fillMates = (members: { playerId: string; displayName: string }[]) => {
+    mateSelect.replaceChildren();
+    const mates = members.filter((m) => m.playerId !== state.me?.userId);
+    if (mates.length === 0) {
+      const option = document.createElement("option");
+      option.textContent = "No clanmates yet";
+      mateSelect.append(option);
+      mateSelect.disabled = true;
+      return;
+    }
+    for (const mate of mates) {
+      const option = document.createElement("option");
+      option.value = mate.playerId;
+      option.textContent = mate.displayName;
+      mateSelect.append(option);
+    }
+  };
+  if (giftRoster?.clanId === clan.id) {
+    fillMates(giftRoster.members);
+  } else {
+    void api
+      .getClanRoster(clan.id)
+      .then((roster) => {
+        giftRoster = { clanId: clan.id, members: roster.members };
+        if (mateSelect.isConnected) fillMates(roster.members);
+      })
+      .catch(() => {
+        if (mateSelect.isConnected) {
+          mateSelect.replaceChildren();
+          const option = document.createElement("option");
+          option.textContent = "Clanmates did not load";
+          mateSelect.append(option);
+          mateSelect.disabled = true;
+        }
+      });
+  }
+  const send = actionButton("Send gift", { action: "send-gift" }, () => {
+    const recipientId = mateSelect.value;
+    const material = materialSelect.value;
+    const held = materials.find(([id]) => id === material)?.[1] ?? 0;
+    const count = giftCount(Number(countInput.value), held);
+    const mateName = mateSelect.selectedOptions[0]?.textContent ?? "your clanmate";
+    if (!recipientId || held < 1) return;
+    void withBusy(async () => {
+      const result = await api.giftMaterial(recipientId, material, count);
+      state.notice = giftNotice(mateName, result.name, result.count);
+      await refreshMe().catch(() => undefined);
+    });
+  });
+  const labelled = (text: string, field: HTMLElement): HTMLElement => {
+    const label = el("label", { className: "gift-field" });
+    label.append(el("span", { text, className: "gift-field-label" }), field);
+    return label;
+  };
+  wrap.append(
+    labelled("Clanmate", mateSelect),
+    labelled("Material", materialSelect),
+    labelled("How many", countInput),
+    send,
+  );
+  return wrap;
+}
+
 /** Materials, owned items and Shells in one bag, with the Trader one tap away. */
 export function renderBag(): HTMLElement {
   const profile = state.me?.profile;
@@ -949,6 +1061,7 @@ export function renderBag(): HTMLElement {
     }
     card.append(grid);
   }
+  card.append(renderGiftForm(materials));
   const dens = state.me?.guardedDens ?? [];
   if (dens.length > 0) {
     let shellsADay = 0;

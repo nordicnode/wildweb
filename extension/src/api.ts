@@ -944,6 +944,16 @@ export interface ApiClient {
     change: { rank?: ClanRank; warband?: number },
   ): Promise<ClanManageResponse>;
   getLandmarks(): Promise<LandmarkResponse>;
+  /** Gifting (ADR-0575): materials to a clanmate, once a day. */
+  giftMaterial(recipientId: string, material: string, count: number): Promise<GiftResponse>;
+}
+
+export interface GiftResponse {
+  outcome: "gifted";
+  material: string;
+  name: string;
+  count: number;
+  balance: number;
 }
 
 type TokenSource = Pick<AuthManager, "ensureAccessToken" | "refresh">;
@@ -1155,6 +1165,11 @@ export function createApiClient(options: {
         body: { playerId, ...change },
       }),
     getLandmarks: () => request<LandmarkResponse>("/landmarks"),
+    giftMaterial: (recipientId, material, count) =>
+      request<GiftResponse>("/gifts/material", {
+        method: "POST",
+        body: { recipientId, material, count },
+      }),
     getQuests: () => request<QuestsResponse>("/quests"),
     getChronicle: (options) => {
       const query = new URLSearchParams();
