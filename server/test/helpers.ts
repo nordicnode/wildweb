@@ -1987,6 +1987,7 @@ export class MemoryGameRepository implements GameRepository {
       outcome: refresh ? "refreshed" : "guarded",
       den: { ...den },
       guard: { ...guard },
+      guards: this.activeGuards(input.domain, input.now),
       energy: spend.energy,
       energyUpdatedAt: spend.energyUpdatedAt,
     };

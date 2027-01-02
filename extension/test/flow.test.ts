@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Creature, MeResponse } from "../src/api";
-import { applyHatch, resolveStep } from "../src/flow";
+import { applyHatch, resolveStep, scoutAfterGuard } from "../src/flow";
 
 const PROFILE = {
   id: "user-1",
@@ -105,5 +105,130 @@ describe("applyHatch", () => {
     }
     caught.firstWildReady = false;
     expect(applyHatch(caught, CREATURE)?.firstWildReady).toBe(false);
+  });
+});
+
+describe("scoutAfterGuard (ADR-0713)", () => {
+  it("builds the den view from the guard answer, with no re-scout", () => {
+    const guard = {
+      creatureId: "c1",
+      playerId: "user-1",
+      speciesId: "bognewt" as const,
+      postedAt: "2027-01-01T00:00:00.000Z",
+    };
+    const mate = { ...guard, creatureId: "c2", playerId: "user-2" };
+    const scout = scoutAfterGuard(null, {
+      domain: "youtube.com",
+      denKey: "youtube.com",
+      biome: "jungle",
+      ownerTribe: "mossborn",
+      strength: 8,
+      guard,
+      guards: [mate, guard],
+      refreshed: false,
+      energy: 10,
+      energyUpdatedAt: "2027-01-01T00:00:00.000Z",
+    });
+    expect(scout.guards).toEqual([mate, guard]);
+    expect(scout).toMatchObject({ ownerTribe: "mossborn", strength: 8, egg: null, energy: 10 });
+  });
+
+  it("falls back to merging into the last scout on an older server without guards", () => {
+    const guard = {
+      creatureId: "c1",
+      playerId: "user-1",
+      speciesId: "bognewt" as const,
+      postedAt: "2027-01-01T01:00:00.000Z",
+    };
+    const mate = { ...guard, creatureId: "c2", playerId: "user-2" };
+    const prev = {
+      domain: "youtube.com",
+      biome: "jungle" as const,
+      ownerTribe: "mossborn" as const,
+      strength: 4,
+      guards: [mate],
+      egg: null,
+      energy: 12,
+      energyUpdatedAt: "2027-01-01T00:00:00.000Z",
+    };
+    const scout = scoutAfterGuard(prev, {
+      domain: "youtube.com",
+      biome: "jungle",
+      ownerTribe: "mossborn",
+      strength: 8,
+      guard,
+      refreshed: false,
+      energy: 10,
+      energyUpdatedAt: "2027-01-01T01:00:00.000Z",
+    });
+    expect(scout.guards.map((g) => g.creatureId)).toEqual(["c2", "c1"]);
+  });
+
+  it("keeps Guarded-by names and den story fields after guarding (ADR-0710)", () => {
+    const mate = {
+      creatureId: "c2",
+      playerId: "user-2",
+      playerName: "Ada",
+      speciesId: "bognewt" as const,
+      postedAt: "2027-01-01T00:00:00.000Z",
+    };
+    const prev = {
+      domain: "youtube.com",
+      biome: "jungle" as const,
+      ownerTribe: "mossborn" as const,
+      strength: 4,
+      flipCount: 3,
+      flippedAt: "2026-12-31T00:00:00.000Z",
+      guards: [mate],
+      egg: null,
+      energy: 12,
+      energyUpdatedAt: "2027-01-01T00:00:00.000Z",
+    };
+    const guard = {
+      creatureId: "c1",
+      playerId: "user-1",
+      speciesId: "bognewt" as const,
+      postedAt: "2027-01-01T01:00:00.000Z",
+    };
+    // Older server: guards without names, no story fields -> prev fallbacks.
+    const older = scoutAfterGuard(prev, {
+      domain: "youtube.com",
+      biome: "jungle",
+      ownerTribe: "mossborn",
+      strength: 8,
+      guard,
+      guards: [
+        {
+          creatureId: mate.creatureId,
+          playerId: mate.playerId,
+          speciesId: mate.speciesId,
+          postedAt: mate.postedAt,
+        },
+        guard,
+      ],
+      refreshed: false,
+      energy: 10,
+      energyUpdatedAt: "2027-01-01T01:00:00.000Z",
+    });
+    expect(older.guards.find((g) => g.creatureId === "c2")?.playerName).toBe("Ada");
+    expect(older.flipCount).toBe(3);
+    expect(older.flippedAt).toBe("2026-12-31T00:00:00.000Z");
+    // Current server: names + story fields come from the guard answer.
+    const current = scoutAfterGuard(prev, {
+      domain: "youtube.com",
+      biome: "jungle",
+      ownerTribe: "mossborn",
+      strength: 8,
+      flipCount: 4,
+      flippedAt: "2027-01-01T00:30:00.000Z",
+      guard: { ...guard, playerName: "Bo" },
+      guards: [mate, { ...guard, playerName: "Bo" }],
+      refreshed: false,
+      energy: 10,
+      energyUpdatedAt: "2027-01-01T01:00:00.000Z",
+    });
+    expect(current.guards.map((g) => g.playerName)).toEqual(["Ada", "Bo"]);
+    expect(current.flipCount).toBe(4);
+    expect(current.flippedAt).toBe("2027-01-01T00:30:00.000Z");
   });
 });

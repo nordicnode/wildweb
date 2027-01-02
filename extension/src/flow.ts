@@ -1,4 +1,4 @@
-import type { Creature, MeResponse } from "./api";
+import type { Creature, GuardResult, MeResponse, ScoutResult } from "./api";
 
 export type PanelStep = "signed-out" | "signup" | "tribe" | "hatch" | "home";
 
@@ -60,4 +60,44 @@ export function guardChoices(creatures: readonly Creature[], max = MAX_GUARD_CHO
     )
     .slice(0, max)
     .map((entry) => entry.creature);
+}
+
+/**
+ * The den view after guarding, built from the guard answer itself (ADR-0713).
+ * The panel used to re-scout here, silently charging a second action's energy
+ * (and rolling scout rewards) just to refresh the card. Older servers omit
+ * `guards`; then merge the new post into the last scout of the same den.
+ */
+export function scoutAfterGuard(prev: ScoutResult | null, result: GuardResult): ScoutResult {
+  const denKey = result.denKey ?? result.domain;
+  const sameDen = prev && prev.domain === denKey ? prev : null;
+  const rawGuards =
+    result.guards ??
+    (sameDen
+      ? [...sameDen.guards.filter((g) => g.creatureId !== result.guard.creatureId), result.guard]
+      : [result.guard]);
+  // Den story (ADR-0710): keep "Guarded by ..." names and the story line
+  // after guarding; older servers omit them, so fall back to the last scout
+  // of the same den.
+  const prevNames = new Map(
+    (sameDen?.guards ?? []).map((g) => [g.creatureId, g.playerName ?? null]),
+  );
+  const guards = rawGuards.map((g) => {
+    const prevName = prevNames.get(g.creatureId);
+    return g.playerName == null && prevName ? { ...g, playerName: prevName } : g;
+  });
+  return {
+    domain: denKey,
+    denKey,
+    biome: result.biome,
+    ownerTribe: result.ownerTribe,
+    strength: result.strength,
+    flipCount: result.flipCount ?? sameDen?.flipCount ?? null,
+    flippedAt: result.flippedAt ?? sameDen?.flippedAt ?? null,
+    guards,
+    // Guarding never finds an egg; only scouting rolls one.
+    egg: null,
+    energy: result.energy,
+    energyUpdatedAt: result.energyUpdatedAt,
+  };
 }

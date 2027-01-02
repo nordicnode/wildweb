@@ -501,7 +501,12 @@ export interface GuardResult {
   biome: BiomeId;
   ownerTribe: TribeId | null;
   strength: number;
+  /** Den story (ADR-0710); absent from older servers. */
+  flipCount?: number | null;
+  flippedAt?: string | null;
   guard: DenGuard;
+  /** Every active guard after the post (ADR-0713); absent from older servers. */
+  guards?: DenGuard[];
   refreshed: boolean;
   energy: number;
   energyUpdatedAt: string;

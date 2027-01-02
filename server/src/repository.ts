@@ -265,6 +265,8 @@ export type GuardDenResult =
       outcome: "guarded" | "refreshed";
       den: DenRecord;
       guard: DenGuardRecord;
+      /** Every active guard after the post, so no re-scout is needed (ADR-0713). */
+      guards: DenGuardRecord[];
       energy: number;
       energyUpdatedAt: string;
     }

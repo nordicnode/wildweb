@@ -253,6 +253,31 @@ describe("POST /guard", () => {
     expect(scoutBody.guards[0]?.playerName).toBe("Fixture");
   });
 
+  it("returns every active guard so the panel need not re-scout (ADR-0713)", async () => {
+    const ctx = setup();
+    const mine = await ctx.seedPlayer("user-1", "mossborn");
+    const mate = await ctx.seedPlayer("user-2", "mossborn");
+    await ctx.postJson("/guard", { domain: "youtube.com", creatureId: mate.id }, "token-other");
+
+    const res = await ctx.postJson("/guard", { domain: "youtube.com", creatureId: mine.id });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      guards: Array<{ creatureId: string; playerId: string; playerName?: string | null }>;
+      flipCount?: number;
+      flippedAt?: string | null;
+      energy: number;
+    };
+    // Guard alone costs 2; refreshing the den view must not cost a scout too.
+    expect(body.energy).toBe(10);
+    expect(body.guards.map((g) => g.creatureId).sort()).toEqual([mate.id, mine.id].sort());
+    expect(body.guards.map((g) => g.playerId).sort()).toEqual(["user-1", "user-2"]);
+    // Den story (ADR-0710) rides along, like scout, so guarding keeps the
+    // "Guarded by ..." names and story line.
+    expect(body.guards.every((g) => g.playerName === "Fixture")).toBe(true);
+    expect(body.flipCount).toBe(0);
+    expect(body.flippedAt).toBeNull();
+  });
+
   it("refuses to post on a den another tribe holds (enemy_den, ADR-0036) and spends nothing", async () => {
     const ctx = setup();
     const mine = await ctx.seedPlayer("user-1", "mossborn");

@@ -1512,6 +1512,7 @@ export function createSupabaseRepository(
         outcome: string;
         den?: DbDen;
         guard?: DbDenGuard;
+        guards?: DbDenGuard[];
         energy?: number;
         energy_updated_at?: string;
         owner_tribe?: TribeId;
@@ -1530,10 +1531,15 @@ export function createSupabaseRepository(
         result.den &&
         result.guard
       ) {
+        const guard = mapGuard(result.guard, input.domain);
         return {
           outcome: result.outcome,
           den: mapDen(result.den),
-          guard: mapGuard(result.guard, input.domain),
+          guard,
+          // Pre-0158 RPCs omit guards; fall back to the post just made.
+          guards: result.guards
+            ? result.guards.map((entry) => mapGuard(entry, input.domain))
+            : [guard],
           energy: Number(result.energy),
           energyUpdatedAt: result.energy_updated_at ?? iso(input.now),
         };
