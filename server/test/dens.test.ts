@@ -164,6 +164,8 @@ describe("POST /scout", () => {
       ownerTribe: null,
       strength: 0,
       guards: [],
+      flipCount: 0,
+      flippedAt: null,
       energy: 11,
     });
     expect(ctx.repository.profiles.get("user-1")?.energy).toBe(11);
@@ -243,11 +245,12 @@ describe("POST /guard", () => {
     const scoutBody = (await scout.json()) as {
       ownerTribe: string;
       strength: number;
-      guards: Array<{ creatureId: string }>;
+      guards: Array<{ creatureId: string; playerName?: string }>;
     };
     expect(scoutBody.ownerTribe).toBe("mossborn");
     expect(scoutBody.strength).toBeCloseTo(4);
     expect(scoutBody.guards.map((guard) => guard.creatureId)).toEqual([mine.id]);
+    expect(scoutBody.guards[0]?.playerName).toBe("Fixture");
   });
 
   it("refuses to post on a den another tribe holds (enemy_den, ADR-0036) and spends nothing", async () => {

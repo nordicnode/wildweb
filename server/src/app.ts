@@ -591,15 +591,22 @@ export function createApp(deps: AppDeps = {}) {
     await noteClan(repository, userId, nowMs, "scout");
     await grantSquadXpSafely(repository, userId, "scout", { nowMs }, logAwardFailure(userId));
     await noteRenown(repository, userId, nowMs, "scout", control);
+    const guardNames = await repository
+      .getDisplayNames(result.guards.map((guard) => guard.playerId))
+      .catch(() => new Map<string, string>());
     return c.json({
       domain: result.den.domain,
       denKey: result.den.domain,
       biome: result.den.biome,
       ownerTribe: result.den.ownerTribe,
       strength: result.den.strength,
+      // Den story (ADR-0710): how often it changed hands and when last.
+      flipCount: result.den.flipCount ?? 0,
+      flippedAt: result.den.flippedAt ?? null,
       guards: result.guards.map((guard) => ({
         creatureId: guard.creatureId,
         playerId: guard.playerId,
+        playerName: guardNames.get(guard.playerId) ?? null,
         speciesId: guard.speciesId,
         postedAt: guard.postedAt,
       })),

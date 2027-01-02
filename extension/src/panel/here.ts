@@ -1,4 +1,5 @@
 // Here tab: this site's card, wild creature, den actions, Blight and battles.
+
 import {
   ACTION_COSTS,
   BIOMES,
@@ -46,6 +47,7 @@ import { cleanseMessage, siteBlightView } from "../blight";
 import { bustleForSite, bustleText } from "../bustle";
 import { withCost } from "../cost-pips";
 import { creatureArt, creatureDisplayName } from "../creature-art";
+import { denStoryLine, guardNamesLine } from "../den-story";
 import {
   applyCatchToDex,
   attemptKey,
@@ -534,6 +536,14 @@ export function renderSiteCard(energy: number): HTMLElement {
       denLine.prepend(pixelArt(TRIBE_ART[scout.ownerTribe], "tribe"));
     }
     card.append(denLine);
+    const story = denStoryLine(scout, Date.now());
+    if (story) {
+      card.append(el("p", { text: story, className: "tend-note", data: { denStory: "" } }));
+    }
+    const guardNames = guardNamesLine(scout.guards);
+    if (guardNames) {
+      card.append(el("p", { text: guardNames, className: "tend-note", data: { guardNames: "" } }));
+    }
     if (scout.guards.length > 0) {
       card.append(renderMatchup(scout));
       card.append(actionButton("Practice fight (free)", { action: "spar" }, () => sparDen(scout)));

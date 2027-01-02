@@ -96,6 +96,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0137_village_favour.sql` — C12: tribe favour with lazy Monday-UTC weekly reset, computed on read/write (no cron sweep)
 - `0138_village_favour_tally.sql` — C12: village favour tally; apply after 0137
 - `0139_creature_evolution.sql` — evolution with branches: `creatures.stage`/`evolution`/`evolved_from`/`evolved_at` and the service-role `evolve_creature` RPC (ADR-0176, task #32; renumbered from never-applied 0059); apply after 0138 (and 0058 bond)
+- `0141_den_stories.sql` — den stories: `den_taken`/`den_held` activity events carry the challenger's display name (`data.byName`) (ADR-0710, board task #46); apply after 0140, before the matching Worker
 - `0143_world_boss.sql` — world boss v1, the Titan Hunt core: `world_bosses`/`world_boss_strikes`, `world_boss_turnout`, `world_boss_ensure` and `world_boss_strike_apply` (ADR-0573, task #2; ported from unmerged `feat/world-boss` 0124 — do not apply 0124 as well); apply after 0139 (Hark numbering ruling: 0140 VEX, 0141 ORI, 0142 JOLT, 0143 KAI boss v1)
 
 `0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0084) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).

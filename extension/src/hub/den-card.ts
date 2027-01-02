@@ -15,6 +15,7 @@ import {
 } from "../battle-replay";
 import { type Scene, sceneFromLog } from "../battle-scene";
 import { battleSummaryLines, renderBattleSummary } from "../battle-summary-view";
+import { denStoryLine, guardNamesLine } from "../den-story";
 import { friendlyError } from "../error-copy";
 import type { AtlasSelection } from "./atlas-view";
 import { createReplayView } from "./battle-replay-view";
@@ -317,6 +318,18 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
       const g = el("div", "row");
       g.append(el("span", "k", "Guards"), el("span", "v", String(scout.guards.length)));
       body.append(g);
+      const story = denStoryLine(scout, Date.now());
+      if (story) {
+        const line = el("p", "row note", story);
+        line.dataset.denStory = "";
+        body.append(line);
+      }
+      const guardNames = guardNamesLine(scout.guards);
+      if (guardNames) {
+        const line = el("p", "row note", guardNames);
+        line.dataset.guardNames = "";
+        body.append(line);
+      }
     }
     if (view.note) body.append(el("p", "row note", view.note));
     if (message) {

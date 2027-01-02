@@ -939,10 +939,13 @@ export function demoResponse(
         biome: "caverns",
         ownerTribe: "tidewalkers",
         strength: 140,
+        flipCount: 3,
+        flippedAt: new Date(now - 2 * 86_400_000).toISOString(),
         guards: [
           {
             creatureId: "g-1",
             playerId: "p-2",
+            playerName: "Ada",
             speciesId: "bognewt",
             postedAt: new Date(now - 3_600_000).toISOString(),
           },
