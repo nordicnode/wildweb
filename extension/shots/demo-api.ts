@@ -216,7 +216,17 @@ export function demoMe(now: number, options: { branchLooks?: boolean | undefined
       renown: 42,
       prestige: 1,
       title: null,
-      materials: { peat: 4, vine: 2, coral: 1, silk: 3, blightshard: 1, slate: 8, brass: 3, crystal: 2, amber: 1 },
+      materials: {
+        peat: 4,
+        vine: 2,
+        coral: 1,
+        silk: 3,
+        blightshard: 1,
+        slate: 8,
+        brass: 3,
+        crystal: 2,
+        amber: 1,
+      },
     },
     titles: ["Season 1 Explorer", "Season 1 Victor"],
     guardedDens: [

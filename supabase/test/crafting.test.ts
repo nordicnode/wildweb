@@ -215,7 +215,7 @@ describe("crafting v0 (migration 0047)", () => {
     expect(Number(den.rows[0]?.strength)).toBe(4);
   });
 
-  it("upgrades fixture levels, refuses downgrades and forged strength (0140)", async () => {
+  it("upgrades fixture levels, refuses downgrades and forged strength (0149)", async () => {
     await db.query(
       "insert into public.dens (domain, biome, owner_tribe, strength) values ('github.com', 'caverns', 'mossborn', 0)",
     );
