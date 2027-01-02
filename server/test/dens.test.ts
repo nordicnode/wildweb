@@ -262,7 +262,8 @@ describe("POST /guard", () => {
     const res = await ctx.postJson("/guard", { domain: "youtube.com", creatureId: mine.id });
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
-      guards: Array<{ creatureId: string; playerId: string; playerName?: string | null }>;
+      guard: { creatureId: string; isMine?: boolean; playerName?: string | null };
+      guards: Array<{ creatureId: string; isMine?: boolean; playerName?: string | null }>;
       flipCount?: number;
       flippedAt?: string | null;
       energy: number;
@@ -270,7 +271,13 @@ describe("POST /guard", () => {
     // Guard alone costs 2; refreshing the den view must not cost a scout too.
     expect(body.energy).toBe(10);
     expect(body.guards.map((g) => g.creatureId).sort()).toEqual([mate.id, mine.id].sort());
-    expect(body.guards.map((g) => g.playerId).sort()).toEqual(["user-1", "user-2"]);
+    // Privacy (ADR-0714, tasks #189/#213): no account id in the body;
+    // isMine is all the panel needs to tell my guard from a mate's.
+    expect(JSON.stringify(body)).not.toContain("user-1");
+    expect(JSON.stringify(body)).not.toContain("user-2");
+    expect(body.guard.isMine).toBe(true);
+    expect(body.guards.find((g) => g.creatureId === mine.id)?.isMine).toBe(true);
+    expect(body.guards.find((g) => g.creatureId === mate.id)?.isMine).toBe(false);
     // Den story (ADR-0710) rides along, like scout, so guarding keeps the
     // "Guarded by ..." names and story line.
     // Both fixtures seed the name "Fixture"; signup de-duplicates the
@@ -278,6 +285,16 @@ describe("POST /guard", () => {
     expect(body.guards.map((g) => g.playerName).sort()).toEqual(["Fixture", "Fixture 2"]);
     expect(body.flipCount).toBe(0);
     expect(body.flippedAt).toBeNull();
+
+    const scout = await ctx.postJson("/scout", { domain: "youtube.com" });
+    const scoutBody = (await scout.json()) as {
+      guards: Array<{ creatureId: string; isMine?: boolean; playerName?: string | null }>;
+    };
+    expect(JSON.stringify(scoutBody)).not.toContain("user-1");
+    expect(JSON.stringify(scoutBody)).not.toContain("user-2");
+    expect(scoutBody.guards.find((g) => g.creatureId === mine.id)?.isMine).toBe(true);
+    expect(scoutBody.guards.find((g) => g.creatureId === mate.id)?.isMine).toBe(false);
+    expect(scoutBody.guards.map((g) => g.playerName).sort()).toEqual(["Fixture", "Fixture 2"]);
   });
 
   it("refuses to post on a den another tribe holds (enemy_den, ADR-0036) and spends nothing", async () => {

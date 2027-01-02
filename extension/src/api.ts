@@ -344,7 +344,8 @@ export interface ClanListResponse {
 }
 
 export interface ClanTopContributor {
-  playerId: string;
+  /** Absent for non-members (ADR-0714); the panel never needs it. */
+  playerId?: string;
   displayName: string;
   rank: ClanRank;
   warband: number;
@@ -469,7 +470,8 @@ export interface LandmarkResponse {
 
 export interface DenGuard {
   creatureId: string;
-  playerId: string;
+  /** True when this guard is mine (ADR-0714); older servers sent playerId. */
+  isMine?: boolean;
   /** Guard owner's display name (ADR-0710); absent from older servers. */
   playerName?: string | null;
   speciesId: CreatureSpeciesId;

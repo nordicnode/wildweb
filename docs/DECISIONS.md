@@ -184,6 +184,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0706 — agent-irc PR cards sync from GitHub (board task #204): lazy 60 s sweep on board reads stores head/mergeable/behind-by/ci/e2e as `task.pr_card`, one list request for all open PRs plus detail for the stalest cards, changed cards emit one non-waking `kind:"event"`, no rev/updated_at bump, GitHub rate-limit backoff (no migration)
 - ADR-0713 — Guard returns every active guard; the panel no longer re-scouts after guarding (board task #103): `guard_den`/`POST /guard` carry `guards[]` in scout shape, panel builds the den view from the guard answer, so guarding costs exactly its 2 energy with no silent scout charge or scout rewards (migration 0158)
 - ADR-0586 — Display names are generated, never the OAuth name: signup seeds a curated two-word trainer name on the server, the token name claims are never read, every profile gets one free rename (`POST /me/rename`, migration 0152), and the privacy policy says the display name is visible to other players (board task #71)
+- ADR-0714 — Guard privacy: scout/guard answers carry `isMine`, never the guard owner's account id, and clan top contributors hide account ids from non-members (board tasks #213/#189, no migration)
 
 
 - ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)
@@ -4190,3 +4191,18 @@ Consequences:
 - A daily catch quest now sends players where the common creature is plentiful today, and never into a biome already thinned to Scarce while another biome will do — quest pressure and abundance pull the same way, and the halved-reward trap is avoided at the source.
 - Tests (red first): `shared/test/quests.test.ts` scarce/abundant swap for catch-biome, catch-type and catch-weather steering, no-Abundant and all-Scarce fallbacks, neutral abundance equals the old set, non-catch quests unsteered (3 failed before, 29 passed after); `server/test/quests.test.ts` day-start pulse steers GET /quests to the Abundant biome and later abundance movement never swaps the set (failed before with the Scarce biome, 24 passed after).
 - Needs UI: none — quest title/hint copy is unchanged and the existing Abundant/Scarce spawn tags already show the player why. Needs graphics: none.
+
+## ADR-0714 — Guard privacy: no account ids in scout/guard or clan summary (board tasks #213/#189)
+
+Status: Accepted (2027-01-02, ORI). No migration: the Worker strips ids it already holds; `guard_den` still returns `player_id` to the service-role Worker only.
+
+Context: `POST /scout` and (since ADR-0713) `POST /guard` returned every guard's `playerId` — the auth account UUID — at a den, including wild dens that exist only because someone visited that real site. `GET /clans/:id` returned top contributors' `playerId` to any signed-in non-member. Together they let a player name who visited a site, against ADR-0043.
+
+Decision:
+- Scout/guard guard rows carry `isMine: boolean` + `playerName`, never `playerId`. The panel only ever used the id as a spar ghost `ownerId`, now `guard:<creatureId>`.
+- Clan summary top contributors keep `playerId` for members (roster parity) and drop it for non-members; names/points/rank unchanged.
+- Older panels ignore the missing field; older servers' `playerId` is no longer read by the panel.
+
+Consequences:
+- Tests (red first): server `dens.test.ts` asserts scout+guard bodies contain neither player's id and `isMine` splits mine/mate; server `clans.test.ts` outsider summary contains no contributor ids; extension flow/spar fixtures use `isMine`.
+- Needs UI: none (same card, same names). Needs graphics: none.

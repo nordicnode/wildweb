@@ -615,7 +615,11 @@ export function registerClanRoutes(app: Hono<AppEnv>, ctx: ClanRouteContext): vo
         rateBp: summary.rank.rateBp,
       },
       goal: goalFor(summary.goal, summary.clan.activeMembers),
-      topContributors: summary.contributors,
+      // Privacy (ADR-0714): a non-member gets names and points, never
+      // account ids they could match against a scouted den's guards.
+      topContributors: summary.me
+        ? summary.contributors
+        : summary.contributors.map(({ playerId: _playerId, ...rest }) => rest),
       namedRegions: summary.namedRegions,
       me: summary.me,
     });

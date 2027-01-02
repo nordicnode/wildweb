@@ -293,6 +293,9 @@ describe("clans routes (ADR-0119)", () => {
     expect(summary.clan.bracket).toBe("small");
     expect(summary.clan.rankInBracket).toBe(1);
     expect(summary.topContributors.map((c) => c.displayName)).toEqual(["Ada", "Bo"]);
+    // Privacy (ADR-0714): non-members never see contributor account ids.
+    expect(JSON.stringify(summary.topContributors)).not.toContain(USER_A);
+    expect(JSON.stringify(summary.topContributors)).not.toContain(USER_B);
     expect(summary.me).toBeNull();
     expect(summary.goal.tiers).toHaveLength(3);
     const outsiderRoster = await ctx.request(`/clans/${clanId}/roster`, { token: "token-c" });

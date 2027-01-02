@@ -41,7 +41,7 @@ function creature(over: Partial<Creature> = {}): Creature {
 function guard(over: Partial<DenGuard> = {}): DenGuard {
   return {
     creatureId: "g1",
-    playerId: "p1",
+    isMine: false,
     speciesId: "bognewt",
     postedAt: "2027-01-01T00:00:00.000Z",
     ...over,
@@ -104,7 +104,7 @@ describe("client-side sparring vs den ghosts (ADR-0117)", () => {
       creature({ id: "c1", loadout: ["maul", "tackle", "brace"] }),
       creature({ id: "c2", speciesId: "glowmoth", loadout: ["prism-beam", "tackle"] }),
     ];
-    const guards = [guard(), guard({ creatureId: "g2", playerId: "p2", speciesId: "glowmoth" })];
+    const guards = [guard(), guard({ creatureId: "g2", speciesId: "glowmoth" })];
     const first = sparAgainstGuards(attackers, guards, { seed: "spar-seed", field: FIELD });
     const second = sparAgainstGuards(attackers, guards, { seed: "spar-seed", field: FIELD });
     expect(first).toEqual(second);
@@ -126,9 +126,7 @@ describe("client-side sparring vs den ghosts (ADR-0117)", () => {
 
   it("caps both sides at three creatures for a spar", () => {
     const attackers = [1, 2, 3, 4].map((n) => creature({ id: `c${n}` }));
-    const guards = [1, 2, 3, 4].map((n) =>
-      guard({ creatureId: `g${n}`, playerId: `p${n}`, speciesId: "glowmoth" }),
-    );
+    const guards = [1, 2, 3, 4].map((n) => guard({ creatureId: `g${n}`, speciesId: "glowmoth" }));
     const result = sparAgainstGuards(attackers, guards, { seed: "spar-cap", field: FIELD });
     expect(result.ok).toBe(true);
     if (result.ok) {

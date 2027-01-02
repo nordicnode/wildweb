@@ -86,7 +86,7 @@ export function buildGhostCombatant(guard: DenGuard): CombatantV2 {
     computeStats({ speciesId: guard.speciesId, ...progress }) ?? fallbackStats(guard.speciesId);
   return {
     id: `ghost:${guard.creatureId}`,
-    ownerId: guard.playerId,
+    ownerId: `guard:${guard.creatureId}`,
     speciesId: guard.speciesId,
     types: typesFor(guard.speciesId),
     level: SPAR_GHOST_LEVEL,
