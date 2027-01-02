@@ -259,7 +259,7 @@ describe("village event effects (ADR-0544)", () => {
     expect(villageEventForageRolls(null)).toBe(1);
   });
 
-  it("crowds the square and market per event kind (ADR-0554)", () => {
+  it("crowds the square and market per event kind (ADR-0730)", () => {
     expect(villageEventCrowd(festivalEvent)).toEqual({ square: 4, market: 2 });
     expect(villageEventCrowd(marketEvent)).toEqual({ square: 1, market: 2 });
     expect(villageEventCrowd(patronEvent)).toEqual({ square: 2, market: 1 });

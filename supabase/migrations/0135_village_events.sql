@@ -1,5 +1,5 @@
 -- Wildweb living villages C10: village events on the World Pulse (ADR-0543,
--- ADR-0554, docs/design/living-villages/reasons.md section 4.4).
+-- ADR-0730, docs/design/living-villages/reasons.md section 4.4).
 --
 -- world_tick stack: 0074 (chained weather forecast seeds, ADR-0220) ->
 -- 0128 (C7 village prosperity) -> 0135 (this file, C10 festivals).
