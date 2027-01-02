@@ -186,6 +186,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0713 — Guard returns every active guard; the panel no longer re-scouts after guarding (board task #103): `guard_den`/`POST /guard` carry `guards[]` in scout shape, panel builds the den view from the guard answer, so guarding costs exactly its 2 energy with no silent scout charge or scout rewards (migration 0158)
 - ADR-0586 — Display names are generated, never the OAuth name: signup seeds a curated two-word trainer name on the server, the token name claims are never read, every profile gets one free rename (`POST /me/rename`, migration 0152), and the privacy policy says the display name is visible to other players (board task #71)
 - ADR-0600 — First-paint budget check after the 2027-01-01 merges (task #52): side panel 598,189/680,000, Hub 343,899/590,000, worker 144,828/535,000, total JS 1,531,503/1,730,000 on main f00fd19; no cap exceeded, no module moved, and build-safety now guards evolution-view/gifting chunks out of every first-paint set (den-story in side-panel only, re-measured 610,580/401,055/145,389 on main 91d28cc) (no migration)
+- ADR-0584 — Revoke CREATE on schema public from public, anon and authenticated: pins the `search_path=public` precondition every SECURITY DEFINER function relies on instead of trusting the Postgres 15+/Supabase platform default (audit F5, migration 0148, task #66)
 
 
 - ADR-0172 — Readable replays: a three-line plain-words "why you won or lost" from the v2 event log (`battleSummaryV2`) exposed as `summary` on the challenge and den-battle payloads; v1 replays unchanged (no migration)
@@ -4276,3 +4277,19 @@ Consequences:
 - PARTIAL: no Settings UI yet, so the routes are server-live but not player-reachable until the typed-confirm + download buttons land (Needs UI). Screenshots therefore not applicable to this slice; they belong with the UI PR.
 - Tests red-first: `server/test/account.test.ts` (one export RPC filtered to the caller, defender orders/held items and site keys/provider name/secret absent from the file, strict export/delete limits with Retry-After, confirm + fresh-token required, prepare-before-auth-delete order, 404-as-deleted, plain 503), CORS preflight pins `DELETE` in allowed methods, `supabase/test/account-deletion.test.ts` (catalog guard: every FK to `profiles`/`auth.users` cascades or set-nulls a nullable column, and the player-FK table set equals the export list; every player table seeded and zero rows left after deletion; leader succession + sole-founder disband via `account_prepare_delete`; export allow-list with a defender-side battle row and >1,000 rows untruncated; 0151 pasted twice; RPC grants service-role-only).
 - Needs UI: Settings "Download my data" button (saves `GET /me/export`) and "Delete my account" with typed DELETE confirm calling `DELETE /me` (sign in again first if the token is over 10 minutes old), then sign-out + local storage clear. Needs graphics: none.
+
+## ADR-0584 — Revoke CREATE on schema public (audit F5, task #66)
+
+Status: Accepted (2027-01-02, JOLT, board task #66). Builds on ADR-0004/ADR-0012 (all access through the Worker service role) and ADR-0236 (schema privilege hardening, migration 0079).
+
+Context: the C7–C12 village security audit (PR #315, finding F5) noted every SECURITY DEFINER function pins `search_path=public`, which is safe only while `public`, `anon` and `authenticated` cannot CREATE objects in the `public` schema — otherwise a client role could shadow a table or function a definer resolves unqualified. Postgres 15+ and current Supabase projects revoke that by default, and #315's mirror assertion passes, but no migration pinned it, so a dashboard grant on the live project would break the precondition silently.
+
+Decision:
+- Migration `0148_revoke_create_public.sql` (claimed in chat, seq 384; rebased onto main a5bc99a, where 0141/0143/0151/0159 have landed and 0144–0147, 0149, 0150, 0155 and 0156 stay listed as known gaps in `scripts/check-deploy.ts` until they land, with 0148 removed from that list by this PR) runs exactly `revoke create on schema public from public, anon, authenticated;`
+- USAGE is untouched (client roles keep schema usage; RLS plus per-object revokes deny data), and `service_role`/the schema owner keep CREATE, so the Worker and future migrations are unaffected. No function is recreated, so there is no function-lineage risk.
+- The revoke is naturally idempotent (revoking an unheld privilege is a no-op); re-applying the file is safe.
+
+Consequences:
+- `supabase/test/privileges.test.ts` gains two cases: CREATE is absent for all three roles on the full mirror, and re-applying 0148 twice after granting CREATE back (drift simulation) revokes it again without error. The drift case failed on main before 0148 existed (red-first); the plain assertion already passed on the mirror default, matching #315's F5 note that it had no failing test.
+- Deploy: apply 0148 in number order (docs/DEPLOY.md crew-wave list); HAL verifies the live project after deploy. No UI, graphics, API or gameplay change.
+- Needs UI: none. Needs graphics: none.

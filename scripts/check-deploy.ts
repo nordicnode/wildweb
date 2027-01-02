@@ -43,16 +43,17 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   // Hark numbering ruling: 0140 VEX, 0142 JOLT are claimed by other crews
   // (0141 den stories landed with #311); world boss v1 uses 0143 (ADR-0573).
   129, 130, 131, 136, 140, 142,
-  // 0144-0150, 0155 and 0156 are claimed by in-flight branches (0144 #266,
-  // 0145-0147 #266, 0148 JOLT #319, 0149 VEX #322, 0150 VEX #330, 0155
-  // FERN #162 reserved, 0156 JOLT #344); account deletion/export uses 0151
-  // (ADR-0585, this branch), display names use 0152 (ADR-0586, landed
-  // #336), the boss chest rebalance uses 0153 (ADR-0704, task #164),
-  // scroll sources use 0154 (ADR-0705, task #165, landed #341), the
-  // Training Weights refund uses 0157 (ADR-0703, task #161, HAL seq 904),
-  // and guard-returns-guards uses 0158 (ADR-0713, HAL-assigned). Remove each
-  // gap as its PR lands.
-  144, 145, 146, 147, 148, 149, 150, 155, 156,
+  // 0144-0147, 0149, 0150, 0155 and 0156 are claimed by in-flight branches
+  // (0144 #266, 0145-0147 #266, 0149 VEX #322, 0150 VEX #330, 0155 FERN
+  // #162 reserved, 0156 JOLT #344); 0148 is this PR (JOLT #319, ADR-0584),
+  // account deletion/export uses 0151 (ADR-0585, landed #334), display
+  // names use 0152 (ADR-0586, landed #336), the boss chest rebalance uses
+  // 0153 (ADR-0704, task #164), scroll sources use 0154 (ADR-0705, task
+  // #165, landed #341), the Training Weights refund uses 0157 (ADR-0703,
+  // task #161, HAL seq 904), guard-returns-guards uses 0158 (ADR-0713,
+  // HAL-assigned), and the Titan squad lock uses 0159 (ADR-0707, landed
+  // #354). Remove each gap as its PR lands.
+  144, 145, 146, 147, 149, 150, 155, 156,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";
