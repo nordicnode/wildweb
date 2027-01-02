@@ -212,11 +212,18 @@ export function evolvedSpritePixels(
   // and badge alone do not read, so each branch kind grows a shape
   // outside the scaled body — weather a crest, phase horns, biome
   // tail fins, item a crown — in branch colours with the shared dark
-  // outline, anchored to the scaled silhouette's bounding box.
+  // outline. Every part is rooted on an opaque body pixel (the top
+  // edge of its own column, the head's top row, the flank's outermost
+  // pixel), never placed from the bounding box: a box-anchored part
+  // floats off any creature whose head is not box-centred, which is
+  // the floating-antler failure in docs/art-reference/bad-*.
   let sMinX = width;
   let sMaxX = -1;
   let sMinY = height;
   let sMaxY = -1;
+  const topAt = new Array<number>(width).fill(-1);
+  const leftAt = new Array<number>(height).fill(-1);
+  const rightAt = new Array<number>(height).fill(-1);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       if (!opaque(x, y)) continue;
@@ -224,54 +231,124 @@ export function evolvedSpritePixels(
       sMaxX = Math.max(sMaxX, x);
       sMinY = Math.min(sMinY, y);
       sMaxY = Math.max(sMaxY, y);
+      if (topAt[x] === -1) topAt[x] = y;
+      if (leftAt[y] === -1) leftAt[y] = x;
+      rightAt[y] = x;
     }
   }
-  const scx = Math.round((sMinX + sMaxX) / 2);
+  const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+  // The head: columns reaching the silhouette's top row. Their median
+  // is where a crown sits and what horns root either side of.
+  const headCols: number[] = [];
+  for (let x = 0; x < width; x++) if (topAt[x] === sMinY) headCols.push(x);
+  const headCx = headCols[Math.floor(headCols.length / 2)] ?? Math.round((sMinX + sMaxX) / 2);
+  // Nearest column to `want` whose top edge is within `rise` rows of
+  // the silhouette top, so a part rooted there grows from the head or
+  // back ridge rather than from a low flank.
+  const ridgeColumn = (want: number, rise: number): number => {
+    let best = headCx;
+    let bestDist = Number.POSITIVE_INFINITY;
+    for (let x = 0; x < width; x++) {
+      const top = topAt[x] ?? -1;
+      if (top < 0 || top > sMinY + rise) continue;
+      const dist = Math.abs(x - want);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = x;
+      }
+    }
+    return best;
+  };
   const parts: Array<[number, number, Rgb]> = [];
+  // A spike rooted at (baseX, baseY) — baseY is a body or band row, so
+  // the lowest spike row overlaps what it grows from. Height shrinks
+  // to fit the frame instead of clipping.
   const spike = (baseX: number, baseY: number, tall: number): void => {
-    for (let i = 0; i < tall; i++) {
-      const half = i < tall - 2 ? 1 : 0;
+    const heightFit = Math.min(tall, baseY + 1);
+    for (let i = 0; i < heightFit; i++) {
+      const half = i < heightFit - 2 ? 1 : 0;
       for (let dx = -half; dx <= half; dx++) {
-        parts.push([baseX + dx, baseY - i, i >= tall - 2 ? look.rimHi : look.rimLo]);
+        const x = clamp(baseX + dx, 0, width - 1);
+        parts.push([x, baseY - i, i >= heightFit - 2 ? look.rimHi : look.rimLo]);
       }
     }
   };
   if (look.kind === "weather") {
-    spike(scx - 6, sMinY + 1, 7);
-    spike(scx, sMinY + 1, 9);
-    spike(scx + 6, sMinY + 1, 7);
+    // Crest spikes at the quartiles of the upper-body columns, each
+    // starting at the first opaque pixel of its own column.
+    const upper: number[] = [];
+    for (let x = 0; x < width; x++) {
+      const top = topAt[x] ?? -1;
+      if (top >= 0 && top <= sMinY + (sMaxY - sMinY) / 2) upper.push(x);
+    }
+    const at = (q: number): number => upper[Math.floor(q * (upper.length - 1))] ?? headCx;
+    for (const [x, tall] of [
+      [at(0.2), 7],
+      [at(0.5), 9],
+      [at(0.8), 7],
+    ] as const) {
+      spike(clamp(x, 1, width - 2), topAt[x] ?? sMinY, tall);
+    }
   } else if (look.kind === "phase") {
     for (const dir of [-1, 1] as const) {
-      const baseX = dir < 0 ? sMinX + 3 : sMaxX - 3;
-      const curve: Array<[number, number]> = [
-        [0, 0],
-        [0, -2],
-        [dir, -4],
-        [dir * 2, -6],
-        [dir * 3, -8],
-        [dir * 4, -10],
-      ];
-      for (const [dx, dy] of curve) {
-        parts.push([baseX + dx, sMinY + 1 + dy, dy <= -8 ? look.rimHi : look.rimLo]);
-        parts.push([baseX + dx + dir, sMinY + 1 + dy, dy <= -8 ? look.rimHi : look.rimLo]);
-        if (dy >= -4) parts.push([baseX + dx - dir, sMinY + 1 + dy, look.rimLo]);
+      // Root on the head's top edge, inset from the frame where the
+      // head allows it; the curve eases outward every row (no dashed
+      // gaps) and its reach shrinks to the room available.
+      const rootX = ridgeColumn(clamp(headCx + dir * 4, 10, width - 11), 3);
+      const rootY = topAt[rootX] ?? sMinY;
+      const room = dir < 0 ? rootX : width - 1 - rootX;
+      const reach = Math.min(4, Math.max(0, room - 1));
+      const tall = Math.min(10, rootY);
+      for (let i = 0; i <= tall; i++) {
+        const x = rootX + dir * Math.round(reach * (i / 10) ** 1.5);
+        const colour = i >= tall - 2 ? look.rimHi : look.rimLo;
+        parts.push([x, rootY - i, colour]);
+        if (i < 8) parts.push([clamp(x + dir, 0, width - 1), rootY - i, colour]);
+        if (i < 3) parts.push([clamp(x - dir, 0, width - 1), rootY - i, look.rimLo]);
       }
     }
   } else if (look.kind === "biome") {
+    // Fins join the flank at its widest lower row, anchored on that
+    // row's outermost opaque pixel. With no room outside the frame
+    // the fin mirrors inward over the body rather than clipping away.
+    let finY = clamp(sMaxY - 6, 3, height - 4);
+    let bestScore = -1;
+    for (let y = Math.floor(sMinY + (sMaxY - sMinY) * 0.4); y <= sMaxY - 3; y++) {
+      const left = leftAt[y] ?? -1;
+      const right = rightAt[y] ?? -1;
+      if (left < 0) continue;
+      const score = right - left - Math.abs(y - (sMaxY - 6)) * 2;
+      if (score > bestScore) {
+        bestScore = score;
+        finY = clamp(y, 3, height - 4);
+      }
+    }
     for (const dir of [-1, 1] as const) {
-      const baseX = dir < 0 ? sMinX + 2 : sMaxX - 2;
-      for (let i = 1; i <= 6; i++) {
+      const edgeX = (dir < 0 ? leftAt[finY] : rightAt[finY]) ?? headCx;
+      const room = dir < 0 ? edgeX : width - 1 - edgeX;
+      const out = room >= 3 ? dir : -dir;
+      const length = room >= 3 ? Math.min(6, room) : 6;
+      for (let i = 0; i <= length; i++) {
         const half = i <= 2 ? 2 : i <= 4 ? 1 : 0;
         for (let dy = -half; dy <= half; dy++) {
-          parts.push([baseX + dir * i, sMaxY - 6 + dy, i >= 5 ? look.rimHi : look.rimLo]);
+          parts.push([
+            clamp(edgeX + out * i, 0, width - 1),
+            finY + dy,
+            i >= length - 1 ? look.rimHi : look.rimLo,
+          ]);
         }
       }
     }
   } else {
-    for (let dx = -6; dx <= 6; dx++) parts.push([scx + dx, sMinY - 2, look.rimLo]);
-    spike(scx - 6, sMinY - 2, 5);
-    spike(scx, sMinY - 2, 7);
-    spike(scx + 6, sMinY - 2, 5);
+    // Crown band on the head's own top row, overlapping it, centred on
+    // the head and always spanning the head column so it touches.
+    const cx = clamp(headCx, 7, width - 8);
+    const bandLo = Math.min(cx - 6, headCx);
+    const bandHi = Math.max(cx + 6, headCx);
+    for (let x = bandLo; x <= bandHi; x++) parts.push([x, sMinY, look.rimLo]);
+    spike(cx - 6, sMinY, 5);
+    spike(cx, sMinY, 7);
+    spike(cx + 6, sMinY, 5);
   }
   const partSet = new Set(parts.map(([x, y]) => y * width + x));
   for (const [x, y] of parts) {
@@ -285,13 +362,18 @@ export function evolvedSpritePixels(
   }
   for (const [x, y, colour] of parts) put(x, y, colour);
 
-  // The branch mark, top-left, with the shared dark outline so it reads as a
-  // badge on the sprite rather than stray sparkle pixels.
+  // The branch mark in a top corner, with the shared dark outline so
+  // it reads as a badge on the sprite rather than stray sparkle
+  // pixels. It takes the corner the appendages leave emptier, so the
+  // badge never paints over a horn or crest rooted near the frame.
+  const cornerParts = (right: boolean): number =>
+    parts.filter(([x, y]) => y < 9 && (right ? x >= width - 9 : x < 9)).length;
+  const markX = cornerParts(true) < cornerParts(false) ? width - 8 : 1;
   const mark: Array<[number, number, Rgb]> = [];
   look.glyph.forEach((row, gy) => {
     [...row].forEach((ch, gx) => {
-      if (ch === "#") mark.push([gx + 1, gy + 1, look.rimHi]);
-      else if (ch === "o") mark.push([gx + 1, gy + 1, PALE]);
+      if (ch === "#") mark.push([gx + markX, gy + 1, look.rimHi]);
+      else if (ch === "o") mark.push([gx + markX, gy + 1, PALE]);
     });
   });
   const markSet = new Set(mark.map(([x, y]) => y * width + x));
