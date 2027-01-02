@@ -446,6 +446,7 @@ describe("readProgress", () => {
       xp: 0,
       level: 1,
       size: null,
+      stage: 0,
     });
     expect(readProgress({ temperament: "grumpy", xp: 10 ** 9 }).level).toBe(50);
   });

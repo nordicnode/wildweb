@@ -51,6 +51,7 @@ import { registerDenBattleRoutes } from "./den-battle";
 import { registerEggRoutes } from "./eggs";
 import { registerEncounterRoutes } from "./encounters";
 import { errorResponse } from "./errors";
+import { registerEvolutionRoutes } from "./evolution";
 import { registerHeartStrikeRoutes } from "./heart-strike";
 import { createJsonLogger, type Logger } from "./logging";
 import { defaultMapCache, type MapCache, registerMapRoutes } from "./map";
@@ -1066,6 +1067,7 @@ export function createApp(deps: AppDeps = {}) {
 
   registerCraftRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, denTargets, now });
   registerBondRoutes(app, { requireAuth, enforceRateLimit, resolveRepository });
+  registerEvolutionRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, pulses, now });
   registerEggRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
   registerReleaseRoutes(app, {
     requireAuth,

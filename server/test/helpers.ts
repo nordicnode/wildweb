@@ -239,11 +239,13 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
         tp: c.tp ?? {},
         tpUnspent: c.tpUnspent ?? 0,
         size: typeof c.genome?.size === "number" ? c.genome.size : null,
+        stage: c.stage ?? 0,
       };
 }
 
 import type { BondAward, BondChange } from "../src/bond";
 import type { ActiveLureRecord, CraftEffect, CraftInput, CraftResult } from "../src/crafting";
+import type { EvolveCreatureInput, EvolveCreatureResult } from "../src/evolution";
 import type {
   ForageInput,
   ForageResult,
@@ -2226,6 +2228,73 @@ export class MemoryGameRepository implements GameRepository {
     }
     creature.nickname = name;
     return { outcome: "updated", creature: { ...creature } };
+  }
+
+  /** Mirrors evolve_creature (0139): one-way stage, level and bond re-checked. */
+  async evolveCreature(input: EvolveCreatureInput): Promise<EvolveCreatureResult> {
+    const creature = this.creatures.find(
+      (c) => c.id === input.creatureId && c.ownerId === input.userId,
+    );
+    if (!creature) {
+      return { outcome: "creature_not_found" };
+    }
+    if ((creature.stage ?? 0) >= 1) {
+      return {
+        outcome: "already_evolved",
+        branch: creature.evolution ?? null,
+        creature: { ...creature },
+      };
+    }
+    if ((creature.xp ?? 0) < input.minXp) {
+      return { outcome: "too_early" };
+    }
+    if ((creature.bond ?? 0) < input.minBond) {
+      return { outcome: "bond_low" };
+    }
+    const loadout = creature.loadout ?? [];
+    if (
+      input.signature !== "" &&
+      loadout.length >= 1 &&
+      loadout.length < 4 &&
+      !loadout.includes(input.signature)
+    ) {
+      creature.loadout = [...loadout, input.signature];
+    }
+    creature.stage = 1;
+    creature.evolution = input.branch;
+    creature.evolvedFrom = { stage: 0, species_id: creature.speciesId };
+    creature.evolvedAt = new Date(input.now).toISOString();
+    return { outcome: "evolved", creature: { ...creature } };
+  }
+
+  /** Mirrors player_recent_den_biomes (0139): catch, guard and challenge records. */
+  async recentDenActionBiomes(userId: string, sinceMs: number): Promise<BiomeId[]> {
+    const biomes = new Set<BiomeId>();
+    const add = (denKey: string) => {
+      // Den row first; catch rows name wilds:<biome>:<bucket> (ADR-0043) and
+      // legacy battle keys wilds:<biome>:<hash>, both naming the biome.
+      const named = /^wilds:([a-z]+):[0-9a-f]{4,64}$/.exec(denKey)?.[1];
+      const biome = this.dens.get(denKey)?.biome ?? named;
+      if (biome && isBiomeId(biome)) {
+        biomes.add(biome);
+      }
+    };
+    for (const attempt of this.encounterAttempts) {
+      if (attempt.playerId === userId && attempt.attemptedAt >= sinceMs) {
+        add(attempt.denKey);
+      }
+    }
+    for (const guard of this.denGuards) {
+      if (guard.playerId === userId && Date.parse(guard.postedAt) >= sinceMs) {
+        add(guard.denDomain);
+      }
+    }
+    for (const battle of this.battles) {
+      if (battle.attackerId === userId && Date.parse(battle.createdAt) >= sinceMs) {
+        add(battle.denDomain);
+      }
+    }
+    return [...biomes];
   }
 
   /** Every award_progress call, in order (tests read it). */

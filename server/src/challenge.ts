@@ -308,6 +308,7 @@ export function buildChallengeV2Combatant(
     tp: progress.tp,
     level,
     size: progress.size,
+    stage: progress.stage,
   });
   if (!stats) {
     throw new Error(`battle v2: unknown species ${speciesId}`);

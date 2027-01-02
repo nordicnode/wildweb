@@ -103,6 +103,29 @@ export interface Creature {
   bondTier?: number;
   /** Player-given name, unlocks at bond 30 (ADR-0175); absent from older servers. */
   nickname?: string | null;
+  /** Evolution stage (ADR-0176): 0 base form, 1 evolved; absent from older servers. */
+  stage?: number;
+  /** The branch key the creature evolved down (ADR-0176), e.g. weather:storm. */
+  evolution?: string | null;
+}
+
+/** One evolution path a creature can take (ADR-0176). */
+export interface EvolutionBranchView {
+  key: string;
+  kind: "weather" | "phase" | "biome" | "item";
+  value: string;
+  name: string;
+  minLevel: number;
+  minBond: number;
+  signature: string;
+  condition: string;
+}
+
+/** The answer to POST /evolve (ADR-0176). */
+export interface EvolveResult {
+  outcome: "evolved" | "already_evolved";
+  creature: Creature;
+  branch: EvolutionBranchView;
 }
 
 /** One owned held item from GET /inventory (ADR-0150). */
@@ -834,6 +857,12 @@ export interface ApiClient {
   setOrders(creatureId: string, orders: Orders): Promise<{ creature: Creature }>;
   /** Give a creature a nickname, or clear it with null (ADR-0175; unlocks at bond 30). */
   setNickname(creatureId: string, nickname: string | null): Promise<{ creature: Creature }>;
+  /**
+   * Evolve a creature down one branch (ADR-0176). No biome is sent: the
+   * server derives weather/phase from the species' home biome and a biome
+   * branch from the player's recent den actions.
+   */
+  evolve(creatureId: string, branch: string): Promise<EvolveResult>;
   /** Daily and weekly quests with progress, Shells and streak (ADR-0100). */
   getQuests(): Promise<QuestsResponse>;
   /** The activity Log events for this player plus world events (ADR-0156). */
@@ -1023,6 +1052,11 @@ export function createApiClient(options: {
       request<{ creature: Creature }>("/creatures/orders", {
         method: "POST",
         body: { creatureId, orders },
+      }),
+    evolve: (creatureId, branch) =>
+      request<EvolveResult>("/evolve", {
+        method: "POST",
+        body: { creatureId, branch },
       }),
     setNickname: (creatureId, nickname) =>
       request<{ creature: Creature }>("/creatures/nickname", {

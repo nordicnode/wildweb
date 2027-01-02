@@ -102,6 +102,7 @@ import type {
 } from "./clans";
 import type { ServerEnv } from "./config";
 import type { ActiveLureRecord, CraftEffect, CraftResult } from "./crafting";
+import type { EvolveCreatureResult } from "./evolution";
 import type {
   ApplyHeartStrikeInput,
   ApplyHeartStrikeResult,
@@ -240,6 +241,10 @@ interface DbCreature {
   bond?: number;
   bond_tier?: number;
   nickname?: string | null;
+  stage?: number;
+  evolution?: string | null;
+  evolved_from?: Record<string, unknown> | null;
+  evolved_at?: string | null;
 }
 
 interface DbEgg {
@@ -1067,6 +1072,10 @@ function mapCreature(row: DbCreature): CreatureRecord {
     ...(row.bond !== undefined ? { bond: normaliseBond(row.bond) } : {}),
     ...(row.bond_tier !== undefined ? { bondTier: Number(row.bond_tier) } : {}),
     ...(row.nickname !== undefined ? { nickname: row.nickname } : {}),
+    ...(row.stage !== undefined ? { stage: Number(row.stage) } : {}),
+    ...(row.evolution !== undefined ? { evolution: row.evolution } : {}),
+    ...(row.evolved_from !== undefined ? { evolvedFrom: row.evolved_from } : {}),
+    ...(row.evolved_at !== undefined ? { evolvedAt: row.evolved_at } : {}),
   };
 }
 
@@ -1088,6 +1097,8 @@ interface DbProgressRow {
   orders?: unknown;
   /** Bond 0-100 (ADR-0175). */
   bond?: number;
+  /** Evolution stage 0/1 (ADR-0176). */
+  stage?: number;
 }
 
 function awardBody(award: ProgressAward): Record<string, unknown> {
@@ -1632,7 +1643,7 @@ export function createSupabaseRepository(
         const progressRows =
           ids.length > 0
             ? await selectRows<DbProgressRow>(
-                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,genome,known_techniques,loadout,held_item,orders,bond`,
+                `creatures?id=in.(${ids.map(encodeURIComponent).join(",")})&select=id,genes,temperament,xp,tp,tp_unspent,size:genome->size,genome,known_techniques,loadout,held_item,orders,bond,stage`,
               )
             : [];
         const progress = new Map(
@@ -1648,6 +1659,7 @@ export function createSupabaseRepository(
                   tp: row.tp,
                   tpUnspent: row.tp_unspent ?? null,
                   size: typeof row.size === "number" ? row.size : null,
+                  stage: row.stage !== undefined ? Number(row.stage) : 0,
                 },
                 ...(Array.isArray(row.loadout)
                   ? { loadout: row.loadout.filter((id): id is string => typeof id === "string") }
@@ -1888,6 +1900,49 @@ export function createSupabaseRepository(
         return { outcome: "invalid_nickname" };
       }
       return { outcome: "creature_not_found" };
+    },
+
+    async evolveCreature(input): Promise<EvolveCreatureResult> {
+      const result = await rpc<{ outcome: string; branch?: string | null; creature?: DbCreature }>(
+        "evolve_creature",
+        {
+          p_user_id: input.userId,
+          p_creature_id: input.creatureId,
+          p_branch: input.branch,
+          p_min_xp: input.minXp,
+          p_min_bond: input.minBond,
+          p_signature: input.signature,
+          p_now: iso(input.now),
+        },
+      );
+      if (result.outcome === "evolved" && result.creature) {
+        return { outcome: "evolved", creature: mapCreature(result.creature) };
+      }
+      if (result.outcome === "already_evolved" && result.creature) {
+        return {
+          outcome: "already_evolved",
+          branch: result.branch ?? result.creature.evolution ?? null,
+          creature: mapCreature(result.creature),
+        };
+      }
+      if (result.outcome === "too_early" || result.outcome === "bond_low") {
+        return { outcome: result.outcome };
+      }
+      if (result.outcome === "invalid_branch") {
+        return { outcome: "invalid_branch" };
+      }
+      return { outcome: "creature_not_found" };
+    },
+
+    async recentDenActionBiomes(userId, sinceMs): Promise<BiomeId[]> {
+      const rows = await rpc<unknown>("player_recent_den_biomes", {
+        p_user_id: userId,
+        p_since: iso(sinceMs),
+      });
+      if (!Array.isArray(rows)) {
+        return [];
+      }
+      return rows.filter((row): row is BiomeId => isBiomeId(row));
     },
 
     async awardProgress(userId, awards) {
