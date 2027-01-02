@@ -9,6 +9,7 @@ describe("extension config", () => {
       supabaseAnonKey: "",
       apiUrl: "",
       turnstileSiteKey: "",
+      authProviders: ["google", "github"],
     });
     expect(isSignInConfigured(config)).toBe(false);
     expect(isTurnstileConfigured(config)).toBe(false);
@@ -26,6 +27,7 @@ describe("extension config", () => {
       supabaseAnonKey: "anon-key",
       apiUrl: "https://api.wildweb.example",
       turnstileSiteKey: "site-key",
+      authProviders: ["google", "github"],
     });
     expect(isSignInConfigured(config)).toBe(true);
     expect(isTurnstileConfigured(config)).toBe(true);
@@ -50,5 +52,25 @@ describe("extension config", () => {
     });
     expect(isSignInConfigured(config)).toBe(true);
     expect(isTurnstileConfigured(config)).toBe(false);
+  });
+
+  it("reads the live sign-in providers from VITE_AUTH_PROVIDERS (task #87)", () => {
+    const base = {
+      VITE_SUPABASE_URL: "https://project.supabase.co",
+      VITE_SUPABASE_ANON_KEY: "anon-key",
+      VITE_API_URL: "https://api.wildweb.example",
+    };
+    const githubOnly = readExtensionConfig({ ...base, VITE_AUTH_PROVIDERS: "github" });
+    expect(githubOnly.authProviders).toEqual(["github"]);
+    expect(isSignInConfigured(githubOnly)).toBe(true);
+
+    const both = readExtensionConfig({ ...base, VITE_AUTH_PROVIDERS: " GitHub, google github " });
+    expect(both.authProviders).toEqual(["github", "google"]);
+
+    // A list with no provider we support is a build mistake: sign-in counts
+    // as unconfigured rather than showing a button that dead-ends.
+    const none = readExtensionConfig({ ...base, VITE_AUTH_PROVIDERS: "myspace" });
+    expect(none.authProviders).toEqual([]);
+    expect(isSignInConfigured(none)).toBe(false);
   });
 });

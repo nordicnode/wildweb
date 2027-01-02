@@ -30,7 +30,11 @@ function tokenBody(overrides: Record<string, unknown> = {}) {
 }
 
 function setupManager(
-  options: { fetchImpl?: typeof fetch; launch?: (url: string) => Promise<string | undefined> } = {},
+  options: {
+    fetchImpl?: typeof fetch;
+    launch?: (url: string) => Promise<string | undefined>;
+    providers?: Array<"google" | "github">;
+  } = {},
 ) {
   const session = new MemoryKeyValueStore();
   const local = new MemoryKeyValueStore();
@@ -42,6 +46,7 @@ function setupManager(
     redirectUrl: REDIRECT,
     randomBytes: () => FIXED_BYTES,
     now: () => 1_890_000_000_000,
+    ...(options.providers ? { providers: options.providers } : {}),
     launchWebAuthFlow: async ({ url }) => {
       launched.push(url);
       if (options.launch) {
@@ -204,6 +209,54 @@ describe("auth manager sign-in", () => {
     await expect(manager.signIn("github")).rejects.toThrow(/cancelled/);
     expect(session.data.size).toBe(0);
     expect(local.data.size).toBe(0);
+  });
+
+  it("names the fallback when a sign-in popup is closed or denied (task #87)", async () => {
+    const closed = setupManager({
+      launch: async () => undefined,
+      fetchImpl: vi.fn() as unknown as typeof fetch,
+    });
+    const closedError = await closed.manager.signIn("google").catch((error: unknown) => error);
+    expect(closedError).toBeInstanceOf(AuthError);
+    expect(closedError).toMatchObject({
+      provider: "google",
+      failure: "closed",
+      fallback: "github",
+    });
+
+    const denied = setupManager({
+      launch: async () => `${REDIRECT}?error=access_denied&error_description=Access+blocked`,
+      fetchImpl: vi.fn() as unknown as typeof fetch,
+    });
+    const deniedError = await denied.manager.signIn("google").catch((error: unknown) => error);
+    expect(deniedError).toMatchObject({
+      provider: "google",
+      failure: "denied",
+      fallback: "github",
+    });
+
+    const thrown = setupManager({
+      launch: async () => {
+        throw new AuthError("The user did not approve access.");
+      },
+      fetchImpl: vi.fn() as unknown as typeof fetch,
+    });
+    const thrownError = await thrown.manager.signIn("github").catch((error: unknown) => error);
+    expect(thrownError).toMatchObject({
+      provider: "github",
+      failure: "closed",
+      fallback: "google",
+    });
+
+    // With only one live provider there is no fallback to name.
+    const githubOnly = setupManager({
+      providers: ["github"],
+      launch: async () => undefined,
+      fetchImpl: vi.fn() as unknown as typeof fetch,
+    });
+    const onlyError = await githubOnly.manager.signIn("github").catch((error: unknown) => error);
+    expect(onlyError).toMatchObject({ provider: "github", failure: "closed" });
+    expect((onlyError as AuthError).fallback).toBeUndefined();
   });
 });
 

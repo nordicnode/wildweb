@@ -909,6 +909,7 @@ const authStore = createAuthStore(
 );
 const auth = createAuthManager({
   config: { supabaseUrl: config.supabaseUrl, supabaseAnonKey: config.supabaseAnonKey },
+  providers: config.authProviders,
   store: authStore,
   redirectUrl: chrome.identity.getRedirectURL("oauth"),
   launchWebAuthFlow: chromeLaunchWebAuthFlow,

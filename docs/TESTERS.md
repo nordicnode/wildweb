@@ -75,6 +75,6 @@ Before sending a screenshot or console text, check it does not show anything pri
 
 ## Known alpha limits
 
-- Sign-in uses GitHub or Google. If Google says the app is not available to you, ask Mikey to add your Gmail address to the tester list, or use GitHub.
+- Sign-in uses the button shown in the panel (GitHub, Google, or both, depending on the build). If a sign-in window closes or says the app is not available to you, use the other button if there is one, or ask Mikey.
 - Game data may be reset between alpha versions.
 - To delete your account and game data, ask Mikey; a self-service delete button comes later.

@@ -28,8 +28,20 @@ import {
 export const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const EXTENSION_ROOT = path.join(REPO_ROOT, "extension");
 
-/** The four values the extension reads at build time (extension/src/config.ts). */
+/** The values the extension reads at build time (extension/src/config.ts). */
 export const BUILD_ENV_KEYS = [
+  "VITE_SUPABASE_URL",
+  "VITE_SUPABASE_ANON_KEY",
+  "VITE_API_URL",
+  "VITE_TURNSTILE_SITE_KEY",
+  // Optional (task #87): which sign-in providers are live, e.g. "github".
+  // Carried through even when empty so a stale process value cannot win
+  // over .env.production in the Vite build.
+  "VITE_AUTH_PROVIDERS",
+] as const;
+
+/** Build values a tester build must have; VITE_AUTH_PROVIDERS defaults to both. */
+const REQUIRED_BUILD_ENV_KEYS = [
   "VITE_SUPABASE_URL",
   "VITE_SUPABASE_ANON_KEY",
   "VITE_API_URL",
@@ -125,10 +137,21 @@ export function checkBuildEnv(source: Record<string, string | undefined>): EnvCh
   const problems: string[] = [];
   const fatal: string[] = [];
 
-  for (const key of BUILD_ENV_KEYS) {
+  for (const key of REQUIRED_BUILD_ENV_KEYS) {
     if (!env[key]) {
       problems.push(`${key} is not set`);
     }
+  }
+  const providers = env.VITE_AUTH_PROVIDERS.toLowerCase()
+    .split(/[\s,]+/)
+    .filter(Boolean);
+  const unknownProviders = providers.filter(
+    (provider) => provider !== "google" && provider !== "github",
+  );
+  if (unknownProviders.length) {
+    problems.push(
+      `VITE_AUTH_PROVIDERS names a provider Wildweb does not offer: ${unknownProviders.join(", ")} (use google, github, or both)`,
+    );
   }
   for (const key of ["VITE_SUPABASE_URL", "VITE_API_URL"] as const) {
     const value = env[key];

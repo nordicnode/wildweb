@@ -118,4 +118,33 @@ describe("error copy (ADR-0036)", () => {
       "human check",
     );
   });
+
+  it("names the other sign-in button when a popup is closed or denied (task #87)", () => {
+    const googleClosed = friendlyError(
+      new AuthError("Sign-in was cancelled", undefined, {
+        provider: "google",
+        failure: "closed",
+        fallback: "github",
+      }),
+    );
+    expect(googleClosed.text).toBe("Google sign-in isn't open to you yet. Try GitHub.");
+
+    const githubDenied = friendlyError(
+      new AuthError("Sign-in failed: access_denied", undefined, {
+        provider: "github",
+        failure: "denied",
+        fallback: "google",
+      }),
+    );
+    expect(githubDenied.text).toBe("GitHub sign-in isn't open to you yet. Try Google.");
+    expect(githubDenied.text).not.toContain("access_denied");
+
+    const noFallback = friendlyError(
+      new AuthError("Sign-in was cancelled", undefined, {
+        provider: "github",
+        failure: "closed",
+      }),
+    );
+    expect(noFallback.text).toBe("GitHub sign-in isn't open to you yet. Try again later.");
+  });
 });

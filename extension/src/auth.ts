@@ -8,13 +8,32 @@ export interface OAuthConfig {
   supabaseAnonKey: string;
 }
 
+/** How a sign-in popup ended without a session (task #87). */
+export type AuthFailure = "closed" | "denied";
+
+export interface AuthErrorDetails {
+  /** The provider the player tried. */
+  provider?: OAuthProvider | undefined;
+  failure?: AuthFailure | undefined;
+  /** The other live provider to point the player at, when there is one. */
+  fallback?: OAuthProvider | undefined;
+}
+
 export class AuthError extends Error {
+  readonly provider: OAuthProvider | undefined;
+  readonly failure: AuthFailure | undefined;
+  readonly fallback: OAuthProvider | undefined;
+
   constructor(
     message: string,
     readonly status?: number,
+    details: AuthErrorDetails = {},
   ) {
     super(message);
     this.name = "AuthError";
+    this.provider = details.provider;
+    this.failure = details.failure;
+    this.fallback = details.fallback;
   }
 }
 
@@ -165,6 +184,8 @@ const EXPIRY_SKEW_MS = 30_000;
 
 export interface AuthManagerOptions {
   config: OAuthConfig;
+  /** Providers live in this build; a closed popup names the other one. */
+  providers?: readonly OAuthProvider[];
   store: AuthStore;
   redirectUrl: string;
   launchWebAuthFlow: LaunchWebAuthFlow;
@@ -221,18 +242,38 @@ export function createAuthManager(options: AuthManagerOptions): AuthManager {
         redirectTo: options.redirectUrl,
         codeChallenge: challenge,
       });
+      // A popup that closes or is denied is how a provider that is off, or
+      // still in Google Testing, reaches the player (task #87). Tag it with
+      // the provider tried and the other live one, so the copy can name the
+      // button that will work instead of saying "try again" forever.
+      const providers = options.providers ?? ["google", "github"];
+      const fallback = providers.find((candidate) => candidate !== provider);
+      const popupError = (message: string, failure: AuthFailure) =>
+        new AuthError(message, undefined, { provider, failure, fallback });
       let redirectUrl: string | undefined;
       try {
         redirectUrl = await options.launchWebAuthFlow({ url: authorizeUrl, interactive: true });
       } catch (error) {
         await options.store.takeVerifier();
-        throw error;
+        throw popupError(
+          error instanceof Error ? error.message : "Sign-in was cancelled",
+          "closed",
+        );
       }
       if (!redirectUrl) {
         await options.store.takeVerifier();
-        throw new AuthError("Sign-in was cancelled");
+        throw popupError("Sign-in was cancelled", "closed");
       }
-      const code = parseAuthorizationRedirect(redirectUrl);
+      let code: string;
+      try {
+        code = parseAuthorizationRedirect(redirectUrl);
+      } catch (error) {
+        await options.store.takeVerifier();
+        if (error instanceof AuthError && error.message.startsWith("Sign-in failed:")) {
+          throw popupError(error.message, "denied");
+        }
+        throw error;
+      }
       const storedVerifier = await options.store.takeVerifier();
       if (!storedVerifier) {
         throw new AuthError("Sign-in expired before it completed. Try again.");
