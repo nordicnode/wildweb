@@ -102,6 +102,7 @@ import type {
 } from "./clans";
 import type { ServerEnv } from "./config";
 import type { ActiveLureRecord, CraftEffect, CraftResult } from "./crafting";
+import type { PostEscortResult, SettledEscort } from "./escort";
 import type { EvolveCreatureResult } from "./evolution";
 import type {
   ApplyHeartStrikeInput,
@@ -245,6 +246,8 @@ interface DbCreature {
   evolution?: string | null;
   evolved_from?: Record<string, unknown> | null;
   evolved_at?: string | null;
+  escort_leg?: number | null;
+  escort_until?: string | null;
 }
 
 interface DbEgg {
@@ -1076,6 +1079,10 @@ function mapCreature(row: DbCreature): CreatureRecord {
     ...(row.evolution !== undefined ? { evolution: row.evolution } : {}),
     ...(row.evolved_from !== undefined ? { evolvedFrom: row.evolved_from } : {}),
     ...(row.evolved_at !== undefined ? { evolvedAt: row.evolved_at } : {}),
+    ...(row.escort_leg !== undefined
+      ? { escortLeg: row.escort_leg === null ? null : Number(row.escort_leg) }
+      : {}),
+    ...(row.escort_until !== undefined ? { escortUntil: row.escort_until } : {}),
   };
 }
 
@@ -1812,6 +1819,57 @@ export function createSupabaseRepository(
         p_shift_s: Math.round(blightGuardShiftMs(HOUR_MS) / 1000),
       });
       return Number(aged) || 0;
+    },
+
+    async postEscort(input): Promise<PostEscortResult> {
+      const result = await rpc<{
+        outcome: string;
+        creature_id?: string;
+        leg_id?: number;
+        escort_until?: string;
+        xp?: number;
+      }>("post_escort", {
+        p_user_id: input.userId,
+        p_creature_id: input.creatureId,
+        p_leg_id: input.legId,
+        p_now: iso(input.now),
+        p_post_s: Math.round(input.postMs / 1000),
+        p_min_account_age_s: Math.round(input.minAccountAgeMs / 1000),
+      });
+      switch (result.outcome) {
+        case "posted":
+          return {
+            outcome: "posted",
+            creatureId: result.creature_id ?? input.creatureId,
+            legId: Number(result.leg_id ?? input.legId),
+            escortUntil: result.escort_until ?? iso(input.now + input.postMs),
+            xp: Number(result.xp ?? 0),
+          };
+        case "creature_not_found":
+        case "creature_ko":
+        case "creature_posted":
+        case "escort_cap":
+        case "account_too_young":
+          return { outcome: result.outcome };
+      }
+      return { outcome: "profile_missing" };
+    },
+
+    async settleEscorts(now): Promise<SettledEscort[]> {
+      const result = await rpc<{
+        settled?: Array<{
+          user_id: string;
+          creature_id: string;
+          leg_id: number;
+          xp: number;
+        }>;
+      }>("settle_escorts", { p_now: iso(now) });
+      return (result.settled ?? []).map((row) => ({
+        userId: row.user_id,
+        creatureId: row.creature_id,
+        legId: Number(row.leg_id),
+        xp: Number(row.xp),
+      }));
     },
 
     async tendCreature(input): Promise<TendCreatureResult> {

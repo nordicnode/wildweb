@@ -30,6 +30,7 @@ export * from "./display-stats";
 export * from "./domains";
 export * from "./encounter";
 export * from "./energy";
+export * from "./escort";
 export * from "./evolution";
 export * from "./heart-strike";
 export * from "./inventory";

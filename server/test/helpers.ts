@@ -33,8 +33,10 @@ import {
   denTierAt,
   EMPTY_TRAIL_RECORD,
   ENERGY,
+  ESCORT,
   encodeBlightGrid,
   energyAt,
+  escortCapForLevel,
   HOUR_MS,
   heartPhase,
   isBiomeId,
@@ -245,6 +247,7 @@ export function progressOf(c: CreatureRecord): CreatureProgressFields | undefine
 
 import type { BondAward, BondChange } from "../src/bond";
 import type { ActiveLureRecord, CraftEffect, CraftInput, CraftResult } from "../src/crafting";
+import type { PostEscortInput, PostEscortResult, SettledEscort } from "../src/escort";
 import type { EvolveCreatureInput, EvolveCreatureResult } from "../src/evolution";
 import type {
   ForageInput,
@@ -2109,6 +2112,53 @@ export class MemoryGameRepository implements GameRepository {
       shells: profile.shells,
       pendingCredited,
     };
+  }
+
+  /** Mirrors 0140 post_escort/settle_escorts: same checks, same outcomes. */
+  async postEscort(input: PostEscortInput): Promise<PostEscortResult> {
+    const profile = this.profiles.get(input.userId);
+    if (!profile) return { outcome: "profile_missing" };
+    if (input.now - Date.parse(profile.createdAt) < input.minAccountAgeMs) {
+      return { outcome: "account_too_young" };
+    }
+    const creature = this.creatureById(input.creatureId);
+    if (!creature || creature.ownerId !== input.userId) {
+      return { outcome: "creature_not_found" };
+    }
+    const koUntil = creature.koUntil === null ? Number.NaN : Date.parse(creature.koUntil);
+    if (creature.status === "ko" && koUntil > input.now) return { outcome: "creature_ko" };
+    if (creature.status !== "home") return { outcome: "creature_posted" };
+    const mine = this.creatures.filter((c) => c.ownerId === input.userId);
+    const active = mine.filter(
+      (c) => c.status === "escort" && Date.parse(c.escortUntil ?? "") > input.now,
+    ).length;
+    const highest = Math.max(1, ...mine.map((c) => levelForXp(c.xp ?? 0)));
+    if (active >= escortCapForLevel(highest)) return { outcome: "escort_cap" };
+    creature.status = "escort";
+    creature.escortLeg = input.legId;
+    creature.escortUntil = new Date(input.now + input.postMs).toISOString();
+    return {
+      outcome: "posted",
+      creatureId: creature.id,
+      legId: input.legId,
+      escortUntil: creature.escortUntil,
+      xp: creature.xp ?? 0,
+    };
+  }
+
+  async settleEscorts(now: number): Promise<SettledEscort[]> {
+    const settled: SettledEscort[] = [];
+    for (const creature of this.creatures) {
+      if (creature.status !== "escort") continue;
+      if (!(Date.parse(creature.escortUntil ?? "") <= now)) continue;
+      const legId = creature.escortLeg ?? 0;
+      creature.status = "home";
+      creature.escortLeg = null;
+      creature.escortUntil = null;
+      creature.xp = Math.min(59206, (creature.xp ?? 0) + ESCORT.xp);
+      settled.push({ userId: creature.ownerId, creatureId: creature.id, legId, xp: ESCORT.xp });
+    }
+    return settled;
   }
 
   /** Mirrors 0021 tend_creature: KO tending plus Blight care, same order, same outcomes. */

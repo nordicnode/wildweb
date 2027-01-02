@@ -3723,3 +3723,16 @@ Decision:
 Consequences:
 - `extension/test/plain-words.test.ts` now also scans for knocked out, roster, curated, clutch, reroll and reload-the-extension, covers quest/notify/panel-state copy, and asserts the local-clock hour; new cases failed before this change.
 - Needs UI: none. Needs graphics: none.
+## ADR-0582 — C11 caravan escorts, first slice (trade S4, task #39)
+
+Status: Accepted (2027-01-01, JOLT, board task #39). Migration 0140. Builds on the Living villages trade design S5.2/S10-S4; S1-S3 (trade graph, hourly trade state, market) are not on main yet.
+
+Decision:
+- `POST /escort {creatureId, legId}` posts a healthy, non-guarding creature to a trade leg for 4 hours: `creatures.status='escort'` plus `escort_leg`/`escort_until` columns and a partial index (the tend pattern, no log table). 1 escort per player, 2 once any of their creatures reaches level 10; the account must be at least 3 days old. Postgres (`post_escort`) owns every check under row locks; refusals store nothing.
+- Strength units are `1 + tier(level)` (1-4, bands at levels 10/20/35) in shared `escort.ts`, with the per-leg aggregate (warden tribe x1.25) and safety bonus `min(96, 8*E)` the future trade tick will read.
+- Pay happens on the hourly settle step, never on a claim: `settle_escorts` ends expired posts exactly once and pays guard-equivalent XP 12; the Worker adds guard Renown under the 60/day cap. No perma-death, no site domain stored (ADR-0043).
+
+Consequences:
+- PARTIAL bound: leg ids are range-checked only (39 legs) until the S1 graph lands; escort strength does not yet feed leg safety (S2 tick), cargo payout (1 unit/day-capped at 6) waits for the leg destination family, and the beset KO risk waits for S5 clear-the-road. Next slice is S5 or the S1/S2 wiring, whichever Hark sequences first.
+- Needs UI: escort picker (creature + leg), posted state and time left on the team card. Needs graphics: escort marker on caravans/legs.
+- Tests: `shared/test/escort.test.ts`, `server/test/escort.test.ts`, red-first.

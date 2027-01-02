@@ -34,6 +34,7 @@ import type { BondRepository } from "./bond";
 import type { BustleRepository } from "./bustle";
 import type { ClanRepository } from "./clans";
 import type { CraftRepository } from "./crafting";
+import type { EscortRepository } from "./escort";
 import type { EvolutionRepository } from "./evolution";
 import type { HeartStrikeRepository } from "./heart-strike";
 import type { MaterialsRepository } from "./materials";
@@ -131,6 +132,9 @@ export interface CreatureRecord {
   /** The prior form kept on record when it evolved (ADR-0176). */
   evolvedFrom?: Record<string, unknown> | null;
   evolvedAt?: string | null;
+  /** Caravan escort post (trade S4, ADR-0582, migration 0140). */
+  escortLeg?: number | null;
+  escortUntil?: string | null;
 }
 
 export type PickTribeResult =
@@ -382,6 +386,7 @@ export interface GameRepository
     WorldRepository,
     WorldEventsRepository,
     TendRepository,
+    EscortRepository,
     MaterialsRepository,
     VillageRepository,
     CraftRepository,

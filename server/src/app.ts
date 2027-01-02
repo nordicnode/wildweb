@@ -51,6 +51,7 @@ import { registerDenBattleRoutes } from "./den-battle";
 import { registerEggRoutes } from "./eggs";
 import { registerEncounterRoutes } from "./encounters";
 import { errorResponse } from "./errors";
+import { registerEscortRoutes } from "./escort";
 import { registerEvolutionRoutes } from "./evolution";
 import { registerHeartStrikeRoutes } from "./heart-strike";
 import { createJsonLogger, type Logger } from "./logging";
@@ -1055,6 +1056,7 @@ export function createApp(deps: AppDeps = {}) {
   });
 
   registerTendRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
+  registerEscortRoutes(app, { requireAuth, enforceRateLimit, resolveRepository, now });
 
   registerMaterialRoutes(app, {
     requireAuth,
