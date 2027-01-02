@@ -1843,11 +1843,21 @@ button:disabled .cost-pips .pip {
 }
 
 @media (max-width: 640px) {
-  /* The chips row would sit on the breadcrumbs; drop it below them. */
+  /* The chips row would sit on the breadcrumbs; drop it below them. It must
+     also end before the zoom rail (right 18px + 64px wide): at 360px the
+     five chips do not fit in the remaining width on one line, so wrap to a
+     second row instead of running under the rail (WEATHER was cut by the
+     REGION label). */
   .map-chips {
     left: 18px;
-    right: auto;
+    right: 100px;
     top: 112px;
+    flex-wrap: wrap;
+  }
+
+  .map-chips button {
+    font-size: 11px;
+    padding: 5px 8px;
   }
 }
 

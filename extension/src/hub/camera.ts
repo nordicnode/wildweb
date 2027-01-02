@@ -77,7 +77,14 @@ export function clampCamera(
   const w = world.width * scale;
   const h = world.height * scale;
   const axis = (offset: number, size: number, span: number, fitOffset?: number): number => {
-    if (size > span) return Math.min(0, Math.max(span - size, offset));
+    if (size > span) {
+      // The fit may crop open sea (offset outside the edge-pinned range) to
+      // use a tall narrow viewport's height; clamping must keep that offset
+      // reachable instead of snapping the islands back under an overlay.
+      const lo = Math.min(span - size, fitOffset ?? 0);
+      const hi = Math.max(0, fitOffset ?? 0);
+      return Math.min(hi, Math.max(lo, offset));
+    }
     const centred = (span - size) / 2;
     if (fitOffset === undefined) return centred;
     return Math.min(Math.max(offset, Math.min(centred, fitOffset)), Math.max(centred, fitOffset));
@@ -122,11 +129,13 @@ function plainFit(view: Viewport, world: WorldSize): Camera {
 }
 
 /**
- * At `scale`, the offset nearest `near` that keeps the world inside the view
- * and every island on screen and clear of every avoid box, or null when
- * no such offset exists. Candidate offsets come from the constraint edges
- * (world-in-view bounds, content-in-view bounds, content flush against an
- * overlay), which is where a feasible placement can always be slid to.
+ * At `scale`, the offset nearest `near` that keeps every island on screen
+ * and clear of every avoid box, or null when no such offset exists. The
+ * world itself may crop at the edges (open sea) when that is what lets the
+ * islands use a tall narrow viewport's height; the islands never crop.
+ * Candidate offsets come from the constraint edges (content-in-view bounds,
+ * content flush against an overlay), which is where a feasible placement
+ * can always be slid to.
  */
 function placementAt(
   scale: number,
@@ -136,11 +145,14 @@ function placementAt(
   content: readonly ContentEllipse[],
   near: Camera,
 ): Camera | null {
-  const maxOx = view.width - world.width * scale;
-  const maxOy = view.height - world.height * scale;
-  if (maxOx < 0 || maxOy < 0) return null;
-  const xs = new Set<number>([0, maxOx, near.offsetX]);
-  const ys = new Set<number>([0, maxOy, near.offsetY]);
+  void world;
+  const minOx = Math.max(...content.map((c) => -(c.cx - c.rx) * scale));
+  const maxOx = Math.min(...content.map((c) => view.width - (c.cx + c.rx) * scale));
+  const minOy = Math.max(...content.map((c) => -(c.cy - c.ry) * scale));
+  const maxOy = Math.min(...content.map((c) => view.height - (c.cy + c.ry) * scale));
+  if (minOx > maxOx || minOy > maxOy) return null;
+  const xs = new Set<number>([minOx, maxOx, near.offsetX]);
+  const ys = new Set<number>([minOy, maxOy, near.offsetY]);
   for (const c of content) {
     xs.add(-(c.cx - c.rx) * scale);
     xs.add(view.width - (c.cx + c.rx) * scale);
@@ -153,9 +165,27 @@ function placementAt(
       ys.add(a[1] + a[3] - (c.cy - c.ry) * scale);
     }
   }
-  const clampTo = (v: number, hi: number) => Math.min(hi, Math.max(0, v));
-  const candX = [...xs].map((v) => clampTo(v, maxOx));
-  const candY = [...ys].map((v) => clampTo(v, maxOy));
+  const clampTo = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+  // Edge candidates alone can miss a feasible interior placement when the
+  // flush position is exactly tangent to an overlay (the ellipse test is
+  // strict), so also try the midpoint between consecutive candidates.
+  const withMidpoints = (values: number[], lo: number, hi: number): number[] => {
+    const sorted = [...new Set(values)].sort((a, b) => a - b);
+    const out = [...sorted];
+    for (let i = 0; i + 1 < sorted.length; i++) out.push((sorted[i]! + sorted[i + 1]!) / 2);
+    for (const v of sorted) out.push(clampTo(v - 1, lo, hi), clampTo(v + 1, lo, hi));
+    return out;
+  };
+  const candX = withMidpoints(
+    [...xs].map((v) => clampTo(v, minOx, maxOx)),
+    minOx,
+    maxOx,
+  );
+  const candY = withMidpoints(
+    [...ys].map((v) => clampTo(v, minOy, maxOy)),
+    minOy,
+    maxOy,
+  );
   let best: Camera | null = null;
   let bestDist = Number.POSITIVE_INFINITY;
   for (const offsetX of candX) {
@@ -186,16 +216,28 @@ export function fitCamera(view: Viewport, world: WorldSize, options: FitOptions 
     (c) => inView(plain, c, view) && !avoid.some((a) => covers(plain, c, a)),
   );
   if (plainOk) return plain;
+  // A tall narrow viewport (360px wide) is width-bound by the plain fit and
+  // wastes most of its height under the map, while the side overlays force
+  // the fit to shrink further. There the islands may grow past the plain
+  // scale by cropping open sea at the edges, up to the scale at which the
+  // island extent itself fills the view. Elsewhere the plain scale caps it.
+  const contentW =
+    Math.max(...content.map((c) => c.cx + c.rx)) - Math.min(...content.map((c) => c.cx - c.rx));
+  const contentH =
+    Math.max(...content.map((c) => c.cy + c.ry)) - Math.min(...content.map((c) => c.cy - c.ry));
+  const wastesHeight =
+    plain.scale === view.width / world.width && view.height > world.height * plain.scale * 1.25;
+  const cap = wastesHeight ? Math.min(view.width / contentW, view.height / contentH) : plain.scale;
   // Shrink until a placement exists, then binary-search the largest scale
   // that still has one. `lo` always holds a feasible camera.
   let lo: Camera | null = null;
-  let scale = plain.scale;
+  let scale = Math.min(plain.scale, cap);
   for (let i = 0; i < 40 && !lo; i++) {
     scale *= 0.92;
     lo = placementAt(scale, view, world, avoid, content, plain);
   }
   if (!lo) return plain; // overlays cover everything; best effort is the plain fit
-  let hi = plain.scale;
+  let hi = cap;
   for (let i = 0; i < 24; i++) {
     const mid = (lo.scale + hi) / 2;
     const placed = placementAt(mid, view, world, avoid, content, plain);
@@ -216,6 +258,10 @@ export function zoomAt(
   fit?: Camera,
 ): Camera {
   const scale = clampScale(camera.scale * factor, view, world, fit);
+  // Zooming out to the fit floor is the whole-world view: land exactly on
+  // the fit, whose placement clears the overlays, not on a clamped offset
+  // that may slide an island back under a panel.
+  if (fit && scale <= fit.scale) return { ...fit };
   const worldX = (screenX - camera.offsetX) / camera.scale;
   const worldY = (screenY - camera.offsetY) / camera.scale;
   return clampCamera(
