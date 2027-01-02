@@ -3818,3 +3818,15 @@ Decision:
 - **Privacy (ADR-0043):** clan names/scores/counts and curated landmarks only; never domains, URLs, rosters, or member locations; wild-den presence stays a count.
 
 Consequences: build is cut into slices only after the board #15 economy sim runs the starting weights — phase-2 den network (fresh branch), then W1 pure shared scoring model (ADR-0572 pattern), W2 stronghold read model, W3 war-week ledger + bracket table, W4 Citadel hooks at titans T4. UI/art (banner, map label, war card) stays Hark's. Nothing gameplay-critical is war-only.
+## ADR-0601 — Chrome Web Store listing draft and Limited Use affirmation (task #73)
+
+Status: Accepted (2027-01-01, PINE, board task #73). Docs only; no gameplay, API, migration, deploy or store submission. Submitting stays Mikey's call (ADR-0026: developer account and $5 fee planned March 2027).
+
+Decision:
+- `docs/store/chrome-listing.md` joins the Edge and AMO drafts: single purpose (with the prominent browsing-activity disclosure Limited Use requires), one justification per manifest permission including optional `scripting`/`<all_urls>`, the remote-code answer (No), the nine data-usage tick-boxes matching the Edge answers and the privacy policy, the three Limited Use certifications, category (Games), Unlisted visibility for the closed alpha, reviewer notes, and the open questions named instead of invented — the pinned tester key (ADR-0026), the $5 fee/account, and the support email (board task #69, blocked on Mikey's address decision).
+- `docs/privacy-policy-draft.md` gains the Limited Use affirmation sentence the Chrome Web Store requires on a page belonging to the extension, with a plain-words gloss.
+- The detailed description reuses the Edge text (Incognito for InPrivate) plus the not-affiliated line from `docs/design/titans-brand-policy.md`.
+
+Consequences:
+- `extension/test/store-listings.test.ts` pins the draft to the manifest (every declared permission justified), the nine data categories, the three certifications, the affirmation sentence in both listing and policy, and that no support address is invented; the cases failed before this change (listing missing) and pass after.
+- Needs UI: none. Needs graphics: store screenshots and promo tiles at submission time (Hark).
