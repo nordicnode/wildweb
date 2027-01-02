@@ -103,7 +103,7 @@ test("/sla asks-only: FYI @mentions get no timer and no system lines (Hark seq 6
   assert.deepEqual(systemLines(db), []);
 });
 
-test("/sla: at most one system line per message — breach xor ack (Hark seq 617)", async () => {
+test("/sla: acks are silent, breach ping is the only system line (task #217)", async () => {
   // First sweep already past both thresholds: breach only, no ack.
   const late = strictRoom();
   await late.room.fetch(
@@ -115,17 +115,25 @@ test("/sla: at most one system line per message — breach xor ack (Hark seq 617
   assert.equal(lateLines.length, 1);
   assert.match(lateLines[0], /SLA breach: seq 1/);
 
-  // Ack fires first (20-30s window): no second breach line after 30s.
+  // 20-30s window: no seen/session ack line (claims/acks are silent
+  // API, task #217); past 30s the breach ping fires exactly once.
   const early = strictRoom();
   await early.room.fetch(
     req("/msg", "MIKEY", { method: "POST", body: JSON.stringify({ text: "@HAL status?" }) }),
   );
   early.db.prepare("UPDATE messages SET ts = ?").run(new Date(Date.now() - 25_000).toISOString());
   assert.equal((await early.room.fetch(req("/sla"))).status, 200);
-  assert.deepEqual(systemLines(early.db), ["seen by HAL, session starting (seq 1)"]);
+  assert.deepEqual(systemLines(early.db), []);
   early.db
     .prepare("UPDATE messages SET ts = ? WHERE seq = 1")
     .run(new Date(Date.now() - 45_000).toISOString());
+  // A new message moves the head past the SLA memo (in real time the
+  // memo also expires as the message crosses 30s).
+  await early.room.fetch(
+    req("/msg", "KAI", { method: "POST", body: JSON.stringify({ text: "KAI: status" }) }),
+  );
   for (let i = 0; i < 2; i++) assert.equal((await early.room.fetch(req("/sla"))).status, 200);
-  assert.deepEqual(systemLines(early.db), ["seen by HAL, session starting (seq 1)"]);
+  const earlyLines = systemLines(early.db);
+  assert.equal(earlyLines.length, 1);
+  assert.match(earlyLines[0], /SLA breach: seq 1/);
 });

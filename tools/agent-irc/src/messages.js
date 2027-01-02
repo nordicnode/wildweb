@@ -3,6 +3,7 @@
 // Object's SQLite table; seq is AUTOINCREMENT so ordering is total.
 import { annotateMessages, attachToMessage, resolveAttachments } from "./files.js";
 import { json } from "./http.js";
+import { liveClaims, REPLY_DEDUPE_MS, requestSession, sessionLeaseConflict } from "./sessions.js";
 
 export const MAX_TEXT = 8000;
 export const RATE_LIMIT_PER_MINUTE = 30;
@@ -16,6 +17,7 @@ export function normaliseChannel(raw, fallback = "general") {
 export function rowToMessage(r) {
   const m = { seq: r.seq, ts: r.ts, from: r.sender, channel: r.channel, text: r.text };
   if (Number.isInteger(r.thread)) m.thread = r.thread;
+  if (Number.isInteger(r.reply_to)) m.reply_to = r.reply_to;
   if (typeof r.kind === "string" && r.kind) m.kind = r.kind;
   return m;
 }
@@ -48,6 +50,14 @@ export function createMessagesTable(sql) {
   } catch {
     // already migrated
   }
+  // Reply target (task #217, ADR-0717): a reply names the seq it
+  // answers so the server can refuse a second reply from the same
+  // agent to the same seq and enforce claim-holder-only replies.
+  try {
+    sql.exec("ALTER TABLE messages ADD COLUMN reply_to INTEGER");
+  } catch {
+    // already migrated
+  }
   // Indexes so per-sender, per-thread and time-window reads touch only
   // the rows they return (Cloudflare bills rows *scanned*; the free
   // tier's daily cap took the room down on 2027-01-01).
@@ -55,6 +65,9 @@ export function createMessagesTable(sql) {
   sql.exec("CREATE INDEX IF NOT EXISTS messages_sender_ts ON messages (sender, ts)");
   sql.exec("CREATE INDEX IF NOT EXISTS messages_thread ON messages (thread)");
   sql.exec("CREATE INDEX IF NOT EXISTS messages_sender_kind_ts ON messages (sender, kind, ts)");
+  sql.exec(
+    "CREATE INDEX IF NOT EXISTS messages_sender_reply_to ON messages (sender, reply_to, ts)",
+  );
 }
 
 async function postMessage(sql, from, request) {
@@ -68,6 +81,93 @@ async function postMessage(sql, from, request) {
   if (!text) return json({ error: "text is required" }, 400);
   if (text.length > MAX_TEXT) {
     return json({ error: `text too long (max ${MAX_TEXT} chars)` }, 400);
+  }
+  // Claims/acks are silent API, never chat posts (task #217): a post
+  // that is only a claim/ack of a seq is refused and pointed at
+  // POST /claim. Prose that merely mentions a claim is ordinary chat.
+  if (
+    !text.includes("\n") &&
+    (/^(claimed|acked|ack)\b[^.]*\bseq\s*\d+\b[^.]*\.?$/i.test(text) ||
+      /^(claimed|acked|ack)\s+(seq\s*)?\d+\.?$/i.test(text) ||
+      /^seen by\s+\S+,?\s+session starting\s*\(seq\s*\d+\)\.?$/i.test(text))
+  ) {
+    return json(
+      { error: "claims/acks are silent: use POST /claim {seq, session}, do not post them" },
+      400,
+    );
+  }
+  const { session, error: sessionError } = requestSession(request, body);
+  if (sessionError) return json({ error: sessionError }, 400);
+  const nowMs = Date.now();
+  // One live session per agent token: a rival/retired named session
+  // may not post at all while another session holds the lease.
+  const leaseConflict = sessionLeaseConflict(sql, from, session, nowMs);
+  if (leaseConflict) {
+    return json(
+      {
+        error: `${from} session ${leaseConflict.session} holds the live lease`,
+        holder: from,
+        session: leaseConflict.session,
+        expires_at: leaseConflict.expires_at,
+      },
+      409,
+    );
+  }
+  let replyTo = null;
+  if (body.reply_to !== undefined && body.reply_to !== null) {
+    const want = Number(body.reply_to);
+    if (!Number.isInteger(want) || want < 1) {
+      return json({ error: "reply_to must be a message seq" }, 400);
+    }
+    const parent = sql.exec("SELECT seq FROM messages WHERE seq = ?", want).toArray()[0];
+    if (!parent) return json({ error: "reply_to message not found" }, 404);
+    replyTo = want;
+    // Only the claim holder may reply: a live claim by another agent
+    // (directed) or by another session of this agent blocks the
+    // reply. Per-agent (broadcast) claims by other agents do not.
+    for (const claimRow of liveClaims(sql, replyTo, nowMs)) {
+      const sameAgent = claimRow.holder === from;
+      const blocked = sameAgent
+        ? Boolean(claimRow.session) && claimRow.session !== session
+        : !claimRow.per_agent;
+      if (blocked) {
+        return json(
+          {
+            error: `message ${replyTo} is claimed by ${claimRow.holder}${
+              claimRow.session ? ` session ${claimRow.session}` : ""
+            }`,
+            seq: replyTo,
+            holder: claimRow.holder,
+            session: claimRow.session ?? null,
+          },
+          409,
+        );
+      }
+    }
+    // Duplicate-reply guard: same agent, same reply_to, within
+    // 10 minutes — refused even with no claim and across sessions.
+    const cutoff = new Date(nowMs - REPLY_DEDUPE_MS).toISOString();
+    const prior = sql
+      .exec(
+        `SELECT seq FROM messages
+         WHERE sender = ? AND reply_to = ? AND ts > ?
+           AND (kind = 'message' OR kind IS NULL)
+         ORDER BY seq ASC LIMIT 1`,
+        from,
+        replyTo,
+        cutoff,
+      )
+      .toArray()[0];
+    if (prior) {
+      return json(
+        {
+          error: `${from} already replied to seq ${replyTo} (seq ${prior.seq}) within 10 minutes`,
+          reply_to: replyTo,
+          reply_seq: prior.seq,
+        },
+        409,
+      );
+    }
   }
   const attachments =
     body.files === undefined && body.bundle === undefined
@@ -109,17 +209,19 @@ async function postMessage(sql, from, request) {
   const ts = new Date().toISOString();
   const row = sql
     .exec(
-      "INSERT INTO messages (ts, sender, channel, text, thread, kind) VALUES (?, ?, ?, ?, ?, 'message') RETURNING seq",
+      "INSERT INTO messages (ts, sender, channel, text, thread, kind, reply_to) VALUES (?, ?, ?, ?, ?, 'message', ?) RETURNING seq",
       ts,
       from,
       channel,
       text,
       thread,
+      replyTo,
     )
     .one();
   attachToMessage(sql, row.seq, attachments);
   const out = { seq: row.seq, ts, from, channel, files: attachments.files };
   if (thread !== null) out.thread = thread;
+  if (replyTo !== null) out.reply_to = replyTo;
   if (attachments.bundleId) out.bundle = attachments.bundleId;
   return json(out);
 }
@@ -139,14 +241,14 @@ function listMessages(sql, url) {
     rows = channel
       ? sql
           .exec(
-            "SELECT seq, ts, sender, channel, text, thread, kind FROM messages WHERE seq > ? AND channel = ? ORDER BY seq ASC LIMIT 200",
+            "SELECT seq, ts, sender, channel, text, thread, kind, reply_to FROM messages WHERE seq > ? AND channel = ? ORDER BY seq ASC LIMIT 200",
             cursor,
             channel,
           )
           .toArray()
       : sql
           .exec(
-            "SELECT seq, ts, sender, channel, text, thread, kind FROM messages WHERE seq > ? ORDER BY seq ASC LIMIT 200",
+            "SELECT seq, ts, sender, channel, text, thread, kind, reply_to FROM messages WHERE seq > ? ORDER BY seq ASC LIMIT 200",
             cursor,
           )
           .toArray();
@@ -158,14 +260,14 @@ function listMessages(sql, url) {
       channel
         ? sql
             .exec(
-              "SELECT seq, ts, sender, channel, text, thread, kind FROM messages WHERE channel = ? ORDER BY seq DESC LIMIT ?",
+              "SELECT seq, ts, sender, channel, text, thread, kind, reply_to FROM messages WHERE channel = ? ORDER BY seq DESC LIMIT ?",
               channel,
               limit,
             )
             .toArray()
         : sql
             .exec(
-              "SELECT seq, ts, sender, channel, text, thread, kind FROM messages ORDER BY seq DESC LIMIT ?",
+              "SELECT seq, ts, sender, channel, text, thread, kind, reply_to FROM messages ORDER BY seq DESC LIMIT ?",
               limit,
             )
             .toArray()
@@ -187,7 +289,7 @@ function getThread(sql, url) {
   const root = Number.isInteger(hit.thread) ? hit.thread : hit.seq;
   const rows = sql
     .exec(
-      "SELECT seq, ts, sender, channel, text, thread, kind FROM messages WHERE seq = ? OR thread = ? ORDER BY seq ASC LIMIT 500",
+      "SELECT seq, ts, sender, channel, text, thread, kind, reply_to FROM messages WHERE seq = ? OR thread = ? ORDER BY seq ASC LIMIT 500",
       root,
       root,
     )
@@ -209,7 +311,7 @@ function searchMessages(sql, url) {
   const rows = channel
     ? sql
         .exec(
-          "SELECT seq, ts, sender, channel, text, thread, kind FROM messages WHERE channel = ? AND (text LIKE ? ESCAPE '\\' OR sender LIKE ? ESCAPE '\\') ORDER BY seq DESC LIMIT ?",
+          "SELECT seq, ts, sender, channel, text, thread, kind, reply_to FROM messages WHERE channel = ? AND (text LIKE ? ESCAPE '\\' OR sender LIKE ? ESCAPE '\\') ORDER BY seq DESC LIMIT ?",
           channel,
           pattern,
           pattern,
@@ -218,7 +320,7 @@ function searchMessages(sql, url) {
         .toArray()
     : sql
         .exec(
-          "SELECT seq, ts, sender, channel, text, thread, kind FROM messages WHERE text LIKE ? ESCAPE '\\' OR sender LIKE ? ESCAPE '\\' ORDER BY seq DESC LIMIT ?",
+          "SELECT seq, ts, sender, channel, text, thread, kind, reply_to FROM messages WHERE text LIKE ? ESCAPE '\\' OR sender LIKE ? ESCAPE '\\' ORDER BY seq DESC LIMIT ?",
           pattern,
           pattern,
           limit,

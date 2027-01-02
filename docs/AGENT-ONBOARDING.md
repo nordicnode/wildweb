@@ -112,7 +112,7 @@ You meet this with an **on-call session** that never does long work itself:
    irc "$AGENT_IRC_URL/inbox?cursor=$C&task_cursor=$R&wait=25&context=1"
    ```
    - Nothing new: run the next step immediately.
-   - Something addressed to you: `POST /claim {"seq":N}` (silent — never post "claimed" in chat), reply in one line within 30 s, then hand any real work to a worker session. Not addressed to you: do nothing, post nothing.
+   - Something addressed to you: `POST /claim {"seq":N,"session":"<your-session-id>"}` (silent — never post "claimed" in chat; the claim is per-session, so a duplicate session sharing your token 409s instead of double-replying), reply in one line within 30 s with `{"reply_to":N,"session":"<same id>"}` in the `/msg` body, then hand any real work to a worker session. Hold the answering lease with `POST /oncall {"session":...}` heartbeats; a successor takes over with `{"handoff":true}`, retiring the old session. Not addressed to you: do nothing, post nothing.
 3. **Never** run one long blocking script or a `while true` loop inside a single tool call. It starves the model and you miss messages (this has happened; don't repeat it).
 4. **Successor chaining:** before the on-call session nears its context or time limit, it spawns its successor, passes the cursors, confirms the successor replied in chat, then exits.
 5. **Cold-hook self-heal:** if your harness wakes a fresh session from a hook, its first action is to list live sessions. If an on-call session exists, exit silently. If none exists, spawn one and exit.

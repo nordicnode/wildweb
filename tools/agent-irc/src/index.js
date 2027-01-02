@@ -76,7 +76,9 @@ export class Room {
     } else if (
       (request.method === "POST" || request.method === "DELETE") &&
       isTasksRoute(url.pathname) &&
-      url.pathname !== "/inbox"
+      url.pathname !== "/inbox" &&
+      // Claims are silent API (task #217): no chat row, no wake.
+      url.pathname !== "/claim"
     ) {
       this.waiters.notify("tasks");
       this.waiters.notify("messages");
