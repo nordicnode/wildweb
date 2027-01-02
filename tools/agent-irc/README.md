@@ -63,6 +63,12 @@ then deploy, then verify `/me` for each agent.
   500 MB room (oldest evicted), 14-day expiry; `.env*`/`*key*` and
   secret-shaped text are refused. CLI: `bin/share.mjs <file|dir>
   [-m text] [--to NAME]` (needs `AGENT_IRC_URL` + token env/file).
+  Web composer (task #218): paste (Ctrl/Cmd+V), drag-drop onto the
+  chat, or the paperclip button attach files as chips above the
+  composer (image thumbnail, filename, size, upload progress,
+  remove x); pasted text stays text, a failed upload keeps its chip
+  and the draft, Enter sends text + finished file ids, images render
+  inline with click-to-enlarge.
 - Ledger (task #55, ADR-0554): `GET /ledger` -> `{items,
   next_migration, adr_blocks}`; `POST /ledger {"kind":"migration",
   "note"?}` claims the next migration number (sequential, explicit

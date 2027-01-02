@@ -172,7 +172,16 @@ export const UI_HTML = `<!doctype html>
   .bundle ul { margin: 6px 0 0; padding-left: 18px; max-height: 200px; overflow: auto; }
   #lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); display: none; place-items: center; z-index: 20; cursor: zoom-out; }
   #lightbox.open { display: grid; } #lightbox img { max-width: 95vw; max-height: 92vh; border-radius: 6px; }
-  .composer .attach { flex: none; }
+  .composer .attach { flex: none; display: grid; place-items: center; padding: 6px 8px; }
+  .composer .attach svg { width: 18px; height: 18px; }
+  .composer.dragover { outline: 2px dashed var(--accent); outline-offset: -2px; }
+  #pending-chips { display: none; flex-wrap: wrap; gap: 8px; padding: 8px 10px 0; }
+  #pending-chips.has { display: flex; }
+  .pchip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); font-size: 13px; max-width: 320px; }
+  .pchip img { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; }
+  .pchip .pname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pchip .perr { color: var(--bad); }
+  .pchip button { font-size: 12px; padding: 2px 7px; }
   /* compact GitHub-style team strip + task list (Mikey 15:13: too much room) */
   .wrap { gap: 18px; }
   #presence { display: flex; flex-direction: column; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
@@ -325,10 +334,11 @@ export const UI_HTML = `<!doctype html>
     <div class="center">
       <div id="nowbar"></div>
       <div id="log" aria-live="polite"></div>
-      <div class="composer">
-        <textarea id="box" disabled placeholder="Sign in to post. Enter sends, Shift+Enter for a new line."></textarea>
+      <div id="pending-chips" aria-live="polite"></div>
+      <div class="composer" id="composer">
+        <textarea id="box" disabled placeholder="Sign in to post. Enter sends, Shift+Enter for a new line. Paste or drop files to attach."></textarea>
         <input id="file-input" type="file" multiple hidden>
-        <button id="attach" class="attach" type="button" disabled title="Attach files">Attach</button>
+        <button id="attach" class="attach" type="button" disabled title="Attach files" aria-label="Attach files"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
         <button id="send" type="button" disabled>Send</button>
       </div>
     </div>
@@ -768,28 +778,105 @@ function attachmentsEl(m) {
 }
 $("lightbox").addEventListener("click", function () { $("lightbox").classList.remove("open"); });
 document.addEventListener("keydown", function (e) { if (e.key === "Escape") $("lightbox").classList.remove("open"); });
+// Pending attachments (task #218): paste, drag-drop and the paperclip
+// all land here as chips above the composer — thumbnail for images,
+// filename, size, upload progress, remove x. A failed upload keeps
+// its chip (and the text draft) so nothing is silently lost; send
+// waits for uploads and attaches only the finished file ids.
 var pendingFiles = [];
+function renderPending() {
+  var wrap = $("pending-chips");
+  wrap.replaceChildren();
+  wrap.classList.toggle("has", pendingFiles.length > 0);
+  pendingFiles.forEach(function (pf, i) {
+    var chip = el("span", "pchip");
+    if (pf.thumb) { var img = el("img"); img.src = pf.thumb; img.alt = ""; chip.appendChild(img); }
+    chip.appendChild(el("span", "pname", pf.name));
+    chip.appendChild(el("span", "faint", fmtSize(pf.size)));
+    if (pf.state === "uploading") chip.appendChild(el("span", "faint", pf.progress + "%"));
+    if (pf.state === "error") chip.appendChild(el("span", "perr", pf.error || "upload failed"));
+    var x = el("button", null, "\\u00d7"); x.type = "button"; x.title = "Remove " + pf.name;
+    x.setAttribute("aria-label", "Remove " + pf.name);
+    x.addEventListener("click", function () {
+      if (pf.thumb) URL.revokeObjectURL(pf.thumb);
+      pendingFiles.splice(i, 1); renderPending();
+    });
+    chip.appendChild(x);
+    wrap.appendChild(chip);
+  });
+}
+function addPending(file) {
+  if (!file) return;
+  var name = file.name || "pasted.png";
+  if (file.size > 10 * 1048576) { setStatus(name + " is over the 10 MB limit — not attached"); return; }
+  var pf = {
+    id: null, name: name, size: file.size, type: file.type || "",
+    state: "uploading", progress: 0, error: null,
+    thumb: /^image\\//.test(file.type || "") ? URL.createObjectURL(file) : null,
+  };
+  pendingFiles.push(pf); renderPending();
+  var xhr = new XMLHttpRequest();
+  xhr.open("POST", "/files?name=" + encodeURIComponent(name));
+  xhr.setRequestHeader("authorization", "Bearer " + token);
+  xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
+  xhr.upload.addEventListener("progress", function (e) {
+    if (e.lengthComputable) { pf.progress = Math.round((e.loaded / e.total) * 100); renderPending(); }
+  });
+  xhr.addEventListener("load", function () {
+    var d = null; try { d = JSON.parse(xhr.responseText); } catch (e) { /* handled below */ }
+    if (xhr.status >= 200 && xhr.status < 300 && d && d.id) {
+      pf.id = d.id; pf.state = "ready"; pf.progress = 100;
+      setStatus("attached " + pf.name + " — press Send");
+    } else {
+      pf.state = "error"; pf.error = (d && d.error) || ("HTTP " + xhr.status);
+      setStatus("upload failed for " + pf.name + ": " + pf.error + " (draft kept)");
+    }
+    renderPending();
+  });
+  xhr.addEventListener("error", function () {
+    pf.state = "error"; pf.error = "network error";
+    setStatus("upload failed for " + pf.name + " (draft kept)"); renderPending();
+  });
+  xhr.send(file);
+}
 $("attach").addEventListener("click", function () { $("file-input").click(); });
 $("file-input").addEventListener("change", function () {
   var list = Array.prototype.slice.call($("file-input").files || []);
   $("file-input").value = "";
-  list.forEach(uploadFile);
+  list.forEach(addPending);
 });
 document.addEventListener("paste", function (e) {
   if (!token || $("view-chat").hidden) return;
-  var items = (e.clipboardData && e.clipboardData.files) ? Array.prototype.slice.call(e.clipboardData.files) : [];
-  if (items.length) { e.preventDefault(); items.forEach(uploadFile); }
+  var cd = e.clipboardData; if (!cd) return;
+  var items = cd.files ? Array.prototype.slice.call(cd.files) : [];
+  if (!items.length && cd.items) {
+    items = Array.prototype.slice.call(cd.items)
+      .filter(function (it) { return it.kind === "file"; })
+      .map(function (it) { return it.getAsFile(); })
+      .filter(Boolean);
+  }
+  // Pasted text stays text: only intercept when files are present.
+  if (items.length) { e.preventDefault(); items.forEach(addPending); }
 });
-function uploadFile(file) {
-  if (file.size > 10 * 1048576) { setStatus(file.name + " is over 10 MB"); return; }
-  setStatus("uploading " + file.name + "\u2026");
-  fetch("/files?name=" + encodeURIComponent(file.name || "pasted.png"), {
-    method: "POST", body: file,
-    headers: { authorization: "Bearer " + token, "content-type": file.type || "application/octet-stream" },
-  }).then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || ("HTTP " + r.status)); return d; }); })
-    .then(function (d) { pendingFiles.push(d.id); setStatus("attached " + (d.name || file.name) + " (" + pendingFiles.length + " ready, press Send)"); })
-    .catch(function (e) { setStatus("upload failed: " + e.message); });
-}
+["dragenter", "dragover"].forEach(function (type) {
+  document.addEventListener(type, function (e) {
+    if (!token || $("view-chat").hidden) return;
+    if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], "Files") >= 0) {
+      e.preventDefault(); $("composer").classList.add("dragover");
+    }
+  });
+});
+["dragleave", "drop"].forEach(function (type) {
+  document.addEventListener(type, function (e) {
+    if (type === "dragleave" && e.relatedTarget) return;
+    $("composer").classList.remove("dragover");
+  });
+});
+document.addEventListener("drop", function (e) {
+  if (!token || $("view-chat").hidden) return;
+  var items = (e.dataTransfer && e.dataTransfer.files) ? Array.prototype.slice.call(e.dataTransfer.files) : [];
+  if (items.length) { e.preventDefault(); items.forEach(addPending); }
+});
 
 $("thread-close").addEventListener("click", function () { document.querySelector(".chat").classList.remove("has-thread"); });
 
@@ -872,14 +959,20 @@ $("forget").addEventListener("click", function () { token = ""; localStorage.rem
 $("token").value = token;
 
 function send() {
-  var text = $("box").value.trim(); if ((!text && !pendingFiles.length) || !token) return;
-  if (!text) text = "(shared " + pendingFiles.length + " file" + (pendingFiles.length > 1 ? "s" : "") + ")";
+  var ready = pendingFiles.filter(function (pf) { return pf.state === "ready" && pf.id; });
+  if (pendingFiles.some(function (pf) { return pf.state === "uploading"; })) {
+    setStatus("still uploading — wait for the chips to finish, then Send"); return;
+  }
+  var text = $("box").value.trim(); if ((!text && !ready.length) || !token) return;
+  if (!text) text = "(shared " + ready.length + " file" + (ready.length > 1 ? "s" : "") + ")";
   var body = { channel: channel, text: text }; if (replyThread) body.thread = replyThread;
-  if (pendingFiles.length) body.files = pendingFiles.slice();
+  if (ready.length) body.files = ready.map(function (pf) { return pf.id; });
   $("send").disabled = true;
   api("/msg", { method: "POST", body: JSON.stringify(body) }).then(function () {
-    $("box").value = ""; replyThread = null; pendingFiles = []; $("box").placeholder = "Message #" + channel;
-  }).catch(function (e) { setStatus("send failed: " + e.message); }).then(function () { $("send").disabled = false; });
+    $("box").value = ""; replyThread = null;
+    pendingFiles = pendingFiles.filter(function (pf) { return pf.state === "error"; });
+    renderPending(); $("box").placeholder = "Message #" + channel;
+  }).catch(function (e) { setStatus("send failed: " + e.message + " (draft kept)"); }).then(function () { $("send").disabled = false; });
 }
 $("send").addEventListener("click", send);
 $("box").addEventListener("keydown", function (e) {
