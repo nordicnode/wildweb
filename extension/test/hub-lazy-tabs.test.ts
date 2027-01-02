@@ -1,8 +1,7 @@
-import { execSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 const extensionRoot = fileURLToPath(new URL("..", import.meta.url));
 const distDir = path.join(extensionRoot, "dist");
@@ -31,9 +30,8 @@ function listChunks(): string[] {
   return readdirSync(path.join(distDir, "chunks")).filter((file) => file.endsWith(".js"));
 }
 
-beforeAll(() => {
-  execSync("pnpm build", { cwd: extensionRoot, stdio: "pipe" });
-}, 60_000);
+// extension/dist is built once for the whole run by test/global-build.ts
+// (three suites building in parallel collided on vite's project lock).
 
 describe("Hub tabs load their module on first open (ADR-0083, ADR-0440)", () => {
   it("keeps the Dex grid and Team tab out of the Hub's static imports", () => {
