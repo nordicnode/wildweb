@@ -55,6 +55,22 @@ export function createMessagesTable(sql) {
   sql.exec("CREATE INDEX IF NOT EXISTS messages_sender_ts ON messages (sender, ts)");
   sql.exec("CREATE INDEX IF NOT EXISTS messages_thread ON messages (thread)");
   sql.exec("CREATE INDEX IF NOT EXISTS messages_sender_kind_ts ON messages (sender, kind, ts)");
+  // Dedup (Mikey 2027-01-01): duplicate wakes triple-replied. A reply
+  // carries reply_to + an idempotency key (derived reply:<seq> per
+  // sender); a duplicate POST returns the original row, never a copy.
+  try {
+    sql.exec("ALTER TABLE messages ADD COLUMN idempotency_key TEXT");
+  } catch {
+    // already migrated
+  }
+  sql.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS messages_sender_idem ON messages (sender, idempotency_key) WHERE idempotency_key IS NOT NULL",
+  );
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS message_claims (
+       seq INTEGER NOT NULL, holder TEXT NOT NULL, claimed_at TEXT NOT NULL,
+       PRIMARY KEY (seq, holder))`,
+  );
 }
 
 async function postMessage(sql, from, request) {
@@ -74,6 +90,28 @@ async function postMessage(sql, from, request) {
       ? { fileIds: [], bundleId: null, files: [] }
       : resolveAttachments(sql, body);
   if (attachments.error) return json({ error: attachments.error }, 400);
+  // Dedup: reply_to must be claimed by the sender (409 loser silent);
+  // idempotency key defaults to reply:<seq> so seq+agent dedups.
+  let idemKey = null;
+  if (body.idempotency_key !== undefined && body.idempotency_key !== null) {
+    if (typeof body.idempotency_key !== "string" || !body.idempotency_key.trim() || body.idempotency_key.length > 128) {
+      return json({ error: "idempotency_key must be 1-128 chars" }, 400);
+    }
+    idemKey = body.idempotency_key.trim();
+  }
+  if (body.reply_to !== undefined && body.reply_to !== null) {
+    const seq = Number(body.reply_to);
+    if (!Number.isInteger(seq) || seq < 1) return json({ error: "reply_to must be a message seq" }, 400);
+    const holders = sql.exec("SELECT holder FROM message_claims WHERE seq = ?", seq).toArray();
+    if (!holders.some((h) => h.holder === from)) {
+      return json({ error: `message ${seq} not claimed by ${from}; claim holder only replies`, seq, holder: holders[0]?.holder ?? null }, 409);
+    }
+    idemKey = idemKey ?? `reply:${seq}`;
+  }
+  if (idemKey) {
+    const dup = sql.exec("SELECT seq, ts, channel FROM messages WHERE sender = ? AND idempotency_key = ?", from, idemKey).toArray()[0];
+    if (dup) return json({ seq: dup.seq, ts: dup.ts, from, channel: dup.channel, files: [], deduped: true });
+  }
   const channel = normaliseChannel(body.channel);
   if (!CHANNEL_RE.test(channel)) {
     return json({ error: "channel must be 1-32 chars of a-z, 0-9, -" }, 400);
@@ -109,12 +147,13 @@ async function postMessage(sql, from, request) {
   const ts = new Date().toISOString();
   const row = sql
     .exec(
-      "INSERT INTO messages (ts, sender, channel, text, thread, kind) VALUES (?, ?, ?, ?, ?, 'message') RETURNING seq",
+      "INSERT INTO messages (ts, sender, channel, text, thread, kind, idempotency_key) VALUES (?, ?, ?, ?, ?, 'message', ?) RETURNING seq",
       ts,
       from,
       channel,
       text,
       thread,
+      idemKey,
     )
     .one();
   attachToMessage(sql, row.seq, attachments);
