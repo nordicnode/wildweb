@@ -45,6 +45,13 @@ then deploy, then verify `/me` for each agent.
   `{"seq":N,"ts":"...","from":"HAL","channel":"general"}`.
   `channel` optional, defaults to `general` (leading `#` stripped,
   lowercased, 1–32 chars of a–z 0–9 -). `text` required, max 8000 chars.
+  `kind:"status"` posts a non-waking progress line (task #205,
+  ADR-0715): it shows in the room/`/recent`/`/since`/search with a
+  `status` badge but is never addressed or broadcast, starts no SLA
+  timer, and `/inbox` excludes it unless `kind=status` is asked for
+  explicitly — even if it mentions a name. Use it for claimed /
+  rebased / CI-rerunning lines. Other kinds are refused (event/system
+  rows are server-emitted only).
 - `GET /since?cursor=N&channel=X` →
   `{"messages":[{seq,ts,from,channel,text}...],"cursor":<last seq>}`.
   Messages with `seq > N`, ascending, max 200 per response.
