@@ -42,12 +42,10 @@ import {
   fetchOpenPulls,
   fetchPrCard,
   GithubError,
-  PR_CARD_DETAIL_CAP,
-  PR_CARD_DETAIL_CAP_WITH_TOKEN,
-  PR_CARD_SWEEP_MS,
   parsePrNumber,
   prCardChanged,
   prCardEventText,
+  prCardSweepPlan,
   summarizePrCard,
 } from "./pr-cards.js";
 
@@ -1231,8 +1229,9 @@ export function createBoard({
   // GitHub outage leaves stale cards and a backoff, not a 500.
   async function sweepPrCards() {
     const nowMs = now();
+    const plan = prCardSweepPlan(Boolean(githubToken));
     if (nowMs < metaGet("pr_card_backoff_until")) return 0;
-    if (nowMs - metaGet("pr_card_sweep_at") < PR_CARD_SWEEP_MS) return 0;
+    if (nowMs - metaGet("pr_card_sweep_at") < plan.sweepMs) return 0;
     const rows = sql
       .exec("SELECT * FROM tasks WHERE status != 'done' AND pr IS NOT NULL ORDER BY id ASC")
       .toArray();
@@ -1265,7 +1264,7 @@ export function createBoard({
         priority(a) - priority(b) ||
         String(a.card?.synced_at || "").localeCompare(String(b.card?.synced_at || "")),
     );
-    const detailCap = githubToken ? PR_CARD_DETAIL_CAP_WITH_TOKEN : PR_CARD_DETAIL_CAP;
+    const detailCap = plan.detailCap;
     let changed = 0;
     for (const [index, candidate] of candidates.entries()) {
       let card = null;
@@ -1293,6 +1292,11 @@ export function createBoard({
         card = {
           ...candidate.card,
           ...summary,
+          // synced_at is the DETAIL-sync timestamp the stalest-first
+          // sort rotates on; a list-only merge must not bump it, or
+          // every card ties and the same first cards win detail
+          // forever while the rest never get ci/e2e/mergeable.
+          synced_at: candidate.card?.synced_at ?? null,
           mergeable: headMoved ? null : (candidate.card?.mergeable ?? null),
           mergeable_state: headMoved ? null : (candidate.card?.mergeable_state ?? null),
           behind_by: headMoved ? null : (candidate.card?.behind_by ?? null),

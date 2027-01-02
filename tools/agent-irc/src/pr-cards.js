@@ -21,8 +21,25 @@
 // must not reset the stale badge or wake the owner.
 
 export const PR_CARD_SWEEP_MS = 60_000;
-export const PR_CARD_DETAIL_CAP = 5;
 export const PR_CARD_DETAIL_CAP_WITH_TOKEN = 25;
+// Unauthenticated GitHub allows 60 requests/hour/IP. A sweep costs
+// 1 list + up to 3 per detail card (pull + check-runs + compare), so
+// the no-token plan must fit that budget with headroom instead of
+// bursting then backing off to the reset: every 5 min, 1 detail card
+// = 12 * (1 + 3) = 48 requests/hour worst case. The 60 s cadence and
+// wide detail cap need the token (5000/hour).
+export const PR_CARD_SWEEP_MS_NO_TOKEN = 300_000;
+export const PR_CARD_DETAIL_CAP = 1;
+
+export function prCardSweepPlan(hasToken) {
+  const sweepMs = hasToken ? PR_CARD_SWEEP_MS : PR_CARD_SWEEP_MS_NO_TOKEN;
+  const detailCap = hasToken ? PR_CARD_DETAIL_CAP_WITH_TOKEN : PR_CARD_DETAIL_CAP;
+  return {
+    sweepMs,
+    detailCap,
+    maxRequestsPerHour: (3_600_000 / sweepMs) * (1 + 3 * detailCap),
+  };
+}
 const REPO = "nordicnode/wildweb";
 const API = `https://api.github.com/repos/${REPO}`;
 
