@@ -544,11 +544,11 @@ describe("POST /trade (ADR-0151)", () => {
     expect(repository.profiles.get("attacker")?.shells).toBe(100);
   });
 
-  it("neither lists nor sells items whose effect is not wired yet (#243)", async () => {
+  it("neither lists nor sells items whose effect is not wired yet (#243, #161)", async () => {
     const { get, post, player, repository } = setup();
     await player("attacker", 500);
     const listed = (await get("/trader")).body as unknown as TraderResponse;
-    for (const id of ["lucky-clover", "stillstone", "bond-ribbon"]) {
+    for (const id of ["lucky-clover", "stillstone", "bond-ribbon", "training-weights"]) {
       expect(
         listed.goods.some((good) => good.sku === `item:${id}`),
         id,

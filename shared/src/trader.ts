@@ -41,15 +41,20 @@ export interface TraderGood {
 }
 
 /**
- * Held items whose effect is not wired yet (#243, ADR-0558): progression
- * effects (XP, evolution, bond) exist only as data descriptors, so selling
- * them would take Shells for nothing. They stay out of the catalogue —
- * `GET /trader` never lists them and `POST /trade` refuses their sku as
- * `invalid_sku` — until the task that wires each effect removes it here.
- * Prices below stay recorded for that day; no migration is needed because
- * the Worker is the authority on what is sellable.
+ * Held items with an effect that is not wired yet (#243, ADR-0561; #161,
+ * ADR-0703): progression effects (XP, TP, evolution, bond) exist only as
+ * data descriptors — `passives.ts` parses them, but no award path reads the
+ * held item — so selling them would take Shells for a promise. Training
+ * Weights is the mixed case: its Wits -10% stat-mod is wired, but the
+ * headline TP x2 is not, so the whole item stays unsold. They stay out of
+ * the catalogue — `GET /trader` never lists them and `POST /trade` refuses
+ * their sku as `invalid_sku` — until the task that wires each effect
+ * removes it here. Prices below stay recorded for that day; the Worker is
+ * the authority on what is sellable, and migration 0157 refunds past
+ * Training Weights buyers (ADR-0703).
  */
 export const TRADER_UNSOLD_ITEM_IDS: readonly ItemId[] = [
+  "training-weights",
   "lucky-clover",
   "stillstone",
   "bond-ribbon",
