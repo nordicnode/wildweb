@@ -2598,6 +2598,7 @@ export function createSupabaseRepository(
         p_knocked_out: input.knockedOutCreatureIds,
         p_ko_until: iso(input.koUntil),
         p_rewards: input.rewards,
+        p_squad: input.squadCreatureIds,
       });
       switch (result.outcome) {
         case "struck":
@@ -2627,6 +2628,9 @@ export function createSupabaseRepository(
           return { outcome: "throttled", retryAt: result.retry_at ?? iso(input.now) };
         case "profile_missing":
         case "daily_cap":
+        case "creature_not_found":
+        case "creature_posted":
+        case "creature_ko":
         case "boss_missing":
         case "boss_closed":
         case "boss_gone":

@@ -1073,6 +1073,28 @@ export class MemoryGameRepository implements GameRepository {
     if (today >= Math.min(Math.max(input.dailyCap, 1), 6)) {
       return { outcome: "daily_cap" };
     }
+    // Squad lock mirror (ADR-0707): refuse posted/KO before spending.
+    const squad = this.creatures.filter(
+      (creature) =>
+        creature.ownerId === input.userId && input.squadCreatureIds.includes(creature.id),
+    );
+    if (squad.length !== new Set(input.squadCreatureIds).size) {
+      return { outcome: "creature_not_found" };
+    }
+    if (squad.some((creature) => creature.status === "posted")) {
+      return { outcome: "creature_posted" };
+    }
+    if (
+      squad.some(
+        (creature) =>
+          creature.status === "ko" &&
+          creature.koUntil !== null &&
+          creature.koUntil !== undefined &&
+          Date.parse(creature.koUntil) > input.now,
+      )
+    ) {
+      return { outcome: "creature_ko" };
+    }
     const spend = this.applySpend(profile, input.cost, input.now);
     if (!spend.ok) {
       return {

@@ -121,7 +121,17 @@ export interface WorldBossStrikeStoredRecord {
 export type ApplyWorldBossStrikeResult =
   | WorldBossStrikeOutcome
   | { outcome: "duplicate"; stored: WorldBossStrikeStoredRecord }
-  | { outcome: "boss_missing" | "boss_closed" | "boss_gone" | "profile_missing" | "daily_cap" }
+  | {
+      outcome:
+        | "boss_missing"
+        | "boss_closed"
+        | "boss_gone"
+        | "profile_missing"
+        | "daily_cap"
+        | "creature_not_found"
+        | "creature_posted"
+        | "creature_ko";
+    }
   | { outcome: "throttled"; retryAt: string }
   | { outcome: "insufficient_energy"; energy: number; energyUpdatedAt: string };
 
@@ -136,6 +146,8 @@ export interface ApplyWorldBossStrikeInput {
   now: number;
   intervalMs: number;
   dailyCap: number;
+  /** The striking squad: SQL locks these rows and re-checks ko/posted (ADR-0707). */
+  squadCreatureIds: string[];
   /** The player's own creatures knocked out in the bout: KO-only recovery. */
   knockedOutCreatureIds: string[];
   /** When those creatures are healthy again (koUntilFrom). */
@@ -540,6 +552,7 @@ export function registerWorldBossRoutes(app: Hono<AppEnv>, ctx: WorldBossRouteCo
       now: nowMs,
       intervalMs: WORLD_BOSS.intervalMs,
       dailyCap: WORLD_BOSS.dailyCap,
+      squadCreatureIds: creatureIds,
       knockedOutCreatureIds: result.knockedOut.filter((id) => creatureIds.includes(id)),
       koUntil: koUntilFrom(nowMs),
       rewards: {
@@ -576,6 +589,12 @@ export function registerWorldBossRoutes(app: Hono<AppEnv>, ctx: WorldBossRouteCo
           return errorResponse(c, 429, "strike_throttled", "Striking again in a moment");
         case "daily_cap":
           return errorResponse(c, 409, "strike_cap", "Daily strikes used up");
+        case "creature_not_found":
+          return errorResponse(c, 404, "creature_not_found", "Creature not found");
+        case "creature_ko":
+          return errorResponse(c, 409, "creature_ko", "Creature is recovering from KO");
+        case "creature_posted":
+          return errorResponse(c, 409, "creature_posted", "Creature is guarding a den");
         case "boss_missing":
         case "boss_closed":
         case "boss_gone":

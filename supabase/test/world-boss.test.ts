@@ -57,6 +57,7 @@ interface StrikeArgs {
   cap?: number;
   cost?: number;
   knockedOut?: string[];
+  squad?: string[];
   rewards?: unknown;
 }
 
@@ -64,7 +65,7 @@ async function strike(db: PGlite, args: StrikeArgs): Promise<Record<string, unkn
   const res = await db.query<{ r: Record<string, unknown> }>(
     `select public.world_boss_strike_apply($1::uuid, $2::int, $3::text, $4::int, $5::text,
        $6::jsonb, $7::int, $8::timestamptz, $9::int, $10::int, $11::uuid[],
-       $12::timestamptz, $13::jsonb) as r`,
+       $12::timestamptz, $13::jsonb, $14::uuid[]) as r`,
     [
       args.user,
       args.week ?? WEEK,
@@ -79,6 +80,7 @@ async function strike(db: PGlite, args: StrikeArgs): Promise<Record<string, unkn
       args.knockedOut ?? [],
       iso(args.now + 8 * 3_600_000),
       JSON.stringify(args.rewards ?? REWARDS),
+      args.squad ?? [],
     ],
   );
   return res.rows[0]?.r as Record<string, unknown>;
@@ -382,6 +384,54 @@ describe("world boss v1 (0143)", () => {
       [other.rows[0]?.id],
     );
     expect(untouched.rows[0]?.status).toBe("home");
+  });
+
+  it("refuses a posted or KO squad creature in SQL, spending no energy (task #214)", async () => {
+    await ensure(db);
+    const made = await db.query<{ id: string }>(
+      "insert into public.creatures (owner_id, species_id, stats, status) values ($1, 'bognewt', $2::jsonb, 'posted') returning id",
+      [USER_A, STATS],
+    );
+    const creatureId = made.rows[0]?.id as string;
+    const before = await profile(db, USER_A);
+    const posted = await strike(db, {
+      user: USER_A,
+      requestId: "boss-squad-posted-1",
+      damage: 10,
+      now: OPEN_AT,
+      squad: [creatureId],
+    });
+    expect(posted.outcome).toBe("creature_posted");
+    expect((await profile(db, USER_A)).energy).toBe(before.energy);
+    expect((await bossHp(db)).hp).toBe(BOSS_HP);
+
+    await db.query(
+      "update public.creatures set status = 'ko', ko_until = $2::timestamptz where id = $1",
+      [creatureId, iso(OPEN_AT + 3_600_000)],
+    );
+    const ko = await strike(db, {
+      user: USER_A,
+      requestId: "boss-squad-ko-0001",
+      damage: 10,
+      now: OPEN_AT + 60_000,
+      squad: [creatureId],
+    });
+    expect(ko.outcome).toBe("creature_ko");
+    expect((await profile(db, USER_A)).energy).toBe(before.energy);
+
+    // Recovered (ko_until past) and home again: the strike lands.
+    await db.query("update public.creatures set ko_until = $2::timestamptz where id = $1", [
+      creatureId,
+      iso(OPEN_AT - 60_000),
+    ]);
+    const home = await strike(db, {
+      user: USER_A,
+      requestId: "boss-squad-home-001",
+      damage: 10,
+      now: OPEN_AT + 120_000,
+      squad: [creatureId],
+    });
+    expect(home.outcome).toBe("struck");
   });
 
   it("migrations 0143 + 0153 are idempotent when pasted twice in deploy order", async () => {

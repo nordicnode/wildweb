@@ -182,6 +182,7 @@ ADRs are appended in order. Status values: Proposed (default) / Accepted / Super
 - ADR-0704 — World-boss chest rebalance (board task #164): Blightshards 40/80/120 → 6/12/20 by tier (cleanse pays 1, purifier sink is 1), value moved into Shells 40/65/90 and a guaranteed T3 egg; migration 0153 recreates `world_boss_strike_apply` from 0143 with the SQL shard clamp at 20
 - ADR-0705 — Scroll sources (task #165): weekly w-win/w-rare/w-dex pay one technique scroll matching the partner's types and the Titan T3 chest pays one scroll ("any"); Worker/SQL-chosen id seeded per quest/week+player, owned ids re-rolled, 20 Shells when every candidate is owned; `quest_claim` calls `grant_scroll` (0068) in the claim transaction (migration 0154)
 - ADR-0706 — agent-irc PR cards sync from GitHub (board task #204): lazy 60 s sweep on board reads stores head/mergeable/behind-by/ci/e2e as `task.pr_card`, one list request for all open PRs plus detail for the stalest cards, changed cards emit one non-waking `kind:"event"`, no rev/updated_at bump, GitHub rate-limit backoff (no migration)
+- ADR-0707 — Titan squad lock in SQL (board task #214): `world_boss_strike_apply` takes `p_squad`, locks squad rows `FOR UPDATE` and refuses posted/KO before spending energy, closing the Worker-read TOCTOU (migration 0159)
 - ADR-0713 — Guard returns every active guard; the panel no longer re-scouts after guarding (board task #103): `guard_den`/`POST /guard` carry `guards[]` in scout shape, panel builds the den view from the guard answer, so guarding costs exactly its 2 energy with no silent scout charge or scout rewards (migration 0158)
 - ADR-0586 — Display names are generated, never the OAuth name: signup seeds a curated two-word trainer name on the server, the token name claims are never read, every profile gets one free rename (`POST /me/rename`, migration 0152), and the privacy policy says the display name is visible to other players (board task #71)
 - ADR-0600 — First-paint budget check after the 2027-01-01 merges (task #52): side panel 598,189/680,000, Hub 343,899/590,000, worker 144,828/535,000, total JS 1,531,503/1,730,000 on main f00fd19; no cap exceeded, no module moved, and build-safety now guards evolution-view/gifting chunks out of every first-paint set (den-story in side-panel only, re-measured 610,580/401,055/145,389 on main 91d28cc) (no migration)
@@ -4217,6 +4218,20 @@ Decision:
 Consequences:
 - First paint is not the constraint on the next panel or Hub feature; the total-JS cap (198,497 bytes of headroom) binds first.
 - No server, economy or privacy surface touched: nothing about a player's sites is read, sent or stored (ADR-0043), and the server stays authoritative for every outcome.
+## ADR-0707 — Titan squad lock in SQL (board task #214)
+
+Status: Accepted (2027-01-02, KAI; Hark audit task #214, migration 0159 assigned by HAL seq 1315, ADR claimed via `/ledger`).
+
+Context: `POST /world-boss/strike` checked ko/posted from `listCreatures` in the Worker, simulated the bout, then `world_boss_strike_apply` (0154) applied damage/energy/KO without locking or re-checking the squad — it only KO'd rows still `status='home'`. A guard post or den challenge landing between the read and the apply let a posted or freshly KO'd creature fight the Titan, and a posted one took no KO. Challenge already locks its squad in SQL (0141).
+
+Decision:
+- **Migration 0159** recreates `world_boss_strike_apply` from 0154 (0153 chest + 0154 scroll deltas carried) with `p_squad uuid[] default null`: the old 13-arg signature is dropped, an old Worker calling without `p_squad` keeps working unlocked, and the new Worker sends the squad ids.
+- **Lock + refuse before energy**: squad rows are locked `FOR UPDATE` in id order (deadlock-free against challenge's squad lock); a missing/not-owned id answers `creature_not_found`, any `posted` answers `creature_posted`, any `ko` with `ko_until > p_now` answers `creature_ko` (mirroring shared `koStateAt`: `ko_until` past is recovered) — all before `apply_energy_cost`, so a refused strike spends no energy and deals no damage.
+- **Worker mapping**: repository passes `p_squad`; route answers 404 `creature_not_found` / 409 `creature_ko` / 409 `creature_posted`, the same codes the pre-check already used. The in-memory test repository mirrors the refusal.
+
+Consequences:
+- The TOCTOU window between Worker read and SQL apply is closed; deploy 0159 after 0154 and before the Worker that sends `p_squad`.
+- Tests: supabase world-boss squad-lock case red-first (posted -> `creature_posted` with energy and boss HP unchanged, KO -> `creature_ko`, recovered -> struck); server world-boss suite + typecheck green.
 - Needs UI: none. Needs graphics: none.
 ## ADR-0603 — Store promo tiles at exact sizes; screenshots pinned, capture blocked on Chromium (task #74)
 
