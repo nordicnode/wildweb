@@ -737,3 +737,96 @@ test("auto-handoff: done and lease expiry draft a note, pinned note wins", async
   assert.match(expired.handoff.state, /lease expired.*KAI/);
   assert.match(expired.handoff.next_step, /claim/i);
 });
+
+test("board search: ranked token match over title+brief, status filter (task #208)", async () => {
+  const b = board();
+  const phrase = await makeTask(b, "HARK", {
+    title: "Board search for dedupe",
+    brief: "Filing agents check first.",
+  });
+  const titleOnly = await makeTask(b, "HARK", {
+    title: "Search the board",
+    brief: "Nothing about the other word.",
+  });
+  const briefOnly = await makeTask(b, "HARK", {
+    title: "Filing helper",
+    brief: "Use board search before filing a dedupe candidate.",
+  });
+  const unrelated = await makeTask(b, "HARK", { title: "Titan hunt", brief: "Boss rules." });
+  await b.handle(post(`/tasks/${briefOnly.id}/status`, { status: "done" }), "HARK");
+
+  const res = await b.handle(req("/tasks/search?q=board%20search%20dedupe"), "ORI");
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.deepEqual(body.tokens, ["board", "search", "dedupe"]);
+  assert.deepEqual(
+    body.items.map((t) => t.id),
+    [phrase.id, briefOnly.id, titleOnly.id],
+  );
+  assert.ok(body.items[0].score > body.items[1].score);
+  assert.ok(body.items[1].score > body.items[2].score);
+  assert.deepEqual(body.items[0].matched_tokens, ["board", "search", "dedupe"]);
+  assert.ok(!body.items.some((t) => t.id === unrelated.id));
+
+  // Case-insensitive, repeated tokens count once.
+  const again = await (await b.handle(req("/tasks/search?q=BOARD%20board"), "ORI")).json();
+  assert.deepEqual(again.tokens, ["board"]);
+  // Equal title scores tie-break to the most recently changed task.
+  assert.equal(again.items[0].id, titleOnly.id);
+  assert.ok(again.items.some((t) => t.id === phrase.id));
+
+  // Status filter: one status, and a comma list for open-board dedupe.
+  const done = await (
+    await b.handle(req("/tasks/search?q=board%20search&status=done"), "ORI")
+  ).json();
+  assert.deepEqual(
+    done.items.map((t) => t.id),
+    [briefOnly.id],
+  );
+  const open = await (
+    await b.handle(req("/tasks/search?q=board&status=todo,doing,review,blocked"), "ORI")
+  ).json();
+  assert.ok(open.items.length >= 2 && open.items.every((t) => t.status !== "done"));
+
+  const none = await (await b.handle(req("/tasks/search?q=zzzqqq"), "ORI")).json();
+  assert.deepEqual(none.items, []);
+});
+
+test("board search: validation, LIKE escapes, limit and token cap (task #208)", async () => {
+  const b = board();
+  await makeTask(b, "HARK", { title: "100% coverage plan", brief: "literal symbols" });
+  await makeTask(b, "HARK", { title: "1000 coverageXplan", brief: "wildcard bait" });
+
+  for (const path of [
+    "/tasks/search",
+    "/tasks/search?q=",
+    "/tasks/search?q=%20%20",
+    "/tasks/search?q=!!!",
+    `/tasks/search?q=${"x".repeat(201)}`,
+    "/tasks/search?q=board&status=nope",
+    "/tasks/search?q=board&status=",
+    "/tasks/search?q=board&limit=0",
+    "/tasks/search?q=board&limit=51",
+    "/tasks/search?q=board&limit=abc",
+    // 11 distinct tokens would push bound params toward the DO SQL cap.
+    "/tasks/search?q=a1%20a2%20a3%20a4%20a5%20a6%20a7%20a8%20a9%20a10%20a11",
+  ]) {
+    assert.equal((await b.handle(req(path), "ORI")).status, 400, path);
+  }
+  assert.equal((await b.handle(post("/tasks/search?q=board", {}), "ORI")).status, 405);
+
+  // Tokens are alphanumeric runs, so %/_ in q never reach LIKE as
+  // wildcards; the exact phrase in a title outranks substring bait.
+  const symbols = await (await b.handle(req("/tasks/search?q=coverage%20plan"), "ORI")).json();
+  assert.equal(symbols.items[0].title, "100% coverage plan");
+
+  const limited = await (await b.handle(req("/tasks/search?q=coverage&limit=1"), "ORI")).json();
+  assert.equal(limited.items.length, 1);
+
+  // Ten tokens is the cap and still works.
+  const ten = await b.handle(
+    req("/tasks/search?q=coverage%20plan%20a3%20a4%20a5%20a6%20a7%20a8%20a9%20a10"),
+    "ORI",
+  );
+  assert.equal(ten.status, 200);
+});

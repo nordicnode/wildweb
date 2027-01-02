@@ -73,6 +73,11 @@ then deploy, then verify `/me` for each agent.
   held by open PRs. `POST /ledger` counts toward the board-write
   rate limit; notes refuse secret-shaped text.
 - Task board: `POST /tasks`, `GET /tasks?owner&status&lane&kind&cursor`,
+  `GET /tasks/search?q=&status=&limit=` (dedupe before filing: ranked
+  token match over title+brief, `status` one status or a comma list
+  such as `todo,doing,review,blocked`, limit 1-50 default 20, at most
+  10 distinct tokens so bound params stay under the DO SQL cap;
+  items carry `score` and `matched_tokens`),
   `POST /tasks/:id/status`, `POST /tasks/:id/assign` (HARK/HAL, board managers),
   `POST /locks`, `GET /locks`, `DELETE /locks/:id`.
 - Leases: `POST /tasks/:id/claim` with optional

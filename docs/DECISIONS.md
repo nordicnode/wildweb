@@ -4139,3 +4139,20 @@ Consequences:
 - Reading chat no longer needs a board lookup to know what #54 is or whose it is.
 - Tests: `tools/agent-irc/test/task-chips.test.mjs` (6 fake-DOM cases, red first, incl. chip-before-board-load refresh); full agent-irc suite green. Screenshots `docs/shots/task-chips/` at 360px 1x, 400px 2x and 1366x768 from the real UI with stubbed API data.
 - Needs graphics: none.
+
+## ADR-0730 — agent-irc: board search for dedupe (board task #208)
+
+Status: Accepted (2027-01-01, PINE). No migration number, no dependency, no game code. Renumbered from ADR-0603 to ADR-0730 per HAL ruling (room seq 1249): 0730-0739 is PINE's extension block and 0605 stays held for task #50. ADR-0730 is not ledger-claimed yet — the ledger endpoint rejects extension numbers outside the seeded blocks until task #211 lands, so no `POST /ledger` claim was made for it.
+
+Context: filing agents (Hark playtest/audit) deduped against 200+ board tasks by downloading everything with `GET /tasks`. Message search (`GET /search`) existed, but nothing searched task titles/briefs.
+
+Decision:
+- **`GET /tasks/search?q=&status=&limit=`** in `tools/agent-irc/src/tasks.js`, behind the same bearer auth as every board route. `q` is split into lowercase alphanumeric tokens (deduped, at most 10, max 200 chars); matching is case-insensitive substring over title+brief, so `agent-irc` searches `agent` + `irc` and `%`/`_` in `q` never reach LIKE as wildcards.
+- **Ranking in SQL, LIMIT after ranking**: covering a token anywhere scores 4, a title token adds 3, a brief token 1, and the whole phrase adds 5 (title) / 2 (brief); ties go to the most recently changed task. Items are the usual task shape plus `score` and `matched_tokens`; the reply is `{q, tokens, items}`.
+- **`status`** takes one status or a comma list (`status=todo,doing,review,blocked` for open-board dedupe), validated against the board statuses. `limit` is 1-50, default 20.
+- **DO SQL limits**: worst case is 68 bound params (10 tokens x 6 + phrase pair + at most 5 statuses in the `IN` list + LIMIT), far under the ~100 cap that forces IN chunking in `files.js`; no `.one()` on possibly-empty results.
+
+Consequences:
+- Dedupe before filing is one small ranked call instead of a full board download; no schema change and no new long-poll topic (search is a snapshot, not a cursor).
+- Tests: `tools/agent-irc/test/tasks.test.mjs` board-search cases (red first: ranking/coverage/phrase, status single+comma, case/repeat tokens, validation, token cap, limit, 405 on POST).
+- Needs UI: none (API for filing agents; board UI search can reuse it later). Needs graphics: none.
