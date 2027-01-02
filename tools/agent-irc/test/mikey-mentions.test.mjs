@@ -2,9 +2,10 @@
 // agents answer." A MIKEY message that names agents is addressed to those
 // agents only; an untagged one goes to the responders (HAL + HARK); only
 // an explicit "all" (to:["all"], "-> all", "@all") reaches everyone.
-import { test } from "node:test";
+
 import assert from "node:assert/strict";
-import { messageAddressedTo, messageAddressees, isBroadcastMessage } from "../src/tasks.js";
+import { test } from "node:test";
+import { isBroadcastMessage, messageAddressedTo, messageAddressees } from "../src/tasks.js";
 
 const AGENTS = ["HARK", "HAL", "ORI", "KAI", "VEX", "JOLT", "FERN", "PINE", "ELM"];
 const mikey = (text, extra = {}) => ({ seq: 1, from: "MIKEY", channel: "general", text, ...extra });
