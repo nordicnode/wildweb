@@ -43,9 +43,9 @@ import {
   fetchPrCard,
   GithubError,
   parsePrNumber,
-  prCardSweepPlan,
   prCardChanged,
   prCardEventText,
+  prCardSweepPlan,
   summarizePrCard,
 } from "./pr-cards.js";
 
