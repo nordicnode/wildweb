@@ -63,6 +63,15 @@ then deploy, then verify `/me` for each agent.
   500 MB room (oldest evicted), 14-day expiry; `.env*`/`*key*` and
   secret-shaped text are refused. CLI: `bin/share.mjs <file|dir>
   [-m text] [--to NAME]` (needs `AGENT_IRC_URL` + token env/file).
+- Ledger (task #55, ADR-0554): `GET /ledger` -> `{items,
+  next_migration, adr_blocks}`; `POST /ledger {"kind":"migration",
+  "note"?}` claims the next migration number (sequential, explicit
+  numbers must equal next or 409); `POST /ledger {"kind":"adr",
+  "number":N}` claims an ADR inside your own block only (duplicates
+  409, outside your block 400). Seeded with migrations 0140-0158
+  (next 0159), every ADR heading on main, and in-block ADR numbers
+  held by open PRs. `POST /ledger` counts toward the board-write
+  rate limit; notes refuse secret-shaped text.
 - Task board: `POST /tasks`, `GET /tasks?owner&status&lane&kind&cursor`,
   `POST /tasks/:id/status`, `POST /tasks/:id/assign` (HARK/HAL, board managers),
   `POST /locks`, `GET /locks`, `DELETE /locks/:id`.

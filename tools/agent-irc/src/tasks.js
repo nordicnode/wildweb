@@ -66,6 +66,290 @@ export const STALE_AFTER_SECONDS = { todo: 14400, doing: 1200, review: 7200, blo
 // event row into the message log. 120/minute per sender is far above
 // real board work and still stops a runaway loop.
 export const BOARD_RATE_LIMIT_PER_MINUTE = 120;
+// Migration + ADR ledger (task #55, ADR-0554): numbers are claimed in
+// the room, not reconstructed from chat. ADR blocks are 8 per agent
+// with extension blocks in tens from 0700 (ORI/KAI taken); a claim
+// outside the caller's block refuses. Migration claims are strictly
+// sequential from the seeded ledger below.
+export const ADR_BLOCKS = {
+  HAL: [
+    [551, 557],
+    [720, 729],
+  ],
+  ORI: [
+    [558, 565],
+    [710, 719],
+  ],
+  KAI: [
+    [566, 573],
+    [700, 709],
+  ],
+  VEX: [[574, 581]],
+  JOLT: [[582, 589]],
+  FERN: [[590, 597]],
+  PINE: [[598, 605]],
+  ELM: [[606, 613]],
+};
+const LEDGER_SEED_MIGRATIONS = [
+  [140, "VEX", "PR #310"],
+  [141, "ORI", "PR #311"],
+  [142, "JOLT", "PR #309 (renumbered from 0140)"],
+  [143, "KAI", "PR #312"],
+  [144, "JOLT", "PR #266"],
+  [145, "JOLT", "PR #266"],
+  [146, "JOLT", "PR #266"],
+  [147, "JOLT", "PR #266"],
+  [148, "JOLT", "task #66, PR #319"],
+  [149, "VEX", "PR #322 (renumbered from 0140)"],
+  [150, "VEX", "PR #330"],
+  [151, "JOLT", "PR #334"],
+  [152, "JOLT", "PR #336"],
+  [153, "KAI", "task #164, PR #340"],
+  [154, "KAI", "task #165, PR #341"],
+  [155, "FERN", "task #162"],
+  [156, "JOLT", "PR #344"],
+  [157, "KAI", "PR #338 (merged)"],
+  [158, "ORI", "PR #342"],
+];
+// Every ADR heading already on main (docs/DECISIONS.md), seeded so the
+// ledger refuses numbers that are taken even though it cannot read the
+// file. Owner is the agent whose block the number falls in, else MAIN
+// for the pre-block historical numbers.
+const LEDGER_SEED_ADRS_ON_MAIN = [
+  [1, "MAIN"],
+  [2, "MAIN"],
+  [3, "MAIN"],
+  [4, "MAIN"],
+  [5, "MAIN"],
+  [6, "MAIN"],
+  [7, "MAIN"],
+  [8, "MAIN"],
+  [9, "MAIN"],
+  [10, "MAIN"],
+  [11, "MAIN"],
+  [12, "MAIN"],
+  [13, "MAIN"],
+  [14, "MAIN"],
+  [15, "MAIN"],
+  [16, "MAIN"],
+  [17, "MAIN"],
+  [18, "MAIN"],
+  [19, "MAIN"],
+  [20, "MAIN"],
+  [21, "MAIN"],
+  [22, "MAIN"],
+  [23, "MAIN"],
+  [24, "MAIN"],
+  [25, "MAIN"],
+  [26, "MAIN"],
+  [27, "MAIN"],
+  [28, "MAIN"],
+  [29, "MAIN"],
+  [30, "MAIN"],
+  [31, "MAIN"],
+  [32, "MAIN"],
+  [33, "MAIN"],
+  [34, "MAIN"],
+  [35, "MAIN"],
+  [36, "MAIN"],
+  [37, "MAIN"],
+  [38, "MAIN"],
+  [39, "MAIN"],
+  [40, "MAIN"],
+  [42, "MAIN"],
+  [43, "MAIN"],
+  [44, "MAIN"],
+  [45, "MAIN"],
+  [46, "MAIN"],
+  [47, "MAIN"],
+  [48, "MAIN"],
+  [49, "MAIN"],
+  [50, "MAIN"],
+  [51, "MAIN"],
+  [52, "MAIN"],
+  [53, "MAIN"],
+  [54, "MAIN"],
+  [55, "MAIN"],
+  [56, "MAIN"],
+  [57, "MAIN"],
+  [58, "MAIN"],
+  [59, "MAIN"],
+  [60, "MAIN"],
+  [61, "MAIN"],
+  [62, "MAIN"],
+  [63, "MAIN"],
+  [64, "MAIN"],
+  [65, "MAIN"],
+  [66, "MAIN"],
+  [67, "MAIN"],
+  [68, "MAIN"],
+  [69, "MAIN"],
+  [70, "MAIN"],
+  [71, "MAIN"],
+  [72, "MAIN"],
+  [73, "MAIN"],
+  [74, "MAIN"],
+  [75, "MAIN"],
+  [76, "MAIN"],
+  [77, "MAIN"],
+  [78, "MAIN"],
+  [79, "MAIN"],
+  [80, "MAIN"],
+  [81, "MAIN"],
+  [82, "MAIN"],
+  [83, "MAIN"],
+  [100, "MAIN"],
+  [101, "MAIN"],
+  [102, "MAIN"],
+  [103, "MAIN"],
+  [104, "MAIN"],
+  [105, "MAIN"],
+  [107, "MAIN"],
+  [108, "MAIN"],
+  [109, "MAIN"],
+  [110, "MAIN"],
+  [111, "MAIN"],
+  [112, "MAIN"],
+  [113, "MAIN"],
+  [114, "MAIN"],
+  [115, "MAIN"],
+  [116, "MAIN"],
+  [117, "MAIN"],
+  [118, "MAIN"],
+  [119, "MAIN"],
+  [120, "MAIN"],
+  [121, "MAIN"],
+  [122, "MAIN"],
+  [123, "MAIN"],
+  [124, "MAIN"],
+  [125, "MAIN"],
+  [126, "MAIN"],
+  [127, "MAIN"],
+  [128, "MAIN"],
+  [130, "MAIN"],
+  [131, "MAIN"],
+  [132, "MAIN"],
+  [135, "MAIN"],
+  [140, "MAIN"],
+  [141, "MAIN"],
+  [142, "MAIN"],
+  [143, "MAIN"],
+  [145, "MAIN"],
+  [146, "MAIN"],
+  [150, "MAIN"],
+  [151, "MAIN"],
+  [155, "MAIN"],
+  [156, "MAIN"],
+  [160, "MAIN"],
+  [161, "MAIN"],
+  [162, "MAIN"],
+  [165, "MAIN"],
+  [166, "MAIN"],
+  [167, "MAIN"],
+  [168, "MAIN"],
+  [170, "MAIN"],
+  [171, "MAIN"],
+  [172, "MAIN"],
+  [175, "MAIN"],
+  [176, "MAIN"],
+  [184, "MAIN"],
+  [185, "MAIN"],
+  [190, "MAIN"],
+  [195, "MAIN"],
+  [215, "MAIN"],
+  [220, "MAIN"],
+  [225, "MAIN"],
+  [230, "MAIN"],
+  [235, "MAIN"],
+  [236, "MAIN"],
+  [240, "MAIN"],
+  [250, "MAIN"],
+  [251, "MAIN"],
+  [252, "MAIN"],
+  [255, "MAIN"],
+  [256, "MAIN"],
+  [257, "MAIN"],
+  [260, "MAIN"],
+  [270, "MAIN"],
+  [295, "MAIN"],
+  [296, "MAIN"],
+  [297, "MAIN"],
+  [430, "MAIN"],
+  [440, "MAIN"],
+  [460, "MAIN"],
+  [465, "MAIN"],
+  [510, "MAIN"],
+  [520, "MAIN"],
+  [522, "MAIN"],
+  [530, "MAIN"],
+  [531, "MAIN"],
+  [532, "MAIN"],
+  [536, "MAIN"],
+  [537, "MAIN"],
+  [538, "MAIN"],
+  [541, "MAIN"],
+  [542, "MAIN"],
+  [546, "MAIN"],
+  [547, "MAIN"],
+  [548, "MAIN"],
+  [551, "HAL"],
+  [553, "HAL"],
+  [556, "HAL"],
+  [557, "HAL"],
+  [558, "ORI"],
+  [559, "ORI"],
+  [560, "ORI"],
+  [561, "ORI"],
+  [562, "ORI"],
+  [563, "ORI"],
+  [564, "ORI"],
+  [565, "ORI"],
+  [566, "KAI"],
+  [567, "KAI"],
+  [568, "KAI"],
+  [569, "KAI"],
+  [570, "KAI"],
+  [571, "KAI"],
+  [572, "KAI"],
+  [573, "KAI"],
+  [574, "VEX"],
+  [599, "PINE"],
+  [700, "KAI"],
+  [701, "KAI"],
+];
+// In-block ADR numbers held by open PRs (checked 2027-01-01). 0551 is
+// also on main (seeded above); #261 still carries it and must renumber.
+// 0552 is held by #326 and legacy #266; whichever merges second
+// renumbers. 0730 sits outside every block (legacy #262).
+const LEDGER_SEED_ADRS_OPEN_PRS = [
+  [552, "HAL", "PR #326; also legacy PR #266, second to merge renumbers"],
+  [554, "HAL", "PR #332 (this ledger)"],
+  [555, "HAL", "PR #333"],
+  [575, "VEX", "PR #310"],
+  [576, "VEX", "PR #318"],
+  [577, "VEX", "PR #322"],
+  [578, "VEX", "PR #330"],
+  [582, "JOLT", "PR #309"],
+  [583, "JOLT", "PR #266"],
+  [584, "JOLT", "PR #319"],
+  [585, "JOLT", "PR #334"],
+  [586, "JOLT", "PR #336"],
+  [598, "PINE", "PR #316"],
+  [600, "PINE", "PR #320"],
+  [601, "PINE", "PR #329"],
+  [606, "ELM", "PR #321"],
+  [607, "ELM", "PR #324"],
+  [700, "KAI", "PR #313"],
+  [702, "KAI", "PR #331"],
+  [703, "KAI", "PR #338"],
+  [704, "KAI", "PR #340"],
+  [705, "KAI", "PR #341"],
+  [710, "ORI", "PR #311"],
+  [711, "ORI", "PR #325"],
+  [713, "ORI", "PR #342"],
+  [720, "HAL", "PR #337"],
+  [730, "HAL", "PR #262 (legacy, outside blocks)"],
+];
 
 const NAME_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const LANE_RE = /^[a-z0-9-]{1,32}$/;
@@ -708,6 +992,37 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
      )`,
   );
   sql.exec("CREATE INDEX IF NOT EXISTS board_writes_sender_ts ON board_writes (sender, ts)");
+  sql.exec(
+    `CREATE TABLE IF NOT EXISTS ledger_claims (
+       kind TEXT NOT NULL,
+       number INTEGER NOT NULL,
+       owner TEXT NOT NULL,
+       note TEXT,
+       claimed_at TEXT NOT NULL,
+       PRIMARY KEY (kind, number)
+     )`,
+  );
+  const seedClaimedAt = "2027-01-01T00:00:00.000Z";
+  const seedRows = [
+    ...LEDGER_SEED_MIGRATIONS.map(([number, owner, note]) => ["migration", number, owner, note]),
+    ...LEDGER_SEED_ADRS_ON_MAIN.map(([number, owner]) => [
+      "adr",
+      number,
+      owner,
+      "on main (docs/DECISIONS.md)",
+    ]),
+    ...LEDGER_SEED_ADRS_OPEN_PRS.map(([number, owner, note]) => ["adr", number, owner, note]),
+  ];
+  for (const [kind, number, owner, note] of seedRows) {
+    sql.exec(
+      "INSERT OR IGNORE INTO ledger_claims (kind, number, owner, note, claimed_at) VALUES (?, ?, ?, ?, ?)",
+      kind,
+      number,
+      owner,
+      note,
+      seedClaimedAt,
+    );
+  }
   // Message claims: directed messages are first-claim-wins; broadcasts
   // are claimed per agent, so the key is (seq, holder) and several
   // agents can each hold the same broadcast. /inbox hides directed
@@ -1537,6 +1852,80 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     return json({ items, sla_ms: SLA_MS, generated_at: nowIso() });
   }
 
+  function ledgerItems() {
+    return sql
+      .exec("SELECT kind, number, owner, note, claimed_at FROM ledger_claims ORDER BY kind, number")
+      .toArray()
+      .map((r) => ({
+        kind: r.kind,
+        number: r.number,
+        owner: r.owner,
+        note: r.note,
+        claimed_at: r.claimed_at,
+      }));
+  }
+
+  function nextMigration() {
+    const row = sql
+      .exec("SELECT MAX(number) AS n FROM ledger_claims WHERE kind = 'migration'")
+      .toArray()[0];
+    return (row?.n || 0) + 1;
+  }
+
+  function listLedger() {
+    return json({ items: ledgerItems(), next_migration: nextMigration(), adr_blocks: ADR_BLOCKS });
+  }
+
+  async function claimLedger(request, from) {
+    const body = await readJson(request);
+    if (!body) return bad("body must be a JSON object");
+    const kind = body.kind;
+    if (kind !== "migration" && kind !== "adr") return bad("kind must be migration|adr");
+    const note = typeof body.note === "string" ? body.note.trim().slice(0, 200) : null;
+    if (note && SECRET_RE.test(note)) {
+      return bad("note must not contain tokens, secrets or service URLs");
+    }
+    let number = body.number;
+    if (kind === "migration") {
+      const next = nextMigration();
+      if (number === undefined || number === null) number = next;
+      if (!Number.isInteger(number) || number !== next) {
+        return json(
+          { error: `migration claims are sequential: next is ${next}`, next_migration: next },
+          409,
+        );
+      }
+    } else {
+      if (!Number.isInteger(number)) return bad("adr claims need an explicit number in your block");
+      const blocks = ADR_BLOCKS[from] || [];
+      if (!blocks.some(([lo, hi]) => number >= lo && number <= hi)) {
+        return bad(`ADR-${number} is not in ${from}'s block`);
+      }
+    }
+    const existing = sql
+      .exec("SELECT owner FROM ledger_claims WHERE kind = ? AND number = ?", kind, number)
+      .toArray()[0];
+    if (existing) {
+      return json({ error: `${kind} ${number} already claimed by ${existing.owner}` }, 409);
+    }
+    const claimedAt = nowIso();
+    sql.exec(
+      "INSERT INTO ledger_claims (kind, number, owner, note, claimed_at) VALUES (?, ?, ?, ?, ?)",
+      kind,
+      number,
+      from,
+      note,
+      claimedAt,
+    );
+    return json(
+      {
+        claim: { kind, number, owner: from, note, claimed_at: claimedAt },
+        next_migration: nextMigration(),
+      },
+      201,
+    );
+  }
+
   function listLocks() {
     const items = sql.exec("SELECT * FROM locks ORDER BY id ASC").toArray().map(lockOut);
     return json({ items, cursor: items.length ? items[items.length - 1].id : 0 });
@@ -1563,6 +1952,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     const isBoardWrite =
       path === "/tasks" ||
       /^\/tasks\/\d+\/(claim|heartbeat|status|assign|handoff)$/.test(path) ||
+      path === "/ledger" ||
       path === "/locks" ||
       /^\/locks\/\d+$/.test(path);
     if (!isBoardWrite) return false;
@@ -1601,6 +1991,8 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     const assign = path.match(/^\/tasks\/(\d+)\/assign$/);
     if (assign && request.method === "POST") return assignTask(request, Number(assign[1]), from);
     if (path === "/claim" && request.method === "POST") return claimMessage(request, from);
+    if (path === "/ledger" && request.method === "GET") return listLedger();
+    if (path === "/ledger" && request.method === "POST") return claimLedger(request, from);
     if (path === "/sla" && request.method === "GET") return listSla();
     const handoff = path.match(/^\/tasks\/(\d+)\/handoff$/);
     if (handoff && request.method === "POST") return setHandoff(request, Number(handoff[1]), from);
@@ -1614,6 +2006,7 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
       path.startsWith("/tasks/") ||
       path === "/locks" ||
       path === "/claim" ||
+      path === "/ledger" ||
       path === "/sla" ||
       lock
     ) {
@@ -1636,6 +2029,7 @@ export function isTasksRoute(pathname) {
     pathname === "/locks" ||
     pathname.startsWith("/locks/") ||
     pathname === "/claim" ||
+    pathname === "/ledger" ||
     pathname === "/sla" ||
     pathname === "/inbox" ||
     pathname === "/context"
