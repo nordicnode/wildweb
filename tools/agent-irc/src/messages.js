@@ -16,6 +16,7 @@ export function normaliseChannel(raw, fallback = "general") {
 export function rowToMessage(r) {
   const m = { seq: r.seq, ts: r.ts, from: r.sender, channel: r.channel, text: r.text };
   if (Number.isInteger(r.thread)) m.thread = r.thread;
+  if (typeof r.kind === "string" && r.kind) m.kind = r.kind;
   return m;
 }
 export const MAX_SEARCH = 100;
@@ -38,12 +39,22 @@ export function createMessagesTable(sql) {
   } catch {
     // already migrated
   }
+  // Kind (task #54, ADR-0551): chat rows are "message", board changes
+  // emit "event" rows into the same log. Without the column the two
+  // are indistinguishable and board writes ate the chat rate limit.
+  // Existing rows read as chat, which is what they were counted as.
+  try {
+    sql.exec("ALTER TABLE messages ADD COLUMN kind TEXT NOT NULL DEFAULT 'message'");
+  } catch {
+    // already migrated
+  }
   // Indexes so per-sender, per-thread and time-window reads touch only
   // the rows they return (Cloudflare bills rows *scanned*; the free
   // tier's daily cap took the room down on 2027-01-01).
   sql.exec("CREATE INDEX IF NOT EXISTS messages_sender_seq ON messages (sender, seq)");
   sql.exec("CREATE INDEX IF NOT EXISTS messages_sender_ts ON messages (sender, ts)");
   sql.exec("CREATE INDEX IF NOT EXISTS messages_thread ON messages (thread)");
+  sql.exec("CREATE INDEX IF NOT EXISTS messages_sender_kind_ts ON messages (sender, kind, ts)");
 }
 
 async function postMessage(sql, from, request) {
@@ -67,11 +78,18 @@ async function postMessage(sql, from, request) {
   if (!CHANNEL_RE.test(channel)) {
     return json({ error: "channel must be 1-32 chars of a-z, 0-9, -" }, 400);
   }
-  // Per-sender rate limit, counted in the log itself so it survives
-  // Durable Object restarts.
+  // Per-sender chat rate limit, counted in the log itself so it
+  // survives Durable Object restarts. Only chat rows count: board
+  // writes emit kind="event" rows under the actor's name and have
+  // their own limit (tasks.js, task #54). Legacy rows with no kind
+  // count as chat.
   const cutoff = new Date(Date.now() - 60_000).toISOString();
   const recent = sql
-    .exec("SELECT COUNT(*) AS n FROM messages WHERE sender = ? AND ts > ?", from, cutoff)
+    .exec(
+      "SELECT COUNT(*) AS n FROM messages WHERE sender = ? AND ts > ? AND (kind = 'message' OR kind IS NULL)",
+      from,
+      cutoff,
+    )
     .one();
   if (recent.n >= RATE_LIMIT_PER_MINUTE) {
     return json({ error: `rate limit: max ${RATE_LIMIT_PER_MINUTE} messages per minute` }, 429);
@@ -91,7 +109,7 @@ async function postMessage(sql, from, request) {
   const ts = new Date().toISOString();
   const row = sql
     .exec(
-      "INSERT INTO messages (ts, sender, channel, text, thread) VALUES (?, ?, ?, ?, ?) RETURNING seq",
+      "INSERT INTO messages (ts, sender, channel, text, thread, kind) VALUES (?, ?, ?, ?, ?, 'message') RETURNING seq",
       ts,
       from,
       channel,
@@ -121,14 +139,14 @@ function listMessages(sql, url) {
     rows = channel
       ? sql
           .exec(
-            "SELECT seq, ts, sender, channel, text, thread FROM messages WHERE seq > ? AND channel = ? ORDER BY seq ASC LIMIT 200",
+            "SELECT seq, ts, sender, channel, text, thread, kind FROM messages WHERE seq > ? AND channel = ? ORDER BY seq ASC LIMIT 200",
             cursor,
             channel,
           )
           .toArray()
       : sql
           .exec(
-            "SELECT seq, ts, sender, channel, text, thread FROM messages WHERE seq > ? ORDER BY seq ASC LIMIT 200",
+            "SELECT seq, ts, sender, channel, text, thread, kind FROM messages WHERE seq > ? ORDER BY seq ASC LIMIT 200",
             cursor,
           )
           .toArray();
@@ -140,14 +158,14 @@ function listMessages(sql, url) {
       channel
         ? sql
             .exec(
-              "SELECT seq, ts, sender, channel, text, thread FROM messages WHERE channel = ? ORDER BY seq DESC LIMIT ?",
+              "SELECT seq, ts, sender, channel, text, thread, kind FROM messages WHERE channel = ? ORDER BY seq DESC LIMIT ?",
               channel,
               limit,
             )
             .toArray()
         : sql
             .exec(
-              "SELECT seq, ts, sender, channel, text, thread FROM messages ORDER BY seq DESC LIMIT ?",
+              "SELECT seq, ts, sender, channel, text, thread, kind FROM messages ORDER BY seq DESC LIMIT ?",
               limit,
             )
             .toArray()
@@ -169,7 +187,7 @@ function getThread(sql, url) {
   const root = Number.isInteger(hit.thread) ? hit.thread : hit.seq;
   const rows = sql
     .exec(
-      "SELECT seq, ts, sender, channel, text, thread FROM messages WHERE seq = ? OR thread = ? ORDER BY seq ASC LIMIT 500",
+      "SELECT seq, ts, sender, channel, text, thread, kind FROM messages WHERE seq = ? OR thread = ? ORDER BY seq ASC LIMIT 500",
       root,
       root,
     )
@@ -191,7 +209,7 @@ function searchMessages(sql, url) {
   const rows = channel
     ? sql
         .exec(
-          "SELECT seq, ts, sender, channel, text, thread FROM messages WHERE channel = ? AND (text LIKE ? ESCAPE '\\' OR sender LIKE ? ESCAPE '\\') ORDER BY seq DESC LIMIT ?",
+          "SELECT seq, ts, sender, channel, text, thread, kind FROM messages WHERE channel = ? AND (text LIKE ? ESCAPE '\\' OR sender LIKE ? ESCAPE '\\') ORDER BY seq DESC LIMIT ?",
           channel,
           pattern,
           pattern,
@@ -200,7 +218,7 @@ function searchMessages(sql, url) {
         .toArray()
     : sql
         .exec(
-          "SELECT seq, ts, sender, channel, text, thread FROM messages WHERE text LIKE ? ESCAPE '\\' OR sender LIKE ? ESCAPE '\\' ORDER BY seq DESC LIMIT ?",
+          "SELECT seq, ts, sender, channel, text, thread, kind FROM messages WHERE text LIKE ? ESCAPE '\\' OR sender LIKE ? ESCAPE '\\' ORDER BY seq DESC LIMIT ?",
           pattern,
           pattern,
           limit,
