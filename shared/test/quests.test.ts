@@ -17,6 +17,7 @@ import {
   questTags,
   questWeek,
   streakView,
+  TYPE_CHART,
   TYPE_IDS,
   WORLD_BIOMES,
   weeklyResetAt,
@@ -295,6 +296,102 @@ describe("generateQuests", () => {
   it("ignores rerolls on weekly sets", () => {
     const input = { period: "weekly" as const, seed: SEED, playerId: PLAYER, periodIndex: 2900 };
     expect(generateQuests({ ...input, rerolledSlot: 1 })).toEqual(generateQuests(input));
+  });
+});
+
+// Catch quests read abundance (cohesion 5.5, ADR-0598): a biome whose common
+// creature is Scarce is never the target while another biome will do, and a
+// biome whose common creature is Abundant is where catch quests point.
+describe("generateQuests with abundance", () => {
+  const reefPlentiful = {
+    swamp: { bognewt: 200 },
+    reef: { "reef-puffer": 1800 },
+  };
+  const swampPlentiful = {
+    swamp: { bognewt: 1800 },
+    reef: { "reef-puffer": 200 },
+  };
+
+  function catchParams(
+    templateId: string,
+    abundance: Record<string, Record<string, number>>,
+    seeds = 600,
+  ): string[] {
+    const params: string[] = [];
+    for (let i = 0; i < seeds; i++) {
+      for (const q of generateQuests({
+        period: "daily",
+        seed: seedFor(i + 21),
+        playerId: PLAYER,
+        periodIndex: i,
+        abundance,
+      })) {
+        if (q.templateId === templateId && q.param !== null) {
+          params.push(q.param);
+        }
+      }
+    }
+    return params;
+  }
+
+  it("points catch-biome quests at the Abundant biome, and swaps with the pulse", () => {
+    const reef = catchParams("catch-biome", reefPlentiful);
+    expect(reef.length).toBeGreaterThan(10);
+    expect(new Set(reef)).toEqual(new Set(["reef"]));
+    const swamp = catchParams("catch-biome", swampPlentiful);
+    expect(swamp.length).toBeGreaterThan(10);
+    expect(new Set(swamp)).toEqual(new Set(["swamp"]));
+  });
+
+  it("steers catch-type and catch-weather quests to the Abundant biome too", () => {
+    const types = catchParams("catch-type", reefPlentiful);
+    expect(types.length).toBeGreaterThan(10);
+    for (const type of types) {
+      expect(TYPE_CHART.types[type as keyof typeof TYPE_CHART.types].biome).toBe("reef");
+    }
+    const weathers = catchParams("catch-weather", reefPlentiful);
+    expect(weathers.length).toBeGreaterThan(10);
+    for (const weather of weathers) {
+      expect(weather.startsWith("reef.")).toBe(true);
+    }
+  });
+
+  it("never points a catch quest at a Scarce biome when none is Abundant", () => {
+    const params = catchParams("catch-biome", { swamp: { bognewt: 200 } });
+    expect(params.length).toBeGreaterThan(10);
+    expect(params).not.toContain("swamp");
+    expect(new Set(params).size).toBeGreaterThan(1);
+  });
+
+  it("still fills catch quests when every biome is Scarce", () => {
+    const allScarce = Object.fromEntries(
+      Object.values(BIOMES).map((b) => [b.id, { [b.nativeSpecies]: 200 }]),
+    );
+    const params = catchParams("catch-biome", allScarce);
+    expect(params.length).toBeGreaterThan(10);
+    expect(new Set(params).size).toBeGreaterThan(1);
+  });
+
+  it("leaves the set unchanged when abundance is neutral or absent", () => {
+    for (let i = 0; i < 200; i++) {
+      const input = {
+        period: "daily" as const,
+        seed: seedFor(i + 31),
+        playerId: PLAYER,
+        periodIndex: i,
+      };
+      expect(generateQuests({ ...input, abundance: {} })).toEqual(generateQuests(input));
+    }
+  });
+
+  it("does not steer non-catch biome quests", () => {
+    const seen = new Set<string>();
+    for (const templateId of ["scout-biome", "guard-biome", "forage-biome", "cleanse-biome"]) {
+      for (const param of catchParams(templateId, reefPlentiful)) {
+        seen.add(param);
+      }
+    }
+    expect(seen.has("swamp")).toBe(true);
   });
 });
 

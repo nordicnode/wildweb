@@ -352,6 +352,56 @@ describe("GET /quests", () => {
     );
   });
 
+  it("points daily catch quests at the day-start pulse's Abundant biome (ADR-0598)", async () => {
+    const day = questDay(START);
+    const abundance = { swamp: { bognewt: 200 }, reef: { "reef-puffer": 1800 } };
+    // A fixed day seed whose daily set holds a catch-biome quest that the
+    // old, abundance-blind pick sends to the Scarce Swamp.
+    let daySeed = "";
+    for (let i = 1; i < 2000 && !daySeed; i++) {
+      const seed = (i * 2654435761).toString(16).padStart(32, "0").slice(-32);
+      const quests = generateQuests({ period: "daily", seed, playerId: USER, periodIndex: day });
+      if (quests.some((q) => q.templateId === "catch-biome" && q.param === "swamp")) {
+        daySeed = seed;
+      }
+    }
+    expect(daySeed).not.toBe("");
+    const ctx = setup();
+    await signUp(ctx);
+    // The day's first pulse: abundance as it stood at day start.
+    ctx.repository.pulses.set(day * 24, {
+      hour: day * 24,
+      seed: daySeed,
+      state: {
+        v: 1,
+        weather: { block: 0, seed: daySeed, prev: daySeed },
+        day: { index: day, seed: daySeed },
+        activity: { attempts: 0, catches: 0 },
+        abundance,
+      },
+    });
+    const res = await ctx.get("/quests");
+    expect(res.status).toBe(200);
+    const body = res.body as Listing;
+    const expected = generateQuests({
+      period: "daily",
+      seed: daySeed,
+      playerId: USER,
+      periodIndex: day,
+      abundance,
+    });
+    expect(body.daily.map((q) => [q.templateId, q.param, q.metric])).toEqual(
+      expected.map((q) => [q.templateId, q.param, q.metric]),
+    );
+    expect(body.daily.find((q) => q.templateId === "catch-biome")?.param).toBe("reef");
+    // Abundance moving later in the day never swaps today's set.
+    const noon = ctx.repository.pulses.get(day * 24 + 12);
+    if (!noon) throw new Error("the current pulse exists");
+    noon.state.abundance = { swamp: { bognewt: 1800 }, reef: { "reef-puffer": 200 } };
+    const again = (await ctx.get("/quests")).body as Listing;
+    expect(again.daily).toEqual(body.daily);
+  });
+
   it("needs a profile and today's World Pulse", async () => {
     const ctx = setup();
     const noProfile = await ctx.get("/quests");

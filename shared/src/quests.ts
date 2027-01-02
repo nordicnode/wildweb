@@ -9,6 +9,7 @@ import { ALL_QUEST_SYSTEMS, metricSystems, STARTER_QUEST_SYSTEMS } from "./onboa
 import { createRng, type Rng } from "./rng";
 import { TYPE_CHART, TYPE_IDS, type TypeId } from "./type-chart";
 import type { BiomeId } from "./types";
+import { ABUNDANCE, abundanceLevel, type PulseAbundance } from "./world/abundance";
 import type { PhaseId } from "./world/clock";
 import { WEATHER_TABLES } from "./world/weather";
 import { WORLD_BIOMES } from "./worldmap";
@@ -522,6 +523,25 @@ function resolveMaterial(template: QuestTemplate, biome: BiomeId): QuestMaterial
   return id ? { id, count: reward.count } : null;
 }
 
+/**
+ * The biomes a catch quest may point at, given the pulse's abundance
+ * (cohesion 5.5, ADR-0598). A biome reads by its common creature — the one a
+ * "catch N in the Swamp" quest mostly catches, and the one over-catching
+ * marks Scarce. Abundant biomes win outright; with none Abundant, Scarce
+ * biomes are left out; when every biome is Scarce (or none is either) there
+ * is no steering and the pick is exactly what it was before.
+ */
+function catchBiomes(abundance: PulseAbundance): readonly BiomeId[] | null {
+  const level = (biome: BiomeId) =>
+    abundanceLevel(abundance[biome]?.[BIOMES[biome].nativeSpecies] ?? ABUNDANCE.base);
+  const abundant = WORLD_BIOMES.filter((biome) => level(biome) === "abundant");
+  if (abundant.length > 0) {
+    return abundant;
+  }
+  const notScarce = WORLD_BIOMES.filter((biome) => level(biome) !== "scarce");
+  return notScarce.length > 0 && notScarce.length < WORLD_BIOMES.length ? notScarce : null;
+}
+
 function instantiate(
   template: QuestTemplate,
   rng: Rng,
@@ -529,19 +549,26 @@ function instantiate(
   periodIndex: number,
   slot: number,
   rerolled: boolean,
+  abundance?: PulseAbundance,
 ): Quest {
   const goal = rng.nextInt(template.goal[0], template.goal[1] + 1);
   let param: string | null = null;
   let eggBiome: BiomeId = pickOne(rng, WORLD_BIOMES);
   const values: Record<string, string> = { n: String(goal) };
+  // Only catch quests read abundance: scouting or guarding a Scarce biome
+  // harms nothing, and those quests keep their old picks.
+  const steer = template.family === "catch" && abundance ? catchBiomes(abundance) : null;
   if (template.param === "biome") {
-    const biome = pickOne(rng, WORLD_BIOMES);
+    const biome = pickOne(rng, steer ?? WORLD_BIOMES);
     param = biome;
     eggBiome = biome;
     values.biome = biome;
     values.biomeName = BIOMES[biome].name;
   } else if (template.param === "type") {
-    const type = pickOne(rng, TYPE_IDS) as TypeId;
+    const types = steer
+      ? TYPE_IDS.filter((type) => steer.includes(TYPE_CHART.types[type].biome))
+      : TYPE_IDS;
+    const type = pickOne(rng, types.length > 0 ? types : TYPE_IDS) as TypeId;
     const info = TYPE_CHART.types[type];
     param = type;
     eggBiome = info.biome;
@@ -549,7 +576,10 @@ function instantiate(
     values.typeName = info.name;
     values.typeBiomeName = BIOMES[info.biome].name;
   } else if (template.param === "weather") {
-    const weather = pickOne(rng, QUEST_WEATHERS);
+    const weathers = steer
+      ? QUEST_WEATHERS.filter((weather) => steer.includes(weather.split(".")[0] as BiomeId))
+      : QUEST_WEATHERS;
+    const weather = pickOne(rng, weathers.length > 0 ? weathers : QUEST_WEATHERS);
     const def = weatherDef(weather) as { biome: BiomeId; name: string };
     param = weather;
     eggBiome = def.biome;
@@ -630,6 +660,13 @@ export interface GenerateQuestsInput {
    * before O4.
    */
   systems?: number;
+  /**
+   * The pulse's species abundance (ADR-0598): catch quests point at Abundant
+   * biomes and never at Scarce ones while another biome will do. The server
+   * passes the day-start pulse's table, so a day's set never swaps under the
+   * player as abundance moves hour to hour. Omitted: the old picks.
+   */
+  abundance?: PulseAbundance | undefined;
   pool?: QuestPool;
 }
 
@@ -656,7 +693,9 @@ export function generateQuests(input: GenerateQuestsInput): Quest[] {
   for (let slot = 0; slot < slots; slot++) {
     const template = chooseTemplate(rng, pool, used, new Set(), activeEvents);
     used.add(template.family);
-    quests.push(instantiate(template, rng, input.period, input.periodIndex, slot, false));
+    quests.push(
+      instantiate(template, rng, input.period, input.periodIndex, slot, false, input.abundance),
+    );
   }
   const rerolled = input.period === "daily" ? (input.rerolledSlot ?? null) : null;
   if (rerolled !== null && rerolled >= 0 && rerolled < slots) {
@@ -677,6 +716,7 @@ export function generateQuests(input: GenerateQuestsInput): Quest[] {
       input.periodIndex,
       rerolled,
       true,
+      input.abundance,
     );
   }
   return quests;
