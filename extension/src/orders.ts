@@ -94,6 +94,23 @@ export interface OrderPresetSummary {
   description: string;
 }
 
+/**
+ * The preset the creature's effective orders already match (O7 presets-first),
+ * or null for a custom plan. Lets the detail name the current plan and mark
+ * its preset button instead of presenting the text editor as the only truth.
+ */
+export function matchingOrderPreset(
+  creature: Pick<Creature, "xp" | "speciesId" | "loadout" | "orders">,
+): string | null {
+  const current = JSON.stringify(creatureOrders(creature));
+  for (const preset of orderPresets()) {
+    if (JSON.stringify(presetOrdersForCreature(creature, preset.id)) === current) {
+      return preset.id;
+    }
+  }
+  return null;
+}
+
 export function orderPresets(): readonly OrderPresetSummary[] {
   return ORDERS_DATA.presets.map((preset) => ({
     id: preset.id,

@@ -85,7 +85,6 @@ const PENDING_UI: ReadonlySet<string> = new Set([
   "Hub is missing ${selector}",
   "The Blight's reach arrives with the World Pulse.",
   "Hub sections",
-  "Orders JSON",
   "${site.domain} · Deep wilds (${biome.name})",
   "Spar scouted den (free, local)",
   "Open the Hub",

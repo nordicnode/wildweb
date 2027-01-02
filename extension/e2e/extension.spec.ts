@@ -139,6 +139,13 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
     await expect(page.locator("[data-action='settings'] canvas.art-gear")).toBeVisible();
     await expect(page.locator("[data-site]")).toHaveCount(0);
     await expect(page.locator("[data-tab-bar]")).toHaveCount(0);
+    // O7 surfaces are signed-in only: the single Guard button + picker on
+    // Here, and the roster / Battle prep fold on Team (clicked for real in
+    // the shots harness against the demo API).
+    await expect(page.locator("[data-action='guard-open']")).toHaveCount(0);
+    await expect(page.locator("[data-guard-picker]")).toHaveCount(0);
+    await expect(page.locator("[data-creature-toggle]")).toHaveCount(0);
+    await expect(page.locator("[data-battle-prep]")).toHaveCount(0);
 
     await page.reload();
     await expect(page.locator("[data-state='signed-out']")).toBeVisible();

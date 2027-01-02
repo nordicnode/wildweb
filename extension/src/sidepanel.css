@@ -449,6 +449,26 @@ li::marker {
   color: var(--accent-hi);
 }
 
+/* O7 Guard picker rows: sprite, name over level/status, Guard button right. */
+.guard-row .guard-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.guard-row .guard-label strong {
+  font-weight: normal;
+  color: #fff3d6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.guard-row button {
+  flex: none;
+}
+
 .battle-side {
   display: flex;
   justify-content: center;
@@ -1695,6 +1715,36 @@ button:disabled .cost-pips .pip {
 
 .fold.battle-prep summary {
   font-size: 12px;
+}
+
+/* O7 orders presets first: named plans wrap, the current one is marked. */
+.preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+.preset-row button.is-current {
+  color: #1a1020;
+  background: var(--accent);
+  border-color: #3a2410;
+}
+
+.orders-row > p {
+  margin: 4px 0;
+}
+
+.fold.orders-advanced {
+  margin: 4px 0 0;
+  padding: 2px 8px 6px;
+  box-shadow: none;
+}
+
+.fold.orders-advanced textarea {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 4px 0;
 }
 
 /* Bag: Shells, materials and held items as pixel slots. */

@@ -39,13 +39,14 @@ export function applyHatch(me: MeResponse | null, creature: Creature): MeRespons
   };
 }
 
-/** Guard buttons shown on the site card. */
-export const MAX_GUARD_CHOICES = 5;
+/** Rows in the Guard picker (O7), capped like the challenge picker. */
+export const MAX_GUARD_CHOICES = 12;
 
 /**
- * Which creatures get a Guard button: once catching grows the roster, listing all
- * of them would bury the card. Posted creatures come first (so a post can be
- * refreshed), then healthy ones by Guard stat; KO creatures last. Order is stable.
+ * Which creatures the Guard picker lists: once catching grows the roster,
+ * listing all of them would bury the card. Posted creatures come first (so a
+ * post can be refreshed), then healthy ones by Guard stat; resting ones last,
+ * with their timer. Order is stable.
  */
 export function guardChoices(creatures: readonly Creature[], max = MAX_GUARD_CHOICES): Creature[] {
   const rank = (c: Creature) => (c.status === "posted" ? 0 : c.status === "ko" ? 2 : 1);

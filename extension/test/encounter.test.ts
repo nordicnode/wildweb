@@ -409,8 +409,24 @@ describe("guard choices", () => {
       ...Array.from({ length: 10 }, (_, i) => creature(`x${i}`, 3)),
     ];
     const picks = guardChoices(roster);
-    expect(picks).toHaveLength(MAX_GUARD_CHOICES);
-    expect(picks.map((c) => c.id)).toEqual(["d", "c", "x0", "x1", "x2"]);
+    // O7: the picker lists up to a dozen rows (like the challenge picker),
+    // posted first, then healthy by Guard, resting last.
+    expect(MAX_GUARD_CHOICES).toBe(12);
+    expect(picks).toHaveLength(12);
+    expect(picks.map((c) => c.id)).toEqual([
+      "d",
+      "c",
+      "x0",
+      "x1",
+      "x2",
+      "x3",
+      "x4",
+      "x5",
+      "x6",
+      "x7",
+      "x8",
+      "x9",
+    ]);
     expect(guardChoices([creature("solo", 1)]).map((c) => c.id)).toEqual(["solo"]);
   });
 });

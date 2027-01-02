@@ -11,6 +11,7 @@ import {
   ENCOUNTER,
   formatKoRemaining,
   isBiomeId,
+  levelForXp,
   materialName,
   phaseAt,
   resolveFormation,
@@ -200,6 +201,7 @@ export function guardSite(creature: Creature): void {
   }
   void withBusy(async () => {
     const result = await api.guard(site.domain, creature.id, wildHint(site));
+    state.guardPick = false;
     const denKey = result.denKey ?? result.domain;
     await learnDenKey(site, denKey, result.biome);
     applyEnergy(result.energy, result.energyUpdatedAt);
@@ -579,20 +581,27 @@ export function renderSiteCard(energy: number): HTMLElement {
   }
   // The den's buttons follow who holds it, so the reason reads first.
   card.append(actions);
-  for (const creature of enemyHeld ? [] : guardChoices(state.me?.creatures ?? [])) {
-    const name = creatureDisplayName(creature);
-    const availability = availabilityOf(creature, now);
+  // O7: one Guard button opens a creature picker, instead of a button per
+  // creature burying the site card (onboarding-v2 §8.1).
+  const guardable = enemyHeld ? [] : guardChoices(state.me?.creatures ?? []);
+  if (guardable.length > 0 && !state.guardPick) {
     actions.append(
       withCost(
         actionButton(
-          `Guard with ${name}`,
-          { action: "guard", creatureId: creature.id },
-          () => guardSite(creature),
-          energy < ACTION_COSTS.guard || (!availability.available && availability.reason === "ko"),
+          "Guard this den",
+          { action: "guard-open" },
+          () => {
+            state.guardPick = true;
+            render();
+          },
+          energy < ACTION_COSTS.guard,
         ),
         ACTION_COSTS.guard,
       ),
     );
+  }
+  if (guardable.length > 0 && state.guardPick) {
+    card.append(renderGuardPicker(guardable, energy, now));
   }
   const owner = currentDenOwner();
   if (canChallengeDen(state.me?.profile?.tribeId ?? null, owner)) {
@@ -613,6 +622,62 @@ export function renderSiteCard(energy: number): HTMLElement {
     }
   }
   return card;
+}
+
+/**
+ * O7 Guard picker: pick who guards this den. Posted creatures first (a post
+ * can be refreshed), then healthy by Guard, resting last with their timer and
+ * no button until they are back. The server still decides the outcome.
+ */
+export function renderGuardPicker(
+  choices: readonly Creature[],
+  energy: number,
+  now: number,
+): HTMLElement {
+  const box = el("div", { className: "challenge-picker guard-picker", data: { guardPicker: "" } });
+  box.append(el("p", { text: "Who guards this den? They earn Shells and materials each day." }));
+  for (const creature of choices) {
+    const availability = availabilityOf(creature, now);
+    const resting = !availability.available && availability.reason === "ko";
+    const row = el("div", {
+      className: `pick-row guard-row${resting ? " is-ko" : ""}`,
+      data: { guardCreature: creature.id },
+    });
+    const label = el("span", { className: "guard-label" });
+    label.append(el("strong", { text: creatureDisplayName(creature) }));
+    const status = resting
+      ? `Resting · back in ${formatKoRemaining(availability.koRemainingMs)}`
+      : availability.available
+        ? "Home"
+        : "Guarding";
+    label.append(
+      el("span", {
+        text: `Lv ${levelForXp(creature.xp ?? 0)} · ${status}`,
+        className: "tend-note",
+        data: resting ? { koCountdown: creature.id } : {},
+      }),
+    );
+    row.append(creatureArt(creature, 1), label);
+    row.append(
+      withCost(
+        actionButton(
+          resting ? "Resting" : availability.available ? "Guard" : "Refresh post",
+          { action: "guard", creatureId: creature.id },
+          () => guardSite(creature),
+          resting || energy < ACTION_COSTS.guard,
+        ),
+        ACTION_COSTS.guard,
+      ),
+    );
+    box.append(row);
+  }
+  box.append(
+    actionButton("Cancel", { action: "guard-cancel" }, () => {
+      state.guardPick = false;
+      render();
+    }),
+  );
+  return box;
 }
 
 // The Blight on this site (ADR-0037): shown from the cached pulse, no request.

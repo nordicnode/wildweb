@@ -8,6 +8,7 @@ import {
   creatureOrders,
   formatOrdersInput,
   formatOrdersText,
+  matchingOrderPreset,
   orderPresets,
   ordersCatalogueLines,
   parseOrdersText,
@@ -125,6 +126,11 @@ describe("plain-text orders editor helpers (ADR-0117)", () => {
       suggestedOrdersForCreature(creature()),
     );
     expect(creatureOrders(creature())).toEqual(suggestedOrdersForCreature(creature()));
+    // O7 presets-first: the detail can name the preset the creature already
+    // fights by, and say "custom" (null) when its rules match no preset.
+    const brawlerOrders = presetOrdersForCreature(creature(), "brawler");
+    expect(matchingOrderPreset(creature({ orders: brawlerOrders }))).toBe("brawler");
+    expect(matchingOrderPreset(creature({ orders: saved }))).toBeNull();
     const lines = ordersCatalogueLines();
     expect(lines).toHaveLength(24 + 6 + 1);
     expect(lines[0]).toMatch(/^self\.hp\.below \(25\/50\/75\)/);

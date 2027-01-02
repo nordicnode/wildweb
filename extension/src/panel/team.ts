@@ -43,6 +43,7 @@ import {
   creatureOrders,
   formatOrdersInput,
   formatOrdersText,
+  matchingOrderPreset,
   orderPresets,
   ordersCatalogueLines,
   parseOrdersText,
@@ -230,7 +231,6 @@ export function saveOrders(creature: Creature, text: string): void {
         ),
       };
     }
-    state.ordersEdit = null;
     state.notice = `Orders saved for ${creatureDisplayName(creature)}.`;
     void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
   });
@@ -562,9 +562,14 @@ function creatureDetail(
     );
     card.append(trainSpotCard(creature));
   }
-  // Battle plan fold (onboarding-v2 §8.1): the loadout and orders editors sit
-  // behind one fold so the everyday detail stays short.
-  const prep = foldDetails(`prep:${creature.id}`, "Battle plan: moves and orders", "battle-prep");
+  // Battle prep fold (O7, onboarding-v2 §8.1): loadout, held item and orders
+  // sit behind one fold so the everyday detail stays short.
+  const prep = foldDetails(
+    `prep:${creature.id}`,
+    "Battle prep: moves, item and orders",
+    "battle-prep",
+  );
+  prep.dataset.battlePrep = creature.id;
   // Plain-text loadout editor (ADR-0113): 1-4 techniques from the launch set.
   const loadoutIds = creatureLoadout(creature);
   const loadoutRow = el("div", { className: "pick-row", data: { loadout: creature.id } });
@@ -667,66 +672,82 @@ function creatureDetail(
       }),
     );
   }
-  card.append(itemRow);
-  // Plain-text orders editor (ADR-0117): JSON rules, presets and "Suggest orders".
+  prep.append(itemRow);
+  // Orders (ADR-0117), presets first (O7): one tap picks a named plan and
+  // saves it through the same route; writing rules by hand sits under
+  // Advanced, so a new player never meets the text format first.
   const orders = creatureOrders(creature);
-  const ordersRow = el("div", { className: "pick-row", data: { orders: creature.id } });
+  const currentPresetId = matchingOrderPreset(creature);
+  const currentPreset = orderPresets().find((preset) => preset.id === currentPresetId);
+  const ordersRow = el("div", {
+    className: "orders-row",
+    data: { orders: creature.id, ordersPreset: currentPresetId ?? "custom" },
+  });
   ordersRow.append(
-    el("p", { text: `Orders: ${formatOrdersText(orders)}`, className: "tend-note" }),
+    el("p", {
+      text: currentPreset
+        ? `Orders: ${currentPreset.name} plan · ${formatOrdersText(orders)}`
+        : `Orders: custom plan · ${formatOrdersText(orders)}`,
+      className: "tend-note",
+    }),
   );
-  if (state.ordersEdit === creature.id) {
-    const input = document.createElement("textarea");
-    input.value = formatOrdersInput(orders);
-    input.rows = 8;
-    input.setAttribute("aria-label", "Orders JSON");
-    input.dataset.ordersInput = creature.id;
-    input.disabled = state.busy;
-    ordersRow.append(input);
-    const presetRow = el("div", { className: "pick-row" });
-    for (const preset of orderPresets()) {
-      presetRow.append(
-        actionButton(
-          preset.name,
-          { action: "orders-preset", preset: preset.id, creature: creature.id },
-          () => {
-            input.value = formatOrdersInput(presetOrdersForCreature(creature, preset.id));
-          },
-        ),
-      );
+  const presetRow = el("div", { className: "preset-row" });
+  for (const preset of orderPresets()) {
+    const button = actionButton(
+      preset.name,
+      { action: "orders-preset", preset: preset.id, creature: creature.id },
+      () => saveOrders(creature, formatOrdersInput(presetOrdersForCreature(creature, preset.id))),
+    );
+    if (preset.id === currentPresetId) {
+      button.classList.add("is-current");
+      button.setAttribute("aria-pressed", "true");
     }
-    presetRow.append(
-      actionButton("Suggest orders", { action: "orders-suggest", creature: creature.id }, () => {
-        input.value = formatOrdersInput(suggestedOrdersForCreature(creature));
-      }),
-    );
-    ordersRow.append(presetRow);
-    ordersRow.append(
-      actionButton("Save orders", { action: "orders-save", creature: creature.id }, () =>
-        saveOrders(creature, input.value),
-      ),
-      actionButton("Cancel", { action: "orders-cancel" }, () => {
-        state.ordersEdit = null;
-        render();
-      }),
-    );
-    const catalogue = document.createElement("details");
-    catalogue.className = "dex";
-    const lines = ordersCatalogueLines();
-    catalogue.append(el("summary", { text: `Order conditions and targets (${lines.length})` }));
-    const list = el("ul", { className: "rest-list" });
-    for (const line of lines) {
-      list.append(el("li", { text: line }));
-    }
-    catalogue.append(list);
-    ordersRow.append(catalogue);
-  } else {
-    ordersRow.append(
-      actionButton("Edit orders", { action: "orders-edit", creature: creature.id }, () => {
-        state.ordersEdit = creature.id;
-        render();
-      }),
-    );
+    presetRow.append(button);
   }
+  presetRow.append(
+    actionButton("Suggest orders", { action: "orders-suggest", creature: creature.id }, () =>
+      saveOrders(creature, formatOrdersInput(suggestedOrdersForCreature(creature))),
+    ),
+  );
+  ordersRow.append(presetRow);
+  ordersRow.append(
+    el("p", {
+      text: currentPreset
+        ? currentPreset.description
+        : "Pick a plan above, or write your own rules under Advanced.",
+      className: "tend-note",
+      data: { ordersPlan: currentPresetId ?? "custom" },
+    }),
+  );
+  const advanced = foldDetails(
+    `orders-advanced:${creature.id}`,
+    "Advanced: write your own rules",
+    "orders-advanced",
+  );
+  advanced.dataset.ordersAdvanced = creature.id;
+  const input = document.createElement("textarea");
+  input.value = formatOrdersInput(orders);
+  input.rows = 8;
+  input.setAttribute("aria-label", "Battle orders, written by hand");
+  input.dataset.ordersInput = creature.id;
+  input.disabled = state.busy;
+  advanced.append(input);
+  advanced.append(
+    actionButton("Save orders", { action: "orders-save", creature: creature.id }, () =>
+      saveOrders(creature, input.value),
+    ),
+  );
+  const catalogue = document.createElement("details");
+  catalogue.className = "dex";
+  const lines = ordersCatalogueLines();
+  catalogue.append(el("summary", { text: `Order conditions and targets (${lines.length})` }));
+  const list = el("ul", { className: "rest-list" });
+  for (const line of lines) {
+    list.append(el("li", { text: line }));
+  }
+  catalogue.append(list);
+  advanced.append(catalogue);
+  ordersRow.append(advanced);
   prep.append(ordersRow);
   card.append(prep);
   if (restingRow) {
@@ -919,7 +940,7 @@ export function renderTeamTab(section: HTMLElement): void {
   } else {
     roster.append(
       el("p", {
-        text: "Tap a creature to train it, give it an item or set its battle plan.",
+        text: "Tap a creature to train it or set its battle prep.",
         className: "tend-note",
       }),
     );
