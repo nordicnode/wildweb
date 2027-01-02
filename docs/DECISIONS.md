@@ -4174,3 +4174,19 @@ Consequences:
 - "Rebased, head Y, CI rerunning" chat posts are obsolete; reviewers read the card.
 - Tests: `tools/agent-irc/test/pr-cards.test.mjs` (6 cases, red first: PR parsing, check summarising, card summary, sweep sync + one non-waking event on push + 60 s throttle, GitHub failure/backoff, done tasks skipped) with a fixture GitHub; full agent-irc suite green.
 - Needs UI: none (board card line included). Needs graphics: none.
+
+## ADR-0598 — Daily catch quests read abundance and point at Abundant biomes (task #38)
+
+Status: Accepted (2027-01-01, PINE, board task #38). Cohesion audit §5.5 ("Abundance vs catch quests"). No migration, no new route, no UI or copy change.
+
+Context: "Catch 3 in the Swamp" pushed every player onto the biome's common creature until abundance (ADR-0109) marked it Scarce and halved the catch reward — two systems fighting. The quest generator chose biome/type/weather parameters blind to the pulse's abundance table.
+
+Decision:
+- **Generator reads abundance** (`shared/src/quests.ts`): `generateQuests` takes an optional `abundance` table (the pulse's `PulseAbundance`). For catch-family quests with a biome, type or weather parameter, the target biome is read by its common (native) creature — the one a biome catch quest mostly catches. Biomes whose common creature is Abundant are the only targets; with none Abundant, Scarce biomes are left out; when every biome is Scarce, or none is either, there is no steering and the pick is byte-for-byte the old one. The seeded pick still varies per player among the allowed biomes, and template/goal draws are unchanged, so only the parameter (and the egg biome that follows it) moves.
+- **Day-start snapshot, server-side** (`server/src/quests.ts`): the Worker passes the abundance from the day's first pulse (`forHour(day * 24)`), never the current hour's. Quest sets are regenerated on every read from the day seed, so an hourly table would swap a quest's biome mid-day and strand progress already counted toward it; the day-start table is fixed for the day, and listing, claim and reroll all read the same snapshot. If the day's first pulse is not stored (a missed midnight tick) or the read fails, daily catch quests keep their old picks for that day. Weekly quests have no biome/type/weather catch parameters and are unchanged.
+- **Catch only**: scout, guard, forage and cleanse biome quests are not steered — visiting a Scarce biome to scout or guard harms nothing. No player site, domain or URL is read, sent or stored (ADR-0043); the only new input is the server's own pulse.
+
+Consequences:
+- A daily catch quest now sends players where the common creature is plentiful today, and never into a biome already thinned to Scarce while another biome will do — quest pressure and abundance pull the same way, and the halved-reward trap is avoided at the source.
+- Tests (red first): `shared/test/quests.test.ts` scarce/abundant swap for catch-biome, catch-type and catch-weather steering, no-Abundant and all-Scarce fallbacks, neutral abundance equals the old set, non-catch quests unsteered (3 failed before, 29 passed after); `server/test/quests.test.ts` day-start pulse steers GET /quests to the Abundant biome and later abundance movement never swaps the set (failed before with the Scarce biome, 24 passed after).
+- Needs UI: none — quest title/hint copy is unchanged and the existing Abundant/Scarce spawn tags already show the player why. Needs graphics: none.

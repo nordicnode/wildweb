@@ -8,6 +8,7 @@ import {
   eventConditionTags,
   generateQuests,
   type ProgressUpdate,
+  type PulseAbundance,
   pickScrollReward,
   QUEST,
   type Quest,
@@ -238,6 +239,13 @@ interface Periods {
   daySeed: string;
   /** Active real-world event condition tags (E1, ADR-0122). */
   events: readonly string[];
+  /**
+   * Species abundance from the day's first pulse (ADR-0598), steering daily
+   * catch quests to Abundant biomes. Absent when that pulse is not stored
+   * (a missed midnight tick): catch quests then keep their old picks, and
+   * either way the table cannot move under the player during the day.
+   */
+  abundance?: PulseAbundance | undefined;
 }
 
 function periodsFor(pulse: WorldPulse | null, nowMs: number): Periods | null {
@@ -333,6 +341,7 @@ function buildSets(
     rerolledSlot: state.rerollSlot,
     activeEvents: periods.events,
     systems: systems.daily,
+    abundance: periods.abundance,
   });
   const weekly = generateQuests({
     period: "weekly",
@@ -457,6 +466,17 @@ export function registerQuestRoutes(app: Hono<AppEnv>, ctx: QuestRouteContext): 
         ok: false,
         response: errorResponse(c, 503, "world_unavailable", "Today's World Pulse is not ready"),
       };
+    }
+    // Catch quests read abundance as it stood in the day's first pulse
+    // (ADR-0598), never the current hour's: the set is regenerated on every
+    // read, so an hourly table would swap a quest's biome mid-day and strand
+    // the progress already counted toward it. A missing day-start pulse (or
+    // a failed read) leaves the old picks in place for the day.
+    const dayStart = await ctx.pulses
+      .forHour(repository, periods.day * 24, nowMs)
+      .catch(() => null);
+    if (dayStart && dayStart.state.day.index === periods.day) {
+      periods.abundance = dayStart.state.abundance;
     }
     const state = await repository.questState({
       userId,
