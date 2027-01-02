@@ -5,6 +5,7 @@ import {
   biomeTitleProgress,
   earnedBiomeTitles,
   SPAWN_TABLES,
+  seenNotCaughtHint,
   speciesSpawnBiomes,
   speciesWhereNow,
   type WorldPulse,
@@ -95,6 +96,24 @@ describe("dex where-to-find hints (ADR-0166)", () => {
       }),
     );
     expect(boosted.some((line) => line.includes("×"))).toBe(true);
+  });
+});
+
+describe("seen-not-caught hint (task #37, ADR-0607)", () => {
+  it("names the best biome in plain words without a pulse", () => {
+    expect(seenNotCaughtHint("bognewt")).toBe("Swamp — look there first");
+    expect(seenNotCaughtHint("not-a-species")).toBe("");
+  });
+
+  it("says biome, phase and today's weather from the pulse, no multipliers", () => {
+    // Hour 500002 puts the Swamp (offset 0) at night; Bognewt is boosted at
+    // night in every Swamp weather, and common there, so the Swamp wins.
+    const p = { ...pulse(), hour: 500_002 };
+    const swamp = speciesWhereNow("bognewt", p)[0];
+    expect(swamp?.phaseName).toBe("Night");
+    const hint = seenNotCaughtHint("bognewt", p);
+    expect(hint).toBe(`Swamp at night, more in ${swamp?.weather} today`);
+    expect(hint).not.toContain("×");
   });
 });
 

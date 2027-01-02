@@ -7,7 +7,11 @@
 import { clanGoalView, clanWarbandGoalView } from "../../shared/src/clans.ts";
 import { founderGenome } from "../../shared/src/creature-genome.ts";
 import { DEX_SPECIES_IDS } from "../../shared/src/creature-species.ts";
-import { biomeTitleProgress, whereToFindText } from "../../shared/src/dex-hints.ts";
+import {
+  biomeTitleProgress,
+  seenNotCaughtHint,
+  whereToFindText,
+} from "../../shared/src/dex-hints.ts";
 import { evolutionBranches, findEvolutionBranch } from "../../shared/src/evolution.ts";
 import {
   closeTileOfCell,
@@ -458,6 +462,7 @@ export function demoDex(now = Date.UTC(2027, 0, 1, 12)): unknown {
     weathers: i === 0 ? ["mist", "drizzle"] : [],
     bred: i === 1,
     where: whereToFindText(speciesId, pulse),
+    hint: seenAt(i) && !caughtAt(i) ? seenNotCaughtHint(speciesId, pulse) : "",
   }));
   const caught = species.filter((entry) => entry.caught).map((entry) => entry.speciesId);
   return {

@@ -871,37 +871,52 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
   if (want.includes("dex")) {
     // The Map's Dex tab against the demo /me/dex (4 caught, 5 seen of 50).
     const hub = await ctx.newPage();
-    await hub.setViewportSize({ width: 1600, height: 1048 });
+    await hub.setViewportSize({ width: 1366, height: 768 });
     watch(hub);
     await hub.goto(`chrome-extension://${id}/hub.html#dex`);
     await hub.waitForSelector("[data-dex-grid] .dex-card", { timeout: 15_000 });
     await hub.waitForTimeout(1000); // genome sprites compose asynchronously
     let file = path.join(out, "hub-dex.png");
-    await hub.screenshot({ path: file });
-    console.log("wrote", file);
-    await hub.locator(".dex-card.is-caught .dex-card-btn").first().click();
-    await hub.waitForSelector("[data-dex-detail]");
+    if (dpr === 1) {
+      await hub.screenshot({ path: file });
+      console.log("wrote", file);
+    }
+    // Seen-not-caught detail: the short where-to-find hint leads (task #37).
+    await hub.locator(".dex-card.is-seen .dex-card-btn").first().click();
+    await hub.waitForSelector("[data-dex-detail] [data-dex-hint]");
     await hub.waitForTimeout(500);
-    file = path.join(out, "hub-dex-detail.png");
+    if (dpr === 1) {
+      file = path.join(out, "hub-dex-detail-seen-hub1366.png");
+      await hub.screenshot({ path: file });
+      console.log("wrote", file);
+    }
+    // The same detail at panel widths: 360px in the DPR1 run, 400px in DPR2.
+    const narrow = dpr === 2 ? 400 : 360;
+    await hub.setViewportSize({ width: narrow, height: 760 });
+    await hub.waitForTimeout(400);
+    file = path.join(out, `hub-dex-detail-seen-${narrow}.png`);
     await hub.screenshot({ path: file });
     console.log("wrote", file);
+    await hub.setViewportSize({ width: 1366, height: 768 });
     await hub.keyboard.press("Escape");
     await hub.locator("[data-dex-filters] [data-value='caught']").click();
     await hub.waitForTimeout(500);
-    file = path.join(out, "hub-dex-filtered.png");
-    await hub.screenshot({ path: file, fullPage: true });
-    console.log("wrote", file);
+    if (dpr === 1) {
+      file = path.join(out, "hub-dex-filtered.png");
+      await hub.screenshot({ path: file, fullPage: true });
+      console.log("wrote", file);
+    }
   }
   await ctx.close();
 }
 
-if (
-  views.includes("home") ||
-  views.includes("breed") ||
-  views.includes("trader") ||
-  views.includes("dex")
-) {
-  await homeShots(views.filter((v) => v !== "tabs" && v !== "evolve"));
+if (views.includes("home") || views.includes("breed") || views.includes("trader")) {
+  await homeShots(views.filter((v) => v !== "tabs" && v !== "evolve" && v !== "dex"));
+}
+if (views.includes("dex")) {
+  // Hub 1366x768 plus the seen detail at 360px DPR1 and 400px DPR2 (#37).
+  await homeShots(["dex"], false, 1);
+  await homeShots(["dex"], false, 2);
 }
 if (views.includes("evolve")) {
   // 360 px DPR 1 and 400 px DPR 2, the panel sizes the picker must fit.

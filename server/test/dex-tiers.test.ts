@@ -102,6 +102,7 @@ interface DexEntryView {
   weathers: string[];
   bred: boolean;
   where?: string;
+  hint?: string;
 }
 
 async function dexOf(
@@ -209,6 +210,20 @@ describe("dex tiers through the real routes (ADR-0165)", () => {
     };
     expect(bognewt.where?.startsWith("Common in Swamp · Uncommon in Reef and Jungle")).toBe(true);
     expect(bognewt.where).toContain("Now — ");
+    // Task #37: no short hint until seen, then only while not caught.
+    expect(bognewt.hint ?? "").toBe("");
+    const at = new Date(START).toISOString();
+    ctx.repository.dex.set(`${USER}:bognewt`, {
+      timesSeen: 2,
+      timesCaught: 0,
+      firstSeenAt: at,
+      firstCaughtAt: null,
+    });
+    const seen = await entryFor(ctx, "bognewt");
+    expect(seen.seen).toBe(true);
+    expect(seen.caught).toBe(false);
+    expect(seen.hint).toMatch(/^[A-Z][a-z]+ at (dawn|day|dusk|night), .+ today$/);
+    expect(seen.hint).not.toContain("×");
 
     const body = (await ctx.request("/me/dex")).body as {
       titles: Array<{ biome: string; title: string; earned: boolean; total: number }>;
@@ -217,7 +232,6 @@ describe("dex tiers through the real routes (ADR-0165)", () => {
     expect(body.titles.every((title) => title.total === 4 && !title.earned)).toBe(true);
 
     // Catch every Swamp species (the Swamp set is also the Jungle set).
-    const at = new Date(START).toISOString();
     for (const speciesId of biomeSpecies("swamp")) {
       ctx.repository.dex.set(`${USER}:${speciesId}`, {
         timesSeen: 1,

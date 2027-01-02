@@ -49,6 +49,20 @@ describe("dex view (ADR-0166)", () => {
     expect(complete.startsWith("6/6 · complete · Common in Swamp")).toBe(true);
   });
 
+  it("leads a seen-not-caught entry with its short where-to-find hint (task #37)", () => {
+    const line = dexEntryDetail(
+      entry({
+        seen: true,
+        caught: false,
+        timesCaught: 0,
+        owned: 0,
+        hint: "Swamp at night, more in Drizzle today",
+      } as Partial<DexResponse["species"][number]>),
+    );
+    expect(line.startsWith("Swamp at night, more in Drizzle today · ")).toBe(true);
+    expect(line).toContain("Common in Swamp");
+  });
+
   it("hides the name but keeps a where-to-look hint for unseen species", () => {
     const line = dexEntryDetail(
       entry({

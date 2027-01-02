@@ -4245,3 +4245,18 @@ Decision:
 Consequences:
 - `extension/test/store-listings.test.ts` pins both tiles to their exact pixel sizes, the draft references, and the five screenshot names; the cases failed before this change (files missing) and pass after.
 - Needs UI: none. Needs graphics: the five screenshot captures, blocked as above.
+## ADR-0607 — Seen-not-caught where-to-find hint in the Dex (board task #37)
+
+Status: Accepted (2027-01-01, ELM). No migration. Builds on ADR-0166 (dex hints); ELM ADR block 0606–0613 (0606 used by task #30 / PR #321).
+
+Context: ADR-0166 already shows the full where-to-find line ("Common in Swamp · … Now — Swamp: Drizzle, night ×2.1") for every dex entry. For a species seen but not yet caught that is a wall of detail with a multiplier in it; the player needs one short plain-words line saying where to look right now.
+
+Decision:
+- **Pure shared hint** (`seenNotCaughtHint` in `shared/src/dex-hints.ts`): ranks the species' spawn biomes by spawn-table rarity, then today's pulse phase/weather boost and abundance, and writes one line — "Swamp at night, more in Drizzle today" (fewer/scarce/plenty variants in plain words, no odds or multipliers). Without a pulse it names the home biome ("Swamp — look there first"); unknown species get "".
+- **Server-authoritative**: `GET /me/dex` adds `hint` only for seen-not-caught entries, computed in the Worker from the stored pulse like the existing `where` line. No site, domain or URL is read, sent or stored (ADR-0043).
+- **Shown in Dex detail**: the Hub dex detail leads its "Where to find it" section with the hint (`[data-dex-hint]`, existing classes, no CSS/art change) above the full ADR-0166 line, and the shared dex entry line (`dexEntryDetail`) leads with it too. Caught and unseen entries are unchanged.
+- **Demo/shots**: the demo dex carries the same hint; `pnpm shots … dex` opens a seen-not-caught card and captures the detail at Hub 1366x768, 360px DPR1 and 400px DPR2.
+
+Consequences:
+- Tests (red first): `shared/test/dex-hints.test.ts` (no-pulse home biome, pulse biome/phase/weather line with no multiplier), `extension/test/dex-view.test.ts` (seen-not-caught line leads with the hint), `server/test/dex-tiers.test.ts` (hint empty before seen, plain-words line while seen-not-caught).
+- Needs UI: none beyond the hint line above. Needs graphics: none.
