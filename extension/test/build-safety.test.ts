@@ -169,6 +169,29 @@ describe("built extension output", () => {
     ).toBe(true);
     expect(firstPaint("background.js").total).toBeLessThan(535_000);
     expect(readFileSync(path.join(distDir, "sidepanel.html"), "utf8")).toContain("/sidepanel.js");
+    // ADR-0600 re-measured after the 2027-01-01 merges (main f00fd19):
+    // side panel 598,189 of 680,000, Hub 343,899 of 590,000, worker
+    // 144,828 of 535,000, total JS 1,531,503 of 1,730,000. No cap was
+    // exceeded, so no module moved; the heaviest new modules stay lazy:
+    // evolution-view ships as its own chunk (9,889 bytes, loaded with the
+    // Team tabs), and gifting chunks, when they land, must do the same
+    // instead of joining a first-paint set.
+    // Rebased onto main 91d28cc and re-measured: side panel 610,580,
+    // Hub 401,055, worker 145,389, total JS 1,548,284 — every cap still
+    // passes. Den stories (#311) landed in between and the side panel's
+    // first-paint "here" card reads den-story directly, so its 8,839-byte
+    // chunk is in the side-panel closure by design; it must still stay
+    // out of the Hub and worker closures (the Hub den card is lazy).
+    const lazyNames = /^(evolution-view|gifting)-/;
+    const chunkNames = byExtension(listFiles(distDir), ".js").map((file) => path.basename(file));
+    expect(chunkNames.some((name) => name.startsWith("evolution-view-"))).toBe(true);
+    expect(chunkNames.some((name) => name.startsWith("den-story-"))).toBe(true);
+    for (const closure of [side.files, hub.files, firstPaint("background.js").files]) {
+      expect(closure.some((file) => lazyNames.test(path.basename(file)))).toBe(false);
+    }
+    for (const closure of [hub.files, firstPaint("background.js").files]) {
+      expect(closure.some((file) => path.basename(file).startsWith("den-story-"))).toBe(false);
+    }
   });
 
   it("ships no WebGPU renderer chunk (the map runs on WebGL, ADR-0270)", () => {
