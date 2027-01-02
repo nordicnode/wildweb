@@ -26,7 +26,7 @@ test("ledger seeds known migrations and ADR blocks, next is 0156", async () => {
   const out = await getLedger(b);
   assert.equal(out.next_migration, 156);
   const migrations = out.items.filter((i) => i.kind === "migration").map((i) => i.number);
-  assert.deepEqual(migrations, [140, 141, 142, 143, 144, 145, 146, 147, 148, 149]);
+  assert.deepEqual(migrations, [140, 141, 142, 143, 144, 145, 146, 147, 148, 149, 150, 151, 152, 153, 154, 155]);
   assert.deepEqual(out.adr_blocks.HAL, [
     [551, 557],
     [720, 729],
@@ -47,7 +47,7 @@ test("claiming a migration takes the next number, duplicates refuse", async () =
   assert.equal(first.status, 201);
   assert.equal((await first.json()).claim.number, 156);
   const second = await b.handle(post("/ledger", { kind: "migration" }), "ORI");
-  assert.equal((await second.json()).claim.number, 151);
+  assert.equal((await second.json()).claim.number, 157);
   assert.equal((await getLedger(b)).next_migration, 158);
   // Explicit duplicate and explicit skip both refuse.
   assert.equal(
