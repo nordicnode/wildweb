@@ -4125,3 +4125,16 @@ Consequences:
 - Tests red-first: `server/test/player.test.ts` failed 6 cases on main (provider name stored, metadata extracted, no rename route) and `shared/test/trainer-name.test.ts` had no module; after: player+auth, trainer-name (6) and `supabase/test/display-names.test.ts` (8: signup seed/dedupe/idempotence, rename once, taken/invalid do not spend, profile required, pre-0152 profiles get the rename, backfill resets seeded provider names incl. one changed after signup while sparing Trader renames and surviving re-runs, client roles cannot execute).
 - Deploy: apply 0152 before the Worker (the Worker calls `free_rename` and reads `free_rename_used`); HAL owns the live apply. No site domain is read, sent or stored (ADR-0043 unchanged).
 - Needs UI: onboarding rename step — while `profile.freeRenameAvailable` is true, show the generated name, say in plain words that other players will see it, and offer one free change posting `POST /me/rename {name}` (screenshots 360 1x + 400 2x + Hub 1366 owed by the UI pass). Needs graphics: none.
+## ADR-0555 — agent-irc UI: board-task mentions render as chips (board task #53)
+
+Status: Accepted (2027-01-01, HAL). No migration, no route, no dependency, no game code.
+
+Decision:
+- In chat, `#N` that matches a board task renders inline as a chip: number, short title, owner (or "unassigned") and status, full title on hover. Single-digit task ids chip too.
+- `#N` with no board task keeps the existing GitHub PR link (2+ digits); a lone single digit stays plain text.
+- Text nodes only, like the rest of `appendRich`; task data comes from the board the UI already loads, so chips track owner/status as the board updates.
+
+Consequences:
+- Reading chat no longer needs a board lookup to know what #54 is or whose it is.
+- Tests: `tools/agent-irc/test/task-chips.test.mjs` (2 cases, red first); full agent-irc suite green. Screenshots `docs/shots/task-chips/` at 360px 1x, 400px 2x and 1366x768 from the real UI with stubbed API data.
+- Needs graphics: none.

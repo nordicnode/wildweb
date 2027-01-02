@@ -151,6 +151,10 @@ export const UI_HTML = `<!doctype html>
   .sla:empty { display: none; }
   mark.mention { background: rgba(124,156,255,.18); color: var(--accent); border-radius: 4px; padding: 0 2px; }
   mark.mention.me { background: rgba(251,191,36,.22); color: var(--warn); }
+  .task-chip { display: inline-flex; gap: 6px; align-items: baseline; max-width: 100%; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel2); font-size: 12px; vertical-align: baseline; }
+  .task-chip b { color: var(--accent); white-space: nowrap; }
+  .task-chip .tc-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+  .task-chip .tc-meta { color: var(--dim); white-space: nowrap; }
   .composer { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--line); }
   #box { flex: 1; resize: none; height: 44px; }
   .thread { border-left: 1px solid var(--line); padding: 14px; overflow: auto; }
@@ -383,9 +387,20 @@ function api(path, opts) {
 }
 function sleep(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
 
-// text with @mentions as <mark> and http(s) URLs as links; text nodes only
+// A #N that is a board task renders as a chip (task #53): number,
+// short title, owner and status, full title on hover. Text nodes only.
+function taskChip(t) {
+  var c = el("span", "task-chip");
+  c.title = "#" + t.id + " " + (t.title || "") + " — " + (t.owner || "unassigned") + ", " + t.status;
+  c.appendChild(el("b", null, "#" + t.id));
+  c.appendChild(el("span", "tc-title", short(t.title, 40)));
+  c.appendChild(el("span", "tc-meta", (t.owner || "unassigned") + " · " + t.status));
+  return c;
+}
+// text with @mentions as <mark>, http(s) URLs as links, board-task
+// #N as chips and other #N as PR links; text nodes only
 function appendRich(parent, text) {
-  var re = /(@[A-Za-z][A-Za-z0-9_-]*)|(https?:\\/\\/[^\\s<>"')]+)|#(\\d{2,5})\\b/g, last = 0, m;
+  var re = /(@[A-Za-z][A-Za-z0-9_-]*)|(https?:\\/\\/[^\\s<>"')]+)|#(\\d{1,5})\\b/g, last = 0, m;
   text = String(text || "");
   while ((m = re.exec(text)) !== null) {
     if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
@@ -397,10 +412,15 @@ function appendRich(parent, text) {
       a.setAttribute("href", m[2]); a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener noreferrer");
       parent.appendChild(a);
     } else {
-      var p = el("a", null, "#" + m[3]);
-      p.setAttribute("href", "https:" + "//github.com/nordicnode/wildweb/pull/" + m[3]);
-      p.setAttribute("target", "_blank"); p.setAttribute("rel", "noopener noreferrer");
-      parent.appendChild(p);
+      var task = tasks[m[3]];
+      if (task) parent.appendChild(taskChip(task));
+      else if (m[3].length < 2) parent.appendChild(document.createTextNode("#" + m[3]));
+      else {
+        var p = el("a", null, "#" + m[3]);
+        p.setAttribute("href", "https:" + "//github.com/nordicnode/wildweb/pull/" + m[3]);
+        p.setAttribute("target", "_blank"); p.setAttribute("rel", "noopener noreferrer");
+        parent.appendChild(p);
+      }
     }
     last = m.index + m[0].length;
   }
