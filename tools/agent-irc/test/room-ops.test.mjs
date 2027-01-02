@@ -2,17 +2,17 @@
 // Task #24: desktop room backups (keep 7) + health watch.
 import assert from "node:assert/strict";
 import {
-  mkdtempSync,
-  mkdirSync,
-  writeFileSync,
-  readFileSync,
-  readdirSync,
   existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { backupState, restoreState, pruneBackups } from "../bin/backup-state.mjs";
+import { backupState, pruneBackups, restoreState } from "../bin/backup-state.mjs";
 import { checkHealth } from "../bin/health-check.mjs";
 
 function fixture() {
