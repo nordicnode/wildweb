@@ -15,6 +15,8 @@ export type ErrorCode =
   | "bad_request"
   | "season_unavailable"
   | "bond_low"
+  | "boss_closed"
+  | "boss_gone"
   | "breed_cap"
   | "breed_cooldown"
   | "catch_cap"

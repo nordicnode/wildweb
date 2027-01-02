@@ -11,10 +11,11 @@
 // biome/far flag derived on-device, so a strike never tells the server where
 // the player is browsing. KO-only, as everywhere: nothing is ever lost.
 //
-// Not wired yet (PARTIAL, ADR-0572): no calendar, Capital, endpoint,
-// migration or card reads this. Those are titans.md milestones T1-T3 and
-// need Hark's scope call, including how this sits beside the unmerged
-// feat/world-boss design (ADR-0283 on that branch).
+// Wired by world boss v1 (ADR-0573): shared/src/world-boss.ts and
+// server/src/world-boss.ts run the strike bout, phases, shield, daily cap
+// and personal loot tiers against one shared HP pool. Still PARTIAL: no
+// Capital calendar, turnout-scaled HP, support roles, squad bouts, Far
+// Echo, egg chest or card yet (titans.md milestones T2-T3).
 
 export const TITAN = {
   /** Strike bout energy (titans.md 3.3). */

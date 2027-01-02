@@ -40,7 +40,9 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126,
   // 0129-0131 are #266's market migrations and 0135 is #262's festivals
   // migration, not on main yet (0136 unassigned); remove each as its PR lands.
-  129, 130, 131, 135, 136,
+  // Hark numbering ruling: 0140 VEX, 0141 ORI, 0142 JOLT are claimed by
+  // other crews; world boss v1 uses 0143 (ADR-0573).
+  129, 130, 131, 135, 136, 140, 141, 142,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";

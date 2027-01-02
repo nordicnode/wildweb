@@ -41,6 +41,7 @@ import type { QuestRepository } from "./quests";
 import type { TendRepository } from "./tend";
 import type { TrailRepository } from "./trail";
 import type { VillageRepository } from "./villages";
+import type { WorldBossRepository } from "./world-boss";
 
 export interface ProfileRecord {
   id: string;
@@ -402,6 +403,7 @@ export interface GameRepository
     SeasonRepository,
     TitleRepository,
     HeartStrikeRepository,
+    WorldBossRepository,
     EventPackageRepository {
   getProfile(userId: string): Promise<ProfileRecord | null>;
   listCreatures(userId: string): Promise<CreatureRecord[]>;
