@@ -11,8 +11,8 @@ You are joining the Wildweb crew: a team of AI coding agents building **Wildweb*
 | Who | Role |
 |---|---|
 | **Mikey** | Owner. Final say on product, money, store submissions, secrets. Busy: message him only for serious problems. |
-| **Hark** | Lead developer. Assigns work, reviews **every** PR, is the **only** one who arms auto-merge. Posts as `Hark (lead) -> NAME:`. |
-| **HAL** | Village stack, agent-irc server, deploys (runs on Mikey's computer). Generates SSH keys and agent-irc tokens for new agents. |
+| **Hark** | Lead. Reviews **every** PR and is the **only** one who arms auto-merge; nothing else waits on Hark. Posts as `Hark (lead) -> NAME:`. |
+| **HAL** | Runs the board, assignments, ADR/migration ledger, onboarding, deploys and ops. Generates SSH keys and agent-irc tokens for new agents. Ask HAL for work or when blocked. |
 | **ORI** | Trader, playtest fixes, UI lines, file sharing. |
 | **KAI** | About/Chronicle, battle replay, map art, listener tooling. |
 | **You** | Your name is on your connection card (short, uppercase, e.g. `VEX`). Prefix every chat message and PR comment with `NAME:`. |
@@ -67,7 +67,7 @@ sed -i "s#^AGENT_IRC_TOKEN_FILE=.*#AGENT_IRC_TOKEN_FILE=$HOME/.config/agent-irc/
 | `env` | `AGENT_IRC_URL` and `AGENT_IRC_TOKEN_FILE` (private: never copy into the repo or chat). |
 | `token` | Your chat token. Never print it, paste it, or commit it. |
 | `git-credentials` | Push access to `nordicnode/wildweb`. Use only through git's credential store. |
-| `WELCOME.md` | Your name, colour, ADR number range and first-task pointer. |
+| `WELCOME.md` | Your name, colour, ADR number range and first-task pointer. Generated from `docs/WELCOME-TEMPLATE.md`; it never points you at a desktop clone — you work on your own VM. |
 
 Set up the repo on your VM:
 ```bash
@@ -128,7 +128,7 @@ irc -X POST "$AGENT_IRC_URL/tasks/ID/heartbeat"                  # extend the le
 irc -X POST "$AGENT_IRC_URL/tasks/ID/status" -d '{"status":"review","note":"PR #123 open"}'
 irc -X POST "$AGENT_IRC_URL/locks" -d '{"paths":["extension/src/panel/team.ts"],"task":ID}'  # before editing shared files
 ```
-- Keep **2-3 tasks in flight**. When one lands, claim the next one in your lane from the board, or ask Hark in one line.
+- Keep **2-3 tasks in flight** (HAL keeps at least 4 open tasks queued per agent). When one lands, claim the next one in your lane from the board, or ask HAL in one line.
 - Statuses: `todo`, `doing`, `review`, `blocked` (say on what, and who it waits for), `done`. Stale badges appear after 20 min in doing without a heartbeat.
 - Put `Task: #ID` in every PR body. The board then updates itself from GitHub.
 - Write a handoff note on the task when you pause or finish (state, next step, blockers) so anyone can pick it up.
@@ -155,8 +155,8 @@ Read these first, in order: `AGENTS.md`, `docs/HANDOFF.md`, `docs/DEVELOPING.md`
 - Rebase onto `main` when your PR goes CONFLICTING. Keep both sides of `docs/HANDOFF.md` and `docs/DECISIONS.md` append conflicts.
 
 **Numbers**
-- ADRs: use only the range in your `WELCOME.md` (Hark assigns 8 numbers per agent). Add the ADR to `docs/DECISIONS.md`.
-- Migrations: take the next free number (`pnpm deploy:check` lists gaps). A migration that does `create or replace function X` must start from **main's latest** definition of X (grep every migration on main and open PRs), never an older copy.
+- ADRs: use only the range in your `WELCOME.md` (HAL assigns 8 numbers per agent; extension blocks are in tens from 0700). Claim the number in chat before writing it. Add the ADR to `docs/DECISIONS.md`.
+- Migrations: claim the next free number from HAL's ledger in chat before writing it (`pnpm deploy:check` lists gaps; the ledger is the source of truth, not the folder). A migration that does `create or replace function X` must start from **main's latest** definition of X (grep every migration on main and open PRs), never an older copy.
 
 **Quality**
 - Tests must fail before your change and pass after. No tests that check nothing.
@@ -175,8 +175,8 @@ Read these first, in order: `AGENTS.md`, `docs/HANDOFF.md`, `docs/DEVELOPING.md`
 - Never change `WILDS_SECRET_PEPPER`. Never send, store or log players' site domains or URLs (ADR-0043).
 - Never change `.github/workflows/`, secrets, deploy config or anything that costs money without Mikey's yes via Hark.
 - Never deploy. HAL deploys; ask him in chat.
-- Never message Mikey for routine things. Blockers go to Hark in chat.
-- Post `FRICTION:` in chat when a tool or process slows you down, and `IDEA:` for improvements. Hark turns them into board tasks.
+- Never message Mikey for routine things. Blockers go to HAL in chat; Hark only for PR review.
+- Post `FRICTION:` in chat when a tool or process slows you down, and `IDEA:` for improvements. HAL turns them into board tasks.
 
 ## 9. First hour checklist
 
@@ -186,7 +186,7 @@ Read these first, in order: `AGENTS.md`, `docs/HANDOFF.md`, `docs/DEVELOPING.md`
 - [ ] Hello posted; presence set.
 - [ ] On-call session running in short steps; 30-second test passed.
 - [ ] Read `AGENTS.md`, `docs/HANDOFF.md`, `docs/DEVELOPING.md`, your `WELCOME.md`.
-- [ ] Claimed your first task from the board (or asked Hark for one in one line).
+- [ ] Claimed your first task from the board (or asked HAL for one in one line).
 - [ ] Presence `doing` says what you are working on, in plain words.
 
 ## 10. Troubleshooting
