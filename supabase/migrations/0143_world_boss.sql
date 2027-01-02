@@ -2,7 +2,7 @@
 -- act 2; ported from the unmerged feat/world-boss ADR-0283, renumbered from
 -- 0124: Hark's numbering ruling claims 0140 VEX, 0141 ORI, 0142 JOLT,
 -- 0143 for this boss v1).
--- One boss rises in a biome for the last day of every Blight week. Its
+-- One boss rises in a biome for the last three days of every Blight week. Its
 -- identity is a pure function of the week (shared/src/world-boss.ts);
 -- Postgres stores the boss the Worker opened and the strike ledger, and owns
 -- the one transaction that applies a strike to the shared HP pool. This
@@ -10,14 +10,22 @@
 --   * world_bosses: one row per Blight week (identity, shared HP, window);
 --   * world_boss_strikes: the ledger, one row per (player, requestId), so a
 --     retried request answers the same strike and never chips twice;
---   * world_boss_ensure(): opens the week's boss, first caller wins;
+--   * world_boss_turnout(): real turnout for sizing the pool — players who
+--     spent energy in the last 7 days (the Blight-heart definition, 0011),
+--     last week's median strike damage and how last week's boss ended;
+--   * world_boss_ensure(): opens the week's boss, first caller wins; the
+--     server computes max_hp via titanHpMax (titans.md 3.4: activePlayers7d
+--     x 4 x medianBoutDamage x 0.65, +/-15% on last week's outcome) and
+--     passes it in, SQL clamps it to 500..2,000,000;
 --   * world_boss_strike_apply(): checks the window and HP, the 3 s interval,
 --     the 6-a-day Titan action cap and energy, subtracts the damage, writes
 --     KO-only recovery (status 'ko' until ko_until; a creature is never
 --     deleted or taken), and on the fall pays each striker once on their
 --     own action tier (T1 1+, T2 4+, T3 10+ actions; accounts under 3 days
 --     earn T1 only) in existing economies only (Blightshards, Shells, a full
---     energy bar), hard-capped per player at the T3 chest.
+--     energy bar), hard-capped per player at the T3 chest. The Blightshard
+--     payout skips the 1,000 materials cap: a full bag must not silently
+--     eat the reward (Hark, PR #312 review).
 -- No site domain or URL is stored anywhere here (ADR-0043).
 -- Deploy order: apply 0143 before the Worker that ships ADR-0573.
 -- Idempotent: safe to paste twice.
@@ -27,7 +35,7 @@ create table if not exists public.world_bosses (
   biome text not null,
   species_id text not null,
   name text not null,
-  max_hp int not null check (max_hp > 0),
+  max_hp int not null check (max_hp >= 500 and max_hp <= 2000000),
   hp int not null check (hp >= 0 and hp <= max_hp),
   opens_at timestamptz not null,
   closes_at timestamptz not null,
@@ -85,8 +93,12 @@ begin
     raise exception 'world boss week must be zero or more';
   end if;
   if p_max_hp is null or p_max_hp <= 0 then
+    -- Turnout unknown (titanHpMax returned 0): do not spawn.
     raise exception 'world boss max hp must be positive';
   end if;
+  -- The server sizes the pool from turnout; SQL clamps it to a sane range
+  -- so no caller bug mints a trivial or unkillable boss.
+  p_max_hp := least(2000000, greatest(500, p_max_hp));
   insert into public.world_bosses
     (week, biome, species_id, name, max_hp, hp, opens_at, closes_at, created_at)
   values
@@ -104,6 +116,54 @@ begin
     'opens_at', v_boss.opens_at,
     'closes_at', v_boss.closes_at,
     'defeated_at', v_boss.defeated_at
+  );
+end;
+$$;
+
+-- Real turnout for sizing this week's pool (titans.md 3.4). The server
+-- feeds this into titanHpMax and passes the result to world_boss_ensure.
+-- Active = spent energy in the last 7 days, the same definition the Blight
+-- hearts use (0011). Median damage and the previous outcome come from last
+-- week's boss and strike ledger; both are null before the first hunt, and
+-- an early kill is a fall inside the hunt's first day (titans.md: dies
+-- before Thursday 17:00 of a Wed-Sat hunt).
+create or replace function public.world_boss_turnout(
+  p_week int,
+  p_now timestamptz
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_active int := 0;
+  v_median double precision;
+  v_prev public.world_bosses;
+  v_outcome text;
+begin
+  select count(*)::int into v_active
+    from public.profiles
+   where energy_updated_at > coalesce(p_now, now()) - interval '7 days';
+  select percentile_cont(0.5) within group (order by damage)
+    into v_median
+    from public.world_boss_strikes
+   where week = p_week - 1;
+  select * into v_prev from public.world_bosses where week = p_week - 1;
+  if found then
+    v_outcome := case
+      when v_prev.defeated_at is not null
+           and v_prev.defeated_at <= v_prev.opens_at + interval '1 day'
+        then 'early-kill'
+      when v_prev.defeated_at is not null then 'kill'
+      when v_prev.closes_at <= coalesce(p_now, now()) then 'survived'
+      else null
+    end;
+  end if;
+  return jsonb_build_object(
+    'active_players_7d', v_active,
+    'median_bout_damage', v_median,
+    'previous_outcome', v_outcome
   );
 end;
 $$;
@@ -285,11 +345,14 @@ begin
        set shells = p.shells + v_shells[t.tier],
            energy = 12,
            energy_updated_at = p_now,
+           -- No 1,000 materials cap on this payout: a full bag must not
+           -- silently eat the reward. The bag may sit over the cap until
+           -- it is spent down; the T3 chest still bounds the amount.
            materials = jsonb_set(
              coalesce(p.materials, '{}'::jsonb),
              '{blightshard}',
-             to_jsonb(least(1000, coalesce((p.materials ->> 'blightshard')::int, 0)
-               + v_shards[t.tier]))
+             to_jsonb(coalesce((p.materials ->> 'blightshard')::int, 0)
+               + v_shards[t.tier])
            )
       from tiered t
      where p.id = t.player_id;
@@ -346,12 +409,18 @@ $$;
 revoke execute on function public.world_boss_ensure(
   int, text, text, text, int, timestamptz, timestamptz, timestamptz
 ) from public, anon, authenticated;
+revoke execute on function public.world_boss_turnout(
+  int, timestamptz
+) from public, anon, authenticated;
 revoke execute on function public.world_boss_strike_apply(
   uuid, int, text, int, text, jsonb, int, timestamptz, int, int, uuid[], timestamptz, jsonb
 ) from public, anon, authenticated;
 
 grant execute on function public.world_boss_ensure(
   int, text, text, text, int, timestamptz, timestamptz, timestamptz
+) to service_role;
+grant execute on function public.world_boss_turnout(
+  int, timestamptz
 ) to service_role;
 grant execute on function public.world_boss_strike_apply(
   uuid, int, text, int, text, jsonb, int, timestamptz, int, int, uuid[], timestamptz, jsonb

@@ -8,6 +8,7 @@ import {
   worldBossDefenderId,
   worldBossDefenders,
   worldBossFor,
+  worldBossHpMax,
   worldBossLine,
   worldBossRewardFor,
   worldBossRewardLine,
@@ -33,7 +34,7 @@ describe("the weekly world boss", () => {
     expect(a.week).toBe(WEEK);
     expect(WORLD_BIOMES).toContain(a.biome);
     expect(a.name).toBe(WORLD_BOSS_NAMES[a.biome]);
-    expect(a.maxHp).toBe(WORLD_BOSS.maxHp);
+    expect(a.maxHp).toBe(0); // unsized until turnout is known
     const biomes = new Set<string>();
     const species = new Set<string>();
     for (let week = WEEK; week < WEEK + 60; week++) {
@@ -79,7 +80,7 @@ describe("the spawn window from the world clock", () => {
 
 describe("the boss's plain-words lines", () => {
   it("says what the boss is doing and how much HP is left", () => {
-    const boss = worldBossFor(WEEK);
+    const boss = worldBossFor(WEEK, 1_500);
     const upcoming = worldBossLine(boss, boss.opensAt - 3 * HOUR_MS);
     expect(upcoming).toContain(boss.name);
     expect(upcoming).toContain("3 h");
@@ -158,10 +159,10 @@ describe("the boss's defender squad and damage", () => {
       }),
     ).toBe(0);
     // The Titan phase thresholds (titans.md 3.4), not the Heart's thirds.
-    expect(titanPhase(WORLD_BOSS.maxHp, WORLD_BOSS.maxHp)).toBe("awakening");
-    expect(titanPhase(Math.floor(WORLD_BOSS.maxHp * 0.6), WORLD_BOSS.maxHp)).toBe("bulwark");
-    expect(titanPhase(Math.floor(WORLD_BOSS.maxHp * 0.25), WORLD_BOSS.maxHp)).toBe("frenzy");
-    expect(titanPhase(0, WORLD_BOSS.maxHp)).toBe("defeated");
+    expect(titanPhase(1_500, 1_500)).toBe("awakening");
+    expect(titanPhase(900, 1_500)).toBe("bulwark");
+    expect(titanPhase(375, 1_500)).toBe("frenzy");
+    expect(titanPhase(0, 1_500)).toBe("defeated");
     expect(WORLD_BOSS.energyCost).toBe(3);
     expect(WORLD_BOSS.dailyCap).toBe(6);
   });
@@ -205,5 +206,39 @@ describe("personal loot tiers in existing economies", () => {
     );
     // No new currency: every reward lands in a wallet the game already has.
     expect(Object.keys(worldBossRewards(1)).sort()).toEqual(["blightshards", "shells"]);
+  });
+});
+
+describe("turnout-scaled HP (titanHpMax, ADR-0572)", () => {
+  it("sizes small and large turnouts, clamped to a sane range", () => {
+    // 10 active: 10 x 4 x 13 x 0.65 = 338, floored at the 500 minimum.
+    expect(worldBossHpMax({ activePlayers7d: 10 })).toBe(WORLD_BOSS.minHp);
+    expect(worldBossHpMax({ activePlayers7d: 100 })).toBe(3_380);
+    // Hark's large case: 5,000 active no longer falls in minutes.
+    expect(worldBossHpMax({ activePlayers7d: 5_000 })).toBe(169_000);
+    expect(worldBossHpMax({ activePlayers7d: 1_000_000 })).toBe(WORLD_BOSS.hpCap);
+    expect(WORLD_BOSS.minHp).toBe(500);
+    expect(WORLD_BOSS.hpCap).toBe(2_000_000);
+  });
+
+  it("applies the +/-15% previous-outcome and Calm adjustments", () => {
+    const base = { activePlayers7d: 100, medianBoutDamage: 13 };
+    expect(worldBossHpMax(base)).toBe(3_380);
+    expect(worldBossHpMax({ ...base, previousOutcome: "early-kill" })).toBe(3_887);
+    expect(worldBossHpMax({ ...base, previousOutcome: "survived" })).toBe(2_873);
+    expect(worldBossHpMax({ ...base, previousOutcome: "kill" })).toBe(3_380);
+    expect(worldBossHpMax({ ...base, calm: true })).toBe(2_873);
+  });
+
+  it("uses last week's median bout damage when there is one", () => {
+    expect(worldBossHpMax({ activePlayers7d: 100, medianBoutDamage: 20 })).toBe(5_200);
+    // No median yet (first hunt): the shared estimate, not a fixed pool.
+    expect(worldBossHpMax({ activePlayers7d: 100, medianBoutDamage: null })).toBe(3_380);
+    expect(WORLD_BOSS.medianBoutDamage).toBe(WORLD_BOSS.baseDamage + WORLD_BOSS.perDefender);
+  });
+
+  it("returns 0 when turnout is unknown, so the boss does not spawn", () => {
+    expect(worldBossHpMax({ activePlayers7d: 0 })).toBe(0);
+    expect(worldBossHpMax({ activePlayers7d: Number.NaN })).toBe(0);
   });
 });

@@ -8,7 +8,9 @@ import {
   TITAN,
   type TitanLootTier,
   type TitanPhase,
+  type TitanPreviousOutcome,
   titanContribution,
+  titanHpMax,
   titanLootTier,
 } from "./titan";
 import type { BiomeId } from "./types";
@@ -23,7 +25,8 @@ import { WORLD_BIOMES } from "./worldmap";
 // is a pure function of the week, so every Worker, the extension and
 // Postgres agree without anyone rolling dice. A strike is a short battle on
 // the v2 engine; its damage feeds one shared HP pool through the Titan
-// rules (shared/src/titan.ts: phases, the Bulwark shield, the daily cap),
+// rules (shared/src/titan.ts: turnout-scaled HP, phases, the Bulwark
+// shield, the daily cap),
 // and when the boss falls each striker is paid once, on their own actions
 // (personal loot tiers, never damage, no top-striker bonus), in the
 // economies that already exist (Blightshards, Shells, a full energy bar) —
@@ -38,8 +41,14 @@ export const WORLD_BOSS = {
   openHour: 96,
   /** Hours the boss stays open before it sinks back into the Blight. */
   windowHours: 72,
-  /** The boss's shared HP. */
-  maxHp: 1_500,
+  /**
+   * The shared HP pool is turnout-scaled (titanHpMax, titans.md 3.4), never
+   * fixed: these are only the sane bounds SQL also clamps to, so a tiny
+   * turnout still gets a boss worth striking and a huge one cannot mint an
+   * unkillable pool from a caller bug.
+   */
+  minHp: 500,
+  hpCap: 2_000_000,
   /** Energy per strike bout (titans.md 3.3). */
   energyCost: TITAN.strikeEnergyCost,
   /** Minimum gap between strikes per player, the same as a Cleanse. */
@@ -52,6 +61,12 @@ export const WORLD_BOSS = {
   perDefender: 5,
   /** A won battle adds this much damage on top. */
   winBonus: 5,
+  /**
+   * First-hunt median bout damage estimate for titanHpMax, from the damage
+   * formula above: a lost bout that downs one defender (base + perDefender).
+   * Once a hunt has run, the server feeds last week's real median instead.
+   */
+  medianBoutDamage: 13,
   /** Defenders in the boss's squad by Titan phase (the v2 side fields at most three). */
   defenderCount: { awakening: 3, bulwark: 3, frenzy: 3, defeated: 3 } as Readonly<
     Record<TitanPhase, number>
@@ -114,9 +129,10 @@ export function worldBossWindow(week: number): { opensAtHour: number; closesAtHo
 /**
  * The week's boss: its biome, species and name are drawn from the week index
  * alone, so every reader computes the same boss and Postgres stores the one the
- * Worker opened.
+ * Worker opened. `maxHp` is the turnout-sized pool (worldBossHpMax) once the
+ * server has sized it; 0 means unsized — turnout unknown, do not spawn.
  */
-export function worldBossFor(week: number): WorldBossRecord {
+export function worldBossFor(week: number, maxHp = 0): WorldBossRecord {
   const safeWeek = Math.max(0, Math.floor(Number.isFinite(week) ? week : 0));
   const rng = createRng(`world-boss:v1:${safeWeek}`);
   const biome = WORLD_BIOMES[rng.nextInt(0, WORLD_BIOMES.length)] as BiomeId;
@@ -128,11 +144,44 @@ export function worldBossFor(week: number): WorldBossRecord {
     biome,
     speciesId,
     name: WORLD_BOSS_NAMES[biome],
-    maxHp: WORLD_BOSS.maxHp,
+    maxHp: Number.isFinite(maxHp) ? Math.max(0, Math.floor(maxHp)) : 0,
     ...window,
     opensAt: window.opensAtHour * HOUR_MS,
     closesAt: window.closesAtHour * HOUR_MS,
   };
+}
+
+/**
+ * The shared HP pool for this week's turnout (titans.md 3.4, ADR-0572):
+ * `titanHpMax` — active players in the last 7 days x 4 attempts x median
+ * bout damage x 0.65, +15% after an early kill, -15% after a survival or a
+ * Calm start — clamped to WORLD_BOSS.minHp..hpCap. Returns 0 when turnout
+ * is unknown (no active players), and the server must not spawn then. A
+ * missing median (the first hunt) falls back to the shared estimate from
+ * the damage formula; after that the server passes last week's real median.
+ */
+export function worldBossHpMax(input: {
+  activePlayers7d: number;
+  medianBoutDamage?: number | null;
+  previousOutcome?: TitanPreviousOutcome | null;
+  calm?: boolean;
+}): number {
+  const median =
+    input.medianBoutDamage != null &&
+    Number.isFinite(input.medianBoutDamage) &&
+    input.medianBoutDamage > 0
+      ? input.medianBoutDamage
+      : WORLD_BOSS.medianBoutDamage;
+  const hp = titanHpMax({
+    activePlayers7d: input.activePlayers7d,
+    medianBoutDamage: median,
+    previousOutcome: input.previousOutcome ?? null,
+    ...(input.calm ? { calm: true } : {}),
+  });
+  if (hp === 0) {
+    return 0;
+  }
+  return Math.min(WORLD_BOSS.hpCap, Math.max(WORLD_BOSS.minHp, hp));
 }
 
 /** Where the boss stands at `nowMs`, given its hp and when it fell (if it did). */
@@ -171,6 +220,9 @@ export function worldBossLine(
   if (status === "upcoming") {
     const hours = Math.max(1, Math.ceil((boss.opensAt - nowMs) / HOUR_MS));
     return `${boss.name} reaches the ${biome} in ${hours} h.`;
+  }
+  if (!(boss.maxHp > 0)) {
+    return `${boss.name} is gathering strength in the ${biome}.`;
   }
   return `${boss.name} is rampaging in the ${biome}: ${Math.max(0, hp)} of ${boss.maxHp} HP left.`;
 }

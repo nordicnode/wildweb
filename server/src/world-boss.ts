@@ -23,6 +23,7 @@ import {
   TITAN,
   type TitanLootTier,
   type TitanPhase,
+  type TitanPreviousOutcome,
   type TrainingPoints,
   titanPhase,
   titanPhaseLine,
@@ -33,6 +34,7 @@ import {
   worldBossDamage,
   worldBossDefenders,
   worldBossFor,
+  worldBossHpMax,
   worldBossLine,
   worldBossRewardLine,
   worldBossRewards,
@@ -59,7 +61,9 @@ import type { PulseSource } from "./world";
 // to the one shared HP pool under the profile lock, writes KO-only recovery
 // (8 h, nothing is ever lost) for the player's knocked-out creatures, and
 // when the boss falls pays each striker once on their own action tier in
-// existing economies only (Blightshards, Shells, a full energy bar). The
+// existing economies only (Blightshards — a full bag never eats the
+// payout — Shells, a full energy bar). The pool is turnout-scaled
+// (titanHpMax from 7-day actives, last week's median and outcome). The
 // client sends creature ids and a request id only — never a site or URL.
 
 export interface WorldBossRecordState {
@@ -149,11 +153,23 @@ export interface WorldBossEnsureInput {
   now: number;
 }
 
+/** Real turnout the pool is sized from (titans.md 3.4); read from Postgres. */
+export interface WorldBossTurnout {
+  /** Players who spent energy in the last 7 days (the Blight-heart definition). */
+  activePlayers7d: number;
+  /** Median strike damage last week, or null before the first hunt. */
+  medianBoutDamage: number | null;
+  /** How last week's boss ended, for the +/-15% adjustment. */
+  previousOutcome: TitanPreviousOutcome | null;
+}
+
 export interface WorldBossRepository {
   /** The week's boss as stored, or null before anyone opened it. */
   worldBossForWeek(week: number): Promise<WorldBossRecordState | null>;
   /** Opens the week's boss; first caller wins and every later call answers the stored one. */
   worldBossEnsure(input: WorldBossEnsureInput): Promise<WorldBossRecordState>;
+  /** Turnout for sizing this week's pool; never writes. */
+  worldBossTurnout(week: number, now: number): Promise<WorldBossTurnout>;
   /** The stored strike for (player, requestId), so a retry answers it even after the fall. */
   worldBossStrikeFor(
     userId: string,
@@ -278,8 +294,12 @@ function bossBody(boss: WorldBossRecordState, nowMs: number) {
     closesAt: boss.closesAt,
     defeatedAt: boss.defeatedAt,
     status: worldBossStatus(record, nowMs, defeatedAt),
-    phase: titanPhase(boss.hp, boss.maxHp),
-    phaseLine: titanPhaseLine(titanPhase(boss.hp, boss.maxHp)),
+    // Unsized (maxHp 0) is not defeated: turnout is unknown, it has not spawned.
+    phase: boss.maxHp > 0 ? titanPhase(boss.hp, boss.maxHp) : "awakening",
+    phaseLine:
+      boss.maxHp > 0
+        ? titanPhaseLine(titanPhase(boss.hp, boss.maxHp))
+        : "It has not gathered yet. Check back when more trainers are about.",
     line: worldBossLine(record, nowMs, boss.hp, defeatedAt),
     // Personal loot preview: T1/T2/T3 chests, earned on your own actions.
     rewards: worldBossRewards(1),
@@ -296,7 +316,13 @@ export function registerWorldBossRoutes(app: Hono<AppEnv>, ctx: WorldBossRouteCo
     const nowMs = ctx.now();
     const week = worldBossWeekAt(nowMs);
     const stored = await repository.worldBossForWeek(week);
-    const planned = worldBossFor(week);
+    // Before anyone opens it, preview the turnout-sized pool (read-only;
+    // the first strike locks the size in Postgres). Turnout unknown sizes
+    // to 0: the card says it has not gathered, and nothing spawns.
+    const previewHp = stored
+      ? stored.maxHp
+      : worldBossHpMax(await repository.worldBossTurnout(week, nowMs));
+    const planned = worldBossFor(week, previewHp);
     const boss: WorldBossRecordState = stored ?? {
       week,
       biome: planned.biome,
@@ -384,7 +410,9 @@ export function registerWorldBossRoutes(app: Hono<AppEnv>, ctx: WorldBossRouteCo
       defeatedAt: null,
     };
     const seen = existing ?? plannedState;
-    if (seen.defeatedAt !== null || seen.hp <= 0) {
+    // Only a stored boss can be down; an unopened one is unsized (hp 0)
+    // until turnout sizes it below.
+    if (existing && (existing.defeatedAt !== null || existing.hp <= 0)) {
       return errorResponse(c, 409, "boss_gone", "That boss is already down");
     }
     if (nowMs < Date.parse(seen.opensAt)) {
@@ -393,18 +421,30 @@ export function registerWorldBossRoutes(app: Hono<AppEnv>, ctx: WorldBossRouteCo
     if (nowMs >= Date.parse(seen.closesAt)) {
       return errorResponse(c, 409, "boss_gone", "That boss has gone back to the Blight");
     }
-    const boss =
-      existing ??
-      (await repository.worldBossEnsure({
+    // Size the pool from real turnout via titanHpMax (server computes,
+    // SQL clamps 500..2,000,000). Unknown turnout sizes to 0: do not spawn.
+    let boss = existing;
+    if (!boss) {
+      const maxHp = worldBossHpMax(await repository.worldBossTurnout(week, nowMs));
+      if (maxHp === 0) {
+        return errorResponse(
+          c,
+          409,
+          "boss_closed",
+          "That boss has not gathered yet — not enough trainers about",
+        );
+      }
+      boss = await repository.worldBossEnsure({
         week,
         biome: planned.biome,
         speciesId: planned.speciesId,
         name: planned.name,
-        maxHp: planned.maxHp,
+        maxHp,
         opensAt: plannedState.opensAt,
         closesAt: plannedState.closesAt,
         now: nowMs,
-      }));
+      });
+    }
     const phase = titanPhase(boss.hp, boss.maxHp);
     const creatures = await repository.listCreatures(userId);
     const byId = new Map(creatures.map((creature) => [creature.id, creature]));

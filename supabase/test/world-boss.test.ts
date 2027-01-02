@@ -12,6 +12,8 @@ const USER_A = "11111111-1111-4111-8111-111111111111";
 const USER_B = "22222222-2222-4222-8222-222222222222";
 const WEEK = 2974;
 const BOSS = worldBossFor(WEEK);
+/** A turnout-sized pool the server would pass to ensure. */
+const BOSS_HP = 1_500;
 const OPEN_AT = BOSS.opensAt + 3_600_000;
 const REWARDS = {
   tiers: [
@@ -37,7 +39,7 @@ async function ensure(db: PGlite, week = WEEK, name = BOSS.name): Promise<Record
       BOSS.biome,
       BOSS.speciesId,
       name,
-      BOSS.maxHp,
+      BOSS_HP,
       iso(BOSS.opensAt),
       iso(BOSS.closesAt),
       iso(OPEN_AT),
@@ -121,12 +123,12 @@ describe("world boss v1 (0143)", () => {
     expect(first.biome).toBe(BOSS.biome);
     expect(first.species_id).toBe(BOSS.speciesId);
     expect(first.name).toBe(BOSS.name);
-    expect(first.hp).toBe(WORLD_BOSS.maxHp);
-    expect(first.max_hp).toBe(WORLD_BOSS.maxHp);
+    expect(first.hp).toBe(BOSS_HP);
+    expect(first.max_hp).toBe(BOSS_HP);
     expect(first.defeated_at).toBeNull();
     const second = await ensure(db, WEEK, "another name");
     expect(second.name).toBe(BOSS.name);
-    expect(second.hp).toBe(WORLD_BOSS.maxHp);
+    expect(second.hp).toBe(BOSS_HP);
     const rows = await db.query("select 1 from public.world_bosses where week = $1", [WEEK]);
     expect(rows.rows).toHaveLength(1);
   });
@@ -141,15 +143,15 @@ describe("world boss v1 (0143)", () => {
     });
     expect(first.outcome).toBe("struck");
     expect(first.damage).toBe(18);
-    expect(first.hp).toBe(WORLD_BOSS.maxHp - 18);
-    expect(first.hp_before).toBe(WORLD_BOSS.maxHp);
+    expect(first.hp).toBe(BOSS_HP - 18);
+    expect(first.hp_before).toBe(BOSS_HP);
     expect(first.your_damage).toBe(18);
     expect(first.your_actions).toBe(1);
     expect(first.tier).toBe(1);
     expect(first.reward).toBeNull();
     expect(first.defeated).toBe(false);
     expect(first.energy).toBe(12 - WORLD_BOSS.energyCost);
-    expect((await bossHp(db)).hp).toBe(WORLD_BOSS.maxHp - 18);
+    expect((await bossHp(db)).hp).toBe(BOSS_HP - 18);
 
     const second = await strike(db, {
       user: USER_B,
@@ -158,7 +160,7 @@ describe("world boss v1 (0143)", () => {
       now: OPEN_AT + 60_000,
     });
     expect(second.outcome).toBe("struck");
-    expect(second.hp).toBe(WORLD_BOSS.maxHp - 26);
+    expect(second.hp).toBe(BOSS_HP - 26);
     expect(second.your_damage).toBe(8);
     expect(second.your_actions).toBe(1);
   });
@@ -401,8 +403,8 @@ describe("world boss v1 (0143)", () => {
     expect(stored.week).toBe(WEEK);
     expect(stored.seed).toBe("seed-0123456789abcdef");
     expect(stored.result.damage).toBe(14);
-    expect(stored.result.hp).toBe(WORLD_BOSS.maxHp - 14);
-    expect((await bossHp(db)).hp).toBe(WORLD_BOSS.maxHp - 14);
+    expect(stored.result.hp).toBe(BOSS_HP - 14);
+    expect((await bossHp(db)).hp).toBe(BOSS_HP - 14);
     expect((await profile(db, USER_A)).energy).toBe(energyAfter);
   });
 
@@ -426,5 +428,115 @@ describe("world boss v1 (0143)", () => {
       now: OPEN_AT,
     });
     expect(tired.outcome).toBe("insufficient_energy");
+  });
+});
+
+describe("turnout sizing and full-bag payout (Hark blockers 1-2)", () => {
+  let db: PGlite;
+  beforeEach(async () => {
+    db = await createTestDb();
+    await createProfile(db, USER_A, "A");
+    await createProfile(db, USER_B, "B");
+  });
+  afterEach(async () => {
+    await db.close();
+  });
+
+  async function ensureHp(week: number, maxHp: number): Promise<Record<string, unknown>> {
+    const boss = worldBossFor(week);
+    const res = await db.query<{ r: Record<string, unknown> }>(
+      `select public.world_boss_ensure($1::int, $2::text, $3::text, $4::text, $5::int,
+         $6::timestamptz, $7::timestamptz, $8::timestamptz) as r`,
+      [
+        week,
+        boss.biome,
+        boss.speciesId,
+        boss.name,
+        maxHp,
+        iso(boss.opensAt),
+        iso(boss.closesAt),
+        iso(OPEN_AT),
+      ],
+    );
+    return res.rows[0]?.r as Record<string, unknown>;
+  }
+
+  it("clamps the server-computed pool to 500..2,000,000 in SQL", async () => {
+    expect((await ensureHp(WEEK, 10)).max_hp).toBe(500);
+    expect((await ensureHp(WEEK + 1, 99_000_000)).max_hp).toBe(2_000_000);
+    expect((await ensureHp(WEEK + 2, 169_000)).max_hp).toBe(169_000);
+  });
+
+  it("turnout counts 7-day actives, last week's median damage and outcome", async () => {
+    // Last week: fell inside its first day (early kill), strikes 10/20/30.
+    const prev = worldBossFor(WEEK - 1);
+    await ensureHp(WEEK - 1, 1_500);
+    for (const [i, damage] of [10, 20, 30].entries()) {
+      await strike(db, {
+        user: USER_A,
+        requestId: `boss-prev-000${i}`,
+        damage,
+        now: prev.opensAt + (i + 1) * 60_000,
+        week: WEEK - 1,
+      });
+      await db.query("update public.profiles set energy = 12 where id = $1", [USER_A]);
+    }
+    await db.query(
+      "update public.world_bosses set defeated_at = $2::timestamptz, hp = 0 where week = $1",
+      [WEEK - 1, iso(prev.opensAt + 3_600_000)],
+    );
+    // A spent energy inside 7 days, B did not (set after the prev strikes,
+    // which also touch energy_updated_at).
+    await db.query("update public.profiles set energy_updated_at = $2::timestamptz where id = $1", [
+      USER_A,
+      iso(OPEN_AT - 86_400_000),
+    ]);
+    await db.query("update public.profiles set energy_updated_at = $2::timestamptz where id = $1", [
+      USER_B,
+      iso(OPEN_AT - 30 * 86_400_000),
+    ]);
+    const res = await db.query<{ r: Record<string, unknown> }>(
+      "select public.world_boss_turnout($1::int, $2::timestamptz) as r",
+      [WEEK, iso(OPEN_AT)],
+    );
+    expect(res.rows[0]?.r).toEqual({
+      active_players_7d: 1,
+      median_bout_damage: 20,
+      previous_outcome: "early-kill",
+    });
+    // A survived previous boss reports "survived"; no previous boss, nulls.
+    await db.query("update public.world_bosses set defeated_at = null, hp = 10 where week = $1", [
+      WEEK - 1,
+    ]);
+    const survived = await db.query<{ r: Record<string, unknown> }>(
+      "select public.world_boss_turnout($1::int, $2::timestamptz) as r",
+      [WEEK, iso(OPEN_AT)],
+    );
+    expect(survived.rows[0]?.r.previous_outcome).toBe("survived");
+    const none = await db.query<{ r: Record<string, unknown> }>(
+      "select public.world_boss_turnout($1::int, $2::timestamptz) as r",
+      [WEEK + 5, iso(OPEN_AT)],
+    );
+    expect(none.rows[0]?.r.previous_outcome).toBeNull();
+    expect(none.rows[0]?.r.median_bout_damage).toBeNull();
+  });
+
+  it("a full Blightshard bag does not eat the payout", async () => {
+    await ensure(db);
+    await db.query(
+      "update public.profiles set materials = '{\"blightshard\": 1000}'::jsonb where id = $1",
+      [USER_A],
+    );
+    await strike(db, { user: USER_A, requestId: "boss-fullbag-01", damage: 10, now: OPEN_AT });
+    await db.query("update public.world_bosses set hp = 5 where week = $1", [WEEK]);
+    await db.query("update public.profiles set energy = 12 where id = $1", [USER_A]);
+    const fell = await strike(db, {
+      user: USER_A,
+      requestId: "boss-fullbag-02",
+      damage: 40,
+      now: OPEN_AT + 60_000,
+    });
+    expect(fell.defeated).toBe(true);
+    expect((await profile(db, USER_A)).materials.blightshard).toBe(1_040);
   });
 });

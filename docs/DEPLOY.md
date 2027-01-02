@@ -95,7 +95,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0137_village_favour.sql` — C12: tribe favour with lazy Monday-UTC weekly reset, computed on read/write (no cron sweep)
 - `0138_village_favour_tally.sql` — C12: village favour tally; apply after 0137
 - `0139_creature_evolution.sql` — evolution with branches: `creatures.stage`/`evolution`/`evolved_from`/`evolved_at` and the service-role `evolve_creature` RPC (ADR-0176, task #32; renumbered from never-applied 0059); apply after 0138 (and 0058 bond)
-- `0143_world_boss.sql` — world boss v1, the Titan Hunt core: `world_bosses`/`world_boss_strikes`, `world_boss_ensure` and `world_boss_strike_apply` (ADR-0573, task #2; ported from unmerged `feat/world-boss` 0124 — do not apply 0124 as well); apply after 0139 (Hark numbering ruling: 0140 VEX, 0141 ORI, 0142 JOLT, 0143 KAI boss v1)
+- `0143_world_boss.sql` — world boss v1, the Titan Hunt core: `world_bosses`/`world_boss_strikes`, `world_boss_turnout`, `world_boss_ensure` and `world_boss_strike_apply` (ADR-0573, task #2; ported from unmerged `feat/world-boss` 0124 — do not apply 0124 as well); apply after 0139 (Hark numbering ruling: 0140 VEX, 0141 ORI, 0142 JOLT, 0143 KAI boss v1)
 
 `0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0084) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).
 
@@ -148,7 +148,7 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 35. **0140** — claimed by VEX (Hark numbering ruling, 2027-01-01; not on `main`)
 36. **0141** — claimed by ORI (Hark numbering ruling; not on `main`)
 37. **0142** — claimed by JOLT (Hark numbering ruling; not on `main`)
-38. `0143_world_boss.sql` — world boss v1, the Titan Hunt core (ADR-0573) — `kai/world-boss-v1`; new tables `world_bosses` and `world_boss_strikes`, functions `world_boss_ensure` and `world_boss_strike_apply`; uses 0003/0052 `apply_energy_cost`, 0046 `profiles.materials` and 0001 `creatures` (KO-only write); supersedes 0124 above, apply after 0139 (and 0140–0142 if they land first)
+38. `0143_world_boss.sql` — world boss v1, the Titan Hunt core (ADR-0573) — `kai/world-boss-v1`; new tables `world_bosses` and `world_boss_strikes`, functions `world_boss_turnout`, `world_boss_ensure` and `world_boss_strike_apply`; uses 0003/0052 `apply_energy_cost`, 0046 `profiles.materials` and 0001 `creatures` (KO-only write); supersedes 0124 above, apply after 0139 (and 0140–0142 if they land first)
 
 ### Number map (gaps included)
 

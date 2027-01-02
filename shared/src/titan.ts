@@ -12,10 +12,11 @@
 // the player is browsing. KO-only, as everywhere: nothing is ever lost.
 //
 // Wired by world boss v1 (ADR-0573): shared/src/world-boss.ts and
-// server/src/world-boss.ts run the strike bout, phases, shield, daily cap
-// and personal loot tiers against one shared HP pool. Still PARTIAL: no
-// Capital calendar, turnout-scaled HP, support roles, squad bouts, Far
-// Echo, egg chest or card yet (titans.md milestones T2-T3).
+// server/src/world-boss.ts run the strike bout, turnout-scaled HP
+// (titanHpMax from real 7-day actives), phases, shield, daily cap and
+// personal loot tiers against one shared HP pool. Still PARTIAL: no
+// Capital calendar, support roles, squad bouts, Far Echo, egg chest or
+// card yet (titans.md milestones T2-T3).
 
 export const TITAN = {
   /** Strike bout energy (titans.md 3.3). */

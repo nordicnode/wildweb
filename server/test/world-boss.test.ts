@@ -120,6 +120,7 @@ interface StrikeBody {
   damage: number;
   hp: number;
   hpBefore: number;
+  maxHp: number;
   defeated: boolean;
   rewarded: number;
   yourDamage: number;
@@ -144,6 +145,7 @@ describe("GET /world-boss", () => {
 
   it("shows the week's boss, its window and its plain-words line before it opens", async () => {
     const ctx = setup();
+    await ctx.addCreature(USER);
     ctx.setNow(PLANNED.opensAt - 72 * HOUR_MS);
     const res = await ctx.boss();
     expect(res.status).toBe(200);
@@ -152,8 +154,8 @@ describe("GET /world-boss", () => {
     expect(body.boss.biome).toBe(PLANNED.biome);
     expect(body.boss.speciesId).toBe(PLANNED.speciesId);
     expect(body.boss.name).toBe(PLANNED.name);
-    expect(body.boss.hp).toBe(WORLD_BOSS.maxHp);
-    expect(body.boss.maxHp).toBe(WORLD_BOSS.maxHp);
+    expect(body.boss.hp).toBe(WORLD_BOSS.minHp);
+    expect(body.boss.maxHp).toBe(WORLD_BOSS.minHp);
     expect(body.boss.status).toBe("upcoming");
     expect(body.boss.line).toContain(PLANNED.name);
     expect(body.boss.rewards).toEqual({
@@ -172,10 +174,11 @@ describe("GET /world-boss", () => {
 
   it("shows it open inside the window and next week's boss after it", async () => {
     const ctx = setup();
+    await ctx.addCreature(USER);
     const open = (await (await ctx.boss()).json()) as BossCard;
     expect(open.boss.status).toBe("open");
     expect(open.boss.line).toContain("rampaging");
-    expect(open.boss.line).toContain(String(WORLD_BOSS.maxHp));
+    expect(open.boss.line).toContain(String(WORLD_BOSS.minHp));
     // The hunt ends with the Blight week, so after it closes the card is
     // already next week's upcoming boss.
     ctx.setNow(PLANNED.closesAt + HOUR_MS);
@@ -265,8 +268,8 @@ describe("POST /world-boss/strike", () => {
     const body = (await res.json()) as StrikeBody;
     expect(body.outcome).toBe("struck");
     expect(body.damage).toBeGreaterThanOrEqual(WORLD_BOSS.baseDamage);
-    expect(body.hpBefore).toBe(WORLD_BOSS.maxHp);
-    expect(body.hp).toBe(WORLD_BOSS.maxHp - body.damage);
+    expect(body.hpBefore).toBe(WORLD_BOSS.minHp);
+    expect(body.hp).toBe(WORLD_BOSS.minHp - body.damage);
     expect(body.yourDamage).toBe(body.damage);
     expect(body.yourActions).toBe(1);
     expect(body.tier).toBe(1);
@@ -388,7 +391,7 @@ describe("POST /world-boss/strike", () => {
       speciesId: PLANNED.speciesId,
       name: PLANNED.name,
       hp: 1,
-      maxHp: WORLD_BOSS.maxHp,
+      maxHp: WORLD_BOSS.minHp,
       opensAt: new Date(PLANNED.opensAt).toISOString(),
       closesAt: new Date(PLANNED.closesAt).toISOString(),
       defeatedAt: null,
@@ -505,5 +508,73 @@ describe("POST /world-boss/strike", () => {
     });
     expect(ko.status).toBe(409);
     expect(await codeOf(ko)).toBe("creature_ko");
+  });
+});
+
+describe("turnout-scaled spawn (Hark blocker 1) and full bag (blocker 2)", () => {
+  it("sizes the pool from turnout: large turnout, +/-15% adjustments", async () => {
+    const large = setup();
+    const a = await large.addCreature(USER);
+    large.repository.worldBossTurnoutOverride = {
+      activePlayers7d: 5_000,
+      medianBoutDamage: 13,
+      previousOutcome: null,
+    };
+    const res = await large.strike({ creatureIds: [a.id], requestId: large.nextRequestId() });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as StrikeBody).maxHp).toBe(169_000);
+
+    for (const [outcome, expected] of [
+      ["early-kill", 3_887],
+      ["survived", 2_873],
+    ] as const) {
+      const ctx = setup();
+      const creature = await ctx.addCreature(USER);
+      ctx.repository.worldBossTurnoutOverride = {
+        activePlayers7d: 100,
+        medianBoutDamage: 13,
+        previousOutcome: outcome,
+      };
+      const strikeRes = await ctx.strike({
+        creatureIds: [creature.id],
+        requestId: ctx.nextRequestId(),
+      });
+      expect(strikeRes.status).toBe(200);
+      expect(((await strikeRes.json()) as StrikeBody).maxHp).toBe(expected);
+    }
+  });
+
+  it("does not spawn when turnout is unknown and spends no energy", async () => {
+    const ctx = setup();
+    const creature = await ctx.addCreature(USER);
+    ctx.repository.worldBossTurnoutOverride = {
+      activePlayers7d: 0,
+      medianBoutDamage: null,
+      previousOutcome: null,
+    };
+    const res = await ctx.strike({ creatureIds: [creature.id], requestId: ctx.nextRequestId() });
+    expect(res.status).toBe(409);
+    expect(await codeOf(res)).toBe("boss_closed");
+    expect(ctx.repository.worldBosses.size).toBe(0);
+    expect(ctx.repository.profiles.get(USER)?.energy).toBe(12);
+  });
+
+  it("a full Blightshard bag does not eat the payout", async () => {
+    const ctx = setup();
+    const a = await ctx.addCreature(USER);
+    const profile = ctx.repository.profiles.get(USER);
+    if (profile) profile.materials = { blightshard: 1_000 };
+    expect((await ctx.strike({ creatureIds: [a.id], requestId: ctx.nextRequestId() })).status).toBe(
+      200,
+    );
+    const boss = ctx.repository.worldBosses.get(WEEK);
+    if (boss) boss.hp = 1;
+    const b = await ctx.addCreature(USER);
+    if (profile) profile.energy = 12;
+    ctx.setNow(OPEN_AT + 60_000);
+    const fell = await ctx.strike({ creatureIds: [b.id], requestId: ctx.nextRequestId() });
+    expect(fell.status).toBe(200);
+    // T1 chest lands whole on top of the full bag: 1000 + 40, never clamped away.
+    expect(ctx.repository.profiles.get(USER)?.materials?.blightshard).toBe(1_040);
   });
 });

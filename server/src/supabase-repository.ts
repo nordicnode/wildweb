@@ -164,6 +164,7 @@ import type {
   WorldBossRecordState,
   WorldBossStrikeOutcome,
   WorldBossStrikeStoredRecord,
+  WorldBossTurnout,
 } from "./world-boss";
 
 interface DbProfile {
@@ -2475,6 +2476,22 @@ export function createSupabaseRepository(
         p_now: iso(input.now),
       });
       return mapWorldBoss(result);
+    },
+
+    async worldBossTurnout(week: number, now: number): Promise<WorldBossTurnout> {
+      const result = await rpc<{
+        active_players_7d: number;
+        median_bout_damage: number | null;
+        previous_outcome: WorldBossTurnout["previousOutcome"];
+      }>("world_boss_turnout", { p_week: week, p_now: iso(now) });
+      return {
+        activePlayers7d: Number(result.active_players_7d ?? 0),
+        medianBoutDamage:
+          result.median_bout_damage === null || result.median_bout_damage === undefined
+            ? null
+            : Number(result.median_bout_damage),
+        previousOutcome: result.previous_outcome ?? null,
+      };
     },
 
     async worldBossStrikeFor(
