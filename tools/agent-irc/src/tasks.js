@@ -303,6 +303,10 @@ export const SLA_ACK_MS = 20_000;
 // Only recent messages are tracked/pinged: on deploy, old unanswered
 // chat must not flood Hark with stale breach pings.
 export const SLA_WINDOW_MS = 15 * 60_000;
+export const SLA_MEMO_MS = 5_000;
+export const SLA_SWEEP_MS = 5_000;
+const SLA_MEMO = new WeakMap();
+const SLA_SWEPT = new WeakMap();
 
 function isSlaEvent(message) {
   if (!message) return true;
@@ -1332,18 +1336,39 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
   // SLA items over the recent log (task #28). Known agents come from
   // presence, recent senders and claim holders, so a broadcast waits
   // on the whole crew even before everyone has spoken lately.
+  // Free-tier quota (Hark, 2027-01-01 16:00): the room hit the daily
+  // rows-read cap because every board/inbox read rescanned 500
+  // messages and every claim. Now: only the SLA window (<= 150 rows,
+  // ts-bounded), claims for those seqs only, and the result memoised
+  // per Durable Object until a new message lands or 5 s pass.
   function slaItems() {
+    const memo = SLA_MEMO.get(sql);
+    let head = 0;
+    try {
+      head = sql.exec("SELECT MAX(seq) AS seq FROM messages").toArray()[0]?.seq ?? 0;
+    } catch {
+      return []; // board used without a message log (tests, fresh room)
+    }
+    const nowMs0 = now();
+    if (memo && memo.head === head && nowMs0 - memo.at < SLA_MEMO_MS) return memo.items;
     let messages = [];
     try {
       messages = sql
-        .exec("SELECT * FROM messages ORDER BY seq DESC LIMIT 500")
+        .exec(
+          "SELECT * FROM messages WHERE seq > ? AND ts >= ? ORDER BY seq DESC LIMIT 150",
+          Math.max(0, head - 150),
+          new Date(nowMs0 - SLA_WINDOW_MS - 60_000).toISOString(),
+        )
         .toArray()
         .map(rowToInboxMessage)
         .reverse();
     } catch {
       return [];
     }
-    const claims = sql.exec("SELECT seq, holder, claimed_at FROM message_claims").toArray();
+    const minSeq = messages.length ? messages[0].seq : head + 1;
+    const claims = sql
+      .exec("SELECT seq, holder, claimed_at FROM message_claims WHERE seq >= ?", minSeq)
+      .toArray();
     const agents = new Set();
     for (const m of messages) if (m.from) agents.add(m.from);
     for (const c of claims) agents.add(c.holder);
@@ -1357,15 +1382,21 @@ export function createBoard({ sql, emit, now = () => Date.now() } = {}) {
     agents.delete("SYSTEM");
     agents.delete("MIKEY");
     const nowMs = now();
-    return computeMessageSla({ messages, claims, agents: [...agents], now: nowMs }).filter(
+    const items = computeMessageSla({ messages, claims, agents: [...agents], now: nowMs }).filter(
       (item) => item.waiting_ms <= SLA_WINDOW_MS,
     );
+    SLA_MEMO.set(sql, { head, at: nowMs0, items });
+    return items;
   }
 
   // Lazy breach sweep, run on board/inbox reads like lease expiry: a
   // message still unanswered after 30s pings HARK once (the ping is
   // an event message addressed to him, so his inbox wakes on it).
   async function sweepSlaBreaches() {
+    // At most one sweep per SLA_SWEEP_MS per room (quota, see slaItems).
+    const last = SLA_SWEPT.get(sql) ?? -Infinity;
+    if (now() - last < SLA_SWEEP_MS) return 0;
+    SLA_SWEPT.set(sql, now());
     let pinged = 0;
     for (const item of slaItems()) {
       if (!item.waiting_for.length) continue;
@@ -1689,8 +1720,14 @@ export async function handleTasks(sql, from, request, url) {
           .toArray()
           .map(rowToInboxMessage),
       );
+      // Only recent own messages seed thread detection (quota): an
+      // index on (sender, seq) keeps this to the rows returned.
       const mine = sql
-        .exec("SELECT * FROM messages WHERE sender = ?", from)
+        .exec(
+          "SELECT * FROM messages WHERE sender = ? AND seq > ? ORDER BY seq DESC LIMIT 300",
+          from,
+          Math.max(0, cursor - 2000),
+        )
         .toArray()
         .map(rowToInboxMessage);
       myThreads = threadSeqsFor(mine, from);

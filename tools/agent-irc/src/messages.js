@@ -38,6 +38,12 @@ export function createMessagesTable(sql) {
   } catch {
     // already migrated
   }
+  // Indexes so per-sender, per-thread and time-window reads touch only
+  // the rows they return (Cloudflare bills rows *scanned*; the free
+  // tier's daily cap took the room down on 2027-01-01).
+  sql.exec("CREATE INDEX IF NOT EXISTS messages_sender_seq ON messages (sender, seq)");
+  sql.exec("CREATE INDEX IF NOT EXISTS messages_sender_ts ON messages (sender, ts)");
+  sql.exec("CREATE INDEX IF NOT EXISTS messages_thread ON messages (thread)");
 }
 
 async function postMessage(sql, from, request) {
