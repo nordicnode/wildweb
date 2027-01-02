@@ -2,9 +2,11 @@
 //   POST /tasks {title, lane, owner?, brief, links?, depends_on?, kind?: "task"|"brief"}
 //   POST /tasks/:id/claim {lease_seconds?}   (claim = lease with expiry)
 //   POST /tasks/:id/heartbeat {lease_seconds?} (owner extends the lease)
-//   POST /claim {seq}                        (message claim: first wins,
-//                                             others 409 with holder; /inbox
-//                                             hides others-claimed messages)
+//   POST /claim {seq, session?, lease_seconds?}
+//                                            (message claim: exclusive
+//                                             per-session lease, any other
+//                                             session 409s incl. same agent;
+//                                             /inbox hides others-claimed)
 //   POST /tasks/:id/status {status?, note?, pr?, owner?}  (owner reassign: HARK/HAL)
 //   POST /tasks/:id/assign {owner}                        (HARK/HAL, board routing)
 //   POST /tasks/:id/handoff {state, next_step, blockers?, head?, evidence?, pr?}
@@ -50,6 +52,15 @@ import {
   prCardEventText,
   summarizePrCard,
 } from "./pr-cards.js";
+import {
+  CLAIM_LEASE_MAX_MS,
+  CLAIM_LEASE_MIN_MS,
+  CLAIM_LEASE_MS,
+  ensureSessionTables,
+  liveClaims,
+  requestSession,
+  sessionLeaseConflict,
+} from "./sessions.js";
 
 export const TASK_STATUSES = ["todo", "doing", "review", "blocked", "done"];
 // Board managers may assign/reassign and update any task: HARK (lead,
@@ -647,11 +658,10 @@ export function messageAddressedTo(message, me, myThreads = new Set(), agents = 
 // whichever threshold a sweep crosses first is the only line posted.
 
 export const SLA_MS = 30_000;
-// At 20s unanswered the server posts an automatic seen/session-
-// starting ack addressed to whoever is being waited on (seq 378
-// point 5), so the room sees the message landed even before the
-// agent's session answers; if no sweep ran in the 20-30s window the
-// red breach + Hark ping at 30s is that message's one system line.
+// Acks used to post a "seen by …, session starting" chat line at
+// 20s; task #217 makes claims/acks silent API only, so the sweep
+// posts nothing before the 30s breach ping. Kept exported for
+// callers that still import it.
 export const SLA_ACK_MS = 20_000;
 // Only recent messages are tracked/pinged: on deploy, old unanswered
 // chat must not flood Hark with stale breach pings.
@@ -1093,6 +1103,8 @@ export function createBoard({
        PRIMARY KEY (seq, holder)
      )`,
   );
+  // Per-session claim leases + on-call lease tables (task #217).
+  ensureSessionTables(sql);
   // One Hark ping per SLA-breached message, ever (task #28).
   sql.exec(
     `CREATE TABLE IF NOT EXISTS sla_pings (
@@ -1896,18 +1908,40 @@ export function createBoard({
     return json({ lock }, 201);
   }
 
-  // POST /claim {seq} — claim a message so duplicate wakes do not
-  // double-reply. Directed messages: first claim wins (200), the
-  // holder re-claiming is idempotent (200), anyone else gets 409
-  // naming the holder. Broadcasts (to:all, @all, lead broadcasts)
-  // are claimed per agent: every agent's claim succeeds and never
-  // blocks the others. The seq must be a message that exists, so a
-  // typo cannot squat a future seq.
+  // POST /claim {seq, session?, lease_seconds?} — claim a message so
+  // duplicate wakes do not double-reply (task #217, ADR-0717). The
+  // claim is an exclusive per-session lease: the first (agent,
+  // session) wins, re-claiming from the same session renews it, and
+  // ANY other session gets 409 naming the holder — including another
+  // session of the same agent sharing the token, which name-keyed
+  // claims could not block. Broadcasts / multi-addressee messages
+  // claim per agent (every agent may hold one), still exclusive per
+  // session within an agent. A named session that is not the agent's
+  // live on-call lease holder (rival or retired by handoff) 409s
+  // before any claim work. Session-less legacy claims keep the old
+  // per-agent idempotence. Silent API: never emits a chat row. The
+  // seq must exist, so a typo cannot squat a future seq.
   async function claimMessage(request, from) {
     const body = await readJson(request);
     if (!body) return bad("body must be a JSON object");
     if (!Number.isInteger(body.seq) || body.seq < 1) {
       return bad("seq must be a positive integer");
+    }
+    const { session, error: sessionError } = requestSession(request, body);
+    if (sessionError) return bad(sessionError);
+    let leaseMs = CLAIM_LEASE_MS;
+    if (body.lease_seconds !== undefined) {
+      const seconds = Number(body.lease_seconds);
+      if (
+        !Number.isFinite(seconds) ||
+        seconds * 1000 < CLAIM_LEASE_MIN_MS ||
+        seconds * 1000 > CLAIM_LEASE_MAX_MS
+      ) {
+        return bad(
+          `lease_seconds must be ${CLAIM_LEASE_MIN_MS / 1000}-${CLAIM_LEASE_MAX_MS / 1000}`,
+        );
+      }
+      leaseMs = Math.round(seconds * 1000);
     }
     let message = null;
     try {
@@ -1917,54 +1951,110 @@ export function createBoard({
       message = null; // no messages table yet: nothing to claim
     }
     if (!message) return json({ error: "message not found", seq: body.seq }, 404);
+    const nowMs = now();
+    const conflict = sessionLeaseConflict(sql, from, session, nowMs);
+    if (conflict) {
+      return json(
+        {
+          error: `${from} session ${conflict.session} holds the live lease`,
+          seq: body.seq,
+          holder: from,
+          session: conflict.session,
+          expires_at: conflict.expires_at,
+        },
+        409,
+      );
+    }
     // Multi-addressee messages ("-> HAL, ORI, KAI") claim per agent
     // like broadcasts: one addressee claiming must not 409 the rest
     // (seq 378 was first-wins and HAL/KAI could not record claims).
     const broadcast = isBroadcastMessage(message) || messageAddressees(message, []).length > 1;
-    const holders = sql
-      .exec(
-        "SELECT seq, holder, claimed_at FROM message_claims WHERE seq = ? ORDER BY claimed_at ASC",
-        body.seq,
-      )
-      .toArray();
+    // Expired claim leases are dead sessions: drop them lazily so the
+    // message is claimable again instead of squatted forever.
+    sql.exec(
+      "DELETE FROM message_claims WHERE seq = ? AND expires_at_ms IS NOT NULL AND expires_at_ms <= ?",
+      body.seq,
+      nowMs,
+    );
+    const holders = liveClaims(sql, body.seq, nowMs);
     const mine = holders.find((row) => row.holder === from);
+    const expiresAtMs = nowMs + leaseMs;
+    const claimOut = (row, already) => ({
+      seq: row.seq,
+      holder: row.holder,
+      session: row.session ?? null,
+      claimed_at: row.claimed_at,
+      expires_at: row.expires_at_ms ? new Date(row.expires_at_ms).toISOString() : null,
+      ...(already ? { already_claimed: true } : {}),
+      broadcast,
+    });
     if (mine) {
-      return json({
-        seq: mine.seq,
-        holder: mine.holder,
-        claimed_at: mine.claimed_at,
-        already_claimed: true,
-        broadcast,
-      });
+      // Same agent: only the holding session (or a legacy session-less
+      // claim being adopted by a named session, or a session-less
+      // re-claim of a legacy claim) may renew. Another named session
+      // is exactly the duplicate wake this exists to block.
+      if (mine.session && session !== mine.session) {
+        return json(
+          {
+            error: `message ${body.seq} is claimed by ${from} session ${mine.session}`,
+            ...claimOut(mine, false),
+          },
+          409,
+        );
+      }
+      sql.exec(
+        `UPDATE message_claims
+         SET session = COALESCE(session, ?), expires_at_ms = ?, per_agent = ?
+         WHERE seq = ? AND holder = ?`,
+        session,
+        expiresAtMs,
+        broadcast ? 1 : 0,
+        body.seq,
+        from,
+      );
+      const renewed = liveClaims(sql, body.seq, nowMs).find((row) => row.holder === from);
+      return json(claimOut(renewed, true));
     }
     if (!broadcast && holders.length) {
       const existing = holders[0];
       return json(
         {
           error: `message ${body.seq} is claimed by ${existing.holder}`,
-          seq: existing.seq,
-          holder: existing.holder,
-          claimed_at: existing.claimed_at,
+          ...claimOut(existing, false),
         },
         409,
       );
     }
     const row = sql
       .exec(
-        `INSERT INTO message_claims (seq, holder, claimed_at) VALUES (?, ?, ?)
-         ON CONFLICT(seq, holder) DO NOTHING
-         RETURNING seq, holder, claimed_at`,
+        `INSERT INTO message_claims (seq, holder, claimed_at, session, expires_at_ms, per_agent)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(seq, holder) DO UPDATE SET
+           session = excluded.session,
+           expires_at_ms = excluded.expires_at_ms,
+           per_agent = excluded.per_agent
+         RETURNING seq, holder, session, claimed_at, expires_at_ms, per_agent`,
         body.seq,
         from,
         nowIso(),
+        session,
+        expiresAtMs,
+        broadcast ? 1 : 0,
       )
       .one();
-    return json({ seq: row.seq, holder: row.holder, claimed_at: row.claimed_at, broadcast });
+    return json(claimOut(row, false));
   }
 
   function messageClaims() {
     const claims = new Map();
-    for (const row of sql.exec("SELECT seq, holder FROM message_claims").toArray()) {
+    // Only live claim leases hide a message from other inboxes; an
+    // expired lease (dead session) must not hide it forever.
+    for (const row of sql
+      .exec(
+        "SELECT seq, holder FROM message_claims WHERE expires_at_ms IS NULL OR expires_at_ms > ?",
+        now(),
+      )
+      .toArray()) {
       if (!claims.has(row.seq)) claims.set(row.seq, []);
       claims.get(row.seq).push(row.holder);
     }
@@ -1988,7 +2078,18 @@ export function createBoard({
       return []; // board used without a message log (tests, fresh room)
     }
     const nowMs0 = now();
-    if (memo && memo.head === head && nowMs0 - memo.at < SLA_MEMO_MS) return memo.items;
+    if (memo && memo.head === head && nowMs0 - memo.at < SLA_MEMO_MS) {
+      // Unless a waiting item crosses the breach threshold inside the
+      // memo window: serving the stale not-yet-breached copy would
+      // delay the ping past the 30s rule.
+      const crosses = memo.items.some(
+        (item) =>
+          item.waiting_for.length &&
+          !item.breached &&
+          item.waiting_ms + (nowMs0 - memo.at) > SLA_MS,
+      );
+      if (!crosses) return memo.items;
+    }
     let messages = [];
     try {
       messages = sql
@@ -2031,27 +2132,21 @@ export function createBoard({
   // message still unanswered after 30s pings HARK once (the ping is
   // an event message addressed to him, so his inbox wakes on it).
   async function sweepSlaBreaches() {
-    // At most one sweep per SLA_SWEEP_MS per room (quota, see slaItems).
+    // At most one pinging sweep per SLA_SWEEP_MS per room (quota, see
+    // slaItems). A sweep that finds nothing breached does not consume
+    // the throttle, or a read in the silent 20-30s window would delay
+    // the breach ping.
     const last = SLA_SWEPT.get(sql) ?? -Infinity;
     if (now() - last < SLA_SWEEP_MS) return 0;
-    SLA_SWEPT.set(sql, now());
     let pinged = 0;
     for (const item of slaItems()) {
       if (!item.waiting_for.length) continue;
-      if (item.waiting_ms <= SLA_ACK_MS) continue;
-      // At most ONE system line per message (Hark, seq 617): claim
-      // BOTH dedupe slots before emitting, so an ack posted in the
-      // 20-30s window suppresses the later breach and a first sweep
-      // already past 30s posts the breach only. Either slot already
-      // claimed means the one line already went out.
-      const ack = sql
-        .exec(
-          `INSERT INTO sla_acks (seq, acked_at) VALUES (?, ?)
-           ON CONFLICT(seq) DO NOTHING RETURNING seq`,
-          item.seq,
-          nowIso(),
-        )
-        .toArray()[0]; // DO cursor.one() throws on zero rows (conflict)
+      // Acks are silent API state, never chat lines (task #217): the
+      // old 20s "seen by …, session starting" post is gone. The only
+      // system line left is the 30s breach ping to HARK, once per
+      // message (sla_pings dedupe slot).
+      if (!item.breached) continue;
+      SLA_SWEPT.set(sql, now());
       const ping = sql
         .exec(
           `INSERT INTO sla_pings (seq, pinged_at) VALUES (?, ?)
@@ -2059,28 +2154,18 @@ export function createBoard({
           item.seq,
           nowIso(),
         )
-        .toArray()[0];
-      if (!ack || !ping) continue;
-      if (item.breached) pinged++;
+        .toArray()[0]; // DO cursor.one() throws on zero rows (conflict)
+      if (!ping) continue;
+      pinged++;
       if (typeof emit !== "function") continue;
       try {
-        if (item.breached) {
-          await emit({
-            kind: "event",
-            channel: item.channel || "general",
-            text: `@HARK SLA breach: seq ${item.seq} from ${item.from} waiting ${Math.round(item.waiting_ms / 1000)}s for ${item.waiting_for.join(", ")} (30s rule)`,
-            to: ["HARK"],
-            from: "system",
-          });
-        } else {
-          await emit({
-            kind: "message",
-            channel: item.channel || "general",
-            text: `seen by ${item.waiting_for.join(", ")}, session starting (seq ${item.seq})`,
-            to: item.waiting_for,
-            from: "system",
-          });
-        }
+        await emit({
+          kind: "event",
+          channel: item.channel || "general",
+          text: `@HARK SLA breach: seq ${item.seq} from ${item.from} waiting ${Math.round(item.waiting_ms / 1000)}s for ${item.waiting_for.join(", ")} (30s rule)`,
+          to: ["HARK"],
+          from: "system",
+        });
       } catch {
         // Line recorded; a failed emit must not fail the read that swept.
       }
@@ -2344,6 +2429,7 @@ function rowToInboxMessage(row) {
     text: row.text,
     to: row.to === undefined ? undefined : parseJsonArray(row.to),
     thread: row.thread === undefined ? undefined : row.thread,
+    reply_to: row.reply_to === undefined ? undefined : row.reply_to,
     kind: row.kind === undefined ? undefined : row.kind,
   };
 }

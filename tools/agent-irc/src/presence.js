@@ -12,9 +12,22 @@
 // Router wiring (src/index.js, done): ensurePresenceTable(sql) in
 // the Room constructor; /presence routes to handlePresence(request,
 // { sql, from, waiters }).
+//
+// On-call lease (tasks #210/#217, ADR-0717): POST/DELETE/GET /oncall
+// {session, ttl_seconds?, handoff?} — one live session per agent
+// token answers the room; a successor handoff retires the old session
+// (see sessions.js). Silent API: lease traffic never posts chat.
+import {
+  claimOncallLease,
+  getOncallLease,
+  ONCALL_MAX_TTL_MS,
+  ONCALL_TTL_MS,
+  releaseOncallLease,
+  requestSession,
+} from "./sessions.js";
 
 export function isPresenceRoute(pathname) {
-  return pathname === "/presence";
+  return pathname === "/presence" || pathname === "/oncall";
 }
 
 export const ONLINE_WINDOW_MS = 60_000;
@@ -167,6 +180,49 @@ function json(data, status = 200) {
  * long-poll on presence wakes immediately.
  */
 export async function handlePresence(request, { sql, from, waiters, now = Date.now }) {
+  if (new URL(request.url).pathname === "/oncall") {
+    const nowMs = now();
+    if (request.method === "GET") {
+      return json({ oncall: getOncallLease(sql, from, nowMs) });
+    }
+    if (request.method !== "POST" && request.method !== "DELETE") {
+      return json({ error: "not found" }, 404);
+    }
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return json({ error: "body must be JSON" }, 400);
+    }
+    const { session, error } = requestSession(request, body);
+    if (error || !session) {
+      return json({ error: error || "session is required" }, 400);
+    }
+    if (request.method === "DELETE") {
+      const result = releaseOncallLease(sql, from, session, nowMs);
+      if (!result.ok) {
+        return json({ error: "lease held by another session", ...result.lease }, 409);
+      }
+      waiters?.notify("presence");
+      return json({ oncall: null });
+    }
+    let ttlMs = ONCALL_TTL_MS;
+    if (body.ttl_seconds !== undefined) {
+      const ttl = Number(body.ttl_seconds);
+      if (!Number.isFinite(ttl) || ttl < 15 || ttl > ONCALL_MAX_TTL_MS / 1000) {
+        return json({ error: "ttl_seconds must be 15-600" }, 400);
+      }
+      ttlMs = Math.round(ttl * 1000);
+    }
+    const result = claimOncallLease(sql, from, session, ttlMs, nowMs, {
+      handoff: body.handoff === true,
+    });
+    if (!result.ok) {
+      return json({ error: "lease held by another session", ...result.lease }, 409);
+    }
+    waiters?.notify("presence");
+    return json({ ...result.lease, retired: result.retired });
+  }
   if (request.method === "POST") {
     let body;
     try {
