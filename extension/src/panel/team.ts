@@ -12,7 +12,7 @@ import {
 import { ApiError, type BreedResult, type Creature } from "../api";
 import { materialArt, pixelArt } from "../art";
 import { availabilityOf, newRequestId } from "../battle-replay";
-import { namedTitle, nicknameRowState, renderBondRow } from "../bond-view";
+import { nicknameRowState, renderBondRow } from "../bond-view";
 import {
   BREED_PICK_SIZE,
   breedNotice,
@@ -24,6 +24,13 @@ import {
 import { creatureArt, creatureDisplayName, variantBadgeElement } from "../creature-art";
 import { eggPalette } from "../eggs";
 import { dexRows, dexSummary } from "../encounter";
+import {
+  evolutionCardModel,
+  evolutionErrorLine,
+  evolutionSignatureName,
+  evolutionTitle,
+  renderEvolutionCard,
+} from "../evolution-view";
 import { inventorySummary, ownedItemLines } from "../inventory";
 import { itemIcon } from "../item-icons";
 import {
@@ -260,6 +267,47 @@ export function saveNickname(creature: Creature, text: string): void {
       ? `Named ${parsed.nickname}.`
       : `${creatureDisplayName(creature)}'s name is cleared.`;
     void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
+  });
+}
+
+/**
+ * Evolve down the picked branch (task #33). No biome is sent: the server
+ * derives weather/phase from the species' home biome and a biome branch
+ * from recent den actions, and may refuse with 409 evolution_unmet whose
+ * plain-words line is shown as-is.
+ */
+export function evolveCreature(creature: Creature, branch: string): void {
+  void withBusy(async () => {
+    let result: Awaited<ReturnType<typeof api.evolve>>;
+    try {
+      result = await api.evolve(creature.id, branch);
+    } catch (error) {
+      const line = evolutionErrorLine(error);
+      if (!line) throw error;
+      state.evolvePick = null;
+      state.message = line;
+      await refreshMe().catch(() => undefined);
+      return;
+    }
+    const fromName = evolutionTitle(creature, creatureDisplayName(creature));
+    state.evolvePick = null;
+    if (state.me) {
+      state.me = {
+        ...state.me,
+        creatures: state.me.creatures.map((c) =>
+          c.id === result.creature.id ? { ...c, ...result.creature } : c,
+        ),
+      };
+    }
+    state.openCreatures.add(creature.id);
+    state.evolveReveal = {
+      creature: result.creature,
+      fromName,
+      branchName: result.branch.name,
+      signatureName: evolutionSignatureName(result.branch),
+    };
+    void writeRoster(localStore, state.me?.creatures ?? []).catch(() => undefined);
+    await refreshMe().catch(() => undefined);
   });
 }
 
@@ -528,6 +576,33 @@ function creatureDetail(
     );
   }
   card.append(nameRow);
+  // Evolution (task #33): prompt when a path is open, the four branch rows
+  // with plain-words conditions, and a one-way confirm for the pick. The
+  // preview weather/phase come from the species' home biome; the site biome
+  // is advisory only and is never sent to the server.
+  card.append(
+    renderEvolutionCard(
+      evolutionCardModel(creature, {
+        pulse: state.pulse,
+        advisoryBiome: state.site?.biome ?? null,
+        now,
+      }),
+      {
+        creatureName: evolutionTitle(creature, creatureDisplayName(creature)),
+        busy: state.busy,
+        pickedKey: state.evolvePick?.creatureId === creature.id ? state.evolvePick.branch : null,
+        onPick: (branch) => {
+          state.evolvePick = { creatureId: creature.id, branch };
+          render();
+        },
+        onConfirm: (branch) => evolveCreature(creature, branch),
+        onCancelPick: () => {
+          state.evolvePick = null;
+          render();
+        },
+      },
+    ),
+  );
   const trait = blightTraitText(creature);
   if (trait) {
     const kind = creature.cleansed ? "cleansed" : "blighted";
@@ -784,7 +859,7 @@ export function renderCreatureRow(creature: Creature, now: number): HTMLElement 
   }
   if (state.tended === creature.id) sprite.classList.add("tend-pulse");
   const name = el("span", { className: "roster-name" });
-  name.append(el("strong", { text: namedTitle(creature, creatureDisplayName(creature)) }));
+  name.append(el("strong", { text: evolutionTitle(creature, creatureDisplayName(creature)) }));
   const badges = variantBadgeElement(creature);
   if (badges) name.append(" ", badges);
   const meta = el("span", { className: "roster-meta" });

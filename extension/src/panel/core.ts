@@ -188,6 +188,15 @@ export interface UiState {
   trader: TraderResponse | null;
   /** Creature whose nickname editor is open (ADR-0175, ADR-0560). */
   nicknameEdit: string | null;
+  /** Evolution branch picked and awaiting its one-way confirm (task #33). */
+  evolvePick: { creatureId: string; branch: string } | null;
+  /** The evolution reveal, shown like the hatch reveal until dismissed. */
+  evolveReveal: {
+    creature: Creature;
+    fromName: string;
+    branchName: string;
+    signatureName: string | null;
+  } | null;
   /** Local sparring result for the current site (ADR-0117); never sent to the server. */
   spar: { siteKey: string | null; text: string } | null;
   /** Open clan text card panel (ADR-0119): found/browse/roster/summary. */
@@ -237,6 +246,8 @@ export const state: UiState = {
   inventory: null,
   trader: null,
   nicknameEdit: null,
+  evolvePick: null,
+  evolveReveal: null,
   spar: null,
   clanPanel: null,
   control: null,
@@ -286,6 +297,8 @@ export function handleError(error: unknown, retry: (() => void) | null = null): 
     state.chronicle = { status: "signed-out" };
     state.breedPick = null;
     state.guardPick = false;
+    state.evolvePick = null;
+    state.evolveReveal = null;
     state.clanPanel = null;
     state.bustleSites = null;
     state.retry = null;

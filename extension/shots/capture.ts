@@ -34,7 +34,7 @@ import {
   placeHearts,
 } from "../../shared/src/world/blight.ts";
 import { worldHour } from "../../shared/src/world/clock.ts";
-import { DEMO_API_URL, DEMO_SUPABASE_URL, demoResponse } from "./demo-api.ts";
+import { DEMO_API_URL, DEMO_SUPABASE_URL, demoResponse, resetDemoEvolved } from "./demo-api.ts";
 
 type MapApi = {
   reset(): void;
@@ -60,6 +60,7 @@ const ALL_VIEWS = [
   "dex",
   "blight",
   "battle",
+  "evolve",
 ] as const;
 // Close (Den-level) view centred on one spot per biome, no den card open.
 const CLOSE_SPOTS: Record<string, [number, number]> = {
@@ -491,7 +492,13 @@ async function routeDemoApi(
   await ctx.route(`${DEMO_API_URL}/**`, (route) => {
     const req = route.request();
     if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
-    const res = demoResponse(req.method(), req.url(), Date.now(), options);
+    let body: unknown;
+    try {
+      body = req.postDataJSON();
+    } catch {
+      body = undefined;
+    }
+    const res = demoResponse(req.method(), req.url(), Date.now(), { ...options, body });
     return route.fulfill({
       status: res.status,
       headers: cors,
@@ -636,6 +643,7 @@ async function battleShots(): Promise<void> {
 // Signed-in panel: a second build whose API and auth URLs point at reserved
 // .invalid hosts that Playwright answers from demo-api.ts.
 async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
+  resetDemoEvolved();
   buildDemo();
   const now = Date.now();
   const { ctx, id } = await launch(
@@ -644,7 +652,10 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
     demoPath,
     { "wildweb.auth.accessToken": "demo-token", "wildweb.auth.expiresAt": now + 86_400_000 },
   );
-  await routeDemoApi(ctx, { empty, actions: want.includes("tabs") && !empty });
+  await routeDemoApi(ctx, {
+    empty,
+    actions: (want.includes("tabs") || want.includes("evolve")) && !empty,
+  });
   const page = await ctx.newPage();
   await page.setViewportSize({ width: 400, height: 720 });
   watch(page);
@@ -759,6 +770,65 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
     await card.screenshot({ path: file });
     console.log("wrote", file);
   }
+  if (want.includes("evolve")) {
+    // Evolution (task #33): the demo ibex is ready down its item path. Walk
+    // the real flow — prompt, branch picker, one-way confirm, reveal — and
+    // shoot each state; the Hub Team card first, at 1366x768.
+    const suffix = dpr === 1 ? "-360" : "-400@2x";
+    await page.setViewportSize(
+      dpr === 1 ? { width: 360, height: 760 } : { width: 400, height: 760 },
+    );
+    await page.locator("[data-tab-bar] [data-tab='team']").click();
+    await page.locator("[data-creature-toggle='c-ibex']").click();
+    const card = page.locator("[data-creature='c-ibex'] [data-evolution]");
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    // The card is taller than the panel viewport and the tab bar is fixed:
+    // grow the viewport to the page height so the whole card is in frame.
+    const width = dpr === 1 ? 360 : 400;
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    await page.setViewportSize({ width, height: Math.max(760, height) });
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(200);
+    let file = path.join(out, `panel-evolve-picker${suffix}.png`);
+    await card.screenshot({ path: file });
+    console.log("wrote", file);
+    if (dpr === 1) {
+      const hub = await ctx.newPage();
+      await hub.setViewportSize({ width: 1366, height: 768 });
+      watch(hub);
+      await hub.goto(`chrome-extension://${id}/hub.html#team`);
+      await hub.waitForSelector("[data-team-host] [data-evolution]", { timeout: 15_000 });
+      await hub.waitForTimeout(800);
+      file = path.join(out, "hub-evolve-team-1366.png");
+      await hub.screenshot({ path: file });
+      console.log("wrote", file);
+      await hub.close();
+    }
+    await page
+      .locator("[data-creature='c-ibex'] [data-action='evolve-pick'][data-branch^='item:']")
+      .click();
+    const confirm = page.locator("[data-creature='c-ibex'] [data-evolution-confirm]");
+    await confirm.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    file = path.join(out, `panel-evolve-confirm${suffix}.png`);
+    await card.screenshot({ path: file });
+    console.log("wrote", file);
+    await page.setViewportSize(
+      dpr === 1 ? { width: 360, height: 760 } : { width: 400, height: 760 },
+    );
+    await page.locator("[data-action='evolve-confirm']").click();
+    await page.waitForSelector("[data-evolution-reveal]", { timeout: 15_000 });
+    await page.waitForTimeout(800);
+    file = path.join(out, `panel-evolve-reveal${suffix}.png`);
+    await page.screenshot({ path: file });
+    console.log("wrote", file);
+    await page.locator("[data-action='evolve-continue']").click();
+    await page.waitForSelector("[data-creature='c-ibex'] [data-evolution='evolved']", {
+      timeout: 15_000,
+    });
+    console.log("evolve flow ok", suffix);
+  }
   if (want.includes("dex")) {
     // The Map's Dex tab against the demo /me/dex (4 caught, 5 seen of 50).
     const hub = await ctx.newPage();
@@ -792,7 +862,12 @@ if (
   views.includes("trader") ||
   views.includes("dex")
 ) {
-  await homeShots(views.filter((v) => v !== "tabs"));
+  await homeShots(views.filter((v) => v !== "tabs" && v !== "evolve"));
+}
+if (views.includes("evolve")) {
+  // 360 px DPR 1 and 400 px DPR 2, the panel sizes the picker must fit.
+  await homeShots(["evolve"], false, 1);
+  await homeShots(["evolve"], false, 2);
 }
 if (views.includes("tabs")) {
   // 360 px at 1x (what the panel really is), the populated set again at 2x.

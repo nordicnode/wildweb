@@ -1039,7 +1039,21 @@ async function renderRoster(): Promise<void> {
   if (activeTab !== "team" && !teamShown) return;
   teamModule ??= import("./team");
   const { renderTeam } = await teamModule;
-  renderTeam(query("[data-team-host]"), roster, { openPanel: openSidePanel }, teamHighlight);
+  const pulse = lastPulse ?? (await loadPulse(false).catch(() => null));
+  renderTeam(
+    query("[data-team-host]"),
+    roster,
+    {
+      openPanel: openSidePanel,
+      pulse,
+      // Evolution (task #33): no biome is sent; the server derives it.
+      evolve: (creatureId, branch) => signedInApi.evolve(creatureId, branch),
+      onEvolved: (updated) => {
+        void store.set(ROSTER_KEY, updated).catch(() => undefined);
+      },
+    },
+    teamHighlight,
+  );
   teamShown = true;
   teamHighlight = null;
 }

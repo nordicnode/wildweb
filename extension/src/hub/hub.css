@@ -1894,3 +1894,120 @@ button:disabled .cost-pips .pip {
 .roster-card .bond-row {
   justify-content: center;
 }
+
+/* Evolution card (task #33, ADR-0565): same card as the side panel, Hub tokens. */
+.evolution-card {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 2px solid var(--edge);
+  background: var(--panel);
+  text-align: left;
+}
+.evolution-title {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+.evolution-prompt {
+  margin: 4px 0;
+  padding: 6px 8px;
+  border: 2px solid var(--accent-lo, var(--accent));
+  color: var(--accent-hi, var(--accent));
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.evolution-note,
+.evolution-evolved,
+.evolution-error {
+  margin: 4px 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.evolution-error {
+  color: var(--bad, var(--accent));
+}
+.evolution-branches {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.evolution-branch {
+  padding: 6px 8px;
+  border: 2px solid var(--edge);
+  background: var(--panel-hi, var(--panel));
+}
+.evolution-branch.is-ready {
+  border-color: var(--accent);
+}
+.evolution-branch.is-maybe {
+  border-color: var(--edge-hi, var(--edge));
+}
+.evolution-branch-name {
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+.evolution-condition,
+.evolution-gates,
+.evolution-reason {
+  margin: 2px 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.evolution-gates {
+  color: var(--muted);
+}
+.evolution-branch.is-ready .evolution-reason {
+  color: var(--good, var(--accent));
+}
+.evolution-action {
+  margin-top: 4px;
+}
+button[data-action="evolve-confirm"],
+button[data-action="evolve-continue"] {
+  background: var(--accent);
+  border-color: var(--accent-hi, var(--accent));
+  color: #1b1208;
+}
+.evolution-confirm {
+  margin-top: 8px;
+  padding: 8px;
+  border: 2px solid var(--accent);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.evolution-confirm-text {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.evolution-reveal {
+  text-align: center;
+  padding: 12px 8px;
+}
+.evolution-reveal .art-creature {
+  animation: evolution-reveal-pop 600ms steps(3, end);
+}
+@keyframes evolution-reveal-pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .evolution-reveal .art-creature {
+    animation: none;
+  }
+}
+.evolution-fold-summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--accent-hi, var(--accent));
+}

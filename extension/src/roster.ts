@@ -32,6 +32,10 @@ export type RosterCreature = {
   bond?: number;
   bondTier?: number;
   nickname?: string | null;
+  /** Held item and evolution (ADR-0176), kept so the Hub card can preview paths. */
+  heldItem?: string | null;
+  stage?: number;
+  evolution?: string | null;
 };
 
 export async function writeRoster(
@@ -53,6 +57,9 @@ export async function writeRoster(
     ...(c.bond !== undefined ? { bond: c.bond } : {}),
     ...(c.bondTier !== undefined ? { bondTier: c.bondTier } : {}),
     ...(c.nickname !== undefined ? { nickname: c.nickname } : {}),
+    ...(c.heldItem !== undefined ? { heldItem: c.heldItem } : {}),
+    ...(c.stage !== undefined ? { stage: c.stage } : {}),
+    ...(c.evolution !== undefined ? { evolution: c.evolution } : {}),
   }));
   await store.set(ROSTER_KEY, roster);
 }

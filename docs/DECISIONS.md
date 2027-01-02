@@ -3691,3 +3691,22 @@ Decision:
 Consequences:
 - No gameplay, economy or API change: preset taps send exactly the orders the old editor would have saved; guard sends the same creature id. No Shells/material change, so no simulator run (ADR-0230/0296 not triggered).
 - Tests (red first): `extension/test/team-tab.test.ts` (O7 structure/selectors), `orders.test.ts` (`matchingOrderPreset`), `encounter.test.ts` (picker cap/order), `plain-words.test.ts` (pending entry retired). Screenshots at 360px and 400px@2x in the PR.
+## ADR-0565 — Evolution UI: prompt, branch picker and reveal in Team detail and Hub Team (task #33)
+
+Status: Accepted (2027-01-01). No migration. Builds on ADR-0176 (KAI's evolution server, PR #299) and ADR-0175 (bond). Depends on #299 landing and migration 0139 deploying before the evolve button can succeed live.
+
+Context: the evolution server (ADR-0176) deliberately left the player surface to ORI: show when a creature can evolve, let the player pick one of its four branches, and play the reveal, in the side panel's Team detail and the Hub's Team tab.
+
+Decision:
+- **One shared card** (`extension/src/evolution-view.ts`, like the bond row ADR-0560): `evolutionCardModel` + `renderEvolutionCard` render in both surfaces from existing CSS tokens. The prompt shows when a branch preview is available ("Ready to evolve! A new form is within reach — pick a path below."), a softer prompt when only a biome branch may be open, and the four branch rows otherwise sit behind a "See the four paths" fold while the creature grows. Each row names the form, its plain-words condition ("Opens with Snow weather in its home biome."), its level/bond gates and signature technique, and the preview's plain-words status line.
+- **Preview derivation matches the server**: weather/phase come from `battleFieldFromWorld(pulse, speciesBiome(speciesId), now)` — the species' home biome, never the player's site. The advisory biome (panel: current site; Hub: none) only feeds the preview. A biome branch whose level/bond gates are met stays pickable even when the preview cannot prove the recent den action, because only the server's records can; the confirm says so, and a `409 evolution_unmet` answer shows the server's plain-words line verbatim. Without a pulse the weather row says to reopen in a moment rather than inventing a sky.
+- **Pick, then confirm**: choosing a form opens a one-way confirm ("Evolving is one-way — bond, moves and memories stay, and every stat grows by a tenth.") with Evolve / Not yet. Confirm posts `api.evolve(creatureId, branch)` — no biome, weather or phase in the body.
+- **Reveal**: the panel shows the hatch-reveal-shaped full-panel reveal (creature at 3x, "X evolved into Y!", signature technique, Keep going back to Team with the creature open); the Hub shows the same reveal inline on the card. Reduced motion disables the pop. Card titles prefer nickname, then the evolved form name (`evolutionTitle`); an evolved creature's card states its form and signature instead of offering branches.
+- **Roster cache** carries `heldItem`/`stage`/`evolution` to the Hub so its preview matches the panel's; the Hub writes the updated roster back after an evolve.
+- **Contract cherry-pick while #299 is open**: `shared/src/evolution.ts`, its index export and the `api.evolve` client types are taken verbatim from `kai/evolution-server` so this branch builds and tests against the real contract; rebasing after #299 lands drops them as already-upstream. No server, migration or stat-bonus code is duplicated here.
+- **Demo/shots**: the demo ibex is evolution-ready down its item path, the demo API answers `POST /evolve` (and `GET /world` with a parseable pulse), and `pnpm shots … evolve` walks prompt → picker → confirm → reveal at 360px DPR1 and 400px DPR2 plus the Hub Team card at 1366x768.
+
+Consequences:
+- Bond finally pays off visibly: level + bond + the right moment open a permanent form with a signature technique, closing the ADR-0175 loop on the surface the player already visits.
+- The client never decides evolution: preview availability is advisory, the server re-derives every gate, and nothing about the player's sites is sent (ADR-0043).
+- Tests: `extension/test/evolution-view.test.ts` (prompt/pickable-biome/growing/no-pulse/evolved/error-line/DOM confirm/api body shape), red-first; the shots evolve view is the click-through proof. Screenshots in `docs/shots/evolution-ui/`.
