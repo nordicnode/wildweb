@@ -266,9 +266,10 @@ export function tradeHubScope(hub: number): number {
 
 /**
  * The tick inputs a Worker can gather from `trade_tallies` alone: player
- * forages, deliveries and hub deliveries. Bustle, Blight, beset legs, escorts
- * and clears stay at zero until the step can read them, so the first ticked
- * world eases from neutral on tallies only.
+ * forages, deliveries, hub deliveries, escort strength (kind 3, scope = leg
+ * id) and road clears (kind 4). Bustle, Blight and beset legs stay at zero
+ * until the step can read them, so the first ticked world eases from neutral
+ * on tallies only.
  */
 export function tradeInputsFromTallies(
   tallies: readonly TradeTally[],

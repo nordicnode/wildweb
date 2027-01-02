@@ -2,7 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createTestDb } from "./helpers";
 
-// Living villages trade S2 (0126, ADR-0525): the hourly trade state and its
+// Living villages trade S2 (0141, renumbered from 0126, ADR-0525/0583): the hourly trade state and its
 // tallies. Service_role only, a 1 KB cap on the encoded state, tallies that
 // carry counts and scopes but never a domain, and a prune for the 48 h window.
 

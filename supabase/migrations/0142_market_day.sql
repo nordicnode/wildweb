@@ -6,8 +6,8 @@
 -- material against the 20-unit buy limit. No new table, no site, no domain and
 -- no player id beyond the profile row itself (ADR-0043).
 --
--- Deploy order: apply 0129 before the Worker that ships POST /market; apply
--- 0130 (market_trade) after this file.
+-- Deploy order: apply 0142 (renumbered from 0129, ADR-0583) before the Worker
+-- that ships POST /market; apply 0143 (market_trade) after this file.
 
 alter table public.profiles
   add column if not exists market_day jsonb not null default '{}'::jsonb;

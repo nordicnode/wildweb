@@ -7,7 +7,7 @@
 -- supply scope its delivery feeds. This function re-checks everything it can
 -- on its own: the buy floor (10) is above the sell ceiling (8) whatever the
 -- Worker sends, the 12-unit daily sell cap and the 20-unit 4-hour buy limit
--- live in `profiles.market_day` (0129), the profile row is locked for the
+-- live in `profiles.market_day` (0142), the profile row is locked for the
 -- whole batch, and a repeated request id returns the stored result without
 -- charging again. Every refusal returns before any Shells or materials move.
 --
@@ -16,8 +16,8 @@
 -- hourly tick reads for supply and hub prosperity) and answers the outcome.
 -- Nothing here stores or returns a site, a domain or a player id (ADR-0043).
 --
--- Deploy order: apply 0129, then this file, before the Worker that ships
--- POST /market.
+-- Deploy order: apply 0142, then this file (0143, renumbered from 0130,
+-- ADR-0583), before the Worker that ships POST /market.
 
 create or replace function public.market_trade(
   p_user_id uuid,

@@ -34,14 +34,16 @@ export const KNOWN_MIGRATION_GAPS: readonly number[] = [
   68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81,
   // The titles ledger (ADR-0260) uses 0084, so 83 stays a gap.
   83,
-  // Living-villages C7 uses 0127/0128 and C8 trade state uses 0126; 0086-0125
-  // are the in-flight block in docs/DEPLOY.md (unmerged branches), gaps until
-  // each lands.
+  // Living-villages C7 uses 0127/0128; 0086-0125 are the in-flight block in
+  // docs/DEPLOY.md (unmerged branches), gaps until each lands. 0126 and
+  // 0129-0131 were #266's C8 trade migrations, renumbered to 0141-0144 above
+  // main's 0139 and #309's claimed 0140 (ADR-0583, task #20).
   86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107,
-  108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125,
-  // 0135 is #262's festivals migration, not on main yet (0136 unassigned);
-  // remove each as its PR lands.
-  135, 136,
+  108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126,
+  129, 130, 131,
+  // 0135 is #262's festivals migration, not on main yet (0136 unassigned),
+  // and 0140 is #309's creature escort migration; remove each as its PR lands.
+  135, 136, 140,
 ];
 
 export type CheckLevel = "ok" | "warn" | "error";

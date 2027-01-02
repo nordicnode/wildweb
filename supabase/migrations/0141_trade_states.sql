@@ -8,7 +8,7 @@
 -- and kind — never a den key, a domain or a player, so nothing about a visit
 -- is stored (ADR-0043).
 --
--- Deploy order: apply 0126 before the Worker that writes the trade state
+-- Deploy order: apply 0141 (renumbered from 0126, ADR-0583) before the Worker that writes the trade state
 -- (the hourly step and `trade` in GET /world read these tables).
 
 create table if not exists public.trade_states (

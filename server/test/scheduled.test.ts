@@ -178,6 +178,7 @@ describe("scheduled database maintenance", () => {
       {
         name: "village_cleanup",
         body: { p_before: new Date(NOW - 48 * 60 * 60 * 1000).toISOString() },
+      },
       // Trade rows older than 7 days (ADR-0534).
       {
         name: "trades_prune",

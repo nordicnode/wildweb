@@ -95,10 +95,10 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 - `0137_village_favour.sql` — C12: tribe favour with lazy Monday-UTC weekly reset, computed on read/write (no cron sweep)
 - `0138_village_favour_tally.sql` — C12: village favour tally; apply after 0137
 - `0139_creature_evolution.sql` — evolution with branches: `creatures.stage`/`evolution`/`evolved_from`/`evolved_at` and the service-role `evolve_creature` RPC (ADR-0176, task #32; renumbered from never-applied 0059); apply after 0138 (and 0058 bond)
-- `0126_trade_states.sql` — living villages trade S2: the hourly `trade_states` record and `trade_tallies` counts (ADR-0525)
-- `0129_market_day.sql` — living villages trade S3: `profiles.market_day` counters and the 7-day `trades_prune` (ADR-0534)
-- `0130_market_trade.sql` — living villages trade S3: `market_trade`, one idempotent market batch with the sell cap, buy limit and delivery tallies (ADR-0534)
-- `0131_trade_buy_request_ids.sql` — audit WILA-43: `trade_buy` refuses a request id already used by a market batch instead of replaying it (ADR-0534)
+- `0141_trade_states.sql` — living villages trade S2: the hourly `trade_states` record and `trade_tallies` counts (ADR-0525; renumbered from 0126, ADR-0583); apply after 0139 (and after 0140 if #309 lands first)
+- `0142_market_day.sql` — living villages trade S3: `profiles.market_day` counters and the 7-day `trades_prune` (ADR-0534; renumbered from 0129, ADR-0583); apply after 0141
+- `0143_market_trade.sql` — living villages trade S3: `market_trade`, one idempotent market batch with the sell cap, buy limit and delivery tallies (ADR-0534; renumbered from 0130, ADR-0583); apply after 0142
+- `0144_trade_buy_request_ids.sql` — audit WILA-43: `trade_buy` refuses a request id already used by a market batch instead of replaying it (ADR-0534; renumbered from 0131, ADR-0583); apply after 0143, recreates `trade_buy` from main's latest definition (0078)
 
 `0047_recipes_crafting.sql` sorts before later crew-wave files (0048–0084) even though it ships after them, so a CLI push needs `supabase db push --include-all` (the SQL editor applies whatever you paste, in the order this list gives).
 
@@ -110,7 +110,7 @@ Some of the crew-wave files sort **before** migrations already applied (for exam
 
 State on 2027-01-01 (`origin/main` at `9a5b7f55`: `main` ends at `0085_clan_claim_uniqueness.sql`). Apply the crew-wave list above first (it covers 0040–0085, including the prerequisites named below), then apply the files in this block **in this order**, one at a time, before deploying the Worker that ships them.
 
-All in-flight migrations live on unmerged `origin/...` branches, not on `main`. No number in this block has two different files on `origin`, and every dependency in the block is on a lower-numbered migration (the in-block edges are `0128` → `0127`, `0130` → `0126`/`0129`, `0134` → `0132`/`0133` and `0138` → `0137`/`0089`), so this list is a valid apply order.
+All in-flight migrations live on unmerged `origin/...` branches, not on `main`. No number in this block has two different files on `origin`, and every dependency in the block is on a lower-numbered migration (the in-block edges are `0128` → `0127`, `0134` → `0132`/`0133` and `0138` → `0137`/`0089` (the C8 trade files this block once listed as 0126/0129–0131 were renumbered to 0141–0144 on #266, ADR-0583, and apply after 0139/0140)), so this list is a valid apply order.
 
 ### Ordered deploy list (every number 0088–0138)
 
@@ -134,12 +134,12 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 18. **0123** — gap
 19. `0124_world_boss.sql` — weekly Heart-aligned world boss with a shared HP pool and damage ledger (ADR-0283) — `origin/feat/world-boss`; new tables `world_bosses` and `world_boss_strikes`, functions `world_boss_ensure` and `world_boss_strike_apply`; uses 0003/0052 `apply_energy_cost` and 0046 `profiles.materials`
 20. **0125** — gap
-21. `0126_trade_states.sql` — living-villages trade state S2: hourly `trade_states` and `trade_tallies` (ADR-0525) — `origin/feat/caravan-server-data`; self-contained (new tables plus `trade_tally_add`, `trade_prune`, `trade_tick_read`, `trade_state_write`, `trade_state_latest`)
+21. **0126** — gap (was #266's C8 trade state; renumbered to `0141_trade_states.sql`, ADR-0583, apply after 0139/0140)
 22. `0127_villages_prosperity.sql` — living villages C7: `villages` prosperity row, growth stages and the hourly `village_tick` (ADR-0530, ADR-0531) — `origin/feat/villages-prosperity`; builds on 0011, 0046 and the 0001–0003 action tables
 23. `0128_world_tick_villages.sql` — C7: `world_tick` with the village prosperity step and `state.villages` stage changes (ADR-0530, ADR-0531) — `origin/muse/c7-prosperity-fix` (supersedes `origin/feat/villages-prosperity`, PR #257); builds on 0127 and recreates the tick from 0074 (chained weather forecast seeds kept). **world_tick stack order: 0074 → 0128 (C7) → 0135 (C10 festivals, PR #262)** — whichever recreation applies last must carry all three deltas (0074 seed chain + 0128 `village_tick()` + 0135 festivals publish) or the earlier step is silently reverted; `supabase/test/world-tick-stack.test.ts` guards this. 0135 as fixed in #262 carries 0074 + festivals but not yet the `village_tick()` call, so it must be re-based on 0128 before it applies after it
-24. `0129_market_day.sql` — living villages trade S3: `profiles.market_day` caps and the 7-day `trades` prune (ADR-0534) — `origin/feat/villages-trade-market`; builds on 0049 and 0001
-25. `0130_market_trade.sql` — S3: atomic, idempotent `market_trade` (ADR-0534) — `origin/feat/villages-trade-market`; builds on 0129, 0126 (`trade_tally_add`), 0049 and 0046
-26. `0131_trade_buy_request_ids.sql` — audit WILA-43: `trade_buy` refuses a request id already used by a market batch (ADR-0534) — `origin/feat/villages-trade-market`; builds on 0130 and recreates `trade_buy`
+24. **0129** — gap (was #266's C8 market day; renumbered to `0142_market_day.sql`, ADR-0583)
+25. **0130** — gap (was #266's C8 market trade; renumbered to `0143_market_trade.sql`, ADR-0583; builds on 0142, 0141 (`trade_tally_add`), 0049 and 0046)
+26. **0131** — gap (was #266's audit WILA-43 file; renumbered to `0144_trade_buy_request_ids.sql`, ADR-0583; builds on 0143 and recreates `trade_buy` from 0078)
 27. `0132_village_claims.sql` — C9: `village_claims` table and `village_claim` RPC with the daily caps (ADR-0537) — `origin/feat/villages-memory-claims`; builds on 0001, 0003/0006 (`encounter_attempts`)
 28. `0133_village_donations.sql` — C9: `village_donations` table and `village_donate` RPC with the 50-Shells daily cap (ADR-0538) — `origin/feat/villages-memory-claims`; builds on 0001
 29. `0134_village_cleanup.sql` — C9: `village_cleanup` prune for claims and donations (ADR-0537, ADR-0538) — `origin/feat/villages-memory-claims`; builds on 0132 and 0133
@@ -172,12 +172,12 @@ All in-flight migrations live on unmerged `origin/...` branches, not on `main`. 
 | 0123 | gap | — | — |
 | 0124 | `0124_world_boss.sql` | `feat/world-boss` | 0046, 0052, 0003 |
 | 0125 | gap | — | — |
-| 0126 | `0126_trade_states.sql` | `feat/caravan-server-data` | none |
+| 0126 | gap (renumbered to 0141 on #266, ADR-0583) | — | — |
 | 0127 | `0127_villages_prosperity.sql` | `feat/villages-prosperity` | 0011, 0046, 0001–0003 |
 | 0128 | `0128_world_tick_villages.sql` | `muse/c7-prosperity-fix` | 0127, 0074 (world_tick stack: 0074 → 0128 → 0135) |
-| 0129 | `0129_market_day.sql` | `feat/villages-trade-market` | 0049, 0001 |
-| 0130 | `0130_market_trade.sql` | `feat/villages-trade-market` | 0129, 0126, 0049, 0046 |
-| 0131 | `0131_trade_buy_request_ids.sql` | `feat/villages-trade-market` | 0130 |
+| 0129 | gap (renumbered to 0142 on #266, ADR-0583) | — | — |
+| 0130 | gap (renumbered to 0143 on #266, ADR-0583) | — | — |
+| 0131 | gap (renumbered to 0144 on #266, ADR-0583) | — | — |
 | 0132 | `0132_village_claims.sql` | `feat/villages-memory-claims` | 0001, 0003, 0006 |
 | 0133 | `0133_village_donations.sql` | `feat/villages-memory-claims` | 0001 |
 | 0134 | `0134_village_cleanup.sql` | `feat/villages-memory-claims` | 0132, 0133 |
