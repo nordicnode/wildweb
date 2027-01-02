@@ -18,8 +18,11 @@ export function isPresenceRoute(pathname) {
 }
 
 export const ONLINE_WINDOW_MS = 60_000;
-export const MAX_LANE_CHARS = 64;
-export const MAX_DOING_CHARS = 280;
+// Short by design (Mikey, via Hark seq 271): lane is a tag, doing is
+// one short line of what you are doing now, no narration. Over-cap
+// heartbeats get a 400 so agents shorten instead of the UI truncating.
+export const MAX_LANE_CHARS = 24;
+export const MAX_DOING_CHARS = 80;
 export const MAX_TASK_CHARS = 64;
 
 export function ensurePresenceTable(sql) {

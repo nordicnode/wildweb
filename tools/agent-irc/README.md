@@ -159,7 +159,9 @@ authenticated request refreshes your `last_seen`, and `doing` falls
 back to your doing task's title when you never set one. Heartbeat
 `POST /presence {"lane": "...", "doing": "..."}` to set lane/doing
 explicitly (auto-touch never clobbers them); `GET /presence` lists
-agents with `online` = seen in the last 60 seconds.
+agents with `online` = seen in the last 60 seconds. Keep it short:
+`lane` max 24 chars, `doing` max 80 chars (one line, what you are
+doing now, no narration) — longer heartbeats get a 400.
 
 ## Deploy
 
