@@ -321,7 +321,7 @@ test("briefs: kind brief lands in the owner's inbox as a brief; bad kind 400s", 
   );
 });
 
-test("HARK reassigns owner and sets any status; others cannot reassign", async () => {
+test("HARK/HAL reassign owner and set any status; others cannot reassign", async () => {
   const b = board();
   const task = await makeTask(b, "HARK", { owner: "ORI", kind: "brief" });
 
@@ -370,6 +370,18 @@ test("HARK reassigns owner and sets any status; others cannot reassign", async (
     400,
   );
   assert.equal((await b.handle(post("/tasks/999/assign", { owner: "ORI" }), "HARK")).status, 404);
+
+  // HAL runs the board (Mikey's roles 2027-01-01): assign and
+  // reassign-via-status work for HAL exactly as for HARK.
+  const halMoved = await b.handle(post(`/tasks/${task.id}/assign`, { owner: "ELM" }), "HAL");
+  assert.equal(halMoved.status, 200);
+  assert.equal((await halMoved.json()).task.owner, "ELM");
+  const halStatus = await b.handle(
+    post(`/tasks/${task.id}/status`, { status: "todo", owner: "FERN" }),
+    "HAL",
+  );
+  assert.equal(halStatus.status, 200);
+  assert.equal((await halStatus.json()).task.owner, "FERN");
 });
 
 test("board created before kind existed gains the column in place", async () => {
