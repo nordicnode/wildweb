@@ -1,31 +1,34 @@
 // Side-panel shell: header, tabs, sign-in steps, event banner, tab tracking and start-up.
 import {
+  BIOMES,
   ENERGY,
   encounterSlot,
   energyCapFor,
   siteKeyFor,
-  TRIBE_IDS,
   TRIBES,
   type TribeId,
 } from "@wildweb/shared";
-import { pixelArt, TRIBE_ART } from "../art";
+import { BIOME_ART, pixelArt, TRIBE_ART } from "../art";
 import { AuthError, chromeLaunchWebAuthFlow, type OAuthProvider } from "../auth";
 import { BIOME_VOTES_KEY } from "../biome-votes";
 import { creatureArt, creatureDisplayName } from "../creature-art";
 import { eggRows } from "../eggs";
 import { applyHatch, resolveStep } from "../flow";
-import { revealStatsList } from "../hatch-stats";
+import { revealStatRows } from "../hatch-stats";
 import {
-  closeOnboarding,
-  nextStep,
-  ONBOARDING_STEPS,
-  previousStep,
-  shouldShowOnboarding,
-  startOnboarding,
+  autoSignupDue,
+  EGG_TAPS,
+  eggTapStage,
+  helloLine,
+  nextEggTaps,
+  shouldShowWelcome,
+  starterSpeech,
+  starterStrengthLine,
+  tribeCards,
 } from "../onboarding";
 import { titleOnlySignals } from "../page-signals";
 import { type EnergyStatus, energyStatus, restingCreatures } from "../panel-state";
-import { iconCanvas, SHELL_ICON } from "../pixel-icons";
+import { EGG_CRACKED_ICON, EGG_ICON, iconCanvas, SHELL_ICON } from "../pixel-icons";
 import { loadSettings, updateSettings } from "../settings";
 import {
   classifySiteOnDevice,
@@ -34,6 +37,7 @@ import {
 } from "../site-sorting";
 import { titleLabel } from "../trader";
 import { obtainTurnstileToken } from "../turnstile";
+import { creatureTypeChips, renderTypeChips } from "../type-chips";
 import { VISITS_KEY } from "../visits";
 import { cachedDenKey } from "../wild-keys";
 import { eventBannerFor, skyView } from "../world";
@@ -44,14 +48,14 @@ import {
   applySettings,
   auth,
   brandLockup,
+  closeHello,
   config,
   el,
   handleError,
   isPanelTab,
   loadTrader,
   localStore,
-  moveOnboarding,
-  openOnboarding,
+  openHello,
   openTrader,
   PANEL_TAB_KEY,
   PANEL_TABS,
@@ -91,14 +95,28 @@ export function signIn(provider: OAuthProvider): void {
   void withBusy(async () => {
     await auth.signIn(provider);
     await refreshMe();
+    // O8: the human check runs itself right after OAuth returns; the
+    // manual button only appears if this attempt fails.
+    if (
+      autoSignupDue({
+        step: state.step,
+        configured: turnstileConfigured,
+        attempted: state.signupAttempted,
+      })
+    ) {
+      await runSignup();
+    }
   });
 }
 
-export function completeSignup(): void {
-  if (!turnstileConfigured) {
-    return;
-  }
-  void withBusy(async () => {
+/** One signup attempt; failure is remembered so the button can show. */
+async function runSignup(): Promise<void> {
+  state.signupAttempted = true;
+  state.signupFailed = false;
+  // Paint "Checking you're human…" while the check runs; the busy wrapper
+  // only renders at the start and end of the whole task.
+  render();
+  try {
     const token = await obtainTurnstileToken({
       apiUrl: config.apiUrl,
       siteKey: config.turnstileSiteKey,
@@ -110,23 +128,41 @@ export function completeSignup(): void {
     }
     await api.completeSignup(token);
     await refreshMe();
-  });
+  } catch (error) {
+    state.signupFailed = true;
+    throw error;
+  }
+}
+
+export function completeSignup(): void {
+  if (!turnstileConfigured) {
+    return;
+  }
+  void withBusy(runSignup);
 }
 
 export function pickTribe(tribeId: TribeId): void {
   void withBusy(async () => {
     const result = await api.pickTribe(tribeId);
     if (state.me) {
-      state.me = { ...state.me, profile: result.profile };
+      state.me = { ...state.me, profile: result.profile, tribeNudge: undefined };
     }
     state.nudge = result.nudge;
+    state.eggTaps = 0;
     state.step = resolveStep(state.me);
   });
 }
 
 export function hatchStarter(): void {
   void withBusy(async () => {
-    const { creature } = await api.hatchStarter();
+    let creature: Awaited<ReturnType<typeof api.hatchStarter>>["creature"];
+    try {
+      ({ creature } = await api.hatchStarter());
+    } catch (error) {
+      // Back to "One more tap…" so the egg never sits on "Hatching…" idle.
+      state.eggTaps = EGG_TAPS - 1;
+      throw error;
+    }
     state.reveal = creature;
     state.me = applyHatch(state.me, creature);
     state.step = resolveStep(state.me);
@@ -135,11 +171,53 @@ export function hatchStarter(): void {
   });
 }
 
+/**
+ * The inline hello card (O8): one biome banner for the current site, one
+ * line, one button. Not a modal — it sits in the panel where the sign-in
+ * buttons will be, and Start leads straight to them. On a Guide replay
+ * while signed in the button just closes it.
+ */
+export function renderHelloCard(parent: HTMLElement): void {
+  const card = el("div", { className: "site-card hello-card", data: { hello: "" } });
+  const biome = state.site?.biome ?? null;
+  if (biome) {
+    card.append(pixelArt(BIOME_ART[biome], "biome"));
+  } else {
+    const logo = el("div", { className: "hello-logo" });
+    logo.append(brandLockup(2));
+    card.append(logo);
+  }
+  card.append(
+    el("p", {
+      className: "hello-line",
+      text: helloLine(biome ? BIOMES[biome].name : null),
+      data: { helloLine: biome ?? "" },
+    }),
+  );
+  card.append(
+    el("p", {
+      text: "Catch creatures as you browse, join a tribe, and hold dens on the sites you love.",
+    }),
+  );
+  card.append(
+    actionButton(
+      state.step === "signed-out" ? "Start" : "Close",
+      { action: "hello-start" },
+      closeHello,
+    ),
+  );
+  parent.append(card);
+}
+
 export function renderSignedOut(section: HTMLElement): void {
+  if (state.helloOpen) {
+    renderHelloCard(section);
+    return;
+  }
   section.append(
     el("p", {
       text: signInConfigured
-        ? "Signed out. Sign in to start your tribe."
+        ? "Sign in to hatch your starter and join a tribe."
         : "Signed out. Sign-in is not configured in this build.",
       data: { status: "" },
     }),
@@ -164,20 +242,26 @@ export function renderSignedOut(section: HTMLElement): void {
 }
 
 export function renderSignup(section: HTMLElement): void {
+  // O8 auto-Turnstile: no button until the automatic check has failed.
+  const showButton = state.signupFailed || !turnstileConfigured;
   section.append(
     el("p", {
-      text: "Almost there. Complete the human check to create your account.",
-      data: { status: "" },
+      text: showButton
+        ? "Almost there. Complete the human check to create your account."
+        : "Almost there. Checking you're human…",
+      data: { status: "", signupAuto: showButton ? "manual" : "running" },
     }),
   );
-  section.append(
-    actionButton(
-      "Verify and finish signup",
-      { action: "signup" },
-      completeSignup,
-      !turnstileConfigured,
-    ),
-  );
+  if (showButton) {
+    section.append(
+      actionButton(
+        "Verify and finish signup",
+        { action: "signup" },
+        completeSignup,
+        !turnstileConfigured,
+      ),
+    );
+  }
   if (!turnstileConfigured) {
     section.append(
       el("p", {
@@ -190,51 +274,92 @@ export function renderSignup(section: HTMLElement): void {
 }
 
 export function renderTribe(section: HTMLElement): void {
-  section.append(
-    el("p", {
-      text: "Pick your tribe. It is locked for the season.",
-      data: { status: "" },
-    }),
-  );
-  const list = el("div", { data: { tribeList: "" } });
-  for (const id of TRIBE_IDS) {
-    const tribe = TRIBES[id];
-    const row = el("div", { className: "tribe-row", data: { tribeRow: id } });
-    const emblem = pixelArt(TRIBE_ART[id], "tribe");
-    emblem.style.borderColor = tribe.colour;
-    row.append(emblem, el("span", { text: tribe.name }));
-    row.append(actionButton(`Join ${tribe.name}`, { tribe: id }, () => pickTribe(id)));
-    list.append(row);
+  section.append(el("h2", { text: "Pick your tribe" }));
+  const list = el("div", { className: "tribe-cards", data: { tribeList: "" } });
+  for (const card of tribeCards(state.me?.tribeNudge)) {
+    const node = el("div", {
+      className: `site-card tribe-card${card.underdog ? " is-underdog" : ""}`,
+      data: { tribeCard: card.id, tribeRow: card.id },
+    });
+    node.style.borderColor = card.colour;
+    const head = el("div", { className: "tribe-card-head" });
+    const emblem = pixelArt(TRIBE_ART[card.id], "tribe", 2);
+    emblem.style.borderColor = card.colour;
+    head.append(emblem, el("h3", { text: card.name }));
+    if (card.members !== null) {
+      head.append(
+        el("span", {
+          className: "tribe-members",
+          text: `${card.members} ${card.members === 1 ? "member" : "members"}`,
+          data: { tribeMembers: String(card.members) },
+        }),
+      );
+    }
+    node.append(head, el("p", { text: card.personality }));
+    if (card.bonus) {
+      node.append(
+        el("p", { className: "tribe-bonus", text: card.bonus, data: { tribeBonus: card.id } }),
+      );
+    }
+    node.append(actionButton(`Join ${card.name}`, { tribe: card.id }, () => pickTribe(card.id)));
+    list.append(node);
   }
   section.append(list);
   section.append(
     el("p", {
-      text: "The smallest-tribe nudge is revealed after you pick.",
-      data: { nudgeNote: "" },
+      text: "You stay in a tribe for the whole season.",
+      data: { status: "" },
     }),
   );
   section.append(signOutButton());
 }
 
 export function renderHatch(section: HTMLElement): void {
+  const tribeId = state.me?.profile?.tribeId;
+  section.append(el("h2", { text: "Hatch your starter" }));
   section.append(
     el("p", {
-      text: "Your tribe is locked in. Hatch your starter creature.",
+      text: tribeId
+        ? `Welcome to ${TRIBES[tribeId].name}. Your starter is in this egg.`
+        : "Your starter is in this egg.",
       data: { status: "" },
     }),
   );
-  if (state.nudge) {
-    const nudge = state.nudge;
-    const nudgeTribe = TRIBES[nudge.smallestTribe];
-    const counts = TRIBE_IDS.map((id) => `${TRIBES[id].name} ${nudge.counts[id] ?? 0}`).join(" · ");
-    section.append(
-      el("p", {
-        text: `Smallest tribe right now: ${nudgeTribe.name} (${counts}).`,
-        data: { nudge: nudge.smallestTribe },
-      }),
-    );
-  }
-  section.append(actionButton("Hatch my starter", { action: "hatch" }, hatchStarter));
+  const stage = eggTapStage(state.eggTaps);
+  const egg = document.createElement("button");
+  egg.type = "button";
+  egg.className = `egg-tap is-${stage}`;
+  egg.dataset.action = "hatch";
+  egg.dataset.eggStage = stage;
+  egg.dataset.eggTaps = String(state.eggTaps);
+  egg.disabled = state.busy;
+  egg.setAttribute(
+    "aria-label",
+    stage === "ready" ? "Hatching your starter" : "Tap the egg to hatch your starter",
+  );
+  egg.append(iconCanvas(stage === "whole" ? EGG_ICON : EGG_CRACKED_ICON, 6, "egg"));
+  egg.addEventListener("click", () => {
+    state.eggTaps = nextEggTaps(state.eggTaps);
+    if (eggTapStage(state.eggTaps) === "ready") {
+      hatchStarter();
+    }
+    render();
+  });
+  section.append(egg);
+  section.append(
+    el("p", {
+      className: "egg-hint",
+      text:
+        stage === "whole"
+          ? "Tap the egg."
+          : stage === "cracked"
+            ? "It's cracking…"
+            : stage === "splitting"
+              ? "One more tap…"
+              : "Hatching…",
+      data: { eggHint: stage },
+    }),
+  );
   section.append(signOutButton());
 }
 
@@ -316,11 +441,22 @@ export function renderReveal(root: HTMLElement): void {
   if (!creature) {
     return;
   }
-  const section = el("section", { data: { state: "reveal" } });
+  const name = creatureDisplayName(creature);
+  const section = el("section", { className: "reveal-card", data: { state: "reveal" } });
   section.append(creatureArt(creature, 3));
-  section.append(el("h2", { text: `A ${creatureDisplayName(creature)} hatched!` }));
-  section.append(revealStatsList(creature));
-  // The legacy Care number stays in data but is hidden until care actions exist (onboarding-v2 §8.1).
+  section.append(el("h2", { text: `A ${name} hatched!` }));
+  section.append(renderTypeChips(creatureTypeChips(creature)));
+  section.append(
+    el("p", {
+      className: "reveal-strength",
+      text: starterStrengthLine(revealStatRows(creature)),
+      data: { revealStrength: "" },
+    }),
+  );
+  // The starter is the guide (onboarding-v2 §5): it speaks first.
+  const bubble = el("div", { className: "speech-bubble", data: { starterSpeech: "" } });
+  bubble.append(el("p", { text: starterSpeech(name) }));
+  section.append(bubble);
   section.append(
     actionButton("Enter Wildweb", { action: "continue" }, () => {
       state.reveal = null;
@@ -440,7 +576,7 @@ export function headerBar(): HTMLElement {
   help.title = "How to play";
   help.setAttribute("aria-label", "Guide: how to play");
   help.dataset.action = "help";
-  help.addEventListener("click", openOnboarding);
+  help.addEventListener("click", openHello);
   const gear = document.createElement("button");
   gear.type = "button";
   gear.className = state.view === "settings" ? "gear is-current" : "gear";
@@ -458,59 +594,6 @@ export function headerBar(): HTMLElement {
   const status = headerStatus();
   if (status) bar.append(status);
   return bar;
-}
-
-export function renderOnboarding(root: HTMLElement): void {
-  const { step } = state.onboarding;
-  const current = ONBOARDING_STEPS[step];
-  if (!current) {
-    return;
-  }
-  const overlay = el("div", { className: "onboarding", data: { onboarding: current.id } });
-  overlay.setAttribute("role", "dialog");
-  overlay.setAttribute("aria-modal", "true");
-  overlay.setAttribute("aria-label", "How to play Wildweb");
-  const card = el("div", { className: "onboarding-card" });
-  if (step === 0) {
-    const welcome = el("div", { className: "onboarding-logo" });
-    welcome.append(brandLockup(2));
-    card.append(welcome);
-  }
-  const art = el("div", { className: `onboarding-art art-row-${current.artKind}` });
-  for (const src of current.art) {
-    art.append(pixelArt(src, current.artKind, current.artKind === "biome" ? 1 : 2));
-  }
-  card.append(art);
-  card.append(el("h2", { text: current.title }));
-  card.append(el("p", { text: current.body }));
-  const dots = el("div", { className: "onboarding-dots" });
-  dots.setAttribute("aria-label", `Step ${step + 1} of ${ONBOARDING_STEPS.length}`);
-  ONBOARDING_STEPS.forEach((_, i) => {
-    dots.append(el("span", { className: i === step ? "dot is-current" : "dot" }));
-  });
-  card.append(dots);
-  const nav = el("div", { className: "onboarding-nav" });
-  const button = (label: string, action: string, onClick: () => void) => {
-    const node = document.createElement("button");
-    node.type = "button";
-    node.textContent = label;
-    node.dataset.onboardingAction = action;
-    node.addEventListener("click", onClick);
-    return node;
-  };
-  nav.append(button("Skip", "skip", () => moveOnboarding(closeOnboarding(state.onboarding))));
-  if (step > 0) {
-    nav.append(button("Back", "back", () => moveOnboarding(previousStep(state.onboarding))));
-  }
-  const last = step === ONBOARDING_STEPS.length - 1;
-  nav.append(
-    button(last ? "Let's go" : "Next", last ? "done" : "next", () =>
-      moveOnboarding(nextStep(state.onboarding)),
-    ),
-  );
-  card.append(nav);
-  overlay.append(card);
-  root.append(overlay);
 }
 
 export function eventBannerElement(): HTMLElement | null {
@@ -539,8 +622,10 @@ function renderPanel(): void {
   root.dataset.eventId = banner?.id ?? "";
   root.dataset.eventAmbient = banner?.ambient ?? "";
   root.append(headerBar());
-  if (state.onboarding.open) {
-    renderOnboarding(root);
+  // Guide replay while signed in: the hello card inline above the game.
+  // Signed out it replaces the sign-in buttons instead (renderSignedOut).
+  if (state.helloOpen && state.step !== "signed-out" && state.view === "game") {
+    renderHelloCard(root);
   }
   const tabs =
     state.step === "home" && Boolean(state.me?.profile) && !state.reveal && !state.evolveReveal;
@@ -698,8 +783,8 @@ export async function init(): Promise<void> {
   if (isPanelTab(savedTab)) {
     state.tab = savedTab;
   }
-  if (await shouldShowOnboarding(localStore)) {
-    state.onboarding = startOnboarding();
+  if (await shouldShowWelcome(localStore)) {
+    state.helloOpen = true;
   }
   const tab = await readActiveTab();
   state.tabId = tab.tabId;
@@ -775,7 +860,18 @@ export async function init(): Promise<void> {
   }
   try {
     if (await auth.hasSession()) {
-      await withBusy(refreshMe);
+      await withBusy(async () => {
+        await refreshMe();
+        if (
+          autoSignupDue({
+            step: state.step,
+            configured: turnstileConfigured,
+            attempted: state.signupAttempted,
+          })
+        ) {
+          await runSignup();
+        }
+      });
     }
   } catch (error) {
     handleError(error, () => void withBusy(refreshMe));

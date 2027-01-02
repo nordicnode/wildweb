@@ -62,6 +62,24 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
       )
       .toBe(true);
 
+    // First install opens the welcome page once (O8), with the pin step and
+    // the three starter sites; no new permission, notification still there.
+    await expect
+      .poll(() => context.pages().map((pg) => pg.url()))
+      .toContainEqual(expect.stringContaining("hub.html#welcome"));
+    const welcomePage = context.pages().find((pg) => pg.url().includes("hub.html#welcome"));
+    if (!welcomePage) throw new Error("welcome page did not open on install");
+    await expect(welcomePage.locator("[data-welcome]")).toBeVisible();
+    await expect(welcomePage.locator("[data-welcome-pin]")).toContainText("Pin Wildweb");
+    await expect(welcomePage.locator("[data-welcome-site]")).toHaveCount(3);
+    await expect(welcomePage.locator("[data-panel='map']")).toBeHidden();
+    // Picking a tab leaves the welcome page and starts the map (the atlas
+    // itself is exercised in the Hub section below, so don't wait for it).
+    await welcomePage.locator("[data-tab='map']").click();
+    await expect(welcomePage.locator("[data-welcome-host]")).toBeHidden();
+    await expect(welcomePage.locator("[data-panel='map']")).toBeVisible();
+    await welcomePage.close();
+
     // Fog of war (ADR-0028): a REAL visit reveals map cells, recorded on the
     // device by the service worker. Since ADR-0043 a visit counts only once the
     // page has loaded and stayed in the foreground for ~20 s, so this waits. The
@@ -110,20 +128,17 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
     page.on("pageerror", (error) => consoleErrors.push(error.message));
 
     await page.goto(`chrome-extension://${extensionId}/sidepanel.html`);
-    // First run (ADR-0036): a short, skippable intro opens once over the panel.
-    const intro = page.locator("[data-onboarding]");
-    await expect(intro).toHaveAttribute("data-onboarding", "world");
-    await expect(intro.locator("img.pixel-art").first()).toBeVisible();
-    await page.locator("[data-onboarding-action='next']").click();
-    await expect(intro).toHaveAttribute("data-onboarding", "tribe");
-    await page.locator("[data-onboarding-action='back']").click();
-    await expect(intro).toHaveAttribute("data-onboarding", "world");
-    for (const id of ["tribe", "starter", "dens", "hub"]) {
-      await page.locator("[data-onboarding-action='next']").click();
-      await expect(intro).toHaveAttribute("data-onboarding", id);
-    }
-    await page.locator("[data-onboarding-action='done']").click();
-    await expect(intro).toHaveCount(0);
+    // First run (O8): an inline hello card, not a modal over sign-in. This
+    // tab is not a website, so the line is the general one; Start leads
+    // straight to the sign-in buttons.
+    const hello = page.locator("[data-hello]");
+    await expect(hello).toBeVisible();
+    await expect(hello.locator("[data-hello-line]")).toContainText(
+      "Every website is a wild place.",
+    );
+    await expect(page.locator("[data-signin='google']")).toHaveCount(0);
+    await page.locator("[data-action='hello-start']").click();
+    await expect(hello).toHaveCount(0);
     await expect(page.locator("[data-state='signed-out']")).toBeVisible();
     await expect(page.locator("[data-status]")).toContainText("Signed out");
     await expect(page.locator("[data-status]")).toContainText("not configured");
@@ -150,12 +165,17 @@ test("unpacked extension loads, serves the side panel and Hub, and makes no netw
     await page.reload();
     await expect(page.locator("[data-state='signed-out']")).toBeVisible();
     await expect(page.locator("[data-signin='google']")).toBeVisible();
-    // Seen once: no intro after a reload, but "?" re-opens it and Skip closes it.
-    await expect(page.locator("[data-onboarding]")).toHaveCount(0);
+    // Seen once (new v2 key): no hello card after a reload, but Guide
+    // re-opens it inline and Start closes it again.
+    await expect(page.locator("[data-hello]")).toHaveCount(0);
+    const welcomeRecord = await page.evaluate(
+      async () => (await chrome.storage.local.get("wildweb.welcome.v2"))["wildweb.welcome.v2"],
+    );
+    expect(welcomeRecord).toMatchObject({ version: 2 });
     await page.locator("[data-action='help']").click();
-    await expect(page.locator("[data-onboarding='world']")).toBeVisible();
-    await page.locator("[data-onboarding-action='skip']").click();
-    await expect(page.locator("[data-onboarding]")).toHaveCount(0);
+    await expect(page.locator("[data-hello]")).toBeVisible();
+    await page.locator("[data-action='hello-start']").click();
+    await expect(page.locator("[data-hello]")).toHaveCount(0);
 
     // Settings and About: toggles persist on the device; the disclaimer and version show.
     await page.locator("[data-action='settings']").click();

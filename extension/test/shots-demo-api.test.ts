@@ -7,7 +7,13 @@ import {
   parseMapWorldFile,
 } from "@wildweb/shared";
 import { describe, expect, it } from "vitest";
-import { DEMO_API_URL, demoControl, demoMe, demoResponse } from "../shots/demo-api";
+import {
+  DEMO_API_URL,
+  demoControl,
+  demoMe,
+  demoResponse,
+  resetDemoFirstRun,
+} from "../shots/demo-api";
 
 // The veteran demo API's map files (#247): the Hub reads /map/v1/* through the
 // same shared parsers as the real Worker files, so the fixtures must parse,
@@ -117,5 +123,36 @@ describe("shots demo creatures (Hark blocker, PR #304)", () => {
     for (const creature of me.creatures) {
       expect(creature.genome.body, creature.id).toBe(creature.speciesId);
     }
+  });
+});
+
+describe("shots demo first run (O8 welcome flow)", () => {
+  it("walks signup -> tribe (nudge first) -> hatch -> home", () => {
+    resetDemoFirstRun();
+    const call = (method: string, path: string, body?: unknown) =>
+      demoResponse(method, `${DEMO_API_URL}${path}`, NOW, { firstRun: true, body });
+    type Me = {
+      profile: { tribeId: string | null; hatchedAt: string | null } | null;
+      creatures: unknown[];
+      tribeNudge?: { smallestTribe: string };
+    };
+    let me = call("GET", "/me").body as Me;
+    expect(me.profile).toBeNull();
+    expect(call("POST", "/auth/complete-signup", {}).status).toBe(400);
+    expect(call("POST", "/auth/complete-signup", { turnstileToken: "demo" }).status).toBe(200);
+    me = call("GET", "/me").body as Me;
+    expect(me.profile?.tribeId).toBeNull();
+    expect(me.tribeNudge?.smallestTribe).toBe("tidewalkers");
+    const pick = call("POST", "/me/tribe", { tribeId: "tidewalkers" });
+    expect(pick.status).toBe(200);
+    me = call("GET", "/me").body as Me;
+    expect(me.profile?.tribeId).toBe("tidewalkers");
+    expect(me.profile?.hatchedAt).toBeNull();
+    expect(me.tribeNudge).toBeUndefined();
+    expect(call("POST", "/me/hatch").status).toBe(201);
+    me = call("GET", "/me").body as Me;
+    expect(me.profile?.hatchedAt).not.toBeNull();
+    expect(me.creatures).toHaveLength(1);
+    resetDemoFirstRun();
   });
 });

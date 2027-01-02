@@ -46,6 +46,121 @@ export function resetDemoEvolved(): void {
   demoEvolved.clear();
 }
 
+/**
+ * First-run walk (O8): signup -> tribe -> hatch -> home, one stage per
+ * action, so the shots harness can play a brand-new player end to end
+ * against the real panel. Reset before each walk.
+ */
+let demoFirstRunStage: "signup" | "tribe" | "hatch" | "home" = "signup";
+let demoFirstRunTribe = "tidewalkers";
+
+export function resetDemoFirstRun(): void {
+  demoFirstRunStage = "signup";
+  demoFirstRunTribe = "tidewalkers";
+}
+
+const DEMO_TRIBE_NUDGE = {
+  smallestTribe: "tidewalkers",
+  counts: { mossborn: 40, emberclaw: 25, tidewalkers: 9 },
+  standings: [
+    { tribe: "mossborn", underdog: false },
+    { tribe: "emberclaw", underdog: false },
+    { tribe: "tidewalkers", underdog: true },
+  ],
+};
+
+function demoFirstRunProfile(now: number): Record<string, unknown> {
+  const me = demoMe(now) as { profile: Record<string, unknown> };
+  return {
+    ...me.profile,
+    displayName: "New player",
+    tribeId: demoFirstRunStage === "tribe" ? null : demoFirstRunTribe,
+    tribePickedAt: demoFirstRunStage === "tribe" ? null : iso(now),
+    hatchedAt: demoFirstRunStage === "home" ? iso(now) : null,
+    createdAt: iso(now),
+    energy: 12,
+    energyUpdatedAt: iso(now),
+    shells: 0,
+    renown: 0,
+    prestige: 0,
+    materials: {},
+  };
+}
+
+function demoFirstRunMe(now: number): unknown {
+  if (demoFirstRunStage === "signup") {
+    return {
+      userId: PLAYER,
+      profile: null,
+      firstWildReady: false,
+      creatures: [],
+      eggs: [],
+      scrolls: [],
+      clan: null,
+      clanCooldownUntil: null,
+      guardedDens: [],
+      inventory: [],
+    };
+  }
+  const me = demoMe(now) as { creatures: Array<Record<string, unknown>> };
+  const starter = {
+    ...me.creatures[0],
+    bond: 0,
+    bondTier: 0,
+    nickname: null,
+    xp: 0,
+    tp: {},
+    tpUnspent: 0,
+  };
+  return {
+    userId: PLAYER,
+    profile: demoFirstRunProfile(now),
+    firstWildReady: demoFirstRunStage === "home",
+    creatures: demoFirstRunStage === "home" ? [starter] : [],
+    eggs: [],
+    scrolls: [],
+    clan: null,
+    clanCooldownUntil: null,
+    guardedDens: [],
+    inventory: [],
+    ...(demoFirstRunStage === "tribe" ? { tribeNudge: DEMO_TRIBE_NUDGE } : {}),
+  };
+}
+
+function demoFirstRunResponse(
+  method: string,
+  pathname: string,
+  now: number,
+  body: unknown,
+): DemoResponse | null {
+  if (method === "GET" && pathname === "/me") {
+    return { status: 200, body: demoFirstRunMe(now) };
+  }
+  if (method === "POST" && pathname === "/auth/complete-signup") {
+    const token = (body as { turnstileToken?: unknown } | null)?.turnstileToken;
+    if (typeof token !== "string" || token.length === 0) {
+      return { status: 400, body: { error: "turnstile_failed", message: "No token" } };
+    }
+    demoFirstRunStage = "tribe";
+    return { status: 200, body: { profile: demoFirstRunProfile(now) } };
+  }
+  if (method === "POST" && pathname === "/me/tribe") {
+    const tribeId = (body as { tribeId?: unknown } | null)?.tribeId;
+    if (typeof tribeId === "string") demoFirstRunTribe = tribeId;
+    demoFirstRunStage = "hatch";
+    return {
+      status: 200,
+      body: { profile: demoFirstRunProfile(now), nudge: DEMO_TRIBE_NUDGE },
+    };
+  }
+  if (method === "POST" && pathname === "/me/hatch") {
+    demoFirstRunStage = "home";
+    const me = demoFirstRunMe(now) as { creatures: unknown[] };
+    return { status: 201, body: { creature: me.creatures[0] } };
+  }
+  return null;
+}
+
 export function demoMe(now: number, options: { branchLooks?: boolean | undefined } = {}): unknown {
   const hour = 3_600_000;
   const day = 24 * hour;
@@ -737,10 +852,20 @@ export function demoResponse(
   method: string,
   url: string,
   now: number,
-  options: { empty?: boolean; actions?: boolean; branchLooks?: boolean; body?: unknown } = {},
+  options: {
+    empty?: boolean;
+    actions?: boolean;
+    branchLooks?: boolean;
+    firstRun?: boolean;
+    body?: unknown;
+  } = {},
 ): DemoResponse {
   const parsed = new URL(url);
   const { pathname } = parsed;
+  if (options.firstRun) {
+    const firstRun = demoFirstRunResponse(method, pathname, now, options.body);
+    if (firstRun) return firstRun;
+  }
   if (options.actions && method === "POST" && pathname === "/forage") {
     return {
       status: 200,

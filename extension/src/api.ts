@@ -261,6 +261,8 @@ export interface TendResult {
 export interface Nudge {
   smallestTribe: TribeId;
   counts: Record<TribeId, number>;
+  /** Den-strength standings before the pick (ADR-0160); absent from older servers. */
+  standings?: Array<{ tribe: TribeId; underdog: boolean }>;
 }
 
 /** One unhatched egg from GET /me (ADR-0102). */
@@ -289,6 +291,8 @@ export interface MeResponse {
   titles?: string[];
   /** The guaranteed first wild creature is still owed (onboarding O3, ADR-0127). */
   firstWildReady?: boolean;
+  /** Tribe counts before the pick, so the bonus shows first (O8); absent after. */
+  tribeNudge?: Nudge | undefined;
   /** Dens the player currently guards (ADR-0132 personal map promotion). */
   guardedDens?: Array<{
     domain: string;

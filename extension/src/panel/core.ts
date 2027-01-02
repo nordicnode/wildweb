@@ -38,7 +38,7 @@ import type { AttemptOutcome } from "../encounter";
 import { friendlyError } from "../error-copy";
 import { type PanelStep, resolveStep } from "../flow";
 import { KO_RECOVERY_ALARM, notifyActivityFeed, setKoWatch } from "../notify";
-import { markOnboardingSeen, type OnboardingState, startOnboarding } from "../onboarding";
+import { markWelcomeSeen } from "../onboarding";
 import { awayNotice, knockedOutGuards, koWatchFrom } from "../panel-state";
 import { writeRoster } from "../roster";
 import { createAuthStore, createChromeKeyValueStore } from "../session";
@@ -171,7 +171,14 @@ export interface UiState {
   /** Today's forage on this site, once the player has foraged or been told they have. */
   forage: { siteKey: string | null; text: string; material: string | null } | null;
   settings: Settings;
-  onboarding: OnboardingState;
+  /** The inline hello card (O8): first run, Guide, or Settings replay. */
+  helloOpen: boolean;
+  /** Taps on the starter egg so far (O8 tap-to-hatch, three to hatch). */
+  eggTaps: number;
+  /** The automatic human check has run this session (O8 auto-Turnstile). */
+  signupAttempted: boolean;
+  /** That check failed, so the manual button shows. */
+  signupFailed: boolean;
   /** Re-runs the last action after a network, rate-limit or server error. */
   retry: (() => void) | null;
   /** Energy shown last render, to animate a gain. */
@@ -237,7 +244,10 @@ export const state: UiState = {
   bustleSites: null,
   view: "game",
   settings: { ...DEFAULT_SETTINGS },
-  onboarding: { open: false, step: 0 },
+  helloOpen: false,
+  eggTaps: 0,
+  signupAttempted: false,
+  signupFailed: false,
   retry: null,
   shownEnergy: null,
   tended: null,
@@ -332,6 +342,15 @@ export async function refreshMe(): Promise<void> {
   state.step = resolveStep(me);
   if (state.step !== "hatch") {
     state.nudge = null;
+  }
+  // Past signup the hello card has done its job (O8): a returning player on
+  // a fresh device record is never greeted over their game.
+  if (
+    state.helloOpen &&
+    (state.step === "tribe" || state.step === "hatch" || state.step === "home")
+  ) {
+    state.helloOpen = false;
+    void markWelcomeSeen(localStore, Date.now()).catch(() => undefined);
   }
   if (state.step === "home") {
     void loadDex();
@@ -650,17 +669,17 @@ export function changeSetting(patch: Partial<Settings>): void {
     .catch(() => undefined);
 }
 
-export function openOnboarding(): void {
-  state.onboarding = startOnboarding();
+/** Guide / Settings replay: the hello card again, inline, never a modal. */
+export function openHello(): void {
+  state.helloOpen = true;
   state.view = "game";
   render();
 }
 
-export function moveOnboarding(next: OnboardingState): void {
-  state.onboarding = next;
-  if (!next.open) {
-    void markOnboardingSeen(localStore, Date.now()).catch(() => undefined);
-  }
+/** Start (or Close on a replay): the hello card is seen for this device. */
+export function closeHello(): void {
+  state.helloOpen = false;
+  void markWelcomeSeen(localStore, Date.now()).catch(() => undefined);
   render();
 }
 

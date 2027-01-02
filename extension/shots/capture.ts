@@ -9,8 +9,9 @@
 //
 // Views: world, region, den (Hub map at the three zooms, den card opened in the
 // Den view), close (Close/Den view once per biome), creatures (Hub Creatures
-// tab with a seeded roster), intro (side-panel first-run intro, one image per
-// step), panel (side panel after the intro), home (signed-in side panel against
+// tab with a seeded roster), welcome (O8 first run end to end: Hub welcome
+// page, hello card, Start, auto human check, tribe cards, tap-to-hatch egg,
+// reveal, home), panel (side panel after Start, signed out), home (signed-in side panel against
 // the local demo API in demo-api.ts, built into dist-demo/; ADR-0053), breed
 // (the same panel with the breeding picker open and two parents chosen), battle
 // (a den card's animated battle replay, signed in; ADR-0069).
@@ -34,7 +35,13 @@ import {
   placeHearts,
 } from "../../shared/src/world/blight.ts";
 import { worldHour } from "../../shared/src/world/clock.ts";
-import { DEMO_API_URL, DEMO_SUPABASE_URL, demoResponse, resetDemoEvolved } from "./demo-api.ts";
+import {
+  DEMO_API_URL,
+  DEMO_SUPABASE_URL,
+  demoResponse,
+  resetDemoEvolved,
+  resetDemoFirstRun,
+} from "./demo-api.ts";
 
 type MapApi = {
   reset(): void;
@@ -51,7 +58,7 @@ const ALL_VIEWS = [
   "close",
   "team",
   "dex-empty",
-  "intro",
+  "welcome",
   "panel",
   "home",
   "breed",
@@ -263,7 +270,7 @@ async function hubShots(want: View[]): Promise<void> {
   const { ctx, id } = await launch({
     "wildweb.denSnapshot": { fetchedAt: Date.now(), owners, tiers },
     "wildweb.fog": fog,
-    "wildweb.onboarding": { seen: true },
+    "wildweb.welcome.v2": { version: 99, seenAt: Date.now() },
     "wildweb.roster": roster,
     ...(want.includes("blight") ? { "wildweb.worldPulse": blightPulse } : {}),
   });
@@ -384,33 +391,20 @@ async function hubShots(want: View[]): Promise<void> {
   await ctx.close();
 }
 
-async function panelShots(want: View[]): Promise<void> {
+async function panelShots(): Promise<void> {
   const { ctx, id } = await launch({}, 2); // panel shots at 2x (800x1440)
   const page = await ctx.newPage();
   await page.setViewportSize({ width: 400, height: 720 });
   watch(page);
   await page.goto(`chrome-extension://${id}/sidepanel.html`);
-  await page.waitForSelector("[data-onboarding]", { timeout: 15_000 });
-  for (let step = 0; step < 10; step++) {
-    const overlay = page.locator("[data-onboarding]");
-    if ((await overlay.count()) === 0) break;
-    const stepId = await overlay.getAttribute("data-onboarding");
-    await page.waitForTimeout(300);
-    if (want.includes("intro")) {
-      const file = path.join(out, `panel-intro-${step + 1}-${stepId}.png`);
-      await page.screenshot({ path: file });
-      console.log("wrote", file);
-    }
-    const next = page.locator("[data-onboarding-action='next'], [data-onboarding-action='done']");
-    if ((await next.count()) === 0) break;
-    await next.first().click();
-  }
-  if (want.includes("panel")) {
-    await page.waitForTimeout(500);
-    const file = path.join(out, "panel-after-intro.png");
-    await page.screenshot({ path: file });
-    console.log("wrote", file);
-  }
+  // O8 hello card, inline over the signed-out panel; Start leads to sign-in.
+  await page.waitForSelector("[data-hello]", { timeout: 15_000 });
+  await page.locator("[data-action='hello-start']").click();
+  await page.waitForSelector("[data-state='signed-out'] [data-signin='google']");
+  await page.waitForTimeout(500);
+  const file = path.join(out, "panel-after-hello.png");
+  await page.screenshot({ path: file });
+  console.log("wrote", file);
   await ctx.close();
 }
 
@@ -419,8 +413,8 @@ if (
 ) {
   await hubShots(views);
 }
-if (views.includes("intro") || views.includes("panel")) {
-  await panelShots(views);
+if (views.includes("panel")) {
+  await panelShots();
 }
 // Signed-in builds: a second build whose API and auth URLs point at reserved
 // .invalid hosts that Playwright answers from demo-api.ts.
@@ -482,7 +476,7 @@ function buildDemo(): void {
 
 async function routeDemoApi(
   ctx: BrowserContext,
-  options: { empty?: boolean; actions?: boolean; branchLooks?: boolean } = {},
+  options: { empty?: boolean; actions?: boolean; branchLooks?: boolean; firstRun?: boolean } = {},
 ): Promise<void> {
   const cors = {
     "access-control-allow-origin": "*",
@@ -525,7 +519,7 @@ async function battleShotSet(
     {
       "wildweb.denSnapshot": { fetchedAt: now, owners, tiers },
       "wildweb.fog": fog,
-      "wildweb.onboarding": { seen: true, version: 99, seenAt: now },
+      "wildweb.welcome.v2": { version: 99, seenAt: now },
     },
     dpr,
     demoPath,
@@ -647,7 +641,7 @@ async function homeShots(want: View[], empty = false, dpr = 2): Promise<void> {
   buildDemo();
   const now = Date.now();
   const { ctx, id } = await launch(
-    { "wildweb.onboarding": { version: 99, seenAt: now } },
+    { "wildweb.welcome.v2": { version: 99, seenAt: now } },
     dpr,
     demoPath,
     { "wildweb.auth.accessToken": "demo-token", "wildweb.auth.expiresAt": now + 86_400_000 },
@@ -895,6 +889,151 @@ if (views.includes("tabs")) {
   await homeShots(["tabs"], false, 1);
   await homeShots(["tabs"], true, 1);
   await homeShots(["tabs"], false, 2);
+}
+
+/** The panel reads the active tab; stand in a real site for it (never sent). */
+async function fakeGithubTab(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const tabs = chrome.tabs as unknown as { query: (q: unknown) => Promise<unknown> };
+    const original = tabs.query.bind(chrome.tabs);
+    const fake = async (q: unknown) =>
+      q && typeof q === "object" && "active" in q
+        ? [{ id: 987654, url: "https://github.com/", title: "GitHub", active: true }]
+        : original(q);
+    try {
+      Object.defineProperty(chrome.tabs, "query", { value: fake, configurable: true });
+    } catch {
+      tabs.query = fake;
+    }
+  });
+}
+
+/**
+ * First run end to end (O8): Hub welcome page at 1366, then the panel walk
+ * at 360 DPR1 / 400 DPR2 — hello card, Start, sign-in, the automatic human
+ * check (the harness answers the browser's identity popup with a token,
+ * as the real Turnstile page does once the check passes — the popup is
+ * browser UI Playwright cannot route), tribe cards with the bonus first,
+ * three taps on the egg, the reveal with
+ * the starter's speech, and home.
+ */
+async function welcomeShots(width: number, dpr: number): Promise<void> {
+  buildDemo();
+  const suffix = dpr === 1 ? "-360" : "-400@2x";
+  const shoot = async (page: Page, name: string) => {
+    await page.waitForTimeout(400);
+    const file = path.join(out, `panel-welcome-${name}${suffix}.png`);
+    await page.screenshot({ path: file });
+    console.log("wrote", file);
+  };
+  // Signed out: the hello card and Start -> sign-in.
+  {
+    const { ctx, id } = await launch({}, dpr, demoPath);
+    const page = await ctx.newPage();
+    await page.setViewportSize({ width, height: 760 });
+    watch(page);
+    await fakeGithubTab(page);
+    await page.goto(`chrome-extension://${id}/sidepanel.html`);
+    await page.waitForSelector("[data-hello] [data-hello-line='caverns']", { timeout: 15_000 });
+    await shoot(page, "hello");
+    await page.locator("[data-action='hello-start']").click();
+    await page.waitForSelector("[data-signin='google']:not([disabled])");
+    await shoot(page, "signin");
+    await ctx.close();
+  }
+  // Signed in mid-signup: the human check runs itself, no button.
+  resetDemoFirstRun();
+  const now = Date.now();
+  // Hello already Start-ed in the signed-out walk above; seed it seen so
+  // this context is the same player returning from OAuth.
+  const { ctx, id } = await launch(
+    { "wildweb.welcome.v2": { version: 2, seenAt: now } },
+    dpr,
+    demoPath,
+    {
+      "wildweb.auth.accessToken": "demo-token",
+      "wildweb.auth.expiresAt": now + 86_400_000,
+    },
+  );
+  await routeDemoApi(ctx, { firstRun: true });
+  if (dpr === 1) {
+    const hub = await ctx.newPage();
+    await hub.setViewportSize({ width: 1366, height: 768 });
+    watch(hub);
+    await hub.goto(`chrome-extension://${id}/hub.html#welcome`);
+    await hub.waitForSelector("[data-welcome] [data-welcome-site]", { timeout: 15_000 });
+    await hub.waitForTimeout(600);
+    const file = path.join(out, "hub-welcome-1366.png");
+    await hub.screenshot({ path: file });
+    console.log("wrote", file);
+    await hub.close();
+  }
+  const page = await ctx.newPage();
+  await page.setViewportSize({ width, height: 760 });
+  watch(page);
+  await fakeGithubTab(page);
+  await page.addInitScript(() => {
+    const identity = chrome.identity as unknown as {
+      launchWebAuthFlow: (
+        options: { url: string },
+        callback: (redirectUrl?: string) => void,
+      ) => void;
+    };
+    // Hold the first (automatic) check so both signup states can be shot:
+    // "Checking you're human…" with no button, then the manual button after
+    // it fails once. The manual retry answers with a token and walks on.
+    let calls = 0;
+    identity.launchWebAuthFlow = (options, callback) => {
+      calls += 1;
+      if (calls === 1) {
+        (window as unknown as { __failTurnstile?: () => void }).__failTurnstile = () =>
+          callback(undefined);
+        return;
+      }
+      const redirect = new URL(options.url).searchParams.get("redirect_uri") ?? "";
+      setTimeout(() => callback(`${redirect}?token=demo-turnstile`), 50);
+    };
+  });
+  await page.goto(`chrome-extension://${id}/sidepanel.html`);
+  await page.waitForSelector("[data-signup-auto='running']", { timeout: 20_000 });
+  await shoot(page, "signup-checking");
+  await page.evaluate(() =>
+    (window as unknown as { __failTurnstile?: () => void }).__failTurnstile?.(),
+  );
+  await page.waitForSelector("[data-signup-auto='manual']", {
+    timeout: 20_000,
+  });
+  await shoot(page, "signup-manual");
+  await page.locator("[data-action='signup']").click();
+  // Manual retry answers with a token and lands on tribe cards.
+  await page.waitForSelector("[data-tribe-card='tidewalkers'] [data-tribe-bonus]", {
+    timeout: 20_000,
+  });
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  await page.setViewportSize({ width, height: Math.max(760, height) });
+  await shoot(page, "tribe");
+  await page.setViewportSize({ width, height: 760 });
+  await page.locator("[data-tribe='tidewalkers']").click();
+  await page.waitForSelector("[data-egg-stage='whole']");
+  await shoot(page, "egg");
+  await page.locator("[data-action='hatch']").click();
+  await page.waitForSelector("[data-egg-stage='cracked']");
+  await shoot(page, "egg-cracked");
+  await page.locator("[data-action='hatch']").click();
+  await page.waitForSelector("[data-egg-stage='splitting']");
+  await page.locator("[data-action='hatch']").click();
+  await page.waitForSelector("[data-state='reveal'] [data-starter-speech]", { timeout: 15_000 });
+  await shoot(page, "reveal");
+  await page.locator("[data-action='continue']").click();
+  await page.waitForSelector("[data-tab-bar]", { timeout: 15_000 });
+  await shoot(page, "home");
+  console.log("welcome flow ok", suffix);
+  await ctx.close();
+}
+
+if (views.includes("welcome")) {
+  await welcomeShots(360, 1);
+  await welcomeShots(400, 2);
 }
 if (views.includes("battle")) {
   await battleShots();

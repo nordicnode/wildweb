@@ -1,5 +1,5 @@
 import { renderAboutCredits, renderPrivacyPolicy, renderSupportContact } from "../about-credits";
-import { resetOnboarding } from "../onboarding";
+import { resetWelcome } from "../onboarding";
 import { type Settings, updateSettings } from "../settings";
 import { removeSharperSortingPermission, requestSharperSortingPermission } from "../site-sorting";
 import { clearVisitedPlaces } from "../visited-places";
@@ -11,7 +11,7 @@ import {
   changeSetting,
   el,
   localStore,
-  openOnboarding,
+  openHello,
   render,
   state,
 } from "./core";
@@ -83,8 +83,8 @@ export function renderSettings(root: HTMLElement): void {
   }
   section.append(
     actionButton("Show the tutorial again", { action: "replay-tutorial" }, () => {
-      void resetOnboarding(localStore).catch(() => undefined);
-      openOnboarding();
+      void resetWelcome(localStore).catch(() => undefined);
+      openHello();
     }),
   );
   // The visited-places list (ADR-0077) lives only on this device; this empties it.
