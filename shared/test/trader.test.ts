@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ITEMS } from "../src/battle/v2/passives";
+import { ITEMS, type PassiveEffect } from "../src/battle/v2/passives";
 import { DOMAIN_BIOMES } from "../src/domains";
 import {
   cleanTrainerName,
@@ -15,6 +15,28 @@ import {
   traderPrice,
 } from "../src/trader";
 import { EVENT_PACKAGES } from "../src/world/packages";
+
+/**
+ * Effect kinds a held item can actually deliver today: each one is consumed
+ * by the battle engine (`shared/src/battle/v2/engine.ts`), not merely parsed
+ * in `passives.ts`. `progression` is deliberately absent (#161, ADR-0703):
+ * XP/TP/bond/evolution descriptors parse, but no award path reads the held
+ * item, so an item carrying one must stay in `TRADER_UNSOLD_ITEM_IDS` until
+ * that wiring lands and this set gains the kind in the same change.
+ */
+const WIRED_EFFECT_KINDS: ReadonlySet<PassiveEffect["kind"]> = new Set([
+  "berry-pouch",
+  "cleanse-first-negative",
+  "damage-taken",
+  "heal-from-damage",
+  "max-stamina",
+  "reflect-first-stage-drop",
+  "start-stages",
+  "stat-mod",
+  "survive-ko",
+  "type-boost",
+  "weather-turns",
+]);
 
 describe("Trader catalogue (ADR-0151)", () => {
   it("prices every one of the 31 held items and sells the services and titles once each", () => {
@@ -47,11 +69,12 @@ describe("Trader catalogue (ADR-0151)", () => {
     });
   });
 
-  it("does not sell items whose effect is not wired yet, and shows no dev notes (#243)", () => {
+  it("does not sell items whose effect is not wired yet, and shows no dev notes (#243, #161)", () => {
     expect([...TRADER_UNSOLD_ITEM_IDS].sort()).toEqual([
       "bond-ribbon",
       "lucky-clover",
       "stillstone",
+      "training-weights",
     ]);
     const goods = traderGoods();
     for (const id of TRADER_UNSOLD_ITEM_IDS) {
@@ -67,6 +90,29 @@ describe("Trader catalogue (ADR-0151)", () => {
     }
     for (const good of goods) {
       expect(good.description, good.sku).not.toMatch(/wired|later task|B6/i);
+    }
+  });
+
+  it("sells no item with an unwired effect kind (#161, ADR-0703)", () => {
+    // Training Weights is the trap this pins: its Wits -10% stat-mod is
+    // wired, but the headline TP x2 is a progression descriptor nothing
+    // reads, so the whole item stays unsold at its recorded 120 Shells.
+    expect(WIRED_EFFECT_KINDS.has("progression")).toBe(false);
+    const sellableIds = new Set(
+      traderGoods()
+        .filter((good) => good.kind === "item")
+        .map((good) => good.itemId),
+    );
+    for (const item of ITEMS) {
+      if (!sellableIds.has(item.id)) {
+        continue;
+      }
+      for (const effect of item.effects) {
+        expect(
+          WIRED_EFFECT_KINDS.has(effect.kind),
+          `${item.id}: ${effect.kind} is not wired, so it must not be sellable`,
+        ).toBe(true);
+      }
     }
   });
 
