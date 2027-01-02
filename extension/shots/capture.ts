@@ -67,6 +67,7 @@ const ALL_VIEWS = [
   "dex",
   "blight",
   "battle",
+  "favour",
   "evolve",
 ] as const;
 // Close (Den-level) view centred on one spot per biome, no den card open.
@@ -513,6 +514,7 @@ async function battleShotSet(
   viewport: { width: number; height: number },
   dpr: number,
   reducedMotion = false,
+  favourOnly = false,
 ): Promise<void> {
   const now = Date.now();
   const { ctx, id } = await launch(
@@ -548,19 +550,23 @@ async function battleShotSet(
     null,
     { timeout: 90_000, polling: 250 },
   );
-  const targets = await page.evaluate((vp) => {
-    const ms = (window as unknown as ShotWindow).wildwebMap
-      .markersOnScreen()
-      // A curated site's landmark (youtube.com here) or any den well inside the map.
-      .filter((m) => m.id.startsWith("lm:") || m.id.startsWith("den:"))
-      .filter((m) => m.x > 40 && m.x < vp.width - 100 && m.y > 160 && m.y < vp.height - 320);
-    ms.sort(
-      (a, b) =>
-        Math.hypot(a.x - vp.width / 2, a.y - vp.height / 2) -
-        Math.hypot(b.x - vp.width / 2, b.y - vp.height / 2),
-    );
-    return ms.slice(0, 6);
-  }, viewport);
+  const targets = await page.evaluate(
+    ({ vp, favour }) => {
+      const ms = (window as unknown as ShotWindow).wildwebMap
+        .markersOnScreen()
+        // A curated site's landmark (youtube.com here) or any den well inside
+        // the map. The favour row needs a curated (actionable) den.
+        .filter((m) => m.id.startsWith("lm:") || (!favour && m.id.startsWith("den:")))
+        .filter((m) => m.x > 40 && m.x < vp.width - 100 && m.y > 160 && m.y < vp.height - 320);
+      ms.sort(
+        (a, b) =>
+          Math.hypot(a.x - vp.width / 2, a.y - vp.height / 2) -
+          Math.hypot(b.x - vp.width / 2, b.y - vp.height / 2),
+      );
+      return ms.slice(0, 6);
+    },
+    { vp: viewport, favour: favourOnly },
+  );
   const box = await page.locator("[data-map-host] canvas").first().boundingBox();
   // At narrow widths the first marker can sit under the Hub chrome; try the
   // nearest few until a den card with a Last battle button opens.
@@ -578,13 +584,20 @@ async function battleShotSet(
     if (opened) break;
   }
   await page.waitForTimeout(300);
-  await page.evaluate(() =>
-    document.querySelector<HTMLButtonElement>("[data-card-action='last-battle']")?.click(),
-  );
+  if (favourOnly) {
+    // Village favour line on the den card (task #30): the row loads from the
+    // demo /village/favour once the card opens.
+    await page.waitForSelector("[data-village-favour]", { timeout: 15_000 });
+    await page.waitForTimeout(300);
+  } else {
+    await page.evaluate(() =>
+      document.querySelector<HTMLButtonElement>("[data-card-action='last-battle']")?.click(),
+    );
+  }
   // On a build without the replay (before shots from main) the card shows the
   // text log instead; either way the shown battle is what gets captured.
   try {
-    await page.waitForSelector("[data-last-battle='shown']", { timeout: 15_000 });
+    if (!favourOnly) await page.waitForSelector("[data-last-battle='shown']", { timeout: 15_000 });
   } catch (error) {
     const state = await page.evaluate(() => ({
       card: document.querySelector("[data-den-card]")?.outerHTML.slice(0, 600),
@@ -600,18 +613,21 @@ async function battleShotSet(
   }
   const card = page.locator("[data-den-card]");
   const shoot = async (suffix: string) => {
-    const full = path.join(out, `hub-den-battle-${label}-${suffix}.png`);
+    const stem = favourOnly ? `hub-den-favour-${label}` : `hub-den-battle-${label}-${suffix}`;
+    const full = path.join(out, `${stem}.png`);
     await page.screenshot({ path: full });
     console.log("wrote", full);
     const clip = await card.boundingBox();
     if (clip) {
-      const clipped = path.join(out, `hub-den-battle-${label}-${suffix}-card.png`);
+      const clipped = path.join(out, `${stem}-card.png`);
       // The card follows the map, so it is never "stable": clip the page instead.
       await page.screenshot({ path: clipped, clip });
       console.log("wrote", clipped);
     }
   };
-  if (reducedMotion) {
+  if (favourOnly) {
+    await shoot("favour");
+  } else if (reducedMotion) {
     await page.waitForTimeout(600);
     await shoot("static");
   } else {
@@ -632,6 +648,14 @@ async function battleShots(): Promise<void> {
   await battleShotSet("360", { width: 360, height: 760 }, 1);
   await battleShotSet("400", { width: 400, height: 760 }, 2);
   await battleShotSet("reduced400", { width: 400, height: 760 }, 2, true);
+}
+
+/** Village favour line on the den card (task #30), same sizes as battle. */
+async function favourShots(): Promise<void> {
+  buildDemo();
+  await battleShotSet("hub1366", { width: 1366, height: 768 }, 1, false, true);
+  await battleShotSet("360", { width: 360, height: 760 }, 1, false, true);
+  await battleShotSet("400", { width: 400, height: 760 }, 2, false, true);
 }
 
 // Signed-in panel: a second build whose API and auth URLs point at reserved
@@ -1037,6 +1061,9 @@ if (views.includes("welcome")) {
 }
 if (views.includes("battle")) {
   await battleShots();
+}
+if (views.includes("favour")) {
+  await favourShots();
 }
 if (errors.length > 0) {
   console.log("page errors:", JSON.stringify(errors));

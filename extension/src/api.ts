@@ -20,12 +20,14 @@ import type {
   Stat7Key,
   StatBlock,
   TribeId,
+  VillageFavour,
   WorldPulse,
 } from "@wildweb/shared";
 import {
   type BiomeControlState,
   parseBiomeControlState,
   parseSeasonState,
+  parseVillageFavour,
   type SeasonState,
 } from "@wildweb/shared";
 import type { AuthManager } from "./auth";
@@ -489,6 +491,8 @@ export interface ScoutResult {
   egg: { speciesId: CreatureSpeciesId } | null;
   energy: number;
   energyUpdatedAt: string;
+  /** This week's tribe favour at the village after the Scout credit (ADR-0546). */
+  favour?: VillageFavour | null;
 }
 
 export interface GuardResult {
@@ -823,6 +827,12 @@ export interface ApiClient {
    * which neither logs nor stores it.
    */
   scout(site: string, biome?: BiomeId): Promise<ScoutResult>;
+  /**
+   * This week's tribe favour at a village for the den card (ADR-0546): a read
+   * intent naming the site the same way Scout does (ADR-0043, dropped by the
+   * server). Null when the server answer is missing or malformed.
+   */
+  getVillageFavour(site: string): Promise<VillageFavour | null>;
   guard(site: string, creatureId: string, biome?: BiomeId): Promise<GuardResult>;
   /** `requestId` makes a resubmit safe: the server replays the first result (ADR-0031). */
   challenge(
@@ -1025,6 +1035,13 @@ export function createApiClient(options: {
         method: "POST",
         body: biome ? { site, biome } : { site },
       }),
+    getVillageFavour: async (site) => {
+      const body = await request<{ favour?: unknown }>("/village/favour", {
+        method: "POST",
+        body: { site },
+      });
+      return parseVillageFavour(body?.favour);
+    },
     guard: (site, creatureId, biome) =>
       request<GuardResult>("/guard", {
         method: "POST",

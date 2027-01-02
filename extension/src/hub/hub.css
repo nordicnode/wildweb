@@ -674,6 +674,22 @@ body {
   color: #d8d0bc;
 }
 
+/* Village favour line (task #30): leader tribe colour chip + plain words. */
+.den-card .favour-chip {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #060b19;
+  box-shadow: 0 0 0 1px #26305a;
+}
+
+.den-card .favour-line {
+  font:
+    17px Jersey10,
+    sans-serif;
+  color: #d8d0bc;
+}
+
 .den-card .bar2 {
   flex: 1;
   height: 10px;

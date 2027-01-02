@@ -24,6 +24,11 @@ import { type Scene, sceneFromLog } from "../battle-scene";
 import { battleSummaryLines, renderBattleSummary } from "../battle-summary-view";
 import { denStoryLine, guardNamesLine } from "../den-story";
 import { friendlyError } from "../error-copy";
+import {
+  type VillageFavourCardView,
+  type VillageFavourProfile,
+  villageFavourCardView,
+} from "../village-favour-card";
 import type { AtlasSelection } from "./atlas-view";
 import { createReplayView } from "./battle-replay-view";
 
@@ -153,6 +158,10 @@ function el<K extends keyof HTMLElementTagNameMap>(
 export function createDenCard(root: HTMLElement, deps: CardDeps) {
   let current: { sel: AtlasSelection; view: CardView } | null = null;
   let scout: ScoutResult | null = null;
+  // Village favour row (task #30): server state, gated to day 3+ with a tribe.
+  let favourView: VillageFavourCardView | null = null;
+  let favourProfile: VillageFavourProfile | null = null;
+  let favourLoad = 0;
   let busy = false;
   let message: string | null = null;
   let challengeSummary: string[] = [];
@@ -171,6 +180,8 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
 
   function close(): void {
     current = null;
+    favourView = null;
+    favourLoad++;
     battle = { status: "idle" };
     dropReplay();
     root.hidden = true;
@@ -203,6 +214,38 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
     render();
   }
 
+  /**
+   * Reads the village favour for the open card. The day-3/tribe gate is
+   * checked from the profile first, so the site is only named to the server
+   * when the row will actually show (ADR-0043). Any failure hides the row:
+   * favour is standing, never a blocker for Scout or Challenge.
+   */
+  async function loadFavour(view: CardView): Promise<void> {
+    const api = deps.api();
+    if (!view.actionSite || !api) return;
+    const load = ++favourLoad;
+    try {
+      if (!(await deps.signedIn())) return;
+      const me = await api.getMe();
+      if (load !== favourLoad || current?.view !== view) return;
+      favourProfile = me.profile
+        ? { tribeId: me.profile.tribeId, hatchedAt: me.profile.hatchedAt }
+        : null;
+      const gate = villageFavourCardView(
+        { week: 0, leader: null, leaderPoints: 0, total: 0 },
+        favourProfile,
+        Date.now(),
+      );
+      if (!gate) return;
+      const favour = await api.getVillageFavour(view.actionSite);
+      if (load !== favourLoad || current?.view !== view) return;
+      favourView = villageFavourCardView(favour, favourProfile, Date.now());
+      if (favourView) render();
+    } catch {
+      // Signed out, offline or an older server: no favour row.
+    }
+  }
+
   async function doScout(): Promise<void> {
     const api = deps.api();
     if (!current?.view.actionSite || !api || busy) return;
@@ -211,6 +254,10 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
     render();
     try {
       scout = await api.scout(current.view.actionSite);
+      // Scout credits +1 favour (ADR-0547); refresh the row from its answer.
+      if (scout.favour) {
+        favourView = villageFavourCardView(scout.favour, favourProfile, Date.now()) ?? favourView;
+      }
       if (scout.egg) message = "You found an egg while scouting!";
     } catch (error) {
       message = friendlyError(error).text;
@@ -315,6 +362,18 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
     if (owner) holder.style.color = TRIBES[owner].colour;
     held.append(holder);
     body.append(held);
+    if (favourView) {
+      const row = el("div", "row favour");
+      row.dataset.villageFavour = favourView.leader ?? "none";
+      if (favourView.colour) {
+        const chip = el("span", "favour-chip");
+        chip.style.background = favourView.colour;
+        chip.setAttribute("aria-hidden", "true");
+        row.append(chip);
+      }
+      row.append(el("span", "favour-line", favourView.line));
+      body.append(row);
+    }
     if (scout) {
       const st = el("div", "row");
       st.append(el("span", "k", "Den strength"));
@@ -444,12 +503,14 @@ export function createDenCard(root: HTMLElement, deps: CardDeps) {
     open(sel: AtlasSelection, hereDomain: string | null): void {
       current = { sel, view: cardView(sel, hereDomain) };
       scout = null;
+      favourView = null;
       message = null;
       challengeSummary = [];
       picker = null;
       battle = { status: "idle" };
       dropReplay();
       render();
+      void loadFavour(current.view);
     },
     close,
     /** Places the card beside a screen point, flipping to the left near the right edge. */

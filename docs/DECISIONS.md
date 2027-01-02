@@ -4021,3 +4021,20 @@ Decision:
 Consequences:
 - Shells can no longer be spent on a TP multiplier that does nothing, and Shells already spent on one come back via 0157; the one-off Trader shelf shrinks by the recorded 120 Shells until TP gain wires, when removing the id puts Training Weights back on sale at that price.
 - Needs UI: none (the Trader card renders the server catalogue). Needs graphics: none.
+## ADR-0606 — Village favour line on the den card, from day 3 with a tribe (task #30)
+
+Status: Accepted (2027-01-01, ELM, board task #30). No migration, no new route: the server half is ADR-0546 (`POST /village/favour`, favour in the Scout answer). This is its "Needs UI" line, closed.
+
+Context: favour was credited and readable but invisible, so helping a village had no face on the card a player opens to scout or challenge it. Reasons.md §8 gates it: day 1 name + one line, requests day 2, favour from day 3+ once a tribe is chosen.
+
+Decision:
+- **Pure gate + view** (`extension/src/village-favour-card.ts`): `villageFavourCardView(favour, profile, now)` returns the shared `villageFavourLine(favour)` ("Mossborn is this village's favourite (34 favour this week)" / "No tribe is favoured here yet. Help the village to win it for yours."), the leader and its tribe colour, or null to hide the row — before a tribe is chosen, before day 3 (hatched under two days ago, the same day count the clans trail uses), or on a malformed server answer (`parseVillageFavour`).
+- **Card wiring** (`extension/src/hub/den-card.ts`): on open, the profile gate is checked first so the site is only named to `POST /village/favour` when the row will show (ADR-0043; the route verifies and drops it). The row (`[data-village-favour]`) sits under "Held by": a leader tribe colour chip plus the plain-words line. Scout refreshes it from the Scout answer's favour (the +1 credit, ADR-0547). Any failure — signed out, offline, older server — hides the row; favour never blocks Scout or Challenge. Wild dens whose site this device does not know show no row, as they cannot be named.
+- **Client** (`extension/src/api.ts`): `getVillageFavour(site)` posts `{site}` and parses with the shared parser; `ScoutResult.favour` carries the Scout answer's favour.
+- **Demo/shots**: the demo API answers `POST /village/favour` (Mossborn 34) and Scout carries it; `pnpm shots … favour` opens a curated den card signed in at Hub 1366x768, 360px DPR1 and 400px DPR2.
+
+Consequences:
+- Server-authoritative throughout: the client decides only whether to draw, never the leader, points or credit. No Shell flow changes, so no economy simulator run. No site domain is stored or logged by this change.
+- Integrates: Scout/Cleanse/request help (input) now shows as standing on the den card and feeds the season territory score (ADR-0548, output); the empty state tells a new tribe member what to do next.
+- Tests (red first): `extension/test/village-favour-card.test.ts` (day-3 boundary, tribe gate, empty state, malformed answer), `extension/test/api.test.ts` (`POST /village/favour` body + parse). Screenshots in the PR.
+- Needs UI: none. Needs graphics: none (chip uses the tribe colour already in shared constants).
